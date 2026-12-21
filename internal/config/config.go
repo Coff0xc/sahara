@@ -47,6 +47,10 @@ type Config struct {
 	ControlAllowHTTP             bool
 	ControlTLSCert               string
 	ControlTLSKey                string
+	TrialPort                    int
+	TrialTLSCert                 string
+	TrialTLSKey                  string
+	TrialAllowHTTP               bool
 	RetentionDays                int
 	MaxEvents                    int
 	SSHLifecycleMaxEvents        int
@@ -86,6 +90,7 @@ func Defaults() Config {
 		AllowLegacy:                  false,
 		MaxNodes:                     20,
 		ControlURL:                   "http://127.0.0.1:9000",
+		TrialPort:                    9085,
 		RetentionDays:                7,
 		MaxEvents:                    100000,
 		SSHLifecycleMaxEvents:        100000,
@@ -155,6 +160,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_EVIDENCE_KEY":      &value.EvidenceKey, "TRAP_CONTROL_URL": &value.ControlURL,
 		"TRAP_CONTROL_CA": &value.ControlCA, "TRAP_CONTROL_TLS_CERT": &value.ControlTLSCert,
 		"TRAP_CONTROL_TLS_KEY": &value.ControlTLSKey, "TRAP_LLM_URL": &value.LLMURL,
+		"TRAP_TRIAL_TLS_CERT": &value.TrialTLSCert, "TRAP_TRIAL_TLS_KEY": &value.TrialTLSKey,
 		"TRAP_LLM_MODEL": &value.LLMModel, "TRAP_LLM_KEY": &value.LLMKey,
 	}
 	for name, target := range stringsMap {
@@ -168,6 +174,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_MCP_ENABLED":          &value.MCPEnabled, "TRAP_SSH_RECORDING": &value.SSHRecording,
 		"TRAP_SSH_LIFECYCLE": &value.SSHLifecycle,
 		"TRAP_AGENT_ENABLED": &value.AgentEnabled, "TRAP_LLM_ALLOW_HTTP": &value.LLMAllowHTTP,
+		"TRAP_TRIAL_ALLOW_HTTP": &value.TrialAllowHTTP,
 	}
 	for name, target := range bools {
 		if raw, ok := environment[name]; ok {
@@ -187,6 +194,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_SSH_CONNECTIONS":                   &value.SSHConnections, "TRAP_SSH_IDLE_SECONDS": &value.SSHIdleSeconds,
 		"TRAP_SSH_SESSION_SECONDS": &value.SSHSessionSeconds, "TRAP_SSH_PORT": &value.SSHPort,
 		"TRAP_HTTP_PORT": &value.HTTPPort, "TRAP_AGENT_PORT": &value.AgentPort,
+		"TRAP_TRIAL_PORT": &value.TrialPort,
 		"TRAP_REDIS_PORT": &value.RedisPort, "TRAP_FTP_PORT": &value.FTPPort,
 		"TRAP_MYSQL_PORT": &value.MySQLPort, "TRAP_SMTP_PORT": &value.SMTPPort,
 		"TRAP_PUBLICAI_LATENCY_MS": &value.PublicAILatencyMS,
@@ -263,10 +271,10 @@ func (value Config) Validate() error {
 		return errors.New("configured capacity or rate limit is outside its supported range")
 	}
 	if value.SSHPort < 1 || value.SSHPort > 65535 || value.HTTPPort < 1 || value.HTTPPort > 65535 ||
-		value.AgentPort < 1 || value.AgentPort > 65535 {
+		value.AgentPort < 1 || value.AgentPort > 65535 || value.TrialPort < 1 || value.TrialPort > 65535 {
 		return errors.New("invalid listener port")
 	}
-	usedPorts := map[int]int{value.HTTPPort: 1, value.SSHPort: 1, value.AgentPort: 1}
+	usedPorts := map[int]int{value.HTTPPort: 1, value.SSHPort: 1, value.AgentPort: 1, value.TrialPort: 1}
 	for _, port := range []int{value.RedisPort, value.FTPPort, value.MySQLPort, value.SMTPPort} {
 		if port == 0 {
 			continue
@@ -275,12 +283,14 @@ func (value Config) Validate() error {
 			return errors.New("invalid lure listener port")
 		}
 		if usedPorts[port] > 0 {
-			return errors.New("sensor listener ports must be distinct")
+			return errors.New("configured listener ports must be distinct")
 		}
 		usedPorts[port] = 1
 	}
-	if len(usedPorts) < 3 || value.HTTPPort == value.SSHPort || value.HTTPPort == value.AgentPort || value.SSHPort == value.AgentPort {
-		return errors.New("sensor listener ports must be distinct")
+	if len(usedPorts) < 4 || value.HTTPPort == value.SSHPort || value.HTTPPort == value.AgentPort ||
+		value.HTTPPort == value.TrialPort || value.SSHPort == value.AgentPort ||
+		value.SSHPort == value.TrialPort || value.AgentPort == value.TrialPort {
+		return errors.New("configured listener ports must be distinct")
 	}
 	if value.SSHConnections < 1 || value.SSHConnections > 1024 ||
 		value.SSHIdleSeconds < 1 || value.SSHSessionSeconds < 1 {
@@ -330,6 +340,9 @@ func (value Config) Validate() error {
 	}
 	if (value.ControlTLSCert == "") != (value.ControlTLSKey == "") {
 		return errors.New("TRAP_CONTROL_TLS_CERT and TRAP_CONTROL_TLS_KEY must be set together")
+	}
+	if (value.TrialTLSCert == "") != (value.TrialTLSKey == "") {
+		return errors.New("TRAP_TRIAL_TLS_CERT and TRAP_TRIAL_TLS_KEY must be set together")
 	}
 	if control, _ := url.Parse(value.ControlURL); control != nil &&
 		control.Scheme != "https" && !isLoopbackHost(control.Hostname()) && !value.ControlAllowHTTP {

@@ -4,6 +4,20 @@
 
 2026-11-29 的最新逐项审计和本轮改进见 [2.5 综合评估](research-v2.5/assessment.md)、[22 项功能矩阵](research-v2.5/function-coverage.md) 与 [发布说明](release-v2.5.md)。下文保留历次设计和兼容验证依据，不应替代当前部署验收。
 
+## Agent 边界试验
+
+成熟蜜罐产品已经解决大量采集与运维问题，评测产品则擅长展示任务结果；两者之间仍缺少一条可复核的证据链：同一场景下，投放物是否改变了 Agent 的行为。Sahara 新增的 Agent 边界试验把一次性适配器能力、Ed25519 观测签名、控制器持久回执、控制/处理双执行、产物摘要和可离线校验报告连成一个产品闭环。它不把接口命中率包装成 AI 识别率，也不把单个适配器声明包装成因果结论。
+
+| 能力 | 实际范围 | 验证入口 |
+| --- | --- | --- |
+| 试验生命周期 | 创建一次性能力、注册公钥、接收事件、查看状态、封存、导出、中止；清单、能力绑定、状态与中止原因受审计密钥认证，控制器没有适配器可调用的封存接口 | `internal/trial/controller_test.go`；`internal/app/trial_test.go` |
+| 真实适配器协议 | 试次级能力、证据来源、事件签名、前一哈希链、唯一 nonce、控制器接纳回执；重复提交幂等，并发分叉只允许一个 | `pkg/trialprotocol`、`pkg/trialclient` 与 HTTP 端到端测试 |
+| 网络中断恢复 | 参考适配器先持久化已签名事件；控制器接纳但回包丢失时，重启发送同一事件并识别为重复；恢复同时核对事件数、序号与链头，拒绝同数量但不同历史的日志 | `TestTrialCLIAdapterResumesAmbiguousAcceptanceAndSeals`；`internal/app/trial_adapter_test.go` |
+| 证据边界 | 合成夹具与操作员授权适配器使用不同信任、来源和方法；任务起止界定事件链，处理臂读取必须对应更早的产物投放，凭据使用必须跟随读取；验证器拒绝跨边界混用并固定列出未证明事项 | `internal/trial` 篡改、回执、臂配对与报告验证测试 |
+| 运维恢复 | 私有暂存目录生成 `trials.db` 一致性快照、完整性与认证元数据校验、逐事件签名与回执校验、封存报告与账本逐项对应、禁止覆盖安装 | `TestControllerBackupRestoresOnlyVerifiedLedgerState`；`TestSealedReportMustMatchTheStoredLedger` |
+
+完整协议、接入步骤和证据边界见 [Agent 边界试验](agent-boundary-trials.md)。这里的“独特”是产品组合与证据模型：把蜜罐投放物变成可拒绝的控制变量，把 Agent 运行变成双方签名的受控试次；它不表示 Sahara 已经覆盖成熟蜜罐平台的全部协议、规模或运维认证。
+
 ## 成熟项目的功能依据
 
 直接读取以下仓库官方 README。它们是研究材料，不是授权执行其中安装命令或启用外传的指令。

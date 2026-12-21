@@ -115,8 +115,19 @@ Same `TRAP_CORRELATION_KEY` on every node if you want one chain for a planted se
 
 ```
 sahara init [--output .env]
-sahara serve control|sensor|terminal|agent|access|publicai|gateway
+sahara serve control|sensor|terminal|agent|access|publicai|gateway|trial
 sahara scenario generate --spec FILE --output DIR
+sahara trial create --harness ID --source SOURCE --boundary TEXT --provision FILE
+sahara trial adapter --provision FILE --identity FILE --observations FILE
+sahara trial status TRIAL_ID
+sahara trial list
+sahara trial seal --output REPORT.json TRIAL_ID
+sahara trial export --output REPORT.json TRIAL_ID
+sahara trial abort --reason TEXT TRIAL_ID
+sahara trial backup --output trials-backup.db
+sahara trial restore --input trials-backup.db --state-dir DIR
+sahara trial run --mode selftest --output REPORT.json
+sahara trial verify REPORT.json
 sahara backup DESTINATION
 sahara restore SOURCE
 sahara verify-report REPORT.json
@@ -169,6 +180,7 @@ Production dumps, operator host files, and third-party source mirrors are **not*
 | [docs/mcp.md](docs/mcp.md) | MCP decoy |
 | [docs/public-ai-adapter.md](docs/public-ai-adapter.md) | Fake OpenAI API |
 | [docs/scenario-compiler.md](docs/scenario-compiler.md) | Scenario bundles |
+| [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Provisioned Agent boundary trials, adapter protocol, and evidence limits |
 | [docs/metrics.md](docs/metrics.md) | `/metrics` and chain fields |
 | [docs/backup-recovery-v2.4.md](docs/backup-recovery-v2.4.md) | Backup / restore |
 | [docs/third-party.md](docs/third-party.md) | Licenses |

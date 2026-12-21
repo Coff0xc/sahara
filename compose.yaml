@@ -107,12 +107,36 @@ services:
       retries: 3
       start_period: 20s
 
+  trial:
+    <<: *service
+    build: .
+    profiles: [trials]
+    command: ["serve", "trial", "--host", "0.0.0.0", "--port", "9085"]
+    environment:
+      TRAP_AUDIT_KEY: ${TRAP_AUDIT_KEY}
+      TRAP_STATE_DIR: /data
+      TRAP_TRIAL_PORT: "9085"
+      TRAP_TRIAL_ALLOW_HTTP: "true"
+    ports: ["127.0.0.1:${TRAP_TRIAL_PORT:-9085}:9085"]
+    networks: [trial-ingress]
+    volumes: [trial-data:/data]
+    mem_limit: 128m
+    cpus: 0.5
+    healthcheck:
+      test: [CMD, /sahara, health, --url, "http://127.0.0.1:9085/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
 networks:
   telemetry: {internal: true}
   model-egress: {}
+  trial-ingress: {internal: true}
 
 volumes:
   control-data: {}
   sensor-data: {}
   terminal-data: {}
   agent-data: {}
+  trial-data: {}

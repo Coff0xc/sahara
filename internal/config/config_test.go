@@ -45,6 +45,18 @@ func TestExplicitStateDirectoryOverridesEnvironment(t *testing.T) {
 	}
 }
 
+func TestTrialTLSConfigurationRequiresCertificateAndKeyTogether(t *testing.T) {
+	cfg := Defaults()
+	cfg.TrialTLSCert = "trial-cert.pem"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("trial TLS certificate without a key was accepted")
+	}
+	cfg.TrialTLSKey = "trial-key.pem"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("complete trial TLS pair was rejected: %v", err)
+	}
+}
+
 func TestRepeatedLoadsDoNotInheritDotenvValues(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("TRAP_SENSOR_ID", "")
@@ -191,5 +203,13 @@ func TestPublicAILatencyValidation(t *testing.T) {
 		if cfg.Validate() == nil {
 			t.Fatalf("invalid publicai latency accepted: %d", invalid)
 		}
+	}
+}
+
+func TestTrialPortMustBeDistinctFromOtherListenerPorts(t *testing.T) {
+	value := Defaults()
+	value.TrialPort = value.HTTPPort
+	if err := value.Validate(); err == nil {
+		t.Fatal("trial listener reused the sensor HTTP port")
 	}
 }

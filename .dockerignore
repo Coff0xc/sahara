@@ -6,6 +6,8 @@
 !cmd/**
 !internal/
 !internal/**
+!pkg/
+!pkg/**
 !third_party/
 !third_party/**
 **/*.db

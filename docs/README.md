@@ -10,6 +10,7 @@ Start with the root [README](../README.md) and [LEGAL.md](../LEGAL.md).
 | [mcp.md](mcp.md) | Optional MCP decoy |
 | [public-ai-adapter.md](public-ai-adapter.md) | OpenAI-compatible adapter |
 | [scenario-compiler.md](scenario-compiler.md) | Scenario bundles |
+| [agent-boundary-trials.md](agent-boundary-trials.md) | Provisioned Agent boundary trials, adapter protocol, and evidence limits |
 | [metrics.md](metrics.md) | Prometheus + chain fields |
 | [terminal.md](terminal.md) | SSH / virtual FS |
 | [source-investigation.md](source-investigation.md) | Allowlists and source reads |

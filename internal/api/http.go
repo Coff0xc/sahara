@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Coff0xc/sahara/internal/canonical"
 )
 
 const (
@@ -67,6 +69,10 @@ func DecodeJSON(writer http.ResponseWriter, request *http.Request, destination a
 	}
 	if len(raw) == 0 || !utf8.Valid(raw) {
 		Error(writer, http.StatusBadRequest, "invalid_request")
+		return false
+	}
+	if err := canonical.ValidateUniqueJSONKeys(raw); err != nil {
+		Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return false
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))

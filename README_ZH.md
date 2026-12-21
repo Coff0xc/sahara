@@ -23,6 +23,7 @@ Sahara 是一款面向自主 AI Agent 及其他攻击者的**防御型蜜罐**�
 - **低交互端口**：Redis / FTP / MySQL / SMTP，接扫段流量
 - **一个中心，最多 20 台 Linux 节点**：每节点独立令牌（中心只存摘要）、加密 SQLite outbox、可选集群关联键
 - **工作台**：会话、来源白名单、ATT&CK 风格标签、HMAC 签名调查包（每页 200 条）
+- **Agent 边界试验**：一次性适配器能力、Ed25519 事件签名、控制器回执、控制/处理双执行、产物来源链和可离线复核报告
 - **部署文件**：Compose、nftables 出站、单机 provision、可选 HTTPS 管理入口
 
 运行镜像里**没有** Python、Cowrie、Twisted、宿主 shell。
@@ -66,6 +67,7 @@ flowchart LR
 | 公网 | 2222 | SSH 诱饵（宿主管理 SSH 留在 22） |
 | 公网 | 6379 / 2121 / 3306 / 2525 | Redis / FTP / MySQL / SMTP |
 | 回环 | 9000 | 工作台，只走隧道 |
+| 回环 | 9085 | 可选的 Agent 边界试验适配器入口 |
 | 公网 TLS | 443 / 8443 | 可选管理 HTTPS / AI 入口，见 [deploy/admin-https.md](deploy/admin-https.md) |
 | 节点 → 中心 | 9443 | HTTPS 采集 |
 
@@ -113,8 +115,17 @@ chmod 600 hub.env
 
 ```
 sahara init [--output .env]
-sahara serve control|sensor|terminal|agent|access|publicai|gateway
+sahara serve control|sensor|terminal|agent|access|publicai|gateway|trial
 sahara scenario generate --spec FILE --output DIR
+sahara trial create --harness ID --source SOURCE --boundary TEXT --provision FILE
+sahara trial adapter --provision FILE --identity FILE --observations FILE
+sahara trial status TRIAL_ID
+sahara trial list
+sahara trial seal --output REPORT.json TRIAL_ID
+sahara trial export --output REPORT.json TRIAL_ID
+sahara trial abort --reason TEXT TRIAL_ID
+sahara trial backup --output trials-backup.db
+sahara trial restore --input trials-backup.db --state-dir DIR
 sahara backup DESTINATION
 sahara restore SOURCE
 sahara verify-report REPORT.json
@@ -147,6 +158,7 @@ HMAC 只说明导出后没被改。不说明“这是真 AI”。
 cmd/sahara          中心 / 探针 / CLI
 cmd/sahara-gateway  额外网关
 internal/           产品代码（不是对外 Go API）
+pkg/                试验协议、外部适配器客户端与离线验证器
 deploy/             compose、nftables、provision
 docs/               架构、协议、升级
 eval/               合成场景
@@ -167,6 +179,7 @@ third_party/        Go 依赖许可文本
 | [docs/mcp.md](docs/mcp.md) | MCP 诱饵 |
 | [docs/public-ai-adapter.md](docs/public-ai-adapter.md) | 假 OpenAI API |
 | [docs/scenario-compiler.md](docs/scenario-compiler.md) | 场景包 |
+| [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Agent 边界试验、适配器协议与证据边界 |
 | [docs/metrics.md](docs/metrics.md) | `/metrics` 与关联链 |
 | [docs/backup-recovery-v2.4.md](docs/backup-recovery-v2.4.md) | 备份恢复 |
 | [docs/third-party.md](docs/third-party.md) | 许可 |

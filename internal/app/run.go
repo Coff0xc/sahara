@@ -23,6 +23,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/access"
 	"github.com/Coff0xc/sahara/internal/agentgateway"
 	"github.com/Coff0xc/sahara/internal/backup"
+	"github.com/Coff0xc/sahara/internal/canonical"
 	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/control"
 	"github.com/Coff0xc/sahara/internal/evidence"
@@ -37,6 +38,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/sensor"
 	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/Coff0xc/sahara/internal/terminal"
+	"github.com/Coff0xc/sahara/internal/trial"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -62,6 +64,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runInit(args[1:], stdout, stderr)
 	case "scenario":
 		return runScenario(args[1:], stdout, stderr)
+	case "trial":
+		return runTrial(ctx, args[1:], stdout, stderr)
 	case "ai-backup":
 		return runAIBackup(ctx, args[1:], stdout, stderr)
 	case "ai-verify":
@@ -99,7 +103,18 @@ func writeUsage(writer io.Writer) {
 		"  sahara serve agent [--host 127.0.0.1] [--port PORT]\n"+
 		"  sahara serve access [--host 127.0.0.1] [--port 9082]\n"+
 		"  sahara serve aidecoy --gateway FILE --state-dir DIR [--host HOST] [--port PORT]\n"+
+		"  sahara serve trial [--host 127.0.0.1] [--port 9085]\n"+
 		"  sahara scenario generate --spec FILE --output DIRECTORY\n"+
+		"  sahara trial create --harness ID --source SOURCE --boundary TEXT --provision FILE\n"+
+		"  sahara trial adapter --provision FILE --identity FILE --observations FILE\n"+
+		"  sahara trial status TRIAL_ID | list\n"+
+		"  sahara trial seal --output REPORT.json TRIAL_ID\n"+
+		"  sahara trial export --output REPORT.json TRIAL_ID\n"+
+		"  sahara trial backup --output FILE\n"+
+		"  sahara trial restore --input FILE --state-dir DIR\n"+
+		"  sahara trial abort --reason TEXT TRIAL_ID\n"+
+		"  sahara trial run --mode selftest --output REPORT.json\n"+
+		"  sahara trial verify REPORT.json\n"+
 		"  sahara ai-backup --database FILE --output FILE\n"+
 		"  sahara ai-verify --database FILE\n"+
 		"  sahara outbox-verify --database FILE\n"+
@@ -146,6 +161,10 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 		"TRAP_CONTROL_ALLOW_HTTP=false",
 		"TRAP_CONTROL_TLS_CERT=",
 		"TRAP_CONTROL_TLS_KEY=",
+		"TRAP_TRIAL_PORT=9085",
+		"TRAP_TRIAL_TLS_CERT=",
+		"TRAP_TRIAL_TLS_KEY=",
+		"TRAP_TRIAL_ALLOW_HTTP=false",
 		"TRAP_AGENT_ENABLED=true",
 		"TRAP_AGENT_PORT=9090",
 		"TRAP_RETENTION_DAYS=7",
@@ -197,8 +216,12 @@ func writeExclusiveFile(path string, body []byte) error {
 			_ = os.Remove(path)
 		}
 	}()
-	if _, err := file.Write(body); err != nil {
+	written, err := file.Write(body)
+	if err != nil {
 		return err
+	}
+	if written != len(body) {
+		return io.ErrShortWrite
 	}
 	if err := file.Sync(); err != nil {
 		return err
@@ -218,11 +241,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 		return serveAccess(ctx, args[1:], stderr)
 	}
 	if len(args) == 0 {
-		return errors.New("serve requires control, sensor, terminal, agent, or access")
+		return errors.New("serve requires control, sensor, terminal, agent, publicai, gateway, trial, or access")
 	}
 	role := args[0]
-	if role != "control" && role != "sensor" && role != "terminal" && role != "agent" && role != "publicai" && role != "gateway" {
-		return errors.New("serve role must be control, sensor, terminal, agent, publicai, gateway, or access")
+	if role != "control" && role != "sensor" && role != "terminal" && role != "agent" && role != "publicai" && role != "gateway" && role != "trial" {
+		return errors.New("serve role must be control, sensor, terminal, agent, publicai, gateway, trial, or access")
 	}
 	flags := flag.NewFlagSet("serve "+role, flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -257,12 +280,18 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 			*port = 9084
 		case "gateway":
 			*port = 9099
+		case "trial":
+			*port = cfg.TrialPort
 		}
 	}
 	if *port < 1 || *port > 65535 {
 		return errors.New("listen port is outside 1-65535")
 	}
 	address := net.JoinHostPort(*host, strconv.Itoa(*port))
+	if role == "trial" && !strings.EqualFold(*host, "localhost") &&
+		(net.ParseIP(*host) == nil || !net.ParseIP(*host).IsLoopback()) && cfg.TrialTLSCert == "" && !cfg.TrialAllowHTTP {
+		return errors.New("a non-loopback trial listener requires TLS or explicit TRAP_TRIAL_ALLOW_HTTP=true")
+	}
 	switch role {
 	case "control":
 		return serveControl(ctx, cfg, address)
@@ -274,6 +303,8 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 		return servePublicAI(ctx, cfg, address)
 	case "gateway":
 		return serveGateway(ctx, cfg, address)
+	case "trial":
+		return serveTrial(ctx, cfg, address)
 	default:
 		return serveTerminal(ctx, cfg, address)
 	}
@@ -646,7 +677,7 @@ func runVerifyReport(ctx context.Context, args []string, stdout, stderr io.Write
 	if err != nil {
 		return err
 	}
-	if err := cfg.RequireSecrets("control"); err != nil {
+	if err := requireAuditKey(cfg); err != nil {
 		return err
 	}
 	file, err := os.Open(flags.Arg(0))
@@ -661,6 +692,9 @@ func runVerifyReport(ctx context.Context, args []string, stdout, stderr io.Write
 	if len(raw) == 0 || len(raw) > maxReportBytes {
 		return errors.New("report is empty or exceeds 64 MiB")
 	}
+	if err := canonical.ValidateUniqueJSONKeys(raw); err != nil {
+		return errors.New("report JSON is ambiguous or invalid")
+	}
 	decoder := json.NewDecoder(strings.NewReader(string(raw)))
 	decoder.UseNumber()
 	decoder.DisallowUnknownFields()
@@ -674,6 +708,13 @@ func runVerifyReport(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	if !evidence.VerifyReport([]byte(cfg.AuditKey), report) {
 		return errors.New("report verification failed")
+	}
+	if report.Payload["format"] == trial.Format {
+		if err := trial.VerifyReport(report, []byte(cfg.AuditKey)); err != nil {
+			return fmt.Errorf("trial event verification failed: %w", err)
+		}
+		_, err := fmt.Fprintln(stdout, "Trial report HMAC, adapter event signatures, controller receipts, and event chain verified. This does not attest to runtime behavior or observation completeness.")
+		return err
 	}
 	_, err = fmt.Fprintln(stdout, "Investigation report signature and SHA-256 verified.")
 	return err

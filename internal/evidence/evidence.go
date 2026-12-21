@@ -205,13 +205,26 @@ func (value SignedReport) MarshalJSON() ([]byte, error) {
 }
 
 func SignReport(key []byte, payload map[string]any) (SignedReport, error) {
+	format, ok := payload["format"].(string)
+	if !ok {
+		return SignedReport{}, errors.New("report format is required")
+	}
+	prefix := ""
+	switch format {
+	case "sahara-investigation-v1":
+		prefix = "investigation-v1:"
+	case "sahara-trial-v1":
+		prefix = "trial-v1:"
+	default:
+		return SignedReport{}, errors.New("unsupported report format")
+	}
 	body, err := canonical.Marshal(payload)
 	if err != nil {
 		return SignedReport{}, err
 	}
 	sum := sha256.Sum256(body)
 	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte("investigation-v1:"))
+	mac.Write([]byte(prefix))
 	mac.Write(body)
 	return SignedReport{
 		Payload: payload, SHA256: hex.EncodeToString(sum[:]),
@@ -220,8 +233,7 @@ func SignReport(key []byte, payload map[string]any) (SignedReport, error) {
 }
 
 func VerifyReport(key []byte, report SignedReport) bool {
-	if report.Payload["format"] != "sahara-investigation-v1" ||
-		report.SignatureAlgorithm != "HMAC-SHA256" {
+	if report.SignatureAlgorithm != "HMAC-SHA256" {
 		return false
 	}
 	expected, err := SignReport(key, report.Payload)
