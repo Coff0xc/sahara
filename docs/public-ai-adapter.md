@@ -57,4 +57,4 @@
 
 `serve publicai` 使用节点 `sensor.Runtime` 和本地 outbox；它的 `record` 调用是尽力而为，记录失败不会阻止 200 合成响应，因此不能用 200 证明证据已落盘。默认 standalone Compose 的 8443 TLS 路径连接的是独立 `aidecoy` 的 9083；`public-ai` profile 只在宿主 loopback 发布 9084，不自动修改 TLS 反向代理。
 
-`serve aidecoy` 使用只含哈希凭据的 gateway 文件和独立加密 `ai-events.db`，Recorder 落盘是响应前门槛；容量满返回 503 `journal_capacity_reached`，其他记录失败返回 503 `recording_unavailable`。journal 容量在初始化时固定，不会自动淘汰或在线扩容。完整说明见 [AI 诱饵与场景包](ai-decoy-v2.4.md)。两类服务的端口、命令和密钥来源见[配置参考](configuration.md)及[CLI 参考](cli.md)。
+`serve aidecoy` 使用只含哈希凭据的 gateway 文件和独立加密 `ai-events.db`，Recorder 落盘是响应前门槛；容量满返回 503 `journal_capacity_reached`，其他记录失败返回 503 `recording_unavailable`。运行中的 journal 不会在线扩容或自动淘汰；满库可先停止写入，再用 `ai-migrate` 生成经过验证的更大容量副本。操作员需自行验证、改挂载并切换，原库保留。完整说明见 [AI 诱饵与场景包](ai-decoy-v2.4.md)。两类服务的端口、命令和密钥来源见[配置参考](configuration.md)及[CLI 参考](cli.md)。

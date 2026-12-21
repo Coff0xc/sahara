@@ -4,13 +4,14 @@
 
 2026-11-29 的逐项能力审计和当时改进见 [2.5 综合评估](research-v2.5/assessment.md)、[22 项功能矩阵](research-v2.5/function-coverage.md) 与 [发布说明](release-v2.5.md)；它们先于 2.10.1 Agent 边界试验，不包含该试验平面的功能。当前试验能力、代码入口和限制见本文开头的 [Agent 边界试验](agent-boundary-trials.md) 概述及[完整中文指南](agent-boundary-trials.zh-CN.md)。其他历史验收记录不替代本机和目标部署的实际验证。
 
-此工作区追加了三项窄修复：
+此工作区追加了四项窄修复与运维切片：
 
 - Agent outbox 的坏 JSON 或 SQL/JSON ID 不一致行会在事务中按原字节移到 dead-letter，核对死信内容后才删除源行，并继续返回健康队列项；见 `internal/delivery/agent_outbox_test.go`。死信仍无容量、保留或管理清理入口。
 - AI journal 满载返回 503 `journal_capacity_reached`，其他落盘故障仍是 `recording_unavailable`；既有事件不会被逐出。
+- 已满 AI journal 可由离线 `ai-migrate` 经验证后复制到更大容量新库，保留源库并由运维另行停写切换。
 - 公开 AI SSE usage 帧带 completion chunk 元数据和 `choices: []`；逐帧测试通过，Python `openai` 3.60.0 通过，Node SDK 当前未安装、跳过。
 
-这些修复没有完成死信运营、journal 归档/扩容或目标部署验收。
+这些修复没有完成死信运营、journal 归档/到期清理、自动切换或目标部署验收；离线扩容命令也不提供外部检查点和数据库防回滚。
 
 ## Agent 边界试验
 

@@ -116,7 +116,7 @@ Trial 使用审计密钥保护账本/报告；独立协议和运维流程见 [Tr
 | TRAP_GATEWAY_DEFAULT_CLUSTER | 空时采用 default | cluster 字符串；serve gateway | Envoy external processor 的 fallback cluster label。 |
 | TRAP_GATEWAY_DEBUG | 空时关闭 | 仅精确等于 true 时开启；serve gateway | Gateway debug 开关。 |
 | TRAP_AIDECOY_DATABASE | 空表示管理端显示未配置 | AI journal 文件路径；control handler | 设置后管理 API 尝试只读打开 journal。 |
-| TRAP_AIDECOY_EVIDENCE_KEY | 未设置会导致 journal 打开/校验失败 | AI journal 加密 key；control、serve aidecoy、AI backup/verify | 与节点 TRAP_EVIDENCE_KEY 分开管理。 |
+| TRAP_AIDECOY_EVIDENCE_KEY | 未设置会导致 journal 打开/校验失败 | AI journal 加密 key；control、serve aidecoy、AI backup/migrate/verify | 与节点 TRAP_EVIDENCE_KEY 分开管理。 |
 | TRAP_AIDECOY_GATEWAY | 空表示 control 不加载配置 | gateway.json 路径；control handler | 供 AI decoy 状态页检查 scenario/credential coverage；只读挂载。serve aidecoy 使用必需的 --gateway CLI flag。 |
 | TRAP_AIDECOY_TRUSTED_PROXY | 空表示没有 trusted proxy override | 单个 IP；serve aidecoy | 只信任该 socket peer 转发的 X-Forwarded-For；不能写 CIDR。 |
 
@@ -126,6 +126,6 @@ outbox-verify 命令也通过进程环境直接读取已在统一表出现的 TR
 
 sahara serve aidecoy 不经通用 serve role 和统一配置 loader；它使用 CLI flags：--host 默认 127.0.0.1，--port 默认 9083，--gateway 必填，--state-dir 默认 data，--max-events 默认 100000，--excerpt-bytes 默认 0（关闭摘录）。端口需在 1–65535；max-events 和 excerpt-bytes 会传给 journal/handler。TRAP_AIDECOY_EVIDENCE_KEY 与可选 TRAP_AIDECOY_TRUSTED_PROXY 仍来自进程环境。不要把 AI journal 的本地状态路径与控制端 TRAP_STATE_DIR 混为一谈。
 
-角色启动前检查必需密钥、节点/sensor ID 组合、TLS 文件配对、监听端口冲突、远端 HTTP 限制及磁盘阈值。Compose 端口映射、管理入口和部署边界见 [README](../README.md) 与 [架构说明](architecture.md)。
+角色启动前检查必需密钥、节点/sensor ID 组合、TLS 文件配对、监听端口冲突、远端 HTTP 限制及磁盘阈值。`ai-backup`、`ai-migrate`、`ai-verify` 从进程环境读取 `TRAP_AIDECOY_EVIDENCE_KEY`，不读配置目录 `.env`。Compose 端口映射、管理入口和部署边界见 [README](../README.md) 与 [架构说明](architecture.md)。
 
 包括备份、离线校验与所有试验命令的参数、输出和写入边界见[完整 CLI 参考](cli.md)。

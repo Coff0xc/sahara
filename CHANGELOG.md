@@ -29,6 +29,7 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 - Return a distinct `journal_capacity_reached` 503 from the standalone AI decoy while preserving `recording_unavailable` for other recorder failures; stored events are never evicted.
 - Quarantine malformed or identity-mismatched Agent outbox rows by preserving their original payload in the dead-letter table, then continue replaying healthy queued records.
 - Emit the final chat-completion SSE usage frame with consistent chunk metadata and `choices: []`; validate it with a local frame test and optional official SDK checks. The Python 3.60.0 SDK passed in this workspace; the Node SDK was unavailable and skipped.
+- Add offline `ai-migrate` for a full AI journal: verify a consistent snapshot, preserve sequence/timestamps/indexes/ciphertext into a larger new database, verify it, and install without replacing the source or switching the service.
 
 ### Security
 
