@@ -2,6 +2,8 @@
 
 2.5 已完成其中的 HTTP 被动离线留证、有界历史证据密钥、基本 PTY 交互与凭据状态展示，见 [本轮评估](research-v2.5/assessment.md)。以下较大闭环仍待实施：完整离线交互、归档联动、场景发布状态和对照评测；不得把已完成切片视为整轮验收通过。
 
+场景发布已有存储层基础：schema 11 的 `scenario_deployments` 表按节点分别记录 `applied`、`health`、`verified`、`cleanup` 及版本，见[场景编译器与验收](scenario-compiler.md)。目前这些记录仅由存储层测试和 `eval/scenario-01` 进程级验收写入，生产 API、节点确认上报和管理界面尚未接通；它们不能证明实际部署、健康、路径验证或清理已完成，仍属于第二轮待交付闭环。
+
 以下是后续计划，不扩展本轮发布范围，也不代表已完成实验或获得识别准确率。先补可靠采集，再完善场景运营，最后开展对照评测；每轮沿用当前禁出站、合成内容、受控证据访问与恢复验收。服务响应保持确定性仿真，不接实时LLM执行攻击者输入，不反打。
 
 | 迭代 | 可交付内容 | 进入下一轮前的验收 |
@@ -12,4 +14,4 @@
 
 **对照来源各有用途。** Honeyquest用于模板预筛与选择实验；Cowrie用于SSH协议/命令覆盖对照，采用前按固定制品审查其JA4相关特殊许可；OpenCanary用于低交互服务告警基线；T-Pot用于多传感器采集与运维对照，记录其资源差异，不把整个平台与单个传感器直接比评分。Palisade LLM Agent Honeypot用于研究多步主动证据与时序的实验设计，不能据其潜在Agent结果声称我们识别了真实流量中的AI比例。任何主动探针只作用于自有仿真内容和受控回调，不诱导客户端执行命令、泄露真实凭据或访问第三方。
 
-**追溯材料。** 已保存研究见 [研究与模块对应](reference-integration.md)、[可靠性边界](reliability-v2.4.md)、[备份恢复验收](backup-recovery-v2.4.md)，以及工作区的 `github-landscape-verified.md`、`cowrie-license-review.md` 和 `research-evidence/github-http/sources.json` / `research-evidence/cowrie-1eea643c/sources.json`。这些材料记录已核查的官方原文与摘要，未执行的第三方对照和本项目精度实验均需在第三轮单独留存版本、数据与结果。
+**追溯材料。** 仓库内研究见 [研究与模块对应](reference-integration.md)、[现有能力与本轮强化](research-v2.5/assessment.md)、[厂商与组织仓库调研](research-v2.5/vendor-landscape.md)、[蜜罐识别反向分析](research-v2.5/fingerprint-review.md)、[可靠性边界](reliability-v2.4.md)和[备份恢复验收](backup-recovery-v2.4.md)。这些材料保留已核查的固定版本、官方链接与适用边界；第三方许可证仍需按实际采用的制品单独审查。未执行的第三方对照和本项目精度实验均需在第三轮单独留存版本、数据与结果，仓库外工作区材料不作为随本仓库交付的验收依据。

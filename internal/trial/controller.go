@@ -380,12 +380,17 @@ func (value *Controller) Enroll(ctx context.Context, token string, input trialpr
 }
 
 func (value *Controller) Session(ctx context.Context, token string) (Session, error) {
-	record, err := value.loadCapability(ctx, value.db, token)
+	tx, err := value.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Session{}, err
+	}
+	defer tx.Rollback()
+	record, err := value.loadCapability(ctx, tx, token)
 	if err != nil {
 		return Session{}, err
 	}
 	var count, sequence int
-	if err := value.db.QueryRowContext(ctx,
+	if err := tx.QueryRowContext(ctx,
 		`SELECT COUNT(*),COALESCE(MAX(sequence),0) FROM trial_events WHERE trial_id=?`,
 		record.trialID).Scan(&count, &sequence); err != nil {
 		return Session{}, err
@@ -395,7 +400,7 @@ func (value *Controller) Session(ctx context.Context, token string) (Session, er
 		var id, trialID, nonce, raw string
 		var storedSequence int
 		var receivedAt float64
-		if err := value.db.QueryRowContext(ctx, `
+		if err := tx.QueryRowContext(ctx, `
 			SELECT id,trial_id,sequence,nonce,event_json,received_at
 			FROM trial_events WHERE trial_id=? ORDER BY sequence DESC LIMIT 1`,
 			record.trialID).Scan(&id, &trialID, &storedSequence, &nonce, &raw, &receivedAt); err != nil {
@@ -429,6 +434,9 @@ func (value *Controller) Session(ctx context.Context, token string) (Session, er
 	if record.publicKey != "" {
 		enrollment := record.enrollment()
 		session.Enrollment = &enrollment
+	}
+	if err := tx.Commit(); err != nil {
+		return Session{}, err
 	}
 	return session, nil
 }

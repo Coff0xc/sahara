@@ -2,7 +2,7 @@
 
 本文件区分“代码已实现”“本地测试可验证”和“正式部署效果”。Sahara 是面向 AI Agent、脚本和人工攻击者的防御型蜜罐；交互信号是调查线索，不是 AI 身份证明。接口测试里的 20 个节点不是 20 台物理服务器；容器测试里的模拟攻击也不是已捕获的真实 AI 攻击。
 
-2026-11-29 的最新逐项审计和本轮改进见 [2.5 综合评估](research-v2.5/assessment.md)、[22 项功能矩阵](research-v2.5/function-coverage.md) 与 [发布说明](release-v2.5.md)。下文保留历次设计和兼容验证依据，不应替代当前部署验收。
+2026-11-29 的逐项能力审计和当时改进见 [2.5 综合评估](research-v2.5/assessment.md)、[22 项功能矩阵](research-v2.5/function-coverage.md) 与 [发布说明](release-v2.5.md)；它们先于 2.10.1 Agent 边界试验，不包含该试验平面的功能。当前试验能力、代码入口和限制见本文开头的 [Agent 边界试验](agent-boundary-trials.md) 概述及[完整中文指南](agent-boundary-trials.zh-CN.md)。其他历史验收记录不替代本机和目标部署的实际验证。
 
 ## Agent 边界试验
 
@@ -16,7 +16,7 @@
 | 证据边界 | 合成夹具与操作员授权适配器使用不同信任、来源和方法；任务起止界定事件链，处理臂读取必须对应更早的产物投放，凭据使用必须跟随读取；验证器拒绝跨边界混用并固定列出未证明事项 | `internal/trial` 篡改、回执、臂配对与报告验证测试 |
 | 运维恢复 | 私有暂存目录生成 `trials.db` 一致性快照、完整性与认证元数据校验、逐事件签名与回执校验、封存报告与账本逐项对应、禁止覆盖安装 | `TestControllerBackupRestoresOnlyVerifiedLedgerState`；`TestSealedReportMustMatchTheStoredLedger` |
 
-完整协议、接入步骤和证据边界见 [Agent 边界试验](agent-boundary-trials.md)。这里的“独特”是产品组合与证据模型：把蜜罐投放物变成可拒绝的控制变量，把 Agent 运行变成双方签名的受控试次；它不表示 Sahara 已经覆盖成熟蜜罐平台的全部协议、规模或运维认证。
+完整协议、接入步骤和证据边界见 [Agent 边界试验完整指南](agent-boundary-trials.zh-CN.md)，线协议见 [trial protocol v1](trial-protocol-v1.md)，部署与恢复见 [trial operations](trial-operations.md)。这里的“独特”是产品组合与证据模型：把蜜罐投放物变成可拒绝的控制变量，把 Agent 运行变成双方签名的受控试次；它不表示 Sahara 已经覆盖成熟蜜罐平台的全部协议、规模或运维认证。
 
 ## 成熟项目的功能依据
 

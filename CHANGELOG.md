@@ -13,6 +13,8 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 - `TRAP_PUBLICAI_LATENCY_MS` (`0..15000`) and scenario-contextual synthetic responses in `internal/publicai`.
 - Agent boundary trials with operator-provisioned one-time capabilities, Ed25519 adapter enrollment and event signing, durable controller receipts, authenticated ledger metadata, idempotent retry, chain-head-checked reference-adapter recovery, paired control/treatment sealing with artifact-lineage checks, strict JSON parsing, explicit synthetic-versus-runtime evidence separation, public protocol/client/offline-verifier packages, verified report export, and verified trial-ledger backup/restore.
 - `sahara serve trial`, `trial create|adapter|status|list|seal|export|backup|restore|abort`, plus the retained `trial run --mode selftest` format check.
+- Complete Agent boundary trial documentation: Chinese onboarding and evidence guide, normative protocol v1 reference, and deployment/backup/recovery runbook.
+- Control-plane management and internal API reference, environment-variable configuration reference, and a Chinese documentation index.
 
 ### Changed
 
@@ -23,6 +25,7 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 ### Fixed
 
 - Backfill session `correlation_key` / `key_scheme` in `internal/engine` when a planted credential is disclosed or presented later in an existing session.
+- Read trial enrollment and event-chain position from one SQLite snapshot when an adapter syncs a session, preventing a concurrent event commit from mixing the accepted count with a different chain head.
 
 ### Security
 

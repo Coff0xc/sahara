@@ -23,6 +23,7 @@ Current release **2.10.1** (schema 11). One Go binary, distroless image. The Pyt
 - **Low-interaction extras** — Redis, FTP, MySQL, SMTP listeners for opportunistic scans
 - **One hub, up to 20 Linux nodes** — per-node tokens (hub stores digests), encrypted SQLite outbox, optional cluster correlation key
 - **Workbench** — sessions, source allowlists, ATT&CK-style labels, HMAC-signed investigation packs (200 events per page)
+- **Controlled Agent boundary trials** — an opt-in trial service with one-time adapter capabilities, Ed25519-signed observations, durable receipts, paired control/treatment executions, and reports verified offline. It records adapter-submitted observations; it is not an Agent identity classifier or runtime attestation system.
 - **Deploy files** — Compose, nftables egress, standalone provision, optional HTTPS admin gateway
 
 Runtime image has **no** Python, Cowrie, Twisted, or host shell.
@@ -54,9 +55,13 @@ flowchart LR
     op[Operator] -->|SSH tunnel or admin HTTPS| ui[Workbench]
     ui --> hub
     hub --> db[(SQLite WAL)]
+    operator[Trial operator and controlled runtime] -. optional trial workflow .-> trial[Trial protocol service]
+    trial --> trialdb[(Separate trial ledger)]
 ```
 
 The hub never shares disks with nodes. Nodes never hold the admin token or the audit key. Ingest TLS does not expose the management API.
+
+The optional Agent trial service is a separate listener and ledger. Trial provisioning, sealing, and ledger operations use the operator CLI; adapters submit only the public trial protocol.
 
 ## Ports (defaults)
 
@@ -66,6 +71,7 @@ The hub never shares disks with nodes. Nodes never hold the admin token or the a
 | public | 2222 | SSH decoy (leave host SSH on 22) |
 | public | 6379 / 2121 / 3306 / 2525 | Redis / FTP / MySQL / SMTP lures |
 | loopback | 9000 | Workbench — tunnel only |
+| loopback | 9085 | Optional Agent trial protocol service |
 | public TLS | 443 / 8443 | Optional admin HTTPS / AI path via [deploy/admin-https.md](deploy/admin-https.md) |
 | nodes → hub | 9443 | HTTPS ingest |
 
@@ -107,7 +113,7 @@ chmod 600 hub.env
 
 `init` writes tokens into `hub.env` and **does not print them**. Do not commit that file.
 
-**Run it for real** on a dedicated host: [deploy/standalone.md](deploy/standalone.md). Split hub/nodes: `deploy/compose.hub.yaml` + `deploy/compose.node.yaml`. Day-to-day commands: [docs/usage.md](docs/usage.md).
+**Run it for real** on a dedicated host: [deploy/standalone.md](deploy/standalone.md). Split hub/nodes: `deploy/compose.hub.yaml` + `deploy/compose.node.yaml`. Day-to-day commands: [docs/usage.md](docs/usage.md). The optional Agent trial service uses the separate `trials` Compose profile and has its own data volume and protocol; start with the [documentation index](docs/README.md) or [trial operations runbook](docs/trial-operations.md).
 
 Same `TRAP_CORRELATION_KEY` on every node if you want one chain for a planted secret. New nodes can get a hub-derived value; old nodes you edit by hand. [docs/upgrade-2.9.md](docs/upgrade-2.9.md)
 
@@ -180,7 +186,12 @@ Production dumps, operator host files, and third-party source mirrors are **not*
 | [docs/mcp.md](docs/mcp.md) | MCP decoy |
 | [docs/public-ai-adapter.md](docs/public-ai-adapter.md) | Fake OpenAI API |
 | [docs/scenario-compiler.md](docs/scenario-compiler.md) | Scenario bundles |
-| [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Provisioned Agent boundary trials, adapter protocol, and evidence limits |
+| [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Agent boundary trials overview and evidence limits |
+| [docs/agent-boundary-trials.zh-CN.md](docs/agent-boundary-trials.zh-CN.md) | 中文完整接入、事件顺序、排障和验收指南 |
+| [docs/trial-protocol-v1.md](docs/trial-protocol-v1.md) | Trial HTTP/JSON protocol and signatures |
+| [docs/trial-operations.md](docs/trial-operations.md) | Trial deployment, backup, recovery, and incident runbook |
+| [docs/management-api.md](docs/management-api.md) | Control-plane management and internal API reference |
+| [docs/configuration.md](docs/configuration.md) | Environment and listener configuration reference |
 | [docs/metrics.md](docs/metrics.md) | `/metrics` and chain fields |
 | [docs/backup-recovery-v2.4.md](docs/backup-recovery-v2.4.md) | Backup / restore |
 | [docs/third-party.md](docs/third-party.md) | Licenses |

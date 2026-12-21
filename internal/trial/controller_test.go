@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -278,6 +279,101 @@ func TestControllerSerializesConcurrentSequenceClaims(t *testing.T) {
 	}
 	if success != 1 || conflicts != 1 {
 		t.Fatalf("concurrent claims produced %d successes and %d conflicts", success, conflicts)
+	}
+}
+
+func TestSessionUsesOneConsistentLedgerSnapshotWhileEventsArrive(t *testing.T) {
+	value := newControllerFixture(t)
+	value.enroll(t)
+
+	// Build the chain before starting the readers so the expected head for every
+	// accepted event is immutable and can be checked without synchronizing with
+	// the writer. The readers must observe either side of each commit, never a
+	// count from one snapshot and a head from another.
+	const eventCount = 256
+	events := make([]Event, eventCount)
+	heads := make(map[string]int, eventCount)
+	previous := trialprotocol.ZeroHash
+	for index := range events {
+		event := value.event(t, index+1, previous,
+			trialprotocol.ArmControl, fmt.Sprintf("control-run-%03d", index+1),
+			trialprotocol.StageTaskStarted, "start", "", "")
+		events[index] = event
+		heads[event.Hash] = index + 1
+		previous = event.Hash
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	failures := make(chan string, 1)
+	var readers sync.WaitGroup
+	for index := 0; index < 16; index++ {
+		readers.Add(1)
+		go func() {
+			defer readers.Done()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				default:
+				}
+				session, err := value.controller.Session(ctx, value.provision.CapabilityToken)
+				if err != nil {
+					if ctx.Err() != nil {
+						return
+					}
+					select {
+					case failures <- fmt.Sprintf("session read failed: %v", err):
+					default:
+					}
+					return
+				}
+				if session.ExpectedSequence != session.AcceptedEvents+1 {
+					select {
+					case failures <- fmt.Sprintf("inconsistent sequence: %+v", session):
+					default:
+					}
+					return
+				}
+				if session.AcceptedEvents == 0 {
+					if session.HeadHash != trialprotocol.ZeroHash {
+						select {
+						case failures <- fmt.Sprintf("non-empty head for empty ledger: %+v", session):
+						default:
+						}
+						return
+					}
+				} else if heads[session.HeadHash] != session.AcceptedEvents {
+					select {
+					case failures <- fmt.Sprintf("head does not match accepted count: %+v", session):
+					default:
+					}
+					return
+				}
+			}
+		}()
+	}
+
+	for _, event := range events {
+		if _, err := value.controller.RecordEvent(context.Background(), value.provision.CapabilityToken, event); err != nil {
+			cancel()
+			readers.Wait()
+			t.Fatalf("event %d was rejected: %v", event.Sequence, err)
+		}
+	}
+	cancel()
+	readers.Wait()
+	select {
+	case failure := <-failures:
+		t.Fatal(failure)
+	default:
+	}
+	final, err := value.controller.Session(context.Background(), value.provision.CapabilityToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if final.AcceptedEvents != eventCount || final.ExpectedSequence != eventCount+1 || final.HeadHash != events[eventCount-1].Hash {
+		t.Fatalf("unexpected final session: %+v", final)
 	}
 }
 

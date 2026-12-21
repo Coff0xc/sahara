@@ -1,5 +1,7 @@
 # Sahara 2.0 架构与边界
 
+本文的主图描述诱捕中心与探针的产品数据面。2.10.1 增加的 Agent 边界试验是独立的可选服务，不接入下方控制端 `/api/v1` 管理路由：它以 `TRAP_STATE_DIR/trials.db` 保存自己的账本，使用 `TRAP_AUDIT_KEY` 认证回执和报告；适配器只访问协议 v1 端点，操作员通过 CLI 创建、封存、导出和恢复。部署与边界详见[试验运维手册](trial-operations.md)。
+
 ## 部署单元
 
 ```mermaid

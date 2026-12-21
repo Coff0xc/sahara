@@ -28,6 +28,8 @@ Sahara 是一款面向自主 AI Agent 及其他攻击者的**防御型蜜罐**�
 
 运行镜像里**没有** Python、Cowrie、Twisted、宿主 shell。
 
+试验服务是可选的独立 HTTP 服务，使用自己的账本卷与协议；它只接收受控运行时适配器提交的观测，不负责给访问者判定 AI 身份，也不证明适配器观测完整。完整入口见[中文文档导航](docs/README.zh-CN.md)。
+
 ## 它不是什么
 
 | 容易误会的说法 | 实际情况 |
@@ -55,9 +57,13 @@ flowchart LR
     op[运维] -->|SSH 隧道或管理 HTTPS| ui[工作台]
     ui --> hub
     hub --> db[(SQLite WAL)]
+    op[试验操作员和受控运行时] -. 可选试验流程 .-> trial[试验协议服务]
+    trial --> trialdb[(独立试验账本)]
 ```
 
 中心和节点不共享磁盘。节点没有管理员令牌、也没有审计密钥。采集 TLS 不开放管理 API。
+
+可选 Agent 边界试验服务使用独立监听和账本。创建、封存及账本操作由操作员 CLI 执行；适配器只调用公开试验协议。
 
 ## 默认端口
 
@@ -126,6 +132,8 @@ sahara trial export --output REPORT.json TRIAL_ID
 sahara trial abort --reason TEXT TRIAL_ID
 sahara trial backup --output trials-backup.db
 sahara trial restore --input trials-backup.db --state-dir DIR
+sahara trial run --mode selftest --output REPORT.json
+sahara trial verify REPORT.json
 sahara backup DESTINATION
 sahara restore SOURCE
 sahara verify-report REPORT.json
@@ -179,7 +187,12 @@ third_party/        Go 依赖许可文本
 | [docs/mcp.md](docs/mcp.md) | MCP 诱饵 |
 | [docs/public-ai-adapter.md](docs/public-ai-adapter.md) | 假 OpenAI API |
 | [docs/scenario-compiler.md](docs/scenario-compiler.md) | 场景包 |
-| [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Agent 边界试验、适配器协议与证据边界 |
+| [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Agent 边界试验英文概述与证据边界 |
+| [docs/agent-boundary-trials.zh-CN.md](docs/agent-boundary-trials.zh-CN.md) | 中文完整接入、事件顺序、排障和验收指南 |
+| [docs/trial-protocol-v1.md](docs/trial-protocol-v1.md) | 试验 HTTP/JSON 协议与签名规则 |
+| [docs/trial-operations.md](docs/trial-operations.md) | 试验部署、备份恢复和事故处置手册 |
+| [docs/management-api.md](docs/management-api.md) | 控制端管理与节点内部 API 参考 |
+| [docs/configuration.md](docs/configuration.md) | 环境变量和监听配置参考 |
 | [docs/metrics.md](docs/metrics.md) | `/metrics` 与关联链 |
 | [docs/backup-recovery-v2.4.md](docs/backup-recovery-v2.4.md) | 备份恢复 |
 | [docs/third-party.md](docs/third-party.md) | 许可 |

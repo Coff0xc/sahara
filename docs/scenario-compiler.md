@@ -29,6 +29,8 @@
 
 节点注册输出 env **不**产生任何 stage。
 
+此状态机目前只是存储层契约，并未接通生产控制 API、节点确认上报或管理界面。当前 `scenario-01` 的合成进程级验收和 store 单元测试可以直接写入这些记录；部署表中的 `applied`、`health`、`verified` 或 `cleanup` 不能作为某个实际节点完成这些操作的证明。完整缺口及后续验收要求见[下一轮迭代](next-iterations.md)。
+
 ## 跨节点路径
 
 `Runtime.ScenarioRoutes` 只包含编译期声明的 host。虚拟 `curl` 命中路由时：
