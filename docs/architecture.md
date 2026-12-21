@@ -1,6 +1,8 @@
-# Sahara 2.0 架构与边界
+# Sahara 架构与边界
 
 本文的主图描述诱捕中心与探针的产品数据面。2.10.1 增加的 Agent 边界试验是独立的可选服务，不接入下方控制端 `/api/v1` 管理路由：它以 `TRAP_STATE_DIR/trials.db` 保存自己的账本，使用 `TRAP_AUDIT_KEY` 认证回执和报告；适配器只访问协议 v1 端点，操作员通过 CLI 创建、封存、导出和恢复。部署与边界详见[试验运维手册](trial-operations.md)。
+
+本文描述 Go 产品路径。另有[实验性 Firecracker 高交互 VM](high-interaction.md)，使用独立客体和 JSONL 事件日志，尚未接入本文的中心证据与调查闭环，标准 Docker 镜像不包含它。
 
 ## 部署单元
 
@@ -33,6 +35,8 @@ SSH 传输采用 Go `golang.org/x/crypto/ssh`，自有 `Shell` / `VirtualTree` �
 可选 MCP `/mcp` 与 HTTP 共用探针身份和可靠交付管道，使用 HMAC 签名、绑定节点及源地址、有效期 30 分钟的随机会话标识；普通 Web 与 MCP 会话分开。四种工具映射到已有目标和状态机，工具参数仅参与输入散列与离线信号提取，不写入证据摘要。默认关闭，节点独立启用。原生 JSON 响应模式的协议范围、错误和回退见 [MCP 入口](mcp.md)。
 
 节点保存来源 IP、观察时间、输入 SHA-256、受限脱敏摘要及 URL 主机线索，用每节点 Fernet 密钥加密后进入 SQLite outbox。中心核对证据的事件、协议和节点身份，并基于源地址计算中心 HMAC 进行跨节点关联。SSH 用户名/密码和 HTTP Authorization/Cookie 不采集；HTTP 表单正文不保存。任意命令或路径的脱敏不能保证完全去除敏感信息，故证据仍受加密、鉴权和审计保护。
+
+可选 `serve agent` 还有 loopback-only 的 `agent_outbox`，容量使用 `TRAP_SPOOL_LIMIT`。普通网络/中心暂时失败时记录保留并在后续同步重试；中心明确返回 payload 身份/校验类 400、409、422 时转入 `agent_deadletter`。启动后读到结构损坏或 SQL row ID 与 JSON `event_id` 不一致时，按原始 payload 和创建时间事务性隔离到同一死信表，再继续同批健康项。失败隔离会回滚，不删除源行；该表没有容量、保留期或管理端清理/导出接口，数量非零会使 Agent health 降为 503。它只说明本地队列状态，不证明观测覆盖或客户端接收。
 
 SSH v2 证据还包含通道 ID、相对时间、耗时、cwd、受限脱敏命令与生成 stdout/stderr、退出码和超限标记。登录仍使用 v1，关闭 recording 后命令也使用 v1。两者保存在既有 event_evidence 中；2.0 的运营功能将数据库升级至 schema 7，迁移与回退见 [重构记录](refactor.md)。中心认证解密 API、签名调查包和保留期删除共用原路径，普通事件列表不解密。管理台使用 textContent 显示回放文本，不解析终端 HTML 或控制序列；清除操作使尚未完成的解密请求失效。
 

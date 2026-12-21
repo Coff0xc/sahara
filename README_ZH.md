@@ -47,6 +47,8 @@ Sahara 是一款面向自主 AI Agent 及其他攻击者的**防御型蜜罐**�
 
 要带 Elastic 的全家桶用 T-Pot。要把 SSH 代理进真实 jail 用 Cowrie proxy。Sahara 专注于有状态、面向 AI Agent 的诱饵，加密证据和小规模集群。
 
+仓库另含[实验性 Firecracker 路径](docs/high-interaction.md)，运行真实客体系统。它是有独立前置条件和事件日志的 staging 实验，标准镜像与 Compose 不会启动它。
+
 ## 结构
 
 ```mermaid
@@ -140,7 +142,7 @@ sahara verify-report REPORT.json
 sahara version
 ```
 
-完整列表：`sahara help`。
+完整命令、参数、输入输出和密钥来源见 [CLI 参考](docs/cli.md)。`sahara help` 输出简版总览。
 
 调查包在**中心**（或已有审计密钥的机器）上校验。不要把审计密钥寄出去。
 
@@ -183,9 +185,13 @@ third_party/        Go 依赖许可文本
 | [docs/architecture.md](docs/architecture.md) | 信任边界 |
 | [docs/product-capabilities.md](docs/product-capabilities.md) | 做了什么、没做什么 |
 | [docs/usage.md](docs/usage.md) | 操作手册 |
+| [docs/cli.md](docs/cli.md) | 完整命令参考 |
 | [deploy/standalone.md](deploy/standalone.md) | 单机安装 |
 | [docs/mcp.md](docs/mcp.md) | MCP 诱饵 |
 | [docs/public-ai-adapter.md](docs/public-ai-adapter.md) | 假 OpenAI API |
+| [docs/ai-decoy-v2.4.md](docs/ai-decoy-v2.4.md) | 独立 AI 诱饵与加密证据库 |
+| [docs/narrative-chains.md](docs/narrative-chains.md) | 可选多步业务叙事 |
+| [docs/high-interaction.md](docs/high-interaction.md) | 实验性 Firecracker 客体 |
 | [docs/scenario-compiler.md](docs/scenario-compiler.md) | 场景包 |
 | [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Agent 边界试验英文概述与证据边界 |
 | [docs/agent-boundary-trials.zh-CN.md](docs/agent-boundary-trials.zh-CN.md) | 中文完整接入、事件顺序、排障和验收指南 |
@@ -198,6 +204,8 @@ third_party/        Go 依赖许可文本
 | [docs/third-party.md](docs/third-party.md) | 许可 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本 |
 | [SECURITY.md](SECURITY.md) | 漏洞报告 |
+
+全部现行主题与历史记录见[中文文档导航](docs/README.zh-CN.md)。
 
 ## 开发
 

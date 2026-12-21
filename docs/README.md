@@ -17,13 +17,18 @@ The [root README](../README.md) explains the product and quick start. The [Chine
 | Document | Contents |
 | --- | --- |
 | [Configuration reference](configuration.md) | Environment variables, defaults, role and loading boundaries |
+| [Complete CLI reference](cli.md) | Commands, flags, key sources, output and write boundaries |
 | [Control management API](management-api.md) | Authenticated control API, node-internal API, pagination and sensitive operations |
 | [Metrics](metrics.md) | Prometheus metrics and chain fields |
 | [MCP decoy](mcp.md) | Optional probe-side MCP protocol |
 | [OpenAI-compatible decoy](public-ai-adapter.md) | Synthetic `/v1/chat/completions` API |
+| [Independent AI decoy and journal](ai-decoy-v2.4.md) | `serve aidecoy`, hashed gateway credentials, durable encrypted evidence |
+| [Business narrative chain](narrative-chains.md) | `ops-portal` discovery, policy toggle and credential handoff |
 | [Scenario compiler](scenario-compiler.md) | Scenario bundle authoring, validation, and current deployment boundary |
 | [Terminal](terminal.md) | SSH implementation and virtual filesystem |
 | [Source investigation](source-investigation.md) | Source-address access, allowlists, and containment boundaries |
+| [Capture and connection records](capture-completion.md) | Discovery links, text commands, SSH lifecycle and response outcomes |
+| [Experimental high-interaction VM](high-interaction.md) | Separate Firecracker staging path; integration and acceptance limits |
 
 The Agent trial service is a separate opt-in interface and ledger, not a route on the management API. Its [trial protocol](trial-protocol-v1.md) is distinct from the MCP and OpenAI-compatible decoys.
 
@@ -51,14 +56,24 @@ Trial reports attest to the signed observations and controller receipts represen
 | [Evidence policy](evidence/README.md) | Why deployment and raw evidence bundles are not public |
 | [Third-party notices](third-party.md) | Runtime and bundled dependency license inventory |
 | [Changelog](../CHANGELOG.md) | Public change history |
+| [Source maintenance](source-maintenance.md) | Go runtime, retained Python compatibility oracle and release contents |
+| [Contributing](../CONTRIBUTING.md) | Build, formatting, checks and contribution rules |
 
 ## Research, verification, and historical records
 
 | Area | Documents |
 | --- | --- |
-| Current product/research assessment | [Assessment](research-v2.5/assessment.md), [function coverage](research-v2.5/function-coverage.md), [vendor landscape](research-v2.5/vendor-landscape.md), [fingerprint review](research-v2.5/fingerprint-review.md), [reference integration](reference-integration.md) |
+| Historical v2.5 assessment | [Assessment](research-v2.5/assessment.md), [function coverage](research-v2.5/function-coverage.md), [vendor landscape](research-v2.5/vendor-landscape.md), [fingerprint review](research-v2.5/fingerprint-review.md) |
+| Design references | [Research-to-module mapping](reference-integration.md), [research overview](research.md), [dated research](research-2026-11-25.md) |
 | Planned delivery | [Next iterations](next-iterations.md) |
 | Earlier reliability and verification | [Reliability v2.4](reliability-v2.4.md), [deploy acceptance history](deploy-acceptance.md), [verification record](verification.md) |
-| Older release material | Files named `release-v2.*.md`, `acceptance-v2.*.md`, `quality-v2.*.md`, and dated `*-2026-11-25.md` are historical snapshots; they may refer to private or unpublished evidence. |
+| v2.4 records | [Release](release-v2.4.md), [acceptance](acceptance-v2.4.md), [AI quality](quality-ai-v2.4-review.md), [production review](production-review-v2.4.md) |
+| v2.4.1 records | [Quality](quality-v2.4.1.md), [acceptance](acceptance-v2.4.1.md) |
+| v2.5 records | [Release](release-v2.5.md), [acceptance](acceptance-v2.5.md), [key lifecycle](research-v2.5/evidence-key-lifecycle.md), [HTTP review](research-v2.5/review-http.md), [keyring review](research-v2.5/review-keyring.md), [terminal review](research-v2.5/review-terminal-status.md) |
+| Earlier implementation reviews | [Go migration](refactor.md), [targeted review](review-2026-11-25.md), [implementation review](implementation-review-2026-11-25.md) |
+| Capture and comparison snapshots | [Capture diagnosis](capture-diagnosis-2026-11-25.md), [decoy comparison](decoy-comparison-2026-11-25.md), [external compatibility lessons](true-referees.md) |
+| Unexecuted collection plan | [Public capture window](public-window-plan.md) |
 
 Historical acceptance records describe the execution and artifacts available at the time. They are not proof that another machine, build, release, or present-day deployment has passed the same checks.
+
+References to withheld evidence lead to the [public evidence policy](evidence/README.md). Original archive locations are retained in link titles; the files themselves are not published.

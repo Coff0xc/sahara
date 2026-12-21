@@ -94,8 +94,8 @@ func TestCapacityIdempotencyConflictAndCancellation(t *testing.T) {
 	if err := j.Record(ctx, conflict); !errors.Is(err, ErrConflict) {
 		t.Fatalf("conflict: %v", err)
 	}
-	if err := j.Record(ctx, sample()); !errors.Is(err, ErrFull) {
-		t.Fatalf("capacity: %v", err)
+	if err := j.Record(ctx, sample()); !errors.Is(err, ErrFull) || !errors.Is(err, aidecoy.ErrRecorderCapacity) {
+		t.Fatalf("capacity sentinel: %v", err)
 	}
 	stats, err := j.Stats(ctx)
 	if err != nil || stats.Events != 1 || stats.Remaining != 0 {

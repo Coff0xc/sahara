@@ -21,7 +21,7 @@
   对 `/v1/chat/completions?stream=true` 逐帧解析。
 - 结果失败：最后一帧只带 `usage`，没有 `choices`/`object`，SDK 拒绝。
 - 自测全绿：手写断言只检查“有 chunk、有 [DONE]”，没有按官方客户端解析。
-- 修复：最后一帧改成合法 `chat.completion.chunk`（`choices: []` + `usage`）。
+- 修复：最后一帧改成合法 `chat.completion.chunk`（同一个 `id`、`object`、时间、模型，`choices: []` + `usage`）。新增不依赖外部 SDK 的逐帧 JSON 测试；官方 Python SDK `3.60.0` 实测通过。Node SDK 未安装，故 Node 分支为 skip，不记兼容通过。
 
 ## 可操作的规则
 
@@ -32,5 +32,5 @@
 4. 报告里引用裁判时，写明版本与日期；跳过（skip）不算通过。
 
 现有真裁判清单：`internal/terminal/credential_chain_test.go`（真实 SSH 登录）、
-`internal/publicai/sdk_compat_test.go`（官方 SDK）、`eval/deploy-acceptance/`
+`internal/publicai/sdk_compat_test.go`（可选官方 Python/Node SDK，记录各分支状态）、`eval/deploy-acceptance/`
 （真实主机/网络，待 VPS）、`eval/corpus/`（对照集，待样本）。

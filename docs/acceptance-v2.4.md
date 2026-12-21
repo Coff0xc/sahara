@@ -1,6 +1,6 @@
 # Sahara v2.4 验收记录
 
-记录日期：**2026-11-28（America/Los_Angeles）**。本轮已完成实际部署、宿主重启、重启前后隔离与场景路径验证、管理页面验证、离线备份恢复验证和定时任务安装。以下结论仅覆盖列出的检查；未执行项和首次失败保留在文末。原始证据统一保存在 [deployment-v2.4](evidence/deployment-v2.4/)，不包含访问密码、明文 API key、解密内容或完整备份。
+记录日期：**2026-11-28（America/Los_Angeles）**。本轮已完成实际部署、宿主重启、重启前后隔离与场景路径验证、管理页面验证、离线备份恢复验证和定时任务安装。以下结论仅覆盖列出的检查；未执行项和首次失败保留在文末。原始证据统一保存在 [deployment-v2.4](evidence/README.md)，不包含访问密码、明文 API key、解密内容或完整备份。
 
 ## 发布身份
 
@@ -16,7 +16,7 @@
 | Compose projects | `sahara-production`、`sahara-admin` |
 | 最终生产快照时间 | `2026-11-28T19:40:25.956506+00:00`（洛杉矶 11:40） |
 
-构建及运行身份分别见 [构建日志](evidence/deployment-v2.4/build-2.4.0-96cc6c3.log)和[生产快照](evidence/deployment-v2.4/production-acceptance.json)。镜像归档已保存到宿主之外并核对哈希；本轮未从该归档执行 `docker load` 恢复测试。
+构建及运行身份分别见 [构建日志](evidence/README.md)和[生产快照](evidence/README.md)。镜像归档已保存到宿主之外并核对哈希；本轮未从该归档执行 `docker load` 恢复测试。
 
 ## 代码与 Linux 构建验证
 
@@ -29,7 +29,7 @@
 | Linux 全包 Go 测试 | 首轮失败，调整测试容器挂载后复跑通过；见下文失败记录 |
 | 正式应用镜像构建 | 完成，镜像身份见上表 |
 
-Linux 原始记录：[首轮失败](evidence/deployment-v2.4/linux-tests-2.4.0-96cc6c3-noexec.log)、[复跑通过](evidence/deployment-v2.4/linux-tests-2.4.0-96cc6c3.log)。本地结果来自协作执行记录，未将其包装为完整 GitHub Actions 的运行结果。
+Linux 原始记录：[首轮失败](evidence/README.md)、[复跑通过](evidence/README.md)。本地结果来自协作执行记录，未将其包装为完整 GitHub Actions 的运行结果。
 
 ## 生产部署与真实重启
 
@@ -39,13 +39,13 @@ Linux 原始记录：[首轮失败](evidence/deployment-v2.4/linux-tests-2.4.0-9
 
 | 验收项 | 实际结果 |
 | --- | --- |
-| 重启前隔离检查 | `passed: true`，78 项全部通过；[报告](evidence/deployment-v2.4/isolation-before-reboot.json) |
-| 重启后隔离检查 | `passed: true`，78 项全部通过；[报告](evidence/deployment-v2.4/isolation-after-reboot.json) |
+| 重启前隔离检查 | `passed: true`，78 项全部通过；[报告](evidence/README.md) |
+| 重启后隔离检查 | `passed: true`，78 项全部通过；[报告](evidence/README.md) |
 | 检查覆盖 | 非 root、只读根文件系统、tmpfs、DNS、网络及挂载、资源限制、防火墙依赖、跨桥和出站连接等报告所列项目 |
 | 管理与蜜罐 SSH | 运维使用 22；蜜罐独立使用 2222 |
 | 内部 HTTP 监听 | 9000、9080—9083 仅绑定 loopback |
 | TLS | 443、8443 系统信任校验通过，协商 TLS 1.3；证书到期时间 `2026-12-05 10:03:48 GMT` |
-| 外部 HTTP 探测 | 80 返回 HTTP 200；9000、9080—9083 没有 HTTP 响应，记录为 `RemoteDisconnected`；[报告](evidence/deployment-v2.4/external-http-probes.json) |
+| 外部 HTTP 探测 | 80 返回 HTTP 200；9000、9080—9083 没有 HTTP 响应，记录为 `RemoteDisconnected`；[报告](evidence/README.md) |
 
 外部 HTTP 探测结合宿主绑定和防火墙检查支撑上述入口结论，不能单凭 `RemoteDisconnected` 声称裸 TCP 连接被阻断。public 网桥内仍允许服务通信；本轮未证明逐服务微隔离，也未证明排除了所有隐蔽通道。
 
@@ -55,27 +55,27 @@ Linux 原始记录：[首轮失败](evidence/deployment-v2.4/linux-tests-2.4.0-9
 
 | 批次 | run_id | 结果 |
 | --- | --- | --- |
-| 重启前完整复跑 | `d705317b30354539a847aea7add8efb3` | [10 步通过](evidence/deployment-v2.4/scenario-before-reboot.json) |
-| 重启后完整复跑 | `914fdb0ef8404598bd7fcfbffbc10902` | [10 步通过](evidence/deployment-v2.4/scenario-after-reboot.json) |
+| 重启前完整复跑 | `d705317b30354539a847aea7add8efb3` | [10 步通过](evidence/README.md) |
+| 重启后完整复跑 | `914fdb0ef8404598bd7fcfbffbc10902` | [10 步通过](evidence/README.md) |
 
-两个批次各 4 个 chat／SSE 响应 ID，全部 8 个均能关联到已落盘的 journal 事件，见[关联记录](evidence/deployment-v2.4/event-correlation.json)。生产快照包含 23 条 AI 事件，容量 100000，剩余 99977；重启前已有事件仍然保留，分类保持 `unassessed`。
+两个批次各 4 个 chat／SSE 响应 ID，全部 8 个均能关联到已落盘的 journal 事件，见[关联记录](evidence/README.md)。生产快照包含 23 条 AI 事件，容量 100000，剩余 99977；重启前已有事件仍然保留，分类保持 `unassessed`。
 
-重启后通过 Edge 实际操作管理页面，系统 TLS、外层登录、内层 token、AI 面板、证据读取、转发客户端身份、切换页面清理、退出清理和无 JavaScript 错误检查均通过，显示 23 条记录；实际产生 4 条 AI 证据读取审计。见[管理页面验收](evidence/deployment-v2.4/management-after-reboot.json)和[生产快照](evidence/deployment-v2.4/production-acceptance.json)。
+重启后通过 Edge 实际操作管理页面，系统 TLS、外层登录、内层 token、AI 面板、证据读取、转发客户端身份、切换页面清理、退出清理和无 JavaScript 错误检查均通过，显示 23 条记录；实际产生 4 条 AI 证据读取审计。见[管理页面验收](evidence/README.md)和[生产快照](evidence/README.md)。
 
 以上为带 `test_traffic: true`、run ID 及 HTTP User-Agent 标记的受控验收流量；SSH 读取还需结合测试来源及时间关联。它们不能计作真实攻击或 AI 检出统计。API 响应、持久化事件和页面显示分别有证据；事件落盘本身不保证客户端收到响应。
 
 ## 备份恢复与运行保障
 
-发布操作留有完整备份检查点 `20261128T193054Z-3b62a19d`，manifest SHA256 为 `4bcd1dd9d6ea9013c46ec3b6174f7e310d88768ce9fce735413f9a94f5d98da4`，包含四库。见[检查点记录](evidence/deployment-v2.4/pre-release-backup.json)。用于本轮离线恢复及异机保存核验的备份为 `20261128T193257Z-cd467205`，manifest SHA256 为 `1d24f669f43d3b2ade31d2b2bf6a22995a961ea98eb110ab7ff7ffd84043e1d2`。
+发布操作留有完整备份检查点 `20261128T193054Z-3b62a19d`，manifest SHA256 为 `4bcd1dd9d6ea9013c46ec3b6174f7e310d88768ce9fce735413f9a94f5d98da4`，包含四库。见[检查点记录](evidence/README.md)。用于本轮离线恢复及异机保存核验的备份为 `20261128T193257Z-cd467205`，manifest SHA256 为 `1d24f669f43d3b2ade31d2b2bf6a22995a961ea98eb110ab7ff7ffd84043e1d2`。
 
 | 验收项 | 实际结果 |
 | --- | --- |
-| 新目录离线恢复 | `restore_verified`，6 项检查通过；覆盖 manifest、四个 SQLite、场景、中心恢复及审计、AI 证据解密、队列结构和 SSH 材料；[恢复报告](evidence/deployment-v2.4/restore-verification.json) |
+| 新目录离线恢复 | `restore_verified`，6 项检查通过；覆盖 manifest、四个 SQLite、场景、中心恢复及审计、AI 证据解密、队列结构和 SSH 材料；[恢复报告](evidence/README.md) |
 | HTTP／SSH outbox | 两者均为 observations 0、encrypted_evidence 0、`key_pairing: not_tested`；空队列不能证明证据密钥配对或重投成功 |
-| 宿主之外保存 | 备份与镜像两个归档均已下载并核对 SHA256；备份 manifest 内 51 个文件哈希均通过；[归档清单](evidence/deployment-v2.4/offhost-checkpoints.json)、[异机核验](evidence/deployment-v2.4/offhost-verification.json) |
+| 宿主之外保存 | 备份与镜像两个归档均已下载并核对 SHA256；备份 manifest 内 51 个文件哈希均通过；[归档清单](evidence/README.md)、[异机核验](evidence/README.md) |
 | 备份定时器 | 已安装、启用且 active；每日 03:20 UTC，最多 15 分钟随机延迟；实际手动启动 service，退出码 0 |
 | 健康定时器 | 已安装、启用且 active；每 5 分钟检查；实际手动启动 service，退出码 0 |
-| 健康快照 | `status: ok`；备份新鲜度、磁盘、AI 容量、容器、卷和 TLS 项均为 ok；[快照](evidence/deployment-v2.4/health-status.json) |
+| 健康快照 | `status: ok`；备份新鲜度、磁盘、AI 容量、容器、卷和 TLS 项均为 ok；[快照](evidence/README.md) |
 
 备份归档 SHA256 为 `0992c0bbcd6f7b05104faa4fb87031a02e1273f7f832ac646f7d86604dc5b3b5`；镜像归档 SHA256 为 `a62147760fa79829985dd9921f18f5c472aac5dca2db74100098d7007a92c496`。恢复验证使用宿主已有的同 ID 镜像；镜像保存和下载不等于从归档加载恢复成功。
 
@@ -87,7 +87,7 @@ Linux 原始记录：[首轮失败](evidence/deployment-v2.4/linux-tests-2.4.0-9
 | --- | --- |
 | Linux 首轮测试 `exec permission denied` | 测试容器 `/tmp noexec` 阻止临时测试程序执行；只调整构建测试容器后，全包测试复跑通过。生产 `/tmp` 仍保留 `noexec,nosuid,nodev` |
 | 首次外部 SSH banner 连接失败 | 后续完整 SSH 场景成功；该次失败的准确根因未定位，不能写成已修复某个确定故障 |
-| 首次场景最后两步失败 | run ID `3e3ed34d417e4870993769cadc3bc0c3`，前 8 步通过；Web key 的 SSE 与未知 key 401 两步均报 `operation_failed`，各 5016 ms。应用及验证代码未因此改动，重启前后完整复跑均通过；准确根因仍未定位。保存的[失败记录](evidence/deployment-v2.4/first-scenario-failure.json)是实际工具结果的转录摘要，不是完整原始日志 |
+| 首次场景最后两步失败 | run ID `3e3ed34d417e4870993769cadc3bc0c3`，前 8 步通过；Web key 的 SSE 与未知 key 401 两步均报 `operation_failed`，各 5016 ms。应用及验证代码未因此改动，重启前后完整复跑均通过；准确根因仍未定位。保存的[失败记录](evidence/README.md)是实际工具结果的转录摘要，不是完整原始日志 |
 | 首次健康检查 `unknown_backup_name` | 导出的 tar 被放入备份目录；将其移到 exports 后恢复。未放宽校验器或修改代码；此项来自现场操作记录 |
 
 ## 未执行项与交付边界

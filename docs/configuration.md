@@ -47,7 +47,7 @@ Config.RequireSecrets 还会按角色要求 control 具备互不相同的 sensor
 | TRAP_HTTP_PORT | 8080 | 整数 1–65535 | HTTP sensor listener。 |
 | TRAP_SSH_PORT | 2222 | 整数 1–65535 | SSH terminal listener。 |
 | TRAP_AGENT_PORT | 9090 | 整数 1–65535 | Agent gateway listener。 |
-| TRAP_AGENT_ENABLED | true | bool | 是否启动/允许节点 Agent gateway。 |
+| TRAP_AGENT_ENABLED | true | bool | 是否启动/允许节点 Agent gateway。该 loopback 服务以单独 `agent_outbox` 重放；容量按 `TRAP_SPOOL_LIMIT`，死信详情没有管理 API。 |
 | TRAP_MCP_ENABLED | false | bool | 是否启用探针端 MCP 入口；详见 [MCP 说明](mcp.md)。 |
 | TRAP_SSH_RECORDING | true | bool | 是否记录 SSH 命令级取证。 |
 | TRAP_SSH_LIFECYCLE | true | bool | 是否新建 SSH 连接阶段观测。关闭不删除本地已排队阶段。 |
@@ -127,3 +127,5 @@ outbox-verify 命令也通过进程环境直接读取已在统一表出现的 TR
 sahara serve aidecoy 不经通用 serve role 和统一配置 loader；它使用 CLI flags：--host 默认 127.0.0.1，--port 默认 9083，--gateway 必填，--state-dir 默认 data，--max-events 默认 100000，--excerpt-bytes 默认 0（关闭摘录）。端口需在 1–65535；max-events 和 excerpt-bytes 会传给 journal/handler。TRAP_AIDECOY_EVIDENCE_KEY 与可选 TRAP_AIDECOY_TRUSTED_PROXY 仍来自进程环境。不要把 AI journal 的本地状态路径与控制端 TRAP_STATE_DIR 混为一谈。
 
 角色启动前检查必需密钥、节点/sensor ID 组合、TLS 文件配对、监听端口冲突、远端 HTTP 限制及磁盘阈值。Compose 端口映射、管理入口和部署边界见 [README](../README.md) 与 [架构说明](architecture.md)。
+
+包括备份、离线校验与所有试验命令的参数、输出和写入边界见[完整 CLI 参考](cli.md)。

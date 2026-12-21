@@ -1,8 +1,6 @@
 package publicai
 
 import (
-	"fmt"
-	"io"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -25,17 +23,9 @@ func TestOfficialSDKCompatibility(t *testing.T) {
 	defer http.Close()
 	base := http.URL + "/v1"
 
-	python := exec.Command("python", "-c", pythonSDKProbe)
-	if out, err := python.CombinedOutput(); err != nil {
-		t.Skipf("python openai SDK unavailable: %v %s", err, out)
-	}
-	nodeModules := nodeModuleDir(t)
-	if nodeModules != "" {
-		t.Logf("node SDK modules: %s", nodeModules)
-	}
-
 	pythonScript := `
 import os
+import openai
 from openai import OpenAI
 client = OpenAI(base_url=os.environ["BASE"], api_key=os.environ["KEY"])
 models = client.models.list()
@@ -45,14 +35,31 @@ assert reply.choices[0].message.content, reply
 assert reply.usage.total_tokens == reply.usage.prompt_tokens + reply.usage.completion_tokens
 stream = client.chat.completions.create(model="northstar-assistant-v1", messages=[{"role":"user","content":"stream"}], stream=True)
 chunks = list(stream)
-assert chunks and chunks[-1].choices == [] or True
+assert chunks, "stream returned no chunks"
+last = chunks[-1]
+assert last.id.startswith("chatcmpl-") and last.object == "chat.completion.chunk", last
+assert last.model == "northstar-assistant-v1" and last.choices == [], last
+assert last.usage is not None, last
+assert last.usage.prompt_tokens > 0 and last.usage.completion_tokens > 0, last.usage
+assert last.usage.total_tokens == last.usage.prompt_tokens + last.usage.completion_tokens, last.usage
 responses = client.responses.create(model="northstar-assistant-v1", input="hello")
 assert responses.output and responses.output[0].content[0].text, responses
-print("PY_OK")
+print("PY_OK openai=" + openai.__version__)
 `
-	run(t, "python", []string{"-c", pythonScript}, base, key, "")
+	t.Run("Python", func(t *testing.T) {
+		python := exec.Command("python", "-c", pythonSDKProbe)
+		if out, err := python.CombinedOutput(); err != nil {
+			t.Skipf("python openai SDK unavailable: %v %s", err, out)
+		}
+		run(t, "python", []string{"-c", pythonScript}, base, key, "")
+	})
 
-	if nodeModules != "" {
+	t.Run("Node", func(t *testing.T) {
+		nodeModules := nodeModuleDir(t)
+		if nodeModules == "" {
+			t.Skip("node openai SDK unavailable; install with npm install openai or set PUBLICAI_NODE_MODULES")
+		}
+		t.Logf("node SDK modules: %s", nodeModules)
 		nodeScript := `
 const OpenAI = require("openai");
 (async () => {
@@ -63,16 +70,20 @@ const OpenAI = require("openai");
   if (!reply.choices[0].message.content) throw new Error("chat");
   if (reply.usage.total_tokens !== reply.usage.prompt_tokens + reply.usage.completion_tokens) throw new Error("usage");
   const stream = await client.chat.completions.create({ model: "northstar-assistant-v1", messages: [{ role: "user", content: "stream" }], stream: true });
-  let seen = 0;
-  for await (const chunk of stream) { seen++; }
-  if (seen === 0) throw new Error("stream");
+  let last;
+  for await (const chunk of stream) last = chunk;
+  if (!last) throw new Error("stream returned no chunks");
+  if (!last.id.startsWith("chatcmpl-") || last.object !== "chat.completion.chunk" || last.model !== "northstar-assistant-v1") throw new Error("stream final chunk metadata");
+  if (!Array.isArray(last.choices) || last.choices.length !== 0) throw new Error("stream final chunk choices");
+  if (!last.usage || last.usage.prompt_tokens <= 0 || last.usage.completion_tokens <= 0) throw new Error("stream final chunk usage");
+  if (last.usage.total_tokens !== last.usage.prompt_tokens + last.usage.completion_tokens) throw new Error("stream final chunk token total");
   const resp = await client.responses.create({ model: "northstar-assistant-v1", input: "hello" });
   if (!resp.output || !resp.output[0].content[0].text) throw new Error("responses");
-  console.log("NODE_OK");
+  console.log("NODE_OK openai=" + require("openai/package.json").version);
 })().catch((err) => { console.error(err); process.exit(1); });
 `
 		run(t, "node", []string{"-e", nodeScript}, base, key, nodeModules)
-	}
+	})
 }
 
 const pythonSDKProbe = "import openai; print(openai.__version__)"
@@ -143,6 +154,3 @@ func TestLatencySynthesisIsRecorded(t *testing.T) {
 		t.Fatalf("latency was not recorded in evidence")
 	}
 }
-
-var _ = fmt.Sprintf
-var _ = io.EOF

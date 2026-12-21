@@ -66,4 +66,4 @@ openssl rand -hex 32
 
 - 新服务 `public-ai` 使用独立 profile，默认只监听 `127.0.0.1:9084`。
 - 对外仍由管理侧 Caddy `:8443` 的 `/v1/*` 入口代理；`aidecoy` 保留为旧路径，二者不要同时对公网开放。
-- 打开后确认：未识别 key 得到合成响应并记 `unknown_key`；预算超限返回 429；证据中无消息正文。
+- 打开后确认：未识别、过期或撤销 key 返回 `401 invalid_api_key`，尝试记录 `unknown_key` 但不提供合成内容；预算超限返回 429；证据中无消息正文。`serve publicai` 的记录是尽力而为，响应码不证明事件已经落盘。完整当前契约见[公开 AI 适配器](public-ai-adapter.md)。

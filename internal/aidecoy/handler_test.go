@@ -163,6 +163,16 @@ func TestStreamAndRecordingFailure(t *testing.T) {
 	}
 }
 
+func TestRecordingCapacityReturnsDistinctUnavailableCode(t *testing.T) {
+	h, _, rec, _, keys := fixture(t)
+	rec.err = ErrRecorderCapacity
+	w := request(h, "GET", "/v1/models", keys[0], "")
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "journal_capacity_reached") ||
+		strings.Contains(w.Body.String(), "recording_unavailable") || len(rec.events) != 0 {
+		t.Fatalf("capacity response was not distinguishable or leaked success: status=%d body=%s events=%d", w.Code, w.Body.String(), len(rec.events))
+	}
+}
+
 func TestRequestBoundariesAndDuplicateIdentity(t *testing.T) {
 	cases := []struct {
 		name, body string

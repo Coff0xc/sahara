@@ -3,6 +3,8 @@
 How to run Sahara on **your** machines. Replace `HUB_HOST` with a hostname
 you administer. This file never names a live deployment.
 
+For every command, flag, key source and write boundary, use the [CLI reference](cli.md). Environment defaults and loading rules are in [configuration](configuration.md); control routes are in the [management API reference](management-api.md).
+
 ## 0. Prove it on the build machine
 
 ```bash

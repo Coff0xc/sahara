@@ -1,12 +1,17 @@
-# 单机公网节点（v2.4）
+# 单机公网节点部署
 
-`compose.standalone.yaml` 在专用 Linux VM 上运行 `control`、HTTP `sensor`、SSH `terminal` 和 `aidecoy` 四个服务。完整首次部署使用下述 provision 脚本，同时启动 `compose.admin.yaml` 中的访问门禁与 TLS 入口。源码与 CI 检查不能替代目标宿主的隔离、TLS 和路径验收；升级和回滚详见 [v2.4 发布说明](../docs/release-v2.4.md)。
+本页对照当前 `2.10.1` 版本字符串及仓库中的 Compose/provision 脚本描述部署步骤；本轮没有在目标 Linux 主机运行 Docker、systemd、防火墙或公网验收。v2.4/v2.5 的发布与验收记录是历史基线，不能代替当前制品的部署结果。
+
+`compose.standalone.yaml` 默认在专用 Linux VM 上运行 `control`、HTTP `sensor`、SSH `terminal` 和 `aidecoy` 四个服务。完整首次部署使用下述 provision 脚本，同时启动 `compose.admin.yaml` 中的访问门禁与 TLS 入口。可选 `public-ai` profile 会额外启动 `serve publicai`，它与 `aidecoy` 是两个不同实现，见[公开 AI 适配器](../docs/public-ai-adapter.md)。Agent 边界试验使用根目录 `compose.yaml` 的独立 `trials` profile，不包含在本页四服务备份流程中，见[试验运维手册](../docs/trial-operations.md)。
+
+配置项见[配置参考](../docs/configuration.md)，命令见 [CLI 参考](../docs/cli.md)。schema 8 到 11 的迁移边界见[升级手册](../docs/upgrade-2.9.md)，早期发布/回滚约束见 [v2.4 发布说明](../docs/release-v2.4.md)。
 
 | 服务入口 | 默认端口 | 边界 |
 | --- | --- | --- |
 | 宿主管理 SSH | 22 | 保留运维入口，不改成蜜罐 |
 | HTTP 蜜罐 | 80 | 对外提供合成内容 |
 | SSH 蜜罐 | 2222 | 虚拟终端及配置诱饵 |
+| 低交互诱饵 | 6379／2121／3306／2525 | Redis／FTP／MySQL／SMTP，当前 standalone 模板随 sensor 启动并发布 |
 | HTTPS 管理入口 | 443 | 独立账号门禁，加中心管理员令牌认证 |
 | HTTPS AI API | 8443 | 合成模型列表和 chat completions，固定响应 |
 | 中心／AI 内部上游 | 9000／9083 | 仅宿主 `127.0.0.1`，不直接公开 |
@@ -44,7 +49,7 @@ TRAP_SSH_PORT=2222
 
 `TRAP_SCENARIO_DIR` 是必填完整编译目录。默认场景 `northstar` 有 `ops`（SSH）、`portal`（Web）、`inference`（AI）三个角色，诱饵 key 有效期 90 天。SSH 服务固定读取 `ops` 的虚拟文件；Web 发布后的真实地址保存在 `secrets/publications.json`，不等于场景声明的文件路径。修改场景应部署新的完整版本并校验相关文件与发布映射。
 
-AI 服务只读挂载 `gateway.json` 中的哈希凭据，独立写入 `ai-events.db`；中心以只读挂载查看证据。standalone 显式配置 `--excerpt-bytes 256`，而模块／CLI 默认 0；上线需确认是否启用这份有限脱敏摘录。journal 默认容量 100000 且初始化后固定，满额返回 503，没有自动清理／轮换或在线扩容。调用 key 可证明使用了某个投放材料，不能直接证明操作者是 AI。
+AI 服务只读挂载 `gateway.json` 中的哈希凭据，独立写入 `ai-events.db`；中心以只读挂载查看证据。standalone 显式配置 `--excerpt-bytes 256`，而模块／CLI 默认 0；上线需确认是否启用这份有限脱敏摘录。journal 默认容量 100000 且初始化后固定，满额返回 503 `journal_capacity_reached`，没有自动清理／轮换或在线扩容。一般持久化失败返回 503 `recording_unavailable`。容量耗尽时保留原库、密钥和一致快照，不要改库中容量或删除事件来恢复健康。容量和恢复流程见[AI 诱饵说明](../docs/ai-decoy-v2.4.md)。调用 key 可证明使用了某个投放材料，不能直接证明操作者是 AI。
 
 ## 网络和启动
 

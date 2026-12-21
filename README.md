@@ -45,6 +45,8 @@ Security teams who can dedicate Linux VMs to deception and need **one investigat
 
 If you need a multi-protocol appliance with Elastic, use T-Pot. If you need a high-interaction SSH proxy to a real jail, look at Cowrie proxy mode. Sahara focuses on stateful, AI-aware decoys, encrypted evidence, and small clusters.
 
+The repository also includes an [experimental Firecracker path](docs/high-interaction.md) with a real guest OS. It is a separate staging experiment with its own prerequisites and event log; the standard image and Compose services do not start it.
+
 ## How it is put together
 
 ```mermaid
@@ -140,7 +142,7 @@ sahara verify-report REPORT.json
 sahara version
 ```
 
-Full list: `sahara help`.
+Complete commands, flags, input/output and key sources: [CLI reference](docs/cli.md). `sahara help` prints a shorter overview.
 
 Verify an investigation pack **on the hub** (or a host that already has the audit key). Do not ship the audit key out.
 
@@ -182,9 +184,13 @@ Production dumps, operator host files, and third-party source mirrors are **not*
 | [docs/architecture.md](docs/architecture.md) | Trust boundaries |
 | [docs/product-capabilities.md](docs/product-capabilities.md) | Implemented vs claimed |
 | [docs/usage.md](docs/usage.md) | Operator cookbook |
+| [docs/cli.md](docs/cli.md) | Complete command reference |
 | [deploy/standalone.md](deploy/standalone.md) | Single-host install |
 | [docs/mcp.md](docs/mcp.md) | MCP decoy |
 | [docs/public-ai-adapter.md](docs/public-ai-adapter.md) | Fake OpenAI API |
+| [docs/ai-decoy-v2.4.md](docs/ai-decoy-v2.4.md) | Independent AI decoy and encrypted journal |
+| [docs/narrative-chains.md](docs/narrative-chains.md) | Optional multi-step business narrative |
+| [docs/high-interaction.md](docs/high-interaction.md) | Experimental Firecracker guest |
 | [docs/scenario-compiler.md](docs/scenario-compiler.md) | Scenario bundles |
 | [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Agent boundary trials overview and evidence limits |
 | [docs/agent-boundary-trials.zh-CN.md](docs/agent-boundary-trials.zh-CN.md) | 中文完整接入、事件顺序、排障和验收指南 |
@@ -197,6 +203,8 @@ Production dumps, operator host files, and third-party source mirrors are **not*
 | [docs/third-party.md](docs/third-party.md) | Licenses |
 | [CHANGELOG.md](CHANGELOG.md) | Releases |
 | [SECURITY.md](SECURITY.md) | Vulnerability reports |
+
+All current topics and historical records: [documentation index](docs/README.md).
 
 ## Development
 
