@@ -18,7 +18,13 @@
 `Compile` 在 `Generate` 之上做机器校验：引用完整、host 唯一解析到一个角色、端口范围、
 每个持有凭据的角色必须有到 `ai` 的 `api` 目的地，否则拒绝编译。
 
-## 部署状态机
+## 生产期望状态与节点报告
+
+schema 12 新增 `scenario_assignments`，通过管理员 API 为一个 scenario/node 记录单调递增的期望 revision、bundle SHA-256 和 CAS 版本。受管节点在常规同步时报告已加载 bundle 的 ID/revision/digest；中心从节点 bearer 身份而非请求体推断 node ID。只有报告摘要与期望 revision/hash 同时匹配时才记录 `applied`。这是一份已认证节点自报告，不是远程证明。
+
+管理端可以用 `scenario-verify` 输出的 `bundle_sha256` 创建或更新 assignment，并用 `GET /api/v1/scenario-deployments` 查看 desired/reported/applied 差异。当前仍需操作员按部署方式分发 scenario bundle，接口不推送/回滚文件；管理台也尚未接线。assignment 本身不能证明探针已启动或端到端路径有效。
+
+## 存储层部署状态
 
 `scenario_deployments(scenario_id,node_id,stage,revision)` 独立记录：
 
@@ -29,7 +35,7 @@
 
 节点注册输出 env **不**产生任何 stage。
 
-此状态机目前只是存储层契约，并未接通生产控制 API、节点确认上报或管理界面。当前 `scenario-01` 的合成进程级验收和 store 单元测试可以直接写入这些记录；部署表中的 `applied`、`health`、`verified` 或 `cleanup` 不能作为某个实际节点完成这些操作的证明。完整缺口及后续验收要求见[下一轮迭代](next-iterations.md)。
+原 `scenario_deployments` 表及 `RecordDeployment` 仍是存储层契约，由 `scenario-01` 合成验收直接写入；其中的 `health`、`verified`、`cleanup` 没有生产 API，不可作为实际节点证明。新 assignment 的 `applied` 自报告也不会写入这些旧 stage。当前没有生产 health 或真实路径验证闭环；完整剩余范围见[下一轮迭代](next-iterations.md)。
 
 ## 跨节点路径
 

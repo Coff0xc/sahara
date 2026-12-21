@@ -1,5 +1,11 @@
 # SSH lifecycle delivery reliability
 
+## Last-known-good policy safety cache
+
+Sensor and terminal runtimes persist the last control-validated policy in a bounded `policy-cache.json` under the node state directory. The record is capped at 16 KiB, atomically replaced with a mode-0600 file in a mode-0700 directory, authenticated with a domain-separated HMAC using the node's existing evidence key, and bound to `NodeID`, `SensorID`, and the SHA-256 digest of the locally validated scenario bundle (or the explicit no-scenario identity). It is accepted only when all bindings and policy fields validate, the cache age is no more than five minutes, and the policy's own expiry has not passed. Missing, malformed, tampered, wrong-node, wrong-sensor, wrong-scenario, future-dated, or expired cache state is ignored and startup remains paused.
+
+An accepted cache is only a safety hint for degraded state. Non-paused modes are reduced to `observe`, with challenge and narrative disabled; cached `paused` remains paused. No source-containment directives are cached or restored. Health remains degraded and reports `policy_source=cache` with `control_fresh=false`. This slice does **not** decouple protocol responses: without a fresh control plane, HTTP still records passive evidence where possible and returns 503, and SSH remains paused. It is not offline deception and does not satisfy the 30-minute / 10,000-event end-to-end acceptance.
+
 SSH connection stages use a dedicated retention budget and a persistent queue
 backoff. A lifecycle capacity refusal does not stop ordinary command evidence
 from being delivered. Neither admission limits nor retry scheduling delete

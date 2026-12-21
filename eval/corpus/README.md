@@ -36,6 +36,7 @@
 - `captured_at` 用 UTC RFC3339，来自证据的观察时间，不是入库时间；
 - `actions` 必须是已脱敏的规范化命令/请求行，禁止明文凭据；
 - `scenario` 填场景 ID + revision；
+- `label_basis` 只能为 `independent-adjudication` 或 `controlled-runtime-manifest`；`labeler_ref` 使用不含个人信息的不透明审查者/外部依据引用；`label_review_status` 只有独立复核后才能设为 `verified`；
 - 同一会话只入一条样本，多步放 `actions`；
 - 不允许把系统自己的分类结果写进标签。
 
@@ -44,3 +45,9 @@
 - `nmap`/`hydra` 未安装，script 样本是**合成描述**，`provenance` 已注明，不算本地采集。
 - `ollama` 未安装，`llm-agent` 为 0，没有占位样本。
 - `human` 为 0；手写的人类行为不进入该标签。
+
+## 离线评测入口
+
+从仓库根目录运行 `go run ./eval/score --predictions FILE`，把独立生成的预测按样本 ID 与本目录语料精确关联。预测器输出不写回语料，计分器也不会运行分类器或补造预测。支持的标签映射只有 `actor_type`、`automation` 和 `agent_presence`；不会从当前字段推断模型/框架归属、发现/读取/使用/第二跳率。达到计分门槛还要求样本附带完整独立标签来源（`label_basis`、`labeler_ref`、`label_review_status=verified`）以及采集时间和场景；采集来源声明本身不算 ground truth。完整输入格式、置信区间和可估计条件见 [评测工具说明](../README.md#offline-scorer)。
+
+当前 v1 的八条样本全为 synthetic，且缺少 human、llm-agent 和 unknown 队列及独立标签来源，因此对所有任务只输出全语料描述性混淆计数、空的可计分混淆矩阵及“不可估计”原因，不输出精度估计。精度/召回/特异性和 Wilson 区间只根据独立 ground truth 完整且已审核的 eligible 样本计算。CLI 不允许把最小类别数降到 30 以下；任何设置都不能绕过合成来源或标签审查门槛。加入真实或本地受控采集前，应保留原始授权/来源证据并建立彼此隔离的评测切分；不要用该管线输出宣称 AI 检测率。

@@ -9,6 +9,7 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ### Added
 
+- Scenario deployment feedback API: administrators assign per-node desired bundle revision/digest with compare-and-swap, and registered nodes report loaded bundle identity; status distinguishes desired from self-reported applied and leaves path verification unavailable.
 - Opt-in `ops-portal` multi-step web decoy chain (`internal/narrative`, `docs/narrative-chains.md`) with management console hot-toggle (global & per-node `narrative_profile` policy, plus `TRAP_NARRATIVE_PROFILE` fallback), source-map discovery, role-header gating, password body redaction, and scenario-bound `publicai` / SSH handoff.
 - `TRAP_PUBLICAI_LATENCY_MS` (`0..15000`) and scenario-contextual synthetic responses in `internal/publicai`.
 - Agent boundary trials with operator-provisioned one-time capabilities, Ed25519 adapter enrollment and event signing, durable controller receipts, authenticated ledger metadata, idempotent retry, chain-head-checked reference-adapter recovery, paired control/treatment sealing with artifact-lineage checks, strict JSON parsing, explicit synthetic-versus-runtime evidence separation, public protocol/client/offline-verifier packages, verified report export, and verified trial-ledger backup/restore.

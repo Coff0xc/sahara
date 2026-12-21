@@ -106,7 +106,7 @@ sahara scenario-verify --bundle FILE --gateway FILE
 
 `scenario generate` 两个 flags 必填、无位置参数；spec 的严格 JSON 解码上限为 `32 KiB`（文件读取上限是 `256 KiB`）。输出目录必须不存在且父目录已存在；会新建 `0700` 目录和 `0600` 文件：`bundle.json`（含明文投放凭据）、`gateway.json`（哈希凭据视图）、`spec.json` 和 `configuration-backup.zip`。不会覆盖目标文件；中途失败可能留下部分输出，使用新目录重试。不会发布场景；bundle 和 zip 应按秘密材料保管。定义见[场景编译器](scenario-compiler.md)。
 
-`scenario-verify` 要求两个 flags，不接受位置参数，不读密钥或数据库。它严格加载两文件并检查 bundle 派生 gateway 与给定 gateway 完全一致，输出 placement/credential 数。它保留 expiry/revocation 状态，不重新激活凭据，也不证明节点已经加载场景。
+`scenario-verify` 要求两个 flags，不接受位置参数，不读密钥或数据库。它严格加载两文件并检查 bundle 派生 gateway 与给定 gateway 完全一致，输出 placement/credential 数和 `bundle_sha256`。摘要是完整 bundle 的 JSON 序列化 SHA-256，用于管理员期望部署 assignment；它不证明节点已经加载场景。expiry/revocation 状态保持原样，不会重新激活凭据。管理员 API 的 assignment、节点自报告和不可用的路径验证边界见[管理 API 场景部署接口](management-api.md)。
 
 ## 中心数据与报告命令
 

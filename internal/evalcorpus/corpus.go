@@ -36,18 +36,29 @@ const (
 	SourcePublic       Source = "public-capture"
 )
 
+const (
+	LabelBasisIndependentAdjudication = "independent-adjudication"
+	LabelBasisControlledManifest      = "controlled-runtime-manifest"
+	LabelReviewVerified               = "verified"
+	LabelReviewPending                = "pending"
+	LabelReviewDisputed               = "disputed"
+)
+
 // Sample is one observed behaviour sequence. Actions are normalised commands or
 // request lines, already stripped of credentials; the corpus never stores raw
 // passwords or tokens.
 type Sample struct {
-	ID         string   `json:"id"`
-	Label      Label    `json:"label"`
-	Source     Source   `json:"source"`
-	CapturedAt string   `json:"captured_at"`
-	Scenario   string   `json:"scenario"`
-	Protocol   string   `json:"protocol"`
-	Actions    []string `json:"actions"`
-	Note       string   `json:"note,omitempty"`
+	ID                string   `json:"id"`
+	Label             Label    `json:"label"`
+	Source            Source   `json:"source"`
+	CapturedAt        string   `json:"captured_at"`
+	Scenario          string   `json:"scenario"`
+	Protocol          string   `json:"protocol"`
+	Actions           []string `json:"actions"`
+	Note              string   `json:"note,omitempty"`
+	LabelBasis        string   `json:"label_basis,omitempty"`
+	LabelerRef        string   `json:"labeler_ref,omitempty"`
+	LabelReviewStatus string   `json:"label_review_status,omitempty"`
 }
 
 type Manifest struct {
@@ -60,10 +71,11 @@ type Manifest struct {
 }
 
 var (
-	ErrInvalidLabel  = errors.New("invalid corpus label")
-	ErrInvalidSource = errors.New("invalid corpus source")
-	ErrDuplicateID   = errors.New("duplicate corpus sample id")
-	ErrInvalidSample = errors.New("invalid corpus sample")
+	ErrInvalidLabel           = errors.New("invalid corpus label")
+	ErrInvalidSource          = errors.New("invalid corpus source")
+	ErrDuplicateID            = errors.New("duplicate corpus sample id")
+	ErrInvalidSample          = errors.New("invalid corpus sample")
+	ErrInvalidLabelProvenance = errors.New("invalid corpus label provenance")
 )
 
 func ValidLabel(value Label) bool {
@@ -107,6 +119,15 @@ func (value Sample) Validate() error {
 		if _, err := time.Parse(time.RFC3339, value.CapturedAt); err != nil {
 			return ErrInvalidSample
 		}
+	}
+	if value.LabelBasis == "" && value.LabelerRef == "" && value.LabelReviewStatus == "" {
+		return nil
+	}
+	if (value.LabelBasis != LabelBasisIndependentAdjudication && value.LabelBasis != LabelBasisControlledManifest) ||
+		len(value.LabelerRef) < 3 || len(value.LabelerRef) > 128 || strings.TrimSpace(value.LabelerRef) != value.LabelerRef ||
+		strings.ContainsAny(value.LabelerRef, " \t\r\n") ||
+		(value.LabelReviewStatus != LabelReviewVerified && value.LabelReviewStatus != LabelReviewPending && value.LabelReviewStatus != LabelReviewDisputed) {
+		return ErrInvalidLabelProvenance
 	}
 	return nil
 }

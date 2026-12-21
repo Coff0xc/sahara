@@ -11,7 +11,7 @@ Sahara is a **defensive, AI-aware honeypot** for observing autonomous AI agents 
 
 It is designed to capture tool use, prompt-override attempts, and planted-credential reuse in authorized environments. It **does not identify AI with certainty**: people and scripts can produce the same signals, so labels such as `suspected_agent` are investigation leads, not verdicts.
 
-Current release **2.10.1** (schema 11). One Go binary, distroless image. The Python tree under `src/` is a 1.2 compatibility oracle and is **not** what runs in production.
+Current release **2.10.1** (schema 12). One Go binary, distroless image. The Python tree under `src/` is a 1.2 compatibility oracle and is **not** what runs in production.
 
 > Use it only on hosts you own or have **written** authorization to instrument. [LEGAL.md](LEGAL.md) · [SECURITY.md](SECURITY.md)
 

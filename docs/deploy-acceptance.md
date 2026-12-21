@@ -1,4 +1,4 @@
-# 2.10 上线 checklist（一页）
+# 2.10.1 上线 checklist（一页）
 
 日期：2026-11-30。详细步骤见 `docs/upgrade-2.9.md`；脚本体见
 `eval/deploy-acceptance/`。当前生产 2.8.0 / schema 8，**未升级**。
@@ -12,7 +12,7 @@
    写入每台节点的 `node.env`，权限 600；旧节点必须手工补，新注册节点自动获得。
 5. **逐节点升级**：先升一台，`01-build.sh` 产物一致；`docker compose up -d --wait`。
 6. **单节点验证**：
-   - `sahara version` = 2.10.0；
+   - `sahara version` = 2.10.1；
    - 启动日志无 `correlation_key_fallback`；
    - 一次真实 SSH 登录 + 一次 `/v1/chat/completions`；
    - `/api/v1/events/{id}/chain` 返回 `key_scheme=derived_v1`、`complete=true`。
@@ -23,12 +23,12 @@
 
 ## 回滚触发条件（任一即回滚）
 
-- 迁移后 `02` 任一断言失败，或 `user_version != 11`；
+- 迁移后 `02` 任一断言失败，或 `user_version != 12`；
 - 升级后中心/节点无法通过 health，或证据解密失败；
 - 控制面 5xx 持续超过 5 分钟，且队列不下降；
 - 出现跨节点串链（不同 token 合并）或 `planted_credential` 错配。
 
-**回滚方式**：schema 11 高于 2.8 已知版本，没有原地降级；停服务、恢复备份、
+**回滚方式**：schema 12 高于 2.8 已知版本，没有原地降级；停服务、恢复备份、
 回到 2.8 镜像。升级后新事件随恢复丢失，需在维护窗口说明。
 
 ## 断链窗口

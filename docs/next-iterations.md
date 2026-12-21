@@ -2,11 +2,13 @@
 
 2.5 已完成其中的 HTTP 被动离线留证、有界历史证据密钥、基本 PTY 交互与凭据状态展示，见 [本轮评估](research-v2.5/assessment.md)。以下较大闭环仍待实施：完整离线交互、归档联动、场景发布状态和对照评测；不得把已完成切片视为整轮验收通过。
 
-场景发布已有存储层基础：schema 11 的 `scenario_deployments` 表按节点分别记录 `applied`、`health`、`verified`、`cleanup` 及版本，见[场景编译器与验收](scenario-compiler.md)。目前这些记录仅由存储层测试和 `eval/scenario-01` 进程级验收写入，生产 API、节点确认上报和管理界面尚未接通；它们不能证明实际部署、健康、路径验证或清理已完成，仍属于第二轮待交付闭环。
+场景发布现在有一个生产 API 切片：schema 12 的 `scenario_assignments` 可由管理员按节点 CAS 指定期望 revision 和完整 bundle 摘要；注册节点的常规同步会自报告当前加载 revision/hash，中心只在二者匹配时显示 `applied`。这不是远程证明。管理 API 已接通，但管理界面尚未接线；配置仍由操作员分发；生产 `health` 和带事件 ID 的端到端 `verified`、失败回滚、部署清理尚未实现。旧 `scenario_deployments` 中的 health/verified/cleanup 仍仅用于存储/合成验收，不能作生产证据。见[场景编译器与验收](scenario-compiler.md)。因此第二轮仍未完成。
 
 以下是后续计划，不扩展本轮发布范围，也不代表已完成实验或获得识别准确率。先补可靠采集，再完善场景运营，最后开展对照评测；每轮沿用当前禁出站、合成内容、受控证据访问与恢复验收。服务响应保持确定性仿真，不接实时LLM执行攻击者输入，不反打。
 
 已落地的窄修复包括：AI journal 满载可由独立 503 code 区分，已满库可经验证复制到更大容量新库；Agent outbox 的 malformed / ID mismatch 行按原字节隔离并让同批健康项继续；公开 AI stream usage 末帧补齐 chunk metadata 并由 SDK/逐帧测试复核。这些切片没有完成下表所要求的 30 分钟断网、万条全链路容量、归档/恢复、死信运营和对照评测门槛。
+
+另已实现节点 last-known-good 策略安全缓存：HMAC 绑定 NodeID、SensorID 和已验证本地场景摘要，最大保留五分钟并受策略自身 TTL 限制；非暂停策略离线时降为 observe，关闭 challenge 与 narrative，不恢复来源处置指令，健康状态明确标为 control stale / cache degraded。它只避免重启后丢失经验证的安全策略状态，当前离线 HTTP 仍仅被动留证并返回 503，SSH 仍暂停；不代表协议已脱离中心，也不满足 30 分钟或 10,000 条验收。
 
 | 迭代 | 可交付内容 | 进入下一轮前的验收 |
 |---|---|---|

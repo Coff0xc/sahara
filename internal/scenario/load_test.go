@@ -64,6 +64,39 @@ func TestLoadGatewayAndBundle(t *testing.T) {
 	}
 }
 
+func TestBundleDigestIsStableAcrossLoadAndChangesWithArtifact(t *testing.T) {
+	bundle, err := Generate(testSpec(), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := BundleDigest(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.MarshalIndent(bundle, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "bundle.json")
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadBundle(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := BundleDigest(loaded)
+	if err != nil || second != first {
+		t.Fatalf("loaded formatting changed digest: %q %q %v", first, second, err)
+	}
+	changed := *loaded
+	changed.Artifacts = append([]Artifact(nil), loaded.Artifacts...)
+	changed.Artifacts[0].Content += "# changed\n"
+	if digest, err := BundleDigest(&changed); err == nil || digest != "" {
+		t.Fatal("invalid modified bundle received deployment digest")
+	}
+}
+
 func TestBundleRejectsWrongPlacementAndKey(t *testing.T) {
 	changes := map[string]func(*Bundle){
 		"swapped-contents": func(b *Bundle) {

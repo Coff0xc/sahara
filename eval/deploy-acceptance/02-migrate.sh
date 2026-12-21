@@ -13,7 +13,7 @@ PYTHON=${PYTHON:-$(command -v python || command -v python3)}
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 checks = {
-    "schema_11": d["schema_version"] == 11,
+    "schema_12": d["schema_version"] == 12,
     "legacy_delivery_unknown": d["legacy_delivery_state"] == "unknown",
     "legacy_correlation_empty": d["legacy_correlation_key"] == "" and d["legacy_key_scheme"] == "",
     "old_and_new_coexist": d["legacy_sessions_without_chain"] >= 1 and d["new_sessions_with_chain"] >= 1,

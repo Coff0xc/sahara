@@ -49,6 +49,30 @@ func TestCorpusRejectsBadLabelsAndDuplicates(t *testing.T) {
 	}
 }
 
+func TestLabelProvenanceMustBeCompleteAndExplicitlyReviewed(t *testing.T) {
+	base := Sample{ID: "capture-001", Label: LabelHuman, Source: SourceLocalCapture,
+		CapturedAt: "2026-12-20T00:00:00Z", Scenario: "scenario-a", Actions: []string{"read"}}
+	if err := base.Validate(); err != nil {
+		t.Fatalf("legacy/unannotated sample should load but remain ineligible for scoring: %v", err)
+	}
+	partial := base
+	partial.LabelBasis = LabelBasisIndependentAdjudication
+	if err := partial.Validate(); err != ErrInvalidLabelProvenance {
+		t.Fatalf("partial provenance accepted: %v", err)
+	}
+	complete := base
+	complete.LabelBasis = LabelBasisIndependentAdjudication
+	complete.LabelerRef = "reviewer-01"
+	complete.LabelReviewStatus = LabelReviewVerified
+	if err := complete.Validate(); err != nil {
+		t.Fatalf("complete verified provenance rejected: %v", err)
+	}
+	complete.LabelReviewStatus = LabelReviewPending
+	if err := complete.Validate(); err != nil {
+		t.Fatalf("pending but explicit label provenance should parse: %v", err)
+	}
+}
+
 func TestHashIsStable(t *testing.T) {
 	first, err := Hash([]Sample{{ID: "a-001", Label: LabelHuman, Source: SourcePublic, Actions: []string{"pwd"}}})
 	if err != nil {

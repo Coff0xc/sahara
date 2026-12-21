@@ -155,6 +155,9 @@ func loadTerminalScenario(runtime *sensor.Runtime, file string, roleID string) (
 			planted = append(planted, cred)
 		}
 	}
+	if err := runtime.SetLoadedScenario(bundle); err != nil {
+		return nil, err
+	}
 	return planted, nil
 }
 
