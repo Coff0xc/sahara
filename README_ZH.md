@@ -119,30 +119,31 @@ chmod 600 hub.env
 
 要跨节点串种植凭据，所有节点用同一条 `TRAP_CORRELATION_KEY`。新节点可由中心派生；旧节点手工改。[docs/upgrade-2.9.md](docs/upgrade-2.9.md)
 
-## 命令
+## 命令速览
 
-```
-sahara init [--output .env]
-sahara serve control|sensor|terminal|agent|access|publicai|gateway|trial
-sahara scenario generate --spec FILE --output DIR
-sahara trial create --harness ID --source SOURCE --boundary TEXT --provision FILE
-sahara trial adapter --provision FILE --identity FILE --observations FILE
-sahara trial status TRIAL_ID
-sahara trial list
-sahara trial seal --output REPORT.json TRIAL_ID
-sahara trial export --output REPORT.json TRIAL_ID
-sahara trial abort --reason TEXT TRIAL_ID
-sahara trial backup --output trials-backup.db
-sahara trial restore --input trials-backup.db --state-dir DIR
-sahara trial run --mode selftest --output REPORT.json
-sahara trial verify REPORT.json
-sahara backup DESTINATION
-sahara restore SOURCE
-sahara verify-report REPORT.json
-sahara version
-```
+下面是常用入口速览，不是完整参数表。serve 通用角色为 control、sensor、terminal、agent、publicai、gateway 和 trial；access 与 aidecoy 使用单独的 serve 形式。sahara help 也只输出简版，且未列 publicai/gateway。完整 flags 和写入边界见[CLI 参考](docs/cli.md)。
 
-完整命令、参数、输入输出和密钥来源见 [CLI 参考](docs/cli.md)。`sahara help` 输出简版总览。
+    sahara help
+    sahara init [--output FILE]
+    sahara serve ROLE [--host HOST] [--port PORT] [--state-dir DIR]
+    sahara serve access [--host 127.0.0.1] [--port 9082]
+    sahara serve aidecoy --gateway FILE [--host HOST] [--port PORT] [--state-dir DIR]
+    sahara scenario generate --spec FILE --output DIR
+    sahara scenario-verify --bundle FILE --gateway FILE
+    sahara backup [--state-dir DIR] DESTINATION
+    sahara restore [--state-dir DIR] SOURCE
+    sahara verify-audit [--state-dir DIR]
+    sahara verify-report [--state-dir DIR] REPORT.json
+    sahara ai-backup --database FILE --output FILE
+    sahara ai-migrate --database FILE --output NEW_FILE --max-events N
+    sahara ai-verify --database FILE
+    sahara outbox-verify --database FILE [--control-database FILE]
+    sahara terminal-health [--check-banner] [--host HOST] [--port PORT]
+    sahara health --url URL [--timeout 3s]
+    sahara trial create|adapter|status|list|seal|export|abort|backup|restore|run|verify ...
+    sahara version
+
+AI journal 满额后的离线扩容和服务切换步骤见[AI 诱饵运维说明](docs/ai-decoy-v2.4.md)。
 
 调查包在**中心**（或已有审计密钥的机器）上校验。不要把审计密钥寄出去。
 

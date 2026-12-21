@@ -146,6 +146,42 @@ class BackupTests(unittest.TestCase):
             with self.assertRaises(support.BackupError):
                 verify.outbox_result(output, expected)
 
+    def test_public_ai_uses_the_supported_outbox_schema(self):
+        path = self.root / "public-ai.db"
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE outbox(id TEXT,payload TEXT,created REAL)")
+            db.execute("INSERT INTO outbox VALUES('one','{}',1)")
+            db.commit()
+        self.assertEqual(support.db_summary(path, "public-ai")["counts"], {"outbox": 1})
+
+    def test_manifest_database_topology_is_exactly_four_or_five_services(self):
+        for services in (support.CORE_SERVICES, support.CORE_SERVICES | support.OPTIONAL_SERVICES):
+            selected = support.database_services(services)
+            manifest = {"databases": {name: {} for name in selected},
+                        "volumes": {name: name + "-data" for name in selected},
+                        "files": {"databases/" + name + ".db": {} for name in selected}}
+            self.assertEqual(set(verify.manifest_databases(manifest)), set(services))
+        for services in (support.CORE_SERVICES - {"control"},
+                         support.CORE_SERVICES | {"trials"},
+                         support.CORE_SERVICES | support.OPTIONAL_SERVICES | {"extra"}):
+            with self.assertRaisesRegex(support.BackupError, "supported_service_topology_required"):
+                support.database_services(services)
+        selected = support.database_services(support.CORE_SERVICES | support.OPTIONAL_SERVICES)
+        manifest = {"databases": {name: {} for name in selected},
+                    "volumes": {name: name + "-data" for name in selected},
+                    "files": {"databases/" + name + ".db": {} for name in selected}}
+        manifest["volumes"].pop("public-ai")
+        with self.assertRaisesRegex(support.BackupError, "backup_service_topology_mismatch"):
+            verify.manifest_databases(manifest)
+        manifest["volumes"]["public-ai"] = "public-ai-data"
+        manifest["files"]["databases/unknown.db"] = {}
+        with self.assertRaisesRegex(support.BackupError, "database_inventory_mismatch"):
+            verify.manifest_databases(manifest)
+        self.assertEqual(verify.outbox_services_for(support.database_services(support.CORE_SERVICES)),
+                         ("sensor", "terminal"))
+        self.assertEqual(verify.outbox_services_for(selected),
+                         ("sensor", "terminal", "public-ai"))
+
     def test_readonly_source_rejects_updates(self):
         path = self.root / "readonly.db"
         with closing(sqlite3.connect(path)) as db:
@@ -154,8 +190,9 @@ class BackupTests(unittest.TestCase):
             with self.assertRaises(sqlite3.OperationalError):
                 db.execute("INSERT INTO outbox VALUES('id','payload')")
 
-    def test_complete_four_database_backup_manifest_and_scene(self):
-        install = self.root / "install"
+    def _complete_backup(self, include_public_ai: bool, invalid_public_ai_scenario: bool = False):
+        profile = "with-public-ai" if include_public_ai else "four-service"
+        install = self.root / ("install-" + profile)
         install.mkdir(mode=0o700)
         (install / "backups").mkdir(mode=0o700)
         (install / "deploy").mkdir(mode=0o700)
@@ -168,7 +205,10 @@ class BackupTests(unittest.TestCase):
             (scene / name).write_text("{}")
         (install / "release.env").write_text("TEST=fixture\n")
         roots, services = {}, {}
-        for service, filename in support.DATABASES.items():
+        selected = support.database_services(
+            support.CORE_SERVICES | (support.OPTIONAL_SERVICES if include_public_ai else frozenset())
+        )
+        for service, filename in selected.items():
             root = self.root / service
             root.mkdir(mode=0o700)
             roots[service] = root
@@ -179,22 +219,54 @@ class BackupTests(unittest.TestCase):
                     db.executescript("CREATE TABLE journal_meta(id,version,capacity);INSERT INTO journal_meta VALUES(1,1,100);CREATE TABLE journal_events(id);")
                 else:
                     db.execute("CREATE TABLE outbox(id,payload,created)")
+                    if service == "public-ai":
+                        db.execute("INSERT INTO outbox VALUES('public-ai-event','{}',1)")
+                db.commit()
             services[service] = {"service": service, "running": True, "image_id": "sha256:" + "a" * 64, "mounts": []}
-            if service in ("control", "terminal", "aidecoy"):
-                services[service]["mounts"].append({"Destination": "/scenario/gateway.json" if service == "aidecoy" else "/scenario",
-                    "Type": "bind", "RW": False, "Source": str(scene / "gateway.json" if service == "aidecoy" else scene)})
+            if service in ("control", "terminal", "public-ai", "aidecoy"):
+                destination = "/scenario/gateway.json" if service == "aidecoy" else "/scenario"
+                source = scene / "gateway.json" if service == "aidecoy" else scene
+                if service == "public-ai" and invalid_public_ai_scenario:
+                    source = scene.parent / "different-scenario"
+                services[service]["mounts"].append({"Destination": destination,
+                    "Type": "bind", "RW": False, "Source": str(source)})
         (roots["terminal"] / "ssh_host_ed25519_key").write_text("synthetic key fixture")
         args = SimpleNamespace(project="fixture", skip_admin_tls=True, timeout=5)
         with mock.patch.object(production, "inspect_project", return_value=services):
             with mock.patch.object(production, "data_volume", side_effect=lambda c: (roots[c["service"]], c["service"] + "-data")):
                 with mock.patch("sys.stdout", new_callable=io.StringIO):
+                    if invalid_public_ai_scenario:
+                        with self.assertRaisesRegex(support.BackupError, "scenario_mount_mismatch"):
+                            production.produce_locked(args, install, install / "backups")
+                        return None
                     final = production.produce_locked(args, install, install / "backups")
         manifest = support.read_manifest(final)
         self.assertEqual(manifest["scenario_directory"], "secrets/scenario-v1")
-        self.assertEqual(set(manifest["databases"]), set(support.DATABASES))
+        self.assertEqual(set(manifest["databases"]), set(selected))
+        self.assertEqual(set(manifest["volumes"]), set(selected))
+        self.assertEqual(
+            verify.manifest_databases(manifest),
+            selected,
+        )
         self.assertIn("hostkeys/ssh_host_ed25519_key", manifest["files"])
         self.assertIn("secrets/scenario-v1/bundle.json", manifest["files"])
         self.assertFalse(any(path.name.startswith(".incomplete") for path in (install / "backups").iterdir()))
+        return manifest
+
+    def test_complete_four_database_backup_manifest_and_scene(self):
+        manifest = self._complete_backup(include_public_ai=False)
+        self.assertEqual(set(manifest["databases"]), set(support.CORE_SERVICES))
+
+    def test_complete_five_database_backup_includes_public_ai_outbox(self):
+        manifest = self._complete_backup(include_public_ai=True)
+        self.assertEqual(set(manifest["databases"]),
+                         set(support.CORE_SERVICES | support.OPTIONAL_SERVICES))
+        self.assertIn("public-ai", manifest["databases"])
+        self.assertIn("databases/public-ai.db", manifest["files"])
+        self.assertEqual(manifest["databases"]["public-ai"]["counts"]["outbox"], 1)
+
+    def test_public_ai_requires_the_same_readonly_scenario_mount(self):
+        self.assertIsNone(self._complete_backup(include_public_ai=True, invalid_public_ai_scenario=True))
 
 
 if __name__ == "__main__":

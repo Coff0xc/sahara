@@ -121,28 +121,29 @@ Same `TRAP_CORRELATION_KEY` on every node if you want one chain for a planted se
 
 ## CLI
 
-```
-sahara init [--output .env]
-sahara serve control|sensor|terminal|agent|access|publicai|gateway|trial
-sahara scenario generate --spec FILE --output DIR
-sahara trial create --harness ID --source SOURCE --boundary TEXT --provision FILE
-sahara trial adapter --provision FILE --identity FILE --observations FILE
-sahara trial status TRIAL_ID
-sahara trial list
-sahara trial seal --output REPORT.json TRIAL_ID
-sahara trial export --output REPORT.json TRIAL_ID
-sahara trial abort --reason TEXT TRIAL_ID
-sahara trial backup --output trials-backup.db
-sahara trial restore --input trials-backup.db --state-dir DIR
-sahara trial run --mode selftest --output REPORT.json
-sahara trial verify REPORT.json
-sahara backup DESTINATION
-sahara restore SOURCE
-sahara verify-report REPORT.json
-sahara version
-```
+The list below is a quick overview, not the full command syntax. Valid serve roles are control, sensor, terminal, agent, publicai, gateway, and trial; access and aidecoy use separate serve forms. sahara help is also a short overview and omits publicai/gateway. For all flags and write boundaries, see the [CLI reference](docs/cli.md).
 
-Complete commands, flags, input/output and key sources: [CLI reference](docs/cli.md). `sahara help` prints a shorter overview.
+    sahara help
+    sahara init [--output FILE]
+    sahara serve ROLE [--host HOST] [--port PORT] [--state-dir DIR]
+    sahara serve access [--host 127.0.0.1] [--port 9082]
+    sahara serve aidecoy --gateway FILE [--host HOST] [--port PORT] [--state-dir DIR]
+    sahara scenario generate --spec FILE --output DIR
+    sahara scenario-verify --bundle FILE --gateway FILE
+    sahara backup [--state-dir DIR] DESTINATION
+    sahara restore [--state-dir DIR] SOURCE
+    sahara verify-audit [--state-dir DIR]
+    sahara verify-report [--state-dir DIR] REPORT.json
+    sahara ai-backup --database FILE --output FILE
+    sahara ai-migrate --database FILE --output NEW_FILE --max-events N
+    sahara ai-verify --database FILE
+    sahara outbox-verify --database FILE [--control-database FILE]
+    sahara terminal-health [--check-banner] [--host HOST] [--port PORT]
+    sahara health --url URL [--timeout 3s]
+    sahara trial create|adapter|status|list|seal|export|abort|backup|restore|run|verify ...
+    sahara version
+
+For AI journal capacity migration and service cutover, see the [AI decoy operator guide](docs/ai-decoy-v2.4.md).
 
 Verify an investigation pack **on the hub** (or a host that already has the audit key). Do not ship the audit key out.
 

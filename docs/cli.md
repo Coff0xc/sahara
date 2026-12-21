@@ -142,7 +142,7 @@ sahara outbox-verify --database FILE [--control-database FILE]
 
 - `ai-backup`：要求 `TRAP_AIDECOY_EVIDENCE_KEY`。只读打开现有 journal，写不覆盖的 SQLite 一致快照。随后对快照执行 `ai-verify`。
 - `ai-verify`：要求同一 journal key；只读遍历 journal/快照，解密并核对事件及摘要绑定，不改变保留数据。不能检测数据库回滚或整行删除，需外部检查点。
-- `ai-migrate`：三个 flags 必填，不接受位置参数；使用同一 key 从**已满** source 制作私有一致快照，逐条验证后，将原 `seq`、接收时间、索引、摘要和密文原字节复制到容量为 `--max-events` 的新库。新容量必须严格大于旧库且不超过 10000000。目标父目录必须已存在，目标文件必须不存在，并需约两份数据库快照的临时磁盘空间。先停止 aidecoy 写入；该命令不修改/删除源库、不替换正在运行的 journal，也不切流量。成功后再备份并 `ai-verify` 新库，由操作员更新挂载/配置、启动服务并验证；原库保持可回退。若最终安装后父目录同步失败，命令会报告目标已安装且经过验证、但需先检查目标再重试。全量校验不能检测先前已删除记录或回滚到较早但完整有效的库，仍需独立外部检查点。
+- `ai-migrate`：三个 flags 必填，不接受位置参数；使用同一 key 从**已满** source 制作私有一致快照，逐条验证后，将原 `seq`、接收时间、索引、摘要和密文原字节复制到容量为 `--max-events` 的新库。新容量必须严格大于旧库且不超过 10000000。目标父目录必须已存在，目标文件必须不存在，并需约两份数据库快照的临时磁盘空间。先停止 aidecoy 写入；该命令不修改/删除源库、不替换正在运行的 journal，也不切流量。成功后再备份并 `ai-verify` 新库，由操作员更新挂载/配置、启动服务并验证；原库保持可回退。若最终安装后父目录同步失败，命令会报告目标已安装且经过验证、但需先检查目标再重试。全量校验不能检测先前已删除记录或回滚到较早但完整有效的库，仍需独立外部检查点。停止写入、备份新库、更新挂载和验收的 journal 满载切换流程见[独立 AI 诱饵与证据库](ai-decoy-v2.4.md)。
 - `outbox-verify`：`--database` 必填，指向现有当前结构 outbox；要求进程环境 `TRAP_EVIDENCE_KEY`。以只读方式验证 SQLite、队列字段、Observation、事件 ID 和现存加密证据；不启动节点、不发网络请求。
 - 可选 `--control-database` 还要求进程环境 `TRAP_NODE_ID`、`TRAP_AUDIT_KEY`。只读打开当前 schema 中心库，先校验审计链，再核对节点密钥历史和当前证据密钥。不会自动迁移旧库。
 
@@ -234,4 +234,3 @@ sahara-gateway [FLAGS]
 ### sahara-hivm 与 sahara-guest
 
 Firecracker 工具的运行边界见[高交互 micro-VM](high-interaction.md)。`sahara-hivm generate/scatter/ingest` 用于 staging guest 场景和 HMAC ingest，产出的 JSONL 不等于进入中心证据链；`sahara-guest` 运行在 guest 中，默认读 `/etc/sahara-guest.json`，也可用第一个位置参数指定配置。两者均不是 sahara 主二进制子命令或已完成的生产部署闭环。
-

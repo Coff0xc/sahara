@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create a restricted online backup; never print secrets or stop services.
 
-Run on the dedicated Linux Docker host as root. Four SQLite databases are
+Run on the dedicated Linux Docker host as root. Four or five SQLite databases are
 snapshotted through SQLite's backup API, not copied from live WAL files.
 """
 from __future__ import annotations
@@ -15,9 +15,9 @@ import re
 import secrets
 import sys
 
-from backup_support import (BackupError, DATABASES, command, copy_regular,
+from backup_support import (BackupError, command, copy_regular,
                             copy_tree, digest, files_in_tree, fsync_dir,
-                            no_symlinks, private_dir, regular, require,
+                            database_services, no_symlinks, private_dir, regular, require,
                             snapshot, write_json)
 
 
@@ -81,7 +81,7 @@ def produce(args) -> Path:
 
 def produce_locked(args, root: Path, backups: Path) -> Path:
     services = inspect_project(args.project)
-    require(set(services) == set(DATABASES), "four_service_profile_required")
+    selected_databases = database_services(services)
     require(all(c["running"] for c in services.values()), "all_services_must_be_running")
     images = {c["image_id"] for c in services.values()}
     require(len(images) == 1, "one_application_image_required")
@@ -90,14 +90,14 @@ def produce_locked(args, root: Path, backups: Path) -> Path:
     roots, volumes = {}, {}
     for service, container in services.items():
         roots[service], volumes[service] = data_volume(container)
-    require(len(set(roots.values())) == 4, "dedicated_data_volumes_required")
+    require(len(set(roots.values())) == len(services), "dedicated_data_volumes_required")
     tls_source, tls_volume = None, None
     if not args.skip_admin_tls:
         admin = inspect_project(args.admin_project)
         require("https" in admin and admin["https"]["running"], "tls_service_required")
         tls_source, tls_volume = data_volume(admin["https"])
         require(bool(files_in_tree(tls_source)), "tls_state_volume_empty")
-    for service, filename in DATABASES.items():
+    for service, filename in selected_databases.items():
         regular(roots[service] / filename)
     regular(roots["terminal"] / "ssh_host_ed25519_key", 65536)
     for name in ("hub.env", "node.env", "aidecoy.env"):
@@ -112,6 +112,11 @@ def produce_locked(args, root: Path, backups: Path) -> Path:
         require(path.is_relative_to(root / "secrets"), "scenario_must_be_inside_secrets")
         scenario_paths[service] = path
     require(scenario_paths["control"] == scenario_paths["terminal"] and scenario_paths["aidecoy"] == scenario_paths["control"] / "gateway.json", "scenario_mount_mismatch")
+    if "public-ai" in services:
+        mounts = [m for m in services["public-ai"]["mounts"] if m.get("Destination") == "/scenario"]
+        require(len(mounts) == 1 and not mounts[0].get("RW") and mounts[0].get("Type") == "bind", "scenario_readonly_mount_required")
+        public_ai_scenario = no_symlinks(Path(mounts[0]["Source"]))
+        require(public_ai_scenario == scenario_paths["control"], "scenario_mount_mismatch")
     for name in ("bundle.json", "gateway.json", "spec.json"):
         regular(scenario_paths["control"] / name, 1 << 20)
     scenario_relative = scenario_paths["control"].relative_to(root).as_posix()
@@ -140,7 +145,7 @@ def produce_locked(args, root: Path, backups: Path) -> Path:
     summaries = {}
     # Queue-before-center ordering retains queued events that the center may
     # acknowledge and remove while backups run. Retries may replay duplicates.
-    for service, filename in DATABASES.items():
+    for service, filename in selected_databases.items():
         destination = stage / "databases" / (service + ".db")
         summaries[service] = snapshot(roots[service] / filename, destination, service, args.timeout)
         summaries[service]["captured_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
@@ -172,7 +177,7 @@ def produce_locked(args, root: Path, backups: Path) -> Path:
     require(not final.exists(), "backup_destination_exists")
     stage.rename(final)
     fsync_dir(backups)
-    print(json.dumps({"status": "backup_complete", "backup_id": identifier, "manifest_sha256": digest(final / "manifest.json"), "databases": 4}))
+    print(json.dumps({"status": "backup_complete", "backup_id": identifier, "manifest_sha256": digest(final / "manifest.json"), "databases": len(selected_databases)}))
     return final
 
 

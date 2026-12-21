@@ -1,6 +1,7 @@
 """Shared, standard-library-only helpers for restricted production backups."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 import hashlib
 from contextlib import closing
 import json
@@ -17,9 +18,12 @@ class BackupError(Exception):
     """Messages are fixed status codes; never include paths, payloads or secrets."""
 
 
+CORE_SERVICES = frozenset({"sensor", "terminal", "aidecoy", "control"})
+OPTIONAL_SERVICES = frozenset({"public-ai"})
 DATABASES = {
     "sensor": "outbox.db",
     "terminal": "terminal-outbox.db",
+    "public-ai": "outbox.db",
     "aidecoy": "ai-events.db",
     "control": "control.db",
 }
@@ -28,6 +32,14 @@ DATABASES = {
 def require(condition: bool, code: str) -> None:
     if not condition:
         raise BackupError(code)
+
+
+def database_services(services: Iterable[str]) -> dict[str, str]:
+    """Return DB files for one supported deployment topology only."""
+    names = set(services)
+    require(names in (CORE_SERVICES, CORE_SERVICES | OPTIONAL_SERVICES),
+            "supported_service_topology_required")
+    return {service: filename for service, filename in DATABASES.items() if service in names}
 
 
 def no_symlinks(path: Path) -> Path:
@@ -160,7 +172,7 @@ def db_summary(path: Path, service: str) -> dict:
             counts = {"journal_events": db.execute("SELECT count(*) FROM journal_events").fetchone()[0], "capacity": metadata[0][1]}
             require(0 <= counts["journal_events"] <= counts["capacity"], "invalid_ai_capacity")
         else:
-            require(service in ("sensor", "terminal") and "outbox" in tables, "unsupported_outbox_schema")
+            require(service in ("sensor", "terminal", "public-ai") and "outbox" in tables, "unsupported_outbox_schema")
             counts = {"outbox": db.execute("SELECT count(*) FROM outbox").fetchone()[0]}
         return {"user_version": version, "counts": counts}
 

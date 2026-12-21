@@ -2,7 +2,7 @@
 
 本页对照当前 `2.10.1` 版本字符串及仓库中的 Compose/provision 脚本描述部署步骤；本轮没有在目标 Linux 主机运行 Docker、systemd、防火墙或公网验收。v2.4/v2.5 的发布与验收记录是历史基线，不能代替当前制品的部署结果。
 
-`compose.standalone.yaml` 默认在专用 Linux VM 上运行 `control`、HTTP `sensor`、SSH `terminal` 和 `aidecoy` 四个服务。完整首次部署使用下述 provision 脚本，同时启动 `compose.admin.yaml` 中的访问门禁与 TLS 入口。可选 `public-ai` profile 会额外启动 `serve publicai`，它与 `aidecoy` 是两个不同实现，见[公开 AI 适配器](../docs/public-ai-adapter.md)。Agent 边界试验使用根目录 `compose.yaml` 的独立 `trials` profile，不包含在本页四服务备份流程中，见[试验运维手册](../docs/trial-operations.md)。
+`compose.standalone.yaml` 默认在专用 Linux VM 上运行 `control`、HTTP `sensor`、SSH `terminal` 和 `aidecoy` 四个服务。完整首次部署使用下述 provision 脚本，同时启动 `compose.admin.yaml` 中的访问门禁与 TLS 入口。可选 `public-ai` profile 会额外启动 `serve publicai`，它与 `aidecoy` 是两个不同实现，见[公开 AI 适配器](../docs/public-ai-adapter.md)。生产备份脚本支持默认四服务拓扑，或加上正在运行的 `public-ai` 后形成五服务拓扑；后者的独立 outbox 也会进入一致快照。其他扩展服务（包括根目录 `compose.yaml` 的 Trial `trials` profile）不在支持拓扑中，见[备份恢复说明](../docs/backup-recovery-v2.4.md)与[试验运维手册](../docs/trial-operations.md)。备份验证会在隔离目录检查制品，不会把数据库安装到生产卷，也不替代真实恢复演练。
 
 配置项见[配置参考](../docs/configuration.md)，命令见 [CLI 参考](../docs/cli.md)。schema 8 到 11 的迁移边界见[升级手册](../docs/upgrade-2.9.md)，早期发布/回滚约束见 [v2.4 发布说明](../docs/release-v2.4.md)。
 
@@ -74,6 +74,6 @@ docker compose --env-file /opt/sahara/admin.env \
 
 宿主运行 `scripts/verify-deployment.py`，独立测试机运行 `scripts/verify-scenario.py`，再核对管理端证据及访问审计。验证 22 与 2222 分工、443／8443 的 TLS、9000／9083 无法外部直连，以及主机／Docker 重启后的隔离。详见 [部署复核及验收范围](../docs/production-review-v2.4.md) 和 [发布门禁](../docs/release-v2.4.md)。
 
-升级前保存中心一致快照、独立 AI journal、HTTP／SSH 队列、SSH host key、env 与证据密钥、场景／发布映射和镜像配置清单，并复制到独立受限存储及验证恢复。中心 `backup` 不会自动包含其他卷；活动 WAL 数据库也不能只复制 `.db` 文件。
+升级前保存中心一致快照、独立 AI journal、HTTP／SSH 队列、以及启用 `public-ai` 时的独立 public-ai outbox、SSH host key、env 与证据密钥、场景／发布映射和镜像配置清单，并复制到独立受限存储及验证恢复。中心 `backup` 不会自动包含其他卷；活动 WAL 数据库也不能只复制 `.db` 文件。
 
 回滚先暂停新流量并保存升级后证据；只有验证兼容时才让旧镜像读取现有数据。不兼容时将旧快照恢复到新空卷，保留升级后数据。正常停止保留卷，不使用 `down --volumes`。完整顺序与生命周期队列降级限制见 [v2.4 回滚说明](../docs/release-v2.4.md#备份与回滚)。
