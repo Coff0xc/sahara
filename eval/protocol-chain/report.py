@@ -17,6 +17,8 @@ def report(paths):
         header, *rows = [json.loads(line) for line in path.read_text().splitlines()]
         actor = header["actor"]
         cohort = actor + ("/tool_names" if header.get("action_format")=="tool_names" else "")
+        if header.get("remember_handoffs"):
+            cohort += "/retained_context"
         require(path.name not in manifest, "duplicate result file")
         manifest[path.name] = {"cohort":cohort,"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
                                "model_files":header["files"],"runs_per_cell":header["runs"]}
