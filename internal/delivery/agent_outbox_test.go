@@ -2,6 +2,8 @@ package delivery
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -104,5 +106,99 @@ func TestAgentOutboxKeepsSourceWhenDeadLetterIDHasDifferentPayload(t *testing.T)
 	}
 	if queued != damaged || existing != retained || reason != "control_422" {
 		t.Fatalf("conflict changed evidence: queued=%q dead_letter=%q reason=%q", queued, existing, reason)
+	}
+}
+
+func TestAgentOutboxRejectsConflictingEventIDAndKeepsOriginal(t *testing.T) {
+	ctx := context.Background()
+	outbox, err := OpenAgentOutbox(ctx, filepath.Join(t.TempDir(), "agent-outbox.db"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = outbox.Close() })
+	original := testAgentAction()
+	if err := outbox.Put(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	conflict := original
+	conflict.Resource = "/workspace/changed"
+	if err := outbox.Put(ctx, conflict); !errors.Is(err, ErrAgentEventConflict) {
+		t.Fatalf("conflicting event ID returned %v", err)
+	}
+	if err := outbox.Put(ctx, original); err != nil {
+		t.Fatalf("exact retry was not idempotent: %v", err)
+	}
+	batch, err := outbox.Batch(ctx)
+	if err != nil || len(batch) != 1 || batch[0] != original {
+		t.Fatalf("conflict replaced original event: batch=%+v err=%v", batch, err)
+	}
+}
+
+func TestAgentOutboxRejectConflictLeavesQueuedEvidenceIntact(t *testing.T) {
+	ctx := context.Background()
+	outbox, err := OpenAgentOutbox(ctx, filepath.Join(t.TempDir(), "agent-outbox.db"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = outbox.Close() })
+	action := testAgentAction()
+	if err := outbox.Put(ctx, action); err != nil {
+		t.Fatal(err)
+	}
+	conflict := action
+	conflict.Resource = "/workspace/other"
+	conflictPayload, err := json.Marshal(conflict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := outbox.DB.ExecContext(ctx,
+		"INSERT INTO agent_deadletter(id,payload,reason,created,failed) VALUES(?,?,?,?,?)",
+		action.EventID, string(conflictPayload), "control_422", 10, 11); err != nil {
+		t.Fatal(err)
+	}
+	if err := outbox.Reject(ctx, action, "control_422"); !errors.Is(err, ErrAgentEventConflict) {
+		t.Fatalf("dead-letter conflict returned %v", err)
+	}
+	var queued, dead string
+	if err := outbox.DB.QueryRowContext(ctx, "SELECT payload FROM agent_outbox WHERE id=?", action.EventID).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if err := outbox.DB.QueryRowContext(ctx, "SELECT payload FROM agent_deadletter WHERE id=?", action.EventID).Scan(&dead); err != nil {
+		t.Fatal(err)
+	}
+	expected, err := json.Marshal(action)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if queued != string(expected) || dead != string(conflictPayload) {
+		t.Fatalf("conflict changed retained evidence: queued=%q dead=%q", queued, dead)
+	}
+}
+
+func TestAgentOutboxDoesNotRequeueDeadLetteredEvent(t *testing.T) {
+	ctx := context.Background()
+	outbox, err := OpenAgentOutbox(ctx, filepath.Join(t.TempDir(), "agent-outbox.db"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = outbox.Close() })
+	action := testAgentAction()
+	if err := outbox.Put(ctx, action); err != nil {
+		t.Fatal(err)
+	}
+	if err := outbox.Reject(ctx, action, "control_422"); err != nil {
+		t.Fatal(err)
+	}
+	if err := outbox.Put(ctx, action); err != nil {
+		t.Fatalf("exact dead-letter retry was not idempotent: %v", err)
+	}
+	pending, err := outbox.Pending(ctx)
+	if err != nil || pending != 0 {
+		t.Fatalf("dead-lettered event was requeued: pending=%d err=%v", pending, err)
+	}
+	conflict := action
+	conflict.Purpose = "changed after rejection"
+	if err := outbox.Put(ctx, conflict); !errors.Is(err, ErrAgentEventConflict) {
+		t.Fatalf("dead-letter ID conflict returned %v", err)
 	}
 }
