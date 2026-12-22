@@ -15,10 +15,10 @@ import tarfile
 from pathlib import Path, PurePosixPath
 
 ROOT_FILES = (
-    "Dockerfile", ".dockerignore", "compose.yaml", "go.mod", "go.sum", "README.md", "LICENSE",
+    "Dockerfile", ".dockerignore", "compose.yaml", "go.mod", "go.sum", "README.md", "LICENSE", "NOTICE",
 )
-REQUIRED_ROOT_FILES = set(ROOT_FILES) - {"LICENSE"}
-SOURCE_DIRS = ("cmd", "internal", "third_party", "deploy", "scripts", "docs", ".github")
+REQUIRED_ROOT_FILES = set(ROOT_FILES) | {"pkg/trialprotocol/protocol.go", "pkg/trialclient/client.go"}
+SOURCE_DIRS = ("cmd", "internal", "pkg", "third_party", "deploy", "scripts", "docs", ".github")
 
 
 class PackageError(Exception):
@@ -108,7 +108,8 @@ def source_inventory(root: Path) -> list[tuple[str, int]]:
         regular_source(root, name)
         files[name] = int(mode, 8) & 0o777
     if not REQUIRED_ROOT_FILES <= files.keys():
-        raise PackageError("Required release source files are missing from Git")
+        missing = ", ".join(sorted(REQUIRED_ROOT_FILES - files.keys()))
+        raise PackageError(f"Required release source files are missing from Git: {missing}")
     return sorted(files.items())
 
 

@@ -30,6 +30,8 @@ jobs:
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
       - name: Vulnerability scan
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Verify standalone source archive and release notices
+        run: bash scripts/check-release-source.sh
       - name: Cross-build Linux and macOS
         run: |
           set -eu
