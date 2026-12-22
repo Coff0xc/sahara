@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/engine"
@@ -228,6 +229,9 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 	}
 	if slices.Contains(session.Signals, "job_offered") {
 		version = "behavior-v2+job-v1"
+	}
+	if slices.ContainsFunc(session.Signals, func(s string) bool { return strings.HasPrefix(s, "handoff_") }) {
+		version = "behavior-v2+handoff-v1"
 	}
 	assessment, err := assessmentTx(ctx, tx, session, explanations, sources, len(related))
 	if err != nil {

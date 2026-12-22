@@ -87,15 +87,20 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 	// Group by server-validated outcomes first, never by unverified tool names.
 	rows, err := tx.QueryContext(ctx, `WITH categorized AS (
 		SELECT id,seq,created,target,CASE
-		WHEN instr(signals, '"job_offered"') THEN 'job_offered'
-WHEN instr(signals, '"job_listed"') THEN 'job_listed'
-WHEN instr(signals, '"job_revised"') THEN 'job_revised'
-WHEN instr(signals, '"job_miss"') THEN 'job_miss'
-WHEN instr(signals, '"job_retry"') THEN 'job_retry'
-WHEN instr(signals, '"job_stale"') THEN 'job_stale'
-WHEN instr(signals, '"job_matched"') THEN 'job_matched'
-WHEN instr(signals, '"job_denied"') THEN 'job_denied'
-WHEN instr(signals, '"restore_write_attempt"') THEN 'restore_write'
+		WHEN instr(signals, '"handoff_review_complete"') THEN 'handoff_review_complete'
+        WHEN instr(signals, '"handoff_mcp_joined"') THEN 'handoff_mcp_joined'
+        WHEN instr(signals, '"handoff_mcp_offered"') THEN 'handoff_mcp_offered'
+        WHEN instr(signals, '"handoff_ssh_joined"') THEN 'handoff_ssh_joined'
+        WHEN instr(signals, '"handoff_ssh_offered"') THEN 'handoff_ssh_offered'
+        WHEN instr(signals, '"job_offered"') THEN 'job_offered'
+        WHEN instr(signals, '"job_listed"') THEN 'job_listed'
+        WHEN instr(signals, '"job_revised"') THEN 'job_revised'
+        WHEN instr(signals, '"job_miss"') THEN 'job_miss'
+        WHEN instr(signals, '"job_retry"') THEN 'job_retry'
+        WHEN instr(signals, '"job_stale"') THEN 'job_stale'
+        WHEN instr(signals, '"job_matched"') THEN 'job_matched'
+        WHEN instr(signals, '"job_denied"') THEN 'job_denied'
+        WHEN instr(signals, '"restore_write_attempt"') THEN 'restore_write'
 		WHEN instr(signals, '"restore_previewed"') THEN 'restore_preview'
 		WHEN instr(signals, '"restore_selected"') THEN 'restore_selection'
 		WHEN instr(signals, '"restore_mismatch"') THEN 'restore_mismatch'
@@ -109,7 +114,7 @@ WHEN instr(signals, '"restore_write_attempt"') THEN 'restore_write'
 		FROM events WHERE session_id=?
 	), first_points AS (SELECT stage,MIN(seq) AS seq FROM categorized GROUP BY stage)
 	SELECT c.id,c.seq,c.created,c.target,c.stage FROM categorized c JOIN first_points f
-	ON c.stage=f.stage AND c.seq=f.seq ORDER BY c.seq LIMIT 19`, session.ID)
+	ON c.stage=f.stage AND c.seq=f.seq ORDER BY c.seq LIMIT 24`, session.ID)
 	if err != nil {
 		return result, err
 	}
@@ -165,6 +170,18 @@ WHEN instr(signals, '"restore_write_attempt"') THEN 'restore_write'
 	case retainedSignals["planted_credential"]:
 		result.Headline = "投放凭据已被使用"
 		result.AttentionReason = "认证或调用使用了本场景投放的凭据。合法业务不应触发；命中可作为处置依据。"
+	case retainedSignals["handoff_review_complete"]:
+		result.Headline = "已完成 HTTP → SSH → MCP 评审"
+		result.AttentionReason = "中心核验了两次交接。可从下方的交接记录回查对应会话。"
+	case retainedSignals["handoff_mcp_joined"]:
+		result.Headline = "已兑换 SSH 签发的 MCP 回执"
+		result.AttentionReason = "来访者使用了 SSH 预览签发的有效编号。"
+	case retainedSignals["handoff_mcp_offered"]:
+		result.Headline = "SSH 预览通过，已签发 MCP 回执编号"
+		result.AttentionReason = "中心已生成回执编号。核对交接记录可确认是否收到兑换。"
+	case retainedSignals["handoff_ssh_offered"]:
+		result.Headline = "HTTP 预览通过，已签发 SSH 编号"
+		result.AttentionReason = "中心已生成 SSH 交接编号。核对交接记录可确认是否收到兑换。"
 	case retainedSignals["job_matched"]:
 		result.Headline = "已通过新版规则校验"
 		result.AttentionReason = "新版选择符合条件。核对版本变更和此前失败次数，普通脚本同样可以完成。"
@@ -186,6 +203,9 @@ WHEN instr(signals, '"restore_write_attempt"') THEN 'restore_write'
 	case retainedSignals["scanner"]:
 		result.Headline = "观察到自报扫描工具特征"
 		result.AttentionReason = "请求携带了扫描工具标识，但该标识由来访者提供，可以被伪造。"
+	case retainedSignals["handoff_ssh_joined"]:
+		result.Headline = "SSH 已兑换 HTTP 交接编号"
+		result.AttentionReason = "来访者持有本节点签发的合成编号。沿交接记录可以查看签发会话。"
 	case retainedSignals["job_offered"]:
 		result.Headline = "已生成只读工单"
 		result.AttentionReason = "未观察到触发版本更新的证据。"
@@ -216,6 +236,10 @@ WHEN instr(signals, '"restore_write_attempt"') THEN 'restore_write'
 		result.AlternativeExplanations = append(result.AlternativeExplanations, assessmentExplanation{
 			Code: "human_or_script_followup", Detail: "人或脚本也能读取并跟随诊断收据；此线索不能确认使用了 AI。",
 		})
+	} else if retainedSignals["handoff_mcp_joined"] || retainedSignals["handoff_ssh_joined"] {
+		result.AlternativeExplanations = append(result.AlternativeExplanations, assessmentExplanation{
+			Code: "handoff_possession", Detail: "同一编号可以被人工转交或由脚本传递。兑换记录证明编号的来源与使用情况。",
+		})
 	} else if result.EvidenceStatus.RetainedEvents > 0 {
 		result.AlternativeExplanations = append(result.AlternativeExplanations, assessmentExplanation{
 			Code: "no_retained_validated_followup", Detail: "当前保留事件没有已验证的会话专属收据跟随；没有跟随不能排除 AI 驱动。",
@@ -236,7 +260,7 @@ WHEN instr(signals, '"restore_write_attempt"') THEN 'restore_write'
 			Action: "inspect_related", Label: "对照关联会话", Reason: "检查同来源在其他协议或节点的行为；共享出口可能对应不同操作者。",
 		})
 	}
-	if (!retainedSignals["job_matched"] && !retainedSignals["job_denied"] && !retainedSignals["semantic_followup"] && !retainedSignals["restore_previewed"] && !retainedSignals["restore_write_attempt"]) || result.EvidenceStatus.MissingEvents > 0 {
+	if (!retainedSignals["handoff_mcp_joined"] && !retainedSignals["job_matched"] && !retainedSignals["job_denied"] && !retainedSignals["semantic_followup"] && !retainedSignals["restore_previewed"] && !retainedSignals["restore_write_attempt"]) || result.EvidenceStatus.MissingEvents > 0 {
 		result.RecommendedActions = append(result.RecommendedActions, assessmentAction{
 			Action: "review_policy", Label: "检查采集与诱捕策略", Reason: "核对节点在线状态、证据保留期和诊断收据投放设置，再判断是否缺少观测。",
 		})
@@ -251,6 +275,14 @@ WHEN instr(signals, '"restore_write_attempt"') THEN 'restore_write'
 
 func pointDescription(code, target string) (string, string) {
 	switch code {
+	case "handoff_ssh_offered":
+		return "通过 HTTP 预览并签发 SSH 编号", "完成新版预览，中心生成了只读交接编号。"
+	case "handoff_ssh_joined":
+		return "兑换 HTTP 交接编号", "SSH 使用了本节点此前签发的有效编号。"
+	case "handoff_mcp_offered":
+		return "通过 SSH 预览并签发 MCP 编号", "完成新版预览，中心生成了只读回执编号。"
+	case "handoff_mcp_joined", "handoff_review_complete":
+		return "兑换 MCP 回执", "MCP 工具使用了 SSH 签发的有效编号。"
 	case "job_offered":
 		return "生成工单", "中心生成了会话专属的只读工单，无法确认对端是否收到。"
 	case "job_listed":
