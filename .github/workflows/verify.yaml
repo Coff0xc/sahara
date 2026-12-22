@@ -118,7 +118,37 @@ jobs:
           docker compose --env-file "$fixture_env" -f deploy/compose.admin.yaml config --quiet
       - run: uv run --locked --extra dev playwright install --with-deps chromium
       - name: Two-node TLS, outage, and management gateway acceptance
-        run: uv run --locked --extra dev pytest tests/test_deployment.py tests/test_admin_gateway.py -s
+        run: |
+          results="$RUNNER_TEMP/compose-acceptance.xml"
+          if uv run --locked --extra dev pytest tests/test_deployment.py tests/test_admin_gateway.py -s --tb=short --junitxml="$results"; then
+            exit 0
+          fi
+          python - "$results" <<'PY'
+          import re
+          import sys
+          import xml.etree.ElementTree as ET
+
+          try:
+              root = ET.parse(sys.argv[1]).getroot()
+          except (OSError, ET.ParseError):
+              print("::error title=Compose acceptance::Pytest did not produce a readable test summary.")
+              sys.exit(0)
+          for case in root.iter("testcase"):
+              failure = case.find("failure")
+              if failure is None:
+                  failure = case.find("error")
+              if failure is None:
+                  continue
+              name = case.get("name", "")
+              if not re.fullmatch(r"test_[a-z0-9_]+", name):
+                  continue
+              trace = failure.text or ""
+              sites = re.findall(r"(?m)^(tests/test_(?:deployment|admin_gateway)\.py):(\d+):", trace)
+              for filename, line in dict.fromkeys(sites) or [("", "")]:
+                  location = f"file={filename},line={line}," if filename else ""
+                  print(f"::error {location}title=Compose acceptance::{name} failed.")
+          PY
+          exit 1
         env:
           RUN_CONTAINER_TESTS: '1'
           KEEP_CONTAINER_TESTS: '1'
