@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -9,6 +10,10 @@ import (
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 )
+
+// The workflow protocol uses 32-digit hex references. Mask them even if a
+// client pastes a reference into an ordinary recorded command.
+var workflowReference = regexp.MustCompile(`(?i)[0-9a-f]{32}`)
 
 func (s *connectionState) assignJobEntry() {
 	runtime := s.server.Runtime

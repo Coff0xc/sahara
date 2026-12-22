@@ -796,7 +796,14 @@ function renderReplay() {
   $("replay-position").max = String(state.recordings.length - 1); $("replay-position").value = String(state.replayIndex);
   $("replay-previous").disabled = state.replayIndex === 0; $("replay-next").disabled = state.replayIndex === state.recordings.length - 1;
   $("replay-meta").textContent = `第 ${state.replayIndex + 1} / ${state.recordings.length} 条 · 事件 ${item.seq} · 通道 ${(record.channel_id || "未记录").slice(0, 8)} · 会话 +${(record.offset_ms / 1000).toFixed(2)} 秒 · 退出码 ${record.exit_status}${record.output_truncated ? " · 输出已达上限" : ""}${record.input_rejected ? " · 输入被拒绝" : ""}`;
-  $("replay-screen").textContent = `${record.cwd} $ ${record.stdin}\n${record.stdout}${record.stderr ? `\n[stderr]\n${record.stderr}` : ""}`;
+  const action = { login: "认证登录", banner: "终端提示", command: "普通命令", directory: "读取服务目录", help: "查看帮助", queue: "请求工单", list: "列出候选", preview: "预览", submit: "尝试提交" };
+  const mode = { login: "登录", pty: "交互 PTY", exec: "非交互 exec", shell: "无 PTY shell" };
+  if (record.action) {
+    $("replay-meta").textContent += ` · ${mode[record.channel_mode] || "未知通道"} · ${action[record.action] || "未分类动作"} · 耗时 ${num(record.duration_ms)} 毫秒 · ${record.entry_shown ? "已展示入口" : record.entry_eligible ? "具备展示资格" : "无展示资格"}${record.continued ? " · 已尝试继续" : ""}`;
+  }
+  $("replay-screen").textContent = record.metadata_only
+    ? "此记录只保留脱敏阶段与状态。工单引用和未录制命令的输入输出不会显示。"
+    : `${record.cwd} $ ${record.stdin}\n${record.stdout}${record.stderr ? `\n[stderr]\n${record.stderr}` : ""}`;
 }
 function advanceReplay() {
   if (state.replayIndex >= state.recordings.length - 1) { pauseReplay(); return; }

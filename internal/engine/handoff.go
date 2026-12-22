@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,7 +58,8 @@ func (e *Engine) offerHandoff(obs model.Observation, session store.Session, poli
 		return nil, nil, err
 	}
 	if e.HandoffReady != nil && !e.HandoffReady(e.NodeID, destination) {
-		body["handoff_unavailable"] = destination
+		body["handoff_unavailable"] = true
+		slog.Debug("workflow_handoff_unavailable", "destination", destination, "node_id", e.NodeID)
 		encoded, err := json.Marshal(body)
 		if err != nil {
 			return nil, nil, err

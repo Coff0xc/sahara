@@ -307,6 +307,9 @@ func (value Config) Validate() error {
 		return errors.New("invalid SSH resource limit")
 	}
 	if value.WorkflowChainEnabled {
+		if !value.HTTPJobEnabled && !value.SSHJobEnabled && !value.MCPEnabled {
+			return errors.New("workflow chain requires at least one enabled HTTP, SSH, or MCP workflow service")
+		}
 		host, port, sshErr := net.SplitHostPort(value.WorkflowSSHAddress)
 		portNumber, portErr := strconv.Atoi(port)
 		mcp, mcpErr := url.Parse(value.WorkflowMCPURL)

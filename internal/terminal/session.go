@@ -232,6 +232,11 @@ func (state *connectionState) execute(ctx context.Context, shell *Shell, command
 		}
 		if workflow {
 			recording.ChannelMode, recording.Action = shell.channelMode, action
+			recording.CWD = workflowReference.ReplaceAllString(recording.CWD, "[reference]")
+			recording.Stdin = workflowReference.ReplaceAllString(recording.Stdin, "[reference]")
+			recording.Stdout = workflowReference.ReplaceAllString(recording.Stdout, "[reference]")
+			recording.Stderr = workflowReference.ReplaceAllString(recording.Stderr, "[reference]")
+			summaryRaw = workflowReference.ReplaceAllString(summaryRaw, "[reference]")
 			recording.EntryEligible = state.jobSampled
 			recording.EntryShown = result.Status == 0 && (action == "directory" || action == "help") && strings.Contains(result.Stdout, "opsctl queue")
 			recording.Continued = action == "queue" || action == "list" || action == "preview" || action == "submit"

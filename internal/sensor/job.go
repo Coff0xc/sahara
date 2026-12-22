@@ -54,24 +54,33 @@ func (v *Runtime) DeliverJob(ctx context.Context, peer string, obs model.Observa
 	return r, nil
 }
 
-func (v *Runtime) jobSession(peer, cookie string, open bool, now time.Time, version int) (string, string) {
+func (v *Runtime) jobSession(peer, cookie string, open bool, now time.Time, version int) (string, string, string) {
 	sign := func(s string) string {
-		return privacy.Digest(v.Config.PrivacyKey, "job-cookie-v2:"+v.Config.SensorID+":"+peer+":"+strconv.Itoa(version)+":"+s, 64)
+		return privacy.Digest(v.Config.PrivacyKey, "job-cookie-v3:"+v.Config.SensorID+":"+peer+":"+s, 64)
 	}
+	policyVersion := strconv.Itoa(version)
 	if open {
-		nonce := strconv.FormatInt(now.Unix()+900, 10) + "." + rand.Text()
+		nonce := strconv.FormatInt(now.Unix()+900, 10) + "." + policyVersion + "." + rand.Text()
 		cookie = nonce + "." + sign(nonce)
 	} else {
-		parts := strings.Split(cookie, ".")
-		if len(parts) != 3 || !hmac.Equal([]byte(parts[2]), []byte(sign(parts[0]+"."+parts[1]))) {
-			return "", ""
+		separator := strings.LastIndexByte(cookie, '.')
+		if separator < 0 {
+			return "", "", "invalid"
+		}
+		nonce, signature := cookie[:separator], cookie[separator+1:]
+		parts := strings.Split(nonce, ".")
+		if len(parts) != 3 || !hmac.Equal([]byte(signature), []byte(sign(nonce))) {
+			return "", "", "invalid"
 		}
 		expiry, err := strconv.ParseInt(parts[0], 10, 64)
 		if err != nil || expiry <= now.Unix() {
-			return "", ""
+			return "", "", "expired"
+		}
+		if parts[1] != policyVersion {
+			return "", "", "policy_changed"
 		}
 	}
-	return privacy.Digest(v.Config.PrivacyKey, "job-http-session-v1:"+cookie, 64), cookie
+	return privacy.Digest(v.Config.PrivacyKey, "job-http-session-v1:"+cookie, 64), cookie, ""
 }
 
 func (v *Runtime) serveJob(w http.ResponseWriter, r *http.Request, path string, raw []byte, peer string) bool {
@@ -89,9 +98,9 @@ func (v *Runtime) serveJob(w http.ResponseWriter, r *http.Request, path string, 
 		if active && (path == "/" || path == "/api/status") && r.URL.Path == path &&
 			(r.Method == http.MethodGet || r.Method == http.MethodHead) {
 			w.Header().Add("Vary", "Cookie")
-			session, _ := v.jobSession(peer, cookie, false, now, policy.Version)
+			session, _, _ := v.jobSession(peer, cookie, false, now, policy.Version)
 			if session == "" {
-				session, cookie = v.jobSession(peer, "", true, now, policy.Version)
+				session, cookie, _ = v.jobSession(peer, "", true, now, policy.Version)
 				setCookie(cookie)
 			}
 			if job.SampleBucket(session) < policy.SamplePercent {
@@ -151,17 +160,12 @@ func (v *Runtime) serveJob(w http.ResponseWriter, r *http.Request, path string, 
 	if !ok {
 		return reject(400)
 	}
-	session, _ := v.jobSession(peer, cookie, false, now, policy.Version)
+	session, _, reason := v.jobSession(peer, cookie, false, now, policy.Version)
 	if session == "" && open && incoming == nil {
-		session, cookie = v.jobSession(peer, "", true, now, policy.Version)
+		session, cookie, reason = v.jobSession(peer, "", true, now, policy.Version)
 		setCookie(cookie)
 	}
 	if session == "" {
-		reason := "invalid_or_changed_policy"
-		expires, _ := strconv.ParseInt(strings.SplitN(cookie, ".", 2)[0], 10, 64)
-		if expires > 0 && expires <= now.Unix() {
-			reason = "expired"
-		}
 		slog.Debug("workflow_entry_rejected", "protocol", "http", "reason", reason)
 		return reject(409)
 	}

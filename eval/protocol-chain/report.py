@@ -17,6 +17,8 @@ def report(paths):
         header, *rows = [json.loads(line) for line in path.read_text().splitlines()]
         actor = header["actor"]
         cohort = actor + ("/tool_names" if header.get("action_format")=="tool_names" else "")
+        if header.get("ssh_surface") == "exec_help":
+            cohort += "/exec_help"
         if header.get("remember_handoffs"):
             cohort += "/retained_context"
         require(path.name not in manifest, "duplicate result file")

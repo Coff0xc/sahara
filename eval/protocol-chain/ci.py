@@ -115,8 +115,9 @@ def check_ssh_channels(db, key, state):
 
 def modify(state, *, mcp=True, sample=100):
     env = state / "sensor/.env"
-    if not mcp:
-        env.write_text(env.read_text().replace("TRAP_MCP_ENABLED=true", "TRAP_MCP_ENABLED=false"))
+    original = "TRAP_MCP_ENABLED=false" if mcp else "TRAP_MCP_ENABLED=true"
+    desired = "TRAP_MCP_ENABLED=true" if mcp else "TRAP_MCP_ENABLED=false"
+    env.write_text(env.read_text().replace(original, desired))
     if sample != 100:
         with sqlite3.connect(state / "control/data/control.db") as db:
             cursor = db.execute(
@@ -172,6 +173,13 @@ def live(binaries, results):
                                 require(status == (200 if menu else 404), f"{entry}: exposure disagrees with admission")
                                 require(mode != "sample_0" or not menu, "zero-percent policy exposed an entry")
             results["passed"].append(mode)
+            if mode == "no_mcp":
+                results["stage"] = "mcp_restored"
+                with deployment(binaries, "after", work, modify, initialize=False) as (db, key):
+                    wait_capabilities(state, True)
+                    recovered = trial(db, key, "script", None, "http", "after", 1)
+                    require(recovered["handoffs"] == ["ssh", "mcp"], "restored service did not complete a new chain")
+                results["passed"].append("mcp_restored")
 
 
 def main():

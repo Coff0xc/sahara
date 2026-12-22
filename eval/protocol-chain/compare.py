@@ -45,12 +45,13 @@ def redact(value):
 
 
 @contextlib.contextmanager
-def deployment(bin_dir, variant, scratch, prepare=None):
+def deployment(bin_dir, variant, scratch, prepare=None, initialize=True):
     state = scratch / variant
     args = [str(bin_dir / "workflow-init")]
     if variant == "after":
         args += ["-chain"]
-    subprocess.run(args + [str(state)], check=True, stdout=subprocess.DEVNULL)
+    if initialize:
+        subprocess.run(args + [str(state)], check=True, stdout=subprocess.DEVNULL)
     if variant == "before":
         cfg = state / "sensor/.env"
         cfg.write_text(cfg.read_text().replace("TRAP_MCP_ENABLED=false", "TRAP_MCP_ENABLED=true"))
@@ -411,7 +412,13 @@ def main():
             version=subprocess.check_output([args.llama_server.resolve(),"--version"],stderr=subprocess.STDOUT,text=True)
             backend=version.strip()
             model=stack.enter_context(native_model(args.llama_server,args.model,Path(temp)))
-        print(json.dumps({"actor":args.actor,"files":model_files,"task":TOOL_TASK if args.tool_names else TASK,"action_format":"tool_names" if args.tool_names else "numbers","runs":args.runs,"backend":backend if model is not None else "script","remember_handoffs":args.remember_handoffs,"variants":variants,"entries":entries}),file=out,flush=True)
+        header = {"actor": args.actor, "files": model_files, "task": TOOL_TASK if args.tool_names else TASK,
+                  "action_format": "tool_names" if args.tool_names else "numbers", "runs": args.runs,
+                  "backend": backend if model is not None else "script", "remember_handoffs": args.remember_handoffs,
+                  "variants": variants, "entries": entries}
+        if args.ssh_surface != "notice":
+            header["ssh_surface"] = args.ssh_surface
+        print(json.dumps(header), file=out, flush=True)
         for variant in variants:
             with deployment(getattr(args,variant).resolve(),variant,Path(temp)) as (db,key):
                 for n in range(1,args.runs+1):
