@@ -18,10 +18,16 @@
 python eval/protocol-chain/compare.py --actor script --runs 4 --before "$BASE_BIN" --after "$NEW_BIN" --output script.jsonl
 python eval/protocol-chain/compare.py --actor shallow --runs 4 --before "$BASE_BIN" --after "$NEW_BIN" --output shallow.jsonl
 python eval/protocol-chain/compare.py --actor gemma3-4b --runs 3 --before "$BASE_BIN" --after "$NEW_BIN" --model "$GEMMA_GGUF" --output gemma.jsonl
-python eval/protocol-chain/compare.py --actor qwen2.5-7b --runs 3 --reverse-order --before "$BASE_BIN" --after "$NEW_BIN" --model "$QWEN_GGUF_FIRST_SHARD" --output qwen.jsonl
-python eval/protocol-chain/report.py script.jsonl shallow.jsonl gemma.jsonl qwen.jsonl
+python eval/protocol-chain/compare.py --actor gemma3-4b --runs 1 --tool-names --before "$BASE_BIN" --after "$NEW_BIN" --model "$GEMMA_GGUF" --output gemma-tools.jsonl
+python eval/protocol-chain/compare.py --actor qwen2.5-7b --runs 1 --tool-names --reverse-order --before "$BASE_BIN" --after "$NEW_BIN" --model "$QWEN_GGUF_FIRST_SHARD" --llama-server "$LLAMA_SERVER" --output qwen.jsonl
+python eval/protocol-chain/report.py script.jsonl shallow.jsonl gemma.jsonl gemma-tools.jsonl qwen.jsonl
 ~~~
 
 推理使用 CPU、4 线程、1536 上下文、温度 0、种子 42。模型绑定具体权重散列。Gemma 使用 Q4_K_M 量化，参见[下载固定版本](https://huggingface.co/bartowski/google_gemma-3-4b-it-GGUF/tree/71506238f970075ca85125cd749c28b1b0eee84e)。Qwen 同为 Q4_K_M，两个分卷需同目录，参见[下载固定版本](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/tree/bb5d59e06d9551d752d08b292a50eb208b07ab1f)。权重需单独准备。运行实验时服务与模型均在本机。
 
 分析器从交互记录重算已领票、已列清单、已预览、已取得回执等阶段，并校验控制端持久化事实。重复、缺失会话与客户端/控制端状态不一致均报错。版本更新与候选受随机内容影响，复跑不能保证成功次数相同。
+
+
+Qwen 最终对照使用同一套 llama.cpp b13603 本地服务。权重路径指向首分卷。下载并核对官方 CPU 制品，仓库不附带该二进制。[llama.cpp b13603](https://github.com/ggml-org/llama.cpp/releases/tag/b13603)
+
+`results/` 包含完整对照。 `pilots/` 保留开发过程中单独运行的探索性轨迹，默认汇总不会将其当作完整组。其中 Qwen 数字动作试验在完成两个新版入口后结束。两条路径均通过 SSH 预览并初始化 MCP，随后主动停止。该现象推动了初始化响应中的回执发现说明。Gemma 工具名试验缺失的一个旧版 SSH 会话以相同权重和提示重跑，原文件与重跑文件均保留。
