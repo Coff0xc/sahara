@@ -275,6 +275,10 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                 origin = f"https://localhost:{ingest_port}"
                 assert (await public.get(origin + "/api/v1/nodes")).status_code == 404
                 assert (await public.get(origin + "/internal/v1/policy")).status_code == 401
+                scenario_report = origin + "/internal/v1/scenario/report"
+                for credentials in ({}, admin):
+                    report = await public.post(scenario_report, headers=credentials, json={})
+                    assert report.status_code == 401
             node_envs = []
             scenario = scenario_dir(directory)
             for node_id in ("lab-a", "lab-b"):
@@ -289,7 +293,21 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                 assert created.status_code == 201
                 web_port, ssh_port = free_port(), free_port()
                 node_env = directory / (node_id + ".env")
-                deployment_env = created.json()["deployment_env"].replace(
+                registered_env = created.json()["deployment_env"]
+                node_token = next(
+                    line.split("=", 1)[1]
+                    for line in registered_env.splitlines()
+                    if line.startswith("TRAP_SENSOR_TOKEN=")
+                )
+                async with httpx.AsyncClient(verify=tls, trust_env=False) as public:
+                    report = await public.post(
+                        scenario_report,
+                        headers={"Authorization": f"Bearer {node_token}"},
+                        json={"scenario_id": "ci-scenario", "revision": 1, "sha256": "a" * 64},
+                    )
+                    assert report.status_code == 200
+                    assert report.json() == {"assigned": False, "applied": False, "verified": False}
+                deployment_env = registered_env.replace(
                     "TRAP_MCP_ENABLED=false", f"TRAP_MCP_ENABLED={str(node_id == 'lab-a').lower()}"
                 )
                 node_env.write_text(
