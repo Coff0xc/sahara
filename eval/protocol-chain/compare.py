@@ -45,7 +45,7 @@ def redact(value):
 
 
 @contextlib.contextmanager
-def deployment(bin_dir, variant, scratch):
+def deployment(bin_dir, variant, scratch, prepare=None):
     state = scratch / variant
     args = [str(bin_dir / "workflow-init")]
     if variant == "after":
@@ -54,6 +54,8 @@ def deployment(bin_dir, variant, scratch):
     if variant == "before":
         cfg = state / "sensor/.env"
         cfg.write_text(cfg.read_text().replace("TRAP_MCP_ENABLED=false", "TRAP_MCP_ENABLED=true"))
+    if prepare is not None:
+        prepare(state)
     log = (scratch / f"{variant}.log").open("wb")
     with log:
         proc = subprocess.Popen([str(bin_dir / "start-local.sh"), str(state)], cwd=bin_dir,
@@ -113,7 +115,7 @@ class Client:
             body = res.read(8192).decode()
             return res.code, dict(res.headers.items()), body
 
-    def command(self, cmd):
+    def connect(self):
         if self.ssh is None:
             # The SSH login is part of the isolated test fixture.
             public = subprocess.check_output(["ssh-keygen", "-y", "-f", self.key], text=True)
@@ -123,7 +125,10 @@ class Client:
             self.ssh.connect("127.0.0.1", port=12222, username="deploy", password="synthetic-local",
                              timeout=8, banner_timeout=8, auth_timeout=8,
                              allow_agent=False, look_for_keys=False)
-        stdin, stdout, stderr = self.ssh.exec_command(cmd, timeout=10)
+        return self.ssh
+
+    def command(self, cmd):
+        stdin, stdout, stderr = self.connect().exec_command(cmd, timeout=10)
         with contextlib.closing(stdout.channel):
             body = stdout.read(8192).decode()
             err = stderr.read(8192).decode()

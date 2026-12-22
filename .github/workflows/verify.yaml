@@ -52,6 +52,23 @@ jobs:
           uv run --locked --extra dev ruff check --select F scripts deploy .github/scripts
           uv run --locked --extra dev mypy src/sahara
           uv run --locked --extra dev pytest
+      - name: Rebuild the historical reports and exercise the loopback protocol chain
+        run: |
+          set -euo pipefail
+          uv venv --python python3.12 "$RUNNER_TEMP/protocol-venv"
+          protocol_python="$RUNNER_TEMP/protocol-venv/bin/python"
+          uv pip sync --python "$protocol_python" --require-hashes eval/protocol-chain/requirements.txt
+          mkdir -p "$RUNNER_TEMP/protocol-bin"
+          cp dist/sahara-linux-amd64 "$RUNNER_TEMP/protocol-bin/sahara"
+          cp deploy/start-local.sh "$RUNNER_TEMP/protocol-bin/"
+          go build -o "$RUNNER_TEMP/protocol-bin/workflow-init" ./deploy/workflow-init
+          "$protocol_python" eval/protocol-chain/ci.py --binaries "$RUNNER_TEMP/protocol-bin" --output "$RUNNER_TEMP/protocol-result.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: protocol-check-result
+          path: ${{ runner.temp }}/protocol-result.json
+          if-no-files-found: ignore
       - name: Offline scenario and deployment checks
         run: |
           # Backup tests assert the production invariant that backup files
@@ -76,7 +93,7 @@ jobs:
       - name: Container build and Compose validation
         run: |
           # Legacy acceptance tests name 2.0.0 explicitly; all tags refer to this build.
-          docker build -t sahara:2.10.1 -t sahara:2.5.0 -t sahara:2.0.0 .
+          docker build -t sahara:2.11.0-dev -t sahara:2.10.1 -t sahara:2.5.0 -t sahara:2.0.0 .
           cp /dev/null .env
           fixture_env="$RUNNER_TEMP/sahara-v24/compose.env"
           docker compose --env-file "$fixture_env" config --quiet

@@ -368,6 +368,13 @@ func (l *lab) check(protocol, kind string, out *json.Encoder) error {
 		if err != nil {
 			return err
 		}
+		if want == job.Retry {
+			if r.Code != 422 || r.Status == "preview" {
+				return fmt.Errorf("incorrect revised selection returned %d", r.Code)
+			}
+		} else if r.Code != 200 || r.Status != "preview" || r.Scope != "preview_only" {
+			return fmt.Errorf("revised selection did not produce a read-only preview: %d", r.Code)
+		}
 		if kind == "denied" {
 			r, err = l.advance("SUBMIT")
 			if err != nil || r.Code != 403 || r.Status != "unchanged" {

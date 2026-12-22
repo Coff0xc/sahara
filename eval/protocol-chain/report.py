@@ -27,6 +27,7 @@ def report(paths):
         for row in rows:
             require(row["actor"] == actor, "actor differs from file header")
             variant, entry = row["variant"], row["entry"]
+            require((variant, entry, row["run"]) in expected, "duplicate or out-of-cohort result")
             expected.remove((variant, entry, row["run"]))
             key=cohort,variant,entry,row["run"]
             require(key not in seen,"overlapping result files")

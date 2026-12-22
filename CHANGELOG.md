@@ -7,6 +7,10 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ## [Unreleased]
 
+- Keep HTTP and SSH workflow discovery and admission on the same sample. Report node-local protocol capabilities and suppress handoffs to unavailable destinations.
+- Support SSH workflow discovery via read-only help and a service directory, with metadata-only evidence when recording is disabled.
+- Identify schema 13 development builds as `2.11.0-dev`. Verify standalone Go source archives, linked module notices, and historical and live protocol checks in CI.
+
 ### Added
 
 - Opt-in HTTP → SSH → MCP review handoffs using short-lived, single-use references and auditable links between sessions. Adds a natural-entry comparison runner and migrates the control store to schema 13. See [setup](docs/protocol-chain.zh-CN.md).

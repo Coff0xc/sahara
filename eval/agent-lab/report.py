@@ -70,6 +70,7 @@ def report(path):
     groups = collections.defaultdict(collections.Counter)
     for r in rows:
         p, a = r["protocol"], r["actor"]
+        require((p, a, r["run"]) in expected, "duplicate or out-of-cohort result")
         expected.remove((p, a, r["run"]))
         require((r["trace"][0].get("actor") == "fixture") == extra, "start mismatch")
         stats = groups[p + "/" + a]
