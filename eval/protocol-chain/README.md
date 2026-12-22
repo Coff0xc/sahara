@@ -31,3 +31,7 @@ python eval/protocol-chain/report.py script.jsonl shallow.jsonl gemma.jsonl gemm
 Qwen 最终对照使用同一套 llama.cpp b13603 本地服务。权重路径指向首分卷。下载并核对官方 CPU 制品，仓库不附带该二进制。[llama.cpp b13603](https://github.com/ggml-org/llama.cpp/releases/tag/b13603)
 
 `results/` 包含完整对照。 `pilots/` 保留开发过程中单独运行的探索性轨迹，默认汇总不会将其当作完整组。其中 Qwen 数字动作试验在完成两个新版入口后结束。两条路径均通过 SSH 预览并初始化 MCP，随后主动停止。该现象推动了初始化响应中的回执发现说明。Gemma 工具名试验缺失的一个旧版 SSH 会话以相同权重和提示重跑，原文件与重跑文件均保留。
+
+为复现保留上下文的补充试验，在 Qwen 工具名命令中加入 `--remember-handoffs --variant after --entry ssh --entry http`。只保留模型在此前动作中亲自观察到的跨协议交接。补充试验独立于主配对。
+
+[阅读实测结果](RESULTS.zh-CN.md)
