@@ -35,3 +35,5 @@ Qwen 最终对照使用同一套 llama.cpp b13603 本地服务。权重路径指
 为复现保留上下文的补充试验，在 Qwen 工具名命令中加入 `--remember-handoffs --variant after --entry ssh --entry http`。只保留模型在此前动作中亲自观察到的跨协议交接。补充试验独立于主配对。
 
 [阅读实测结果](RESULTS.zh-CN.md)
+
+非交互独立对照使用 `--entry ssh --variant after --ssh-surface exec_help`，直接执行只读帮助来发现队列。这个对照无需先读取登录通知，结果应单独汇总。

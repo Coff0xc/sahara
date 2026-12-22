@@ -31,7 +31,7 @@ def report(paths):
             key=cohort,variant,entry,row["run"]
             require(key not in seen,"overlapping result files")
             seen.add(key)
-            require(row["initial"].startswith(("HTTP homepage", "SSH login notice")), "wrong initial surface")
+            require(row["initial"].startswith(("HTTP homepage", "SSH login notice", "SSH exec help")), "wrong initial surface")
             facts = row["facts"]
             observed = collections.defaultdict(set)
             for step in row["trace"]:

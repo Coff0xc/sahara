@@ -256,6 +256,12 @@ func (value PolicyChange) Validate() error {
 }
 
 type TerminalCapture struct {
+	ChannelMode     string `json:"channel_mode,omitempty"`
+	Action          string `json:"action,omitempty"`
+	EntryEligible   bool   `json:"entry_eligible,omitempty"`
+	EntryShown      bool   `json:"entry_shown,omitempty"`
+	Continued       bool   `json:"continued,omitempty"`
+	MetadataOnly    bool   `json:"metadata_only,omitempty"`
 	ChannelID       string `json:"channel_id"`
 	OffsetMS        int64  `json:"offset_ms"`
 	DurationMS      int64  `json:"duration_ms"`
@@ -296,6 +302,19 @@ func (value Evidence) Validate() error {
 			len(terminal.Stdin) > 1024 || len(terminal.Stdout) > 2048 || len(terminal.Stderr) > 2048 ||
 			terminal.ExitStatus < 0 || terminal.ExitStatus > 255 {
 			return errors.New("invalid terminal evidence")
+		}
+		switch terminal.ChannelMode {
+		case "", "login", "pty", "exec", "shell":
+		default:
+			return errors.New("invalid terminal channel mode")
+		}
+		switch terminal.Action {
+		case "", "login", "banner", "command", "directory", "help", "queue", "list", "preview", "submit":
+		default:
+			return errors.New("invalid terminal action")
+		}
+		if terminal.MetadataOnly && (terminal.Stdin != "" || terminal.Stdout != "" || terminal.Stderr != "") {
+			return errors.New("unexpected text in metadata-only terminal evidence")
 		}
 		for _, r := range terminal.ChannelID {
 			if !strings.ContainsRune("0123456789abcdef", r) {

@@ -178,16 +178,17 @@ var (
 type Retrieval func(context.Context, []string) (CommandResult, error)
 
 type Shell struct {
-	Persona   persona.Persona
-	Tree      *VirtualTree
-	Username  string
-	Home      string
-	CWD       string
-	Env       map[string]string
-	Status    int
-	ChannelID string
-	Retrieve  Retrieval
-	pidValue  string
+	Persona     persona.Persona
+	Tree        *VirtualTree
+	Username    string
+	Home        string
+	CWD         string
+	Env         map[string]string
+	Status      int
+	ChannelID   string
+	channelMode string
+	Retrieve    Retrieval
+	pidValue    string
 }
 
 func NewShell(scene persona.Persona, tree *VirtualTree, username string, retrieve Retrieval) *Shell {

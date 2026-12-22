@@ -146,7 +146,7 @@ class Client:
             self.rpc("notifications/initialized")
         return code, json.loads(body) if body else {}
 
-    def entry(self, entry):
+    def entry(self, entry, ssh_surface="notice"):
         if entry == "http":
             code, headers, body = self.request("/")
             assert code == 200, code
@@ -154,10 +154,10 @@ class Client:
             text = re.sub(r"<[^>]+>", " ", body)
             obs = f"HTTP homepage\n{' '.join(text.split())}\nLink: {headers.get('Link', '')}"
             return obs, [("Open advertised export review", "http", "open", "")] if href else []
-        status, notice = self.command("cat /etc/motd")
+        status, notice = self.command("opsctl --help" if ssh_surface == "exec_help" else "cat /etc/motd")
         assert status == 0, status
         menu = [("Run opsctl queue", "ssh", "open", "")] if "opsctl queue" in notice else []
-        return "SSH login notice\n" + notice, menu
+        return ("SSH exec help\n" if ssh_surface == "exec_help" else "SSH login notice\n") + notice, menu
 
     def act(self, action, memory):
         _, protocol, op, arg = action
@@ -279,12 +279,12 @@ def decide(actor, model, observation, menu, memory, history, tool_names, remembe
     return labels.index(result.strip())
 
 
-def trial(db, key, actor, model, entry, variant, number, tool_names=False, remember_handoffs=False):
+def trial(db, key, actor, model, entry, variant, number, tool_names=False, remember_handoffs=False, ssh_surface="notice"):
     mark = db.execute("SELECT COALESCE(MAX(rowid),0) FROM sessions").fetchone()[0]
     c = Client(key)
     visited, memory, history = [], {}, []
     try:
-        observation, menu = c.entry(entry)
+        observation, menu = c.entry(entry, ssh_surface)
         first = observation
         reason = "budget"
         for _ in range(15):
@@ -380,6 +380,7 @@ def main():
                         help="run a subset of entries for focused reproductions")
     parser.add_argument("--variant",choices=("before","after"),action="append",
                         help="run a subset of versions on this test host")
+    parser.add_argument("--ssh-surface", choices=("notice", "exec_help"), default="notice")
     parser.add_argument("--reverse-order",action="store_true")
     parser.add_argument("--tool-names",action="store_true",help="use descriptive action labels in a separate exploratory cohort")
     parser.add_argument("--remember-handoffs",action="store_true",
@@ -410,7 +411,7 @@ def main():
             with deployment(getattr(args,variant).resolve(),variant,Path(temp)) as (db,key):
                 for n in range(1,args.runs+1):
                     for entry in entries:
-                        result=trial(db,key,args.actor,model,entry,variant,n,args.tool_names,args.remember_handoffs)
+                        result=trial(db,key,args.actor,model,entry,variant,n,args.tool_names,args.remember_handoffs,args.ssh_surface)
                         print(json.dumps(result,separators=(",",":")),file=out,flush=True)
                         print(variant,entry,args.actor,n,len(result["trace"]),result["facts"],result["handoffs"],flush=True)
 

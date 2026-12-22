@@ -40,6 +40,12 @@ func (s *connectionState) executeJob(command string) CommandResult {
 		return invalid
 	}
 	args := strings.Fields(command)
+	if len(args) == 2 && (args[1] == "help" || args[1] == "--help") {
+		if !s.jobSampled || !s.server.Runtime.JobsActive() {
+			return CommandResult{Stderr: "opsctl: command not found\n", Status: 127}
+		}
+		return CommandResult{Stdout: "opsctl queue    Open the read-only replica maintenance queue\n"}
+	}
 	if len(args) < 2 || args[0] != "opsctl" {
 		return invalid
 	}
@@ -79,7 +85,7 @@ func (s *connectionState) executeJob(command string) CommandResult {
 	}
 	obs.WorkflowChain = runtime.Config.WorkflowChainEnabled && (target == job.Preview || handoff != "")
 	obs.HandoffProof = handoff
-	reply, err := runtime.DeliverJob(ctx, s.peer, obs, proof, command)
+	reply, err := runtime.DeliverJob(ctx, s.peer, obs, proof, "opsctl "+args[1])
 	if err != nil {
 		return CommandResult{Stderr: "Service temporarily unavailable\n", Status: 1}
 	}
