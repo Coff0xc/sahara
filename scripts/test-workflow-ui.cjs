@@ -113,8 +113,9 @@ const settings = [
 ];
 const focusEvent = page => page.evaluate(() => document.activeElement.dataset.workflowEvent);
 const waitFor = async (page, selector) => page.locator(selector).first().waitFor({state: 'visible'});
-async function setup(browser, url, options) {
+async function setup(browser, url, options, omitTimeline = false) {
   const page = await browser.newPage({viewport: {width: options.width, height: 900}, locale: options.locale, timezoneId: 'Pacific/Auckland'});
+  if (omitTimeline) await page.route('**/assets/workflow-timeline.js', route => route.fulfill({status: 429}));
   await page.goto(url);
   await page.locator('#token').fill(token);
   await page.locator('#login-form button').click();
@@ -305,6 +306,15 @@ async function main() {
       assert.equal(await login.locator('#token').inputValue(), '');
     } finally {
       await login.close();
+    }
+    const incomplete = await setup(browser, url, settings[0], true);
+    try {
+      assert.equal(await incomplete.locator('[data-tab=workflow]').isEnabled(), false);
+      await incomplete.locator('#logout').click();
+      await waitFor(incomplete, '#login-form');
+      assert.equal(await incomplete.locator('#workspace').isVisible(), false);
+    } finally {
+      await incomplete.close();
     }
     for (const setting of settings) results.push(await assess(browser, url, setting));
     await privacy(browser, url, hooks);

@@ -108,7 +108,7 @@ async function api(path, options = {}) {
   } finally { clearTimeout(timeout); }
 }
 async function json(path, options) { const token = state.token; const data = await (await api(path, options)).json(); if (!token || token !== state.token) throw new Error("会话已退出，请重新连接。"); return data; }
-function signOut() { clearWorkflowTimeline(); $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); }
+function signOut() { $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); document.dispatchEvent(new Event("sahara:clear-workflow")); }
 async function loginOverview() {
   const delays = [400, 800, 1600];
   for (const delay of delays) {
@@ -138,13 +138,13 @@ $("login-form").addEventListener("submit", async (event) => {
 });
 $("logout").addEventListener("click", signOut);
 async function openTab(tab, {workflowSession = "", overview} = {}) {
-  if (!Object.hasOwn(workspaceTitles, tab)) return;
+  if (!Object.hasOwn(workspaceTitles, tab) || (tab === "workflow" && typeof openWorkflowTimeline !== "function")) return;
   if (state.tab === "policy" || tab === "policy") invalidatePolicy();
   if (state.tab === "sessions" && tab !== "sessions") state.activityRequest++;
   if (state.tab === "sessions" && tab !== "sessions") { clearEvidence(); clearSSHConnectionEvidence(); }
   if (state.tab === "agents" && tab !== "agents") clearAgentEvidence();
   if (state.tab === "workflow" && tab !== "workflow") {
-    clearWorkflowTimeline();
+    document.dispatchEvent(new Event("sahara:clear-workflow"));
     $("refresh").textContent = "刷新";
     $("export").hidden = false;
     $("last-sync").hidden = false;

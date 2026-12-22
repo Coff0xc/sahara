@@ -125,6 +125,7 @@ async def test_https_admin_authentication_isolation_limits_and_private_logs():
             assert home.headers["x-frame-options"] == "DENY"
             assert "server" not in home.headers
             assert (await client.get("/assets/app.js")).status_code == 401
+            assert (await client.get("/assets/workflow-timeline.js")).status_code == 401
             headers = {"Authorization": "Bearer " + env["TRAP_ADMIN_TOKEN"]}
             assert (await client.get("/api/v1/overview", headers=headers)).status_code == 401
             login = await client.get("/_access/login")
@@ -178,6 +179,7 @@ async def test_https_admin_authentication_isolation_limits_and_private_logs():
             )
             counts = Counter(response.status_code for response in responses)
             assert counts[429] > 0 and set(counts) <= {401, 429}
+            assert (await client.get("/assets/workflow-timeline.js")).status_code == 200
 
             async def recovered():
                 response = await client.get("/api/v1/overview", headers=headers)

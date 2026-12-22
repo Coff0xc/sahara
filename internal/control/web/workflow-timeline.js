@@ -307,6 +307,9 @@ $("workflow-clear-filters").addEventListener("click", () => {
 });
 $("workflow-reload").addEventListener("click", refreshWorkflowTimeline);
 $("open-workflow-timeline").addEventListener("click", () => { if (state.selected) openTab("workflow", {workflowSession: state.selected}); });
+document.addEventListener("sahara:clear-workflow", clearWorkflowTimeline);
+document.querySelector('[data-tab="workflow"]').disabled = false;
+$("open-workflow-timeline").disabled = false;
 document.addEventListener("visibilitychange", () => { if (document.hidden) clearWorkflowTimeline(); });
 window.addEventListener("pagehide", clearWorkflowTimeline);
 workflowLocale();
