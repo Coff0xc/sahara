@@ -15,6 +15,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/nodes"
+	"github.com/Coff0xc/sahara/internal/risk"
 	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/Coff0xc/sahara/internal/workflow"
 )
@@ -246,15 +247,20 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 	if err != nil {
 		return nil, err
 	}
+	permission, err := store.SessionRiskTx(ctx, tx, sessionID)
+	if err != nil {
+		return nil, err
+	}
 	behavior := make([]workflow.Behavior, 0, len(tasks))
 	for _, task := range tasks {
 		behavior = append(behavior, workflow.EvaluateBehavior(task))
 	}
 	return map[string]any{
 		"workflow_behavior": behavior,
+		"permission_risk":   permission, "operator": risk.AnonymousOperator(),
 		"workflow_tasks":    tasks,
 		"workflow_handoffs": links,
-		"session_id":        sessionID, "classification": session.Classification, "rule_version": version,
+		"session_id":        sessionID, "classification": session.Classification, "classification_source": "legacy_signal_rules", "rule_version": version,
 		"signals": session.Signals, "signal_explanations": explanations,
 		"ai_assessment": map[string]any{"verdict": session.Classification, "confirmed": false,
 			"model_attribution": "unknown", "basis": basis},
@@ -270,10 +276,10 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 }
 
 type reportEvent struct {
-	ID, Target, Method, State, NodeID, Sealed string
-	Seq, Score                                int
-	Created                                   float64
-	Signals                                   []string
+	ID, Target, Method, State, NodeID, Sealed, Risk string
+	Seq, Score                                      int
+	Created                                         float64
+	Signals                                         []string
 }
 
 func (value *Investigation) Report(ctx context.Context, sessionID string, after int, through *int) (evidence.SignedReport, error) {
@@ -291,8 +297,8 @@ func (value *Investigation) Report(ctx context.Context, sessionID string, after 
 			snapshot = *through
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT v.id,v.seq,v.created,v.target,v.method,v.signals,
-          v.state,v.score,COALESCE(e.node_id,''),COALESCE(e.sealed,'') FROM events v
-          LEFT JOIN event_evidence e ON e.event_id=v.id WHERE v.session_id=? AND v.seq>? AND v.seq<=?
+          v.state,v.score,COALESCE(e.node_id,''),COALESCE(e.sealed,''),COALESCE(r.decision,'') FROM events v
+          LEFT JOIN event_evidence e ON e.event_id=v.id LEFT JOIN event_risk r ON r.event_id=v.id WHERE v.session_id=? AND v.seq>? AND v.seq<=?
           ORDER BY v.seq LIMIT 201`, sessionID, after, snapshot)
 		if err != nil {
 			return err
@@ -302,7 +308,7 @@ func (value *Investigation) Report(ctx context.Context, sessionID string, after 
 			var event reportEvent
 			var signalsRaw string
 			if err := rows.Scan(&event.ID, &event.Seq, &event.Created, &event.Target, &event.Method,
-				&signalsRaw, &event.State, &event.Score, &event.NodeID, &event.Sealed); err != nil {
+				&signalsRaw, &event.State, &event.Score, &event.NodeID, &event.Sealed, &event.Risk); err != nil {
 				rows.Close()
 				return err
 			}
@@ -336,7 +342,11 @@ func (value *Investigation) Report(ctx context.Context, sessionID string, after 
 					indicators[host] = append(indicators[host], event.ID)
 				}
 			}
-			items = append(items, map[string]any{"id": event.ID, "seq": event.Seq, "created": event.Created,
+			permission, err := store.DecodeRisk(event.Risk)
+			if err != nil {
+				return err
+			}
+			items = append(items, map[string]any{"permission_risk": permission, "id": event.ID, "seq": event.Seq, "created": event.Created,
 				"target": event.Target, "method": event.Method, "signals": event.Signals,
 				"state": event.State, "score": event.Score, "node_id": event.NodeID, "observation": observation})
 		}

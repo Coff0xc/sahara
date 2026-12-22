@@ -24,7 +24,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 13
+const SchemaVersion = 14
 
 const schema = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -302,7 +302,10 @@ func (value *Store) initialize(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, handoffSchema)
+		if _, err = tx.ExecContext(ctx, handoffSchema+riskSchema); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", SchemaVersion))
 		return err
 	}); err != nil {
 		return err
@@ -998,25 +1001,29 @@ func (value *Store) Prune(ctx context.Context, days int) (int, error) {
 }
 func (value *Store) ExportRows(ctx context.Context, limit int) ([]map[string]any, error) {
 	rows, err := value.DB.QueryContext(ctx, `SELECT e.id,e.created,e.session_id,s.sensor_id,s.peer_ref,
-      s.transport,e.seq,e.target,e.method,e.state,e.score,e.signals FROM events e JOIN sessions s
-      ON s.id=e.session_id ORDER BY e.created DESC,e.id LIMIT ?`, limit)
+      s.transport,e.seq,e.target,e.method,e.state,e.score,e.signals,COALESCE(r.decision,'') FROM events e JOIN sessions s
+      ON s.id=e.session_id LEFT JOIN event_risk r ON r.event_id=e.id ORDER BY e.created DESC,e.id LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	result := []map[string]any{}
 	for rows.Next() {
-		var id, sessionID, sensorID, peerRef, transport, target, method, state, signalsRaw string
+		var id, sessionID, sensorID, peerRef, transport, target, method, state, signalsRaw, rawRisk string
 		var created float64
 		var seq, score int
-		if err := rows.Scan(&id, &created, &sessionID, &sensorID, &peerRef, &transport, &seq, &target, &method, &state, &score, &signalsRaw); err != nil {
+		if err := rows.Scan(&id, &created, &sessionID, &sensorID, &peerRef, &transport, &seq, &target, &method, &state, &score, &signalsRaw, &rawRisk); err != nil {
 			return nil, err
 		}
 		var signals []string
 		if err := json.Unmarshal([]byte(signalsRaw), &signals); err != nil {
 			return nil, err
 		}
-		result = append(result, map[string]any{"id": id, "created": created, "session_id": sessionID,
+		decision, err := DecodeRisk(rawRisk)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, map[string]any{"permission_risk": decision, "id": id, "created": created, "session_id": sessionID,
 			"sensor_id": sensorID, "peer_ref": peerRef, "transport": transport, "seq": seq,
 			"target": target, "method": method, "state": state, "score": score, "signals": signals})
 	}

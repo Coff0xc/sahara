@@ -7,6 +7,10 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ## [Unreleased]
 
+- Reconstruct workflow tasks from verified handoffs, with shared task counts and explicit gaps in retained evidence.
+- Add versioned behavior assessment and permission risk, with evidence provenance in the API, workbench, exports and notifications.
+- Identify the development build as `2.12.0-dev` and migrate to schema 14. Diagnostic receipt use remains observable without raising a high-priority alert.
+
 - Keep HTTP and SSH workflow discovery and admission on the same sample. Report node-local protocol capabilities and suppress handoffs to unavailable destinations.
 - Support SSH workflow discovery via read-only help and a service directory, with metadata-only evidence when recording is disabled.
 - Identify schema 13 development builds as `2.11.0-dev`. Verify standalone Go source archives, linked module notices, and historical and live protocol checks in CI.

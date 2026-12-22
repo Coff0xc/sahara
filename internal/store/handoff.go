@@ -17,8 +17,7 @@ const handoffSchema = `CREATE TABLE IF NOT EXISTS workflow_handoffs (
  expires_at REAL NOT NULL,
  from_http INTEGER NOT NULL CHECK(from_http IN (0,1))
 );
-CREATE INDEX IF NOT EXISTS workflow_handoffs_redeemed ON workflow_handoffs(redeemed_event);
-PRAGMA user_version=13;`
+CREATE INDEX IF NOT EXISTS workflow_handoffs_redeemed ON workflow_handoffs(redeemed_event);`
 
 type Handoff struct {
 	Proof, NodeID, Destination, Scope, Origin string

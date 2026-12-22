@@ -596,6 +596,20 @@ $("reset-node-policy").addEventListener("click", async () => {
   finally { if (mutation === state.policyMutation) { state.policySaving = false; updatePolicyControls(); } }
 });
 $("logout").addEventListener("click", () => { invalidatePolicy(); state.policyMutation++; state.policySaving = false; state.activityRequest++; $("activity-source-rows").replaceChildren(); $("activity-command-rows").replaceChildren(); });
+function riskDescription(risk) {
+  const reasons = {
+    validated_write_denied: "越权写入已拒绝，业务状态未改变",
+    planted_credential_used: "使用了投放凭据",
+    multiple_probe_indicators: "同一事件出现多种探测线索",
+    diagnostic_receipt_followed: "跟随了诊断回执",
+    read_only_action: "完成了只读操作",
+    input_did_not_match: "输入未通过校验",
+    service_unavailable: "服务不可用",
+    no_validated_permission_violation: "当前事件无已核实的越权",
+    legacy_alert_without_decision: "历史告警缺少新版风险依据"
+  };
+  return reasons[risk.reason] || risk.reason;
+}
 async function loadAlerts() {
   const request = ++state.alertListRequest;
   const data = await json(`/api/v1/alerts?limit=20&offset=${state.alertOffset}&status=${encodeURIComponent($("alert-filter").value)}&source_filter=${$("alert-source-filter").value}`);
@@ -603,12 +617,18 @@ async function loadAlerts() {
   $("alert-rows").replaceChildren(); $("alert-empty").hidden = data.items.length > 0;
   for (const item of data.items) {
     const row = node("tr"), origin = node("td"), classification = node("td"), actions = node("td");
-    origin.append(node("span", fmtTime(item.updated)), node("small", item.sensor_id)); classification.append(node("span", labels[item.classification]), node("small", labels[item.status])); if (item.source_suppressed) classification.append(node("small", "白名单来源"));
+    origin.append(node("span", fmtTime(item.updated)), node("small", item.sensor_id)); classification.append(node("span", item.operator?.type === "unknown" ? "操作者未知" : labels[item.classification]), node("small", labels[item.status])); if (item.source_suppressed) classification.append(node("small", "白名单来源"));
     actions.append(actionButton("调查会话", async () => { await openTab("sessions"); await loadDetail(item.session_id); }));
     for (const [status, text] of [["acknowledged", "接手调查"], ["closed", "关闭告警"], ["open", "重新打开"]]) {
       if (status !== item.status) actions.append(actionButton(text, async () => { await json(`/api/v1/alerts/${item.id}`, { method: "PATCH", body: JSON.stringify({ expected_version: item.version, status }) }); await loadAlerts(); }));
     }
-    row.append(origin, node("td", labels[item.severity]), classification, actions); $("alert-rows").append(row);
+    const priority = node("td", labels[item.permission_risk?.level || item.severity]);
+    if (item.permission_risk) {
+      const decision = item.permission_risk;
+      priority.append(node("small", riskDescription(decision)));
+      priority.append(node("small", decision.event_id ? `${decision.version} · 事件 ${decision.event_id}` : decision.version));
+    }
+    row.append(origin, priority, classification, actions); $("alert-rows").append(row);
   }
   $("alerts-previous").disabled = state.alertOffset === 0; $("alerts-next").disabled = data.items.length < 20; $("alerts-page").textContent = `第 ${Math.floor(state.alertOffset / 20) + 1} 页`;
 }
@@ -621,6 +641,13 @@ async function loadAnalysis(id) {
   const data = await json(`/api/v1/sessions/${id}/analysis`);
   if (state.selected !== id || request !== state.detailRequest || !state.token || state.tab !== "sessions") return;
   const summary = $("analysis-summary"); summary.replaceChildren();
+  if (data.permission_risk) {
+    const permission = data.permission_risk;
+    const panel = node("section", undefined, "assessment-section");
+    panel.append(node("h3", "权限风险"), node("p", `${({ low: "低风险", medium: "中风险", high: "高风险", unknown: "未知风险" })[permission.level]} · ${riskDescription(permission)}`));
+    panel.append(node("small", permission.event_id ? `${permission.version} · 事件 ${permission.event_id}` : permission.version));
+    summary.append(panel);
+  }
   for (const behavior of data.workflow_behavior || []) {
     const panel = node("section", undefined, "assessment-section");
     const dimensions = { automation: "自动化迹象", context_use: "上下文使用", rule_adaptation: "规则适应", protocol_continuity: "跨协议连续性" };

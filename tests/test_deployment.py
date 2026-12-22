@@ -497,13 +497,17 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                     "environment": "staging",
                     "maintenance": completed_maintenance,
                 }
+                sessions = (
+                    await control.get("/api/v1/sessions?classification=suspected_agent")
+                ).json()["items"]
+                assert sessions
+                session_id = sessions[0]["id"]
+                analysis = (await control.get(f"/api/v1/sessions/{session_id}/analysis")).json()
+                assert analysis["operator"]["type"] == "unknown"
+                assert analysis["permission_risk"]["level"] == "low"
+                assert analysis["permission_risk"]["reason"] == "diagnostic_receipt_followed"
                 alerts = (await control.get("/api/v1/alerts")).json()["items"]
-                assert any(alert["classification"] == "suspected_agent" for alert in alerts)
-                session_id = next(
-                    alert["session_id"]
-                    for alert in alerts
-                    if alert["classification"] == "suspected_agent"
-                )
+                assert all(alert["session_id"] != session_id for alert in alerts)
                 evidence = (await control.post(f"/api/v1/sessions/{session_id}/evidence")).json()
                 assert evidence["items"] and evidence["items"][0]["observation"]["peer_ip"]
                 report = (await control.post(f"/api/v1/sessions/{session_id}/report")).json()

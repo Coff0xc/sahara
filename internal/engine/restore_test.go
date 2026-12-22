@@ -9,6 +9,7 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/restore"
+	"github.com/Coff0xc/sahara/internal/risk"
 	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/google/uuid"
 )
@@ -82,6 +83,43 @@ func TestRestoreAuthorityReplayAndPolicy(t *testing.T) {
 	var severity, class string
 	if err := db.DB.QueryRow("SELECT count(*),severity FROM alerts WHERE session_id=?", r.SessionID).Scan(&n, &severity); err != nil || n != 1 || severity != "high" {
 		t.Fatal(n, severity, err)
+	}
+	alerts, err := db.AlertsWithSourceFilter(ctx, "open", 20, 0, "all")
+	if err != nil || len(alerts) != 1 {
+		t.Fatalf("alert API projection: %v %v", alerts, err)
+	}
+	decision := alerts[0]["permission_risk"].(*risk.Decision)
+	if decision.Level != "high" || decision.Reason != "validated_write_denied" || decision.Outcome != "rejected_unchanged" {
+		t.Fatal(decision)
+	}
+	var notification string
+	if err := db.DB.QueryRow("SELECT payload FROM notification_events WHERE id=?", "alert:"+decision.EventID).Scan(&notification); err != nil {
+		t.Fatal(err)
+	}
+	var sent struct {
+		Data struct {
+			Decision risk.Decision `json:"permission_risk"`
+			Operator risk.Operator `json:"operator"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(notification), &sent); err != nil || sent.Data.Decision != *decision || sent.Data.Operator.Type != "unknown" {
+		t.Fatalf("notification decision mismatch: %+v %v", sent, err)
+	}
+	exports, err := db.ExportRows(ctx, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exportedDecision := false
+	for _, event := range exports {
+		if event["id"] == decision.EventID {
+			exportedDecision = true
+			if exported, ok := event["permission_risk"].(*risk.Decision); !ok || *exported != *decision {
+				t.Fatal(event)
+			}
+		}
+	}
+	if !exportedDecision {
+		t.Fatal("raising event missing from export")
 	}
 	if err := db.DB.QueryRow("SELECT steps,score,classification FROM sessions WHERE id=?", r.SessionID).Scan(&steps, &score, &class); err != nil || steps != 10 || score != 50 || class != "suspected_agent" {
 		t.Fatal(steps, score, class, err)

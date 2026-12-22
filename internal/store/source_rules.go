@@ -13,6 +13,7 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/risk"
 )
 
 // Source rules only change operator list visibility. This table is additive;
@@ -324,9 +325,9 @@ func (value *Store) AlertsWithSourceFilter(ctx context.Context, status string, l
 	if filter == "" {
 		filter = "all"
 	}
-	rows, err := value.DB.QueryContext(ctx, `WITH visible AS (SELECT a.*,s.sensor_id,s.classification,s.score,
- (`+sourceSuppressedSQL+`) AS source_suppressed FROM alerts a JOIN sessions s ON s.id=a.session_id)
- SELECT id,session_id,severity,status,created,updated,version,sensor_id,classification,score,source_suppressed
+	rows, err := value.DB.QueryContext(ctx, `WITH visible AS (SELECT a.*,s.sensor_id,s.classification,s.score,COALESCE(r.decision,'') AS risk_decision,
+ (`+sourceSuppressedSQL+`) AS source_suppressed FROM alerts a JOIN sessions s ON s.id=a.session_id LEFT JOIN alert_risk r ON r.alert_id=a.id)
+ SELECT id,session_id,severity,status,created,updated,version,sensor_id,classification,score,source_suppressed,risk_decision
  FROM visible WHERE (?='' OR status=?) AND `+sourceFilterSQL+` ORDER BY updated DESC,id LIMIT ? OFFSET ?`, model.Epoch(time.Now()), status, status, filter, filter, filter, limit, offset)
 	if err != nil {
 		return nil, err
@@ -334,16 +335,24 @@ func (value *Store) AlertsWithSourceFilter(ctx context.Context, status string, l
 	defer rows.Close()
 	result := []map[string]any{}
 	for rows.Next() {
-		var id, sessionID, severity, alertStatus, sensorID, classification string
+		var id, sessionID, severity, alertStatus, sensorID, classification, rawRisk string
 		var created, updated float64
 		var version, score int
 		var suppressed bool
-		if err := rows.Scan(&id, &sessionID, &severity, &alertStatus, &created, &updated, &version, &sensorID, &classification, &score, &suppressed); err != nil {
+		if err := rows.Scan(&id, &sessionID, &severity, &alertStatus, &created, &updated, &version, &sensorID, &classification, &score, &suppressed, &rawRisk); err != nil {
 			return nil, err
 		}
-		result = append(result, map[string]any{"id": id, "session_id": sessionID, "severity": severity,
+		decision, err := DecodeRisk(rawRisk)
+		if err != nil {
+			return nil, err
+		}
+		if decision == nil {
+			legacy := risk.LegacyAlert()
+			decision = &legacy
+		}
+		result = append(result, map[string]any{"permission_risk": decision, "operator": risk.AnonymousOperator(), "id": id, "session_id": sessionID, "severity": severity,
 			"status": alertStatus, "created": created, "updated": updated, "version": version,
-			"sensor_id": sensorID, "classification": classification, "score": score, "source_suppressed": suppressed})
+			"sensor_id": sensorID, "classification": classification, "classification_source": "legacy_signal_rules", "score": score, "source_suppressed": suppressed})
 	}
 	return result, rows.Err()
 }

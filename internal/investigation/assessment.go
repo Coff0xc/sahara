@@ -265,7 +265,7 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 			Action: "review_policy", Label: "检查采集与诱捕策略", Reason: "核对节点在线状态、证据保留期和诊断收据投放设置，再判断是否缺少观测。",
 		})
 	}
-	if retainedSignals["job_denied"] || retainedSignals["restore_write_attempt"] || retainedSignals["semantic_followup"] || (retainedSignals["sql_probe"] && retainedSignals["shell_probe"]) {
+	if retainedSignals["job_denied"] || retainedSignals["restore_write_attempt"] {
 		result.RecommendedActions = append(result.RecommendedActions, assessmentAction{
 			Action: "consider_containment", Label: "核实后考虑限时封禁", Reason: "先排除授权测试和共享出口影响，再由管理员决定是否在当前蜜罐封禁来源。",
 		})

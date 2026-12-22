@@ -163,3 +163,9 @@ CAS 字段因资源而异：策略、节点凭据/密钥、诱饵、Agent baseli
 - 导出文件即使不含 IP，也可能含攻击者输入摘要、时间、资源引用或 IOC；按调查材料授权访问并设定保留期。
 
 进一步语义见 [架构边界](architecture.md)、[来源调查](source-investigation.md)、[SSH 连接记录](capture-completion.md)、[产品能力边界](product-capabilities.md) 和 [Agent 边界试验](agent-boundary-trials.md)。
+
+### 权限风险
+
+v2.12.0 开发版在会话分析、调查包、事件导出和告警列表中提供 `permission_risk`。新告警通知附带同一判定。版本 `permission-risk-v1` 记录等级、处置优先级、原因、证据事件及可核实的操作结果。只有中心确认的越权写入拒绝且业务状态未改变才进入高优先级。诊断回执和只读完成保留行为证据，匿名操作者保持未知。旧字段 `classification` 和告警 `severity` 继续用于兼容查询，缺少新版判定的旧告警显示历史来源。
+
+数据库升级到 schema 14，增加事件与告警判定表。升级前应备份数据和保留审计配置，回退须恢复升级前备份。

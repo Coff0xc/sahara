@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestSchema12UpgradeReopenAndRestore(t *testing.T) {
+func TestSchema13UpgradeReopenAndRestore(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "control.db")
@@ -17,13 +17,13 @@ func TestSchema12UpgradeReopenAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Schema 13 added only the handoff table and its index. Reconstruct its
-	// predecessor and retain a signed audit record before taking the backup.
-	if _, err := current.DB.Exec("DROP TABLE workflow_handoffs; PRAGMA user_version=12;"); err != nil {
+	// Reconstruct a schema-13 database and retain a signed audit record
+	// before making a pre-upgrade backup.
+	if _, err := current.DB.Exec("DROP TABLE event_risk; DROP TABLE alert_risk; PRAGMA user_version=13;"); err != nil {
 		t.Fatal(err)
 	}
 	if err := current.Write(ctx, func(tx *sql.Tx) error {
-		return current.Audit(ctx, tx, "synthetic_before_upgrade", map[string]any{"schema": 12})
+		return current.Audit(ctx, tx, "synthetic_before_upgrade", map[string]any{"schema": 13})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -41,10 +41,10 @@ func TestSchema12UpgradeReopenAndRestore(t *testing.T) {
 		}
 		defer opened.Close()
 		var version, count int
-		if err := opened.DB.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 13 {
+		if err := opened.DB.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != SchemaVersion {
 			t.Fatalf("schema = %d, error = %v", version, err)
 		}
-		if err := opened.DB.QueryRow("SELECT count(*) FROM workflow_handoffs").Scan(&count); err != nil || count != 0 {
+		if err := opened.DB.QueryRow("SELECT count(*) FROM alert_risk").Scan(&count); err != nil || count != 0 {
 			t.Fatalf("new handoffs = %d, error = %v", count, err)
 		}
 		valid, err := opened.VerifyAudit(ctx)

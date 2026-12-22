@@ -96,7 +96,7 @@ func run(workbench bool) error {
 		return err
 	}
 	counts := overview["counters"].(map[string]int)
-	want := map[string]int{"sessions": 6, restore.Offered: 5, restore.Selected: 4, restore.Previewed: 3, restore.WriteAttempt: 2, restore.Mismatch: 3, "suspected": 1, "alerts_open": 3}
+	want := map[string]int{"sessions": 6, restore.Offered: 5, restore.Selected: 4, restore.Previewed: 3, restore.WriteAttempt: 2, restore.Mismatch: 3, "suspected": 1, "alerts_open": 2}
 	for k, v := range want {
 		if counts[k] != v {
 			return fmt.Errorf("%s got %d, want %d", k, counts[k], v)

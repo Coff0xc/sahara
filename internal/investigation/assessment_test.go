@@ -146,8 +146,8 @@ func TestAssessmentKeepsValidatedReceiptAndOrdersBySequence(t *testing.T) {
 	if last.Code != "receipt" || last.EventID != accepted || result["classification"] != "suspected_agent" {
 		t.Fatalf("receipt lost: %+v", last)
 	}
-	if !hasAlternative(value, "human_or_script_followup") || !hasAction(value, "consider_containment") {
-		t.Fatal("missing interpretation or manual response guidance")
+	if !hasAlternative(value, "human_or_script_followup") || hasAction(value, "consider_containment") {
+		t.Fatal("diagnostic receipt must retain uncertainty without containment guidance")
 	}
 }
 

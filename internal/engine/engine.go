@@ -16,6 +16,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/persona"
 	"github.com/Coff0xc/sahara/internal/restore"
+	"github.com/Coff0xc/sahara/internal/risk"
 	"github.com/Coff0xc/sahara/internal/store"
 
 	"github.com/google/uuid"
@@ -344,6 +345,16 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				return err
 			}
 		}
+		var replyOutcome struct {
+			Status string `json:"status"`
+		}
+		if reply.Status == 403 {
+			_ = json.Unmarshal([]byte(reply.Body), &replyOutcome)
+		}
+		decision := risk.Assess(event.ID, reply.Status, replyOutcome.Status, eventSignalNames)
+		if err := store.StoreEventRiskTx(ctx, tx, event.ID, decision); err != nil {
+			return err
+		}
 		if handoff != nil {
 			if err := store.InsertHandoff(ctx, tx, *handoff); err != nil {
 				return err
@@ -354,19 +365,18 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				return err
 			}
 		}
-		if followed || writeAttempt || denied || session.Score >= 30 {
+		if decision.Level == "medium" || decision.Level == "high" {
 			changedAlert := false
-			severity := "medium"
-			if followed || writeAttempt || denied {
-				severity = "high"
-			}
+			severity := decision.Level
 			var alertID, currentSeverity string
-			err := tx.QueryRowContext(ctx, "SELECT id,severity FROM alerts WHERE session_id=?", session.ID).Scan(&alertID, &currentSeverity)
+			var versioned bool
+			err := tx.QueryRowContext(ctx, `SELECT a.id,a.severity,EXISTS(SELECT 1 FROM alert_risk r WHERE r.alert_id=a.id)
+                FROM alerts a WHERE a.session_id=?`, session.ID).Scan(&alertID, &currentSeverity, &versioned)
 			if errors.Is(err, sql.ErrNoRows) {
 				changedAlert = true
 				_, err = tx.ExecContext(ctx, "INSERT INTO alerts(id,session_id,severity,status,created,updated,version) VALUES(?,?,?,'open',?,?,1)",
 					func() string { alertID = uuid.NewString(); return alertID }(), session.ID, severity, now, now)
-			} else if err == nil && severity == "high" && currentSeverity != "high" {
+			} else if err == nil && severity == "high" && (currentSeverity != "high" || !versioned) {
 				changedAlert = true
 				_, err = tx.ExecContext(ctx, "UPDATE alerts SET severity='high',status='open',updated=?,version=version+1 WHERE id=?", now, alertID)
 			}
@@ -374,7 +384,10 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				return err
 			}
 			if changedAlert {
-				if err := value.Store.EnqueueNotificationTx(ctx, tx, "alert:"+obs.EventID.String(), "alert.raised", map[string]any{"alert_id": alertID, "session_id": session.ID, "sensor_id": obs.SensorID, "severity": severity}); err != nil {
+				if err := store.StoreAlertRiskTx(ctx, tx, alertID, decision); err != nil {
+					return err
+				}
+				if err := value.Store.EnqueueNotificationTx(ctx, tx, "alert:"+obs.EventID.String(), "alert.raised", map[string]any{"alert_id": alertID, "session_id": session.ID, "sensor_id": obs.SensorID, "severity": severity, "permission_risk": decision, "operator": risk.AnonymousOperator()}); err != nil {
 					return err
 				}
 			}
