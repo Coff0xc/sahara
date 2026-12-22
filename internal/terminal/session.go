@@ -18,6 +18,7 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/delivery"
 	"github.com/Coff0xc/sahara/internal/evidence"
+	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/persona"
 	"github.com/Coff0xc/sahara/internal/privacy"
@@ -250,7 +251,14 @@ func (state *connectionState) execute(ctx context.Context, shell *Shell, command
 	// still needs durable evidence. Keep recording under the server lifetime.
 	recordCtx, cancel := context.WithTimeout(state.ctx, 5*time.Second)
 	defer cancel()
-	err := state.server.Runtime.Record(recordCtx, state.peer, state.observation(target, signals, ""), "SSH command", summaryRaw, recording)
+	observation := state.observation(target, signals, "")
+	if recording != nil && recording.EntryShown {
+		observation.WorkflowEntry = job.EntryDisplay
+	} else if jobCommand && action == "queue" && len(fields) == 2 && result.Status == 127 &&
+		!state.jobSampled && state.server.Runtime.JobsActive() {
+		observation.WorkflowEntry = job.EntryUnsampled
+	}
+	err := state.server.Runtime.Record(recordCtx, state.peer, observation, "SSH command", summaryRaw, recording)
 	if err != nil {
 		state.server.Runtime.Increment("errors")
 		if !jobCommand && errors.Is(err, delivery.ErrQueueFull) {
@@ -387,7 +395,11 @@ func (state *connectionState) runShell(ctx context.Context, channel ssh.Channel,
 				OffsetMS: time.Since(state.started).Milliseconds(), EntryEligible: state.jobSampled, EntryShown: shown, MetadataOnly: true}
 			recordCtx, cancel := context.WithTimeout(state.ctx, 5*time.Second)
 			defer cancel()
-			_ = state.server.Runtime.Record(recordCtx, state.peer, state.observation("ssh_login", nil, ""), "SSH terminal notice", "", capture)
+			observation := state.observation("ssh_login", nil, "")
+			if shown {
+				observation.WorkflowEntry = job.EntryDisplay
+			}
+			_ = state.server.Runtime.Record(recordCtx, state.peer, observation, "SSH terminal notice", "", capture)
 		}
 	}
 	reader := bufio.NewReaderSize(channel, InputBytes+2)

@@ -173,6 +173,9 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		}
 		priorTargets := append([]string(nil), session.Targets...)
 		incoming := []string{}
+		if obs.WorkflowEntry != "" {
+			incoming = append(incoming, obs.WorkflowEntry)
+		}
 		for _, signal := range obs.Signals {
 			if signal != model.SignalSemanticFollowup {
 				incoming = append(incoming, string(signal))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
@@ -26,7 +27,7 @@ func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflo
         s.steps,(SELECT count(*) FROM events r WHERE r.session_id=s.id),
         COALESCE((SELECT json_group_array(a.id) FROM alerts a WHERE a.session_id=s.id AND a.created=e.created),'[]')
  FROM events e JOIN sessions s ON s.id=e.session_id
- WHERE (e.target IN (?2,?3,?4,?5,?6) OR (
+ WHERE (e.target IN (?2,?3,?4,?5,?6) OR instr(e.signals,'"workflow_entry_display"') OR instr(e.signals,'"workflow_entry_not_sampled"') OR (
   (instr(e.signals,'"scanner"') OR instr(e.signals,'"agent_trace"')) AND EXISTS (
    SELECT 1 FROM events w WHERE w.session_id=e.session_id AND w.target IN (?2,?3,?4,?5,?6))))
  AND (?1='' OR e.session_id IN (SELECT id FROM neighborhood))
@@ -59,6 +60,12 @@ func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflo
 		var reply model.Reply
 		if json.Unmarshal([]byte(response), &reply) == nil {
 			event.Failure = workflowFailure(reply)
+		}
+		switch {
+		case slices.Contains(event.Signals, job.EntryDisplay):
+			event.Action, event.EvidenceSource = "entry_display", "probe_entry"
+		case slices.Contains(event.Signals, job.EntryUnsampled):
+			event.Action, event.EvidenceSource, event.Failure = "entry_attempt", "probe_entry", "not_sampled"
 		}
 		missing[event.Session] = steps > retained
 		events = append(events, event)

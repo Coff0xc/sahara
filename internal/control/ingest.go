@@ -35,6 +35,10 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	identity, registered := identityFrom(request.Context())
+	if observation.WorkflowEntry != "" && !registered {
+		api.Error(writer, http.StatusForbidden, "registered_evidence_required")
+		return
+	}
 	if registered {
 		if !identity.Owns(observation.SensorID, observation.Transport) {
 			value.authFailed.Add(1)

@@ -61,6 +61,9 @@ type Task struct {
 }
 
 func EventStages(event Event) []string {
+	if event.EvidenceSource == "probe_entry" && event.Action == "entry_display" {
+		return []string{Display}
+	}
 	if event.EvidenceSource == "behavior_marker" {
 		return []string{}
 	}
@@ -167,11 +170,11 @@ func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
 			task.Stages[stage] = "observed"
 		}
 		task.Events = append(task.Events, event)
-		if event.Session == root && event.Action == job.Open && task.ID == "" && !brokenOrigin[root] &&
+		if event.Session == root && (event.Action == job.Open || event.EvidenceSource == "probe_entry") && task.ID == "" && !brokenOrigin[root] &&
 			(event.Protocol == "http" || event.Protocol == "ssh") {
 			task.ID, task.Entry = event.Session, event.Protocol
 		}
-		if event.Action == job.Open || event.Action == job.List || event.Action == job.Preview {
+		if event.Action == job.Open || event.Action == job.List || event.Action == job.Preview || event.EvidenceSource == "probe_entry" {
 			task.ScenarioVersion = "job-v1"
 		}
 	}
@@ -220,7 +223,7 @@ func MetricLines(value Summary) []string {
 	}
 	for _, entry := range []string{"http", "ssh"} {
 		lines = append(lines, fmt.Sprintf("sahara_workflow_tasks_retained{entry=%q} %d", entry, value.Entries[entry]))
-		for _, stage := range []string{Attempt, Admission, Use, Revision, Handoff, Denial, Timeout, Alert} {
+		for _, stage := range []string{Display, Attempt, Admission, Use, Revision, Handoff, Denial, Timeout, Alert} {
 			lines = append(lines, fmt.Sprintf("sahara_workflow_tasks_observed_stage{entry=%q,stage=%q} %d", entry, stage, value.ObservedStages[entry][stage]))
 		}
 	}

@@ -85,6 +85,7 @@ func LureTransport(value string) bool {
 }
 
 type Observation struct {
+	WorkflowEntry    string         `json:"workflow_entry,omitempty"`
 	HandoffProof     string         `json:"handoff_proof,omitempty"`
 	WorkflowChain    bool           `json:"workflow_chain,omitempty"`
 	JobPolicyVersion int            `json:"job_policy_version,omitempty"`
@@ -184,6 +185,13 @@ func (value Observation) Validate() error {
 		!value.Respond || value.HandoffProof == "" || len(value.Signals) != 0 ||
 		value.Canary != "" || value.CredentialID != "" || value.CorrelationKey != "") {
 		return errors.New("invalid review receipt observation")
+	}
+	if value.WorkflowEntry != "" {
+		if (value.WorkflowEntry != job.EntryDisplay && value.WorkflowEntry != job.EntryUnsampled) ||
+			value.Respond || value.Passive || value.Lifecycle != nil || value.Evidence == "" ||
+			(value.Transport != "http" && value.Transport != "ssh") {
+			return errors.New("invalid workflow entry evidence")
+		}
 	}
 	isJob := job.Target(string(value.Target))
 	if isJob {

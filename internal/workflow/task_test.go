@@ -85,3 +85,20 @@ func TestMissingOriginIsNotADirectEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestDisplayedAndUnsampledRemainSeparateFromStop(t *testing.T) {
+	tasks := Build([]Event{
+		{ID: "published-link", Session: "displayed", Protocol: "http", Action: "entry_display", EvidenceSource: "probe_entry"},
+		{ID: "sample-miss", Session: "unsampled", Protocol: "http", Action: "entry_attempt", EvidenceSource: "probe_entry", Failure: "not_sampled"},
+	}, nil, nil)
+	summary := Summarize(tasks)
+	if summary.Entries["http"] != 2 || summary.ObservedStages["http"][Display] != 1 ||
+		summary.ObservedStages["http"][Attempt] != 1 || summary.ObservedStages["http"][Admission] != 0 {
+		t.Fatal(summary)
+	}
+	for _, task := range tasks {
+		if task.Stages[Stop] != "unknown" {
+			t.Fatal(task)
+		}
+	}
+}

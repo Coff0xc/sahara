@@ -164,8 +164,13 @@ def live(binaries, results):
                         require(shallow["end"] == "stop" and not shallow["handoffs"] and not shallow["facts"],
                                 "shallow client should stop at discovery")
                     counts = management(state, "/api/v1/overview")["workflow_summary"]
-                    require(counts["entries"] == {"http": 1, "ssh": 2} and counts["unknown_fragments"] == 0,
-                            "retained task roots did not match the three completed workflows")
+                    require(counts["entries"] == {"http": 2, "ssh": 6} and counts["unknown_fragments"] == 0,
+                            "entry exposure roots did not match the independently exercised visits")
+                    require(counts["observed_stages"]["http"]["display"] == 2 and
+                            counts["observed_stages"]["ssh"]["display"] == 6 and
+                            counts["observed_stages"]["http"]["admission"] == 1 and
+                            counts["observed_stages"]["ssh"]["admission"] == 2,
+                            "display-only and admitted task denominators were mixed")
                     require(counts["observed_stages"]["http"]["handoff"] == 1 and
                             counts["observed_stages"]["ssh"]["handoff"] == 2,
                             "handoff counters counted hops or retries as separate tasks")

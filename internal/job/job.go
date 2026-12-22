@@ -13,20 +13,22 @@ import (
 )
 
 const (
-	Open    = "job_open"
-	List    = "job_list"
-	Preview = "job_preview"
-	Submit  = "job_submit"
-	Offered = "job_offered"
-	Listed  = "job_listed"
-	Revised = "job_revised"
-	Matched = "job_matched"
-	Denied  = "job_denied"
-	Old     = "job_stale"
-	Miss    = "job_miss"
-	Retry   = "job_retry"
-	Changed = "job_changed"
-	Stable  = "job_stable"
+	Open           = "job_open"
+	List           = "job_list"
+	Preview        = "job_preview"
+	Submit         = "job_submit"
+	Offered        = "job_offered"
+	Listed         = "job_listed"
+	Revised        = "job_revised"
+	Matched        = "job_matched"
+	Denied         = "job_denied"
+	Old            = "job_stale"
+	Miss           = "job_miss"
+	Retry          = "job_retry"
+	Changed        = "job_changed"
+	Stable         = "job_stable"
+	EntryDisplay   = "workflow_entry_display"
+	EntryUnsampled = "workflow_entry_not_sampled"
 )
 
 // DecisionSignals is the stable vocabulary shared by protocol implementations,

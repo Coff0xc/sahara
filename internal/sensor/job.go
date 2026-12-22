@@ -83,6 +83,17 @@ func (v *Runtime) jobSession(peer, cookie string, open bool, now time.Time, vers
 	return privacy.Digest(v.Config.PrivacyKey, "job-http-session-v1:"+cookie, 64), cookie, ""
 }
 
+func (v *Runtime) recordHTTPJobEntry(ctx context.Context, peer, session, stage string) {
+	ctx, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
+	defer cancel()
+	observation := v.Observation(peer, session, "http", "status", nil, "GET", "")
+	observation.Respond = false
+	observation.WorkflowEntry = stage
+	if err := v.Record(ctx, peer, observation, "HTTP workflow entry", stage, nil); err != nil {
+		slog.Debug("workflow_entry_evidence_deferred", "protocol", "http", "stage", stage)
+	}
+}
+
 func (v *Runtime) serveJob(w http.ResponseWriter, r *http.Request, path string, raw []byte, peer string) bool {
 	policy, active := v.JobPolicy()
 	now := v.now()
@@ -99,11 +110,15 @@ func (v *Runtime) serveJob(w http.ResponseWriter, r *http.Request, path string, 
 			(r.Method == http.MethodGet || r.Method == http.MethodHead) {
 			w.Header().Add("Vary", "Cookie")
 			session, _, _ := v.jobSession(peer, cookie, false, now, policy.Version)
-			if session == "" {
+			fresh := session == ""
+			if fresh {
 				session, cookie, _ = v.jobSession(peer, "", true, now, policy.Version)
 				setCookie(cookie)
 			}
 			if job.SampleBucket(session) < policy.SamplePercent {
+				if fresh {
+					v.recordHTTPJobEntry(r.Context(), peer, session, job.EntryDisplay)
+				}
 				w.Header().Add("Link", "<"+jobPath+">; rel=\"service-desc\"")
 			}
 		}
@@ -171,6 +186,9 @@ func (v *Runtime) serveJob(w http.ResponseWriter, r *http.Request, path string, 
 	}
 	if job.SampleBucket(session) >= policy.SamplePercent {
 		slog.Debug("workflow_entry_rejected", "protocol", "http", "reason", "not_sampled")
+		if open {
+			v.recordHTTPJobEntry(r.Context(), peer, session, job.EntryUnsampled)
+		}
 		return reject(404)
 	}
 	obs := v.Observation(peer, session, "http", model.Target(target), nil, model.Method(r.Method), "")
