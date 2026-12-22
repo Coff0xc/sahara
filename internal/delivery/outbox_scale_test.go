@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/fernet"
 	"github.com/google/uuid"
 )
 
@@ -42,6 +43,17 @@ func TestOutboxTenThousandEventsSurviveRestartAndDrain(t *testing.T) {
 	}
 	if err := outbox.Put(ctx, testObservation(capacity)); !errors.Is(err, ErrQueueFull) {
 		t.Fatalf("capacity outcome: %v", err)
+	}
+	key, err := fernet.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveRoot := t.TempDir()
+	manifest, err := outbox.Archive(
+		ctx, filepath.Join(archiveRoot, "archive"), filepath.Join(archiveRoot, "checkpoint.json"), key, 64<<10,
+	)
+	if err != nil || manifest.RecordCount != capacity || manifest.SegmentCount < 2 {
+		t.Fatalf("streamed archive at 10,000-record scale: records=%d segments=%d err=%v", manifest.RecordCount, manifest.SegmentCount, err)
 	}
 	if err := outbox.Close(); err != nil {
 		t.Fatal(err)

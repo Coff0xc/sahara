@@ -26,7 +26,7 @@
 
 - 目录名即版本（`v1`）；结构变化开 `v2`，不原地改历史。
 - `manifest.json` 记录 schema、创建时间、各标签计数、provenance、`samples_sha256`。
-- 哈希由 `go run ./eval/corpus-hash` 计算；`Load` 会校验计数与哈希。
+- 哈希由 `go run ./eval/corpus-hash` 计算；更新 samples 后即使 manifest 中的旧 hash/计数暂时失配，该命令仍可校验样本自身并重新计算 digest。同步更新 counts（以及受控切分时的 splits）后，`Load` 才会通过完整校验；hash 命令本身不替样本标注独立来源，也不判定分区是否安全。
 - 追加样本后必须重算哈希并更新计数，否则加载失败。
 
 ## 受控切分

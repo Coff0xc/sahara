@@ -360,11 +360,36 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
         try:
             page = await browser.new_page(viewport={"width": 1440, "height": 1000})
             page.on("pageerror", lambda error: errors.append(str(error)))
+            node_id = deployment["nodes"][0]["id"]
+
+            async def scenario_response(route):
+                await route.fulfill(
+                    json={
+                        "verification_available": False,
+                        "items": [
+                            {
+                                "scenario_id": "ui-fixture",
+                                "node_id": node_id,
+                                "desired_revision": 2,
+                                "desired_sha256": "a" * 64,
+                                "reported_revision": 1,
+                                "reported_sha256": "b" * 64,
+                                "applied_revision": 0,
+                                "applied_sha256": "",
+                                "applied": False,
+                                "verified": False,
+                                "state": "active",
+                            }
+                        ],
+                    }
+                )
+
+            await page.route("**/api/v1/scenario-deployments", scenario_response)
             await page.goto(deployment["admin_url"])
             await page.locator("#token").fill(env["TRAP_ADMIN_TOKEN"])
             await page.locator("#login-form button").click()
             await expect(page.locator("#workspace")).to_be_visible()
-            await expect(page.locator(".nav-button")).to_have_count(10)
+            await expect(page.locator(".nav-button")).to_have_count(11)
             await expect(page.locator("#capability-list")).to_contain_text("限时封禁来源")
             await page.screenshot(path=str(result_file.parent / "overview-desktop.png"))
             for tab in (
@@ -374,6 +399,7 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                 "sources",
                 "policy",
                 "nodes",
+                "scenarios",
                 "operations",
                 "audit",
             ):
@@ -382,6 +408,20 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                 await expect(page.locator(f'[data-tab="{tab}"]')).to_have_attribute(
                     "aria-current", "page"
                 )
+                if tab == "scenarios":
+                    await expect(page.locator("#scenario-rows tr")).to_have_count(1)
+                    await expect(page.locator("#scenario-rows")).to_contain_text("ui-fixture")
+                    await expect(page.locator("#scenario-rows")).to_contain_text("与期望不匹配")
+                    await expect(page.locator("#scenario-rows")).to_contain_text(
+                        "活动 · 等待版本确认"
+                    )
+                    await expect(page.locator("#scenario-verification-state")).to_have_text(
+                        "端到端验证不可用"
+                    )
+                    scenario_text = await page.locator("#scenarios-panel").inner_text()
+                    assert "a" * 64 not in scenario_text
+                    assert "b" * 64 not in scenario_text
+                    assert await page.locator("#scenario-rows button").count() == 0
             await page.locator('[data-tab="overview"]').click()
             await page.locator("#review-signals").click()
             # review-signals now opens the aidecoy tab (app.js), it no longer

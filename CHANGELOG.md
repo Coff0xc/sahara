@@ -9,6 +9,10 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ### Added
 
+- Streaming, bounded-memory encrypted node outbox segments with a separate manifest checkpoint, full-archive verification, exact-source transactional pruning, and all-or-nothing idempotent restore (`archive-outbox`, `verify-archive`, `prune-archived-outbox`, `restore-archived-outbox`). A 10,000-row multi-segment queue exercises the archive path. This covers already admitted node outbox records only; it does not enable centerless HTTP/SSH responses or archive hub/AI/Agent storage.
+- Distributed node deployment uses a pinned hub address and fail-closed nftables bridge policy; the optional Agent gateway moves off host networking and admits only its configured host-gateway peer. Linux host acceptance remains required before production use.
+- Reproducible, group-disjoint evaluation splits with explicit weights and blind-test-only scoring when a split policy is declared. Split counts are verified outputs; this does not create a secured blind-test set or add ground-truth labels.
+- Read-only scenario assignment lifecycle view in the management console, plus CAS assignment withdrawal and authenticated node cleanup self-report APIs. Withdrawal does not revoke credentials or remove files from nodes; path verification remains unavailable.
 - Scenario deployment feedback API: administrators assign per-node desired bundle revision/digest with compare-and-swap, and registered nodes report loaded bundle identity; status distinguishes desired from self-reported applied and leaves path verification unavailable.
 - Opt-in `ops-portal` multi-step web decoy chain (`internal/narrative`, `docs/narrative-chains.md`) with management console hot-toggle (global & per-node `narrative_profile` policy, plus `TRAP_NARRATIVE_PROFILE` fallback), source-map discovery, role-header gating, password body redaction, and scenario-bound `publicai` / SSH handoff.
 - `TRAP_PUBLICAI_LATENCY_MS` (`0..15000`) and scenario-contextual synthetic responses in `internal/publicai`.

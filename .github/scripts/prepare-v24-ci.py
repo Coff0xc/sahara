@@ -73,6 +73,8 @@ def main() -> None:
         "TRAP_ACCESS_ENV_FILE": (root / "access.env").as_posix(),
         "TRAP_SCENARIO_DIR": (root / "scenario").as_posix(),
         "TRAP_NODE_ID": "ci-node",
+        "TRAP_HUB_HOST": "hub.example.test",
+        "TRAP_HUB_IP": "192.0.2.10",
         "TRAP_ADMIN_HOST": "127.0.0.1",
     }
     save(root / "compose.env", "".join(f"{key}={value}\n" for key, value in compose_env.items()))

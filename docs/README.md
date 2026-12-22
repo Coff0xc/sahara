@@ -8,7 +8,7 @@ The [root README](../README.md) explains the product and quick start. The [Chine
 | --- | --- | --- |
 | Understand what is implemented and what remains an investigation lead | [Product capabilities](product-capabilities.md) | Current scope, comparisons, evidence limits |
 | Get oriented in the code and runtime boundaries | [Architecture](architecture.md) | Hub, sensors, data flow and trust boundaries |
-| Install one host or a split hub/node deployment | [Standalone deployment](../deploy/standalone.md); [hub Compose](../deploy/compose.hub.yaml); [node Compose](../deploy/compose.node.yaml) | Deployment topology and host setup |
+| Install one host or a split hub/node deployment | [Standalone deployment](../deploy/standalone.md); [hub Compose](../deploy/compose.hub.yaml); [node Compose](../deploy/compose.node.yaml); [node egress boundary](../deploy/node-egress.md) | Deployment topology, host firewall, and distributed-node egress allowlist |
 | Operate the product day to day | [Usage](usage.md) | CLI and operator cookbook |
 | Find every document in this tree | [Documentation source index](README.md) | This page |
 
@@ -52,6 +52,7 @@ Trial reports attest to the signed observations and controller receipts represen
 | [Standalone deployment](../deploy/standalone.md) | Single-host production files and host setup |
 | [HTTPS admin gateway](../deploy/admin-https.md) | Optional externally reachable management gateway |
 | [Backup and recovery design](backup-recovery-v2.4.md) | Product data backup/recovery constraints and test scope |
+| [Node outbox archive](outbox-archive.md) | Encrypted segments, external checkpoint, verify-before-prune and transactional restore |
 | [Schema 8 → 11 upgrade](upgrade-2.9.md) | Upgrade and compatibility notes |
 | [Evidence policy](evidence/README.md) | Why deployment and raw evidence bundles are not public |
 | [Third-party notices](third-party.md) | Runtime and bundled dependency license inventory |

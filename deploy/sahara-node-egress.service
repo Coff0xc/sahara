@@ -1,0 +1,13 @@
+[Unit]
+Description=Sahara distributed node egress restriction
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/sahara/node-egress.env
+ExecStart=/usr/bin/python3 /opt/sahara/deploy/apply-node-egress.py
+ExecReload=/usr/bin/python3 /opt/sahara/deploy/apply-node-egress.py
+
+[Install]
+WantedBy=multi-user.target

@@ -27,6 +27,7 @@ sahara COMMAND [SUBCOMMAND] [FLAGS] [POSITIONAL_ARGUMENTS]
 | `verify-report`、`trial verify` | 调查包或 Trial 报告校验 |
 | `ai-backup`、`ai-verify`、`ai-migrate` | AI journal 快照、证据校验和离线容量迁移 |
 | `outbox-verify` | 节点待发队列及其密钥校验 |
+| `archive-outbox`、`verify-archive`、`prune-archived-outbox`、`restore-archived-outbox` | 节点 outbox 加密分段归档、外部检查点、验证后清理与原子恢复 |
 | `terminal-health`、`health` | 终端快照/SSH banner 或 HTTP 探活 |
 | `trial` | 创建、适配器、查看、封存、中止、备份恢复、自检 |
 
@@ -144,6 +145,19 @@ sahara outbox-verify --database FILE [--control-database FILE]
 - `ai-verify`：要求同一 journal key；只读遍历 journal/快照，解密并核对事件及摘要绑定，不改变保留数据。不能检测数据库回滚或整行删除，需外部检查点。
 - `ai-migrate`：三个 flags 必填，不接受位置参数；使用同一 key 从**已满** source 制作私有一致快照，逐条验证后，将原 `seq`、接收时间、索引、摘要和密文原字节复制到容量为 `--max-events` 的新库。新容量必须严格大于旧库且不超过 10000000。目标父目录必须已存在，目标文件必须不存在，并需约两份数据库快照的临时磁盘空间。先停止 aidecoy 写入；该命令不修改/删除源库、不替换正在运行的 journal，也不切流量。成功后再备份并 `ai-verify` 新库，由操作员更新挂载/配置、启动服务并验证；原库保持可回退。若最终安装后父目录同步失败，命令会报告目标已安装且经过验证、但需先检查目标再重试。全量校验不能检测先前已删除记录或回滚到较早但完整有效的库，仍需独立外部检查点。停止写入、备份新库、更新挂载和验收的 journal 满载切换流程见[独立 AI 诱饵与证据库](ai-decoy-v2.4.md)。
 - `outbox-verify`：`--database` 必填，指向现有当前结构 outbox；要求进程环境 `TRAP_EVIDENCE_KEY`。以只读方式验证 SQLite、队列字段、Observation、事件 ID 和现存加密证据；不启动节点、不发网络请求。
+
+### 节点 outbox 加密归档
+
+    sahara archive-outbox --database FILE --output NEW_DIRECTORY --checkpoint FILE [--segment-bytes N] [--capacity N]
+    sahara verify-archive --archive DIRECTORY --checkpoint FILE
+    sahara prune-archived-outbox --database FILE --archive DIRECTORY --checkpoint FILE [--capacity N]
+    sahara restore-archived-outbox --database FILE --archive DIRECTORY --checkpoint FILE [--capacity N]
+
+四条命令都要求 `TRAP_EVIDENCE_KEY`；归档命令只接收已存在的普通 SQLite 文件。`archive-outbox` 在 SQLite 一致读快照中读取所有记录，以相同队列密钥对每个有界段进行第二层加密，写入不覆盖的新目录、清单和独立 checkpoint 文件，并在返回成功前重新解密验证整份归档。默认段上限为 1 MiB，范围 1 KiB–16 MiB；每条记录最多 8 MiB。`--capacity` 默认采用 `TRAP_SPOOL_LIMIT` 或 10000，范围 10–100000。
+
+归档清单不含事件 payload，但含事件数、段文件名、字节数和摘要。checkpoint 必须位于归档目录之外，并应复制到单独受控的位置；它以 `TRAP_EVIDENCE_KEY` 的域分离 HMAC 绑定 manifest 摘要，可检测无密钥者同时替换归档和 checkpoint 的篡改，但不能防止密钥持有者重写或回滚至旧 checkpoint。归档不会修改源 outbox。
+
+`prune-archived-outbox` 先完整核对 checkpoint、manifest、每个密文段、解密后的摘要与记录，再在一个 SQLite 事务中按事件 ID 和原 payload 精确删除。任何校验失败或源队列记录已变化都会中止事务、不删除源记录。`restore-archived-outbox` 同样先验证整份归档，再按 ID/payload/lane 幂等插入；摘要冲突或超过配置队列容量时整批回滚。归档可以包含当时队列里已有的无效记录，但恢复时会拒绝格式错误或事件 ID 不一致的数据。详细流程与限制见[节点 outbox 归档](outbox-archive.md)。
 - 可选 `--control-database` 还要求进程环境 `TRAP_NODE_ID`、`TRAP_AUDIT_KEY`。只读打开当前 schema 中心库，先校验审计链，再核对节点密钥历史和当前证据密钥。不会自动迁移旧库。
 
 outbox 成功会报告 observations 和加密证据计数。没有加密证据时明确说明无法验证密钥配对；结构通过不代表密钥配对已测。

@@ -1,5 +1,4 @@
-// Command corpus-hash prints the canonical hash of a corpus directory so the
-// manifest can pin it. Version and counts are validated by store.Load.
+// Command corpus-hash prints the canonical sample hash after a corpus edit.
 package main
 
 import (
@@ -14,7 +13,7 @@ func main() {
 	if len(os.Args) > 1 {
 		dir = os.Args[1]
 	}
-	_, samples, err := evalcorpus.Load(dir)
+	samples, err := evalcorpus.LoadSamplesForHash(dir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

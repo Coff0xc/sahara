@@ -106,6 +106,17 @@ def compose(project, env_file, compose_file, *args, override=None, check=True):
     return result
 
 
+def docker_inspect(container_id, format_expression):
+    docker = shutil.which("docker")
+    if docker is None:
+        raise RuntimeError("Docker CLI is unavailable")
+    result = subprocess.run(  # noqa: S603, S607 - Docker is resolved from PATH; ID comes from Compose.
+        [docker, "inspect", "--format", format_expression, container_id],
+        capture_output=True, text=True, check=True, timeout=15,
+    )
+    return result.stdout
+
+
 def scenario_dir(directory):
     """Resolve a compiled scenario directory for node Compose files.
 
@@ -277,6 +288,17 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                 assert (await public.get(origin + "/internal/v1/policy")).status_code == 401
             node_envs = []
             scenario = scenario_dir(directory)
+            ingress_id = compose(
+                hub_project, hub_env, "compose.hub.yaml", "ps", "-q", "ingress"
+            ).stdout.strip()
+            assert ingress_id, "hub ingress container is missing"
+            ingress_networks = json.loads(
+                await asyncio.to_thread(
+                    docker_inspect, ingress_id, "{{json .NetworkSettings.Networks}}"
+                )
+            )
+            pinned_hub_ip = ingress_networks[hub_project + "_edge"]["IPAddress"]
+            assert pinned_hub_ip
             for node_id in ("lab-a", "lab-b"):
                 created = await control.post(
                     "/api/v1/nodes",
@@ -296,7 +318,12 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                     deployment_env + f"TRAP_HTTP_PORT={web_port}\nTRAP_SSH_PORT={ssh_port}\n"
                     f"TRAP_NODE_ENV_FILE={node_env.as_posix()}\n"
                     f"TRAP_CONTROL_CA=/certs/ca.crt\nTRAP_NODE_CA_DIR={node_certs.as_posix()}\n"
-                    f"TRAP_SCENARIO_DIR={scenario}\n"
+                    f"TRAP_SCENARIO_DIR={scenario}\nTRAP_HUB_HOST=ingress\n"
+                    f"TRAP_HUB_IP={pinned_hub_ip}\n"
+                    f"TRAP_NODE_EGRESS_NETWORK=sahara-test-{node_id}\n"
+                    f"TRAP_NODE_EGRESS_BRIDGE=br-test-{node_id[-1]}\n"
+                    f"TRAP_AGENT_EGRESS_NETWORK=sahara-test-agent-{node_id}\n"
+                    f"TRAP_AGENT_EGRESS_BRIDGE=br-ag-{node_id[-1]}\n"
                 )
                 node_env.chmod(0o600)
                 project = "sahara-it-" + run_id + "-" + node_id

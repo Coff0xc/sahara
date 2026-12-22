@@ -85,3 +85,53 @@ func TestScenarioAssignmentTableMigratesSchema11To12(t *testing.T) {
 		t.Fatalf("assignment table after migration=%q err=%v", table, err)
 	}
 }
+
+func TestScenarioAssignmentRevokeCleanupLifecycle(t *testing.T) {
+	value, err := Open(context.Background(), filepath.Join(t.TempDir(), "control.db"), strings.Repeat("c", 48))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer value.Close()
+	ctx := context.Background()
+	if _, err := value.DB.Exec(`INSERT INTO nodes(id,label,token_hash,persona_seed,version,created,revoked,evidence_key) VALUES(?,?,?,?,1,?,0,'')`, "edge-01", "edge", "hash", "seed", 1.0); err != nil {
+		t.Fatal(err)
+	}
+	// Synthetic/legacy deployment rows must not poison a new desired assignment.
+	if err := value.RecordDeployment(ctx, "atlas", "edge-01", 1, StageCleanup); err != nil {
+		t.Fatal(err)
+	}
+	digest := strings.Repeat("a", 64)
+	assignment, err := value.AssignScenarioDesired(ctx, "atlas", "edge-01", 1, digest, 0)
+	if err != nil || assignment.State != "active" || assignment.Version != 1 {
+		t.Fatalf("assignment=%+v err=%v", assignment, err)
+	}
+	if _, err := value.ReportScenarioLoaded(ctx, "atlas", "edge-01", 1, digest); err != nil {
+		t.Fatal(err)
+	}
+	revoked, err := value.RevokeScenarioAssignment(ctx, "atlas", "edge-01", 1)
+	if err != nil || revoked.State != "revoked" || revoked.Applied {
+		t.Fatalf("revoked=%+v err=%v", revoked, err)
+	}
+	if _, err := value.ReportScenarioLoaded(ctx, "atlas", "edge-01", 1, digest); err != ErrScenarioAssignmentRevoked {
+		t.Fatalf("revoked report err=%v", err)
+	}
+	requested, err := value.RequestScenarioCleanup(ctx, "atlas", "edge-01", revoked.Version)
+	if err != nil || requested.State != "cleanup_requested" {
+		t.Fatalf("requested=%+v err=%v", requested, err)
+	}
+	cleaned, err := value.ReportScenarioCleanup(ctx, "atlas", "edge-01", 1, true)
+	if err != nil || cleaned.State != "cleaned" || cleaned.Applied {
+		t.Fatalf("cleaned=%+v err=%v", cleaned, err)
+	}
+	if _, err := value.ReportScenarioCleanup(ctx, "atlas", "edge-01", 1, true); err != ErrScenarioCleanupInvalid {
+		t.Fatalf("duplicate cleanup report err=%v", err)
+	}
+	updated, err := value.AssignScenarioDesired(ctx, "atlas", "edge-01", 2, strings.Repeat("b", 64), cleaned.Version)
+	if err != nil || updated.State != "active" {
+		t.Fatalf("reassigned=%+v err=%v", updated, err)
+	}
+	items, err := value.ScenarioAssignments(ctx, "atlas")
+	if err != nil || len(items) != 1 || items[0].State != "active" {
+		t.Fatalf("listing=%+v err=%v", items, err)
+	}
+}

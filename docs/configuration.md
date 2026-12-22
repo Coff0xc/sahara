@@ -108,6 +108,10 @@ Trial 使用审计密钥保护账本/报告；独立协议和运维流程见 [Tr
 | 变量 | 默认/缺省行为 | 格式和消费者 | 说明 |
 |---|---|---|---|
 | SAHARA_BIND | 空时 serve role 使用 127.0.0.1 | host/IP 字符串；internal/app/run.go | serve control/sensor/terminal/agent/publicai/gateway/trial；--host 覆盖。 |
+| TRAP_AGENT_TRUSTED_PEER | 空时只允许 loopback | 私有单播 IP；serve agent | 可选允许一个精确 peer 地址访问 Agent 网关。分布式 Compose 用专用 bridge 的宿主网关地址；不要改成整段 CIDR。 |
+| TRAP_NODE_EGRESS_NETWORK / TRAP_NODE_EGRESS_BRIDGE | `sahara-node-egress` / `br-sah-node` | Compose 网络名 / Linux bridge 名；compose.node.yaml | 可选覆盖 HTTP/SSH/public-AI 节点出口网络和宿主 nftables 匹配的 bridge。 |
+| TRAP_AGENT_EGRESS_NETWORK / TRAP_AGENT_EGRESS_BRIDGE | `sahara-agent-egress` / `br-sah-agent` | Compose 网络名 / Linux bridge 名；compose.node.yaml | 可选覆盖 Agent 专用出口网络和宿主 nftables 匹配的 bridge。Agent 网段与网关分别由 `TRAP_AGENT_SUBNET`、`TRAP_AGENT_GATEWAY` 设定。 |
+| SAHARA_NODE_BRIDGES | `br-sah-node,br-sah-agent` | 逗号分隔，唯一 Linux interface 名且每个不超过 15 字符；宿主 `apply-node-egress.py` | 应与节点 Compose 中两种 egress bridge 完全一致；多项目同机时列出所有实际 bridge。 |
 | TRAP_SCENARIO_BUNDLE | 空表示不加载 | bundle 文件路径；sensor/publicai/terminal 启动 | 加载场景 bundle；只读挂载受信生成产物。 |
 | TRAP_SCENARIO_ROLE | 空 | bundle 中角色 ID；sensor/terminal 启动 | terminal bundle 有多个 SSH role 时必须指定；单个时可推导。 |
 | TRAP_ACCESS_USER | 未设置时 access 启动校验失败 | 1–64 个非空白字符；serve access | 外层管理登录用户名。 |

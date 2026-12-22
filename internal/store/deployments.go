@@ -17,6 +17,8 @@ var (
 	ErrScenarioAssignmentConflict = errors.New("scenario assignment version conflict")
 	ErrScenarioAssignmentMissing  = errors.New("scenario assignment missing")
 	ErrScenarioAssignmentInvalid  = errors.New("invalid scenario assignment")
+	ErrScenarioAssignmentRevoked  = errors.New("scenario assignment is revoked")
+	ErrScenarioCleanupInvalid     = errors.New("scenario cleanup transition is invalid")
 )
 
 // ScenarioAssignment combines administrator desired state and a node's latest
@@ -37,6 +39,8 @@ type ScenarioAssignment struct {
 	Applied          bool    `json:"applied"`
 	Verified         bool    `json:"verified"`
 	Verification     string  `json:"verification"`
+	State            string  `json:"state"`
+	StateAt          float64 `json:"state_at"`
 }
 
 func validScenarioDigest(value string) bool {
@@ -71,16 +75,21 @@ func (value *Store) AssignScenarioDesired(ctx context.Context, scenarioID, nodeI
 			if expectedVersion != 0 {
 				return ErrScenarioAssignmentConflict
 			}
-			result = ScenarioAssignment{ScenarioID: scenarioID, NodeID: nodeID, DesiredRevision: revision, DesiredSHA256: digest, Version: 1, UpdatedAt: now, Verification: "unavailable_without_path_evidence"}
+			result = ScenarioAssignment{ScenarioID: scenarioID, NodeID: nodeID, DesiredRevision: revision, DesiredSHA256: digest, Version: 1, UpdatedAt: now, Verification: "unavailable_without_path_evidence", State: "active"}
 			_, err = tx.ExecContext(ctx, `INSERT INTO scenario_assignments(scenario_id,node_id,desired_revision,desired_sha256,version,updated)
               VALUES(?,?,?,?,1,?)`, scenarioID, nodeID, revision, digest, now)
+			if err == nil {
+				// Legacy/synthetic deployment rows may use the same scenario/node key.
+				// A new desired assignment starts a new lifecycle generation.
+				_, err = tx.ExecContext(ctx, `DELETE FROM scenario_deployments WHERE scenario_id=? AND node_id=? AND stage IN (?,?,?)`, scenarioID, nodeID, string(StageRevoked), string(StageCleanupRequested), string(StageCleanup))
+			}
 		} else if err != nil {
 			return err
 		} else {
 			if expectedVersion != currentVersion || revision <= currentRevision {
 				return ErrScenarioAssignmentConflict
 			}
-			result = ScenarioAssignment{ScenarioID: scenarioID, NodeID: nodeID, DesiredRevision: revision, DesiredSHA256: digest, Version: currentVersion + 1, UpdatedAt: now, Verification: "unavailable_without_path_evidence"}
+			result = ScenarioAssignment{ScenarioID: scenarioID, NodeID: nodeID, DesiredRevision: revision, DesiredSHA256: digest, Version: currentVersion + 1, UpdatedAt: now, Verification: "unavailable_without_path_evidence", State: "active"}
 			var update sql.Result
 			update, err = tx.ExecContext(ctx, `UPDATE scenario_assignments SET desired_revision=?,desired_sha256=?,version=?,updated=?,
               reported_revision=0,reported_sha256='',reported_at=0,applied_revision=0,applied_sha256='',applied_at=0
@@ -91,6 +100,9 @@ func (value *Store) AssignScenarioDesired(ctx context.Context, scenarioID, nodeI
 				if err == nil && changed != 1 {
 					return ErrScenarioAssignmentConflict
 				}
+			}
+			if err == nil {
+				_, err = tx.ExecContext(ctx, `DELETE FROM scenario_deployments WHERE scenario_id=? AND node_id=? AND stage IN (?,?,?)`, scenarioID, nodeID, string(StageRevoked), string(StageCleanupRequested), string(StageCleanup))
 			}
 		}
 		if err != nil {
@@ -127,6 +139,13 @@ func (value *Store) ReportScenarioLoaded(ctx context.Context, scenarioID, nodeID
 				return ErrScenarioAssignmentMissing
 			}
 			return err
+		}
+		var lifecycleCount int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM scenario_deployments WHERE scenario_id=? AND node_id=? AND stage IN (?, ?, ?)`, scenarioID, nodeID, string(StageRevoked), string(StageCleanupRequested), string(StageCleanup)).Scan(&lifecycleCount); err != nil {
+			return err
+		}
+		if lifecycleCount > 0 {
+			return ErrScenarioAssignmentRevoked
 		}
 		if revision < reportedRevision || (revision == reportedRevision && reportedDigest != "" && digest != reportedDigest && digest != desiredDigest) {
 			return ErrScenarioAssignmentConflict
@@ -177,9 +196,206 @@ func (value *Store) ScenarioAssignments(ctx context.Context, scenarioID string) 
 		}
 		item.Applied = item.AppliedRevision == item.DesiredRevision && item.AppliedSHA256 == item.DesiredSHA256
 		item.Verification = "unavailable_without_path_evidence"
+		item.State, item.StateAt, err = value.scenarioLifecycle(ctx, item.ScenarioID, item.NodeID)
+		if err != nil {
+			return nil, err
+		}
+		if item.State != "active" {
+			item.Applied = false
+		}
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+func (value *Store) scenarioLifecycle(ctx context.Context, scenarioID, nodeID string) (string, float64, error) {
+	rows, err := value.DB.QueryContext(ctx, `SELECT stage,updated FROM scenario_deployments
+      WHERE scenario_id=? AND node_id=? AND stage IN (?,?,?) ORDER BY updated DESC`,
+		scenarioID, nodeID, string(StageCleanup), string(StageCleanupRequested), string(StageRevoked))
+	if err != nil {
+		return "", 0, err
+	}
+	defer rows.Close()
+	state, stateAt := "active", float64(0)
+	for rows.Next() {
+		var stage string
+		var updated float64
+		if err := rows.Scan(&stage, &updated); err != nil {
+			return "", 0, err
+		}
+		switch stage {
+		case string(StageCleanup):
+			return "cleaned", updated, nil
+		case string(StageCleanupRequested):
+			if state == "active" || state == "revoked" {
+				state, stateAt = "cleanup_requested", updated
+			}
+		case string(StageRevoked):
+			if state == "active" {
+				state, stateAt = "revoked", updated
+			}
+		}
+	}
+	return state, stateAt, rows.Err()
+}
+
+func assignmentWithLifecycleTx(ctx context.Context, tx *sql.Tx, scenarioID, nodeID string) (ScenarioAssignment, error) {
+	var item ScenarioAssignment
+	if err := tx.QueryRowContext(ctx, `SELECT scenario_id,node_id,desired_revision,desired_sha256,version,updated,
+      reported_revision,reported_sha256,reported_at,applied_revision,applied_sha256,applied_at
+      FROM scenario_assignments WHERE scenario_id=? AND node_id=?`, scenarioID, nodeID).Scan(
+		&item.ScenarioID, &item.NodeID, &item.DesiredRevision, &item.DesiredSHA256, &item.Version, &item.UpdatedAt,
+		&item.ReportedRevision, &item.ReportedSHA256, &item.ReportedAt, &item.AppliedRevision, &item.AppliedSHA256, &item.AppliedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ScenarioAssignment{}, ErrScenarioAssignmentMissing
+		}
+		return ScenarioAssignment{}, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT stage,updated FROM scenario_deployments
+      WHERE scenario_id=? AND node_id=? AND stage IN (?,?,?) ORDER BY updated DESC`,
+		scenarioID, nodeID, string(StageCleanup), string(StageCleanupRequested), string(StageRevoked))
+	if err != nil {
+		return ScenarioAssignment{}, err
+	}
+	defer rows.Close()
+	item.State = "active"
+	for rows.Next() {
+		var stage string
+		var updated float64
+		if err := rows.Scan(&stage, &updated); err != nil {
+			return ScenarioAssignment{}, err
+		}
+		switch stage {
+		case string(StageCleanup):
+			item.State, item.StateAt = "cleaned", updated
+		case string(StageCleanupRequested):
+			if item.State != "cleaned" {
+				item.State, item.StateAt = "cleanup_requested", updated
+			}
+		case string(StageRevoked):
+			if item.State == "active" {
+				item.State, item.StateAt = "revoked", updated
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return ScenarioAssignment{}, err
+	}
+	item.Applied = item.State == "active" && item.AppliedRevision == item.DesiredRevision && item.AppliedSHA256 == item.DesiredSHA256
+	item.Verification = "unavailable_without_path_evidence"
+	return item, nil
+}
+
+func recordLifecycleStage(ctx context.Context, tx *sql.Tx, scenarioID, nodeID string, revision int, stage DeploymentStage, updated float64) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO scenario_deployments(scenario_id,node_id,stage,revision,updated)
+      VALUES(?,?,?,?,?) ON CONFLICT(scenario_id,node_id,stage) DO UPDATE SET revision=excluded.revision,updated=excluded.updated`,
+		scenarioID, nodeID, string(stage), revision, updated)
+	return err
+}
+
+func (value *Store) RevokeScenarioAssignment(ctx context.Context, scenarioID, nodeID string, expectedVersion int) (ScenarioAssignment, error) {
+	if !scenarioIDPattern.MatchString(scenarioID) || nodeID == "" || expectedVersion < 1 {
+		return ScenarioAssignment{}, ErrScenarioAssignmentInvalid
+	}
+	var result ScenarioAssignment
+	err := value.Write(ctx, func(tx *sql.Tx) error {
+		var active int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM nodes WHERE id=? AND revoked=0", nodeID).Scan(&active); err != nil {
+			return err
+		}
+		if active != 1 {
+			return ErrScenarioAssignmentMissing
+		}
+		item, err := assignmentWithLifecycleTx(ctx, tx, scenarioID, nodeID)
+		if err != nil {
+			return err
+		}
+		if item.Version != expectedVersion || item.State != "active" {
+			return ErrScenarioAssignmentConflict
+		}
+		now := float64(time.Now().UnixNano()) / 1e9
+		if _, err := tx.ExecContext(ctx, `UPDATE scenario_assignments SET version=?,reported_revision=0,reported_sha256='',reported_at=0,applied_revision=0,applied_sha256='',applied_at=0 WHERE scenario_id=? AND node_id=? AND version=?`, item.Version+1, scenarioID, nodeID, item.Version); err != nil {
+			return err
+		}
+		if err := recordLifecycleStage(ctx, tx, scenarioID, nodeID, item.DesiredRevision, StageRevoked, now); err != nil {
+			return err
+		}
+		if err := value.Audit(ctx, tx, "scenario_assignment_revoked", map[string]any{"scenario_id": scenarioID, "node_id": nodeID, "revision": item.DesiredRevision, "version": item.Version + 1}); err != nil {
+			return err
+		}
+		item.Version++
+		item.ReportedRevision, item.ReportedSHA256, item.ReportedAt = 0, "", 0
+		item.AppliedRevision, item.AppliedSHA256, item.AppliedAt, item.Applied = 0, "", 0, false
+		item.State, item.StateAt = "revoked", now
+		result = item
+		return nil
+	})
+	return result, err
+}
+
+func (value *Store) RequestScenarioCleanup(ctx context.Context, scenarioID, nodeID string, expectedVersion int) (ScenarioAssignment, error) {
+	if !scenarioIDPattern.MatchString(scenarioID) || nodeID == "" || expectedVersion < 1 {
+		return ScenarioAssignment{}, ErrScenarioAssignmentInvalid
+	}
+	var result ScenarioAssignment
+	err := value.Write(ctx, func(tx *sql.Tx) error {
+		item, err := assignmentWithLifecycleTx(ctx, tx, scenarioID, nodeID)
+		if err != nil {
+			return err
+		}
+		if item.Version != expectedVersion {
+			return ErrScenarioAssignmentConflict
+		}
+		if item.State != "revoked" {
+			return ErrScenarioCleanupInvalid
+		}
+		now := float64(time.Now().UnixNano()) / 1e9
+		if _, err := tx.ExecContext(ctx, `UPDATE scenario_assignments SET version=? WHERE scenario_id=? AND node_id=? AND version=?`, item.Version+1, scenarioID, nodeID, item.Version); err != nil {
+			return err
+		}
+		if err := recordLifecycleStage(ctx, tx, scenarioID, nodeID, item.DesiredRevision, StageCleanupRequested, now); err != nil {
+			return err
+		}
+		if err := value.Audit(ctx, tx, "scenario_cleanup_requested", map[string]any{"scenario_id": scenarioID, "node_id": nodeID, "revision": item.DesiredRevision, "version": item.Version + 1}); err != nil {
+			return err
+		}
+		item.Version++
+		item.State, item.StateAt = "cleanup_requested", now
+		result = item
+		return nil
+	})
+	return result, err
+}
+
+func (value *Store) ReportScenarioCleanup(ctx context.Context, scenarioID, nodeID string, revision int, removed bool) (ScenarioAssignment, error) {
+	if !scenarioIDPattern.MatchString(scenarioID) || nodeID == "" || revision < 1 {
+		return ScenarioAssignment{}, ErrScenarioAssignmentInvalid
+	}
+	var result ScenarioAssignment
+	err := value.Write(ctx, func(tx *sql.Tx) error {
+		item, err := assignmentWithLifecycleTx(ctx, tx, scenarioID, nodeID)
+		if err != nil {
+			return err
+		}
+		if item.State != "cleanup_requested" || revision != item.DesiredRevision || !removed {
+			return ErrScenarioCleanupInvalid
+		}
+		now := float64(time.Now().UnixNano()) / 1e9
+		if _, err := tx.ExecContext(ctx, `UPDATE scenario_assignments SET version=? WHERE scenario_id=? AND node_id=? AND version=?`, item.Version+1, scenarioID, nodeID, item.Version); err != nil {
+			return err
+		}
+		if err := recordLifecycleStage(ctx, tx, scenarioID, nodeID, item.DesiredRevision, StageCleanup, now); err != nil {
+			return err
+		}
+		if err := value.Audit(ctx, tx, "scenario_cleanup_confirmed", map[string]any{"scenario_id": scenarioID, "node_id": nodeID, "revision": item.DesiredRevision, "version": item.Version + 1}); err != nil {
+			return err
+		}
+		item.Version++
+		item.State, item.StateAt, item.Applied = "cleaned", now, false
+		result = item
+		return nil
+	})
+	return result, err
 }
 
 // DeploymentStage names an independently recorded deployment fact. Registering
@@ -187,10 +403,12 @@ func (value *Store) ScenarioAssignments(ctx context.Context, scenarioID string) 
 type DeploymentStage string
 
 const (
-	StageApplied  DeploymentStage = "applied"
-	StageHealth   DeploymentStage = "health"
-	StageVerified DeploymentStage = "verified"
-	StageCleanup  DeploymentStage = "cleanup"
+	StageApplied          DeploymentStage = "applied"
+	StageHealth           DeploymentStage = "health"
+	StageVerified         DeploymentStage = "verified"
+	StageCleanup          DeploymentStage = "cleanup"
+	StageRevoked          DeploymentStage = "revoked"
+	StageCleanupRequested DeploymentStage = "cleanup_requested"
 )
 
 var ErrInvalidStage = errors.New("invalid deployment stage")
@@ -199,7 +417,7 @@ var ErrInvalidStage = errors.New("invalid deployment stage")
 // other, and a later revision advances only the stage it proves.
 func (value *Store) RecordDeployment(ctx context.Context, scenarioID, nodeID string, revision int, stage DeploymentStage) error {
 	switch stage {
-	case StageApplied, StageHealth, StageVerified, StageCleanup:
+	case StageApplied, StageHealth, StageVerified, StageCleanup, StageRevoked, StageCleanupRequested:
 	default:
 		return ErrInvalidStage
 	}

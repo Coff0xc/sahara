@@ -271,7 +271,7 @@ func (value *Gateway) Handler() http.Handler {
 func (value *Gateway) serve(writer http.ResponseWriter, request *http.Request) {
 	applyHeaders(writer)
 	peer := api.Peer(request)
-	if !loopbackPeer(peer) {
+	if !value.allowedPeer(peer) {
 		writeNotFound(writer)
 		return
 	}
@@ -664,6 +664,15 @@ func writeNotFound(writer http.ResponseWriter) {
 func loopbackPeer(peer string) bool {
 	ip := net.ParseIP(peer)
 	return ip != nil && ip.IsLoopback()
+}
+
+func (value *Gateway) allowedPeer(peer string) bool {
+	if loopbackPeer(peer) {
+		return true
+	}
+	trusted := net.ParseIP(value.Config.AgentTrustedPeer)
+	remote := net.ParseIP(peer)
+	return trusted != nil && remote != nil && trusted.Equal(remote)
 }
 
 func (value *Gateway) Healthy() bool {

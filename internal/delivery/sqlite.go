@@ -14,3 +14,11 @@ func outboxDSN(path string) (string, error) {
 		"_txlock": {"immediate"},
 	})
 }
+
+func outboxReadDSN(path string) (string, error) {
+	return sqliteutil.DSN(path, url.Values{
+		"mode":    {"ro"},
+		"_pragma": {"busy_timeout(5000)", "query_only(1)"},
+		"_txlock": {"deferred"},
+	})
+}

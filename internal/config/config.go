@@ -67,6 +67,7 @@ type Config struct {
 	SSHPort                      int
 	HTTPPort                     int
 	AgentPort                    int
+	AgentTrustedPeer             string
 	RedisPort                    int
 	FTPPort                      int
 	MySQLPort                    int
@@ -156,8 +157,9 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_CORRELATION_KEY": &value.CorrelationKey,
 		"TRAP_AUDIT_KEY":       &value.AuditKey, "TRAP_SENSOR_ID": &value.SensorID,
 		"TRAP_NODE_ID": &value.NodeID, "TRAP_PERSONA_SEED": &value.PersonaSeed,
-		"TRAP_NARRATIVE_PROFILE": &value.NarrativeProfile,
-		"TRAP_EVIDENCE_KEY":      &value.EvidenceKey, "TRAP_CONTROL_URL": &value.ControlURL,
+		"TRAP_AGENT_TRUSTED_PEER": &value.AgentTrustedPeer,
+		"TRAP_NARRATIVE_PROFILE":  &value.NarrativeProfile,
+		"TRAP_EVIDENCE_KEY":       &value.EvidenceKey, "TRAP_CONTROL_URL": &value.ControlURL,
 		"TRAP_CONTROL_CA": &value.ControlCA, "TRAP_CONTROL_TLS_CERT": &value.ControlTLSCert,
 		"TRAP_CONTROL_TLS_KEY": &value.ControlTLSKey, "TRAP_LLM_URL": &value.LLMURL,
 		"TRAP_TRIAL_TLS_CERT": &value.TrialTLSCert, "TRAP_TRIAL_TLS_KEY": &value.TrialTLSKey,
@@ -295,6 +297,12 @@ func (value Config) Validate() error {
 	if value.SSHConnections < 1 || value.SSHConnections > 1024 ||
 		value.SSHIdleSeconds < 1 || value.SSHSessionSeconds < 1 {
 		return errors.New("invalid SSH resource limit")
+	}
+	if value.AgentTrustedPeer != "" {
+		peer := net.ParseIP(value.AgentTrustedPeer)
+		if peer == nil || !peer.IsPrivate() || peer.IsLoopback() {
+			return errors.New("TRAP_AGENT_TRUSTED_PEER must be a private unicast IP address")
+		}
 	}
 	if value.NodeID != "" && !nodePattern.MatchString(value.NodeID) {
 		return errors.New("TRAP_NODE_ID is invalid")

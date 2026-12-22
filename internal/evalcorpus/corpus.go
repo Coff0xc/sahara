@@ -5,12 +5,14 @@ package evalcorpus
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,6 +20,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Coff0xc/sahara/internal/canonical"
 )
 
 const SchemaVersion = 1
@@ -384,30 +388,94 @@ func ValidateSplitMetadata(manifest Manifest, samples []Sample) error {
 }
 
 func Hash(samples []Sample) (string, error) {
-	raw, err := json.Marshal(samples)
-	if err != nil {
-		return "", err
+	if samples == nil {
+		sum := sha256.Sum256([]byte("null"))
+		return hex.EncodeToString(sum[:]), nil
 	}
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:]), nil
+	hasher := sha256.New()
+	_, _ = hasher.Write([]byte{'['})
+	for index, sample := range samples {
+		if index != 0 {
+			_, _ = hasher.Write([]byte{','})
+		}
+		encoded, err := json.Marshal(sample)
+		if err != nil {
+			return "", err
+		}
+		_, _ = hasher.Write(encoded)
+	}
+	_, _ = hasher.Write([]byte{']'})
+	return hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
-// Load reads a versioned directory: manifest.json + samples.jsonl.
-func Load(dir string) (Manifest, []Sample, error) {
-	var manifest Manifest
-	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+func decodeCorpusJSON(raw []byte, destination any) error {
+	if err := canonical.ValidateUniqueJSONKeys(raw); err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(destination); err != nil {
+		return err
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errors.New("corpus JSON has trailing content")
+		}
+		return err
+	}
+	return nil
+}
+
+func validateManifest(manifest Manifest) error {
+	if manifest.SchemaVersion != SchemaVersion || strings.TrimSpace(manifest.Version) == "" {
+		return errors.New("corpus manifest version is missing or unsupported")
+	}
+	if _, err := time.Parse(time.RFC3339, manifest.Created); err != nil {
+		return errors.New("corpus manifest creation time is invalid")
+	}
+	if len(manifest.SamplesSHA256) != sha256.Size*2 || strings.ToLower(manifest.SamplesSHA256) != manifest.SamplesSHA256 {
+		return errors.New("corpus manifest SHA-256 is missing or invalid")
+	}
+	if _, err := hex.DecodeString(manifest.SamplesSHA256); err != nil {
+		return errors.New("corpus manifest SHA-256 is missing or invalid")
+	}
+	labels := []Label{LabelHuman, LabelScript, LabelLLMAgent, LabelUnknown}
+	if len(manifest.Counts) != len(labels) {
+		return errors.New("corpus manifest label counts are incomplete")
+	}
+	for _, label := range labels {
+		count, exists := manifest.Counts[label]
+		if !exists || count < 0 {
+			return fmt.Errorf("corpus manifest count for %s is missing or invalid", label)
+		}
+	}
+	for label := range manifest.Counts {
+		if !ValidLabel(label) {
+			return fmt.Errorf("corpus manifest has unknown label count %q", label)
+		}
+	}
+	return nil
+}
+
+// LoadSamplesForHash validates the sample file without enforcing the manifest's
+// current hash, counts, or split totals. It is only for regenerating those
+// manifest fields after an intentional corpus edit.
+func LoadSamplesForHash(dir string) ([]Sample, error) {
+	samples, err := loadSamples(filepath.Join(dir, "samples.jsonl"))
 	if err != nil {
-		return manifest, nil, err
+		return nil, err
 	}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return manifest, nil, err
+	if len(samples) == 0 {
+		return nil, errors.New("corpus contains no samples")
 	}
-	if manifest.SchemaVersion != SchemaVersion {
-		return manifest, nil, fmt.Errorf("unsupported corpus schema %d", manifest.SchemaVersion)
-	}
-	file, err := os.Open(filepath.Join(dir, "samples.jsonl"))
+	return samples, nil
+}
+
+func loadSamples(path string) ([]Sample, error) {
+	file, err := os.Open(path)
 	if err != nil {
-		return manifest, nil, err
+		return nil, err
 	}
 	defer file.Close()
 	seen := map[string]bool{}
@@ -420,24 +488,50 @@ func Load(dir string) (Manifest, []Sample, error) {
 			continue
 		}
 		var sample Sample
-		if err := json.Unmarshal([]byte(line), &sample); err != nil {
-			return manifest, nil, err
+		if err := decodeCorpusJSON([]byte(line), &sample); err != nil {
+			return nil, err
 		}
 		if err := sample.Validate(); err != nil {
-			return manifest, nil, fmt.Errorf("%s: %w", sample.ID, err)
+			return nil, fmt.Errorf("%s: %w", sample.ID, err)
 		}
 		if seen[sample.ID] {
-			return manifest, nil, ErrDuplicateID
+			return nil, ErrDuplicateID
 		}
 		seen[sample.ID] = true
 		samples = append(samples, sample)
 	}
 	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	return samples, nil
+}
+
+// Load reads a versioned directory: manifest.json + samples.jsonl.
+func Load(dir string) (Manifest, []Sample, error) {
+	var manifest Manifest
+	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		return manifest, nil, err
+	}
+	if len(raw) > 1<<20 {
+		return manifest, nil, errors.New("corpus manifest exceeds size limit")
+	}
+	if err := decodeCorpusJSON(raw, &manifest); err != nil {
+		return manifest, nil, err
+	}
+	if err := validateManifest(manifest); err != nil {
+		return manifest, nil, err
+	}
+	samples, err := loadSamples(filepath.Join(dir, "samples.jsonl"))
+	if err != nil {
 		return manifest, nil, err
 	}
 	counts := map[Label]int{}
 	for _, sample := range samples {
 		counts[sample.Label]++
+	}
+	if len(samples) == 0 {
+		return manifest, nil, errors.New("corpus contains no samples")
 	}
 	for label, want := range manifest.Counts {
 		if counts[label] != want {

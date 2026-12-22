@@ -74,6 +74,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runAIVerify(ctx, args[1:], stdout, stderr)
 	case "outbox-verify":
 		return runOutboxVerify(ctx, args[1:], stdout, stderr)
+	case "archive-outbox":
+		return runArchiveOutbox(args[1:], stdout, stderr)
+	case "prune-archived-outbox":
+		return runPruneArchivedOutbox(ctx, args[1:], stdout, stderr)
+	case "restore-archived-outbox":
+		return runRestoreArchivedOutbox(ctx, args[1:], stdout, stderr)
+	case "verify-archive":
+		return runVerifyArchive(args[1:], stdout, stderr)
 	case "scenario-verify":
 		return runScenarioVerify(args[1:], stdout, stderr)
 	case "serve":
@@ -121,6 +129,10 @@ func writeUsage(writer io.Writer) {
 		"  sahara ai-migrate --database FILE --output NEW_FILE --max-events N\n"+
 		"  sahara ai-verify --database FILE\n"+
 		"  sahara outbox-verify --database FILE\n"+
+		"  sahara archive-outbox --database FILE --output DIR --checkpoint FILE [--segment-bytes N] [--capacity N]\n"+
+		"  sahara prune-archived-outbox --database FILE --archive DIR --checkpoint FILE [--capacity N]\n"+
+		"  sahara restore-archived-outbox --database FILE --archive DIR --checkpoint FILE [--capacity N]\n"+
+		"  sahara verify-archive --archive DIR --checkpoint FILE\n"+
 		"  sahara scenario-verify --bundle FILE --gateway FILE\n"+
 		"  sahara backup DESTINATION\n"+
 		"  sahara restore SOURCE [--state-dir DIR]\n"+

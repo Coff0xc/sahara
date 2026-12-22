@@ -20,10 +20,23 @@ type scenarioLoadedInput struct {
 	SHA256     string `json:"sha256"`
 }
 
+type scenarioCleanupInput struct {
+	ExpectedVersion int `json:"expected_version"`
+}
+
+type scenarioCleanupReportInput struct {
+	ScenarioID string `json:"scenario_id"`
+	Revision   int    `json:"revision"`
+	Removed    bool   `json:"removed"`
+}
+
 func (value *Server) scenarioDeploymentRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/scenario-deployments", value.admin(http.HandlerFunc(value.scenarioDeployments)))
 	mux.Handle("PUT /api/v1/scenarios/{scenario_id}/nodes/{node_id}/deployment", value.admin(http.HandlerFunc(value.assignScenarioDeployment)))
+	mux.Handle("POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/revoke", value.admin(http.HandlerFunc(value.revokeScenarioDeployment)))
+	mux.Handle("POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/cleanup", value.admin(http.HandlerFunc(value.requestScenarioCleanup)))
 	mux.Handle("POST /internal/v1/scenario/report", value.node(http.HandlerFunc(value.reportScenarioDeployment)))
+	mux.Handle("POST /internal/v1/scenario/cleanup-report", value.node(http.HandlerFunc(value.reportScenarioCleanup)))
 }
 
 func (value *Server) scenarioDeployments(writer http.ResponseWriter, request *http.Request) {
@@ -89,9 +102,84 @@ func (value *Server) reportScenarioDeployment(writer http.ResponseWriter, reques
 		api.Error(writer, http.StatusConflict, "scenario_report_stale")
 		return
 	}
+	if errors.Is(err, store.ErrScenarioAssignmentRevoked) {
+		api.Error(writer, http.StatusConflict, "scenario_assignment_revoked")
+		return
+	}
 	if err != nil {
 		value.storageError(writer, err)
 		return
 	}
 	api.JSON(writer, http.StatusOK, map[string]any{"assigned": true, "assignment": assignment})
+}
+
+func (value *Server) revokeScenarioDeployment(writer http.ResponseWriter, request *http.Request) {
+	var input scenarioCleanupInput
+	if !api.DecodeJSON(writer, request, &input, api.MaxDocumentBody) {
+		return
+	}
+	if input.ExpectedVersion < 1 {
+		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+		return
+	}
+	assignment, err := value.Store.RevokeScenarioAssignment(request.Context(), request.PathValue("scenario_id"), request.PathValue("node_id"), input.ExpectedVersion)
+	scenarioLifecycleResponse(writer, assignment, err)
+}
+
+func (value *Server) requestScenarioCleanup(writer http.ResponseWriter, request *http.Request) {
+	var input scenarioCleanupInput
+	if !api.DecodeJSON(writer, request, &input, api.MaxDocumentBody) {
+		return
+	}
+	if input.ExpectedVersion < 1 {
+		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+		return
+	}
+	assignment, err := value.Store.RequestScenarioCleanup(request.Context(), request.PathValue("scenario_id"), request.PathValue("node_id"), input.ExpectedVersion)
+	scenarioLifecycleResponse(writer, assignment, err)
+}
+
+func scenarioLifecycleResponse(writer http.ResponseWriter, assignment store.ScenarioAssignment, err error) {
+	switch {
+	case errors.Is(err, store.ErrScenarioAssignmentInvalid), errors.Is(err, store.ErrScenarioCleanupInvalid):
+		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+	case errors.Is(err, store.ErrScenarioAssignmentConflict):
+		api.Error(writer, http.StatusConflict, "scenario_assignment_conflict")
+	case errors.Is(err, store.ErrScenarioAssignmentMissing):
+		api.Error(writer, http.StatusNotFound, "scenario_assignment_not_found")
+	case err != nil:
+		api.Error(writer, http.StatusInternalServerError, "storage_error")
+	default:
+		api.JSON(writer, http.StatusOK, assignment)
+	}
+}
+
+func (value *Server) reportScenarioCleanup(writer http.ResponseWriter, request *http.Request) {
+	identity, registered := identityFrom(request.Context())
+	if !registered {
+		api.Error(writer, http.StatusForbidden, "registered_node_required")
+		return
+	}
+	var input scenarioCleanupReportInput
+	if !api.DecodeJSON(writer, request, &input, api.MaxDocumentBody) {
+		return
+	}
+	assignment, err := value.Store.ReportScenarioCleanup(request.Context(), input.ScenarioID, identity.ID, input.Revision, input.Removed)
+	if errors.Is(err, store.ErrScenarioCleanupInvalid) {
+		api.Error(writer, http.StatusConflict, "scenario_cleanup_invalid")
+		return
+	}
+	if errors.Is(err, store.ErrScenarioAssignmentInvalid) {
+		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+		return
+	}
+	if errors.Is(err, store.ErrScenarioAssignmentMissing) {
+		api.Error(writer, http.StatusNotFound, "scenario_assignment_not_found")
+		return
+	}
+	if err != nil {
+		value.storageError(writer, err)
+		return
+	}
+	api.JSON(writer, http.StatusOK, map[string]any{"assigned": true, "cleanup": true, "assignment": assignment})
 }

@@ -12,12 +12,16 @@ import (
 	"sync"
 	"time"
 
+	archivepkg "github.com/Coff0xc/sahara/internal/archive"
 	"github.com/Coff0xc/sahara/internal/model"
 
 	_ "modernc.org/sqlite"
 )
 
 var ErrQueueFull = errors.New("durable queue capacity reached")
+var ErrArchiveSourceChanged = errors.New("outbox source changed after archive snapshot")
+var ErrArchiveConflict = errors.New("archive row conflicts with existing outbox record")
+var ErrArchiveCapacity = errors.New("archive restore exceeds outbox lane capacity")
 
 type Lane string
 
@@ -213,6 +217,160 @@ func (value *Outbox) Put(ctx context.Context, observation model.Observation) err
 func (value *Outbox) Remove(ctx context.Context, eventID string) error {
 	_, err := value.DB.ExecContext(ctx, "DELETE FROM outbox WHERE id=?", eventID)
 	return err
+}
+
+// Archive snapshots every queued row into encrypted segments. It never
+// removes source rows; callers must run PruneArchive only after Verify has
+// authenticated the archive and confirmed each source payload is unchanged.
+func (value *Outbox) Archive(ctx context.Context, destination, checkpointPath, key string, segmentBytes int) (archivepkg.Manifest, error) {
+	dsn, err := outboxReadDSN(value.Path)
+	if err != nil {
+		return archivepkg.Manifest{}, err
+	}
+	reader, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return archivepkg.Manifest{}, err
+	}
+	defer reader.Close()
+	reader.SetMaxOpenConns(1)
+	tx, err := reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return archivepkg.Manifest{}, err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id,payload,created FROM outbox ORDER BY created,id")
+	if err != nil {
+		_ = tx.Rollback()
+		return archivepkg.Manifest{}, err
+	}
+	next := func() (archivepkg.Record, bool, error) {
+		if !rows.Next() {
+			return archivepkg.Record{}, false, rows.Err()
+		}
+		var id, payload string
+		var created float64
+		if err := rows.Scan(&id, &payload, &created); err != nil {
+			return archivepkg.Record{}, false, err
+		}
+		return archivepkg.Record{ID: id, CreatedAt: time.Unix(int64(created), int64((created-float64(int64(created)))*1e9)).UTC(), Payload: []byte(payload)}, true, nil
+	}
+	manifest, archiveErr := archivepkg.CreateFrom(destination, key, next, archivepkg.Options{SegmentBytes: segmentBytes, CheckpointPath: checkpointPath})
+	rowsErr := rows.Close()
+	txErr := tx.Rollback()
+	if errors.Is(txErr, sql.ErrTxDone) {
+		txErr = nil
+	}
+	if err := errors.Join(archiveErr, rowsErr, txErr); err != nil {
+		return archivepkg.Manifest{}, err
+	}
+	return manifest, nil
+}
+
+// PruneArchive verifies the encrypted archive and deletes only rows whose ID
+// and exact payload still match the archived snapshot. Any mismatch aborts the
+// transaction, leaving every source row intact.
+func (value *Outbox) PruneArchive(ctx context.Context, destination, checkpointPath, key string) (int, error) {
+	value.mu.Lock()
+	defer value.mu.Unlock()
+	tx, err := value.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	removed := 0
+	_, err = archivepkg.VerifyEach(destination, key, checkpointPath, func(record archivepkg.Record) error {
+		result, err := tx.ExecContext(ctx, "DELETE FROM outbox WHERE id=? AND payload=? AND created=?", record.ID, string(record.Payload), model.Epoch(record.CreatedAt))
+		if err != nil {
+			return err
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if changed != 1 {
+			return ErrArchiveSourceChanged
+		}
+		removed++
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return removed, nil
+}
+
+// RestoreArchive streams archive verification and inserts into one write
+// transaction. Each record is inserted only when its event ID, exact payload
+// and derived lane match; integrity, capacity or conflict errors roll back all
+// rows so partial recovery is never reported as success.
+func (value *Outbox) RestoreArchive(ctx context.Context, destination, checkpointPath, key string) (int, error) {
+	value.mu.Lock()
+	defer value.mu.Unlock()
+	tx, err := value.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var ordinaryCount, lifecycleCount int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM outbox WHERE lane=?", OrdinaryLane).Scan(&ordinaryCount); err != nil {
+		return 0, err
+	}
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM outbox WHERE lane=?", LifecycleLane).Scan(&lifecycleCount); err != nil {
+		return 0, err
+	}
+	newOrdinary, newLifecycle, inserted := 0, 0, 0
+	_, err = archivepkg.VerifyEach(destination, key, checkpointPath, func(record archivepkg.Record) error {
+		observation, err := decodeObservation(string(record.Payload))
+		if err != nil || observation.EventID.String() != record.ID {
+			return archivepkg.ErrIntegrity
+		}
+		lane := OrdinaryLane
+		if observation.Lifecycle != nil {
+			lane = LifecycleLane
+		}
+		var existingPayload string
+		var existingLane Lane
+		err = tx.QueryRowContext(ctx, "SELECT payload,lane FROM outbox WHERE id=?", observation.EventID.String()).Scan(&existingPayload, &existingLane)
+		if errors.Is(err, sql.ErrNoRows) {
+			if lane == LifecycleLane {
+				newLifecycle++
+				if lifecycleCount+newLifecycle > value.Limit {
+					return ErrArchiveCapacity
+				}
+			} else {
+				newOrdinary++
+				if ordinaryCount+newOrdinary > value.Limit {
+					return ErrArchiveCapacity
+				}
+			}
+			result, insertErr := tx.ExecContext(ctx, "INSERT INTO outbox(id,payload,created,lane) VALUES(?,?,?,?)", observation.EventID.String(), string(record.Payload), model.Epoch(record.CreatedAt), lane)
+			if insertErr != nil {
+				return insertErr
+			}
+			changed, insertErr := result.RowsAffected()
+			if insertErr != nil {
+				return insertErr
+			}
+			inserted += int(changed)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if existingPayload != string(record.Payload) || existingLane != lane {
+			return ErrArchiveConflict
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return inserted, nil
 }
 
 // UpdateEvidence preserves queue position and event identity during a local

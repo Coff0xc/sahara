@@ -1,7 +1,12 @@
 package evalcorpus
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,6 +27,76 @@ func TestBundledCorpusLoads(t *testing.T) {
 		if sample.Label != LabelScript || sample.Source != SourceSynthetic {
 			t.Fatalf("seed sample mislabeled: %+v", sample)
 		}
+	}
+}
+
+func TestLoadRejectsIncompleteManifestAndAmbiguousJSON(t *testing.T) {
+	manifestBytes, err := os.ReadFile(filepath.Join("..", "..", "eval", "corpus", "v1", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sampleBytes, err := os.ReadFile(filepath.Join("..", "..", "eval", "corpus", "v1", "samples.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var base Manifest
+	if err := json.Unmarshal(manifestBytes, &base); err != nil {
+		t.Fatal(err)
+	}
+	writeCorpus := func(manifest, samples []byte) string {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "manifest.json"), manifest, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "samples.jsonl"), samples, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	if _, _, err := Load(writeCorpus(manifestBytes, sampleBytes)); err != nil {
+		t.Fatalf("valid corpus rejected: %v", err)
+	}
+
+	missingHash := base
+	missingHash.SamplesSHA256 = ""
+	missingHashBytes, _ := json.Marshal(missingHash)
+	missingCounts := base
+	missingCounts.Counts = make(map[Label]int, len(base.Counts)-1)
+	for label, count := range base.Counts {
+		if label != LabelHuman {
+			missingCounts.Counts[label] = count
+		}
+	}
+	missingCountsBytes, _ := json.Marshal(missingCounts)
+	staleHash := append([]byte(nil), manifestBytes...)
+	staleSamples := bytes.Replace(sampleBytes, []byte("v1-script-008"), []byte("v1-script-009"), 1)
+	staleSamples = bytes.Replace(staleSamples, []byte("hydra -l root"), []byte("hydra -l admin"), 1)
+	duplicateManifest := strings.Replace(string(manifestBytes), `"schema_version": 1`, `"schema_version": 1, "schema_version": 1`, 1)
+	extraSampleField := strings.Replace(string(sampleBytes), `"source": "synthetic"`, `"source": "synthetic", "extra": true`, 1)
+	for name, inputs := range map[string]struct{ manifest, samples []byte }{
+		"missing hash":         {missingHashBytes, sampleBytes},
+		"incomplete counts":    {missingCountsBytes, sampleBytes},
+		"duplicate manifest":   {[]byte(duplicateManifest), sampleBytes},
+		"unknown sample field": {manifestBytes, []byte(extraSampleField)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, _, err := Load(writeCorpus(inputs.manifest, inputs.samples)); err == nil {
+				t.Fatal("invalid corpus was accepted")
+			}
+		})
+	}
+	staleDir := writeCorpus(staleHash, staleSamples)
+	if _, _, err := Load(staleDir); err == nil || !strings.Contains(err.Error(), "corpus hash mismatch") {
+		t.Fatalf("strict load accepted stale digest: %v", err)
+	}
+	staleLoaded, err := LoadSamplesForHash(staleDir)
+	if err != nil {
+		t.Fatalf("hash preparation rejected valid edited samples: %v", err)
+	}
+	regenerated, err := Hash(staleLoaded)
+	if err != nil || regenerated == base.SamplesSHA256 {
+		t.Fatalf("edited samples did not produce a new hash: %s err=%v", regenerated, err)
 	}
 }
 
@@ -83,6 +158,21 @@ func TestHashIsStable(t *testing.T) {
 	second, _ := Hash([]Sample{{ID: "a-001", Label: LabelHuman, Source: SourcePublic, Actions: []string{"pwd"}}})
 	if first != second || len(first) != 64 {
 		t.Fatalf("hash drift: %s vs %s", first, second)
+	}
+}
+
+func TestHashStreamingMatchesCanonicalJSONForEmptyAndPopulatedSlices(t *testing.T) {
+	for _, samples := range [][]Sample{nil, {}, {{ID: "sample-001", Label: LabelHuman, Source: SourceSynthetic, Actions: []string{"read"}}}} {
+		raw, err := json.Marshal(samples)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(raw)
+		want := hex.EncodeToString(sum[:])
+		got, err := Hash(samples)
+		if err != nil || got != want {
+			t.Fatalf("streaming hash changed JSON meaning: got=%s want=%s err=%v", got, want, err)
+		}
 	}
 }
 
