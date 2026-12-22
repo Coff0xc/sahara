@@ -81,6 +81,9 @@ func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Reques
 	}
 	redactLoginBody := clean == "/api/v2/auth/login"
 	passive := value.Paused()
+	if value.Config.HTTPJobEnabled && value.serveJob(writer, request, clean, raw, peer) {
+		return
+	}
 	if !passive && value.Config.MCPEnabled && clean == "/mcp" {
 		value.ServeMCP(writer, request, raw, peer)
 		return

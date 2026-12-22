@@ -193,7 +193,7 @@ func (value *Registry) Create(ctx context.Context, input CreateInput) (map[strin
 		"TRAP_CORRELATION_KEY=%s\n"+
 		"TRAP_PERSONA_SEED=%s\nTRAP_CONTROL_URL=%s\nTRAP_EVIDENCE_KEY=%s\n"+
 		"TRAP_ALLOW_LEGACY_SENSORS=false\nTRAP_PUBLIC_BIND=127.0.0.1\nTRAP_HTTP_PORT=8080\n"+
-		"TRAP_SSH_PORT=2222\nTRAP_MCP_ENABLED=false\nTRAP_MCP_RESTORE_ENABLED=false\nTRAP_SSH_RECORDING=true\nTRAP_SSH_LIFECYCLE=true\n"+
+		"TRAP_SSH_PORT=2222\nTRAP_MCP_ENABLED=false\nTRAP_MCP_RESTORE_ENABLED=false\nTRAP_HTTP_JOB_ENABLED=false\nTRAP_SSH_JOB_ENABLED=false\nTRAP_SSH_RECORDING=true\nTRAP_SSH_LIFECYCLE=true\n"+
 		"TRAP_AGENT_ENABLED=true\nTRAP_AGENT_PORT=9090\n"+
 		"SAHARA_IMAGE=sahara:2.10.1\n", input.ID, input.ID, token, privacy, correlationKey, seed,
 		controlURL, evidenceKey)

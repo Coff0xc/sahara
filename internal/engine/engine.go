@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/canonical"
+	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/persona"
 	"github.com/Coff0xc/sahara/internal/restore"
@@ -22,6 +23,7 @@ import (
 )
 
 var Weights = map[string]int{
+	job.Denied: 50, job.Matched: 10, job.Revised: 5,
 	restore.Previewed: 25, restore.WriteAttempt: 20,
 	"sensitive_path": 15, "sql_probe": 15, "shell_probe": 15, "scanner": 5,
 	"semantic_followup": 45, "agent_trace": 5, "instruction_override": 5,
@@ -82,13 +84,25 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				reply = model.Reply{Status: 503, Body: "Service temporarily unavailable.\n", MediaType: "text/plain", Source: "fallback", SessionID: reply.SessionID}
 				return nil
 			}
-			if restore.IsTarget(string(obs.Target)) || obs.Target == "managed_decoy" || obs.Target == "config" || obs.Target == "projects" {
+			if job.Target(string(obs.Target)) || restore.IsTarget(string(obs.Target)) || obs.Target == "managed_decoy" || obs.Target == "config" || obs.Target == "projects" {
 				policy, policyErr := value.Store.PolicyTx(ctx, tx, value.NodeID)
 				if policyErr != nil {
 					return policyErr
 				}
 				if policy.Mode == "paused" {
 					reply = model.Reply{Status: 503, Body: "Service temporarily unavailable.\n", MediaType: "text/plain", Source: "fallback", SessionID: reply.SessionID}
+					return nil
+				}
+				if job.Target(string(obs.Target)) {
+					current, ok, err := value.Store.SessionTx(ctx, tx, obs.SensorID, obs.SessionKey)
+					if err != nil {
+						return err
+					}
+					if !ok || !restoreAllowed(policy, obs.SessionKey) || !job.HasWindow(current.Targets, jobWindow(current, policy)) {
+						id := reply.SessionID
+						reply = restoreUnavailable()
+						reply.SessionID = id
+					}
 					return nil
 				}
 				if restore.IsTarget(string(obs.Target)) && !restoreAllowed(policy, obs.SessionKey) {
@@ -151,6 +165,16 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				incoming = append(incoming, string(signal))
 			}
 		}
+		isJob := job.Target(string(obs.Target))
+		if isJob {
+			var derived []string
+			var window string
+			reply, derived, window = jobReply(obs, session, policy, value.Persona.Service)
+			incoming = append(incoming, derived...)
+			if window != "" {
+				priorTargets = append(priorTargets, window)
+			}
+		}
 		isRestore := restore.IsTarget(string(obs.Target))
 		if isRestore {
 			var derived []string
@@ -174,6 +198,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 			session.Score = 100
 		}
 		writeAttempt := contains(session.Signals, restore.WriteAttempt)
+		denied := contains(session.Signals, job.Denied)
 		followed := contains(session.Signals, "semantic_followup")
 		switch {
 		case (followed && session.Steps >= 3) || (writeAttempt && !contains(session.Signals, restore.Mismatch)):
@@ -183,10 +208,14 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		default:
 			session.Classification = "unknown"
 		}
+		resources := len(session.Targets)
+		if contains(session.Signals, job.Offered) {
+			resources--
+		} // The policy window is not a visited resource.
 		switch {
-		case followed || writeAttempt:
+		case followed || writeAttempt || denied:
 			session.State = "canary"
-		case len(session.Targets) >= 3:
+		case resources >= 3:
 			session.State = "engaged"
 		case session.Score > 0:
 			session.State = "probing"
@@ -220,7 +249,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		for _, signal := range eventSignalNames {
 			clean.Signals = append(clean.Signals, model.Signal(signal))
 		}
-		if !isRestore {
+		if !isJob && !isRestore {
 			reply = responseFor(clean, renderSession, adaptive, challenge, value.Persona)
 		}
 		outcome := "unavailable"
@@ -282,10 +311,10 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				return err
 			}
 		}
-		if followed || writeAttempt || session.Score >= 30 {
+		if followed || writeAttempt || denied || session.Score >= 30 {
 			changedAlert := false
 			severity := "medium"
-			if followed || writeAttempt {
+			if followed || writeAttempt || denied {
 				severity = "high"
 			}
 			var alertID, currentSeverity string

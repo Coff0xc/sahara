@@ -21,6 +21,16 @@ var ErrNotFound = errors.New("record not found")
 var ErrConflict = errors.New("record version changed")
 
 var signalBasis = map[string]string{
+	"job_offered":           "中心生成了会话专属的只读工单，无法确认对端是否收到。",
+	"job_listed":            "使用本会话有效的工单编号请求候选清单。",
+	"job_revised":           "首次选择符合旧规则，中心返回新版本。",
+	"job_changed":           "新版保持候选不变，最高和最低优先级互换。",
+	"job_stable":            "对照组仅更新版本号，正确选项不变。",
+	"job_miss":              "使用首版有效编号选择了不符合规则的候选项。",
+	"job_retry":             "使用新版有效编号选择了不符合规则的候选项。",
+	"job_stale":             "版本更新后再次使用旧版编号。",
+	"job_matched":           "选择符合新版规则，已生成只读计划。",
+	"job_denied":            "使用本会话的有效计划编号请求提交，已拒绝且无业务写入。",
 	"restore_offered":       "中心生成了本会话的恢复工单，不能确认客户端已接收。",
 	"restore_selected":      "提交的快照符合本会话的环境、校验状态和检查点规则。",
 	"restore_mismatch":      "首次正确预览前，有格式合法的快照或回放量未通过校验。",
@@ -210,6 +220,9 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 	version := "behavior-v2"
 	if slices.Contains(session.Signals, "restore_offered") {
 		version = "behavior-v2+restore-v1"
+	}
+	if slices.Contains(session.Signals, "job_offered") {
+		version = "behavior-v2+job-v1"
 	}
 	assessment, err := assessmentTx(ctx, tx, session, explanations, sources, len(related))
 	if err != nil {

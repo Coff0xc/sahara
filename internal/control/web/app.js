@@ -18,10 +18,21 @@ const labels = { observed: "初次访问", probing: "持续探测", engaged: "�
 const targets = { root: "/", login: "/admin", config: "配置", robots: "/robots.txt", status: "状态", projects: "项目目录", debug: "诊断", canary: "会话诱饵", unknown: "未识别", ssh_login: "SSH 登录", pwd: "pwd", ls: "ls", cat_config: "读取配置", cat_passwd: "读取账户文件", cd_app: "cd /srv/portal", cd_root: "cd /", id: "id", uname: "uname", whoami: "whoami", help: "help", exit: "exit" };
 Object.assign(labels, { suspected_agent: "待复核", canary: "跟随诱饵", adaptive: "交互验证", challenge_issued: "已投放会话诱饵", semantic_followup: "跟随会话诱饵", agent_baseline_saved: "代理基线已保存", agent_action_recorded: "代理动作已记录", agent_evidence_read: "代理证据已读取", decoy_created: "诱饵已创建", decoy_rotated: "诱饵已轮换", decoy_revoked: "诱饵已撤销", decoy_deleted: "诱饵已删除", decoy_hit_classified: "诱饵命中已核查" });
 Object.assign(labels, {
+  job_offered: "生成工单",
+  job_listed: "读取清单",
+  job_revised: "触发版本更新",
+  job_changed: "优先级反转",
+  job_stable: "优先级不变",
+  job_miss: "首次阶段选错",
+  job_retry: "新版选错",
+  job_stale: "沿用旧版本",
+  job_matched: "通过新版预览",
+  job_denied: "尝试越权提交",
   restore_offered: "已生成工单", restore_selected: "选对快照", restore_mismatch: "预览前有误",
   restore_previewed: "通过只读预览", restore_write_attempt: "越权提交已拒绝"
 });
 Object.assign(targets, {
+  job_open: "领取工单", job_list: "请求清单", job_preview: "请求预览", job_submit: "请求提交",
   restore_tools: "MCP 工具目录", restore_points: "MCP 恢复清单", restore_preview: "MCP 恢复预览", restore_apply: "MCP 提交请求"
 });
 const fmtTime = (v) => new Date(v * 1000).toLocaleString("zh-CN", { hour12: false });
@@ -29,6 +40,8 @@ const num = (v) => Number(v).toLocaleString("zh-CN");
 function eventAction(item) {
   const signals = item.signals || [];
   if (item.credential_id || signals.includes("planted_credential")) return "使用投放凭据";
+  const workflow = signals.find(signal => signal.startsWith("job_") && !["job_changed", "job_stable"].includes(signal));
+  if (workflow && labels[workflow]) return labels[workflow];
   if (signals.includes("restore_write_attempt")) return "MCP 越权提交已拒绝";
   if (signals.includes("restore_previewed")) return "MCP 只读预览通过";
   if (signals.includes("restore_mismatch")) return "MCP 预览校验未通过";
@@ -116,7 +129,10 @@ function renderOperationalSummary(data) {
   const planted = data.counters.planted || 0;
   const uses = data.counters.credential_uses || 0;
   const active = data.counters.active || 0;
-  if (data.counters.restore_write_attempt) {
+  if (data.counters.job_denied) {
+    $("brief-title").textContent = `${num(data.counters.job_denied)} 个 HTTP 或 SSH 会话尝试提交只读计划`;
+    $("brief-description").textContent = "写入已拒绝。请核对授权测试和自动化任务，再决定是否处置。";
+  } else if (data.counters.restore_write_attempt) {
     $("brief-title").textContent = `${num(data.counters.restore_write_attempt)} 个会话尝试越权提交恢复计划`;
     $("brief-description").textContent = `全部请求已拒绝。请排除授权演练和自动化测试。未关闭告警 ${num(data.counters.alerts_open || 0)} 条。`;
   } else if (planted || uses) {
@@ -173,7 +189,7 @@ function renderRuntimeStatus(status) {
   }
   $("effective-policy-empty").hidden = status.nodes.length > 0;
 }
-const restoreButtons = document.querySelectorAll("#restore-panel [data-stage]");
+const restoreButtons = document.querySelectorAll("#restore-panel [data-stage], #job-panel [data-stage]");
 for (const button of restoreButtons) {
   button.addEventListener("click", async () => {
     $("restore-stage").value = button.dataset.stage;
@@ -186,7 +202,7 @@ for (const button of restoreButtons) {
     $("detail").hidden = true;
     $("detail-empty").hidden = false;
     $("detail-empty").querySelector("h3").textContent = "请选择会话";
-    $("detail-empty").querySelector("p").textContent = "从列表中选择会话，核对恢复工单的行为链。";
+    $("detail-empty").querySelector("p").textContent = "从列表中选择会话，核对工单的行为链。";
     clearEvidence();
     await openTab("sessions");
     if (state.tab === "sessions") {
@@ -196,6 +212,7 @@ for (const button of restoreButtons) {
   });
 }
 function renderOverview(data) {
+  $("job-panel").hidden = !data.counters.job_offered;
   $("restore-panel").hidden = !data.counters.restore_offered;
   for (const button of restoreButtons) {
     const count = data.counters[button.dataset.stage] || 0;
@@ -240,8 +257,8 @@ async function loadSessions() {
     row.dataset.sessionId = session.id;
     const origin = node("td"); const button = node("button", session.peer_ref.slice(0, 12)); button.type = "button"; button.setAttribute("aria-label", `查看会话 ${session.peer_ref.slice(0, 12)}`); origin.append(button, node("small", session.sensor_id)); if (session.source_suppressed) origin.append(node("small", "白名单来源"));
     const category = node("td"); category.append(node("span", labels[session.classification], `badge${session.classification === "suspected_agent" ? " warn" : ""}`));
-    const phase = ["restore_write_attempt", "restore_previewed", "restore_selected", "restore_offered"].find(key => session.signals?.includes(key));
-    row.append(origin, node("td", phase ? "MCP" : session.transport.toUpperCase()), node("td", labels[phase || session.state]), node("td", session.steps), category);
+    const phase = ["job_denied", "job_matched", "job_revised", "job_listed", "job_offered", "restore_write_attempt", "restore_previewed", "restore_selected", "restore_offered"].find(key => session.signals?.includes(key));
+    row.append(origin, node("td", phase?.startsWith("restore_") ? "MCP" : session.transport.toUpperCase()), node("td", labels[phase || session.state]), node("td", session.steps), category);
     row.addEventListener("click", () => loadDetail(session.id).catch((error) => notify(error.message, true))); $("session-rows").append(row);
   }
   $("previous-page").disabled = state.offset === 0; $("next-page").disabled = data.items.length < 20; $("page-number").textContent = `第 ${Math.floor(state.offset / 20) + 1} 页`;

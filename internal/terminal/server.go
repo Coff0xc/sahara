@@ -262,6 +262,7 @@ func (value *Server) handle(state *connectionState) {
 		runCtx = context.Background()
 	}
 	state.ctx, state.tree = runCtx, NewTree(value.Persona)
+	state.tree.Files["/etc/motd"] = state.motd()
 	raw := state.raw
 	defer func() {
 		state.close()

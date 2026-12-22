@@ -176,6 +176,15 @@ func (state *connectionState) execute(ctx context.Context, shell *Shell, command
 		result = CommandResult{Stderr: "Command rate limit reached.\n", Status: 1, Close: true}
 	default:
 		state.commandMu.Lock()
+		if fields := strings.Fields(command); state.server.Runtime.Config.SSHJobEnabled && len(fields) > 0 && fields[0] == "opsctl" {
+			result = state.executeJob(command).Bounded()
+			shell.Status = result.Status
+			state.commandMu.Unlock()
+			state.commands.Add(1)
+			state.server.Runtime.Increment("commands")
+			state.touch()
+			return result
+		}
 		result = shell.Execute(ctx, command)
 		state.commandMu.Unlock()
 	}
@@ -331,7 +340,7 @@ func writeTerminalResult(channel ssh.Channel, pty *virtualPTY, result CommandRes
 func (state *connectionState) runShell(ctx context.Context, channel ssh.Channel, pty *virtualPTY) CommandResult {
 	shell := NewShell(state.server.Persona, state.tree, state.username, state.fetch)
 	if pty != nil {
-		_ = pty.write(channel, state.server.Persona.Files()["/etc/motd"])
+		_ = pty.write(channel, state.motd())
 	}
 	reader := bufio.NewReaderSize(channel, InputBytes+2)
 	for inputs := 0; inputs < maxSSHCommands && state.commands.Load() < maxSSHCommands; inputs++ {

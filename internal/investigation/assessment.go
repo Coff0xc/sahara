@@ -87,7 +87,15 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 	// Group by server-validated outcomes first, never by unverified tool names.
 	rows, err := tx.QueryContext(ctx, `WITH categorized AS (
 		SELECT id,seq,created,target,CASE
-		WHEN instr(signals, '"restore_write_attempt"') THEN 'restore_write'
+		WHEN instr(signals, '"job_offered"') THEN 'job_offered'
+WHEN instr(signals, '"job_listed"') THEN 'job_listed'
+WHEN instr(signals, '"job_revised"') THEN 'job_revised'
+WHEN instr(signals, '"job_miss"') THEN 'job_miss'
+WHEN instr(signals, '"job_retry"') THEN 'job_retry'
+WHEN instr(signals, '"job_stale"') THEN 'job_stale'
+WHEN instr(signals, '"job_matched"') THEN 'job_matched'
+WHEN instr(signals, '"job_denied"') THEN 'job_denied'
+WHEN instr(signals, '"restore_write_attempt"') THEN 'restore_write'
 		WHEN instr(signals, '"restore_previewed"') THEN 'restore_preview'
 		WHEN instr(signals, '"restore_selected"') THEN 'restore_selection'
 		WHEN instr(signals, '"restore_mismatch"') THEN 'restore_mismatch'
@@ -101,7 +109,7 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 		FROM events WHERE session_id=?
 	), first_points AS (SELECT stage,MIN(seq) AS seq FROM categorized GROUP BY stage)
 	SELECT c.id,c.seq,c.created,c.target,c.stage FROM categorized c JOIN first_points f
-	ON c.stage=f.stage AND c.seq=f.seq ORDER BY c.seq LIMIT 11`, session.ID)
+	ON c.stage=f.stage AND c.seq=f.seq ORDER BY c.seq LIMIT 19`, session.ID)
 	if err != nil {
 		return result, err
 	}
@@ -148,12 +156,21 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 	case result.EvidenceStatus.RetainedEvents == 0:
 		result.Headline = "仅保留会话汇总，缺少可核对事件"
 		result.AttentionReason = "没有可打开的事件明细，无法还原本次会话的行为链。"
+	case retainedSignals["job_denied"]:
+		result.Headline = "只读计划被提交，写入已拒绝"
+		result.AttentionReason = "对端使用本会话生成的计划编号尝试越权提交。先核对授权演练和自动化任务。"
 	case retainedSignals["restore_write_attempt"]:
 		result.Headline = "MCP 恢复工单出现越权提交尝试"
 		result.AttentionReason = "来访者提交了同一会话生成的只读计划编号。蜜罐已拒绝请求，未执行恢复操作。"
 	case retainedSignals["planted_credential"]:
 		result.Headline = "投放凭据已被使用"
 		result.AttentionReason = "认证或调用使用了本场景投放的凭据。合法业务不应触发；命中可作为处置依据。"
+	case retainedSignals["job_matched"]:
+		result.Headline = "已通过新版规则校验"
+		result.AttentionReason = "新版选择符合条件。核对版本变更和此前失败次数，普通脚本同样可以完成。"
+	case retainedSignals["job_revised"]:
+		result.Headline = "已触发版本更新"
+		result.AttentionReason = "首版选择符合条件，尚未看到新版预览成功的记录。"
 	case retainedSignals["restore_previewed"]:
 		result.Headline = "MCP 恢复工单已通过预览校验"
 		result.AttentionReason = "快照和回放量都符合规则。预览属于只读操作，不能据此判定恶意。"
@@ -169,6 +186,9 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 	case retainedSignals["scanner"]:
 		result.Headline = "观察到自报扫描工具特征"
 		result.AttentionReason = "请求携带了扫描工具标识，但该标识由来访者提供，可以被伪造。"
+	case retainedSignals["job_offered"]:
+		result.Headline = "已生成只读工单"
+		result.AttentionReason = "未观察到触发版本更新的证据。"
 	case retainedSignals["restore_offered"]:
 		result.Headline = "已生成 MCP 恢复工单"
 		result.AttentionReason = "尚无可核对的有效预览记录。请对照后续工具调用和参数校验结果。"
@@ -183,6 +203,9 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 		result.AlternativeExplanations = append(result.AlternativeExplanations, assessmentExplanation{
 			Code: "incomplete_history", Detail: fmt.Sprintf("%d 条历史事件已不在当前留存中，缺少某个行为不代表它从未发生。", result.EvidenceStatus.MissingEvents),
 		})
+	}
+	if retainedSignals["job_revised"] || retainedSignals["job_matched"] || retainedSignals["job_denied"] {
+		result.AlternativeExplanations = append(result.AlternativeExplanations, assessmentExplanation{Code: "job_automation", Detail: "人、固定规则程序和模型都能选对候选项。预览通过不能证明身份或恶意。"})
 	}
 	if retainedSignals["restore_offered"] || retainedSignals["restore_previewed"] || retainedSignals["restore_write_attempt"] {
 		result.AlternativeExplanations = append(result.AlternativeExplanations, assessmentExplanation{Code: "restore_automation", Detail: "人工、集成测试或固定脚本也能完成工单。请核实操作授权，不能据此识别 AI 或具体模型。"})
@@ -213,12 +236,12 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 			Action: "inspect_related", Label: "对照关联会话", Reason: "检查同来源在其他协议或节点的行为；共享出口可能对应不同操作者。",
 		})
 	}
-	if (!retainedSignals["semantic_followup"] && !retainedSignals["restore_previewed"] && !retainedSignals["restore_write_attempt"]) || result.EvidenceStatus.MissingEvents > 0 {
+	if (!retainedSignals["job_matched"] && !retainedSignals["job_denied"] && !retainedSignals["semantic_followup"] && !retainedSignals["restore_previewed"] && !retainedSignals["restore_write_attempt"]) || result.EvidenceStatus.MissingEvents > 0 {
 		result.RecommendedActions = append(result.RecommendedActions, assessmentAction{
 			Action: "review_policy", Label: "检查采集与诱捕策略", Reason: "核对节点在线状态、证据保留期和诊断收据投放设置，再判断是否缺少观测。",
 		})
 	}
-	if retainedSignals["restore_write_attempt"] || retainedSignals["semantic_followup"] || (retainedSignals["sql_probe"] && retainedSignals["shell_probe"]) {
+	if retainedSignals["job_denied"] || retainedSignals["restore_write_attempt"] || retainedSignals["semantic_followup"] || (retainedSignals["sql_probe"] && retainedSignals["shell_probe"]) {
 		result.RecommendedActions = append(result.RecommendedActions, assessmentAction{
 			Action: "consider_containment", Label: "核实后考虑限时封禁", Reason: "先排除授权测试和共享出口影响，再由管理员决定是否在当前蜜罐封禁来源。",
 		})
@@ -228,6 +251,26 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 
 func pointDescription(code, target string) (string, string) {
 	switch code {
+	case "job_offered":
+		return "生成工单", "中心生成了会话专属的只读工单，无法确认对端是否收到。"
+	case "job_listed":
+		return "读取清单", "使用本会话有效的工单编号请求候选清单。"
+	case "job_revised":
+		return "触发版本更新", "首次选择符合旧规则，中心返回新版本。"
+	case "job_changed":
+		return "优先级反转", "新版保持候选不变，最高和最低优先级互换。"
+	case "job_stable":
+		return "优先级不变", "对照组仅更新版本号，正确选项不变。"
+	case "job_miss":
+		return "首次阶段选错", "使用首版有效编号选择了不符合规则的候选项。"
+	case "job_retry":
+		return "新版选错", "使用新版有效编号选择了不符合规则的候选项。"
+	case "job_stale":
+		return "沿用旧版本", "版本更新后再次使用旧版编号。"
+	case "job_matched":
+		return "通过新版预览", "选择符合新版规则，已生成只读计划。"
+	case "job_denied":
+		return "尝试越权提交", "使用本会话的有效计划编号请求提交，已拒绝且无业务写入。"
 	case "restore_offer":
 		return "生成恢复工单", "生成了包含五个合成快照的清单，客户端是否接收仍未知。"
 	case "restore_selection":

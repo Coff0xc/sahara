@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/restore"
 	"github.com/google/uuid"
 )
@@ -84,6 +85,7 @@ func LureTransport(value string) bool {
 }
 
 type Observation struct {
+	JobProof     string         `json:"job_proof,omitempty"`
 	Restore      *restore.Input `json:"restore,omitempty"`
 	CommandRef   string         `json:"-"`
 	Lifecycle    *SSHLifecycle  `json:"lifecycle,omitempty"`
@@ -167,11 +169,21 @@ func (value Observation) Validate() error {
 	if LureTransport(value.Transport) && (value.Respond || value.Passive || value.Method != "OTHER" || value.Target != "login") {
 		return errors.New("invalid lure observation")
 	}
+	isJob := job.Target(string(value.Target))
+	if isJob {
+		validMethod := value.Transport == "ssh" && value.Method == "SSH" || value.Transport == "http" && (value.Target == job.Open && value.Method == "GET" || value.Target != job.Open && value.Method == "POST")
+		if !validMethod || len(value.Signals) != 0 || !value.Respond || value.Canary != "" || value.CredentialID != "" || value.CorrelationKey != "" ||
+			(value.Target == job.Open && value.JobProof != "") || (value.Target != job.Open && !hashPattern.MatchString(value.JobProof)) {
+			return errors.New("invalid workflow observation")
+		}
+	} else if value.JobProof != "" {
+		return errors.New("unexpected workflow proof")
+	}
 	isRestore := restore.IsTarget(string(value.Target))
 	if !value.Restore.ValidFor(string(value.Target)) || (isRestore && (value.Transport != "http" || value.Method != "POST" || !value.Respond || value.Canary != "")) {
 		return errors.New("invalid MCP recovery observation")
 	}
-	if (!isRestore && !validTargets[value.Target]) || !validMethods[value.Method] || len(value.Signals) > 7 ||
+	if (!isJob && !isRestore && !validTargets[value.Target]) || !validMethods[value.Method] || len(value.Signals) > 7 ||
 		!canaryPattern.MatchString(value.Canary) || len(value.Canary) > 32 ||
 		!evidencePattern.MatchString(value.Evidence) || len(value.Evidence) > 14336 {
 		return errors.New("invalid observation field")

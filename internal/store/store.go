@@ -695,6 +695,7 @@ func (value *Store) Overview(ctx context.Context) (map[string]any, error) {
 		counters[name] = count
 	}
 	// All stages come from the same snapshot. Count sessions, never retries.
+	var workflows [10]int
 	var active, offered, selected, previewed, attempted, mismatch int
 	if err := value.DB.QueryRowContext(ctx, `SELECT
  count(*) FILTER (WHERE last_seen>?),
@@ -703,13 +704,27 @@ func (value *Store) Overview(ctx context.Context) (map[string]any, error) {
  count(*) FILTER (WHERE instr(signals, '"restore_previewed"')),
  count(*) FILTER (WHERE instr(signals, '"restore_write_attempt"')),
  count(*) FILTER (WHERE instr(signals, '"restore_mismatch"'))
- FROM sessions`, now-900).Scan(&active, &offered, &selected, &previewed, &attempted, &mismatch); err != nil {
+,
+ count(*) FILTER (WHERE instr(signals, '"job_offered"')),
+ count(*) FILTER (WHERE instr(signals, '"job_listed"')),
+ count(*) FILTER (WHERE instr(signals, '"job_revised"')),
+ count(*) FILTER (WHERE instr(signals, '"job_changed"')),
+ count(*) FILTER (WHERE instr(signals, '"job_stable"')),
+ count(*) FILTER (WHERE instr(signals, '"job_miss"')),
+ count(*) FILTER (WHERE instr(signals, '"job_retry"')),
+ count(*) FILTER (WHERE instr(signals, '"job_stale"')),
+ count(*) FILTER (WHERE instr(signals, '"job_matched"')),
+ count(*) FILTER (WHERE instr(signals, '"job_denied"'))
+ FROM sessions`, now-900).Scan(&active, &offered, &selected, &previewed, &attempted, &mismatch, &workflows[0], &workflows[1], &workflows[2], &workflows[3], &workflows[4], &workflows[5], &workflows[6], &workflows[7], &workflows[8], &workflows[9]); err != nil {
 		return nil, err
 	}
 	counters["active"] = active
 	counters["restore_offered"], counters["restore_selected"] = offered, selected
 	counters["restore_previewed"], counters["restore_write_attempt"] = previewed, attempted
 	counters["restore_mismatch"] = mismatch
+	for i, name := range []string{"job_offered", "job_listed", "job_revised", "job_changed", "job_stable", "job_miss", "job_retry", "job_stale", "job_matched", "job_denied"} {
+		counters[name] = workflows[i]
+	}
 	classifications := map[string]int{"unknown": 0, "automation": 0, "suspected_agent": 0}
 	rows, err := value.DB.QueryContext(ctx, "SELECT classification,COUNT(*) FROM sessions GROUP BY classification")
 	if err != nil {
