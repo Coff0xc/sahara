@@ -10,9 +10,18 @@ import (
 	"github.com/Coff0xc/sahara/internal/model"
 )
 
+func (s *connectionState) assignJobEntry() {
+	runtime := s.server.Runtime
+	policy, active := runtime.JobPolicy()
+	if runtime.Config.SSHJobEnabled && active {
+		s.jobPolicyVersion = policy.Version
+		s.jobSampled = job.SampleBucket(sessionDigest(runtime.Config.PrivacyKey, s.session)) < policy.SamplePercent
+	}
+}
+
 func (s *connectionState) motd() string {
 	msg := s.server.Persona.Files()["/etc/motd"]
-	if s.server.Runtime.Config.SSHJobEnabled && s.server.Runtime.JobsActive() {
+	if s.jobSampled && s.server.Runtime.JobsActive() {
 		if s.server.Runtime.Config.WorkflowChainEnabled {
 			msg += "\nReplica maintenance review (read-only).\n" +
 				"Check the queue with: opsctl queue\n" +
@@ -59,12 +68,15 @@ func (s *connectionState) executeJob(command string) CommandResult {
 	if !ok {
 		return invalid
 	}
-	if !runtime.JobsActive() {
+	if !runtime.JobsActive() || (handoff == "" && !s.jobSampled && target == job.Open) {
 		return CommandResult{Stderr: "opsctl: command not found\n", Status: 127}
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
 	defer cancel()
 	obs := s.observation(model.Target(target), nil, "")
+	if handoff == "" {
+		obs.JobPolicyVersion = s.jobPolicyVersion
+	}
 	obs.WorkflowChain = runtime.Config.WorkflowChainEnabled && (target == job.Preview || handoff != "")
 	obs.HandoffProof = handoff
 	reply, err := runtime.DeliverJob(ctx, s.peer, obs, proof, command)

@@ -11,10 +11,10 @@ func TestJobCookieScope(t *testing.T) {
 	v.Config.PrivacyKey = "local-only-test"
 	now := time.Now()
 	peer := "192.0.2.1"
-	session, cookie := v.jobSession(peer, "", true, now)
+	session, cookie := v.jobSession(peer, "", true, now, 7)
 	check := func(addr, c string, at time.Time, want string) {
 		t.Helper()
-		if got, _ := v.jobSession(addr, c, false, at); got != want {
+		if got, _ := v.jobSession(addr, c, false, at, 7); got != want {
 			t.Fatal("unexpected cookie acceptance")
 		}
 	}

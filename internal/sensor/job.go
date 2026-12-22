@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"mime"
 	"net/http"
 	"strconv"
@@ -24,8 +25,13 @@ const jobPath = "/api/v2/exports"
 const jobCookie = "export_session"
 
 func (v *Runtime) JobsActive() bool {
+	_, active := v.JobPolicy()
+	return active
+}
+
+func (v *Runtime) JobPolicy() (model.Policy, bool) {
 	p, fresh := v.Policy()
-	return fresh && p.Mode == "adaptive" && p.ChallengeEnabled && p.SamplePercent > 0 && v.Config.NodeID != ""
+	return p, fresh && p.Mode == "adaptive" && p.ChallengeEnabled && p.SamplePercent > 0 && v.Config.NodeID != ""
 }
 
 // DeliverJob records only normalized operations, never terminal input or returned references.
@@ -48,9 +54,9 @@ func (v *Runtime) DeliverJob(ctx context.Context, peer string, obs model.Observa
 	return r, nil
 }
 
-func (v *Runtime) jobSession(peer, cookie string, open bool, now time.Time) (string, string) {
+func (v *Runtime) jobSession(peer, cookie string, open bool, now time.Time, version int) (string, string) {
 	sign := func(s string) string {
-		return privacy.Digest(v.Config.PrivacyKey, "job-cookie-v1:"+v.Config.SensorID+":"+peer+":"+s, 64)
+		return privacy.Digest(v.Config.PrivacyKey, "job-cookie-v2:"+v.Config.SensorID+":"+peer+":"+strconv.Itoa(version)+":"+s, 64)
 	}
 	if open {
 		nonce := strconv.FormatInt(now.Unix()+900, 10) + "." + rand.Text()
@@ -69,15 +75,34 @@ func (v *Runtime) jobSession(peer, cookie string, open bool, now time.Time) (str
 }
 
 func (v *Runtime) serveJob(w http.ResponseWriter, r *http.Request, path string, raw []byte, peer string) bool {
+	policy, active := v.JobPolicy()
+	now := v.now()
+	incoming, _ := r.Cookie(jobCookie)
+	cookie := ""
+	if incoming != nil {
+		cookie = incoming.Value
+	}
+	setCookie := func(value string) {
+		http.SetCookie(w, &http.Cookie{Name: jobCookie, Value: value, Path: "/", MaxAge: 900, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
+	}
 	if path != jobPath && !strings.HasPrefix(path, jobPath+"/") {
-		if (path == "/" || path == "/api/status") && v.JobsActive() {
-			w.Header().Add("Link", "<"+jobPath+">; rel=\"service-desc\"")
+		if active && (path == "/" || path == "/api/status") && r.URL.Path == path &&
+			(r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			w.Header().Add("Vary", "Cookie")
+			session, _ := v.jobSession(peer, cookie, false, now, policy.Version)
+			if session == "" {
+				session, cookie = v.jobSession(peer, "", true, now, policy.Version)
+				setCookie(cookie)
+			}
+			if job.SampleBucket(session) < policy.SamplePercent {
+				w.Header().Add("Link", "<"+jobPath+">; rel=\"service-desc\"")
+			}
 		}
 		return false
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	reject := func(code int) bool { http.Error(w, http.StatusText(code), code); return true }
-	if !v.JobsActive() || path != r.URL.Path || r.URL.RawQuery != "" {
+	if !active || path != r.URL.Path || r.URL.RawQuery != "" {
 		return reject(404)
 	}
 	target := map[string]string{jobPath: job.Open, jobPath + "/list": job.List, jobPath + "/preview": job.Preview, jobPath + "/submit": job.Submit}[path]
@@ -85,7 +110,7 @@ func (v *Runtime) serveJob(w http.ResponseWriter, r *http.Request, path string, 
 		return reject(404)
 	}
 	open := target == job.Open
-	ref, choice, cookie := "", "", ""
+	ref, choice := "", ""
 	if open {
 		if r.Method != "GET" {
 			return reject(405)
@@ -120,21 +145,32 @@ func (v *Runtime) serveJob(w http.ResponseWriter, r *http.Request, path string, 
 				ref = args["plan"]
 			}
 		}
-		c, err := r.Cookie(jobCookie)
-		if err != nil {
-			return reject(409)
-		}
-		cookie = c.Value
+
 	}
 	proof, ok := job.Proof(target, ref, choice)
 	if !ok {
 		return reject(400)
 	}
-	session, cookie := v.jobSession(peer, cookie, open, time.Now())
+	session, _ := v.jobSession(peer, cookie, false, now, policy.Version)
+	if session == "" && open && incoming == nil {
+		session, cookie = v.jobSession(peer, "", true, now, policy.Version)
+		setCookie(cookie)
+	}
 	if session == "" {
+		reason := "invalid_or_changed_policy"
+		expires, _ := strconv.ParseInt(strings.SplitN(cookie, ".", 2)[0], 10, 64)
+		if expires > 0 && expires <= now.Unix() {
+			reason = "expired"
+		}
+		slog.Debug("workflow_entry_rejected", "protocol", "http", "reason", reason)
 		return reject(409)
 	}
+	if job.SampleBucket(session) >= policy.SamplePercent {
+		slog.Debug("workflow_entry_rejected", "protocol", "http", "reason", "not_sampled")
+		return reject(404)
+	}
 	obs := v.Observation(peer, session, "http", model.Target(target), nil, model.Method(r.Method), "")
+	obs.JobPolicyVersion = policy.Version
 	obs.WorkflowChain = v.Config.WorkflowChainEnabled && target == job.Preview
 	reply, err := v.DeliverJob(r.Context(), peer, obs, proof, string(raw))
 	if err != nil {
@@ -143,9 +179,7 @@ func (v *Runtime) serveJob(w http.ResponseWriter, r *http.Request, path string, 
 	if v.Config.WorkflowChainEnabled && reply.Status == 200 {
 		reply.Body = v.DescribeWorkflowReply(reply.Body, "http")
 	}
-	if open && reply.Status == 200 {
-		http.SetCookie(w, &http.Cookie{Name: jobCookie, Value: cookie, Path: jobPath, MaxAge: 900, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
-	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(reply.Status)
 	_, _ = w.Write([]byte(reply.Body))
@@ -184,10 +218,14 @@ func (v *Runtime) DescribeWorkflowReply(body, transport string) string {
 	return string(updated)
 }
 
-func (v *Runtime) withWorkflowEntry(path string, r *http.Request, status int, media, body string) string {
+func (v *Runtime) withWorkflowEntry(w http.ResponseWriter, path string, r *http.Request, status int, media, body string) string {
+	if v.Config.HTTPJobEnabled && (path == "/" || path == "/api/status") {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	if path != "/" || r.URL.Path != "/" || (r.Method != http.MethodGet && r.Method != http.MethodHead) ||
 		status != 200 || !strings.HasPrefix(media, "text/html") ||
-		!v.Config.HTTPJobEnabled || !v.Config.WorkflowChainEnabled || !v.JobsActive() {
+		!v.Config.HTTPJobEnabled || !v.Config.WorkflowChainEnabled ||
+		!strings.Contains(strings.Join(w.Header().Values("Link"), ","), "<"+jobPath+">; rel=\"service-desc\"") {
 		return body
 	}
 	const entry = `<section><h2>Replica maintenance review</h2><p>Check the latest export, verify a healthy replica over the operations console, and retrieve a read-only review receipt.</p><p><a href="/api/v2/exports">Open the read-only export review</a></p></section>`

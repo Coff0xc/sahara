@@ -17,6 +17,9 @@ func jobWindow(s store.Session, p model.Policy) string {
 }
 
 func jobReply(obs model.Observation, s store.Session, p model.Policy, service string) (model.Reply, []string, string) {
+	if obs.JobPolicyVersion > 0 && obs.JobPolicyVersion != p.Version {
+		return model.Reply{Status: 409, Body: `{"error":"policy_changed"}`, MediaType: "application/json", Source: "rules"}, nil, ""
+	}
 	if !jobAllowed(p, obs.SessionKey, contains(s.Signals, job.SSHJoined)) {
 		return restoreUnavailable(), nil, ""
 	}

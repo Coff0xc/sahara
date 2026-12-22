@@ -4,13 +4,14 @@ import (
 	"encoding/json"
 	"strconv"
 
+	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/restore"
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
 func restoreAllowed(policy model.Policy, sessionKey string) bool {
-	return policy.Mode == "adaptive" && policy.ChallengeEnabled && sampleKey(sessionKey) < policy.SamplePercent
+	return policy.Mode == "adaptive" && policy.ChallengeEnabled && job.SampleBucket(sessionKey) < policy.SamplePercent
 }
 
 func restoreUnavailable() model.Reply {

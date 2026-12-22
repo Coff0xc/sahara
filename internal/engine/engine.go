@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -260,7 +259,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		default:
 			session.State = "observed"
 		}
-		sampled := sampleKey(obs.SessionKey) < policy.SamplePercent
+		sampled := job.SampleBucket(obs.SessionKey) < policy.SamplePercent
 		adaptive := policy.Mode == "adaptive" && sampled
 		challenge := obs.Respond && !passiveHTTP && adaptive && policy.ChallengeEnabled && obs.Target == "debug" && !contains(session.Signals, "semantic_followup")
 		renderSession := session
@@ -470,17 +469,6 @@ func responseFor(obs model.Observation, session store.Session, adaptive, challen
 		}
 	}
 	return model.Reply{Status: 404, Body: "<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n<center><h1>404 Not Found</h1></center>\r\n<hr><center>nginx/1.22.1</center>\r\n</body>\r\n</html>\r\n", MediaType: "text/html", Source: "rules"}
-}
-
-func sampleKey(key string) int {
-	if len(key) < 8 {
-		return 100
-	}
-	value, err := strconv.ParseUint(key[:8], 16, 32)
-	if err != nil {
-		return 100
-	}
-	return int(value % 100)
 }
 
 func contains(values []string, needle string) bool {

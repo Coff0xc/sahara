@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +18,12 @@ import (
 )
 
 func TestWorkflowHandoffAuthority(t *testing.T) {
+	for _, sample := range []int{0, 20, 100} {
+		t.Run(fmt.Sprint(sample), func(t *testing.T) { testWorkflowHandoffAuthority(t, sample) })
+	}
+}
+
+func testWorkflowHandoffAuthority(t *testing.T, sample int) {
 	ctx := context.Background()
 	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "control.db"), strings.Repeat("k", 48))
 	if err != nil {
@@ -34,7 +41,7 @@ func TestWorkflowHandoffAuthority(t *testing.T) {
 	}
 	set := func(expected int, node string) {
 		t.Helper()
-		p := model.PolicyChange{ExpectedVersion: expected, Mode: "adaptive", ChallengeEnabled: true, SamplePercent: 100, TTLSeconds: 600}
+		p := model.PolicyChange{ExpectedVersion: expected, Mode: "adaptive", ChallengeEnabled: true, SamplePercent: sample, TTLSeconds: 600}
 		if _, changed, err := db.ChangePolicy(ctx, p, node); err != nil || !changed {
 			t.Fatal("change policy", changed, err)
 		}
@@ -44,7 +51,7 @@ func TestWorkflowHandoffAuthority(t *testing.T) {
 	e := Engine{Store: db, NodeID: "pilot", MaxEvents: 200}
 	observe := func(protocol, key string) model.Observation {
 		return model.Observation{SensorID: e.NodeID + "-" + protocol, Transport: protocol,
-			SessionKey: strings.Repeat(key, 64), PeerRef: strings.Repeat("a", 24), Respond: true}
+			SessionKey: strings.Repeat("0", 8) + strings.Repeat(key, 56), PeerRef: strings.Repeat("a", 24), Respond: true}
 	}
 	send := func(o model.Observation, want int) model.Reply {
 		t.Helper()
@@ -109,11 +116,29 @@ func TestWorkflowHandoffAuthority(t *testing.T) {
 		}
 		return reply, proof
 	}
+	directSSH := observe("ssh", "9")
+	directSSH.Target, directSSH.Method = job.Open, "SSH"
+	directHTTP := observe("http", "9")
+	directHTTP.Target, directHTTP.Method = job.Open, "GET"
+	if sample == 0 {
+		send(directSSH, 404)
+		send(directHTTP, 404)
+		return
+	}
+	send(directSSH, 200)
+	send(directHTTP, 200)
+	if sample == 20 {
+		for _, direct := range []model.Observation{directSSH, directHTTP} {
+			direct.SessionKey = "00000032" + direct.SessionKey[8:]
+			send(direct, 404)
+		}
+	}
 	httpReply, httpProof := issueHTTP("1")
 	receipt := observe("http", "3")
 	receipt.Target, receipt.Method, receipt.WorkflowChain, receipt.HandoffProof = job.Receipt, "POST", true, httpProof
 	send(receipt, 409) // The HTTP reference cannot be used as an MCP reference.
 	ssh := observe("ssh", "2")
+	ssh.SessionKey = "00000032" + ssh.SessionKey[8:] // Outside the 20% direct-entry cohort.
 	ssh.Target, ssh.Method, ssh.WorkflowChain, ssh.HandoffProof = job.Open, "SSH", true, httpProof
 	wrongNode := ssh
 	wrongNode.SensorID = "other-ssh"

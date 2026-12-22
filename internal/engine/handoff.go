@@ -26,7 +26,7 @@ func handoffError() model.Reply {
 }
 
 func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observation, policy model.Policy, session store.Session, now float64) (bool, bool, error) {
-	if e.NodeID == "" || !jobAllowed(policy, obs.SessionKey, true) {
+	if e.NodeID == "" || (obs.JobPolicyVersion > 0 && obs.JobPolicyVersion != policy.Version) || !jobAllowed(policy, obs.SessionKey, true) {
 		return false, false, nil
 	}
 	destination := "ssh"

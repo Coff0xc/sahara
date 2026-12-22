@@ -51,6 +51,8 @@ type connectionState struct {
 	credentialID      string
 	placementID       string
 	sessionMode       string
+	jobPolicyVersion  int
+	jobSampled        bool
 	reasonMu          sync.Mutex
 	reason            string
 

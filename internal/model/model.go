@@ -85,27 +85,28 @@ func LureTransport(value string) bool {
 }
 
 type Observation struct {
-	HandoffProof  string         `json:"handoff_proof,omitempty"`
-	WorkflowChain bool           `json:"workflow_chain,omitempty"`
-	JobProof      string         `json:"job_proof,omitempty"`
-	Restore       *restore.Input `json:"restore,omitempty"`
-	CommandRef    string         `json:"-"`
-	Lifecycle     *SSHLifecycle  `json:"lifecycle,omitempty"`
-	DecoyLocator  string         `json:"decoy_locator,omitempty"`
-	EventID       uuid.UUID      `json:"event_id"`
-	SensorID      string         `json:"sensor_id"`
-	SessionKey    string         `json:"session_key"`
-	PeerRef       string         `json:"peer_ref"`
-	Transport     string         `json:"transport"`
-	Target        Target         `json:"target"`
-	Method        Method         `json:"method"`
-	Signals       []Signal       `json:"signals"`
-	Canary        string         `json:"canary"`
-	Respond       bool           `json:"respond"`
-	Passive       bool           `json:"passive,omitempty"` // Captured while active HTTP replies were disabled.
-	Evidence      string         `json:"evidence"`
-	CredentialID  string         `json:"credential_id,omitempty"`
-	PlacementID   string         `json:"placement_id,omitempty"`
+	HandoffProof     string         `json:"handoff_proof,omitempty"`
+	WorkflowChain    bool           `json:"workflow_chain,omitempty"`
+	JobPolicyVersion int            `json:"job_policy_version,omitempty"`
+	JobProof         string         `json:"job_proof,omitempty"`
+	Restore          *restore.Input `json:"restore,omitempty"`
+	CommandRef       string         `json:"-"`
+	Lifecycle        *SSHLifecycle  `json:"lifecycle,omitempty"`
+	DecoyLocator     string         `json:"decoy_locator,omitempty"`
+	EventID          uuid.UUID      `json:"event_id"`
+	SensorID         string         `json:"sensor_id"`
+	SessionKey       string         `json:"session_key"`
+	PeerRef          string         `json:"peer_ref"`
+	Transport        string         `json:"transport"`
+	Target           Target         `json:"target"`
+	Method           Method         `json:"method"`
+	Signals          []Signal       `json:"signals"`
+	Canary           string         `json:"canary"`
+	Respond          bool           `json:"respond"`
+	Passive          bool           `json:"passive,omitempty"` // Captured while active HTTP replies were disabled.
+	Evidence         string         `json:"evidence"`
+	CredentialID     string         `json:"credential_id,omitempty"`
+	PlacementID      string         `json:"placement_id,omitempty"`
 	// CorrelationKey is the primary cross-request link (planted credential or
 	// propagated token). PeerRef and time buckets are auxiliary only.
 	CorrelationKey string `json:"correlation_key,omitempty"`
@@ -187,11 +188,11 @@ func (value Observation) Validate() error {
 	isJob := job.Target(string(value.Target))
 	if isJob {
 		validMethod := value.Transport == "ssh" && value.Method == "SSH" || value.Transport == "http" && (value.Target == job.Open && value.Method == "GET" || value.Target != job.Open && value.Method == "POST")
-		if !validMethod || len(value.Signals) != 0 || !value.Respond || value.Canary != "" || value.CredentialID != "" || value.CorrelationKey != "" ||
+		if !validMethod || value.JobPolicyVersion < 0 || len(value.Signals) != 0 || !value.Respond || value.Canary != "" || value.CredentialID != "" || value.CorrelationKey != "" ||
 			(value.Target == job.Open && value.JobProof != "") || (value.Target != job.Open && !hashPattern.MatchString(value.JobProof)) {
 			return errors.New("invalid workflow observation")
 		}
-	} else if value.JobProof != "" {
+	} else if value.JobProof != "" || value.JobPolicyVersion != 0 {
 		return errors.New("unexpected workflow proof")
 	}
 	isRestore := restore.IsTarget(string(value.Target))

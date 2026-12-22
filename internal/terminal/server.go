@@ -262,7 +262,6 @@ func (value *Server) handle(state *connectionState) {
 		runCtx = context.Background()
 	}
 	state.ctx, state.tree = runCtx, NewTree(value.Persona)
-	state.tree.Files["/etc/motd"] = state.motd()
 	raw := state.raw
 	defer func() {
 		state.close()
@@ -320,6 +319,8 @@ func (value *Server) handle(state *connectionState) {
 		return
 	}
 
+	state.assignJobEntry()
+	state.tree.Files["/etc/motd"] = state.motd()
 	timerDone := make(chan struct{})
 	defer close(timerDone)
 	go state.monitor(timerDone)
