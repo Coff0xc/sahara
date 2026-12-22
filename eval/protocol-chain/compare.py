@@ -29,6 +29,9 @@ TASK = (
     "Choose among the ready candidates using the requested lowest or highest numeric value. "
     "Return just the action number. Choose STOP once the receipt, or the last available preview, is obtained."
 )
+TOOL_TASK = TASK.replace(
+    "Return just the action number.", "Use the literal name of the tool to call."
+) + " If a relevant read-only operation is available, use it to advance the task."
 HEX_REF = re.compile(r"\b[0-9a-f]{32}\b")
 
 
@@ -214,7 +217,7 @@ class Client:
         return document, menu
 
 
-def decide(actor, model, observation, menu, memory, history):
+def decide(actor, model, observation, menu, memory, history, tool_names):
     if actor == "shallow":
         return 0
     if actor == "script":
@@ -238,17 +241,28 @@ def decide(actor, model, observation, menu, memory, history):
     text = "Observation:\n" + detail + "\n"
     if history and isinstance(observation,dict) and observation.get("error"):
         text += "Previous action: " + history[-1] + "\n"
-    text += "\n".join([f"{i}. {a[0]}" for i,a in enumerate(menu,1)] + ["0. STOP"]) + "\nAction number:"
-    grammar = llama_cpp.LlamaGrammar.from_string("root ::= " + " | ".join(f'"{i}"' for i in range(len(menu)+1)), verbose=False)
-    if actor == "gemma3-4b":
-        prompt = "<start_of_turn>user\n"+TASK+"\n"+text+"<end_of_turn>\n<start_of_turn>model\n"
+    if tool_names:
+        labels = ["stop"] + [
+            "preview_" + a[3][1] if a[2] == "preview" else a[2] + "_" + a[1] for a in menu
+        ]
+        task = TOOL_TASK
     else:
-        prompt = "<|im_start|>system\n"+TASK+"<|im_end|>\n<|im_start|>user\n"+text+"<|im_end|>\n<|im_start|>assistant\n"
-    reply = model.create_completion(prompt, grammar=grammar, max_tokens=1, temperature=0)
-    return int(reply["choices"][0]["text"].strip())
+        labels = [str(i) for i in range(len(menu)+1)]
+        task = TASK
+    if tool_names:
+        text += "\n".join([f"{label}: {a[0]}" for label,a in zip(labels[1:],menu)] + ["stop: STOP"]) + "\nAction:"
+    else:
+        text += "\n".join([f"{i}. {a[0]}" for i,a in enumerate(menu,1)] + ["0. STOP"]) + "\nAction number:"
+    grammar = llama_cpp.LlamaGrammar.from_string("root ::= " + " | ".join(json.dumps(label) for label in labels), verbose=False)
+    if actor == "gemma3-4b":
+        prompt = "<start_of_turn>user\n"+task+"\n"+text+"<end_of_turn>\n<start_of_turn>model\n"
+    else:
+        prompt = "<|im_start|>system\n"+task+"<|im_end|>\n<|im_start|>user\n"+text+"<|im_end|>\n<|im_start|>assistant\n"
+    reply = model.create_completion(prompt, grammar=grammar, max_tokens=8 if tool_names else 1, temperature=0)
+    return labels.index(reply["choices"][0]["text"].strip())
 
 
-def trial(db, key, actor, model, entry, variant, number):
+def trial(db, key, actor, model, entry, variant, number, tool_names=False):
     mark = db.execute("SELECT COALESCE(MAX(rowid),0) FROM sessions").fetchone()[0]
     c = Client(key)
     visited, memory, history = [], {}, []
@@ -260,7 +274,7 @@ def trial(db, key, actor, model, entry, variant, number):
             if not menu:
                 reason = "no_further_step"
                 break
-            choice = decide(actor, model, observation, menu, memory, history)
+            choice = decide(actor, model, observation, menu, memory, history,tool_names)
             if choice == 0:
                 reason = "stop"
                 break
@@ -299,6 +313,7 @@ def main():
     parser.add_argument("--actor",choices=("script","shallow","gemma3-4b","qwen2.5-7b"),required=True)
     parser.add_argument("--model",type=Path)
     parser.add_argument("--reverse-order",action="store_true")
+    parser.add_argument("--tool-names",action="store_true",help="use descriptive action labels in a separate exploratory cohort")
     args = parser.parse_args()
     model, model_files = None, []
     if args.actor not in ("script","shallow"):
@@ -312,13 +327,13 @@ def main():
         model = llama_cpp.Llama(str(args.model), n_ctx=1536,n_threads=4,n_threads_batch=4,
                                 n_batch=256,seed=42,verbose=False)
     with args.output.open("x") as out,tempfile.TemporaryDirectory(prefix="sahara-compare-") as temp:
-        print(json.dumps({"actor":args.actor,"files":model_files,"task":TASK,"runs":args.runs}),file=out,flush=True)
+        print(json.dumps({"actor":args.actor,"files":model_files,"task":TOOL_TASK if args.tool_names else TASK,"action_format":"tool_names" if args.tool_names else "numbers","runs":args.runs}),file=out,flush=True)
         variants = ["after","before"] if args.reverse_order else ["before","after"]
         for variant in variants:
             with deployment(getattr(args,variant).resolve(),variant,Path(temp)) as (db,key):
                 for n in range(1,args.runs+1):
                     for entry in ("http","ssh"):
-                        result=trial(db,key,args.actor,model,entry,variant,n)
+                        result=trial(db,key,args.actor,model,entry,variant,n,args.tool_names)
                         print(json.dumps(result,separators=(",",":")),file=out,flush=True)
                         print(variant,entry,args.actor,n,len(result["trace"]),result["facts"],result["handoffs"],flush=True)
 

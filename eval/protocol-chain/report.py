@@ -16,8 +16,9 @@ def report(paths):
     for path in paths:
         header, *rows = [json.loads(line) for line in path.read_text().splitlines()]
         actor = header["actor"]
-        require(actor not in manifest, "duplicate actor")
-        manifest[actor] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        cohort = actor + ("/tool_names" if header.get("action_format")=="tool_names" else "")
+        require(cohort not in manifest, "duplicate cohort")
+        manifest[cohort] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                            "model_files": header["files"], "runs_per_cell": header["runs"]}
         expected = {(variant, entry, index) for variant in ("before", "after")
                     for entry in ("http", "ssh") for index in range(1, header["runs"]+1)}
@@ -48,7 +49,7 @@ def report(paths):
             require(("received" in observed["mcp"]) == ("mcp" in row["handoffs"]), "receipt mismatch")
             require(("ssh" in row["handoffs"]) == ("ssh:handoff_ssh_joined" in facts), "SSH hop mismatch")
             require((row["handoffs"] == ["ssh","mcp"]) == ("http:handoff_review_complete" in facts), "broken chain")
-            group = counts.setdefault(f"{actor}/{variant}/{entry}", collections.Counter(
+            group = counts.setdefault(f"{cohort}/{variant}/{entry}", collections.Counter(
                 visits=0, opened=0, listed=0, preview=0, ssh_joined=0, ssh_preview=0,
                 mcp_receipt=0, full_chain=0, budget=0, explicit_stop=0))
             group.update(visits=1, opened="offered" in observed[entry], listed="listed" in observed[entry],
