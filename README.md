@@ -17,6 +17,8 @@ It is designed to capture tool use, prompt-override attempts, and planted-creden
 
 Current release **2.10.1** (schema 12). One Go binary, distroless image. The Python tree under `src/` is a 1.2 compatibility oracle and is **not** what runs in production.
 
+**Unreleased pilot** · [HTTP, SSH and MCP handoffs](docs/protocol-chain.zh-CN.md) · [Reports and synthetic experiments](docs/agent-pilot/README.md) · [Roadmap](https://github.com/Coff0xc/sahara/issues/13). The pilot upgrades the control database to schema 13 on open. Back up before testing.
+
 > Use it only on hosts you own or have **written** authorization to instrument. [LEGAL.md](LEGAL.md) · [SECURITY.md](SECURITY.md)
 
 ## What you get

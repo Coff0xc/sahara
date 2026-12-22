@@ -6,6 +6,7 @@
 
 | 目标 | 文档 | 适用范围 |
 | --- | --- | --- |
+| 查找版本路线与试点资料 | [GitHub 路线图](https://github.com/Coff0xc/sahara/issues/13) · [资料索引](agent-pilot/README.md) | 各批次里程碑、功能清单、PDF、合成截图与复验包 |
 | 判断专项蜜罐能否扩大部署 | [AI Agent 蜜罐能力评审](agent-capability-assessment.zh-CN.md) | 试点分支 59f7fe9 的实测、代码质量、发布风险、11 个同类项目与验收建议 |
 | 复核跨协议入口的可用性 | [入口与观测复验](../eval/protocol-chain/review/README.zh-CN.md) | SSH 通道差异、灰度采样、错误配置和计数分母 |
 | 了解已经实现什么、哪些只是调查线索 | [产品能力与验收边界](product-capabilities.md) | 当前能力、证据限制、与成熟产品的功能对照 |
