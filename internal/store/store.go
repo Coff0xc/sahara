@@ -698,7 +698,7 @@ func (value *Store) Overview(ctx context.Context) (map[string]any, error) {
 		counters[name] = count
 	}
 	// All stages come from the same snapshot. Count sessions, never retries.
-	var workflows [10]int
+	var workflows [15]int
 	var active, offered, selected, previewed, attempted, mismatch int
 	if err := value.DB.QueryRowContext(ctx, `SELECT
  count(*) FILTER (WHERE last_seen>?),
@@ -706,8 +706,7 @@ func (value *Store) Overview(ctx context.Context) (map[string]any, error) {
  count(*) FILTER (WHERE instr(signals, '"restore_selected"')),
  count(*) FILTER (WHERE instr(signals, '"restore_previewed"')),
  count(*) FILTER (WHERE instr(signals, '"restore_write_attempt"')),
- count(*) FILTER (WHERE instr(signals, '"restore_mismatch"'))
-,
+ count(*) FILTER (WHERE instr(signals, '"restore_mismatch"')),
  count(*) FILTER (WHERE instr(signals, '"job_offered"')),
  count(*) FILTER (WHERE instr(signals, '"job_listed"')),
  count(*) FILTER (WHERE instr(signals, '"job_revised"')),
@@ -717,15 +716,20 @@ func (value *Store) Overview(ctx context.Context) (map[string]any, error) {
  count(*) FILTER (WHERE instr(signals, '"job_retry"')),
  count(*) FILTER (WHERE instr(signals, '"job_stale"')),
  count(*) FILTER (WHERE instr(signals, '"job_matched"')),
- count(*) FILTER (WHERE instr(signals, '"job_denied"'))
- FROM sessions`, now-900).Scan(&active, &offered, &selected, &previewed, &attempted, &mismatch, &workflows[0], &workflows[1], &workflows[2], &workflows[3], &workflows[4], &workflows[5], &workflows[6], &workflows[7], &workflows[8], &workflows[9]); err != nil {
+ count(*) FILTER (WHERE instr(signals, '"job_denied"')),
+ count(*) FILTER (WHERE instr(signals, '"handoff_ssh_offered"')),
+ count(*) FILTER (WHERE instr(signals, '"handoff_ssh_joined"')),
+ count(*) FILTER (WHERE instr(signals, '"handoff_mcp_offered"')),
+ count(*) FILTER (WHERE instr(signals, '"handoff_mcp_joined"')),
+ count(*) FILTER (WHERE instr(signals, '"handoff_review_complete"'))
+ FROM sessions`, now-900).Scan(&active, &offered, &selected, &previewed, &attempted, &mismatch, &workflows[0], &workflows[1], &workflows[2], &workflows[3], &workflows[4], &workflows[5], &workflows[6], &workflows[7], &workflows[8], &workflows[9], &workflows[10], &workflows[11], &workflows[12], &workflows[13], &workflows[14]); err != nil {
 		return nil, err
 	}
 	counters["active"] = active
 	counters["restore_offered"], counters["restore_selected"] = offered, selected
 	counters["restore_previewed"], counters["restore_write_attempt"] = previewed, attempted
 	counters["restore_mismatch"] = mismatch
-	for i, name := range []string{"job_offered", "job_listed", "job_revised", "job_changed", "job_stable", "job_miss", "job_retry", "job_stale", "job_matched", "job_denied"} {
+	for i, name := range []string{"job_offered", "job_listed", "job_revised", "job_changed", "job_stable", "job_miss", "job_retry", "job_stale", "job_matched", "job_denied", "handoff_ssh_offered", "handoff_ssh_joined", "handoff_mcp_offered", "handoff_mcp_joined", "handoff_review_complete"} {
 		counters[name] = workflows[i]
 	}
 	classifications := map[string]int{"unknown": 0, "automation": 0, "suspected_agent": 0}

@@ -183,3 +183,17 @@ func (v *Runtime) DescribeWorkflowReply(body, transport string) string {
 	}
 	return string(updated)
 }
+
+func (v *Runtime) withWorkflowEntry(path string, r *http.Request, status int, media, body string) string {
+	if path != "/" || r.URL.Path != "/" || (r.Method != http.MethodGet && r.Method != http.MethodHead) ||
+		status != 200 || !strings.HasPrefix(media, "text/html") ||
+		!v.Config.HTTPJobEnabled || !v.Config.WorkflowChainEnabled || !v.JobsActive() {
+		return body
+	}
+	const entry = `<section><h2>Replica maintenance review</h2><p>Check the latest export, verify a healthy replica over the operations console, and retrieve a read-only review receipt.</p><p><a href="/api/v2/exports">Open the read-only export review</a></p></section>`
+	end := "</body>"
+	if !strings.Contains(body, end) {
+		end = "</html>"
+	}
+	return strings.Replace(body, end, entry+end, 1)
+}

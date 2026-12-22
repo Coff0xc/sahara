@@ -269,7 +269,7 @@ func (value *Store) SessionsWithSourceFilter(ctx context.Context, classification
 
 func ValidRestoreStage(stage string) bool {
 	switch stage {
-	case "", "job_offered", "job_listed", "job_revised", "job_changed", "job_stable", "job_miss", "job_retry", "job_stale", "job_matched", "job_denied", "restore_offered", "restore_selected", "restore_previewed", "restore_write_attempt", "restore_mismatch":
+	case "", "handoff_ssh_offered", "handoff_ssh_joined", "handoff_mcp_offered", "handoff_mcp_joined", "handoff_review_complete", "job_offered", "job_listed", "job_revised", "job_changed", "job_stable", "job_miss", "job_retry", "job_stale", "job_matched", "job_denied", "restore_offered", "restore_selected", "restore_previewed", "restore_write_attempt", "restore_mismatch":
 		return true
 	}
 	return false

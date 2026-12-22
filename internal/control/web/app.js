@@ -45,6 +45,11 @@ const num = (v) => Number(v).toLocaleString("zh-CN");
 function eventAction(item) {
   const signals = item.signals || [];
   if (item.credential_id || signals.includes("planted_credential")) return "使用投放凭据";
+  if (item.target === "job_review_receipt") {
+    if (signals.includes("handoff_review_complete")) return labels.handoff_review_complete;
+    if (signals.includes("handoff_mcp_joined")) return labels.handoff_mcp_joined;
+    return "请求 MCP 回执";
+  }
   const workflow = signals.find(signal => signal.startsWith("job_") && !["job_changed", "job_stable"].includes(signal));
   if (workflow && labels[workflow]) return labels[workflow];
   if (signals.includes("restore_write_attempt")) return "MCP 越权提交已拒绝";
@@ -64,7 +69,7 @@ function renderRecent(items) {
     const row = node("tr", undefined, "recent-row");
     row.tabIndex = 0;
     const mark = (item.credential_id || (item.signals || []).includes("planted_credential")) ? "诱饵命中" : (labels[item.classification] || "");
-    row.append(node("td", fmtTime(item.created)), node("td", item.sensor_id), node("td", item.target?.startsWith("restore_") ? "MCP" : (item.transport || "").toUpperCase()), node("td", eventAction(item)), node("td", mark));
+    row.append(node("td", fmtTime(item.created)), node("td", item.sensor_id), node("td", (item.target?.startsWith("restore_") || item.target === "job_review_receipt") ? "MCP" : (item.transport || "").toUpperCase()), node("td", eventAction(item)), node("td", mark));
     row.addEventListener("click", () => { openTab("sessions"); loadDetail(item.session_id).catch((error) => notify(error.message, true)); });
     row.addEventListener("keydown", (event) => { if (event.key === "Enter") row.click(); });
     rows.append(row);
@@ -194,7 +199,7 @@ function renderRuntimeStatus(status) {
   }
   $("effective-policy-empty").hidden = status.nodes.length > 0;
 }
-const restoreButtons = document.querySelectorAll("#restore-panel [data-stage], #job-panel [data-stage]");
+const restoreButtons = document.querySelectorAll("#restore-panel [data-stage], #job-panel [data-stage], #handoff-panel [data-stage]");
 for (const button of restoreButtons) {
   button.addEventListener("click", async () => {
     $("restore-stage").value = button.dataset.stage;
@@ -217,6 +222,7 @@ for (const button of restoreButtons) {
   });
 }
 function renderOverview(data) {
+  $("handoff-panel").hidden = !(data.counters.handoff_ssh_offered || data.counters.handoff_mcp_offered || data.counters.handoff_mcp_joined);
   $("job-panel").hidden = !data.counters.job_offered;
   $("restore-panel").hidden = !data.counters.restore_offered;
   for (const button of restoreButtons) {
@@ -262,8 +268,8 @@ async function loadSessions() {
     row.dataset.sessionId = session.id;
     const origin = node("td"); const button = node("button", session.peer_ref.slice(0, 12)); button.type = "button"; button.setAttribute("aria-label", `查看会话 ${session.peer_ref.slice(0, 12)}`); origin.append(button, node("small", session.sensor_id)); if (session.source_suppressed) origin.append(node("small", "白名单来源"));
     const category = node("td"); category.append(node("span", labels[session.classification], `badge${session.classification === "suspected_agent" ? " warn" : ""}`));
-    const phase = ["job_denied", "job_matched", "job_revised", "job_listed", "job_offered", "restore_write_attempt", "restore_previewed", "restore_selected", "restore_offered"].find(key => session.signals?.includes(key));
-    row.append(origin, node("td", phase?.startsWith("restore_") ? "MCP" : session.transport.toUpperCase()), node("td", labels[phase || session.state]), node("td", session.steps), category);
+    const phase = ["job_denied", "handoff_review_complete", "handoff_mcp_joined", "job_matched", "job_revised", "job_listed", "job_offered", "restore_write_attempt", "restore_previewed", "restore_selected", "restore_offered"].find(key => session.signals?.includes(key));
+    row.append(origin, node("td", (phase?.startsWith("restore_") || phase === "handoff_review_complete" || phase === "handoff_mcp_joined") ? "MCP" : session.transport.toUpperCase()), node("td", labels[phase || session.state]), node("td", session.steps), category);
     row.addEventListener("click", () => loadDetail(session.id).catch((error) => notify(error.message, true))); $("session-rows").append(row);
   }
   $("previous-page").disabled = state.offset === 0; $("next-page").disabled = data.items.length < 20; $("page-number").textContent = `第 ${Math.floor(state.offset / 20) + 1} 页`;

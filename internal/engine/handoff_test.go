@@ -155,6 +155,19 @@ func TestWorkflowHandoffAuthority(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	counts, err := db.Overview(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counters := counts["counters"].(map[string]int)
+	if counters[job.FullReview] != 1 || counters[job.SSHJoined] != 1 || counters[job.MCPJoined] != 1 {
+		t.Fatalf("unexpected counters %+v", counters)
+	}
+	sessions, err := db.FilterSessions(ctx, "", 20, 0, "pilot", "all", job.FullReview)
+	if err != nil || len(sessions) != 1 || sessions[0]["id"] != final.SessionID {
+		t.Fatalf("unexpected filtered sessions %+v %v", sessions, err)
+	}
+
 	_, expired := issueHTTP("6")
 	if _, err := db.DB.Exec("UPDATE workflow_handoffs SET expires_at=0 WHERE proof=?", expired); err != nil {
 		t.Fatal(err)
