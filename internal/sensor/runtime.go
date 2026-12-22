@@ -323,12 +323,6 @@ func (value *Runtime) SetLoadedScenario(bundle *scenario.Bundle) error {
 	return nil
 }
 
-func (value *Runtime) loadedScenarioIdentity() (string, int, string) {
-	value.stateMu.RLock()
-	defer value.stateMu.RUnlock()
-	return value.scenarioID, value.scenarioRevision, value.scenarioSHA256
-}
-
 func NewHTTP(ctx context.Context, cfg config.Config) (*Runtime, error) {
 	return New(ctx, cfg, "outbox.db")
 }

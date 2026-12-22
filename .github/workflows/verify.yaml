@@ -87,6 +87,21 @@ jobs:
           node-version: '22'
       - name: Management UI privacy regression
         run: node --test scripts/test-aidecoy-ui.cjs
+      - name: Task timeline browser and export privacy regression
+        run: |
+          browser_dir="$RUNNER_TEMP/workflow-browser"
+          npm install --prefix "$browser_dir" --no-package-lock --no-audit --no-fund --ignore-scripts playwright@1.62.1
+          chrome=$(command -v google-chrome || command -v chromium || true)
+          if [ -z "$chrome" ]; then
+            "$browser_dir/node_modules/.bin/playwright" install chromium
+          fi
+          NODE_PATH="$browser_dir/node_modules" WORKFLOW_CHROMIUM="$chrome" WORKFLOW_UI_RESULT="$RUNNER_TEMP/workflow-ui-result.json" node scripts/test-workflow-ui.cjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: workflow-ui-result
+          path: ${{ runner.temp }}/workflow-ui-result.json
+          if-no-files-found: ignore
       - name: Generate synthetic v2.4 Compose fixtures
         run: |
           python .github/scripts/prepare-v24-ci.py --binary dist/sahara-linux-amd64 --output "$RUNNER_TEMP/sahara-v24"

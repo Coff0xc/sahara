@@ -46,7 +46,7 @@ type DefinitionError struct {
 
 func (e *DefinitionError) Error() string { return e.Field + ": " + e.Message }
 
-var safeLabel = regexp.MustCompile(`^[a-z][a-z0-9 _-]{0,47}$`)
+var safeLabel = regexp.MustCompile(`^\p{L}[\p{L}\p{M}\p{N} _-]{0,47}$`)
 var safeName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 
 func invalid(field, message string) error {

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/canonical"
+	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 
@@ -669,6 +670,11 @@ func (value *Store) Session(ctx context.Context, sessionID string, after int) (m
 			var reply map[string]any
 			if json.Unmarshal([]byte(signalsText), &eventSignals) != nil || json.Unmarshal([]byte(response), &reply) != nil {
 				return errors.New("corrupt event JSON")
+			}
+			if job.Target(target) || target == job.Receipt {
+				if body, ok := reply["body"].(string); ok {
+					reply["body"] = job.RedactReferences(body)
+				}
 			}
 			events = append(events, map[string]any{"id": eventID, "seq": seq, "created": created,
 				"target": target, "method": method, "signals": eventSignals, "state": eventState,

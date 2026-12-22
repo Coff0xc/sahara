@@ -108,6 +108,9 @@ func TestWorkflowCanaryLoadAndRollbackEndsOldTasks(t *testing.T) {
 	}
 	assign(a, 2, true)
 	load(a)
+	if _, err := db.ReportScenarioWorkflowLoaded(ctx, b.ScenarioID, "pilot", b.Revision, b.BundleSHA256, b.WorkflowSHA256); err != store.ErrScenarioAssignmentConflict {
+		t.Fatalf("delayed newer report after rollback: %v", err)
+	}
 	interact("pilot", "2", a.BundleSHA256, job.List, document.Ticket, 409, "scenario_changed")
 	interact("pilot", "4", a.BundleSHA256, job.Open, "", 200, "find build artifact")
 }

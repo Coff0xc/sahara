@@ -2,39 +2,49 @@
 package workflow
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 
 	"github.com/Coff0xc/sahara/internal/job"
 )
 
-const Version = "workflow-evidence-v1"
+const Version = "workflow-evidence-v2"
 
 const (
-	Display   = "display"
-	Attempt   = "attempt"
-	Admission = "admission"
-	Use       = "use"
-	Revision  = "revision"
-	Handoff   = "handoff"
-	Denial    = "denial"
-	Timeout   = "timeout"
-	Stop      = "stop"
-	Alert     = "alert"
+	Display    = "display"
+	Attempt    = "attempt"
+	Admission  = "admission"
+	Use        = "use"
+	Revision   = "revision"
+	Handoff    = "handoff"
+	Denial     = "denial"
+	Timeout    = "timeout"
+	Stop       = "stop"
+	Alert      = "alert"
+	Selection  = "selection"
+	Issuance   = "issuance"
+	Redemption = "redemption"
+	Receipt    = "receipt"
 )
 
 type Event struct {
-	EvidenceSource string   `json:"evidence_source"`
-	ID             string   `json:"event_id"`
-	Session        string   `json:"session_id"`
-	Protocol       string   `json:"protocol"`
-	Sequence       int      `json:"sequence"`
-	Received       float64  `json:"received_at"`
-	Action         string   `json:"action"`
-	Signals        []string `json:"signals"`
-	Stages         []string `json:"stages"`
-	Failure        string   `json:"failure,omitempty"`
-	AlertIDs       []string `json:"alert_ids,omitempty"`
+	EvidenceSource  string   `json:"evidence_source"`
+	ID              string   `json:"event_id"`
+	Session         string   `json:"session_id"`
+	Protocol        string   `json:"protocol"`
+	Sequence        int      `json:"sequence"`
+	Received        float64  `json:"received_at"`
+	Action          string   `json:"action"`
+	Signals         []string `json:"signals"`
+	Stages          []string `json:"stages"`
+	Failure         string   `json:"failure,omitempty"`
+	AlertIDs        []string `json:"alert_ids,omitempty"`
+	Sensor          string   `json:"sensor_id,omitempty"`
+	Node            string   `json:"node_id,omitempty"`
+	ScenarioVersion string   `json:"scenario_version,omitempty"`
+	RiskLevel       string   `json:"risk_level,omitempty"`
+	RiskVersion     string   `json:"risk_rule_version,omitempty"`
 }
 
 type Edge struct {
@@ -53,11 +63,18 @@ type Task struct {
 	Entry           string            `json:"entry"`
 	Version         string            `json:"definition_version"`
 	ScenarioVersion string            `json:"scenario_version"`
+	RiskLevel       string            `json:"risk_level"`
 	Sessions        []string          `json:"sessions"`
 	Events          []Event           `json:"events"`
 	Edges           []Edge            `json:"edges"`
 	Stages          map[string]string `json:"stages"`
 	Gaps            []string          `json:"gaps"`
+}
+
+var timelineStages = []string{Display, Attempt, Admission, Use, Selection, Revision, Handoff, Issuance, Redemption, Receipt, Denial, Timeout, Stop, Alert}
+
+func ValidTimelineStage(stage string) bool {
+	return stage == "" || slices.Contains(timelineStages, stage)
 }
 
 func EventStages(event Event) []string {
@@ -86,6 +103,18 @@ func EventStages(event Event) []string {
 	}
 	if slices.Contains(event.Signals, job.Revised) {
 		stages = append(stages, Revision)
+	}
+	if event.Action == job.Preview {
+		stages = append(stages, Selection)
+	}
+	if slices.Contains(event.Signals, job.SSHOffered) || slices.Contains(event.Signals, job.MCPOffered) {
+		stages = append(stages, Issuance)
+	}
+	if slices.Contains(event.Signals, job.SSHJoined) || slices.Contains(event.Signals, job.MCPJoined) {
+		stages = append(stages, Redemption)
+	}
+	if slices.Contains(event.Signals, job.MCPJoined) {
+		stages = append(stages, Receipt)
 	}
 	if slices.Contains(event.Signals, job.Denied) {
 		stages = append(stages, Denial)
@@ -132,7 +161,7 @@ func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
 	for _, event := range events {
 		if bySession[event.Session] == nil {
 			bySession[event.Session] = &Task{
-				Entry: "unknown", Version: Version, ScenarioVersion: "unknown",
+				Entry: "unknown", Version: Version, ScenarioVersion: "unknown", RiskLevel: "unknown",
 				Sessions: []string{}, Events: []Event{}, Edges: []Edge{}, Gaps: []string{},
 				Stages: map[string]string{},
 			}
@@ -141,7 +170,7 @@ func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
 	parents := map[string]string{}
 	brokenOrigin := map[string]bool{}
 	for _, edge := range edges {
-		if edge.DestinationSession != "" && edge.OriginSession != "" {
+		if edge.Association == "verified_reference" && edge.DestinationSession != "" && edge.OriginSession != "" {
 			parents[edge.DestinationSession] = edge.OriginSession
 		}
 	}
@@ -177,8 +206,14 @@ func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
 			(event.Protocol == "http" || event.Protocol == "ssh") {
 			task.ID, task.Entry = event.Session, event.Protocol
 		}
-		if event.Action == job.Open || event.Action == job.List || event.Action == job.Preview || event.EvidenceSource == "probe_entry" {
-			task.ScenarioVersion = "job-v1"
+		if (task.ScenarioVersion == "unknown" && event.ScenarioVersion != "") ||
+			(event.Session == root && slices.Contains(event.Signals, job.Offered) && !slices.Contains(event.Signals, job.SSHJoined)) {
+			if event.ScenarioVersion != "" {
+				task.ScenarioVersion = event.ScenarioVersion
+			}
+		}
+		if riskRank(event.RiskLevel) > riskRank(task.RiskLevel) {
+			task.RiskLevel = event.RiskLevel
 		}
 	}
 	for _, edge := range edges {
@@ -187,7 +222,7 @@ func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
 			continue
 		}
 		task.Edges = append(task.Edges, edge)
-		if edge.DestinationSession != "" {
+		if edge.Association == "verified_reference" && edge.DestinationSession != "" {
 			task.Stages[Handoff] = "observed"
 		} else if edge.DestinationEvent != "" {
 			task.Gaps = append(task.Gaps, "retained_destination_missing")
@@ -201,11 +236,20 @@ func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
 		if task.ID == "" || brokenOrigin[session] {
 			task.Gaps = append(task.Gaps, "origin_unavailable")
 		}
-		for _, stage := range []string{Display, Attempt, Admission, Use, Revision, Handoff, Denial, Timeout, Stop, Alert} {
+		for _, stage := range timelineStages {
 			if task.Stages[stage] == "" {
 				task.Stages[stage] = "unknown"
 			}
 		}
+		slices.SortStableFunc(task.Events, func(a, b Event) int {
+			if order := cmp.Compare(a.Received, b.Received); order != 0 {
+				return order
+			}
+			if order := cmp.Compare(a.Session, b.Session); order != 0 {
+				return order
+			}
+			return cmp.Compare(a.Sequence, b.Sequence)
+		})
 		slices.Sort(task.Sessions)
 		slices.Sort(task.Gaps)
 		task.Gaps = slices.Compact(task.Gaps)
@@ -215,6 +259,19 @@ func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
 		return slices.Compare(a.Sessions, b.Sessions)
 	})
 	return result
+}
+
+func riskRank(level string) int {
+	switch level {
+	case "high":
+		return 3
+	case "medium":
+		return 2
+	case "low":
+		return 1
+	default:
+		return 0
+	}
 }
 
 func MetricLines(value Summary) []string {

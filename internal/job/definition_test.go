@@ -32,3 +32,17 @@ func TestWorkflowDefinitionValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkflowDisplayLabelsSupportInternationalScripts(t *testing.T) {
+	d := ReviewDefinition()
+	d.ObjectName = "合成天气数据集"
+	d.Roles[0].Task = "Rapport météo"
+	d.Roles[1].Task = "مراجعة النسخ"
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	d.Roles[0].Task = "locale\u202Espoof"
+	if err := d.Validate(); err == nil {
+		t.Fatal("directional control was accepted")
+	}
+}

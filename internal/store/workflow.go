@@ -25,8 +25,10 @@ func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflo
 	rows, err := tx.QueryContext(ctx, workflowReach+`
  SELECT e.id,e.session_id,s.transport,e.seq,e.created,e.target,e.signals,e.response,
         s.steps,(SELECT count(*) FROM events r WHERE r.session_id=s.id),
-        COALESCE((SELECT json_group_array(a.id) FROM alerts a WHERE a.session_id=s.id AND a.created=e.created),'[]')
+        COALESCE((SELECT json_group_array(a.id) FROM alerts a WHERE a.session_id=s.id AND a.created=e.created),'[]'),
+        s.sensor_id,COALESCE(v.node_id,''),COALESCE(r.decision,'')
  FROM events e JOIN sessions s ON s.id=e.session_id
+ LEFT JOIN event_evidence v ON v.event_id=e.id LEFT JOIN event_risk r ON r.event_id=e.id
  WHERE (e.target IN (?2,?3,?4,?5,?6) OR instr(e.signals,'"workflow_entry_display"') OR instr(e.signals,'"workflow_entry_not_sampled"') OR (
   (instr(e.signals,'"scanner"') OR instr(e.signals,'"agent_trace"')) AND EXISTS (
    SELECT 1 FROM events w WHERE w.session_id=e.session_id AND w.target IN (?2,?3,?4,?5,?6))))
@@ -40,10 +42,10 @@ func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflo
 	missing := map[string]bool{}
 	for rows.Next() {
 		event := workflow.Event{EvidenceSource: "event"}
-		var signals, response, alerts string
+		var signals, response, alerts, riskJSON string
 		var steps, retained int
 		if err := rows.Scan(&event.ID, &event.Session, &event.Protocol, &event.Sequence, &event.Received, &event.Action,
-			&signals, &response, &steps, &retained, &alerts); err != nil {
+			&signals, &response, &steps, &retained, &alerts, &event.Sensor, &event.Node, &riskJSON); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(signals), &event.Signals); err != nil {
@@ -57,9 +59,20 @@ func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflo
 		} else if !job.Target(event.Action) {
 			event.EvidenceSource = "behavior_marker"
 		}
+		risk, err := DecodeRisk(riskJSON)
+		if err != nil {
+			return nil, err
+		}
+		if risk != nil {
+			event.RiskLevel, event.RiskVersion = risk.Level, risk.Version
+		}
 		var reply model.Reply
 		if json.Unmarshal([]byte(response), &reply) == nil {
 			event.Failure = workflowFailure(reply)
+			event.ScenarioVersion = reply.ScenarioVersion
+			if event.ScenarioVersion == "" && (job.Target(event.Action) || event.Action == job.Receipt) {
+				event.ScenarioVersion = "job-v1"
+			}
 		}
 		switch {
 		case slices.Contains(event.Signals, job.EntryDisplay):
@@ -77,7 +90,7 @@ func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflo
 		return nil, err
 	}
 	closed, err := tx.QueryContext(ctx, workflowReach+`
- SELECT l.id,s.id,l.created,json_extract(l.metadata,'$.reason')
+ SELECT l.id,s.id,l.created,json_extract(l.metadata,'$.reason'),c.sensor_id,c.node_id
  FROM ssh_lifecycle l JOIN ssh_connections c ON c.id=l.connection_id
  JOIN sessions s ON s.sensor_id=c.sensor_id AND s.session_key=c.session_key
  WHERE l.stage='closed' AND (?1='' OR s.id IN (SELECT id FROM neighborhood))
@@ -89,7 +102,7 @@ func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflo
 	for closed.Next() {
 		event := workflow.Event{Protocol: "ssh", Action: "connection_closed", EvidenceSource: "ssh_lifecycle"}
 		var reason string
-		if err := closed.Scan(&event.ID, &event.Session, &event.Received, &reason); err != nil {
+		if err := closed.Scan(&event.ID, &event.Session, &event.Received, &reason, &event.Sensor, &event.Node); err != nil {
 			return nil, err
 		}
 		if _, ok := missing[event.Session]; !ok {

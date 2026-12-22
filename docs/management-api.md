@@ -169,3 +169,11 @@ CAS 字段因资源而异：策略、节点凭据/密钥、诱饵、Agent baseli
 v2.12.0 开发版在会话分析、调查包、事件导出和告警列表中提供 `permission_risk`。新告警通知附带同一判定。版本 `permission-risk-v1` 记录等级、处置优先级、原因、证据事件及可核实的操作结果。只有中心确认的越权写入拒绝且业务状态未改变才进入高优先级。诊断回执和只读完成保留行为证据，匿名操作者保持未知。旧字段 `classification` 和告警 `severity` 继续用于兼容查询，缺少新版判定的旧告警显示历史来源。
 
 数据库升级到 schema 14，增加事件与告警判定表。升级前应备份数据和保留审计配置，回退须恢复升级前备份。
+
+### Workflow investigation workspace
+
+`GET /api/v1/workflow-timeline` requires the center administrator token. The response contains up to 20 task summaries, the retained scenario versions and `has_more`. The optional `offset`, `stage`, `risk`, `version` and `gap` filters run before pagination. Stages include `selection`, `revision`, `issuance`, `redemption`, `receipt` and `denial`. Risk levels are `low`, `medium`, `high` and `unknown`. The gap filter accepts `any`, `none`, `retention_gap`, `origin_unavailable` and `retained_destination_missing`.
+
+`GET /api/v1/sessions/{id}/analysis` provides retained task events, event and session identifiers, sensor identity, permission-risk rule version and scenario version where available. A verified edge requires retained issuance and redemption records. A shared-source session appears as a weak association and never supplies an upstream event. The signed investigation report preserves this provenance and rule version. The workspace downloads the original signed response only while the originating view remains active. Verify the report with `sahara verify-report` and the original center audit configuration.
+
+The v2.13 development build advances the database to schema 15 for immutable workflow releases. Use the matching version to open an upgraded database. Scenario rollback changes the assigned revision and is separate from database restore.

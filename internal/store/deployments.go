@@ -168,6 +168,9 @@ func (value *Store) ReportScenarioWorkflowLoaded(ctx context.Context, scenarioID
 		if releaseErr != nil && !errors.Is(releaseErr, sql.ErrNoRows) {
 			return releaseErr
 		}
+		if expectedWorkflow != "" && appliedRevision == desiredRevision && (revision != desiredRevision || digest != desiredDigest) {
+			return ErrScenarioAssignmentConflict
+		}
 		if revision == desiredRevision && digest == desiredDigest && expectedWorkflow != workflowDigest {
 			return ErrScenarioAssignmentConflict
 		}

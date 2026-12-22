@@ -1,6 +1,9 @@
 package job
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"regexp"
+)
 
 // Object is the task's synthetic business state. A protocol's decision board
 // can change independently after a verified handoff, while this view stays shared.
@@ -22,3 +25,10 @@ func ReadObject(body string) (Object, bool) {
 	}
 	return document.Object, true
 }
+
+// RedactReferences removes workflow wire identifiers from the admin session view.
+func RedactReferences(body string) string {
+	return visibleReference.ReplaceAllString(body, "[reference]")
+}
+
+var visibleReference = regexp.MustCompile(`[0-9a-f]{32}`)

@@ -1,11 +1,12 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const state = { token: "", tab: "overview", policy: null, selected: null, offset: 0, nextSeq: 0, refreshing: false, nodes: [], alertOffset: 0, nodeAction: null, provisioning: null, evidenceSeq: 0, reportSeq: 0, reportThrough: null, recordings: [], replayIndex: 0, replayTimer: null, evidenceGeneration: 0, agentOffset: 0, agentEvents: [], agentBaselines: [], agentEditRef: "", detailRequest: 0, sessionRules: [], sourceIdentities: [], identityRequest: 0, sourceRuleOffset: 0, sourceRuleRequest: 0, sessionListRequest: 0, alertListRequest: 0 };
-const workspaceTitles = { overview: "总览", sessions: "会话", agents: "内部代理", policy: "策略", audit: "审计", nodes: "节点", alerts: "告警", operations: "诱饵", sources: "忽略来源" };
+const workspaceTitles = { overview: "总览", sessions: "会话", workflow: "任务时间线", agents: "内部代理", policy: "策略", audit: "审计", nodes: "节点", alerts: "告警", operations: "诱饵", sources: "忽略来源" };
 Object.assign(state, { sshOffset: 0, sshListRequest: 0, sshEvidenceRequest: 0, policyRequest: 0, policyScope: null, policyToken: "", policyLoading: false, policySaving: false, policyMutation: 0, activityRequest: 0, activityOffset: 0 });
 const workspaceDescriptions = {
   overview: "最近活动、节点状态与诱饵命中。",
   sessions: "按时间查看请求与命令。读取来源地址记入审计。",
+  workflow: "查看跨协议交接与证据出处。",
   agents: "本机代理是否触及诱饵或越出基线。",
   policy: "观察、交互验证或暂停。仅作用于蜜罐入口。",
   audit: "策略变更、证据读取与导出。",
@@ -86,7 +87,9 @@ async function api(path, options = {}) {
     if (!response.ok) {
       if (response.status === 401) {
         const failure = await response.json();
-        throw new Error(failure.detail?.code === "access_login_required" ? "外层登录已过期。请刷新页面完成外层验证，再连接控制台。" : "管理员令牌无效或已过期。请核对令牌后重新连接。");
+        const error = new Error(failure.detail?.code === "access_login_required" ? "外层登录已过期。请刷新页面完成外层验证，再连接控制台。" : "管理员令牌无效或已过期。请核对令牌后重新连接。");
+        error.status = 401;
+        throw error;
       }
       if (response.status === 429) throw new Error("请求过于频繁，请稍候再试。已保存的配置不会丢失。");
       if (response.status === 409) { const error = await response.json(); throw new Error(error.detail?.code === "evidence_key_history_full" ? "该节点的 8 个历史证据密钥已满；本次轮换未执行，现有证据和密钥保持有效。请先完成证据备份并规划新节点迁移。" : error.detail?.code === "node_capacity_reached" ? "节点名额已满，请轮换已退役节点的凭据以复用该身份。" : error.detail?.code === "source_rule_version_conflict" ? "白名单规则已被其他操作更新，请刷新规则后重试。" : "记录已存在或数据版本已更新。请刷新后重试。"); }
@@ -101,7 +104,7 @@ async function api(path, options = {}) {
   } finally { clearTimeout(timeout); }
 }
 async function json(path, options) { const token = state.token; const data = await (await api(path, options)).json(); if (!token || token !== state.token) throw new Error("会话已退出，请重新连接。"); return data; }
-function signOut() { $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); }
+function signOut() { clearWorkflowTimeline(); $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); }
 $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault(); const button = event.currentTarget.querySelector("button"); button.disabled = true;
   state.token = $("token").value.trim(); $("login-error").textContent = "";
@@ -110,12 +113,13 @@ $("login-form").addEventListener("submit", async (event) => {
   finally { button.disabled = false; }
 });
 $("logout").addEventListener("click", signOut);
-async function openTab(tab) {
+async function openTab(tab, workflowSession = "") {
   if (!Object.hasOwn(workspaceTitles, tab)) return;
   if (state.tab === "policy" || tab === "policy") invalidatePolicy();
   if (state.tab === "sessions" && tab !== "sessions") state.activityRequest++;
   if (state.tab === "sessions" && tab !== "sessions") { clearEvidence(); clearSSHConnectionEvidence(); }
   if (state.tab === "agents" && tab !== "agents") clearAgentEvidence();
+  if (state.tab === "workflow" && tab !== "workflow") clearWorkflowTimeline();
   state.tab = tab;
   document.querySelectorAll(".tab-panel").forEach((el) => { el.hidden = el.id !== `${tab}-panel`; });
   document.querySelectorAll(".nav-button").forEach((el) => { el.classList.toggle("active", el.dataset.tab === tab); if (el.dataset.tab === tab) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current"); });
@@ -123,7 +127,7 @@ async function openTab(tab) {
   $("page-title").textContent = title; $("crumb").textContent = title; $("notice").hidden = true;
   $("page-description").textContent = workspaceDescriptions[tab];
   document.title = `Sahara · ${title}`;
-  try { if (tab === "sources") { await loadSourceRules(); return; } if (["policy", "sessions", "nodes", "agents", "operations"].includes(tab)) await loadNodes(); if (tab === "operations") {await loadOperations();return;} if (tab === "nodes") return; if (tab === "agents") { await loadAgentWorkspace(); return; } if (tab === "alerts") { await loadAlerts(); return; } if (tab === "policy") await loadPolicy(); else if (tab === "audit") await loadAudit(); else await refresh(); }
+  try { if (tab === "workflow") { await openWorkflowTimeline(workflowSession); return; } if (tab === "sources") { await loadSourceRules(); return; } if (["policy", "sessions", "nodes", "agents", "operations"].includes(tab)) await loadNodes(); if (tab === "operations") {await loadOperations();return;} if (tab === "nodes") return; if (tab === "agents") { await loadAgentWorkspace(); return; } if (tab === "alerts") { await loadAlerts(); return; } if (tab === "policy") await loadPolicy(); else if (tab === "audit") await loadAudit(); else await refresh(); }
   catch (error) { notify(error.message, true); }
 }
 document.querySelectorAll(".nav-button").forEach((el) => el.addEventListener("click", () => openTab(el.dataset.tab)));
@@ -283,7 +287,7 @@ async function loadSessions() {
   }
   $("previous-page").disabled = state.offset === 0; $("next-page").disabled = data.items.length < 20; $("page-number").textContent = `第 ${Math.floor(state.offset / 20) + 1} 页`;
 }
-async function loadDetail(id, append = false) {
+async function loadDetail(id, append = false, readIdentity = true) {
   if (!append) {
     clearEvidence(); state.sessionRules = []; $("source-rule-status").textContent = "正在检查白名单…";
     $("detail").hidden = true; $("detail-empty").hidden = false;
@@ -319,7 +323,7 @@ async function loadDetail(id, append = false) {
   }
   $("more-events").hidden = state.nextSeq >= data.steps;
   if (!append) {
-    await Promise.all([loadAnalysis(id), readSourceIdentity(), loadSessionSourceRules()]);
+    await Promise.all([loadAnalysis(id), readIdentity ? readSourceIdentity() : Promise.resolve(), loadSessionSourceRules()]);
     if (request !== state.detailRequest || state.selected !== id || !state.token || state.tab !== "sessions") return;
     if (matchMedia("(max-width: 1250px)").matches) $("investigation-title").scrollIntoView({ block: "start" });
   }
@@ -332,7 +336,7 @@ const sshReasonLabels = {
   policy_paused: "策略暂停", source_blocked: "来源被封禁", capacity_rejected: "连接容量已满", connection_error: "连接中断",
   policy_unavailable: "策略暂不可用", unknown: "原因未确定"
 };
-Object.assign(sshReasonLabels, { paused: "策略暂停", blocked: "来源被封禁", capacity: "连接容量已满", server_shutdown: "服务端关闭", authentication_incomplete: "认证未完成", transport_closed: "传输连接结束", capture_failed: "连接采集失败" });
+Object.assign(sshReasonLabels, { paused: "策略暂停", blocked: "来源被封禁", capacity: "连接容量已满", server_shutdown: "服务端关闭", authentication_incomplete: "认证未完成", transport_closed: "传输连接结束", capture_failed: "连接采集失败", user_exit: "用户主动退出" });
 Object.assign(labels, { decoy_publication_changed: "诱饵发现设置已更新", ssh_connection_evidence_accessed: "SSH 连接证据已解密" });
 function clearSSHConnectionEvidence() {
   state.sshEvidenceRequest++;
@@ -501,7 +505,7 @@ async function refresh() {
   catch (error) { notify(error.message, true); }
   finally { state.refreshing = false; }
 }
-$("refresh").addEventListener("click", async () => { if (state.tab === "sources") await loadSourceRules().catch((e)=>notify(e.message,true)); else if (state.tab === "operations") await loadOperations().catch((e)=>notify(e.message,true)); else if (state.tab === "nodes") await loadNodes().catch((e) => notify(e.message, true)); else if (state.tab === "alerts") await loadAlerts().catch((e) => notify(e.message, true)); else if (state.tab === "policy") await loadPolicy().catch((e) => notify(e.message, true)); else if (state.tab === "audit") await loadAudit().catch((e) => notify(e.message, true)); else if (state.tab === "agents") await loadAgentWorkspace().catch((e) => notify(e.message, true)); else await refresh(); });
+$("refresh").addEventListener("click", async () => { if (state.tab === "workflow") await refreshWorkflowTimeline(); else if (state.tab === "sources") await loadSourceRules().catch((e)=>notify(e.message,true)); else if (state.tab === "operations") await loadOperations().catch((e)=>notify(e.message,true)); else if (state.tab === "nodes") await loadNodes().catch((e) => notify(e.message, true)); else if (state.tab === "alerts") await loadAlerts().catch((e) => notify(e.message, true)); else if (state.tab === "policy") await loadPolicy().catch((e) => notify(e.message, true)); else if (state.tab === "audit") await loadAudit().catch((e) => notify(e.message, true)); else if (state.tab === "agents") await loadAgentWorkspace().catch((e) => notify(e.message, true)); else await refresh(); });
 $("export").addEventListener("click", async () => {
   const button = $("export"); button.disabled = true;
   try { const response = await api("/api/v1/events/export?limit=10000"); const url = URL.createObjectURL(await response.blob()); const link = node("a"); link.href = url; link.download = "sahara-events.jsonl"; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); notify("已导出最多 10,000 条最新脱敏事件。"); }
@@ -903,13 +907,15 @@ $("release-source").addEventListener("click", async () => {
 
 $("export-report").addEventListener("click", async () => {
   if (!state.selected) return;
-  const selected = state.selected, button = $("export-report"); button.disabled = true;
+  const selected = state.selected, button = $("export-report"), generation = state.evidenceGeneration; button.disabled = true;
   try {
     const query = `after=${state.reportSeq}${state.reportThrough === null ? "" : `&through=${state.reportThrough}`}`;
-    const report = await json(`/api/v1/sessions/${selected}/report?${query}`, { method: "POST" });
-    if (state.selected !== selected || !state.token) return;
+    const response = await api(`/api/v1/sessions/${selected}/report?${query}`, { method: "POST" });
+    const raw = await response.text();
+    if (state.selected !== selected || !state.token || document.hidden || state.tab !== "sessions" || generation !== state.evidenceGeneration) return;
+    const report = JSON.parse(raw);
     const page = report.payload.page;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+    const url = URL.createObjectURL(new Blob([raw], { type: "application/json" }));
     const link = node("a"); link.href = url; link.download = `investigation-${selected}-${page.after}-${page.next_seq}.json`;
     document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     state.reportSeq = page.has_more ? page.next_seq : 0;

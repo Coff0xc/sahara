@@ -344,3 +344,16 @@ footer span { text-align: right; }
 .restore-stages button:enabled:hover { border-color: currentColor; }
 @media (max-width: 1100px) { .restore-stages { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 480px) { .restore-stages { grid-template-columns: 1fr; gap: 6px; } .restore-stages button { padding: 6px 12px; } }
+
+.workflow-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
+.workflow-filters select { width: 100%; min-width: 0; }
+.workflow-card, .workflow-event { border: 1px solid var(--line); border-radius: .5rem; padding: .8rem; margin: .65rem 0; }
+.workflow-card h3, .workflow-event h4 { margin: 0; }
+.workflow-events, .workflow-gaps { padding-inline-start: 1.45rem; }
+.workflow-event:focus { outline: 2px solid currentColor; outline-offset: 3px; }
+.workflow-provenance { display: block; overflow-wrap: anywhere; }
+.workflow-badge { display: inline-block; border: 1px solid currentColor; border-radius: .3rem; padding: .12rem .4rem; margin: .3rem .55rem .3rem 0; }
+.workflow-verified { border-style: double; }
+.workflow-weak { border-style: dashed; }
+.workflow-missing { border-style: dotted; }
+.workflow-task-heading { overflow-wrap: anywhere; }

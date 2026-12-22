@@ -1,0 +1,294 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const {chromium} = require('playwright');
+
+const root = path.join(__dirname, '../internal/control/web');
+const assets = {
+  '/': ['index.html', 'text/html'],
+  '/assets/app.js': ['app.js', 'text/javascript'],
+  '/assets/aidecoy.js': ['aidecoy.js', 'text/javascript'],
+  '/assets/workflow-timeline.js': ['workflow-timeline.js', 'text/javascript'],
+  '/assets/style.css': ['style.css', 'text/css'],
+};
+const now = 1780585200;
+const token = 'a'.repeat(48);
+const event = (event_id, session_id, protocol, stages, offset) => ({
+  event_id, session_id, protocol, stages, received_at: now + offset, evidence_source: 'event',
+  sensor_id: 'pilot-' + (protocol === 'mcp' ? 'http' : protocol), node_id: 'pilot',
+  scenario_version: 'artifact-search@1', risk_rule_version: 'permission-risk-v1',
+});
+const httpEvent = event('http-origin', 'web', 'http', ['issuance'], 1);
+const sshEvent = event('ssh-issuer', 'shell', 'ssh', ['issuance'], 2);
+const mcpEvent = event('mcp-receipt', 'receipt', 'mcp', ['receipt', 'redemption'], 3);
+const verified = (origin, destination) => ({
+  origin_event_id: origin.event_id, origin_session_id: origin.session_id,
+  destination_event_id: destination.event_id, destination_session_id: destination.session_id, association: 'verified_reference',
+});
+const scenarios = {
+  receipt: {entry: 'http', events: [httpEvent, sshEvent, mcpEvent], edges: [verified(httpEvent, sshEvent), verified(sshEvent, mcpEvent)], gaps: []},
+  direct: {entry: 'ssh', events: [sshEvent, mcpEvent], edges: [verified(sshEvent, mcpEvent)], gaps: []},
+  missing: {entry: 'unknown', events: [mcpEvent], edges: [], gaps: ['origin_unavailable']},
+};
+const summary = (session_id, entry, scenario_version, risk_level, gap_count) =>
+  ({session_id, entry, scenario_version, risk_level, gap_count, last_event_at: now});
+const signedWire = '{"payload":{"events":[{"created":1780585200.0}],"page":{"has_more":false,"after":0,"next_seq":1}},"signature":"wire-fixture"}\n';
+const overview = {
+  counters: {sessions: 3, interactions: 9, planted: 0, alerts_open: 0}, policy: {mode: 'observe'},
+  states: {}, sensors: [], timeline: [], server_time: now,
+};
+
+function fixture() {
+  const hooks = {wait: null, deny: false, sourceReads: 0};
+  const server = http.createServer(async (request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    const file = assets[url.pathname];
+    if (file) {
+      response.writeHead(200, {'Content-Type': file[1]});
+      response.end(fs.readFileSync(path.join(root, file[0])));
+      return;
+    }
+    const send = (value, status = 200) => {
+      response.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
+      response.end(JSON.stringify(value));
+    };
+    if (request.headers.authorization !== `Bearer ${token}` || hooks.deny) {
+      send({detail: {code: 'unauthorized'}}, 401);
+      return;
+    }
+    if (url.pathname === '/api/v1/overview') {
+      send(overview);
+    } else if (url.pathname === '/api/v1/workflow-timeline') {
+      const versions = ['artifact-search@1', 'data-catalog@2'];
+      const filters = url.searchParams;
+      const items = [
+        summary('receipt', 'http', versions[0], 'low', 0),
+        summary('direct', 'ssh', versions[1], 'medium', 0),
+        summary('missing', 'unknown', versions[0], 'unknown', 1),
+      ].filter(row => (!filters.has('version') || row.scenario_version === filters.get('version')) &&
+        (!filters.has('risk') || row.risk_level === filters.get('risk')) &&
+        (!filters.has('gap') || row.session_id === 'missing') &&
+        (!filters.has('stage') || row.session_id === 'receipt'));
+      send({versions, items, has_more: false});
+    } else if (url.pathname === '/api/v1/nodes' || url.pathname === '/api/v1/sessions') {
+      send({items: [], limit: 30});
+    } else {
+      const session = url.pathname.match(/^\/api\/v1\/sessions\/([^/]+)(?:\/([^/]+))?$/);
+      if (!session || !scenarios[session[1]]) {
+        send({}, 404);
+        return;
+      }
+      const [, id, action] = session;
+      if (action === 'analysis') {
+        if (hooks.wait) await hooks.wait;
+        send({session_id: id, workflow_tasks: [{
+          ...scenarios[id], scenario_version: 'artifact-search@1', definition_version: 'workflow-evidence-v2', risk_level: 'low',
+        }], related_sessions: [{id: 'direct', sensor_id: 'pilot-ssh', transport: 'ssh'}], limitations: []});
+      } else if (action === 'report') {
+        if (hooks.wait) await hooks.wait;
+        response.writeHead(200, {'Content-Type': 'application/json'});
+        response.end(signedWire);
+      } else if (action === 'source-identity') {
+        hooks.sourceReads++;
+        send({status: 'unavailable', items: []});
+      } else if (action === 'source-rules') {
+        send({items: []});
+      } else {
+        send({id, transport: 'http', classification: 'unknown', steps: 0, signals: [], events: [], next_seq: 0});
+      }
+    }
+  });
+  return {server, hooks};
+}
+
+const settings = [
+  {name: 'desktop English', width: 1440, locale: 'en-GB', keyboard: false},
+  {name: 'narrow Chinese', width: 390, locale: 'zh-CN', keyboard: false},
+  {name: 'keyboard English', width: 1024, locale: 'en-US', keyboard: true},
+];
+const focusEvent = page => page.evaluate(() => document.activeElement.dataset.workflowEvent);
+const waitFor = async (page, selector) => page.locator(selector).first().waitFor({state: 'visible'});
+async function setup(browser, url, options) {
+  const page = await browser.newPage({viewport: {width: options.width, height: 900}, locale: options.locale, timezoneId: 'Pacific/Auckland'});
+  await page.goto(url);
+  await page.locator('#token').fill(token);
+  await page.locator('#login-form button').click();
+  await waitFor(page, '.nav-button[data-tab="workflow"]');
+  return page;
+}
+
+async function assess(browser, url, options) {
+  const page = await setup(browser, url, options);
+  const start = performance.now();
+  let checks = 0;
+  const open = async locator => {
+    checks++;
+    if (options.keyboard) {
+      await locator.focus();
+      await page.keyboard.press('Enter');
+    } else await locator.click();
+  };
+  try {
+    await open(page.locator('[data-tab=workflow]'));
+    await waitFor(page, '#workflow-index article');
+    const zh = options.locale.startsWith('zh');
+    assert.equal(await page.locator('#workflow-panel').getAttribute('lang'), zh ? 'zh-CN' : 'en');
+    assert.match(await page.locator('#workflow-index article').first().innerText(), /UTC/);
+    const filters = page.locator('#workflow-filters');
+    for (const [name, value] of [['stage', 'receipt'], ['risk', 'low'], ['version', 'artifact-search@1']]) {
+      const expected = page.waitForResponse(response => new URL(response.url()).searchParams.get(name) === value);
+      checks++;
+      const element = filters.locator(`#workflow-${name}`);
+      if (options.keyboard) {
+        await element.focus();
+        const position = await element.locator('option').evaluateAll((items, selected) => items.findIndex(option => option.value === selected), value);
+        await page.keyboard.press('Home');
+        for (let i = 0; i < position; i++) await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Tab');
+      } else await element.selectOption(value);
+      await expected;
+    }
+    await open(page.locator('#workflow-index article').getByRole('button'));
+    await waitFor(page, '[data-workflow-event=mcp-receipt]');
+    const trace = page.locator('#workflow-trace');
+    assert.match(await trace.innerText(), zh ? /已验证交接/ : /Verified handoff/);
+    assert.match(await trace.innerText(), zh ? /弱关联/ : /Weak association/);
+    await open(page.locator('[data-workflow-event=mcp-receipt] button'));
+    assert.equal(await focusEvent(page), 'ssh-issuer');
+    await open(page.locator('[data-workflow-event=ssh-issuer] button'));
+    assert.equal(await focusEvent(page), 'http-origin');
+    const elapsed = Math.round(performance.now() - start);
+    const layout = await page.locator('#workflow-trace').evaluate(view => {
+      const bounds = view.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.right <= innerWidth + 1 && view.scrollWidth <= view.clientWidth + 1;
+    });
+    assert.equal(layout, true, 'task pane overflows its viewport');
+    return {mode: options.name, outcome: 'verified MCP → SSH → HTTP', checks, milliseconds: elapsed};
+  } finally {
+    await page.close();
+  }
+}
+
+function gate() {
+  let release;
+  const promise = new Promise(resolve => { release = resolve; });
+  return {promise, release};
+}
+async function privacy(browser, url, hooks) {
+  const page = await setup(browser, url, settings[0]);
+  try {
+    await page.locator('[data-tab=workflow]').click();
+    await waitFor(page, '#workflow-index article');
+    await page.locator('#workflow-language').selectOption('zh');
+    assert.equal(await page.locator('#workflow-heading').innerText(), '调查任务');
+    await page.locator('#workflow-language').selectOption('en');
+    await page.locator('#workflow-version').selectOption('data-catalog@2');
+    await page.locator('#workflow-index article').getByRole('button').click();
+    await waitFor(page, '[data-workflow-event=mcp-receipt]');
+    assert.equal(await page.locator('[data-workflow-event=http-origin]').count(), 0);
+    assert.equal(await page.getByRole('button', {name: 'Trace issuance · HTTP'}).count(), 0);
+    await page.locator('#workflow-back').click();
+    await page.locator('#workflow-version').selectOption('');
+    await page.locator('#workflow-gap').selectOption('origin_unavailable');
+    await page.locator('#workflow-index article').getByRole('button').click();
+    await waitFor(page, '#workflow-trace .workflow-missing');
+    assert.equal(await page.locator('#workflow-trace .workflow-verified').count(), 0);
+
+    await page.locator('#workflow-back').click();
+    await page.locator('#workflow-gap').selectOption('');
+    const pending = gate();
+    hooks.wait = pending.promise;
+    const begin = page.waitForRequest('**/api/v1/sessions/receipt/analysis');
+    await page.locator('#workflow-index article').first().getByRole('button').click();
+    await begin;
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', {value: true, configurable: true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const late = page.waitForResponse('**/api/v1/sessions/receipt/analysis');
+    pending.release();
+    hooks.wait = null;
+    await late;
+    assert.equal(await page.locator('#workflow-trace').innerText(), '');
+    assert.equal(await page.locator('#workflow-index').innerText(), '');
+    await page.evaluate(() => { delete document.hidden; });
+
+    await page.locator('#workflow-reload').click();
+    await page.locator('#workflow-index article').first().getByRole('button').click();
+    await waitFor(page, '[data-workflow-event=mcp-receipt]');
+    await page.getByRole('button', {name: 'Open session and signed export'}).click();
+    await waitFor(page, '#export-report');
+    assert.equal(hooks.sourceReads, 0, 'navigating from timeline read encrypted source identity');
+    const downloaded = page.waitForEvent('download');
+    await page.locator('#export-report').click();
+    const download = await downloaded;
+    assert.equal(fs.readFileSync(await download.path(), 'utf8'), signedWire);
+
+    const pendingReport = gate();
+    hooks.wait = pendingReport.promise;
+    const requested = page.waitForRequest('**/report?*');
+    let unwanted = false;
+    page.on('download', () => { unwanted = true; });
+    await page.locator('#export-report').click();
+    await requested;
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', {value: true, configurable: true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const responded = page.waitForResponse('**/report?*');
+    pendingReport.release();
+    hooks.wait = null;
+    await responded;
+    await page.locator('#export-report').evaluate(button => {
+      if (!button.disabled) return;
+      return new Promise(resolve => {
+        const observer = new MutationObserver(() => { if (!button.disabled) { observer.disconnect(); resolve(); } });
+        observer.observe(button, {attributes: true, attributeFilter: ['disabled']});
+      });
+    });
+    assert.equal(unwanted, false, 'hidden page downloaded a late signed export');
+    await page.evaluate(() => { delete document.hidden; });
+
+    await page.locator('[data-tab=workflow]').click();
+    await waitFor(page, '#workflow-index article');
+    await page.locator('#workflow-index article').first().getByRole('button').click();
+    await waitFor(page, '[data-workflow-event=mcp-receipt]');
+    hooks.deny = true;
+    await page.locator('#workflow-back').click();
+    await page.getByText('Sign in again to view this task.').waitFor();
+    assert.equal(await page.locator('#workflow-trace').innerText(), '');
+    hooks.deny = false;
+    await page.locator('#workflow-reload').click();
+    await page.locator('#workflow-index article').first().getByRole('button').click();
+    await waitFor(page, '[data-workflow-event=mcp-receipt]');
+    await page.locator('#logout').click();
+    assert.equal(await page.locator('#workflow-trace').innerText(), '');
+    assert.equal(await page.locator('#workflow-index').innerText(), '');
+    await waitFor(page, '#login');
+  } finally {
+    hooks.deny = false;
+    await page.close();
+  }
+}
+
+async function main() {
+  const {server, hooks} = fixture();
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let browser;
+  try {
+    const executablePath = process.env.WORKFLOW_CHROMIUM || undefined;
+    browser = await chromium.launch({executablePath});
+    const url = `http://127.0.0.1:${server.address().port}`;
+    const results = [];
+    for (const setting of settings) results.push(await assess(browser, url, setting));
+    await privacy(browser, url, hooks);
+    const output = {browser: browser.version(), scripted: true, results, privacy: 'passed'};
+    process.stdout.write(JSON.stringify(output, null, 2) + '\n');
+    if (process.env.WORKFLOW_UI_RESULT) fs.writeFileSync(process.env.WORKFLOW_UI_RESULT, JSON.stringify(output, null, 2) + '\n');
+  } finally {
+    if (browser) await browser.close();
+    server.close();
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });
