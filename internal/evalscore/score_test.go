@@ -1,6 +1,7 @@
 package evalscore
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -136,6 +137,82 @@ func TestEvaluateRequiresManifestHashToMatchSamples(t *testing.T) {
 	}, Options{MinimumClassSupport: 1})
 	if err == nil || !strings.Contains(err.Error(), "do not match manifest") {
 		t.Fatalf("manifest hash mismatch was accepted: %v", err)
+	}
+}
+
+func TestSplitPolicyScoresBlindTestOnly(t *testing.T) {
+	policy := &evalcorpus.SplitPolicy{Method: evalcorpus.SplitMethodV1, Seed: "seed-2026", GroupKeys: []string{"operator_ref", "tool_ref", "scenario"}, Weights: map[string]int{evalcorpus.SplitTrain: 1, evalcorpus.SplitValidation: 1, evalcorpus.SplitBlindTest: 1}}
+	splitCounts := map[string]int{evalcorpus.SplitTrain: 5, evalcorpus.SplitBlindTest: 3}
+	groupFor := func(want string, index int) (string, string, string) {
+		for candidate := 0; candidate < 100000; candidate++ {
+			op := fmt.Sprintf("op-%s-%d", want, candidate)
+			tool := fmt.Sprintf("tool-%s-%d", want, candidate)
+			scenario := fmt.Sprintf("scenario-%s-%d", want, candidate)
+			got, err := evalcorpus.DeterministicSplit(*policy, op, tool, scenario)
+			if err == nil && got == want && candidate >= index {
+				return op, tool, scenario
+			}
+		}
+		t.Fatalf("could not find deterministic group for %s", want)
+		return "", "", ""
+	}
+	makeSample := func(id string, label evalcorpus.Label, split, operator, tool, scenario string) evalcorpus.Sample {
+		return evalcorpus.Sample{ID: id, Label: label, Source: evalcorpus.SourceLocalCapture, CapturedAt: "2026-12-20T00:00:00Z", Scenario: scenario, Actions: []string{"observe"}, Split: split, OperatorRef: operator, ToolRef: tool, LabelBasis: evalcorpus.LabelBasisIndependentAdjudication, LabelerRef: "reviewer-01", LabelReviewStatus: evalcorpus.LabelReviewVerified}
+	}
+	trainHumanOp, trainHumanTool, trainHumanScenario := groupFor(evalcorpus.SplitTrain, 0)
+	trainScriptOp, trainScriptTool, trainScriptScenario := groupFor(evalcorpus.SplitTrain, 1)
+	trainAgentOp, trainAgentTool, trainAgentScenario := groupFor(evalcorpus.SplitTrain, 2)
+	trainSyntheticOp, trainSyntheticTool, trainSyntheticScenario := groupFor(evalcorpus.SplitTrain, 6)
+	trainUnknownOp, trainUnknownTool, trainUnknownScenario := groupFor(evalcorpus.SplitTrain, 7)
+	blindHumanOp, blindHumanTool, blindHumanScenario := groupFor(evalcorpus.SplitBlindTest, 3)
+	blindScriptOp, blindScriptTool, blindScriptScenario := groupFor(evalcorpus.SplitBlindTest, 4)
+	blindAgentOp, blindAgentTool, blindAgentScenario := groupFor(evalcorpus.SplitBlindTest, 5)
+	samples := []evalcorpus.Sample{
+		makeSample("split-train-human", evalcorpus.LabelHuman, evalcorpus.SplitTrain, trainHumanOp, trainHumanTool, trainHumanScenario),
+		makeSample("split-train-script", evalcorpus.LabelScript, evalcorpus.SplitTrain, trainScriptOp, trainScriptTool, trainScriptScenario),
+		makeSample("split-train-agent", evalcorpus.LabelLLMAgent, evalcorpus.SplitTrain, trainAgentOp, trainAgentTool, trainAgentScenario),
+		makeSample("split-blind-human", evalcorpus.LabelHuman, evalcorpus.SplitBlindTest, blindHumanOp, blindHumanTool, blindHumanScenario),
+		makeSample("split-blind-script", evalcorpus.LabelScript, evalcorpus.SplitBlindTest, blindScriptOp, blindScriptTool, blindScriptScenario),
+		makeSample("split-blind-agent", evalcorpus.LabelLLMAgent, evalcorpus.SplitBlindTest, blindAgentOp, blindAgentTool, blindAgentScenario),
+	}
+	synthetic := makeSample("split-train-synthetic", evalcorpus.LabelScript, evalcorpus.SplitTrain, trainSyntheticOp, trainSyntheticTool, trainSyntheticScenario)
+	synthetic.Source = evalcorpus.SourceSynthetic
+	unknown := makeSample("split-train-unknown", evalcorpus.LabelUnknown, evalcorpus.SplitTrain, trainUnknownOp, trainUnknownTool, trainUnknownScenario)
+	samples = append(samples, synthetic, unknown)
+	hash, err := evalcorpus.Hash(samples)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := evalcorpus.Manifest{SchemaVersion: evalcorpus.SchemaVersion, Version: "split-fixture", SamplesSHA256: hash, SplitPolicy: policy, Splits: splitCounts}
+	counts := map[evalcorpus.Label]int{}
+	for _, sample := range samples {
+		counts[sample.Label]++
+	}
+	manifest.Counts = counts
+	predictions := make([]Prediction, 0, len(samples)*len(taskSpecs))
+	for _, sample := range samples {
+		actor := "human"
+		automation := "human"
+		presence := "non-agent"
+		if sample.Label == evalcorpus.LabelScript {
+			actor, automation = "script", "automated"
+		}
+		if sample.Label == evalcorpus.LabelLLMAgent {
+			actor, automation, presence = "llm-agent", "automated", "agent"
+		}
+		if sample.Split == evalcorpus.SplitTrain {
+			actor, automation, presence = "unknown", "unknown", "unknown"
+		}
+		predictions = append(predictions, Prediction{SampleID: sample.ID, Task: "actor_type", Label: actor}, Prediction{SampleID: sample.ID, Task: "automation", Label: automation}, Prediction{SampleID: sample.ID, Task: "agent_presence", Label: presence})
+	}
+	report, err := Evaluate(manifest, samples, predictions, Options{MinimumClassSupport: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range report.Tasks {
+		if !task.Estimable || task.EligibleSplit != evalcorpus.SplitBlindTest || task.EligibleScoredSamples != 3 || task.AllCorpusScoredSamples != 7 || task.SplitExcludedSamples != 5 || task.ExcludedUnknownGold != 1 || task.IncompleteProvenanceSamples != 0 || task.Accuracy == nil || task.Accuracy.Numerator != 3 {
+			t.Fatalf("split leakage or missing blind-test scoring for %s: %+v", task.Task, task)
+		}
 	}
 }
 

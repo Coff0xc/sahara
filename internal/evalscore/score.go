@@ -36,13 +36,15 @@ type Options struct {
 }
 
 type Report struct {
-	SchemaVersion       int          `json:"schema_version"`
-	CorpusVersion       string       `json:"corpus_version"`
-	CorpusSHA256        string       `json:"corpus_sha256"`
-	GeneratedAt         string       `json:"generated_at"`
-	MinimumClassSupport int          `json:"minimum_provenance_complete_samples_per_gold_class"`
-	ScopeNote           string       `json:"scope_note"`
-	Tasks               []TaskReport `json:"tasks"`
+	SchemaVersion       int                     `json:"schema_version"`
+	CorpusVersion       string                  `json:"corpus_version"`
+	CorpusSHA256        string                  `json:"corpus_sha256"`
+	GeneratedAt         string                  `json:"generated_at"`
+	MinimumClassSupport int                     `json:"minimum_provenance_complete_samples_per_gold_class"`
+	ScopeNote           string                  `json:"scope_note"`
+	SplitPolicy         *evalcorpus.SplitPolicy `json:"split_policy,omitempty"`
+	Splits              map[string]int          `json:"splits,omitempty"`
+	Tasks               []TaskReport            `json:"tasks"`
 }
 
 type TaskReport struct {
@@ -55,7 +57,10 @@ type TaskReport struct {
 	NonSyntheticSupport         map[string]int          `json:"non_synthetic_gold_support"`
 	ProvenanceEligibleSupport   map[string]int          `json:"eligible_provenance_gold_support"`
 	IncompleteProvenanceSamples int                     `json:"non_synthetic_samples_missing_label_or_capture_provenance"`
+	SplitExcludedSamples        int                     `json:"samples_excluded_by_split"`
 	SourceCounts                map[string]int          `json:"source_counts"`
+	SplitCounts                 map[string]int          `json:"split_counts"`
+	EligibleSplit               string                  `json:"eligible_split,omitempty"`
 	AllCorpusScoredSamples      int                     `json:"all_corpus_scored_samples"`
 	EligibleScoredSamples       int                     `json:"eligible_scored_samples"`
 	ExcludedUnknownGold         int                     `json:"excluded_unknown_gold"`
@@ -212,6 +217,9 @@ func Evaluate(manifest evalcorpus.Manifest, samples []evalcorpus.Sample, predict
 		}
 		sampleByID[sample.ID] = sample
 	}
+	if err := evalcorpus.ValidateSplitMetadata(manifest, samples); err != nil {
+		return Report{}, fmt.Errorf("invalid corpus split metadata: %w", err)
+	}
 
 	joined := make(map[string]map[string]string, len(samples))
 	for _, prediction := range predictions {
@@ -252,8 +260,26 @@ func Evaluate(manifest evalcorpus.Manifest, samples []evalcorpus.Sample, predict
 		MinimumClassSupport: options.MinimumClassSupport,
 		ScopeNote:           "Metrics are computed only from samples with independently documented, verified ground-truth provenance. They are descriptive for this eligible labeled corpus only and do not establish held-out generalization, causal effect, or public-traffic performance. Synthetic provenance is never sufficient for estimability.",
 	}
+	if manifest.SplitPolicy != nil {
+		policy := *manifest.SplitPolicy
+		policy.GroupKeys = append([]string(nil), manifest.SplitPolicy.GroupKeys...)
+		policy.Weights = make(map[string]int, len(manifest.SplitPolicy.Weights))
+		for split, weight := range manifest.SplitPolicy.Weights {
+			policy.Weights[split] = weight
+		}
+		report.SplitPolicy = &policy
+		report.Splits = make(map[string]int, len(manifest.Splits))
+		for split, count := range manifest.Splits {
+			report.Splits[split] = count
+		}
+	}
+	requiredSplit := ""
+	if manifest.SplitPolicy != nil {
+		requiredSplit = evalcorpus.SplitBlindTest
+		report.ScopeNote += " The manifest split policy is enforced; estimates use blind-test rows only."
+	}
 	for _, task := range taskSpecs {
-		report.Tasks = append(report.Tasks, scoreTask(task, samples, joined, options.MinimumClassSupport))
+		report.Tasks = append(report.Tasks, scoreTask(task, samples, joined, options.MinimumClassSupport, requiredSplit))
 	}
 	return report, nil
 }
@@ -276,7 +302,7 @@ func validPredictionLabel(task taskSpec, label string) bool {
 	return false
 }
 
-func scoreTask(task taskSpec, samples []evalcorpus.Sample, predictions map[string]map[string]string, minimum int) TaskReport {
+func scoreTask(task taskSpec, samples []evalcorpus.Sample, predictions map[string]map[string]string, minimum int, requiredSplit string) TaskReport {
 	columns := append(append([]string(nil), task.classes...), "unknown")
 	columnIndex := make(map[string]int, len(columns))
 	for index, label := range columns {
@@ -293,6 +319,8 @@ func scoreTask(task taskSpec, samples []evalcorpus.Sample, predictions map[strin
 		NonSyntheticSupport:       make(map[string]int, len(task.classes)),
 		ProvenanceEligibleSupport: make(map[string]int, len(task.classes)),
 		SourceCounts:              make(map[string]int),
+		SplitCounts:               make(map[string]int),
+		EligibleSplit:             requiredSplit,
 		UnknownGoldPredictions:    make(map[string]int),
 	}
 	for index := range result.ConfusionMatrix {
@@ -302,6 +330,13 @@ func scoreTask(task taskSpec, samples []evalcorpus.Sample, predictions map[strin
 
 	for _, sample := range samples {
 		result.SourceCounts[string(sample.Source)]++
+		if sample.Split != "" {
+			result.SplitCounts[sample.Split]++
+		}
+		eligibleSplit := requiredSplit == "" || sample.Split == requiredSplit
+		if !eligibleSplit {
+			result.SplitExcludedSamples++
+		}
 		prediction := predictions[sample.ID][task.name]
 		gold, known := task.gold(sample.Label)
 		if !known {
@@ -314,13 +349,15 @@ func scoreTask(task taskSpec, samples []evalcorpus.Sample, predictions map[strin
 		result.AllCorpusConfusionMatrix[classIndex[gold]][columnIndex[prediction]]++
 		if sample.Source != evalcorpus.SourceSynthetic {
 			result.NonSyntheticSupport[gold]++
-			if sample.CapturedAt != "" && sample.Scenario != "" && validIndependentLabelProvenance(sample) {
-				result.ProvenanceEligibleSupport[gold]++
-			} else {
+			provenanceComplete := sample.CapturedAt != "" && sample.Scenario != "" && validIndependentLabelProvenance(sample)
+			if !provenanceComplete {
 				result.IncompleteProvenanceSamples++
 			}
+			if eligibleSplit && provenanceComplete {
+				result.ProvenanceEligibleSupport[gold]++
+			}
 		}
-		if sample.Source != evalcorpus.SourceSynthetic && sample.CapturedAt != "" && sample.Scenario != "" && validIndependentLabelProvenance(sample) {
+		if sample.Source != evalcorpus.SourceSynthetic && eligibleSplit && sample.CapturedAt != "" && sample.Scenario != "" && validIndependentLabelProvenance(sample) {
 			result.EligibleScoredSamples++
 			result.ConfusionMatrix[classIndex[gold]][columnIndex[prediction]]++
 		}
@@ -332,7 +369,11 @@ func scoreTask(task taskSpec, samples []evalcorpus.Sample, predictions map[strin
 		}
 	}
 	if result.EligibleScoredSamples == 0 {
-		result.Reasons = append(result.Reasons, "no independently labeled eligible samples are available")
+		if requiredSplit != "" {
+			result.Reasons = append(result.Reasons, fmt.Sprintf("no independently labeled eligible %s samples are available", requiredSplit))
+		} else {
+			result.Reasons = append(result.Reasons, "no independently labeled eligible samples are available")
+		}
 	}
 	if len(result.Reasons) > 0 {
 		sort.Strings(result.Reasons)
