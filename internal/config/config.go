@@ -61,6 +61,9 @@ type Config struct {
 	MCPRestoreEnabled            bool
 	HTTPJobEnabled               bool
 	SSHJobEnabled                bool
+	WorkflowChainEnabled         bool
+	WorkflowSSHAddress           string
+	WorkflowMCPURL               string
 	NarrativeProfile             string
 	SSHConnections               int
 	SSHIdleSeconds               int
@@ -159,8 +162,9 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_CORRELATION_KEY": &value.CorrelationKey,
 		"TRAP_AUDIT_KEY":       &value.AuditKey, "TRAP_SENSOR_ID": &value.SensorID,
 		"TRAP_NODE_ID": &value.NodeID, "TRAP_PERSONA_SEED": &value.PersonaSeed,
-		"TRAP_NARRATIVE_PROFILE": &value.NarrativeProfile,
-		"TRAP_EVIDENCE_KEY":      &value.EvidenceKey, "TRAP_CONTROL_URL": &value.ControlURL,
+		"TRAP_NARRATIVE_PROFILE":    &value.NarrativeProfile,
+		"TRAP_WORKFLOW_SSH_ADDRESS": &value.WorkflowSSHAddress, "TRAP_WORKFLOW_MCP_URL": &value.WorkflowMCPURL,
+		"TRAP_EVIDENCE_KEY": &value.EvidenceKey, "TRAP_CONTROL_URL": &value.ControlURL,
 		"TRAP_CONTROL_CA": &value.ControlCA, "TRAP_CONTROL_TLS_CERT": &value.ControlTLSCert,
 		"TRAP_CONTROL_TLS_KEY": &value.ControlTLSKey, "TRAP_LLM_URL": &value.LLMURL,
 		"TRAP_TRIAL_TLS_CERT": &value.TrialTLSCert, "TRAP_TRIAL_TLS_KEY": &value.TrialTLSKey,
@@ -172,9 +176,10 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		}
 	}
 	bools := map[string]*bool{
-		"TRAP_ALLOW_LEGACY_SENSORS": &value.AllowLegacy,
-		"TRAP_CONTROL_ALLOW_HTTP":   &value.ControlAllowHTTP,
-		"TRAP_HTTP_JOB_ENABLED":     &value.HTTPJobEnabled, "TRAP_SSH_JOB_ENABLED": &value.SSHJobEnabled,
+		"TRAP_ALLOW_LEGACY_SENSORS":   &value.AllowLegacy,
+		"TRAP_CONTROL_ALLOW_HTTP":     &value.ControlAllowHTTP,
+		"TRAP_WORKFLOW_CHAIN_ENABLED": &value.WorkflowChainEnabled,
+		"TRAP_HTTP_JOB_ENABLED":       &value.HTTPJobEnabled, "TRAP_SSH_JOB_ENABLED": &value.SSHJobEnabled,
 		"TRAP_MCP_RESTORE_ENABLED": &value.MCPRestoreEnabled,
 		"TRAP_MCP_ENABLED":         &value.MCPEnabled, "TRAP_SSH_RECORDING": &value.SSHRecording,
 		"TRAP_SSH_LIFECYCLE": &value.SSHLifecycle,
@@ -300,6 +305,18 @@ func (value Config) Validate() error {
 	if value.SSHConnections < 1 || value.SSHConnections > 1024 ||
 		value.SSHIdleSeconds < 1 || value.SSHSessionSeconds < 1 {
 		return errors.New("invalid SSH resource limit")
+	}
+	if value.WorkflowChainEnabled {
+		host, port, sshErr := net.SplitHostPort(value.WorkflowSSHAddress)
+		portNumber, portErr := strconv.Atoi(port)
+		mcp, mcpErr := url.Parse(value.WorkflowMCPURL)
+		if value.NodeID == "" || sshErr != nil || host == "" || strings.ContainsAny(host, "/ @\t\r\n") ||
+			portErr != nil || portNumber < 1 || portNumber > 65535 ||
+			mcpErr != nil || mcp.Hostname() == "" || mcp.User != nil || mcp.RawQuery != "" || mcp.Fragment != "" ||
+			(mcp.Scheme != "https" && !(mcp.Scheme == "http" && isLoopbackHost(mcp.Hostname()))) ||
+			mcp.Path != "/mcp" || mcp.RawPath != "" || mcp.ForceQuery {
+			return errors.New("workflow chain requires a registered node, SSH host:port and HTTPS MCP URL ending in /mcp (HTTP loopback only)")
+		}
 	}
 	if (value.HTTPJobEnabled || value.SSHJobEnabled) && value.NodeID == "" {
 		return errors.New("business workflows require a registered node")

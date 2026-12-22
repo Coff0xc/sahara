@@ -17,7 +17,7 @@ func jobWindow(s store.Session, p model.Policy) string {
 }
 
 func jobReply(obs model.Observation, s store.Session, p model.Policy, service string) (model.Reply, []string, string) {
-	if !restoreAllowed(p, obs.SessionKey) {
+	if !jobAllowed(p, obs.SessionKey, contains(s.Signals, job.SSHJoined)) {
 		return restoreUnavailable(), nil, ""
 	}
 	window := jobWindow(s, p)
@@ -29,4 +29,10 @@ func jobReply(obs model.Observation, s store.Session, p model.Policy, service st
 		window = ""
 	}
 	return model.Reply{Status: result.Status, Body: result.Body, MediaType: "application/json", Source: "rules"}, result.Signals, window
+}
+
+// A redeemed handoff inherits the issuer's sample for this policy window.
+func jobAllowed(p model.Policy, key string, linked bool) bool {
+	return p.Mode == "adaptive" && p.ChallengeEnabled && p.SamplePercent > 0 &&
+		(linked || restoreAllowed(p, key))
 }

@@ -81,7 +81,7 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 			}
 		}
 	}
-	if (job.Target(string(observation.Target)) || restore.IsTarget(string(observation.Target))) && (!registered || sourceRef == "") {
+	if (observation.Target == job.Receipt || job.Target(string(observation.Target)) || restore.IsTarget(string(observation.Target))) && (!registered || sourceRef == "") {
 		api.Error(writer, http.StatusBadRequest, "registered_evidence_required")
 		return
 	}

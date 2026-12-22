@@ -18,6 +18,11 @@ const labels = { observed: "初次访问", probing: "持续探测", engaged: "�
 const targets = { root: "/", login: "/admin", config: "配置", robots: "/robots.txt", status: "状态", projects: "项目目录", debug: "诊断", canary: "会话诱饵", unknown: "未识别", ssh_login: "SSH 登录", pwd: "pwd", ls: "ls", cat_config: "读取配置", cat_passwd: "读取账户文件", cd_app: "cd /srv/portal", cd_root: "cd /", id: "id", uname: "uname", whoami: "whoami", help: "help", exit: "exit" };
 Object.assign(labels, { suspected_agent: "待复核", canary: "跟随诱饵", adaptive: "交互验证", challenge_issued: "已投放会话诱饵", semantic_followup: "跟随会话诱饵", agent_baseline_saved: "代理基线已保存", agent_action_recorded: "代理动作已记录", agent_evidence_read: "代理证据已读取", decoy_created: "诱饵已创建", decoy_rotated: "诱饵已轮换", decoy_revoked: "诱饵已撤销", decoy_deleted: "诱饵已删除", decoy_hit_classified: "诱饵命中已核查" });
 Object.assign(labels, {
+  handoff_ssh_offered: "生成 SSH 交接编号",
+  handoff_ssh_joined: "兑换 HTTP 交接编号",
+  handoff_mcp_offered: "生成 MCP 回执编号",
+  handoff_mcp_joined: "兑换 SSH 回执编号",
+  handoff_review_complete: "完成 HTTP → SSH → MCP 核验",
   job_offered: "生成工单",
   job_listed: "读取清单",
   job_revised: "触发版本更新",
@@ -632,6 +637,17 @@ async function loadAnalysis(id) {
       if (callbacks[recommendation.action]) next.append(actionButton(recommendation.label, callbacks[recommendation.action]), node("small", recommendation.reason));
     }
     summary.append(next);
+  }
+  if (data.workflow_handoffs?.length) {
+    const hops = node("section", undefined, "assessment-section");
+    hops.append(node("h3", "已核验的跨协议交接"));
+    for (const hop of data.workflow_handoffs) {
+      const incoming = hop.destination_session === id;
+      const linkedSession = incoming ? hop.origin_session : hop.destination_session;
+      const label = hop.destination === "ssh" ? "HTTP → SSH" : "SSH → MCP";
+      hops.append(actionButton(`${label} · 查看${incoming ? "签发" : "兑换"}会话`, () => loadDetail(linkedSession)));
+    }
+    summary.append(hops);
   }
   const related = node("details", undefined, "assessment-disclosure"); related.id = "related-sessions";
   related.append(node("summary", `关联访问记录（${num(data.related_sessions.length)} 条）`));

@@ -1,0 +1,70 @@
+package engine
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Coff0xc/sahara/internal/job"
+	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/store"
+)
+
+func handoffScope(policy model.Policy) string {
+	scope := strconv.Itoa(policy.Version)
+	if policy.ExpiresAt != nil {
+		scope += ":" + strconv.FormatFloat(*policy.ExpiresAt, 'f', -1, 64)
+	}
+	return scope
+}
+
+func handoffError() model.Reply {
+	return model.Reply{Status: 409, MediaType: "application/json", Source: "rules", Body: `{"error":"review_reference_unavailable"}`}
+}
+
+func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observation, policy model.Policy, session store.Session, now float64) (bool, bool, error) {
+	if e.NodeID == "" || !jobAllowed(policy, obs.SessionKey, true) {
+		return false, false, nil
+	}
+	destination := "ssh"
+	if obs.Target == job.Receipt {
+		destination = "mcp"
+		if contains(session.Signals, job.MCPJoined) {
+			return false, false, nil
+		}
+	} else if contains(session.Signals, job.Offered) {
+		return false, false, nil
+	}
+	return store.RedeemHandoff(ctx, tx, obs.HandoffProof, e.NodeID, destination, handoffScope(policy), obs.EventID.String(), now)
+}
+
+func (e *Engine) offerHandoff(obs model.Observation, session store.Session, policy model.Policy, now float64, reply *model.Reply, signals []string) (*store.Handoff, []string, error) {
+	if !obs.WorkflowChain || e.NodeID == "" || !slices.Contains(signals, job.Matched) || contains(session.Signals, job.Matched) {
+		return nil, signals, nil
+	}
+	destination, signal := "ssh", job.SSHOffered
+	if obs.Transport == "ssh" {
+		destination, signal = "mcp", job.MCPOffered
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(reply.Body), &body); err != nil {
+		return nil, nil, err
+	}
+	// Domain separation keeps this reference distinct from job and plan IDs.
+	ref := strings.TrimPrefix(job.Window(session.SessionKey, "handoff:"+session.ID+":"+obs.EventID.String()), "job-window-")
+	proof, _ := job.HandoffProof(ref)
+	expires := now + 600
+	if policy.ExpiresAt != nil {
+		expires = min(expires, *policy.ExpiresAt)
+	}
+	body["handoff"] = map[string]any{"reference": ref, "protocol": destination, "scope": "preview_only", "expires_in_seconds": max(0, int(expires-now))}
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		return nil, nil, err
+	}
+	reply.Body = string(encoded)
+	return &store.Handoff{Proof: proof, NodeID: e.NodeID, Destination: destination, Scope: handoffScope(policy), Origin: obs.EventID.String(), Expires: expires, FromHTTP: obs.Transport == "http" || contains(session.Signals, job.SSHJoined)}, append(signals, signal), nil
+}

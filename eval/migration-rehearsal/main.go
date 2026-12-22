@@ -1,5 +1,5 @@
 // Command migration-rehearsal builds a schema-8 database with synthetic rows,
-// opens it with the current store (schema 12), and prints what changed.
+// opens it with the current store (schema 13), and prints what changed.
 // Local rehearsal only; it never touches production data.
 package main
 
@@ -106,7 +106,7 @@ func run() error {
 	}
 	report["deployment_rows"] = deployTable
 	report["public_ai_adapter"] = "served by `serve publicai`; not exercised by this migration rehearsal"
-	report["rollback"] = "schema 12 is newer than the 2.8 binary; downgrade requires restoring the pre-upgrade backup. There is no in-place down-migration."
+	report["rollback"] = "schema 13 is newer than the 2.8 binary; downgrade requires restoring the pre-upgrade backup. There is no in-place down-migration."
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(report)

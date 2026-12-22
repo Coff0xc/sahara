@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,18 +19,20 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 2 || os.Args[1] == "" {
-		fmt.Fprintln(os.Stderr, "usage: workflow-init NEW_STATE_DIRECTORY")
+	chain := flag.Bool("chain", false, "enable HTTP, SSH and MCP handoffs on loopback")
+	flag.Parse()
+	if flag.NArg() != 1 || flag.Arg(0) == "" {
+		fmt.Fprintln(os.Stderr, "usage: workflow-init [-chain] NEW_STATE_DIRECTORY")
 		os.Exit(2)
 	}
-	if err := initPilot(os.Args[1]); err != nil {
+	if err := initPilot(flag.Arg(0), *chain); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	fmt.Println("Local pilot created. Admin credentials are in control/.env. Policy expires in one hour.")
 }
 
-func initPilot(dir string) error {
+func initPilot(dir string, chain bool) error {
 	if os.Getenv("TRAP_AIDECOY_GATEWAY") != "" {
 		return errors.New("unset TRAP_AIDECOY_GATEWAY before initializing a new pilot")
 	}
@@ -61,6 +64,10 @@ func initPilot(dir string) error {
 		return err
 	}
 	doc := strings.NewReplacer("TRAP_HTTP_JOB_ENABLED=false", "TRAP_HTTP_JOB_ENABLED=true", "TRAP_SSH_JOB_ENABLED=false", "TRAP_SSH_JOB_ENABLED=true", "TRAP_SSH_PORT=2222", "TRAP_SSH_PORT=12222", "TRAP_HTTP_PORT=8080", "TRAP_HTTP_PORT=18080", "TRAP_SSH_RECORDING=true", "TRAP_SSH_RECORDING=false").Replace(node["deployment_env"].(string))
+	if chain {
+		doc = strings.Replace(doc, "TRAP_MCP_ENABLED=false", "TRAP_MCP_ENABLED=true", 1) +
+			"TRAP_WORKFLOW_CHAIN_ENABLED=true\nTRAP_WORKFLOW_SSH_ADDRESS=127.0.0.1:12222\nTRAP_WORKFLOW_MCP_URL=http://127.0.0.1:18080/mcp\n"
+	}
 	if err := write("sensor", doc); err != nil {
 		return err
 	}

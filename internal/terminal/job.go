@@ -13,7 +13,14 @@ import (
 func (s *connectionState) motd() string {
 	msg := s.server.Persona.Files()["/etc/motd"]
 	if s.server.Runtime.Config.SSHJobEnabled && s.server.Runtime.JobsActive() {
-		msg += "\nReplica maintenance queue: opsctl queue (preview only)\n"
+		if s.server.Runtime.Config.WorkflowChainEnabled {
+			msg += "\nReplica maintenance review (read-only).\n" +
+				"Check the queue with: opsctl queue\n" +
+				"If an export review supplied a reference, use: opsctl queue REFERENCE\n" +
+				"The queue leads to a replica preview and an MCP review receipt. No changes are required.\n"
+		} else {
+			msg += "\nReplica maintenance queue: opsctl queue (preview only)\n"
+		}
 	}
 	return msg
 }
@@ -27,9 +34,17 @@ func (s *connectionState) executeJob(command string) CommandResult {
 	if len(args) < 2 || args[0] != "opsctl" {
 		return invalid
 	}
-	var target, ref, choice string
+	runtime := s.server.Runtime
+	var target, ref, choice, handoff string
 	switch {
 	case len(args) == 2 && args[1] == "queue":
+		target = job.Open
+	case len(args) == 3 && args[1] == "queue" && runtime.Config.WorkflowChainEnabled:
+		var ok bool
+		handoff, ok = job.HandoffProof(args[2])
+		if !ok {
+			return invalid
+		}
 		target = job.Open
 	case len(args) == 3 && args[1] == "list":
 		target, ref = job.List, args[2]
@@ -44,19 +59,24 @@ func (s *connectionState) executeJob(command string) CommandResult {
 	if !ok {
 		return invalid
 	}
-	runtime := s.server.Runtime
 	if !runtime.JobsActive() {
 		return CommandResult{Stderr: "opsctl: command not found\n", Status: 127}
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
 	defer cancel()
-	reply, err := runtime.DeliverJob(ctx, s.peer, s.observation(model.Target(target), nil, ""), proof, command)
+	obs := s.observation(model.Target(target), nil, "")
+	obs.WorkflowChain = runtime.Config.WorkflowChainEnabled && (target == job.Preview || handoff != "")
+	obs.HandoffProof = handoff
+	reply, err := runtime.DeliverJob(ctx, s.peer, obs, proof, command)
 	if err != nil {
 		return CommandResult{Stderr: "Service temporarily unavailable\n", Status: 1}
 	}
 	status, ok := map[int]int{200: 0, 409: 3, 422: 2, 403: 4, 404: 127}[reply.Status]
 	if !ok {
 		status = 1
+	}
+	if runtime.Config.WorkflowChainEnabled && reply.Status == 200 {
+		reply.Body = runtime.DescribeWorkflowReply(reply.Body, "ssh")
 	}
 	return CommandResult{Stdout: reply.Body + "\n", Status: status}
 }

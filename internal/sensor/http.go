@@ -189,6 +189,11 @@ func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Reques
 		api.Text(writer, http.StatusServiceUnavailable, "Service temporarily unavailable\n")
 		return
 	}
+	if clean == "/" && request.URL.Path == "/" && reply.Status == 200 && reply.MediaType == "text/html" &&
+		value.Config.HTTPJobEnabled && value.Config.WorkflowChainEnabled && value.JobsActive() {
+		reply.Body = strings.Replace(reply.Body, "</html>",
+			`<section><h2>Replica maintenance review</h2><p>Check the latest export, verify a healthy replica over the operations console, and retrieve a read-only review receipt.</p><p><a href="/api/v2/exports">Open the read-only export review</a></p></section></html>`, 1)
+	}
 	writer.Header().Set("Content-Type", reply.MediaType+"; charset=utf-8")
 	writer.Header().Set("Content-Length", strconv.Itoa(len(reply.Body)))
 	writer.WriteHeader(reply.Status)

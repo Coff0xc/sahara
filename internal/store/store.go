@@ -23,7 +23,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 12
+const SchemaVersion = 13
 
 const schema = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -297,8 +297,11 @@ func (value *Store) initialize(ctx context.Context) error {
  retired_version INTEGER NOT NULL CHECK(retired_version>0),
  wrapped_key TEXT NOT NULL CHECK(length(wrapped_key)>0), retired_at REAL NOT NULL,
  PRIMARY KEY(node_id,retired_version)
-);
-PRAGMA user_version=12;`)
+);`)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, handoffSchema)
 		return err
 	}); err != nil {
 		return err

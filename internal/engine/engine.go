@@ -84,7 +84,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				reply = model.Reply{Status: 503, Body: "Service temporarily unavailable.\n", MediaType: "text/plain", Source: "fallback", SessionID: reply.SessionID}
 				return nil
 			}
-			if job.Target(string(obs.Target)) || restore.IsTarget(string(obs.Target)) || obs.Target == "managed_decoy" || obs.Target == "config" || obs.Target == "projects" {
+			if obs.Target == job.Receipt || job.Target(string(obs.Target)) || restore.IsTarget(string(obs.Target)) || obs.Target == "managed_decoy" || obs.Target == "config" || obs.Target == "projects" {
 				policy, policyErr := value.Store.PolicyTx(ctx, tx, value.NodeID)
 				if policyErr != nil {
 					return policyErr
@@ -98,7 +98,19 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 					if err != nil {
 						return err
 					}
-					if !ok || !restoreAllowed(policy, obs.SessionKey) || !job.HasWindow(current.Targets, jobWindow(current, policy)) {
+					if !ok || !jobAllowed(policy, obs.SessionKey, contains(current.Signals, job.SSHJoined)) || !job.HasWindow(current.Targets, jobWindow(current, policy)) {
+						id := reply.SessionID
+						reply = restoreUnavailable()
+						reply.SessionID = id
+					}
+					return nil
+				}
+				if obs.Target == job.Receipt {
+					valid, err := store.RetainedHandoff(ctx, tx, obs.EventID.String(), value.NodeID, handoffScope(policy), model.Epoch(time.Now()))
+					if err != nil {
+						return err
+					}
+					if (reply.Status == 200 && !valid) || !jobAllowed(policy, obs.SessionKey, true) {
 						id := reply.SessionID
 						reply = restoreUnavailable()
 						reply.SessionID = id
@@ -166,10 +178,36 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 			}
 		}
 		isJob := job.Target(string(obs.Target))
-		if isJob {
+		isReceipt := obs.Target == job.Receipt
+		var handoff *store.Handoff
+		if isReceipt || obs.HandoffProof != "" {
+			redeemed, fromHTTP, err := value.redeemHandoff(ctx, tx, obs, policy, session, now)
+			if err != nil {
+				return err
+			}
+			if !redeemed {
+				id := session.ID
+				reply = handoffError()
+				reply.SessionID = id
+			} else if isReceipt {
+				reply = model.Reply{Status: 200, Body: `{"review_status":"preview_ready","scope":"preview_only","receipt":"replica_review"}`, MediaType: "application/json", Source: "rules"}
+				incoming = append(incoming, job.MCPJoined)
+				if fromHTTP {
+					incoming = append(incoming, job.FullReview)
+				}
+			} else {
+				session.Signals = store.SortUniqueStrings(append(session.Signals, job.SSHJoined))
+				incoming = append(incoming, job.SSHJoined)
+			}
+		}
+		if isJob && reply.Status == 0 {
 			var derived []string
 			var window string
 			reply, derived, window = jobReply(obs, session, policy, value.Persona.Service)
+			handoff, derived, err = value.offerHandoff(obs, session, policy, now, &reply, derived)
+			if err != nil {
+				return err
+			}
 			incoming = append(incoming, derived...)
 			if window != "" {
 				priorTargets = append(priorTargets, window)
@@ -249,7 +287,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		for _, signal := range eventSignalNames {
 			clean.Signals = append(clean.Signals, model.Signal(signal))
 		}
-		if !isJob && !isRestore {
+		if !isJob && !isRestore && !isReceipt {
 			reply = responseFor(clean, renderSession, adaptive, challenge, value.Persona)
 		}
 		outcome := "unavailable"
@@ -303,6 +341,11 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		}
 		if obs.Target == "managed_decoy" {
 			if err := value.Store.RecordDecoyOutcomeTx(ctx, tx, obs.EventID.String(), outcome, deliveryState, string(obs.Method)); err != nil {
+				return err
+			}
+		}
+		if handoff != nil {
+			if err := store.InsertHandoff(ctx, tx, *handoff); err != nil {
 				return err
 			}
 		}

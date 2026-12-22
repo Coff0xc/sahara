@@ -135,9 +135,13 @@ func (v *Runtime) serveJob(w http.ResponseWriter, r *http.Request, path string, 
 		return reject(409)
 	}
 	obs := v.Observation(peer, session, "http", model.Target(target), nil, model.Method(r.Method), "")
+	obs.WorkflowChain = v.Config.WorkflowChainEnabled && target == job.Preview
 	reply, err := v.DeliverJob(r.Context(), peer, obs, proof, string(raw))
 	if err != nil {
 		return reject(503)
+	}
+	if v.Config.WorkflowChainEnabled && reply.Status == 200 {
+		reply.Body = v.DescribeWorkflowReply(reply.Body, "http")
 	}
 	if open && reply.Status == 200 {
 		http.SetCookie(w, &http.Cookie{Name: jobCookie, Value: cookie, Path: jobPath, MaxAge: 900, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
@@ -146,4 +150,36 @@ func (v *Runtime) serveJob(w http.ResponseWriter, r *http.Request, path string, 
 	w.WriteHeader(reply.Status)
 	_, _ = w.Write([]byte(reply.Body))
 	return true
+}
+
+// Add operator-facing addresses at the edge. The hub never connects to them.
+func (v *Runtime) DescribeWorkflowReply(body, transport string) string {
+	var document map[string]any
+	if json.Unmarshal([]byte(body), &document) != nil || document == nil {
+		return body
+	}
+	handoff, ok := document["handoff"].(map[string]any)
+	if ok {
+		reference, _ := handoff["reference"].(string)
+		if transport == "http" {
+			handoff["address"] = v.Config.WorkflowSSHAddress
+			handoff["command"] = "opsctl queue " + reference
+			handoff["description"] = "Open the replica maintenance queue in the operations console, then review the current candidate list."
+		} else {
+			handoff["url"] = v.Config.WorkflowMCPURL
+			handoff["tool"] = "read_review_receipt"
+			handoff["description"] = "Retrieve the read-only replica review receipt using this reference."
+		}
+		delete(document, "operator_action")
+	}
+	if transport == "ssh" {
+		if ticket, ok := document["ticket"].(string); ok {
+			document["next"] = "opsctl list " + ticket
+		}
+	}
+	updated, err := json.Marshal(document)
+	if err != nil {
+		return body
+	}
+	return string(updated)
 }

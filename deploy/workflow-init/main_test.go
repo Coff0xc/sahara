@@ -10,10 +10,10 @@ import (
 func TestJobPilotPrivateConfiguration(t *testing.T) {
 	t.Setenv("TRAP_AIDECOY_GATEWAY", "")
 	dir := filepath.Join(t.TempDir(), "pilot")
-	if err := initPilot(dir); err != nil {
+	if err := initPilot(dir, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := initPilot(dir); err == nil {
+	if err := initPilot(dir, true); err == nil {
 		t.Fatal("overwrote pilot")
 	}
 	for role, id := range map[string]string{"control": "", "sensor": "pilot-http", "terminal": "pilot-ssh"} {
@@ -31,7 +31,7 @@ func TestJobPilotPrivateConfiguration(t *testing.T) {
 			t.Fatal("management privilege scope")
 		}
 		if id != "" {
-			for _, field := range []string{"TRAP_SENSOR_ID=" + id, "TRAP_HTTP_JOB_ENABLED=true", "TRAP_SSH_JOB_ENABLED=true", "TRAP_SSH_RECORDING=false", "TRAP_CONTROL_URL=http://127.0.0.1:19000"} {
+			for _, field := range []string{"TRAP_SENSOR_ID=" + id, "TRAP_HTTP_JOB_ENABLED=true", "TRAP_MCP_ENABLED=true", "TRAP_WORKFLOW_CHAIN_ENABLED=true", "TRAP_SSH_JOB_ENABLED=true", "TRAP_SSH_RECORDING=false", "TRAP_CONTROL_URL=http://127.0.0.1:19000"} {
 				if !strings.Contains(env, field+"\n") {
 					t.Fatal("missing pilot setting", field)
 				}

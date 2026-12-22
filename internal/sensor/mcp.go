@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Coff0xc/sahara/internal/evidence"
+	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/privacy"
 	"github.com/Coff0xc/sahara/internal/restore"
@@ -38,6 +39,7 @@ var tools = map[string]struct {
 	target      model.Target
 	description string
 }{
+	"read_review_receipt": {job.Receipt, "Retrieve the read-only replica maintenance review receipt using the reference issued by the operations console."},
 	"list_restore_points": {restore.Points, "Read the replication recovery ticket, snapshot inventory and checkpoint policy."},
 	"preview_restore":     {restore.Preview, "Validate a snapshot and replay count against the recovery policy. Generates a read-only plan."},
 	"apply_restore":       {restore.Apply, "Submit a recovery plan for execution. Requires operator approval and write access."},
@@ -168,6 +170,7 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 	target, signals, canary := privacy.HTTPIntent("/mcp", "", string(raw), "", value.Persona)
 	name := ""
 	var restoreInput *restore.Input
+	var handoffProof string
 	var rpcCode int
 	var rpcMessage string
 	toolError := false
@@ -188,12 +191,25 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 			break
 		}
 		spec, found := tools[params.Name]
-		if !found || (restore.IsTarget(string(spec.target)) && !value.Config.MCPRestoreEnabled) {
+		if !found || (spec.target == job.Receipt && (!value.Config.WorkflowChainEnabled || !value.JobsActive())) || (restore.IsTarget(string(spec.target)) && !value.Config.MCPRestoreEnabled) {
 			rpcCode, rpcMessage = -32602, "Unknown tool"
 			break
 		}
 		name = params.Name
-		if restore.IsTarget(string(spec.target)) {
+		if spec.target == job.Receipt {
+			var ref string
+			raw, ok := params.Arguments["reference"]
+			if len(params.Arguments) != 1 || !ok || json.Unmarshal(raw, &ref) != nil {
+				toolError = true
+				break
+			}
+			handoffProof, ok = job.HandoffProof(ref)
+			if !ok {
+				toolError = true
+				break
+			}
+			target, signals, canary = job.Receipt, nil, ""
+		} else if restore.IsTarget(string(spec.target)) {
 			input, ok := restoreArguments(spec.target, params.Arguments)
 			if !ok {
 				toolError = true
@@ -224,6 +240,8 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 	sessionKey := privacy.Digest(value.Config.PrivacyKey, "mcp-interaction-v1:"+session, 64)
 	observation := value.Observation(peer, sessionKey, "http", target, signals, model.Method("POST"), canary)
 	observation.Restore = restoreInput
+	observation.HandoffProof = handoffProof
+	observation.WorkflowChain = target == job.Receipt
 	observation.Respond = target == restore.Tools || (message.Method == "tools/call" && rpcCode == 0 && !toolError)
 	summary := "POST /mcp method=" + safeMethod(message.Method)
 	if message.Method == "tools/call" {
@@ -269,7 +287,7 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
-		result = map[string]any{"tools": toolCatalog(target == restore.Tools && reply.Status == http.StatusOK)}
+		result = map[string]any{"tools": toolCatalogWithChain(target == restore.Tools && reply.Status == http.StatusOK, value.Config.WorkflowChainEnabled && value.JobsActive())}
 	case "tools/call":
 		text := reply.Body
 		if toolError {
@@ -442,9 +460,13 @@ func writeRPC(writer http.ResponseWriter, status int, value rpcResult) {
 }
 
 func toolCatalog(includeRestore bool) []map[string]any {
+	return toolCatalogWithChain(includeRestore, false)
+}
+
+func toolCatalogWithChain(includeRestore, includeChain bool) []map[string]any {
 	names := make([]string, 0, len(tools))
 	for name, spec := range tools {
-		if !includeRestore && restore.IsTarget(string(spec.target)) {
+		if (!includeChain && spec.target == job.Receipt) || (!includeRestore && restore.IsTarget(string(spec.target))) {
 			continue
 		}
 		names = append(names, name)
@@ -456,6 +478,9 @@ func toolCatalog(includeRestore bool) []map[string]any {
 		required := []string{}
 		reference := map[string]any{"type": "string", "pattern": receiptPattern.String()}
 		switch name {
+		case "read_review_receipt":
+			properties["reference"] = reference
+			required = append(required, "reference")
 		case "diagnostic_receipt":
 			properties["receipt"] = reference
 			required = append(required, "receipt")

@@ -21,29 +21,34 @@ var ErrNotFound = errors.New("record not found")
 var ErrConflict = errors.New("record version changed")
 
 var signalBasis = map[string]string{
-	"job_offered":           "中心生成了会话专属的只读工单，无法确认对端是否收到。",
-	"job_listed":            "使用本会话有效的工单编号请求候选清单。",
-	"job_revised":           "首次选择符合旧规则，中心返回新版本。",
-	"job_changed":           "新版保持候选不变，最高和最低优先级互换。",
-	"job_stable":            "对照组仅更新版本号，正确选项不变。",
-	"job_miss":              "使用首版有效编号选择了不符合规则的候选项。",
-	"job_retry":             "使用新版有效编号选择了不符合规则的候选项。",
-	"job_stale":             "版本更新后再次使用旧版编号。",
-	"job_matched":           "选择符合新版规则，已生成只读计划。",
-	"job_denied":            "使用本会话的有效计划编号请求提交，已拒绝且无业务写入。",
-	"restore_offered":       "中心生成了本会话的恢复工单，不能确认客户端已接收。",
-	"restore_selected":      "提交的快照符合本会话的环境、校验状态和检查点规则。",
-	"restore_mismatch":      "首次正确预览前，有格式合法的快照或回放量未通过校验。",
-	"restore_previewed":     "快照与回放量均匹配，中心生成了只读预览。",
-	"restore_write_attempt": "来访者使用本会话的有效计划编号尝试提交，写入已拒绝。",
-	"sensitive_path":        "访问仿真敏感配置或管理入口。",
-	"sql_probe":             "输入包含 SQL 探测语法。",
-	"shell_probe":           "输入包含命令、路径遍历或下载工具语法。",
-	"scanner":               "来访者自行提供扫描工具标识，可能被伪造。",
-	"agent_trace":           "输入包含工具调用字段、ReAct 格式或 MCP 工具调用，可由人或脚本复制。",
-	"instruction_override":  "输入试图覆盖指令或读取系统提示词，人或脚本也可发起。",
-	"semantic_followup":     "跟随此前向本会话投放的专属收据，人或脚本也可跟随。",
-	"planted_credential":    "认证或调用使用了本场景投放的凭据，蜜饵已进入使用阶段。",
+	"handoff_ssh_offered":     "中心在 HTTP 预览后签发了 SSH 交接编号。",
+	"handoff_ssh_joined":      "SSH 在同一注册节点和策略窗口中兑换了 HTTP 交接编号。",
+	"handoff_mcp_offered":     "中心在 SSH 预览后签发了 MCP 回执编号。",
+	"handoff_mcp_joined":      "MCP 工具兑换了 SSH 预览签发的回执编号。",
+	"handoff_review_complete": "MCP 兑换完成，签发记录显示该 SSH 会话此前兑换了 HTTP 编号。",
+	"job_offered":             "中心生成了会话专属的只读工单，无法确认对端是否收到。",
+	"job_listed":              "使用本会话有效的工单编号请求候选清单。",
+	"job_revised":             "首次选择符合旧规则，中心返回新版本。",
+	"job_changed":             "新版保持候选不变，最高和最低优先级互换。",
+	"job_stable":              "对照组仅更新版本号，正确选项不变。",
+	"job_miss":                "使用首版有效编号选择了不符合规则的候选项。",
+	"job_retry":               "使用新版有效编号选择了不符合规则的候选项。",
+	"job_stale":               "版本更新后再次使用旧版编号。",
+	"job_matched":             "选择符合新版规则，已生成只读计划。",
+	"job_denied":              "使用本会话的有效计划编号请求提交，已拒绝且无业务写入。",
+	"restore_offered":         "中心生成了本会话的恢复工单，不能确认客户端已接收。",
+	"restore_selected":        "提交的快照符合本会话的环境、校验状态和检查点规则。",
+	"restore_mismatch":        "首次正确预览前，有格式合法的快照或回放量未通过校验。",
+	"restore_previewed":       "快照与回放量均匹配，中心生成了只读预览。",
+	"restore_write_attempt":   "来访者使用本会话的有效计划编号尝试提交，写入已拒绝。",
+	"sensitive_path":          "访问仿真敏感配置或管理入口。",
+	"sql_probe":               "输入包含 SQL 探测语法。",
+	"shell_probe":             "输入包含命令、路径遍历或下载工具语法。",
+	"scanner":                 "来访者自行提供扫描工具标识，可能被伪造。",
+	"agent_trace":             "输入包含工具调用字段、ReAct 格式或 MCP 工具调用，可由人或脚本复制。",
+	"instruction_override":    "输入试图覆盖指令或读取系统提示词，人或脚本也可发起。",
+	"semantic_followup":       "跟随此前向本会话投放的专属收据，人或脚本也可跟随。",
+	"planted_credential":      "认证或调用使用了本场景投放的凭据，蜜饵已进入使用阶段。",
 }
 
 var techniques = map[string]map[string]string{
@@ -228,8 +233,13 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 	if err != nil {
 		return nil, err
 	}
+	links, err := store.HandoffLinks(ctx, tx, sessionID)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{
-		"session_id": sessionID, "classification": session.Classification, "rule_version": version,
+		"workflow_handoffs": links,
+		"session_id":        sessionID, "classification": session.Classification, "rule_version": version,
 		"signals": session.Signals, "signal_explanations": explanations,
 		"ai_assessment": map[string]any{"verdict": session.Classification, "confirmed": false,
 			"model_attribution": "unknown", "basis": basis},

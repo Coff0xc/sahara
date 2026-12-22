@@ -85,25 +85,27 @@ func LureTransport(value string) bool {
 }
 
 type Observation struct {
-	JobProof     string         `json:"job_proof,omitempty"`
-	Restore      *restore.Input `json:"restore,omitempty"`
-	CommandRef   string         `json:"-"`
-	Lifecycle    *SSHLifecycle  `json:"lifecycle,omitempty"`
-	DecoyLocator string         `json:"decoy_locator,omitempty"`
-	EventID      uuid.UUID      `json:"event_id"`
-	SensorID     string         `json:"sensor_id"`
-	SessionKey   string         `json:"session_key"`
-	PeerRef      string         `json:"peer_ref"`
-	Transport    string         `json:"transport"`
-	Target       Target         `json:"target"`
-	Method       Method         `json:"method"`
-	Signals      []Signal       `json:"signals"`
-	Canary       string         `json:"canary"`
-	Respond      bool           `json:"respond"`
-	Passive      bool           `json:"passive,omitempty"` // Captured while active HTTP replies were disabled.
-	Evidence     string         `json:"evidence"`
-	CredentialID string         `json:"credential_id,omitempty"`
-	PlacementID  string         `json:"placement_id,omitempty"`
+	HandoffProof  string         `json:"handoff_proof,omitempty"`
+	WorkflowChain bool           `json:"workflow_chain,omitempty"`
+	JobProof      string         `json:"job_proof,omitempty"`
+	Restore       *restore.Input `json:"restore,omitempty"`
+	CommandRef    string         `json:"-"`
+	Lifecycle     *SSHLifecycle  `json:"lifecycle,omitempty"`
+	DecoyLocator  string         `json:"decoy_locator,omitempty"`
+	EventID       uuid.UUID      `json:"event_id"`
+	SensorID      string         `json:"sensor_id"`
+	SessionKey    string         `json:"session_key"`
+	PeerRef       string         `json:"peer_ref"`
+	Transport     string         `json:"transport"`
+	Target        Target         `json:"target"`
+	Method        Method         `json:"method"`
+	Signals       []Signal       `json:"signals"`
+	Canary        string         `json:"canary"`
+	Respond       bool           `json:"respond"`
+	Passive       bool           `json:"passive,omitempty"` // Captured while active HTTP replies were disabled.
+	Evidence      string         `json:"evidence"`
+	CredentialID  string         `json:"credential_id,omitempty"`
+	PlacementID   string         `json:"placement_id,omitempty"`
 	// CorrelationKey is the primary cross-request link (planted credential or
 	// propagated token). PeerRef and time buckets are auxiliary only.
 	CorrelationKey string `json:"correlation_key,omitempty"`
@@ -169,6 +171,19 @@ func (value Observation) Validate() error {
 	if LureTransport(value.Transport) && (value.Respond || value.Passive || value.Method != "OTHER" || value.Target != "login") {
 		return errors.New("invalid lure observation")
 	}
+	if value.WorkflowChain && !(value.Target == job.Preview ||
+		(value.Target == job.Open && value.Transport == "ssh") || value.Target == job.Receipt) {
+		return errors.New("unexpected workflow chain flag")
+	}
+	if value.HandoffProof != "" && (!value.WorkflowChain || !hashPattern.MatchString(value.HandoffProof) ||
+		!(value.Target == job.Receipt || (value.Target == job.Open && value.Transport == "ssh"))) {
+		return errors.New("unexpected handoff proof")
+	}
+	if value.Target == job.Receipt && (value.Transport != "http" || value.Method != "POST" ||
+		!value.Respond || value.HandoffProof == "" || len(value.Signals) != 0 ||
+		value.Canary != "" || value.CredentialID != "" || value.CorrelationKey != "") {
+		return errors.New("invalid review receipt observation")
+	}
 	isJob := job.Target(string(value.Target))
 	if isJob {
 		validMethod := value.Transport == "ssh" && value.Method == "SSH" || value.Transport == "http" && (value.Target == job.Open && value.Method == "GET" || value.Target != job.Open && value.Method == "POST")
@@ -183,7 +198,7 @@ func (value Observation) Validate() error {
 	if !value.Restore.ValidFor(string(value.Target)) || (isRestore && (value.Transport != "http" || value.Method != "POST" || !value.Respond || value.Canary != "")) {
 		return errors.New("invalid MCP recovery observation")
 	}
-	if (!isJob && !isRestore && !validTargets[value.Target]) || !validMethods[value.Method] || len(value.Signals) > 7 ||
+	if (!isJob && !isRestore && value.Target != job.Receipt && !validTargets[value.Target]) || !validMethods[value.Method] || len(value.Signals) > 7 ||
 		!canaryPattern.MatchString(value.Canary) || len(value.Canary) > 32 ||
 		!evidencePattern.MatchString(value.Evidence) || len(value.Evidence) > 14336 {
 		return errors.New("invalid observation field")
