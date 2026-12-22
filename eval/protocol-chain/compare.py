@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import http.cookiejar
 import json
+import os
 import re
 import signal
 import socket
@@ -44,6 +45,19 @@ def redact(value):
     return json.loads(clean(json.dumps(value)))
 
 
+def stop_deployment(proc, timeout=30):
+    if proc.poll() is not None:
+        return
+    proc.send_signal(signal.SIGTERM)
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait(timeout=5)
+        raise
+
+
 @contextlib.contextmanager
 def deployment(bin_dir, variant, scratch, prepare=None, initialize=True):
     state = scratch / variant
@@ -78,9 +92,7 @@ def deployment(bin_dir, variant, scratch, prepare=None, initialize=True):
             with sqlite3.connect(state / "control/data/control.db", timeout=8) as db:
                 yield db, key
         finally:
-            if proc.poll() is None:
-                proc.send_signal(signal.SIGTERM)
-                proc.wait(timeout=30)
+            stop_deployment(proc)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

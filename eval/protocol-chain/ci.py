@@ -11,7 +11,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from compare import Client, EXPORT, deployment, trial
+from compare import Client, EXPORT, deployment, stop_deployment, trial
 from report import report
 
 
@@ -37,6 +37,18 @@ def historical():
                 require(message in str(exc), "unexpected invalid-cohort diagnostic")
             else:
                 raise AssertionError("invalid cohort accepted")
+
+
+def check_cleanup():
+    worker = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready', flush=True); time.sleep(30)"
+    with subprocess.Popen([sys.executable, "-c", worker], stdout=subprocess.PIPE, start_new_session=True) as proc:
+        require(proc.stdout.readline() == b"ready\n", "cleanup fixture did not start")
+        try:
+            stop_deployment(proc, timeout=0.2)
+        except subprocess.TimeoutExpired:
+            require(proc.poll() is not None, "unresponsive worker was left alive")
+        else:
+            raise AssertionError("cleanup fixture unexpectedly handled SIGTERM")
 
 
 def management(state, path, method="GET"):
@@ -193,6 +205,7 @@ def main():
                "stage": "historical", "passed": []}
     try:
         historical()
+        check_cleanup()
         results["passed"].append("historical")
         live(binaries, results)
         results["stage"] = "complete"
