@@ -29,6 +29,13 @@ const (
 	Stable  = "job_stable"
 )
 
+// DecisionSignals is the stable vocabulary shared by protocol implementations,
+// session filters, investigation and the workbench.
+func DecisionSignals() []string {
+	return []string{Offered, Listed, Revised, Changed, Stable, Miss, Retry, Old, Matched, Denied,
+		SSHOffered, SSHJoined, MCPOffered, MCPJoined, FullReview}
+}
+
 func Target(t string) bool { return t == Open || t == List || t == Preview || t == Submit }
 
 var refPattern = regexp.MustCompile("^[0-9a-f]{32}$")

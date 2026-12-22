@@ -61,6 +61,9 @@ type Task struct {
 }
 
 func EventStages(event Event) []string {
+	if event.EvidenceSource == "behavior_marker" {
+		return []string{}
+	}
 	if event.EvidenceSource == "ssh_lifecycle" {
 		if event.Failure == "timeout" {
 			return []string{Timeout}

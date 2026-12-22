@@ -16,6 +16,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/nodes"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/workflow"
 )
 
 var ErrNotFound = errors.New("record not found")
@@ -245,7 +246,12 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 	if err != nil {
 		return nil, err
 	}
+	behavior := make([]workflow.Behavior, 0, len(tasks))
+	for _, task := range tasks {
+		behavior = append(behavior, workflow.EvaluateBehavior(task))
+	}
 	return map[string]any{
+		"workflow_behavior": behavior,
 		"workflow_tasks":    tasks,
 		"workflow_handoffs": links,
 		"session_id":        sessionID, "classification": session.Classification, "rule_version": version,

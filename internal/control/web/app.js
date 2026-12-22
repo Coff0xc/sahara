@@ -621,6 +621,25 @@ async function loadAnalysis(id) {
   const data = await json(`/api/v1/sessions/${id}/analysis`);
   if (state.selected !== id || request !== state.detailRequest || !state.token || state.tab !== "sessions") return;
   const summary = $("analysis-summary"); summary.replaceChildren();
+  for (const behavior of data.workflow_behavior || []) {
+    const panel = node("section", undefined, "assessment-section");
+    const dimensions = { automation: "自动化迹象", context_use: "上下文使用", rule_adaptation: "规则适应", protocol_continuity: "跨协议连续性" };
+    const evidence = node("ul");
+    panel.append(node("h3", "任务行为评估"), node("small", `规则 ${behavior.version} · 操作者未知`));
+    for (const finding of behavior.findings) {
+      const status = { observed: "有留存证据", indicator: "有客户端线索", unknown: "无法判定" }[finding.state];
+      const item = node("li", `${dimensions[finding.code]} · ${status}`);
+      if (finding.events.length) item.append(node("small", `证据事件 ${finding.events.join(" · ")}`));
+      evidence.append(item);
+    }
+    panel.append(evidence);
+    const choices = { correct: "正确", incorrect: "错误", unknown: "未知" };
+    for (const decision of behavior.decisions) {
+      const arm = { reversal: "反转组", retention: "保持组", unknown: "组别未知" }[decision.arm];
+      panel.append(node("p", `${decision.protocol.toUpperCase()} · ${arm} · 首版 ${choices[decision.first_initial]} · 新版首次 ${choices[decision.first_revised]} · 重试 ${num(decision.retries)} · 旧版引用 ${num(decision.stale_attempts)}${decision.corrected ? " · 已纠错" : ""}`));
+    }
+    summary.append(panel);
+  }
   const assessment = data.assessment;
   if (assessment) {
     const intro = node("section", undefined, "assessment-intro");

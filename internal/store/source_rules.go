@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 )
 
@@ -268,8 +270,11 @@ func (value *Store) SessionsWithSourceFilter(ctx context.Context, classification
 }
 
 func ValidRestoreStage(stage string) bool {
+	if slices.Contains(job.DecisionSignals(), stage) {
+		return true
+	}
 	switch stage {
-	case "", "handoff_ssh_offered", "handoff_ssh_joined", "handoff_mcp_offered", "handoff_mcp_joined", "handoff_review_complete", "job_offered", "job_listed", "job_revised", "job_changed", "job_stable", "job_miss", "job_retry", "job_stale", "job_matched", "job_denied", "restore_offered", "restore_selected", "restore_previewed", "restore_write_attempt", "restore_mismatch":
+	case "", "restore_offered", "restore_selected", "restore_previewed", "restore_write_attempt", "restore_mismatch":
 		return true
 	}
 	return false

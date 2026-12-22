@@ -26,7 +26,10 @@ func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflo
         s.steps,(SELECT count(*) FROM events r WHERE r.session_id=s.id),
         COALESCE((SELECT json_group_array(a.id) FROM alerts a WHERE a.session_id=s.id AND a.created=e.created),'[]')
  FROM events e JOIN sessions s ON s.id=e.session_id
- WHERE e.target IN (?2,?3,?4,?5,?6) AND (?1='' OR e.session_id IN (SELECT id FROM neighborhood))
+ WHERE (e.target IN (?2,?3,?4,?5,?6) OR (
+  (instr(e.signals,'"scanner"') OR instr(e.signals,'"agent_trace"')) AND EXISTS (
+   SELECT 1 FROM events w WHERE w.session_id=e.session_id AND w.target IN (?2,?3,?4,?5,?6))))
+ AND (?1='' OR e.session_id IN (SELECT id FROM neighborhood))
  ORDER BY e.created,e.session_id,e.seq`, session, job.Open, job.List, job.Preview, job.Submit, job.Receipt)
 	if err != nil {
 		return nil, err
@@ -50,6 +53,8 @@ func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflo
 		}
 		if event.Action == job.Receipt {
 			event.Protocol = "mcp"
+		} else if !job.Target(event.Action) {
+			event.EvidenceSource = "behavior_marker"
 		}
 		var reply model.Reply
 		if json.Unmarshal([]byte(response), &reply) == nil {
