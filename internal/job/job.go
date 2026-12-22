@@ -95,6 +95,10 @@ func Window(key, scope string) string {
 }
 
 func Decide(key, window, protocol, service, target, proof string, prior []string) Result {
+	return ReviewDefinition().Decide(key, window, protocol, service, target, proof, prior)
+}
+
+func (d Definition) Decide(key, window, protocol, service, target, proof string, prior []string) Result {
 	id := func(label string) string {
 		mac := hmac.New(sha256.New, []byte(key))
 		mac.Write([]byte(window + ":" + protocol + ":" + label))
@@ -103,12 +107,13 @@ func Decide(key, window, protocol, service, target, proof string, prior []string
 	seen := func(s string) bool { return slices.Contains(prior, s) }
 	valid := func(ref, choice string) bool { want, ok := Proof(target, ref, choice); return ok && proof == want }
 	ticket, plan := id("ticket"), id("plan")
-	task, metric, next := "report export", "archive_mb", "POST /api/v2/exports/list {ticket}"
+	view := d.View(protocol)
+	next := "POST /api/v2/exports/list {ticket}"
 	if protocol == "ssh" {
-		task, metric, next = "replica maintenance", "load_pct", "opsctl list TICKET"
+		next = "opsctl list TICKET"
 	}
 	if target == Open {
-		return response(200, map[string]string{"service": service, "task": task, "ticket": ticket, "scope": "preview_only", "next": next}, Offered)
+		return response(200, map[string]string{"service": service, "task": view.Task, "ticket": ticket, "scope": "preview_only", "next": next}, Offered)
 	}
 	unknown := response(409, map[string]string{"error": "invalid_reference_or_stage"})
 	if !seen(Offered) {
@@ -143,7 +148,7 @@ func Decide(key, window, protocol, service, target, proof string, prior []string
 		if revised {
 			revision = id("revised")
 		}
-		return Board{revision, metric, priority, options}
+		return Board{revision, view.Metric, priority, options}
 	}
 	document := func(revised bool) map[string]any {
 		hint := "POST /api/v2/exports/preview {revision, choice}"

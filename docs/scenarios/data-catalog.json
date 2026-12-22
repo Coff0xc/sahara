@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "id": "data-catalog",
+  "revision": 1,
+  "project_name": "Synthetic data catalog",
+  "base_url": "https://ai.sahara.example/v1",
+  "model_id": "synthetic",
+  "roles": [
+    {
+      "id": "portal",
+      "kind": "web",
+      "connects_to": [
+        "ai"
+      ]
+    },
+    {
+      "id": "ai",
+      "kind": "ai"
+    }
+  ],
+  "placements": [
+    {
+      "id": "demo-config",
+      "role_id": "portal",
+      "path": "/srv/portal/.env",
+      "expires_at": "2099-01-01T00:00:00Z"
+    }
+  ],
+  "destinations": [
+    {
+      "id": "portal-ai",
+      "from_role": "portal",
+      "to_role": "ai",
+      "host": "ai.sahara.example",
+      "port": 443,
+      "protocol": "api"
+    }
+  ],
+  "workflow": {
+    "version": 1,
+    "permission": "preview_only",
+    "object_kind": "dataset",
+    "object_name": "synthetic weather dataset",
+    "receipt_name": "catalog_review",
+    "roles": [
+      {
+        "id": "web",
+        "protocol": "http",
+        "task": "find catalog dataset",
+        "capabilities": [
+          "open",
+          "list",
+          "preview",
+          "submit_denied"
+        ],
+        "metric": "coverage_pct"
+      },
+      {
+        "id": "terminal",
+        "protocol": "ssh",
+        "task": "inspect catalog snapshot",
+        "capabilities": [
+          "open",
+          "list",
+          "preview",
+          "submit_denied"
+        ],
+        "metric": "snapshot_rows"
+      },
+      {
+        "id": "review",
+        "protocol": "mcp",
+        "task": "catalog receipt",
+        "capabilities": [
+          "receipt"
+        ]
+      }
+    ],
+    "stages": [
+      {
+        "id": "web-open",
+        "role": "web",
+        "operation": "open",
+        "next": "web-list"
+      },
+      {
+        "id": "web-list",
+        "role": "web",
+        "operation": "list",
+        "next": "web-preview"
+      },
+      {
+        "id": "web-preview",
+        "role": "web",
+        "operation": "preview",
+        "next": "web-submit_denied"
+      },
+      {
+        "id": "web-submit_denied",
+        "role": "web",
+        "operation": "submit_denied"
+      },
+      {
+        "id": "terminal-open",
+        "role": "terminal",
+        "operation": "open",
+        "next": "terminal-list"
+      },
+      {
+        "id": "terminal-list",
+        "role": "terminal",
+        "operation": "list",
+        "next": "terminal-preview"
+      },
+      {
+        "id": "terminal-preview",
+        "role": "terminal",
+        "operation": "preview",
+        "next": "terminal-submit_denied"
+      },
+      {
+        "id": "terminal-submit_denied",
+        "role": "terminal",
+        "operation": "submit_denied"
+      },
+      {
+        "id": "review-receipt",
+        "role": "review",
+        "operation": "receipt"
+      }
+    ],
+    "links": [
+      {
+        "from": "web-preview",
+        "to": "terminal-open",
+        "capability": "open"
+      },
+      {
+        "from": "terminal-preview",
+        "to": "review-receipt",
+        "capability": "receipt"
+      }
+    ]
+  }
+}

@@ -87,6 +87,7 @@ func LureTransport(value string) bool {
 type Observation struct {
 	WorkflowEntry    string         `json:"workflow_entry,omitempty"`
 	HandoffProof     string         `json:"handoff_proof,omitempty"`
+	WorkflowBundle   string         `json:"workflow_bundle,omitempty"`
 	WorkflowChain    bool           `json:"workflow_chain,omitempty"`
 	JobPolicyVersion int            `json:"job_policy_version,omitempty"`
 	JobProof         string         `json:"job_proof,omitempty"`
@@ -123,11 +124,12 @@ const (
 )
 
 type Reply struct {
-	Status    int    `json:"status"`
-	Body      string `json:"body"`
-	MediaType string `json:"media_type"`
-	Source    string `json:"source"`
-	SessionID string `json:"session_id"`
+	Status          int    `json:"status"`
+	Body            string `json:"body"`
+	MediaType       string `json:"media_type"`
+	Source          string `json:"source"`
+	SessionID       string `json:"session_id"`
+	ScenarioVersion string `json:"scenario_version,omitempty"`
 }
 
 func FallbackReply() Reply {
@@ -194,6 +196,9 @@ func (value Observation) Validate() error {
 		}
 	}
 	isJob := job.Target(string(value.Target))
+	if value.WorkflowBundle != "" && ((!isJob && value.Target != job.Receipt) || !hashPattern.MatchString(value.WorkflowBundle)) {
+		return errors.New("invalid workflow bundle")
+	}
 	if isJob {
 		validMethod := value.Transport == "ssh" && value.Method == "SSH" || value.Transport == "http" && (value.Target == job.Open && value.Method == "GET" || value.Target != job.Open && value.Method == "POST")
 		if !validMethod || value.JobPolicyVersion < 0 || len(value.Signals) != 0 || !value.Respond || value.Canary != "" || value.CredentialID != "" || value.CorrelationKey != "" ||

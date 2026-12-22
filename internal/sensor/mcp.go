@@ -242,6 +242,9 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 	observation.Restore = restoreInput
 	observation.HandoffProof = handoffProof
 	observation.WorkflowChain = target == job.Receipt
+	if target == job.Receipt {
+		observation.WorkflowBundle = value.workflowBundle()
+	}
 	observation.Respond = target == restore.Tools || (message.Method == "tools/call" && rpcCode == 0 && !toolError)
 	summary := "POST /mcp method=" + safeMethod(message.Method)
 	if message.Method == "tools/call" {

@@ -26,8 +26,14 @@ import (
 )
 
 func runScenario(args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 || args[0] != "generate" {
-		return errors.New("scenario requires generate")
+	if len(args) == 0 {
+		return errors.New("scenario requires generate, preview or diff")
+	}
+	if args[0] == "preview" || args[0] == "diff" {
+		return inspectScenarioWorkflow(args, stdout, stderr)
+	}
+	if args[0] != "generate" {
+		return errors.New("scenario requires generate, preview or diff")
 	}
 	flags := flag.NewFlagSet("scenario generate", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -39,16 +45,7 @@ func runScenario(args []string, stdout, stderr io.Writer) error {
 	if flags.NArg() != 0 || *specPath == "" || *output == "" {
 		return errors.New("--spec and --output are required")
 	}
-	file, err := os.Open(*specPath)
-	if err != nil {
-		return err
-	}
-	raw, err := io.ReadAll(io.LimitReader(file, 256<<10+1))
-	file.Close()
-	if err != nil || len(raw) > 256<<10 {
-		return errors.New("scenario specification is unreadable or oversized")
-	}
-	spec, err := scenario.DecodeSpec(raw)
+	spec, err := readScenarioSpec(*specPath)
 	if err != nil {
 		return err
 	}
@@ -77,6 +74,59 @@ func runScenario(args []string, stdout, stderr io.Writer) error {
 	}
 	_, err = fmt.Fprintf(stdout, "Generated scenario %s revision %d with %d placements in %s. No credentials printed.\n", spec.ID, spec.Revision, len(spec.Placements), *output)
 	return err
+}
+
+func readScenarioSpec(filename string) (scenario.Spec, error) {
+	file, err := os.Open(filename)
+	if err != nil {
+		return scenario.Spec{}, err
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, 256<<10+1))
+	if err != nil || len(raw) > 256<<10 {
+		return scenario.Spec{}, errors.New("scenario specification is unreadable or oversized")
+	}
+	return scenario.DecodeSpec(raw)
+}
+
+func inspectScenarioWorkflow(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("scenario "+args[0], flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	filename := flags.String("spec", "", "scenario specification")
+	against := flags.String("against", "", "scenario specification to compare")
+	if err := flags.Parse(args[1:]); err != nil {
+		return err
+	}
+	diff := args[0] == "diff"
+	if flags.NArg() != 0 || *filename == "" || diff != (*against != "") {
+		return errors.New("preview requires --spec; diff requires --spec and --against")
+	}
+	spec, err := readScenarioSpec(*filename)
+	if err != nil {
+		return err
+	}
+	preview, err := scenario.PreviewWorkflow(spec)
+	if err != nil {
+		return err
+	}
+	encoder := json.NewEncoder(stdout)
+	encoder.SetIndent("", "  ")
+	if !diff {
+		return encoder.Encode(preview)
+	}
+	previousSpec, err := readScenarioSpec(*against)
+	if err != nil {
+		return err
+	}
+	previous, err := scenario.PreviewWorkflow(previousSpec)
+	if err != nil {
+		return err
+	}
+	changes, err := scenario.CompareWorkflows(previous, preview)
+	if err != nil {
+		return err
+	}
+	return encoder.Encode(map[string]any{"before": previous, "after": preview, "changed_fields": changes})
 }
 
 func loadScenarioBundle(file string) (*scenario.Bundle, error) {

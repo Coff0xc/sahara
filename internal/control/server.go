@@ -27,7 +27,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
-const Version = "2.12.0-dev"
+const Version = "2.13.0-dev"
 
 var ErrAlreadyServed = errors.New("control server has already been served")
 

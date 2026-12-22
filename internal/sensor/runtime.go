@@ -99,23 +99,24 @@ type Runtime struct {
 	listening                  atomic.Bool
 	controlRefreshes           atomic.Uint64
 
-	operation         chan struct{}
-	replaySlot        int
-	waitingMu         sync.Mutex
-	waiting           map[uuid.UUID]chan model.Reply
-	stateMu           sync.RWMutex
-	policy            model.Policy
-	seen              time.Time
-	policySource      string
-	scenarioSHA256    string
-	scenarioID        string
-	scenarioRevision  int
-	cachedPolicyValid bool
-	directives        map[string]Directive
-	narrativePack     *narrative.Pack
-	narrativeProfile  string
-	scenarioBundle    *scenario.Bundle
-	scenarioRoleID    string
+	operation              chan struct{}
+	replaySlot             int
+	waitingMu              sync.Mutex
+	waiting                map[uuid.UUID]chan model.Reply
+	stateMu                sync.RWMutex
+	policy                 model.Policy
+	seen                   time.Time
+	policySource           string
+	scenarioSHA256         string
+	scenarioWorkflowSHA256 string
+	scenarioID             string
+	scenarioRevision       int
+	cachedPolicyValid      bool
+	directives             map[string]Directive
+	narrativePack          *narrative.Pack
+	narrativeProfile       string
+	scenarioBundle         *scenario.Bundle
+	scenarioRoleID         string
 
 	metricsMu sync.Mutex
 	now       func() time.Time
@@ -224,6 +225,7 @@ func (value *Runtime) SetScenarioBundle(bundle *scenario.Bundle, roleID string) 
 	scenarioID := ""
 	scenarioRevision := 0
 	var credentials []scenario.Credential
+	workflowDigest := ""
 	if bundle != nil {
 		computed, err := scenario.BundleDigest(bundle)
 		if err != nil {
@@ -232,6 +234,7 @@ func (value *Runtime) SetScenarioBundle(bundle *scenario.Bundle, roleID string) 
 		digest = computed
 		scenarioID = bundle.Spec.ID
 		scenarioRevision = bundle.Spec.Revision
+		workflowDigest = scenario.WorkflowDigest(bundle.Spec.Workflow)
 		credentials = append([]scenario.Credential(nil), bundle.Credentials...)
 	}
 	value.stateMu.Lock()
@@ -244,6 +247,7 @@ func (value *Runtime) SetScenarioBundle(bundle *scenario.Bundle, roleID string) 
 	value.scenarioBundle = bundle
 	value.scenarioRoleID = roleID
 	value.scenarioSHA256 = digest
+	value.scenarioWorkflowSHA256 = workflowDigest
 	value.scenarioID = scenarioID
 	value.scenarioRevision = scenarioRevision
 	value.Credentials = credentials
@@ -291,6 +295,7 @@ func (value *Runtime) SetLoadedScenario(bundle *scenario.Bundle) error {
 	wasControlFresh := value.policySource == "control" && now.Sub(value.seen) >= 0 && now.Sub(value.seen) <= policyStaleAfter &&
 		(value.policy.ExpiresAt == nil || *value.policy.ExpiresAt > float64(now.Unix()))
 	value.scenarioSHA256 = digest
+	value.scenarioWorkflowSHA256 = scenario.WorkflowDigest(bundle.Spec.Workflow)
 	value.scenarioID = bundle.Spec.ID
 	value.scenarioRevision = bundle.Spec.Revision
 	value.cachedPolicyValid = false
@@ -500,19 +505,23 @@ func (value *Runtime) Synchronize(ctx context.Context) error {
 }
 
 type scenarioLoadedReport struct {
-	ScenarioID string `json:"scenario_id"`
-	Revision   int    `json:"revision"`
-	SHA256     string `json:"sha256"`
+	ScenarioID     string `json:"scenario_id"`
+	Revision       int    `json:"revision"`
+	SHA256         string `json:"sha256"`
+	WorkflowSHA256 string `json:"workflow_sha256,omitempty"`
 }
 
 // reportLoadedScenario is best-effort and does not block policy refresh or
 // durable event delivery when no admin assignment exists.
 func (value *Runtime) reportLoadedScenario(ctx context.Context) {
-	scenarioID, revision, digest := value.loadedScenarioIdentity()
-	if scenarioID == "" {
+	value.stateMu.RLock()
+	report := scenarioLoadedReport{ScenarioID: value.scenarioID, Revision: value.scenarioRevision,
+		SHA256: value.scenarioSHA256, WorkflowSHA256: value.scenarioWorkflowSHA256}
+	value.stateMu.RUnlock()
+	if report.ScenarioID == "" {
 		return
 	}
-	body, err := json.Marshal(scenarioLoadedReport{ScenarioID: scenarioID, Revision: revision, SHA256: digest})
+	body, err := json.Marshal(report)
 	if err != nil {
 		slog.Warn("scenario_deployment_report_failed", "component", "sensor", "error_class", "encode")
 		return

@@ -38,6 +38,7 @@ func (v *Runtime) JobPolicy() (model.Policy, bool) {
 func (v *Runtime) DeliverJob(ctx context.Context, peer string, obs model.Observation, proof, raw string) (model.Reply, error) {
 	obs.Respond = true
 	obs.JobProof = proof
+	obs.WorkflowBundle = v.workflowBundle()
 	sealed, err := evidence.Capture(v.Config.EvidenceKey, peer, obs.Transport, obs.Transport+" "+string(obs.Target), raw, obs.EventID, obs.SensorID, nil)
 	if err != nil {
 		return model.Reply{}, err
@@ -256,4 +257,13 @@ func (v *Runtime) withWorkflowEntry(w http.ResponseWriter, path string, r *http.
 		end = "</html>"
 	}
 	return strings.Replace(body, end, entry+end, 1)
+}
+
+func (v *Runtime) workflowBundle() string {
+	v.stateMu.RLock()
+	defer v.stateMu.RUnlock()
+	if v.scenarioWorkflowSHA256 == "" {
+		return ""
+	}
+	return v.scenarioSHA256
 }

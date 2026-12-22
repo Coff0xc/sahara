@@ -13,7 +13,7 @@ RUN mkdir -p /out/data     && touch /out/data/.keep     && CGO_ENABLED=0 GOOS=$T
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 WORKDIR /
-LABEL org.opencontainers.image.version="2.12.0-dev"
+LABEL org.opencontainers.image.version="2.13.0-dev"
 COPY --from=build --chown=10001:10001 /out/sahara /sahara
 COPY --from=build --chown=10001:10001 /out/data /data
 COPY --from=build --chown=10001:10001 /out/data /ai-data

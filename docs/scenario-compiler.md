@@ -66,3 +66,21 @@ schema 12 新增 `scenario_assignments`，通过管理员 API 为一个 scenario
 - 真实多机部署、真实网络隔离、跨主机防火墙：未测。
 - 真实 SSH 客户端穿越多节点的完整会话：验收用进程级记录，不是公网 TCP。
 - `mcp` 角色尚未参与验收链。
+
+## Read-only workflow releases (v2.13 development)
+
+A scenario may declare a `workflow` with HTTP, SSH and MCP roles, protocol capabilities, a bounded stage sequence, explicit cross-protocol links and synthetic business data. Version 1 selects only the installed review operations. `submit_denied` represents an authorization decision, and the submitted object stays unchanged. Existing specifications without a workflow keep the built-in review.
+
+Two synthetic specifications are available in [docs/scenarios](scenarios/). Preview and compare them offline. Preview emits only the effective workflow, its version and its definition digest. It does not generate a bundle or issue credentials.
+
+```sh
+sahara scenario preview --spec docs/scenarios/artifact-search.json
+sahara scenario preview --spec docs/scenarios/data-catalog.json
+sahara scenario diff --against revision-1.json --spec revision-2.json
+```
+
+Generate and verify the bundle with `sahara scenario generate` and `sahara scenario-verify`. An authenticated administrator publishes its explicit definition using `POST /api/v1/scenario-workflow-releases` with `{"spec":{...},"bundle_sha256":"..."}`. Use the digest printed by `scenario-verify`. Publishing is immutable by scenario ID and revision. Load and deploy the same bundle for HTTP, SSH and MCP processes of a node.
+
+To canary or promote a published workflow, assign the revision and bundle digest to individual nodes through `PUT /api/v1/scenarios/{scenario_id}/nodes/{node_id}/deployment` with the current `expected_version` (zero for initial assignment). Each node may have a single active workflow assignment. Confirm `desired_revision`, `reported_revision` and `applied_revision` with `GET /api/v1/scenario-deployments?scenario_id=...`. Matching bundle and workflow digests in an authenticated load report are required. Self-reports do not attest to remote paths or health. Workflow requests additionally carry the authenticated sensor's local bundle digest and fail closed while a new assignment is unapplied or a process still uses an older bundle.
+
+To revert, assign a lower published revision using `"rollback":true` and the current assignment version, then load that bundle again. Every assignment advances the generation, including a rollback to the same artifact used previously. Previous tickets and handoffs cannot resume in that generation. Existing task sessions receive a version-change response on further operations and must start a new task. A previously issued handoff from another generation is unavailable.

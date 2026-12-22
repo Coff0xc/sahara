@@ -23,6 +23,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Coff0xc/sahara/internal/job"
 )
 
 const SchemaVersion = 1
@@ -65,11 +67,12 @@ type Spec struct {
 	ProjectName   string `json:"project_name"`
 	BaseURL       string `json:"base_url"`
 	// AllowHTTP permits cleartext only on a loopback URL, for local testing.
-	AllowHTTP    bool          `json:"allow_http,omitempty"`
-	ModelID      string        `json:"model_id"`
-	Roles        []Role        `json:"roles"`
-	Placements   []Placement   `json:"placements"`
-	Destinations []Destination `json:"destinations,omitempty"`
+	AllowHTTP    bool            `json:"allow_http,omitempty"`
+	ModelID      string          `json:"model_id"`
+	Roles        []Role          `json:"roles"`
+	Placements   []Placement     `json:"placements"`
+	Destinations []Destination   `json:"destinations,omitempty"`
+	Workflow     *job.Definition `json:"workflow,omitempty"`
 }
 
 // Credential contains no plaintext key. Scenario and placement bindings are
@@ -108,6 +111,11 @@ func ValidModelID(value string) bool {
 func ValidTokenHash(value string) bool { return hashPattern.MatchString(value) }
 
 func (s Spec) Validate() error {
+	if s.Workflow != nil {
+		if err := s.Workflow.Validate(); err != nil {
+			return err
+		}
+	}
 	if s.SchemaVersion != SchemaVersion || !ValidID(s.ID) || s.Revision < 1 || s.Revision > 1_000_000 {
 		return errors.New("invalid scenario version or identity")
 	}
@@ -347,6 +355,11 @@ func cloneSpec(s Spec) Spec {
 		s.Roles[i].ConnectsTo = append([]string(nil), s.Roles[i].ConnectsTo...)
 	}
 	s.Placements = append([]Placement(nil), s.Placements...)
+	s.Destinations = append([]Destination(nil), s.Destinations...)
+	if s.Workflow != nil {
+		workflow := s.Workflow.Clone()
+		s.Workflow = &workflow
+	}
 	return s
 }
 

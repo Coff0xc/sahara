@@ -5,6 +5,11 @@ All notable changes to Sahara are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Version numbers are the `control.Version` string in `internal/control/server.go`.
 
+## Unreleased (v2.13.0 development)
+
+- Compile versioned read-only workflows with synthetic templates, offline preview, per-node canaries and audited rollback.
+- Identify development builds as `2.13.0-dev` and migrate the control database to schema 15.
+
 ## [Unreleased]
 
 - Reconstruct workflow tasks from verified handoffs, with shared task counts and explicit gaps in retained evidence.

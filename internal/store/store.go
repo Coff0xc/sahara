@@ -24,7 +24,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 14
+const SchemaVersion = 15
 
 const schema = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -302,7 +302,7 @@ func (value *Store) initialize(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, handoffSchema+riskSchema); err != nil {
+		if _, err = tx.ExecContext(ctx, handoffSchema+riskSchema+scenarioWorkflowSchema); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", SchemaVersion))

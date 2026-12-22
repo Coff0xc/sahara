@@ -14,19 +14,19 @@ import (
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
-func handoffScope(policy model.Policy) string {
+func handoffScope(policy model.Policy, deployment store.WorkflowDeployment) string {
 	scope := strconv.Itoa(policy.Version)
 	if policy.ExpiresAt != nil {
 		scope += ":" + strconv.FormatFloat(*policy.ExpiresAt, 'f', -1, 64)
 	}
-	return scope
+	return scope + deployment.Scope()
 }
 
 func handoffError() model.Reply {
 	return model.Reply{Status: 409, MediaType: "application/json", Source: "rules", Body: `{"error":"review_reference_unavailable"}`}
 }
 
-func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observation, policy model.Policy, session store.Session, now float64) (bool, bool, error) {
+func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observation, policy model.Policy, session store.Session, now float64, deployment store.WorkflowDeployment) (bool, bool, error) {
 	if e.NodeID == "" || (obs.JobPolicyVersion > 0 && obs.JobPolicyVersion != policy.Version) || !jobAllowed(policy, obs.SessionKey, true) {
 		return false, false, nil
 	}
@@ -42,10 +42,10 @@ func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observ
 	if e.HandoffReady != nil && !e.HandoffReady(e.NodeID, destination) {
 		return false, false, nil
 	}
-	return store.RedeemHandoff(ctx, tx, obs.HandoffProof, e.NodeID, destination, handoffScope(policy), obs.EventID.String(), now)
+	return store.RedeemHandoff(ctx, tx, obs.HandoffProof, e.NodeID, destination, handoffScope(policy, deployment), obs.EventID.String(), now)
 }
 
-func (e *Engine) offerHandoff(obs model.Observation, session store.Session, policy model.Policy, now float64, reply *model.Reply, signals []string) (*store.Handoff, []string, error) {
+func (e *Engine) offerHandoff(obs model.Observation, session store.Session, policy model.Policy, now float64, reply *model.Reply, signals []string, deployment store.WorkflowDeployment) (*store.Handoff, []string, error) {
 	if !obs.WorkflowChain || e.NodeID == "" || !slices.Contains(signals, job.Matched) || contains(session.Signals, job.Matched) {
 		return nil, signals, nil
 	}
@@ -57,7 +57,7 @@ func (e *Engine) offerHandoff(obs model.Observation, session store.Session, poli
 	if err := json.Unmarshal([]byte(reply.Body), &body); err != nil {
 		return nil, nil, err
 	}
-	if e.HandoffReady != nil && !e.HandoffReady(e.NodeID, destination) {
+	if !deployment.Definition.Allows(obs.Transport, destination) || (e.HandoffReady != nil && !e.HandoffReady(e.NodeID, destination)) {
 		body["handoff_unavailable"] = true
 		slog.Debug("workflow_handoff_unavailable", "destination", destination, "node_id", e.NodeID)
 		encoded, err := json.Marshal(body)
@@ -80,5 +80,5 @@ func (e *Engine) offerHandoff(obs model.Observation, session store.Session, poli
 		return nil, nil, err
 	}
 	reply.Body = string(encoded)
-	return &store.Handoff{Proof: proof, NodeID: e.NodeID, Destination: destination, Scope: handoffScope(policy), Origin: obs.EventID.String(), Expires: expires, FromHTTP: obs.Transport == "http" || contains(session.Signals, job.SSHJoined)}, append(signals, signal), nil
+	return &store.Handoff{Proof: proof, NodeID: e.NodeID, Destination: destination, Scope: handoffScope(policy, deployment), Origin: obs.EventID.String(), Expires: expires, FromHTTP: obs.Transport == "http" || contains(session.Signals, job.SSHJoined)}, append(signals, signal), nil
 }

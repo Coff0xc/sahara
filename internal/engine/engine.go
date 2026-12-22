@@ -59,6 +59,15 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 	}
 	var reply model.Reply
 	err = value.Store.Write(ctx, func(tx *sql.Tx) error {
+		isJob := job.Target(string(obs.Target))
+		isReceipt := obs.Target == job.Receipt
+		var deployment store.WorkflowDeployment
+		if isJob || isReceipt {
+			deployment, err = store.WorkflowDeploymentTx(ctx, tx, value.NodeID)
+			if err != nil {
+				return err
+			}
+		}
 		var lifecycleID int
 		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM ssh_lifecycle WHERE id=?", obs.EventID.String()).Scan(&lifecycleID); err != nil {
 			return err
@@ -94,20 +103,29 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 					reply = model.Reply{Status: 503, Body: "Service temporarily unavailable.\n", MediaType: "text/plain", Source: "fallback", SessionID: reply.SessionID}
 					return nil
 				}
-				if job.Target(string(obs.Target)) {
+				if (isJob || isReceipt) && (!deployment.Loaded || obs.WorkflowBundle != deployment.Bundle) {
+					id := reply.SessionID
+					reply = workflowError("scenario_changed")
+					reply.SessionID = id
+					return nil
+				}
+				if isJob {
 					current, ok, err := value.Store.SessionTx(ctx, tx, obs.SensorID, obs.SessionKey)
 					if err != nil {
 						return err
 					}
-					if !ok || !jobAllowed(policy, obs.SessionKey, contains(current.Signals, job.SSHJoined)) || !job.HasWindow(current.Targets, jobWindow(current, policy)) {
+					if !ok || !jobAllowed(policy, obs.SessionKey, contains(current.Signals, job.SSHJoined)) || !job.HasWindow(current.Targets, jobWindow(current, policy, deployment)) {
 						id := reply.SessionID
 						reply = restoreUnavailable()
+						if deployment.Generation > 0 && ok && contains(current.Signals, job.Offered) {
+							reply = workflowError("scenario_changed")
+						}
 						reply.SessionID = id
 					}
 					return nil
 				}
-				if obs.Target == job.Receipt {
-					valid, err := store.RetainedHandoff(ctx, tx, obs.EventID.String(), value.NodeID, handoffScope(policy), model.Epoch(time.Now()))
+				if isReceipt {
+					valid, err := store.RetainedHandoff(ctx, tx, obs.EventID.String(), value.NodeID, handoffScope(policy, deployment), model.Epoch(time.Now()))
 					if err != nil {
 						return err
 					}
@@ -181,11 +199,16 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				incoming = append(incoming, string(signal))
 			}
 		}
-		isJob := job.Target(string(obs.Target))
-		isReceipt := obs.Target == job.Receipt
 		var handoff *store.Handoff
-		if isReceipt || obs.HandoffProof != "" {
-			redeemed, fromHTTP, err := value.redeemHandoff(ctx, tx, obs, policy, session, now)
+		if (isJob || isReceipt) && (!deployment.Loaded || obs.WorkflowBundle != deployment.Bundle) {
+			code := "scenario_not_loaded"
+			if contains(session.Signals, job.Offered) || isReceipt || obs.HandoffProof != "" {
+				code = "scenario_changed"
+			}
+			reply = workflowError(code)
+		}
+		if reply.Status == 0 && (isReceipt || obs.HandoffProof != "") {
+			redeemed, fromHTTP, err := value.redeemHandoff(ctx, tx, obs, policy, session, now, deployment)
 			if err != nil {
 				return err
 			}
@@ -194,7 +217,15 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				reply = handoffError()
 				reply.SessionID = id
 			} else if isReceipt {
-				reply = model.Reply{Status: 200, Body: `{"review_status":"preview_ready","scope":"preview_only","receipt":"replica_review"}`, MediaType: "application/json", Source: "rules"}
+				receipt, err := json.Marshal(struct {
+					Status string `json:"review_status"`
+					Scope  string `json:"scope"`
+					Name   string `json:"receipt"`
+				}{"preview_ready", deployment.Definition.Permission, deployment.Definition.ReceiptName})
+				if err != nil {
+					return err
+				}
+				reply = model.Reply{Status: 200, Body: string(receipt), MediaType: "application/json", Source: "rules"}
 				incoming = append(incoming, job.MCPJoined)
 				if fromHTTP {
 					incoming = append(incoming, job.FullReview)
@@ -207,8 +238,8 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		if isJob && reply.Status == 0 {
 			var derived []string
 			var window string
-			reply, derived, window = jobReply(obs, session, policy, value.Persona.Service)
-			handoff, derived, err = value.offerHandoff(obs, session, policy, now, &reply, derived)
+			reply, derived, window = jobReply(obs, session, policy, value.Persona.Service, deployment)
+			handoff, derived, err = value.offerHandoff(obs, session, policy, now, &reply, derived, deployment)
 			if err != nil {
 				return err
 			}
@@ -216,6 +247,9 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 			if window != "" {
 				priorTargets = append(priorTargets, window)
 			}
+		}
+		if (isJob || isReceipt) && deployment.Generation > 0 {
+			reply.ScenarioVersion = deployment.Version
 		}
 		isRestore := restore.IsTarget(string(obs.Target))
 		if isRestore {

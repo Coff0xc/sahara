@@ -1,4 +1,4 @@
-VERSION ?= 2.12.0-dev
+VERSION ?= 2.13.0-dev
 IMAGE   ?= sahara:$(VERSION)
 GO      ?= go
 PKG     ?= ./cmd/sahara

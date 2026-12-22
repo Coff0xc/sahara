@@ -49,8 +49,12 @@ func validScenarioDigest(value string) bool {
 
 // AssignScenarioDesired records one desired scenario revision for an active
 // registered node. Creation uses expectedVersion=0; updates require the exact
-// current version and a strictly higher scenario revision.
+// current version. Published workflow releases can be explicitly rolled back.
 func (value *Store) AssignScenarioDesired(ctx context.Context, scenarioID, nodeID string, revision int, digest string, expectedVersion int) (ScenarioAssignment, error) {
+	return value.AssignScenarioRelease(ctx, scenarioID, nodeID, revision, digest, expectedVersion, false)
+}
+
+func (value *Store) AssignScenarioRelease(ctx context.Context, scenarioID, nodeID string, revision int, digest string, expectedVersion int, rollback bool) (ScenarioAssignment, error) {
 	if !scenarioIDPattern.MatchString(scenarioID) || nodeID == "" || revision < 1 || expectedVersion < 0 || !validScenarioDigest(digest) {
 		return ScenarioAssignment{}, ErrScenarioAssignmentInvalid
 	}
@@ -64,11 +68,35 @@ func (value *Store) AssignScenarioDesired(ctx context.Context, scenarioID, nodeI
 			return ErrScenarioAssignmentMissing
 		}
 		now := float64(time.Now().UnixNano()) / 1e9
+		var releaseDigest string
+		releaseErr := tx.QueryRowContext(ctx, `SELECT bundle_sha256 FROM scenario_workflow_releases
+		  WHERE scenario_id=? AND revision=?`, scenarioID, revision).Scan(&releaseDigest)
+		if releaseErr != nil && !errors.Is(releaseErr, sql.ErrNoRows) {
+			return releaseErr
+		}
+		published := releaseErr == nil
+		if published && releaseDigest != digest {
+			return ErrScenarioAssignmentConflict
+		}
+		if published {
+			var assigned bool
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM scenario_assignments a
+			  JOIN scenario_workflow_releases r ON r.scenario_id=a.scenario_id AND r.revision=a.desired_revision
+			  WHERE a.node_id=? AND a.scenario_id<>?)`, nodeID, scenarioID).Scan(&assigned)
+			if err != nil {
+				return err
+			}
+			if assigned {
+				return ErrScenarioAssignmentConflict
+			}
+		}
 		var currentRevision, currentVersion int
-		err := tx.QueryRowContext(ctx, `SELECT desired_revision,version FROM scenario_assignments
-          WHERE scenario_id=? AND node_id=?`, scenarioID, nodeID).Scan(&currentRevision, &currentVersion)
+		var currentPublished bool
+		err := tx.QueryRowContext(ctx, `SELECT desired_revision,version,
+		  EXISTS(SELECT 1 FROM scenario_workflow_releases r WHERE r.scenario_id=a.scenario_id AND r.revision=a.desired_revision)
+		  FROM scenario_assignments a WHERE scenario_id=? AND node_id=?`, scenarioID, nodeID).Scan(&currentRevision, &currentVersion, &currentPublished)
 		if errors.Is(err, sql.ErrNoRows) {
-			if expectedVersion != 0 {
+			if expectedVersion != 0 || rollback {
 				return ErrScenarioAssignmentConflict
 			}
 			result = ScenarioAssignment{ScenarioID: scenarioID, NodeID: nodeID, DesiredRevision: revision, DesiredSHA256: digest, Version: 1, UpdatedAt: now, Verification: "unavailable_without_path_evidence"}
@@ -77,7 +105,9 @@ func (value *Store) AssignScenarioDesired(ctx context.Context, scenarioID, nodeI
 		} else if err != nil {
 			return err
 		} else {
-			if expectedVersion != currentVersion || revision <= currentRevision {
+			if expectedVersion != currentVersion || (currentPublished && !published) ||
+				(!rollback && revision <= currentRevision) ||
+				(rollback && (!currentPublished || !published || revision >= currentRevision)) {
 				return ErrScenarioAssignmentConflict
 			}
 			result = ScenarioAssignment{ScenarioID: scenarioID, NodeID: nodeID, DesiredRevision: revision, DesiredSHA256: digest, Version: currentVersion + 1, UpdatedAt: now, Verification: "unavailable_without_path_evidence"}
@@ -97,7 +127,7 @@ func (value *Store) AssignScenarioDesired(ctx context.Context, scenarioID, nodeI
 			return err
 		}
 		return value.Audit(ctx, tx, "scenario_desired_assigned", map[string]any{
-			"scenario_id": scenarioID, "node_id": nodeID, "revision": revision, "sha256": digest, "version": result.Version,
+			"scenario_id": scenarioID, "node_id": nodeID, "revision": revision, "sha256": digest, "version": result.Version, "rollback": rollback,
 		})
 	})
 	return result, err
@@ -106,6 +136,10 @@ func (value *Store) AssignScenarioDesired(ctx context.Context, scenarioID, nodeI
 // ReportScenarioLoaded attributes the report to the authenticated node ID; a
 // stale revision or wrong digest is retained as reported state but not applied.
 func (value *Store) ReportScenarioLoaded(ctx context.Context, scenarioID, nodeID string, revision int, digest string) (ScenarioAssignment, error) {
+	return value.ReportScenarioWorkflowLoaded(ctx, scenarioID, nodeID, revision, digest, "")
+}
+
+func (value *Store) ReportScenarioWorkflowLoaded(ctx context.Context, scenarioID, nodeID string, revision int, digest, workflowDigest string) (ScenarioAssignment, error) {
 	if !scenarioIDPattern.MatchString(scenarioID) || nodeID == "" || revision < 1 || !validScenarioDigest(digest) {
 		return ScenarioAssignment{}, ErrScenarioAssignmentInvalid
 	}
@@ -128,7 +162,17 @@ func (value *Store) ReportScenarioLoaded(ctx context.Context, scenarioID, nodeID
 			}
 			return err
 		}
-		if revision < reportedRevision || (revision == reportedRevision && reportedDigest != "" && digest != reportedDigest && digest != desiredDigest) {
+		var expectedWorkflow string
+		releaseErr := tx.QueryRowContext(ctx, `SELECT workflow_sha256 FROM scenario_workflow_releases
+		  WHERE scenario_id=? AND revision=? AND bundle_sha256=?`, scenarioID, desiredRevision, desiredDigest).Scan(&expectedWorkflow)
+		if releaseErr != nil && !errors.Is(releaseErr, sql.ErrNoRows) {
+			return releaseErr
+		}
+		if revision == desiredRevision && digest == desiredDigest && expectedWorkflow != workflowDigest {
+			return ErrScenarioAssignmentConflict
+		}
+		if (revision < reportedRevision && (expectedWorkflow == "" || revision != desiredRevision)) ||
+			(revision == reportedRevision && reportedDigest != "" && digest != reportedDigest && digest != desiredDigest) {
 			return ErrScenarioAssignmentConflict
 		}
 		now := float64(time.Now().UnixNano()) / 1e9
