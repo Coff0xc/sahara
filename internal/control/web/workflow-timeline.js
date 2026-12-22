@@ -306,7 +306,7 @@ $("workflow-clear-filters").addEventListener("click", () => {
   openWorkflowTimeline();
 });
 $("workflow-reload").addEventListener("click", refreshWorkflowTimeline);
-$("open-workflow-timeline").addEventListener("click", () => { if (state.selected) openTab("workflow", state.selected); });
+$("open-workflow-timeline").addEventListener("click", () => { if (state.selected) openTab("workflow", {workflowSession: state.selected}); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) clearWorkflowTimeline(); });
 window.addEventListener("pagehide", clearWorkflowTimeline);
 workflowLocale();

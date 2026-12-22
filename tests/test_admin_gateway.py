@@ -213,7 +213,11 @@ async def test_https_admin_authentication_isolation_limits_and_private_logs():
                 await page.locator("#access-login button").click()
                 await expect(page.locator("#login-form")).to_be_visible()
                 await page.locator("#token").fill(env["TRAP_ADMIN_TOKEN"])
-                await page.locator("#login-form button").click()
+                async with page.expect_response(
+                    lambda response: response.url.endswith("/api/v1/overview")
+                    and response.status == 200
+                ):
+                    await page.locator("#login-form button").click()
                 await expect(page.locator("#workspace")).to_be_visible()
                 await page.locator("#logout").click()
                 await expect(page.locator("#login-form")).to_be_visible()

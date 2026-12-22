@@ -91,7 +91,11 @@ async function api(path, options = {}) {
         error.status = 401;
         throw error;
       }
-      if (response.status === 429) throw new Error("请求过于频繁，请稍候再试。已保存的配置不会丢失。");
+      if (response.status === 429) {
+        const error = new Error("请求过于频繁，请稍候再试。已保存的配置不会丢失。");
+        error.status = 429;
+        throw error;
+      }
       if (response.status === 409) { const error = await response.json(); throw new Error(error.detail?.code === "evidence_key_history_full" ? "该节点的 8 个历史证据密钥已满；本次轮换未执行，现有证据和密钥保持有效。请先完成证据备份并规划新节点迁移。" : error.detail?.code === "node_capacity_reached" ? "节点名额已满，请轮换已退役节点的凭据以复用该身份。" : error.detail?.code === "source_rule_version_conflict" ? "白名单规则已被其他操作更新，请刷新规则后重试。" : "记录已存在或数据版本已更新。请刷新后重试。"); }
       if (response.status === 503) { const error = await response.json(); throw new Error(error.detail?.code === "evidence_integrity_failed" ? "来源证据未通过完整性或密钥校验，暂时无法读取。请核对节点证据密钥与存储状态。" : error.detail?.code === "source_rule_capacity_reached" ? "白名单已达不同来源数量上限。仍可更新已有来源；新增来源需由维护者处理容量。" : "服务暂不可用，请检查控制端磁盘空间与运行状态。"); }
       throw new Error(`请求失败（${response.status}），请检查输入和服务状态。`);
@@ -105,15 +109,35 @@ async function api(path, options = {}) {
 }
 async function json(path, options) { const token = state.token; const data = await (await api(path, options)).json(); if (!token || token !== state.token) throw new Error("会话已退出，请重新连接。"); return data; }
 function signOut() { clearWorkflowTimeline(); $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); }
+async function loginOverview() {
+  const delays = [400, 800, 1600];
+  for (const delay of delays) {
+    try {
+      return await json("/api/v1/overview");
+    } catch (error) {
+      if (error.status !== 429) throw error;
+      $("login-error").textContent = "管理端暂时限流，正在重新连接…";
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+  return json("/api/v1/overview");
+}
 $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault(); const button = event.currentTarget.querySelector("button"); button.disabled = true;
   state.token = $("token").value.trim(); $("login-error").textContent = "";
-  try { const data = await json("/api/v1/overview"); $("token").value = ""; $("login").hidden = true; $("workspace").hidden = false; renderOverview(data); await openTab("overview"); }
+  try {
+    const overview = await loginOverview();
+    $("login-error").textContent = "";
+    $("token").value = "";
+    $("login").hidden = true;
+    $("workspace").hidden = false;
+    await openTab("overview", {overview});
+  }
   catch (error) { state.token = ""; $("login-error").textContent = error.message; }
   finally { button.disabled = false; }
 });
 $("logout").addEventListener("click", signOut);
-async function openTab(tab, workflowSession = "") {
+async function openTab(tab, {workflowSession = "", overview} = {}) {
   if (!Object.hasOwn(workspaceTitles, tab)) return;
   if (state.tab === "policy" || tab === "policy") invalidatePolicy();
   if (state.tab === "sessions" && tab !== "sessions") state.activityRequest++;
@@ -133,7 +157,7 @@ async function openTab(tab, workflowSession = "") {
   $("page-title").textContent = title; $("crumb").textContent = title; $("notice").hidden = true;
   $("page-description").textContent = workspaceDescriptions[tab];
   document.title = `Sahara · ${title}`;
-  try { if (tab === "workflow") { await openWorkflowTimeline(workflowSession); return; } if (tab === "sources") { await loadSourceRules(); return; } if (["policy", "sessions", "nodes", "agents", "operations"].includes(tab)) await loadNodes(); if (tab === "operations") {await loadOperations();return;} if (tab === "nodes") return; if (tab === "agents") { await loadAgentWorkspace(); return; } if (tab === "alerts") { await loadAlerts(); return; } if (tab === "policy") await loadPolicy(); else if (tab === "audit") await loadAudit(); else await refresh(); }
+  try { if (tab === "workflow") { await openWorkflowTimeline(workflowSession); return; } if (tab === "sources") { await loadSourceRules(); return; } if (["policy", "sessions", "nodes", "agents", "operations"].includes(tab)) await loadNodes(); if (tab === "operations") {await loadOperations();return;} if (tab === "nodes") return; if (tab === "agents") { await loadAgentWorkspace(); return; } if (tab === "alerts") { await loadAlerts(); return; } if (tab === "policy") await loadPolicy(); else if (tab === "audit") await loadAudit(); else if (tab === "overview" && overview) renderOverview(overview); else await refresh(); }
   catch (error) { notify(error.message, true); }
 }
 document.querySelectorAll(".nav-button").forEach((el) => el.addEventListener("click", () => openTab(el.dataset.tab)));

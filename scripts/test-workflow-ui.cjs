@@ -40,7 +40,7 @@ const overview = {
 };
 
 function fixture() {
-  const hooks = {wait: null, deny: false, sourceReads: 0};
+  const hooks = {wait: null, deny: false, sourceReads: 0, overviewThrottle: 0, overviewRequests: 0};
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     const file = assets[url.pathname];
@@ -58,7 +58,11 @@ function fixture() {
       return;
     }
     if (url.pathname === '/api/v1/overview') {
-      send(overview);
+      hooks.overviewRequests++;
+      if (hooks.overviewThrottle > 0) {
+        hooks.overviewThrottle--;
+        send({detail: {code: 'rate_limited'}}, 429);
+      } else send(overview);
     } else if (url.pathname === '/api/v1/workflow-timeline') {
       const versions = ['artifact-search@1', 'data-catalog@2'];
       const filters = url.searchParams;
@@ -293,6 +297,15 @@ async function main() {
     browser = await chromium.launch({executablePath});
     const url = `http://127.0.0.1:${server.address().port}`;
     const results = [];
+    hooks.overviewThrottle = 1;
+    const login = await setup(browser, url, settings[0]);
+    try {
+      assert.equal(hooks.overviewRequests, 2, 'a transient gateway limit should retry once');
+      assert.equal(await login.locator('#login-error').innerText(), '');
+      assert.equal(await login.locator('#token').inputValue(), '');
+    } finally {
+      await login.close();
+    }
     for (const setting of settings) results.push(await assess(browser, url, setting));
     await privacy(browser, url, hooks);
     const output = {browser: browser.version(), scripted: true, results, privacy: 'passed'};
