@@ -4,11 +4,11 @@ const timelineLabels = {
   en: {
     title: "Task timeline", heading: "Investigation tasks", description: "Trace protocol handoffs and evidence provenance.",
     stage: "Stage", risk: "Permission risk", version: "Scenario version", gap: "Evidence gaps",
-    all: "All", any: "Any gap", none: "No recorded gaps", prev: "Previous page", next: "Next page", back: "All tasks",
+    all: "All", any: "Any gap", none: "No recorded gaps", prev: "Previous page", next: "Next page", back: "Back to tasks", clearFilters: "Clear filters", shown: "Tasks on this page", refresh: "Refresh", footer: "Retained evidence only · Times in UTC",
     reload: "Reload timeline", loading: "Loading retained evidence…", idle: "Reload to view retained evidence.",
     empty: "No matching tasks.", unauthorized: "Sign in again to view this task.", failure: "Unable to load retained evidence.",
-    inspect: "View task", session: "Open session and signed export", evidence: "Evidence event",
-    receipt: "MCP receipt", display: "Entry displayed", attempt: "Entry or action attempted", admission: "Task admitted",
+    inspect: "View task", session: "Open session for signed export", evidence: "Evidence event", provenance: "Event provenance",
+    receipt: "Receipt", display: "Entry displayed", attempt: "Entry or action attempted", admission: "Task admitted",
     use: "Read-only action", selection: "Selection", revision: "Revision", handoff: "Verified handoff",
     issuance: "Issued", redemption: "Redeemed", denial: "Permission denied", timeout: "Timed out", stop: "Explicit stop", alert: "Alert",
     low: "Low", medium: "Medium", high: "High", unknown: "Unknown", unknownOrigin: "Unknown entry",
@@ -25,11 +25,11 @@ const timelineLabels = {
   zh: {
     title: "任务时间线", heading: "调查任务", description: "查看跨协议交接与证据出处。",
     stage: "阶段", risk: "权限风险", version: "场景版本", gap: "证据缺口",
-    all: "全部", any: "存在缺口", none: "未记录缺口", prev: "上一页", next: "下一页", back: "全部任务",
+    all: "全部", any: "存在缺口", none: "未记录缺口", prev: "上一页", next: "下一页", back: "返回任务列表", clearFilters: "清除筛选", shown: "本页任务", refresh: "刷新", footer: "仅显示留存证据 · 时间统一为 UTC",
     reload: "重新读取时间线", loading: "正在读取留存证据…", idle: "重新读取后可查看留存证据。",
     empty: "没有匹配的任务。", unauthorized: "请重新登录后查看任务。", failure: "无法读取留存证据。",
-    inspect: "查看任务", session: "打开会话与签名导出", evidence: "证据事件",
-    receipt: "MCP 回执", display: "入口展示", attempt: "入口或操作尝试", admission: "工单发放",
+    inspect: "查看任务", session: "打开会话以导出签名报告", evidence: "证据事件", provenance: "证据出处",
+    receipt: "回执", display: "入口展示", attempt: "入口或操作尝试", admission: "工单发放",
     use: "只读操作", selection: "选择", revision: "修订", handoff: "已验证交接",
     issuance: "签发", redemption: "兑换", denial: "权限拒绝", timeout: "超时", stop: "主动停止", alert: "告警",
     low: "低", medium: "中", high: "高", unknown: "未知", unknownOrigin: "入口未知",
@@ -60,11 +60,12 @@ function workflowOptions(element, entries) {
   element.replaceChildren(...entries.map(([value, label]) => new Option(workflowText(label), value)));
   if (entries.some(([value]) => value === selected)) element.value = selected;
 }
-function workflowLocale() {
+function workflowLocale(render = true) {
   for (const [id, key] of Object.entries({
     "workflow-nav-label": "title", "workflow-heading": "heading", "workflow-detail-heading": "title", "workflow-stage-label": "stage",
     "workflow-risk-label": "risk", "workflow-version-label": "version", "workflow-gap-label": "gap", "workflow-prev": "prev",
     "workflow-next": "next", "workflow-back": "back", "workflow-reload": "reload", "open-workflow-timeline": "showSession",
+    "workflow-clear-filters": "clearFilters",
   })) $(id).textContent = workflowText(key);
   $("workflow-panel").lang = timeline.language === "zh" ? "zh-CN" : "en";
   $("workflow-language").value = timeline.language;
@@ -75,11 +76,15 @@ function workflowLocale() {
     $("crumb").textContent = workflowText("title");
     $("page-description").textContent = workflowText("description");
     document.title = `Sahara · ${workflowText("title")}`;
+    $("footer-timezone").textContent = workflowText("footer");
+    $("refresh").textContent = workflowText("refresh");
+    $("export").hidden = true;
+    $("last-sync").hidden = true;
   }
   workflowOptions($("workflow-stage"), [["", "all"], ...timelineStages.map(stage => [stage, stage])]);
   workflowOptions($("workflow-risk"), [["", "all"], ...["low", "medium", "high", "unknown"].map(risk => [risk, risk])]);
   workflowOptions($("workflow-gap"), [["", "all"], ...["any", "none", "retention_gap", "origin_unavailable", "retained_destination_missing"].map(gap => [gap, gap])]);
-  renderWorkflowTimeline();
+  if (render) renderWorkflowTimeline();
 }
 
 function clearWorkflowTimeline() {
@@ -96,6 +101,7 @@ function clearWorkflowTimeline() {
 
 async function openWorkflowTimeline(session = "") {
   if (!state.token || state.tab !== "workflow" || document.hidden) return;
+  workflowLocale(false);
   timeline.session = session;
   timeline.index = null;
   timeline.detail = null;
@@ -121,7 +127,13 @@ async function openWorkflowTimeline(session = "") {
     }
     timeline.status = "";
     renderWorkflowTimeline();
-    if (session) $("workflow-detail-heading").focus();
+    if (session) {
+      const receipt = timeline.detail.workflow_tasks.flatMap(task => task.events).find(event =>
+        event.session_id === session && event.stages.includes("receipt"));
+      const card = receipt && Array.from($("workflow-trace").querySelectorAll("[data-workflow-event]"))
+        .find(item => item.dataset.workflowEvent === receipt.event_id);
+      (card || $("workflow-detail-heading")).focus();
+    }
   } catch (error) {
     if (!current()) return;
     if (error.status === 401) clearWorkflowTimeline();
@@ -137,20 +149,40 @@ function renderWorkflowTimeline() {
   $("workflow-index").replaceChildren();
   $("workflow-trace").replaceChildren();
   $("workflow-detail").hidden = !timeline.detail;
-  $("workflow-pages").hidden = !timeline.index;
+  $("workflow-heading").hidden = !!timeline.session;
+  $("workflow-back").hidden = !timeline.session;
+  const activeFilters = ["stage", "risk", "version", "gap"].some(name => $(`workflow-${name}`).value);
+  $("workflow-clear-filters").hidden = !timeline.index || !activeFilters;
+  $("workflow-pages").hidden = !timeline.index || (!timeline.index.has_more && timeline.offset === 0);
   if (timeline.index) {
     $("workflow-prev").disabled = timeline.offset === 0;
     $("workflow-next").disabled = !timeline.index.has_more;
-    if (!timeline.index.items.length) $("workflow-status").textContent = workflowText("empty");
+    $("workflow-status").textContent = timeline.index.items.length
+      ? `${workflowText("shown")} · ${num(timeline.index.items.length)}` : workflowText("empty");
     for (const item of timeline.index.items) {
       const card = node("article", undefined, "workflow-card");
-      card.append(node("h3", `${workflowProtocol(item.entry)} · ${item.scenario_version}`),
-        node("p", `${workflowTime(item.last_event_at)} · ${workflowText("risk")}: ${workflowText(item.risk_level)} · ${workflowText("gap")}: ${item.gap_count}`, "muted"),
-        actionButton(workflowText("inspect"), () => openWorkflowTimeline(item.session_id)));
+      card.dataset.workflowSession = item.session_id;
+      const heading = `${workflowProtocol(item.entry)} · ${item.scenario_version}`;
+      const facts = node("div", undefined, "workflow-card-facts");
+      facts.append(node("h3", heading), workflowTimestamp(item.last_event_at));
+      const badges = node("div", undefined, "workflow-badges");
+      badges.append(workflowBadge(`${workflowText("risk")} · ${workflowText(item.risk_level)}`, `risk-${item.risk_level}`));
+      if (item.gap_count) {
+        badges.append(workflowBadge(`${workflowText("gap")} · ${num(item.gap_count)}`, "missing"));
+      }
+      const inspect = actionButton(workflowText("inspect"), () => openWorkflowTimeline(item.session_id));
+      inspect.setAttribute("aria-label", `${workflowText("inspect")} · ${heading}`);
+      card.append(facts, badges, inspect);
       $("workflow-index").append(card);
     }
   }
   if (timeline.detail) renderWorkflowTrace(timeline.detail);
+}
+
+function workflowTimestamp(seconds) {
+  const time = node("time", workflowTime(seconds), "muted");
+  time.dateTime = new Date(seconds * 1000).toISOString();
+  return time;
 }
 
 function workflowBadge(label, status) {
@@ -159,11 +191,17 @@ function workflowBadge(label, status) {
 
 function renderWorkflowTrace(analysis) {
   const trace = $("workflow-trace");
+  const title = $("workflow-detail-heading");
+  title.textContent = workflowText("title");
   if (!analysis.workflow_tasks.length) trace.append(node("p", workflowText("empty")));
   for (const task of analysis.workflow_tasks) {
-    const heading = node("h4", `${workflowProtocol(task.entry)} · ${task.scenario_version} · ${workflowText(task.risk_level)}`);
-    heading.className = "workflow-task-heading";
-    trace.append(heading, node("p", task.definition_version, "muted"));
+    const label = `${workflowProtocol(task.entry)} · ${task.scenario_version}`;
+    if (analysis.workflow_tasks.length === 1) title.textContent = label;
+    else trace.append(node("h3", label, "workflow-task-heading"));
+    const summary = node("div", undefined, "workflow-badges workflow-task-meta");
+    summary.append(workflowBadge(`${workflowText("risk")} · ${workflowText(task.risk_level)}`, `risk-${task.risk_level}`),
+      node("small", task.definition_version));
+    trace.append(summary);
     if (task.gaps.length) {
       const gaps = node("ul", undefined, "workflow-gaps");
       for (const gap of task.gaps) {
@@ -194,18 +232,23 @@ function renderWorkflowTrace(analysis) {
       card.tabIndex = -1;
       cards.set(event.event_id, card);
       const stages = event.stages.filter(stage => stage !== "attempt" || event.stages.length === 1);
-      card.append(node("h4", `${workflowProtocol(event.protocol)} · ${stages.length ? stages.map(workflowText).join(" / ") : workflowText("evidence")}`),
-        node("p", [workflowTime(event.received_at), event.scenario_version, event.failure && workflowText(event.failure)].filter(Boolean).join(" · "), "muted"),
-        node("small", [event.evidence_source, event.node_id, event.sensor_id, event.event_id, event.risk_rule_version].filter(Boolean).join(" · "), "workflow-provenance"));
-      if (event.evidence_source === "behavior_marker") card.append(workflowBadge("weakMarker", "weak"));
+      const heading = node("h4", `${workflowProtocol(event.protocol)} · ${stages.length ? stages.map(workflowText).join(" / ") : workflowText("evidence")}`);
+      const metadata = node("div", undefined, "workflow-event-meta");
+      metadata.append(workflowTimestamp(event.received_at));
+      if (event.scenario_version && event.scenario_version !== task.scenario_version) metadata.append(node("small", event.scenario_version));
+      if (event.failure) metadata.append(node("small", workflowText(event.failure)));
+      card.append(heading, metadata);
+      const actions = node("div", undefined, "workflow-event-actions");
+      if (event.evidence_source === "behavior_marker") actions.append(workflowBadge("weakMarker", "weak"));
       for (const edge of outgoing.get(event.event_id) || []) {
         const verified = byRedemption.has(edge.destination_event_id);
-        card.append(workflowBadge(verified ? "verified_reference" : edge.association === "issued_only" ? "issued_only" : "destination_missing", verified ? "verified" : "missing"));
+        actions.append(workflowBadge(verified ? "verified_reference" : edge.association === "issued_only" ? "issued_only" : "destination_missing", verified ? "verified" : "missing"));
       }
       const upstream = byRedemption.get(event.event_id) || (event.stages.includes("issuance") && byReceiver.get(event.session_id));
       if (upstream) {
         const source = retained.get(upstream.origin_event_id);
-        card.append(workflowBadge("verified_reference", "verified"), actionButton(
+        if (!outgoing.has(event.event_id)) actions.append(workflowBadge("verified_reference", "verified"));
+        actions.append(actionButton(
           `${workflowText("upstream")} · ${workflowProtocol(source.protocol)}`, () => {
             const origin = cards.get(upstream.origin_event_id);
             origin.focus();
@@ -213,6 +256,11 @@ function renderWorkflowTrace(analysis) {
           },
         ));
       }
+      if (actions.childElementCount) card.append(actions);
+      const provenance = node("details", undefined, "workflow-provenance");
+      provenance.append(node("summary", workflowText("provenance")),
+        node("small", [event.evidence_source, event.node_id, event.sensor_id, event.event_id, event.scenario_version, event.risk_rule_version].filter(Boolean).join(" · ")));
+      card.append(provenance);
       sequence.append(card);
     }
     trace.append(sequence);
@@ -244,7 +292,19 @@ $("workflow-language").addEventListener("change", event => {
 });
 $("workflow-prev").addEventListener("click", () => { timeline.offset = Math.max(0, timeline.offset - 20); openWorkflowTimeline(); });
 $("workflow-next").addEventListener("click", () => { timeline.offset += 20; openWorkflowTimeline(); });
-$("workflow-back").addEventListener("click", () => openWorkflowTimeline());
+$("workflow-back").addEventListener("click", async () => {
+  const selected = timeline.session;
+  await openWorkflowTimeline();
+  if (!timeline.index) return;
+  const card = Array.from($("workflow-index").children).find(item => item.dataset.workflowSession === selected);
+  (card?.querySelector("button") || $("workflow-heading")).focus();
+});
+$("workflow-clear-filters").addEventListener("click", () => {
+  for (const name of ["stage", "risk", "version", "gap"]) $(`workflow-${name}`).value = "";
+  timeline.offset = 0;
+  $("workflow-stage").focus();
+  openWorkflowTimeline();
+});
 $("workflow-reload").addEventListener("click", refreshWorkflowTimeline);
 $("open-workflow-timeline").addEventListener("click", () => { if (state.selected) openTab("workflow", state.selected); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) clearWorkflowTimeline(); });

@@ -119,7 +119,13 @@ async function openTab(tab, workflowSession = "") {
   if (state.tab === "sessions" && tab !== "sessions") state.activityRequest++;
   if (state.tab === "sessions" && tab !== "sessions") { clearEvidence(); clearSSHConnectionEvidence(); }
   if (state.tab === "agents" && tab !== "agents") clearAgentEvidence();
-  if (state.tab === "workflow" && tab !== "workflow") clearWorkflowTimeline();
+  if (state.tab === "workflow" && tab !== "workflow") {
+    clearWorkflowTimeline();
+    $("refresh").textContent = "刷新";
+    $("export").hidden = false;
+    $("last-sync").hidden = false;
+    $("footer-timezone").textContent = "仅显示已采集数据；来源匿名关联；时间按浏览器时区显示";
+  }
   state.tab = tab;
   document.querySelectorAll(".tab-panel").forEach((el) => { el.hidden = el.id !== `${tab}-panel`; });
   document.querySelectorAll(".nav-button").forEach((el) => { el.classList.toggle("active", el.dataset.tab === tab); if (el.dataset.tab === tab) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current"); });

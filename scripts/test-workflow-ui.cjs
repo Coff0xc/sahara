@@ -136,6 +136,7 @@ async function assess(browser, url, options) {
     await waitFor(page, '#workflow-index article');
     const zh = options.locale.startsWith('zh');
     assert.equal(await page.locator('#workflow-panel').getAttribute('lang'), zh ? 'zh-CN' : 'en');
+    assert.match(await page.locator('#footer-timezone').innerText(), /UTC/);
     assert.match(await page.locator('#workflow-index article').first().innerText(), /UTC/);
     const filters = page.locator('#workflow-filters');
     for (const [name, value] of [['stage', 'receipt'], ['risk', 'low'], ['version', 'artifact-search@1']]) {
@@ -153,6 +154,7 @@ async function assess(browser, url, options) {
     }
     await open(page.locator('#workflow-index article').getByRole('button'));
     await waitFor(page, '[data-workflow-event=mcp-receipt]');
+    assert.equal(await focusEvent(page), 'mcp-receipt', 'receipt investigation did not start at the receipt');
     const trace = page.locator('#workflow-trace');
     assert.match(await trace.innerText(), zh ? /已验证交接/ : /Verified handoff/);
     assert.match(await trace.innerText(), zh ? /弱关联/ : /Weak association/);
@@ -166,6 +168,11 @@ async function assess(browser, url, options) {
       return bounds.left >= 0 && bounds.right <= innerWidth + 1 && view.scrollWidth <= view.clientWidth + 1;
     });
     assert.equal(layout, true, 'task pane overflows its viewport');
+    const skip = page.locator('.skip-link');
+    const clip = () => skip.evaluate(link => getComputedStyle(link).clipPath);
+    assert.notEqual(await clip(), 'none', 'skip link covered unfocused narrow content');
+    await skip.focus();
+    assert.equal(await clip(), 'none', 'keyboard skip link did not become visible');
     return {mode: options.name, outcome: 'verified MCP → SSH → HTTP', checks, milliseconds: elapsed};
   } finally {
     await page.close();
@@ -191,7 +198,10 @@ async function privacy(browser, url, hooks) {
     assert.equal(await page.locator('[data-workflow-event=http-origin]').count(), 0);
     assert.equal(await page.getByRole('button', {name: 'Trace issuance · HTTP'}).count(), 0);
     await page.locator('#workflow-back').click();
-    await page.locator('#workflow-version').selectOption('');
+    await waitFor(page, '#workflow-clear-filters');
+    assert.equal(await page.evaluate(() => document.activeElement.closest('article')?.dataset.workflowSession), 'direct');
+    await page.locator('#workflow-clear-filters').click();
+    assert.equal(await page.locator('#workflow-version').inputValue(), '');
     await page.locator('#workflow-gap').selectOption('origin_unavailable');
     await page.locator('#workflow-index article').getByRole('button').click();
     await waitFor(page, '#workflow-trace .workflow-missing');
@@ -219,7 +229,7 @@ async function privacy(browser, url, hooks) {
     await page.locator('#workflow-reload').click();
     await page.locator('#workflow-index article').first().getByRole('button').click();
     await waitFor(page, '[data-workflow-event=mcp-receipt]');
-    await page.getByRole('button', {name: 'Open session and signed export'}).click();
+    await page.getByRole('button', {name: 'Open session for signed export'}).click();
     await waitFor(page, '#export-report');
     assert.equal(hooks.sourceReads, 0, 'navigating from timeline read encrypted source identity');
     const downloaded = page.waitForEvent('download');

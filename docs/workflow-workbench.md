@@ -1,6 +1,6 @@
 # Workflow investigation workspace
 
-Open **Task timeline** to compare retained tasks by stage, permission risk, scenario version and evidence gap. A receipt with a retained chain links back to the SSH issuance and, where verified, to the HTTP issuance. Issuance without redemption, missing evidence and weak same-source associations have separate labels.
+Open **Task timeline** to compare retained tasks by stage, permission risk, scenario version and evidence gap. A receipt with a retained chain links back to the SSH issuance and, where verified, to the HTTP issuance. Opening a receipt task begins at the receipt. Reverse links move keyboard focus to the retained issuance, and returning to the task list preserves the active filters and restores focus. Issuance without redemption, missing evidence and weak same-source associations have separate labels. Open event provenance to inspect identifiers and rule versions.
 
 The workspace supports English and Simplified Chinese, selects a default from the browser locale and lets the investigator change it. Provenance timestamps use UTC, including for browsers configured in other time zones. Scenario labels may contain Unicode letters and marks. Machine identifiers, filter values, evidence versions and JSON output are stable across locales. The surrounding management console continues to use its existing language.
 
