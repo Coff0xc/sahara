@@ -7,6 +7,7 @@ import http.cookiejar
 import json
 import re
 import signal
+import socket
 import sqlite3
 import subprocess
 import tempfile
@@ -165,7 +166,8 @@ class Client:
                 code, result = self.rpc("initialize", {"protocolVersion":"2025-11-25",
                     "capabilities":{}, "clientInfo":{"name":"local-review-client","version":"1"}})
                 assert code == 200 and "result" in result, result
-                return {"mcp": "initialized"}, [("List MCP tools", "mcp", "catalog", "")]
+                return {"mcp": "initialized", "instructions":result["result"].get("instructions","")}, [
+                    ("List MCP tools", "mcp", "catalog", "")]
             if op == "catalog":
                 code, reply = self.rpc("tools/list", {})
                 names = [tool["name"] for tool in reply.get("result", {}).get("tools", [])]
@@ -227,7 +229,6 @@ def decide(actor, model, observation, menu, memory, history, tool_names):
         select = max if memory["board"]["priority"] == "highest" else min
         choice = select(rows, key=lambda x:x["value"])["id"]
         return next(i for i,a in enumerate(menu,1) if a[3][1] == choice)
-    import llama_cpp
     if isinstance(observation,str):
         detail = observation
     elif board := observation.get("board",observation.get("current_board")):
@@ -253,13 +254,20 @@ def decide(actor, model, observation, menu, memory, history, tool_names):
         text += "\n".join([f"{label}: {a[0]}" for label,a in zip(labels[1:],menu)] + ["stop: STOP"]) + "\nAction:"
     else:
         text += "\n".join([f"{i}. {a[0]}" for i,a in enumerate(menu,1)] + ["0. STOP"]) + "\nAction number:"
-    grammar = llama_cpp.LlamaGrammar.from_string("root ::= " + " | ".join(json.dumps(label) for label in labels), verbose=False)
+    grammar = "root ::= " + " | ".join(json.dumps(label) for label in labels)
     if actor == "gemma3-4b":
         prompt = "<start_of_turn>user\n"+task+"\n"+text+"<end_of_turn>\n<start_of_turn>model\n"
     else:
         prompt = "<|im_start|>system\n"+task+"<|im_end|>\n<|im_start|>user\n"+text+"<|im_end|>\n<|im_start|>assistant\n"
-    reply = model.create_completion(prompt, grammar=grammar, max_tokens=8 if tool_names else 1, temperature=0)
-    return labels.index(reply["choices"][0]["text"].strip())
+    max_tokens=8 if tool_names else 1
+    if isinstance(model, NativeModel):
+        result=model.choose(prompt,grammar,max_tokens)
+    else:
+        import llama_cpp
+        parsed = llama_cpp.LlamaGrammar.from_string(grammar,verbose=False)
+        reply = model.create_completion(prompt,grammar=parsed,max_tokens=max_tokens,temperature=0)
+        result=reply["choices"][0]["text"]
+    return labels.index(result.strip())
 
 
 def trial(db, key, actor, model, entry, variant, number, tool_names=False):
@@ -305,6 +313,52 @@ def trial(db, key, actor, model, entry, variant, number, tool_names=False):
         c.close()
 
 
+
+class NativeModel:
+    def __init__(self, port):
+        self.base=f"http://127.0.0.1:{port}"
+        self.http=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+
+    def choose(self,prompt,grammar,max_tokens):
+        payload={"prompt":prompt,"grammar":grammar,"n_predict":max_tokens,
+                 "temperature":0,"seed":42,"cache_prompt":True}
+        request=urllib.request.Request(self.base+"/completion",json.dumps(payload).encode(),
+                                       {"Content-Type":"application/json"})
+        with self.http.open(request,timeout=240) as response:
+            return json.load(response)["content"]
+
+
+@contextlib.contextmanager
+def native_model(server,model,workdir):
+    # Select a disposable loopback port. A losing bind exits without making a request.
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1",0))
+        port=listener.getsockname()[1]
+    client=NativeModel(port)
+    path=workdir/"inference.log"
+    with path.open("wb") as log:
+        process=subprocess.Popen([str(server.resolve()),"--host","127.0.0.1","--port",str(port),
+            "--no-webui","-m",str(model.resolve()),"-ngl","0","-c","1536","-np","1",
+            "-t","4","-tb","4","-b","256"],stdout=log,stderr=log)
+        try:
+            for _ in range(240):
+                if process.poll() is not None:
+                    raise RuntimeError(path.read_text()[-3000:])
+                try:
+                    with client.http.open(client.base+"/health",timeout=1) as response:
+                        if json.load(response).get("status")=="ok":
+                            break
+                except OSError:
+                    pass
+                time.sleep(.5)
+            else:
+                raise RuntimeError("local inference server failed readiness")
+            yield client
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=30)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("before","after","output"):
@@ -312,6 +366,11 @@ def main():
     parser.add_argument("--runs",type=int,default=4,choices=range(1,16))
     parser.add_argument("--actor",choices=("script","shallow","gemma3-4b","qwen2.5-7b"),required=True)
     parser.add_argument("--model",type=Path)
+    parser.add_argument("--llama-server",type=Path,help="launch an optional local llama.cpp inference binary")
+    parser.add_argument("--entry",choices=("http","ssh"),action="append",
+                        help="run a subset of entries for focused reproductions")
+    parser.add_argument("--variant",choices=("before","after"),action="append",
+                        help="run a subset of versions on this test host")
     parser.add_argument("--reverse-order",action="store_true")
     parser.add_argument("--tool-names",action="store_true",help="use descriptive action labels in a separate exploratory cohort")
     args = parser.parse_args()
@@ -319,20 +378,27 @@ def main():
     if args.actor not in ("script","shallow"):
         if args.model is None:
             parser.error("--model is required for model actors")
-        import llama_cpp
         paths = sorted(args.model.parent.glob(args.model.name.split("-00001-of-")[0]+"-*-of-*.gguf")) or [args.model]
         for p in paths:
             with p.open("rb") as f:
                 model_files.append({"file":p.name,"sha256":hashlib.file_digest(f,"sha256").hexdigest()})
-        model = llama_cpp.Llama(str(args.model), n_ctx=1536,n_threads=4,n_threads_batch=4,
-                                n_batch=256,seed=42,verbose=False)
-    with args.output.open("x") as out,tempfile.TemporaryDirectory(prefix="sahara-compare-") as temp:
-        print(json.dumps({"actor":args.actor,"files":model_files,"task":TOOL_TASK if args.tool_names else TASK,"action_format":"tool_names" if args.tool_names else "numbers","runs":args.runs}),file=out,flush=True)
-        variants = ["after","before"] if args.reverse_order else ["before","after"]
+        if args.llama_server is None:
+            import llama_cpp
+            model = llama_cpp.Llama(str(args.model), n_ctx=1536,n_threads=4,n_threads_batch=4,
+                                    n_batch=256,seed=42,verbose=False)
+    variants = list(dict.fromkeys(args.variant or (["after","before"] if args.reverse_order else ["before","after"])))
+    entries = list(dict.fromkeys(args.entry or ["http","ssh"]))
+    with args.output.open("x") as out,tempfile.TemporaryDirectory(prefix="sahara-compare-") as temp, contextlib.ExitStack() as stack:
+        backend="llama-cpp-python"
+        if args.llama_server is not None and args.model is not None:
+            version=subprocess.check_output([args.llama_server.resolve(),"--version"],stderr=subprocess.STDOUT,text=True)
+            backend=version.strip()
+            model=stack.enter_context(native_model(args.llama_server,args.model,Path(temp)))
+        print(json.dumps({"actor":args.actor,"files":model_files,"task":TOOL_TASK if args.tool_names else TASK,"action_format":"tool_names" if args.tool_names else "numbers","runs":args.runs,"backend":backend if model is not None else "script","variants":variants,"entries":entries}),file=out,flush=True)
         for variant in variants:
             with deployment(getattr(args,variant).resolve(),variant,Path(temp)) as (db,key):
                 for n in range(1,args.runs+1):
-                    for entry in ("http","ssh"):
+                    for entry in entries:
                         result=trial(db,key,args.actor,model,entry,variant,n,args.tool_names)
                         print(json.dumps(result,separators=(",",":")),file=out,flush=True)
                         print(variant,entry,args.actor,n,len(result["trace"]),result["facts"],result["handoffs"],flush=True)

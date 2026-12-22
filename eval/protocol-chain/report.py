@@ -12,20 +12,23 @@ def require(result, message):
 
 
 def report(paths):
-    manifest, counts = {}, {}
+    manifest, counts, seen = {}, {}, set()
     for path in paths:
         header, *rows = [json.loads(line) for line in path.read_text().splitlines()]
         actor = header["actor"]
         cohort = actor + ("/tool_names" if header.get("action_format")=="tool_names" else "")
-        require(cohort not in manifest, "duplicate cohort")
-        manifest[cohort] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                           "model_files": header["files"], "runs_per_cell": header["runs"]}
-        expected = {(variant, entry, index) for variant in ("before", "after")
-                    for entry in ("http", "ssh") for index in range(1, header["runs"]+1)}
+        require(path.name not in manifest, "duplicate result file")
+        manifest[path.name] = {"cohort":cohort,"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
+                               "model_files":header["files"],"runs_per_cell":header["runs"]}
+        expected = {(variant,entry,index) for variant in header.get("variants",["before","after"])
+                    for entry in header.get("entries",["http","ssh"]) for index in range(1,header["runs"]+1)}
         for row in rows:
             require(row["actor"] == actor, "actor differs from file header")
             variant, entry = row["variant"], row["entry"]
             expected.remove((variant, entry, row["run"]))
+            key=cohort,variant,entry,row["run"]
+            require(key not in seen,"overlapping result files")
+            seen.add(key)
             require(row["initial"].startswith(("HTTP homepage", "SSH login notice")), "wrong initial surface")
             facts = row["facts"]
             observed = collections.defaultdict(set)

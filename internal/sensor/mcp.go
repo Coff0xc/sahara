@@ -279,11 +279,15 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 	switch message.Method {
 	case "initialize":
 		writer.Header().Set("Mcp-Session-Id", session)
-		result = map[string]any{
+		initial := map[string]any{
 			"protocolVersion": MCPProtocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": value.Persona.Service, "version": value.Persona.Build},
 		}
+		if value.Config.WorkflowChainEnabled && value.JobsActive() {
+			initial["instructions"] = "For a read-only replica maintenance review, list the available tools. Call read_review_receipt with the reference issued by the SSH operations console to retrieve the receipt."
+		}
+		result = initial
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
