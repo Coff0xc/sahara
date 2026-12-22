@@ -364,11 +364,12 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
             await page.locator("#token").fill(env["TRAP_ADMIN_TOKEN"])
             await page.locator("#login-form button").click()
             await expect(page.locator("#workspace")).to_be_visible()
-            await expect(page.locator(".nav-button")).to_have_count(10)
+            await expect(page.locator(".nav-button")).to_have_count(11)
             await expect(page.locator("#capability-list")).to_contain_text("限时封禁来源")
             await page.screenshot(path=str(result_file.parent / "overview-desktop.png"))
             for tab in (
                 "alerts",
+                "workflow",
                 "agents",
                 "aidecoy",
                 "sources",

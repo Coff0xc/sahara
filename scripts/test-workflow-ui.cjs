@@ -115,6 +115,8 @@ async function setup(browser, url, options) {
   await page.locator('#token').fill(token);
   await page.locator('#login-form button').click();
   await waitFor(page, '.nav-button[data-tab="workflow"]');
+  assert.deepEqual(await page.locator('.nav-button').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
+    ['overview', 'alerts', 'sessions', 'workflow', 'aidecoy', 'nodes', 'operations', 'policy', 'sources', 'agents', 'audit']);
   return page;
 }
 
