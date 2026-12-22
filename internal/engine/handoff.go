@@ -39,13 +39,13 @@ func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observ
 	} else if contains(session.Signals, job.Offered) {
 		return false, false, nil
 	}
-	if e.HandoffReady != nil && !e.HandoffReady(e.NodeID, destination) {
+	if e.HandoffFailure != nil && e.HandoffFailure(e.NodeID, destination) != "" {
 		return false, false, nil
 	}
 	return store.RedeemHandoff(ctx, tx, obs.HandoffProof, e.NodeID, destination, handoffScope(policy, deployment), obs.EventID.String(), now)
 }
 
-func (e *Engine) offerHandoff(obs model.Observation, session store.Session, policy model.Policy, now float64, reply *model.Reply, signals []string, deployment store.WorkflowDeployment) (*store.Handoff, []string, error) {
+func (e *Engine) offerHandoff(obs model.Observation, session store.Session, policy model.Policy, now float64, reply *model.Reply, signals []string, deployment store.WorkflowDeployment, object job.Object) (*store.Handoff, []string, error) {
 	if !obs.WorkflowChain || e.NodeID == "" || !slices.Contains(signals, job.Matched) || contains(session.Signals, job.Matched) {
 		return nil, signals, nil
 	}
@@ -57,8 +57,18 @@ func (e *Engine) offerHandoff(obs model.Observation, session store.Session, poli
 	if err := json.Unmarshal([]byte(reply.Body), &body); err != nil {
 		return nil, nil, err
 	}
-	if !deployment.Definition.Allows(obs.Transport, destination) || (e.HandoffReady != nil && !e.HandoffReady(e.NodeID, destination)) {
+	failure := ""
+	switch {
+	case object.ID == "":
+		failure = "object_unavailable"
+	case !deployment.Definition.Allows(obs.Transport, destination):
+		failure = "capability_missing"
+	case e.HandoffFailure != nil:
+		failure = e.HandoffFailure(e.NodeID, destination)
+	}
+	if failure != "" {
 		body["handoff_unavailable"] = true
+		body["handoff_failure"] = failure
 		slog.Debug("workflow_handoff_unavailable", "destination", destination, "node_id", e.NodeID)
 		encoded, err := json.Marshal(body)
 		if err != nil {
@@ -70,7 +80,7 @@ func (e *Engine) offerHandoff(obs model.Observation, session store.Session, poli
 	// Domain separation keeps this reference distinct from job and plan IDs.
 	ref := strings.TrimPrefix(job.Window(session.SessionKey, "handoff:"+session.ID+":"+obs.EventID.String()), "job-window-")
 	proof, _ := job.HandoffProof(ref)
-	expires := now + 600
+	expires := min(now+600, object.Expires)
 	if policy.ExpiresAt != nil {
 		expires = min(expires, *policy.ExpiresAt)
 	}

@@ -98,8 +98,10 @@ func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflo
 		switch reason {
 		case "idle_timeout", "lifetime_timeout":
 			event.Failure = "timeout"
+		case "user_exit":
+			event.Action, event.Failure = "stop", "user_stopped"
 		case "capture_failed", "server_shutdown", "transport_closed":
-			event.Failure = reason
+			event.Failure = "service_unavailable"
 		}
 		events = append(events, event)
 	}
@@ -150,14 +152,20 @@ func workflowFailure(reply model.Reply) string {
 	var body struct {
 		Error              string `json:"error"`
 		HandoffUnavailable bool   `json:"handoff_unavailable"`
+		HandoffFailure     string `json:"handoff_failure"`
 	}
 	_ = json.Unmarshal([]byte(reply.Body), &body)
 	switch body.Error {
-	case "policy_changed", "window_expired", "review_reference_unavailable", "not_sampled":
+	case "policy_changed", "window_expired", "review_reference_unavailable", "not_sampled", "scenario_changed", "scenario_not_loaded":
 		return body.Error
 	}
 	if body.HandoffUnavailable {
-		return "downstream_unavailable"
+		switch body.HandoffFailure {
+		case "capability_missing", "service_unavailable", "object_unavailable":
+			return body.HandoffFailure
+		default:
+			return "downstream_unavailable"
+		}
 	}
 	if reply.Status == 404 {
 		return "eligibility_unknown"

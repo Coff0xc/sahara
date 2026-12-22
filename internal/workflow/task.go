@@ -71,6 +71,9 @@ func EventStages(event Event) []string {
 		if event.Failure == "timeout" {
 			return []string{Timeout}
 		}
+		if event.Failure == "user_stopped" {
+			return []string{Stop}
+		}
 		return []string{}
 	}
 	stages := []string{Attempt}

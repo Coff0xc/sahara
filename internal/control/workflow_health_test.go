@@ -17,6 +17,10 @@ func TestWorkflowReadinessIsProtocolAndNodeScoped(t *testing.T) {
 		server.workflowHealth("test", "mcp", now).Ready {
 		t.Fatal("missing, disabled, or foreign protocol was treated as ready")
 	}
+	if server.workflowHandoffFailure("test", "mcp") != "capability_missing" ||
+		server.workflowHandoffFailure("test", "ssh") != "service_unavailable" {
+		t.Fatal("disabled capability and missing service were conflated")
+	}
 	ssh := server.workflows["other-ssh"]
 	server.workflows["test-ssh"] = ssh
 	http := server.workflows["test-http"]

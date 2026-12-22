@@ -113,7 +113,7 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 	}
 	selected := value.Engine
 	if registered {
-		selected = &engine.Engine{Store: value.Store, MaxEvents: value.Config.MaxEvents, NodeID: identity.ID, HandoffReady: value.workflowReady,
+		selected = &engine.Engine{Store: value.Store, MaxEvents: value.Config.MaxEvents, NodeID: identity.ID, HandoffFailure: value.workflowHandoffFailure,
 			Persona: persona.FromSeed(identity.PersonaSeed, value.Config.SSHPort, value.Config.HTTPPort).WithProject(value.ScenarioProject)}
 	}
 	reply, err := selected.Interact(request.Context(), observation, sourceRef)

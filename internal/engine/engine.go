@@ -35,11 +35,11 @@ var ErrConflict = errors.New("event or session identity mismatch")
 var ErrDuplicateContent = errors.New("event content mismatch")
 
 type Engine struct {
-	Store        *store.Store
-	MaxEvents    int
-	Persona      persona.Persona
-	NodeID       string
-	HandoffReady func(node, protocol string) bool
+	Store          *store.Store
+	MaxEvents      int
+	Persona        persona.Persona
+	NodeID         string
+	HandoffFailure func(node, protocol string) string
 }
 
 func (value *Engine) Interact(ctx context.Context, obs model.Observation, sourceRef string) (model.Reply, error) {
@@ -113,6 +113,12 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 					current, ok, err := value.Store.SessionTx(ctx, tx, obs.SensorID, obs.SessionKey)
 					if err != nil {
 						return err
+					}
+					if object, found := job.ReadObject(reply.Body); found && object.Expires <= model.Epoch(time.Now()) {
+						id := reply.SessionID
+						reply = workflowError("window_expired")
+						reply.SessionID = id
+						return nil
 					}
 					if !ok || !jobAllowed(policy, obs.SessionKey, contains(current.Signals, job.SSHJoined)) || !job.HasWindow(current.Targets, jobWindow(current, policy, deployment)) {
 						id := reply.SessionID
@@ -200,6 +206,8 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 			}
 		}
 		var handoff *store.Handoff
+		var object job.Object
+		var hasObject bool
 		if (isJob || isReceipt) && (!deployment.Loaded || obs.WorkflowBundle != deployment.Bundle) {
 			code := "scenario_not_loaded"
 			if contains(session.Signals, job.Offered) || isReceipt || obs.HandoffProof != "" {
@@ -216,7 +224,13 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				id := session.ID
 				reply = handoffError()
 				reply.SessionID = id
-			} else if isReceipt {
+			} else {
+				object, hasObject, err = store.WorkflowOriginObject(ctx, tx, obs.EventID.String())
+				if err != nil {
+					return err
+				}
+			}
+			if redeemed && isReceipt {
 				receipt, err := json.Marshal(struct {
 					Status string `json:"review_status"`
 					Scope  string `json:"scope"`
@@ -227,19 +241,49 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				}
 				reply = model.Reply{Status: 200, Body: string(receipt), MediaType: "application/json", Source: "rules"}
 				incoming = append(incoming, job.MCPJoined)
+				if hasObject {
+					if err := attachWorkflowObject(&reply, object); err != nil {
+						return err
+					}
+				}
 				if fromHTTP {
 					incoming = append(incoming, job.FullReview)
 				}
-			} else {
+			} else if redeemed {
 				session.Signals = store.SortUniqueStrings(append(session.Signals, job.SSHJoined))
 				incoming = append(incoming, job.SSHJoined)
 			}
 		}
 		if isJob && reply.Status == 0 {
+			if !hasObject && exists {
+				object, hasObject, err = store.WorkflowSessionObject(ctx, tx, session.ID)
+				if err != nil {
+					return err
+				}
+			}
+			own := workflowObject(session, policy, deployment)
+			local := !contains(session.Signals, job.SSHJoined)
+			if !hasObject && local {
+				object, hasObject = own, true
+				if contains(session.Signals, job.Revised) {
+					object.Revision = 2
+				}
+			}
 			var derived []string
 			var window string
 			reply, derived, window = jobReply(obs, session, policy, value.Persona.Service, deployment)
-			handoff, derived, err = value.offerHandoff(obs, session, policy, now, &reply, derived, deployment)
+			if hasObject && object.Expires <= now && object.Scenario == deployment.Version && workflowObjectVisible(reply, derived) {
+				reply, derived, window = workflowError("window_expired"), nil, ""
+			}
+			if hasObject && workflowObjectVisible(reply, derived) {
+				if object.ID == own.ID && contains(derived, job.Revised) {
+					object.Revision = 2
+				}
+				if err := attachWorkflowObject(&reply, object); err != nil {
+					return err
+				}
+			}
+			handoff, derived, err = value.offerHandoff(obs, session, policy, now, &reply, derived, deployment, object)
 			if err != nil {
 				return err
 			}

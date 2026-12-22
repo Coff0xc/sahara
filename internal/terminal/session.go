@@ -208,6 +208,9 @@ func (state *connectionState) execute(ctx context.Context, shell *Shell, command
 			shell.Status = result.Status
 		} else {
 			result = shell.Execute(ctx, command)
+			if shell.channelMode == "pty" && target == "exit" && result.Close {
+				state.setReason("user_exit")
+			}
 		}
 		state.commandMu.Unlock()
 	}

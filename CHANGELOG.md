@@ -8,6 +8,7 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 ## Unreleased (v2.13.0 development)
 
 - Compile versioned read-only workflows with synthetic templates, offline preview, per-node canaries and audited rollback.
+- Share a read-only task object across verified HTTP, SSH and MCP handoffs and test five client surfaces on loopback.
 - Identify development builds as `2.13.0-dev` and migrate the control database to schema 15.
 
 ## [Unreleased]

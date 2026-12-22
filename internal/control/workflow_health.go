@@ -40,12 +40,20 @@ func (value *Server) workflowHealth(node, protocol string, now time.Time) protoc
 		enabled = sample.MCP
 	}
 	fresh := now.Before(sample.Seen.Add(workflowFreshFor))
-	return protocolHealth{Reported: true, Fresh: fresh, Enabled: enabled,
+	return protocolHealth{Reported: true, Fresh: fresh, Enabled: enabled && sample.Chain,
 		Ready: fresh && sample.Listening && sample.Chain && enabled, Version: sample.Version, Seen: &sample.Seen}
 }
 
-func (value *Server) workflowReady(node, protocol string) bool {
-	return value.workflowHealth(node, protocol, time.Now()).Ready
+func (value *Server) workflowHandoffFailure(node, protocol string) string {
+	health := value.workflowHealth(node, protocol, time.Now())
+	switch {
+	case health.Ready:
+		return ""
+	case health.Fresh && !health.Enabled:
+		return "capability_missing"
+	default:
+		return "service_unavailable"
+	}
 }
 
 func validWorkflowCapabilities(sensor string, c model.WorkflowCapabilities) bool {

@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 
 from compare import Client, EXPORT, deployment, stop_deployment, trial
+from compat import check_matrix
 from report import report
 
 
@@ -174,6 +175,16 @@ def live(binaries, results):
                     require(counts["observed_stages"]["http"]["handoff"] == 1 and
                             counts["observed_stages"]["ssh"]["handoff"] == 2,
                             "handoff counters counted hops or retries as separate tasks")
+                    results["client_matrix"] = check_matrix(key)
+                    for _ in range(50):
+                        stopped = db.execute(
+                            "SELECT COUNT(*) FROM ssh_lifecycle WHERE stage='closed' "
+                            "AND json_extract(metadata,'$.reason')='user_exit'"
+                        ).fetchone()[0]
+                        if stopped >= 2:
+                            break
+                        time.sleep(0.1)
+                    require(stopped >= 2, "explicit PTY exits were not recorded")
                 elif mode == "no_mcp":
                     for entry in ("http", "ssh"):
                         run = trial(db, key, "script", None, entry, "after", 1)
@@ -181,6 +192,13 @@ def live(binaries, results):
                                 "MCP-disabled pilot issued an unexpected handoff")
                         require("ssh:job_matched" in run["facts"] and "ssh:handoff_mcp_offered" not in run["facts"],
                                 "missing preview or reference issued to disabled MCP")
+                    failures = db.execute(
+                        "SELECT json_extract(response ->> '$.body', '$.handoff_failure'), "
+                        "json_extract(r.decision, '$.level') FROM events e JOIN event_risk r ON e.id=r.event_id "
+                        "WHERE e.target='job_preview' AND instr(e.signals,'job_matched') AND e.method='SSH'"
+                    ).fetchall()
+                    require(failures == [("capability_missing", "low")] * 2,
+                            "disabled MCP was conflated with failure or raised risk")
                 else:
                     for _ in range(12):
                         for entry in ("http", "ssh"):

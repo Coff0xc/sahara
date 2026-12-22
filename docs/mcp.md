@@ -64,3 +64,20 @@ docker compose --env-file node.env -f deploy/compose.node.yaml up -d --wait sens
 维护流程更新不增加工具、参数或 JSON-RPC 错误码。无参数工具仍允许省略 `arguments` 或传入空对象，拒绝 `null`；跨会话收据仍拒绝。观察模式、未命中灰度及 TTL 过期后的合成响应保持原文本；暂停仍返回 503。依赖“每次诊断必定带 receipt”的自定义客户端应改为按条件字段判断；旧事件重放保留原事件的响应。
 
 协议依据：[传输](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)、[生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、[工具](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)。功能取舍参考 Beelzebub 的 MCP 工具诱饵与独立事件记录方式，未复制其运行时代码。
+
+### Task object interoperability (v2.13 development)
+
+The HTTP export workflow, the SSH `opsctl` workflow and `read_review_receipt` return an `object` with an opaque task-specific ID, synthetic kind and name, scenario version, business revision and expiry. HTTP and direct SSH tasks begin at revision 1 and update to revision 2 on the authorized read-only revision step. After an authenticated handoff, SSH and MCP retain the upstream object's revision even when SSH's local selection board changes. Approval-required submissions preserve the object. A receipt reference is single use. A retained internal delivery can be retried idempotently, and unaffiliated client sessions cannot reuse another session's ticket.
+
+| Client used on loopback | Surface | Check |
+| --- | --- | --- |
+| Python `urllib.request` | HTTP export endpoints | Compare initial and revised objects, retain cookies across requests, repeat denied submissions, isolate a fresh session |
+| Paramiko exec | SSH `opsctl` commands | Open the handoff, compare its object, reject an unrelated SSH connection's ticket |
+| Paramiko PTY | SSH interactive shell | Open the handoff, follow both board revisions, record explicit `exit` |
+| Python `urllib.request` JSON-RPC client | MCP 2025-11-25 Streamable HTTP | Initialize, list tools, redeem and reject reuse |
+| Python `http.client` JSON-RPC client | MCP 2025-11-25 Streamable HTTP | Independently initialize and redeem, reconnect the underlying HTTP connection and retain the MCP session, reject reuse |
+| Isolated center regression | Node, policy and scenario boundaries | Reject cross-node and expired handoffs, end old task windows on rollback |
+
+Both MCP clients negotiate the version shown above and use JSON responses over real loopback HTTP. No stdio transport or SSE event delivery is exercised by this matrix. Reproduce with the `Rebuild the historical reports and exercise the loopback protocol chain` step in `.github/workflows/verify.yaml`. Its uploaded `protocol-check-result` records the actual clients and deployment modes that passed.
+
+The investigation records a declared or reported missing capability separately from a stale, absent or unavailable downstream service. A recorded interactive SSH `exit` is an explicit stop. A connection loss is not evidence of a deliberate stop. Neither a missing capability nor a failed service raises permission risk. A validated submission for an approved-preview-only plan is still recorded as rejected and unchanged.

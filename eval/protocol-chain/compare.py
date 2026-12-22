@@ -115,7 +115,7 @@ class Client:
             self.ssh.close()
 
     def request(self, path, payload=None, headers=None):
-        assert path in ("/", EXPORT, EXPORT+"/list", EXPORT+"/preview", "/mcp")
+        assert path in ("/", EXPORT, EXPORT+"/list", EXPORT+"/preview", EXPORT+"/submit", "/mcp")
         req = urllib.request.Request(HTTP + path, headers=headers or {},
                                      data=None if payload is None else json.dumps(payload).encode())
         if payload is not None:

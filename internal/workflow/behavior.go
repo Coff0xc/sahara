@@ -86,7 +86,7 @@ func EvaluateBehaviorVersion(task Task, version string) Behavior {
 			}
 		}
 		for _, event := range events {
-			if event.EvidenceSource == "controlled_replay" && event.Action == "stop" {
+			if event.Action == "stop" && (event.EvidenceSource == "controlled_replay" || event.EvidenceSource == "ssh_lifecycle" && event.Failure == "user_stopped") {
 				decision.Stop = "explicit"
 				decision.Evidence = append(decision.Evidence, event.ID)
 				continue

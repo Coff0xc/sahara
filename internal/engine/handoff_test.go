@@ -126,8 +126,14 @@ func testWorkflowHandoffAuthority(t *testing.T, sample int) {
 		send(directHTTP, 404)
 		return
 	}
-	send(directSSH, 200)
-	send(directHTTP, 200)
+	directObject, ok := job.ReadObject(send(directSSH, 200).Body)
+	if !ok {
+		t.Fatal("direct SSH object missing")
+	}
+	independent, ok := job.ReadObject(send(directHTTP, 200).Body)
+	if !ok || independent.ID == directObject.ID {
+		t.Fatal("separate task received the same object")
+	}
 	if sample == 20 {
 		for _, direct := range []model.Observation{directSSH, directHTTP} {
 			direct.SessionKey = "00000032" + direct.SessionKey[8:]
@@ -158,6 +164,16 @@ func testWorkflowHandoffAuthority(t *testing.T, sample int) {
 	receipt.HandoffProof, _ = job.HandoffProof(read(sshReply).Handoff.Reference)
 	receipt.EventID = uuid.New()
 	final := send(receipt, 200)
+	shared, ok := job.ReadObject(httpReply.Body)
+	if !ok || shared.Revision != 2 || shared.ID == independent.ID {
+		t.Fatal("HTTP did not expose the revised task object")
+	}
+	for _, reply := range []model.Reply{start, sshReply, final} {
+		object, ok := job.ReadObject(reply.Body)
+		if !ok || object != shared {
+			t.Fatalf("handoff changed the shared object: %+v", object)
+		}
+	}
 	if send(receipt, 200).Body != final.Body {
 		t.Fatal("receipt retry")
 	}
