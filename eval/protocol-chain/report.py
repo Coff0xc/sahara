@@ -44,6 +44,10 @@ def report(paths):
                     observed[p].add("revised")
                 if response.get("status") == "preview" and response.get("plan") == "<ref>":
                     observed[p].add("matched")
+                if p=="mcp" and step["operation"]=="initialize" and response.get("mcp")=="initialized":
+                    observed[p].add("initialized")
+                if p=="mcp" and step["operation"]=="catalog" and response.get("code")==200 and "tools" in response:
+                    observed[p].add("catalog")
                 if response.get("review_status") == "preview_ready":
                     require(p == "mcp" and step["operation"] == "receipt", "receipt on wrong transport")
                     observed[p].add("received")
@@ -56,10 +60,12 @@ def report(paths):
             require((row["handoffs"] == ["ssh","mcp"]) == ("http:handoff_review_complete" in facts), "broken chain")
             group = counts.setdefault(f"{cohort}/{variant}/{entry}", collections.Counter(
                 visits=0, opened=0, listed=0, preview=0, ssh_joined=0, ssh_preview=0,
-                mcp_receipt=0, full_chain=0, budget=0, explicit_stop=0))
+                mcp_initialized=0, mcp_catalog=0,mcp_receipt=0, full_chain=0, budget=0, explicit_stop=0))
             group.update(visits=1, opened="offered" in observed[entry], listed="listed" in observed[entry],
                          preview="matched" in observed[entry], ssh_joined="ssh" in row["handoffs"],
-                         ssh_preview="matched" in observed["ssh"],mcp_receipt="mcp" in row["handoffs"],
+                         ssh_preview="matched" in observed["ssh"],
+                         mcp_initialized="initialized" in observed["mcp"],mcp_catalog="catalog" in observed["mcp"],
+                         mcp_receipt="mcp" in row["handoffs"],
                          full_chain=row["handoffs"]==["ssh","mcp"],budget=row["end"]=="budget",explicit_stop=row["end"]=="stop")
         require(not expected, f"cohort missing {len(expected)} rows in {path.name}")
     return {"manifest":manifest,"funnels":counts}
