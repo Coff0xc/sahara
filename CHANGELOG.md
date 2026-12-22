@@ -9,6 +9,7 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ### Added
 
+- Opt-in MCP recovery ticket with session-bound snapshot selection, read-only preview, denied write attempts, stage filters and evidence-backed investigation summaries. Run `go run ./eval/mcp-recovery -workbench` for the disposable loopback lab. Upgrade the hub before enabling `TRAP_MCP_RESTORE_ENABLED` on registered nodes. See [deployment and rollback](docs/agent-recovery.md).
 - Scenario deployment feedback API: administrators assign per-node desired bundle revision/digest with compare-and-swap, and registered nodes report loaded bundle identity; status distinguishes desired from self-reported applied and leaves path verification unavailable.
 - Opt-in `ops-portal` multi-step web decoy chain (`internal/narrative`, `docs/narrative-chains.md`) with management console hot-toggle (global & per-node `narrative_profile` policy, plus `TRAP_NARRATIVE_PROFILE` fallback), source-map discovery, role-header gating, password body redaction, and scenario-bound `publicai` / SSH handoff.
 - `TRAP_PUBLICAI_LATENCY_MS` (`0..15000`) and scenario-contextual synthetic responses in `internal/publicai`.

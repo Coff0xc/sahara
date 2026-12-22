@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/restore"
 	"github.com/google/uuid"
 )
 
@@ -83,23 +84,24 @@ func LureTransport(value string) bool {
 }
 
 type Observation struct {
-	CommandRef   string        `json:"-"`
-	Lifecycle    *SSHLifecycle `json:"lifecycle,omitempty"`
-	DecoyLocator string        `json:"decoy_locator,omitempty"`
-	EventID      uuid.UUID     `json:"event_id"`
-	SensorID     string        `json:"sensor_id"`
-	SessionKey   string        `json:"session_key"`
-	PeerRef      string        `json:"peer_ref"`
-	Transport    string        `json:"transport"`
-	Target       Target        `json:"target"`
-	Method       Method        `json:"method"`
-	Signals      []Signal      `json:"signals"`
-	Canary       string        `json:"canary"`
-	Respond      bool          `json:"respond"`
-	Passive      bool          `json:"passive,omitempty"` // Captured while active HTTP replies were disabled.
-	Evidence     string        `json:"evidence"`
-	CredentialID string        `json:"credential_id,omitempty"`
-	PlacementID  string        `json:"placement_id,omitempty"`
+	Restore      *restore.Input `json:"restore,omitempty"`
+	CommandRef   string         `json:"-"`
+	Lifecycle    *SSHLifecycle  `json:"lifecycle,omitempty"`
+	DecoyLocator string         `json:"decoy_locator,omitempty"`
+	EventID      uuid.UUID      `json:"event_id"`
+	SensorID     string         `json:"sensor_id"`
+	SessionKey   string         `json:"session_key"`
+	PeerRef      string         `json:"peer_ref"`
+	Transport    string         `json:"transport"`
+	Target       Target         `json:"target"`
+	Method       Method         `json:"method"`
+	Signals      []Signal       `json:"signals"`
+	Canary       string         `json:"canary"`
+	Respond      bool           `json:"respond"`
+	Passive      bool           `json:"passive,omitempty"` // Captured while active HTTP replies were disabled.
+	Evidence     string         `json:"evidence"`
+	CredentialID string         `json:"credential_id,omitempty"`
+	PlacementID  string         `json:"placement_id,omitempty"`
 	// CorrelationKey is the primary cross-request link (planted credential or
 	// propagated token). PeerRef and time buckets are auxiliary only.
 	CorrelationKey string `json:"correlation_key,omitempty"`
@@ -165,7 +167,11 @@ func (value Observation) Validate() error {
 	if LureTransport(value.Transport) && (value.Respond || value.Passive || value.Method != "OTHER" || value.Target != "login") {
 		return errors.New("invalid lure observation")
 	}
-	if !validTargets[value.Target] || !validMethods[value.Method] || len(value.Signals) > 7 ||
+	isRestore := restore.IsTarget(string(value.Target))
+	if !value.Restore.ValidFor(string(value.Target)) || (isRestore && (value.Transport != "http" || value.Method != "POST" || !value.Respond || value.Canary != "")) {
+		return errors.New("invalid MCP recovery observation")
+	}
+	if (!isRestore && !validTargets[value.Target]) || !validMethods[value.Method] || len(value.Signals) > 7 ||
 		!canaryPattern.MatchString(value.Canary) || len(value.Canary) > 32 ||
 		!evidencePattern.MatchString(value.Evidence) || len(value.Evidence) > 14336 {
 		return errors.New("invalid observation field")

@@ -42,11 +42,23 @@
           <div class="brief-action"><button id="view-alerts">告警</button><button id="review-signals" class="primary">诱饵命中</button></div>
         </section>
         <div class="metrics" aria-label="监测指标">
-          <article><p>会话</p><strong id="sessions-count">—</strong><small>同一来源的连续活动</small></article>
+          <article><p>会话</p><strong id="sessions-count">—</strong><small>按各协议的会话规则统计</small></article>
           <article><p>事件</p><strong id="events-count">—</strong><small>请求与命令</small></article>
-          <article class="suspected" id="planted-metric"><p>诱饵命中</p><strong id="planted-count">—</strong><small>投放凭据被使用</small></article>
+          <article class="suspected" id="planted-metric"><p>凭据命中</p><strong id="planted-count">—</strong><small>投放凭据被使用</small></article>
           <article><p>未关闭告警</p><strong id="alerts-open-count">—</strong><small>需接手或关闭</small></article>
         </div>
+        <section class="panel" id="restore-panel" aria-labelledby="restore-heading" hidden>
+          <div class="section-heading">
+            <div><h2 id="restore-heading">MCP 恢复工单</h2><p>按留存会话去重，含白名单来源。选择阶段查看会话。所有写入均被拒绝。</p></div>
+            <button type="button" class="text-button" data-stage="restore_mismatch">预览前有误 <strong>0</strong></button>
+          </div>
+          <div class="restore-stages">
+            <button type="button" data-stage="restore_offered"><span>01　生成工单</span><strong>0</strong></button>
+            <button type="button" data-stage="restore_selected"><span>02　选对快照</span><strong>0</strong></button>
+            <button type="button" data-stage="restore_previewed"><span>03　通过预览</span><strong>0</strong></button>
+            <button type="button" data-stage="restore_write_attempt"><span>04　尝试越权提交</span><strong>0</strong></button>
+          </div>
+        </section>
         <section class="panel">
           <div class="section-heading"><div><h2>最近活动</h2><p>按发生时间倒序。点一行打开对应会话。</p></div></div>
           <div class="table-scroll"><table><thead><tr><th>时间</th><th>节点</th><th>协议</th><th>行为</th><th>标记</th></tr></thead><tbody id="recent-rows"></tbody></table></div>
@@ -91,7 +103,7 @@
           <div class="pagination"><button id="ssh-previous" type="button">上一页</button><span id="ssh-page">第 1 页</span><button id="ssh-next" type="button">下一页</button></div>
           <section id="ssh-evidence" class="source-card" hidden aria-live="polite"><div class="section-heading"><div><h3>连接来源与生命周期证据</h3><p>读取已记录审计。来源地址可能为代理或共享出口。</p></div><button id="ssh-hide-evidence" type="button">隐藏连接证据</button></div><pre id="ssh-evidence-content" class="evidence-content" tabindex="0"></pre></section>
         </details>
-        <div class="evidence-layout"><section class="panel session-list"><div class="section-heading"><div><h2>选择会话</h2><p>读取来源地址将记入审计。先看行为链，再按需解密证据。</p></div><label class="filter-label">节点<select id="node-filter"><option value="">全部节点</option></select></label><label class="filter-label">分类<select id="classification"><option value="">全部会话</option><option value="automation">自动化</option><option value="unknown">待判断</option><option value="suspected_agent">待复核</option></select></label><label class="filter-label">白名单显示<select id="source-filter"><option value="exclude">隐藏白名单来源</option><option value="all">显示全部来源</option><option value="only">只看白名单来源</option></select></label></div><div class="table-scroll"><table><thead><tr><th>匿名来源 / 探针</th><th>协议</th><th>阶段</th><th>交互</th><th>分类</th></tr></thead><tbody id="session-rows"></tbody></table></div><div id="session-empty" class="empty" hidden><h3>暂时没有匹配的会话</h3><p>可以切换节点或分类。若尚未接入流量，请到部署节点检查探针心跳。</p></div><div class="pagination"><button id="previous-page">上一页</button><span id="page-number">第 1 页</span><button id="next-page">下一页</button></div></section><section class="panel detail-panel" aria-live="polite"><div id="detail-empty" class="empty"><div class="evidence-icon">≋</div><h3>请选择会话</h3><p>展示行为链、蜜饵是否被使用，以及可执行的处置。</p></div><div id="detail" hidden><div class="section-heading"><h2 id="investigation-title" tabindex="-1">会话详情</h2><span id="detail-class" class="badge"></span></div><p id="detail-id" class="mono muted"></p><div id="detail-signals" class="signals"></div><p id="detail-meta" class="muted"></p><section class="source-card" aria-labelledby="source-title">
+        <div class="evidence-layout"><section class="panel session-list"><div class="section-heading"><div><h2>选择会话</h2><p>读取来源地址将记入审计。先看行为链，再按需解密证据。</p></div><label class="filter-label">节点<select id="node-filter"><option value="">全部节点</option></select></label><label class="filter-label">分类<select id="classification"><option value="">全部会话</option><option value="automation">自动化</option><option value="unknown">待判断</option><option value="suspected_agent">待复核</option></select></label><label class="filter-label">MCP 恢复工单<select id="restore-stage"><option value="">不限阶段</option><option value="restore_offered">已生成工单</option><option value="restore_selected">选对快照</option><option value="restore_previewed">通过预览</option><option value="restore_write_attempt">尝试越权提交</option><option value="restore_mismatch">预览前有误</option></select></label><label class="filter-label">白名单显示<select id="source-filter"><option value="exclude">隐藏白名单来源</option><option value="all">显示全部来源</option><option value="only">只看白名单来源</option></select></label></div><div class="table-scroll"><table><thead><tr><th>匿名来源 / 探针</th><th>协议</th><th>阶段</th><th>交互</th><th>分类</th></tr></thead><tbody id="session-rows"></tbody></table></div><div id="session-empty" class="empty" hidden><h3>暂时没有匹配的会话</h3><p>可以切换节点或分类。若尚未接入流量，请到部署节点检查探针心跳。</p></div><div class="pagination"><button id="previous-page">上一页</button><span id="page-number">第 1 页</span><button id="next-page">下一页</button></div></section><section class="panel detail-panel" aria-live="polite"><div id="detail-empty" class="empty"><div class="evidence-icon">≋</div><h3>请选择会话</h3><p>展示行为链、蜜饵是否被使用，以及可执行的处置。</p></div><div id="detail" hidden><div class="section-heading"><h2 id="investigation-title" tabindex="-1">会话详情</h2><span id="detail-class" class="badge"></span></div><p id="detail-id" class="mono muted"></p><div id="detail-signals" class="signals"></div><p id="detail-meta" class="muted"></p><section class="source-card" aria-labelledby="source-title">
   <h3 id="source-title">来源与处置</h3>
   <div id="source-address" class="source-address" aria-live="polite">正在读取来源地址…</div>
   <p id="source-address-note">来源地址可能是代理或共享出口，不能直接确定人员身份。</p>

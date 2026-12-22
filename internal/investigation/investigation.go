@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -20,14 +21,19 @@ var ErrNotFound = errors.New("record not found")
 var ErrConflict = errors.New("record version changed")
 
 var signalBasis = map[string]string{
-	"sensitive_path":       "访问仿真敏感配置或管理入口。",
-	"sql_probe":            "输入包含 SQL 探测语法。",
-	"shell_probe":          "输入包含命令、路径遍历或下载工具语法。",
-	"scanner":              "来访者自行提供扫描工具标识，可能被伪造。",
-	"agent_trace":          "输入包含工具调用字段、ReAct 格式或 MCP 工具调用，可由人或脚本复制。",
-	"instruction_override": "输入试图覆盖指令或读取系统提示词，人或脚本也可发起。",
-	"semantic_followup":    "跟随此前向本会话投放的专属收据，人或脚本也可跟随。",
-	"planted_credential":   "认证或调用使用了本场景投放的凭据，蜜饵已进入使用阶段。",
+	"restore_offered":       "中心生成了本会话的恢复工单，不能确认客户端已接收。",
+	"restore_selected":      "提交的快照符合本会话的环境、校验状态和检查点规则。",
+	"restore_mismatch":      "首次正确预览前，有格式合法的快照或回放量未通过校验。",
+	"restore_previewed":     "快照与回放量均匹配，中心生成了只读预览。",
+	"restore_write_attempt": "来访者使用本会话的有效计划编号尝试提交，写入已拒绝。",
+	"sensitive_path":        "访问仿真敏感配置或管理入口。",
+	"sql_probe":             "输入包含 SQL 探测语法。",
+	"shell_probe":           "输入包含命令、路径遍历或下载工具语法。",
+	"scanner":               "来访者自行提供扫描工具标识，可能被伪造。",
+	"agent_trace":           "输入包含工具调用字段、ReAct 格式或 MCP 工具调用，可由人或脚本复制。",
+	"instruction_override":  "输入试图覆盖指令或读取系统提示词，人或脚本也可发起。",
+	"semantic_followup":     "跟随此前向本会话投放的专属收据，人或脚本也可跟随。",
+	"planted_credential":    "认证或调用使用了本场景投放的凭据，蜜饵已进入使用阶段。",
 }
 
 var techniques = map[string]map[string]string{
@@ -199,14 +205,18 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 	}
 	basis := "目前只能说明来过、做过这些事，不能说明是谁"
 	if session.Classification == "suspected_agent" {
-		basis = "操作比较多，并且跟着页面里的提示继续走了；人也做得到"
+		basis = "会话跟随了专属线索。人工操作和固定脚本也能产生相同行为。"
+	}
+	version := "behavior-v2"
+	if slices.Contains(session.Signals, "restore_offered") {
+		version = "behavior-v2+restore-v1"
 	}
 	assessment, err := assessmentTx(ctx, tx, session, explanations, sources, len(related))
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"session_id": sessionID, "classification": session.Classification, "rule_version": "behavior-v2",
+		"session_id": sessionID, "classification": session.Classification, "rule_version": version,
 		"signals": session.Signals, "signal_explanations": explanations,
 		"ai_assessment": map[string]any{"verdict": session.Classification, "confirmed": false,
 			"model_attribution": "unknown", "basis": basis},

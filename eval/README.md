@@ -9,6 +9,7 @@ reading, and not evidence of effectiveness against a real attacker.
 | --- | --- |
 | `go test ./...` | Package tests |
 | `go test -race ./internal/store ./internal/terminal -run 'TestConcurrentCredential\|TestConcurrentCredentialLogins'` | Concurrent chain and login |
+| `go run ./eval/mcp-recovery` | Six scripted controls against a disposable registered MCP sensor and hub. Add `-workbench` for 15 minutes of loopback access. [Guide](../docs/agent-recovery.md) |
 | `go run ./eval/credential-chain-demo` | Prints a synthetic chain JSON to stdout |
 | `go run ./eval/scenario-01` | Three-role compile + adversarial checks |
 | `go run ./eval/score --predictions FILE` | Exact-ID offline scoring for separately generated predictions; see the evaluation section below |

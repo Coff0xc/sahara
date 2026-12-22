@@ -17,11 +17,21 @@ const workspaceDescriptions = {
 const labels = { observed: "初次访问", probing: "持续探测", engaged: "深入交互", canary: "跟随诱饵", unknown: "待判断", automation: "自动化", suspected_agent: "待复核", sensitive_path: "敏感路径", sql_probe: "SQL 探测", shell_probe: "命令探测", scanner: "扫描器标识", planted_credential: "投放凭据已使用", semantic_followup: "跟随会话诱饵", challenge_issued: "已投放会话诱饵", observe: "观察", adaptive: "交互验证", paused: "暂停", policy_changed: "策略变更", policy_expired: "策略到期", events_exported: "事件导出", retention_pruned: "到期清理" };
 const targets = { root: "/", login: "/admin", config: "配置", robots: "/robots.txt", status: "状态", projects: "项目目录", debug: "诊断", canary: "会话诱饵", unknown: "未识别", ssh_login: "SSH 登录", pwd: "pwd", ls: "ls", cat_config: "读取配置", cat_passwd: "读取账户文件", cd_app: "cd /srv/portal", cd_root: "cd /", id: "id", uname: "uname", whoami: "whoami", help: "help", exit: "exit" };
 Object.assign(labels, { suspected_agent: "待复核", canary: "跟随诱饵", adaptive: "交互验证", challenge_issued: "已投放会话诱饵", semantic_followup: "跟随会话诱饵", agent_baseline_saved: "代理基线已保存", agent_action_recorded: "代理动作已记录", agent_evidence_read: "代理证据已读取", decoy_created: "诱饵已创建", decoy_rotated: "诱饵已轮换", decoy_revoked: "诱饵已撤销", decoy_deleted: "诱饵已删除", decoy_hit_classified: "诱饵命中已核查" });
+Object.assign(labels, {
+  restore_offered: "已生成工单", restore_selected: "选对快照", restore_mismatch: "预览前有误",
+  restore_previewed: "通过只读预览", restore_write_attempt: "越权提交已拒绝"
+});
+Object.assign(targets, {
+  restore_tools: "MCP 工具目录", restore_points: "MCP 恢复清单", restore_preview: "MCP 恢复预览", restore_apply: "MCP 提交请求"
+});
 const fmtTime = (v) => new Date(v * 1000).toLocaleString("zh-CN", { hour12: false });
 const num = (v) => Number(v).toLocaleString("zh-CN");
 function eventAction(item) {
   const signals = item.signals || [];
   if (item.credential_id || signals.includes("planted_credential")) return "使用投放凭据";
+  if (signals.includes("restore_write_attempt")) return "MCP 越权提交已拒绝";
+  if (signals.includes("restore_previewed")) return "MCP 只读预览通过";
+  if (signals.includes("restore_mismatch")) return "MCP 预览校验未通过";
   if (signals.includes("scanner")) return "扫描器探测";
   if (signals.includes("sql_probe")) return "SQL 探测";
   if (signals.includes("shell_probe")) return "命令探测";
@@ -36,7 +46,7 @@ function renderRecent(items) {
     const row = node("tr", undefined, "recent-row");
     row.tabIndex = 0;
     const mark = (item.credential_id || (item.signals || []).includes("planted_credential")) ? "诱饵命中" : (labels[item.classification] || "");
-    row.append(node("td", fmtTime(item.created)), node("td", item.sensor_id), node("td", (item.transport || "").toUpperCase()), node("td", eventAction(item)), node("td", mark));
+    row.append(node("td", fmtTime(item.created)), node("td", item.sensor_id), node("td", item.target?.startsWith("restore_") ? "MCP" : (item.transport || "").toUpperCase()), node("td", eventAction(item)), node("td", mark));
     row.addEventListener("click", () => { openTab("sessions"); loadDetail(item.session_id).catch((error) => notify(error.message, true)); });
     row.addEventListener("keydown", (event) => { if (event.key === "Enter") row.click(); });
     rows.append(row);
@@ -106,7 +116,10 @@ function renderOperationalSummary(data) {
   const planted = data.counters.planted || 0;
   const uses = data.counters.credential_uses || 0;
   const active = data.counters.active || 0;
-  if (planted || uses) {
+  if (data.counters.restore_write_attempt) {
+    $("brief-title").textContent = `${num(data.counters.restore_write_attempt)} 个会话尝试越权提交恢复计划`;
+    $("brief-description").textContent = `全部请求已拒绝。请排除授权演练和自动化测试。未关闭告警 ${num(data.counters.alerts_open || 0)} 条。`;
+  } else if (planted || uses) {
     $("brief-title").textContent = planted ? `${num(planted)} 个会话出现诱饵命中` : `投放凭据被使用 ${num(uses)} 次`;
     $("brief-description").textContent = `近 15 分钟活跃 ${num(active)}。未关闭告警 ${num(data.counters.alerts_open || 0)}。`;
   } else if (data.counters.sessions) {
@@ -125,7 +138,7 @@ function renderOperationalSummary(data) {
     row.append(node("span", undefined, `attention-marker ${tone}`), body, actionButton(buttonLabel, callback || (() => openTab(tab))));
     attention.append(row);
   }
-  item(planted || uses ? `诱饵命中 ${num(uses || planted)}` : "尚无诱饵命中", planted || uses ? "查看被使用的投放凭据。" : "投放凭据尚未被用于认证或调用。", "诱饵命中", "aidecoy", planted || uses ? "warn" : "good", () => { openTab("aidecoy"); loadAIDecoy().catch((error) => notify(error.message, true)); });
+  item(planted || uses ? `诱饵命中 ${num(uses || planted)}` : "尚无凭据命中", planted || uses ? "查看被使用的投放凭据。" : "投放凭据尚未被用于认证或调用。", "诱饵命中", "aidecoy", planted || uses ? "warn" : "good", () => { openTab("aidecoy"); loadAIDecoy().catch((error) => notify(error.message, true)); });
   item(data.counters.sessions ? `会话 ${num(data.counters.sessions)}` : "尚无会话", "按时间查看请求与命令。", "会话", "sessions", data.counters.sessions ? "good" : "");
   const summary = data.runtime_status?.node_summary;
   item(summary ? `${num(summary.online)} / ${num(summary.registered)} 节点在线` : offline.length ? `${num(offline.length)} 个探针心跳超时` : data.sensors.length ? `${num(data.sensors.length)} 个探针在线` : "尚未收到心跳",
@@ -160,7 +173,35 @@ function renderRuntimeStatus(status) {
   }
   $("effective-policy-empty").hidden = status.nodes.length > 0;
 }
+const restoreButtons = document.querySelectorAll("#restore-panel [data-stage]");
+for (const button of restoreButtons) {
+  button.addEventListener("click", async () => {
+    $("restore-stage").value = button.dataset.stage;
+    $("classification").value = "";
+    $("node-filter").value = "";
+    $("source-filter").value = "all";
+    state.offset = 0;
+    state.selected = null;
+    state.detailRequest++;
+    $("detail").hidden = true;
+    $("detail-empty").hidden = false;
+    $("detail-empty").querySelector("h3").textContent = "请选择会话";
+    $("detail-empty").querySelector("p").textContent = "从列表中选择会话，核对恢复工单的行为链。";
+    clearEvidence();
+    await openTab("sessions");
+    if (state.tab === "sessions") {
+      await loadSessions().catch((error) => notify(error.message, true));
+      $("restore-stage").focus();
+    }
+  });
+}
 function renderOverview(data) {
+  $("restore-panel").hidden = !data.counters.restore_offered;
+  for (const button of restoreButtons) {
+    const count = data.counters[button.dataset.stage] || 0;
+    button.querySelector("strong").textContent = num(count);
+    button.disabled = !count;
+  }
   renderOperationalSummary(data);
   $("sessions-count").textContent = num(data.counters.sessions); $("events-count").textContent = num(data.counters.interactions);
   $("planted-count").textContent = num(data.counters.planted || data.counters.credential_uses || 0);
@@ -191,7 +232,7 @@ function renderOverview(data) {
 }
 async function loadSessions() {
   const request = ++state.sessionListRequest;
-  const data = await json(`/api/v1/sessions?limit=20&offset=${state.offset}&classification=${encodeURIComponent($("classification").value)}&node_id=${encodeURIComponent($("node-filter").value)}&source_filter=${$("source-filter").value}`);
+  const data = await json(`/api/v1/sessions?limit=20&offset=${state.offset}&restore_stage=${encodeURIComponent($("restore-stage").value)}&classification=${encodeURIComponent($("classification").value)}&node_id=${encodeURIComponent($("node-filter").value)}&source_filter=${$("source-filter").value}`);
   if (request !== state.sessionListRequest || !state.token || state.tab !== "sessions") return;
   $("session-rows").replaceChildren(); $("session-empty").hidden = data.items.length !== 0;
   for (const session of data.items) {
@@ -199,7 +240,8 @@ async function loadSessions() {
     row.dataset.sessionId = session.id;
     const origin = node("td"); const button = node("button", session.peer_ref.slice(0, 12)); button.type = "button"; button.setAttribute("aria-label", `查看会话 ${session.peer_ref.slice(0, 12)}`); origin.append(button, node("small", session.sensor_id)); if (session.source_suppressed) origin.append(node("small", "白名单来源"));
     const category = node("td"); category.append(node("span", labels[session.classification], `badge${session.classification === "suspected_agent" ? " warn" : ""}`));
-    row.append(origin, node("td", session.transport.toUpperCase()), node("td", labels[session.state]), node("td", session.steps), category);
+    const phase = ["restore_write_attempt", "restore_previewed", "restore_selected", "restore_offered"].find(key => session.signals?.includes(key));
+    row.append(origin, node("td", phase ? "MCP" : session.transport.toUpperCase()), node("td", labels[phase || session.state]), node("td", session.steps), category);
     row.addEventListener("click", () => loadDetail(session.id).catch((error) => notify(error.message, true))); $("session-rows").append(row);
   }
   $("previous-page").disabled = state.offset === 0; $("next-page").disabled = data.items.length < 20; $("page-number").textContent = `第 ${Math.floor(state.offset / 20) + 1} 页`;
@@ -361,6 +403,7 @@ for (const [id, direction] of [["ssh-previous", -1], ["ssh-next", 1]]) $(id).add
 });
 
 $("more-events").addEventListener("click", () => loadDetail(state.selected, true).catch((error) => notify(error.message, true)));
+$("restore-stage").addEventListener("change", () => { state.offset = 0; loadSessions().catch((error) => notify(error.message, true)); });
 $("classification").addEventListener("change", () => { state.offset = 0; loadSessions().catch((error) => notify(error.message, true)); });
 $("source-filter").addEventListener("change", () => { state.offset = 0; loadSessions().catch((error) => notify(error.message, true)); });
 $("previous-page").addEventListener("click", () => { state.offset = Math.max(0, state.offset - 20); loadSessions().catch((error) => notify(error.message, true)); });

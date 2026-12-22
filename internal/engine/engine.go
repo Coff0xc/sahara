@@ -15,12 +15,14 @@ import (
 	"github.com/Coff0xc/sahara/internal/canonical"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/persona"
+	"github.com/Coff0xc/sahara/internal/restore"
 	"github.com/Coff0xc/sahara/internal/store"
 
 	"github.com/google/uuid"
 )
 
 var Weights = map[string]int{
+	restore.Previewed: 25, restore.WriteAttempt: 20,
 	"sensitive_path": 15, "sql_probe": 15, "shell_probe": 15, "scanner": 5,
 	"semantic_followup": 45, "agent_trace": 5, "instruction_override": 5,
 	"planted_credential": 20, "unattributed_login": 0, "unknown_key": 0,
@@ -80,13 +82,19 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				reply = model.Reply{Status: 503, Body: "Service temporarily unavailable.\n", MediaType: "text/plain", Source: "fallback", SessionID: reply.SessionID}
 				return nil
 			}
-			if obs.Target == "managed_decoy" || obs.Target == "config" || obs.Target == "projects" {
+			if restore.IsTarget(string(obs.Target)) || obs.Target == "managed_decoy" || obs.Target == "config" || obs.Target == "projects" {
 				policy, policyErr := value.Store.PolicyTx(ctx, tx, value.NodeID)
 				if policyErr != nil {
 					return policyErr
 				}
 				if policy.Mode == "paused" {
 					reply = model.Reply{Status: 503, Body: "Service temporarily unavailable.\n", MediaType: "text/plain", Source: "fallback", SessionID: reply.SessionID}
+					return nil
+				}
+				if restore.IsTarget(string(obs.Target)) && !restoreAllowed(policy, obs.SessionKey) {
+					id := reply.SessionID
+					reply = restoreUnavailable()
+					reply.SessionID = id
 					return nil
 				}
 			}
@@ -143,6 +151,12 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				incoming = append(incoming, string(signal))
 			}
 		}
+		isRestore := restore.IsTarget(string(obs.Target))
+		if isRestore {
+			var derived []string
+			reply, derived = restoreReply(obs, session, policy, value.Persona.Service)
+			incoming = append(incoming, derived...)
+		}
 		session.Signals = store.SortUniqueStrings(append(session.Signals, incoming...))
 		validatedFollowup := false
 		if obs.Target == "canary" && obs.Canary == session.Canary && contains(priorTargets, "debug") && contains(session.Signals, "challenge_issued") {
@@ -159,8 +173,10 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		if session.Score > 100 {
 			session.Score = 100
 		}
+		writeAttempt := contains(session.Signals, restore.WriteAttempt)
+		followed := contains(session.Signals, "semantic_followup")
 		switch {
-		case contains(session.Signals, "semantic_followup") && session.Steps >= 3:
+		case (followed && session.Steps >= 3) || (writeAttempt && !contains(session.Signals, restore.Mismatch)):
 			session.Classification = "suspected_agent"
 		case contains(session.Signals, "scanner"):
 			session.Classification = "automation"
@@ -168,7 +184,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 			session.Classification = "unknown"
 		}
 		switch {
-		case contains(session.Signals, "semantic_followup"):
+		case followed || writeAttempt:
 			session.State = "canary"
 		case len(session.Targets) >= 3:
 			session.State = "engaged"
@@ -204,7 +220,9 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		for _, signal := range eventSignalNames {
 			clean.Signals = append(clean.Signals, model.Signal(signal))
 		}
-		reply = responseFor(clean, renderSession, adaptive, challenge, value.Persona)
+		if !isRestore {
+			reply = responseFor(clean, renderSession, adaptive, challenge, value.Persona)
+		}
 		outcome := "unavailable"
 		deliveryState := "unknown"
 		if obs.Target == "managed_decoy" {
@@ -264,10 +282,10 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				return err
 			}
 		}
-		if contains(session.Signals, "semantic_followup") || session.Score >= 30 {
+		if followed || writeAttempt || session.Score >= 30 {
 			changedAlert := false
 			severity := "medium"
-			if contains(session.Signals, "semantic_followup") {
+			if followed || writeAttempt {
 				severity = "high"
 			}
 			var alertID, currentSeverity string

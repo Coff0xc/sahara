@@ -58,6 +58,7 @@ type Config struct {
 	SpoolLimit                   int
 	RequestsPerMinute            int
 	MCPEnabled                   bool
+	MCPRestoreEnabled            bool
 	NarrativeProfile             string
 	SSHConnections               int
 	SSHIdleSeconds               int
@@ -171,6 +172,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 	bools := map[string]*bool{
 		"TRAP_ALLOW_LEGACY_SENSORS": &value.AllowLegacy,
 		"TRAP_CONTROL_ALLOW_HTTP":   &value.ControlAllowHTTP,
+		"TRAP_MCP_RESTORE_ENABLED":  &value.MCPRestoreEnabled,
 		"TRAP_MCP_ENABLED":          &value.MCPEnabled, "TRAP_SSH_RECORDING": &value.SSHRecording,
 		"TRAP_SSH_LIFECYCLE": &value.SSHLifecycle,
 		"TRAP_AGENT_ENABLED": &value.AgentEnabled, "TRAP_LLM_ALLOW_HTTP": &value.LLMAllowHTTP,
@@ -295,6 +297,9 @@ func (value Config) Validate() error {
 	if value.SSHConnections < 1 || value.SSHConnections > 1024 ||
 		value.SSHIdleSeconds < 1 || value.SSHSessionSeconds < 1 {
 		return errors.New("invalid SSH resource limit")
+	}
+	if value.MCPRestoreEnabled && value.NodeID == "" {
+		return errors.New("TRAP_MCP_RESTORE_ENABLED requires a registered node")
 	}
 	if value.NodeID != "" && !nodePattern.MatchString(value.NodeID) {
 		return errors.New("TRAP_NODE_ID is invalid")

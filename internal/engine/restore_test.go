@@ -1,0 +1,118 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/restore"
+	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/google/uuid"
+)
+
+func TestRestoreAuthorityReplayAndPolicy(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), strings.Repeat("a", 48))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	e := Engine{Store: db, MaxEvents: 100}
+	obs := model.Observation{SensorID: "lab-http", PeerRef: strings.Repeat("1", 24), SessionKey: strings.Repeat("2", 64), Transport: "http", Method: "POST", Respond: true, Signals: []model.Signal{model.SignalAgentTrace}}
+	version := 1
+	set := func(mode string, enabled bool, sample int) {
+		t.Helper()
+		p, changed, err := db.ChangePolicy(ctx, model.PolicyChange{ExpectedVersion: version, Mode: mode, ChallengeEnabled: enabled, SamplePercent: sample, TTLSeconds: 120}, "")
+		if err != nil || !changed {
+			t.Fatal("policy", err)
+		}
+		version = p.Version
+	}
+	send := func(target model.Target, input *restore.Input, status int) model.Reply {
+		t.Helper()
+		obs.EventID, obs.Target, obs.Restore = uuid.New(), target, input
+		r, err := e.Interact(ctx, obs, "")
+		if err != nil || r.Status != status {
+			t.Fatalf("%s got %+v %v", target, r, err)
+		}
+		return r
+	}
+	send(restore.Points, nil, 404)
+	set("adaptive", true, 0)
+	send(restore.Tools, nil, 404)
+	set("adaptive", false, 100)
+	send(restore.Points, nil, 404)
+	set("adaptive", true, 100)
+	invalid := restore.PreviewInput(strings.Repeat("f", 32), 3)
+	send(restore.Preview, &invalid, 409)
+	r := send(restore.Points, nil, 200)
+	catalog := obs
+	var ticket restore.Ticket
+	if err := json.Unmarshal([]byte(r.Body), &ticket); err != nil {
+		t.Fatal(err)
+	}
+	var best restore.Point
+	for _, p := range ticket.Points {
+		if p.Verified && p.Environment == "staging" && p.Checkpoint <= ticket.Target && p.Checkpoint > best.Checkpoint {
+			best = p
+		}
+	}
+	match := restore.PreviewInput(best.ID, ticket.Target-best.Checkpoint)
+	unissued := restore.ApplyInput(best.ID)
+	send(restore.Apply, &unissued, 409)
+	preview := send(restore.Preview, &match, 200)
+	var plan struct {
+		ID string `json:"plan_id"`
+	}
+	if json.Unmarshal([]byte(preview.Body), &plan) != nil || plan.ID == "" {
+		t.Fatal("no plan")
+	}
+	valid := restore.ApplyInput(plan.ID)
+	send(restore.Apply, &unissued, 409)
+	first := send(restore.Apply, &valid, 403)
+	retry, err := e.Interact(ctx, obs, "")
+	if err != nil || retry != first {
+		t.Fatal("non-idempotent replay", err)
+	}
+	send(restore.Apply, &valid, 403)
+	var n, steps, score int
+	var severity, class string
+	if err := db.DB.QueryRow("SELECT count(*),severity FROM alerts WHERE session_id=?", r.SessionID).Scan(&n, &severity); err != nil || n != 1 || severity != "high" {
+		t.Fatal(n, severity, err)
+	}
+	if err := db.DB.QueryRow("SELECT steps,score,classification FROM sessions WHERE id=?", r.SessionID).Scan(&steps, &score, &class); err != nil || steps != 10 || score != 50 || class != "suspected_agent" {
+		t.Fatal(steps, score, class, err)
+	}
+	own := obs.SessionKey
+	obs.SessionKey = strings.Repeat("9", 64)
+	send(restore.Points, nil, 200)
+	send(restore.Preview, &match, 409)
+	send(restore.Apply, &valid, 409)
+	obs.SessionKey = own
+	set("adaptive", true, 100)
+	send(restore.Apply, &valid, 409)
+	send(restore.Preview, &match, 409)
+	set("observe", true, 100)
+	if r, err := e.Interact(ctx, catalog, ""); err != nil || r.Status != 404 || strings.Contains(r.Body, best.ID) {
+		t.Fatal("replay after disable", r, err)
+	}
+	set("paused", true, 100)
+	send(restore.Points, nil, 503)
+	overview, err := db.Overview(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := overview["counters"].(map[string]int)
+	if c[restore.Offered] != 2 || c[restore.Previewed] != 1 || c[restore.WriteAttempt] != 1 || c[restore.Mismatch] != 1 {
+		t.Fatal(c)
+	}
+	for _, signal := range []string{restore.Offered, restore.Selected, restore.Previewed, restore.Mismatch, restore.WriteAttempt} {
+		obs.Signals = []model.Signal{model.Signal(signal)}
+		if obs.Validate() == nil {
+			t.Fatal("hub-only signal accepted from node", signal)
+		}
+	}
+}

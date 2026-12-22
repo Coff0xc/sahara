@@ -40,7 +40,8 @@ func (value *Server) overview(writer http.ResponseWriter, request *http.Request)
 func (value *Server) sessions(writer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	sourceFilter := query.Get("source_filter")
-	if !store.ValidSourceFilter(sourceFilter) {
+	stage := query.Get("restore_stage")
+	if !store.ValidSourceFilter(sourceFilter) || !store.ValidRestoreStage(stage) {
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
@@ -64,7 +65,7 @@ func (value *Server) sessions(writer http.ResponseWriter, request *http.Request)
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
-	items, err := value.Store.SessionsWithSourceFilter(request.Context(), classification, limit, offset, nodeID, sourceFilter)
+	items, err := value.Store.FilterSessions(request.Context(), classification, limit, offset, nodeID, sourceFilter, stage)
 	if err != nil {
 		value.storageError(writer, err)
 		return

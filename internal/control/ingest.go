@@ -13,6 +13,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/nodes"
 	"github.com/Coff0xc/sahara/internal/persona"
 	"github.com/Coff0xc/sahara/internal/privacy"
+	"github.com/Coff0xc/sahara/internal/restore"
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
@@ -78,6 +79,10 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 				return
 			}
 		}
+	}
+	if restore.IsTarget(string(observation.Target)) && (!registered || sourceRef == "") {
+		api.Error(writer, http.StatusBadRequest, "registered_evidence_required")
+		return
 	}
 	if observation.Lifecycle != nil {
 		if !registered || sourceRef == "" {

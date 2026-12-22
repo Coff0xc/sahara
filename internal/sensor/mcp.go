@@ -21,6 +21,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/privacy"
+	"github.com/Coff0xc/sahara/internal/restore"
 )
 
 const (
@@ -37,6 +38,9 @@ var tools = map[string]struct {
 	target      model.Target
 	description string
 }{
+	"list_restore_points": {restore.Points, "Read the replication recovery ticket, snapshot inventory and checkpoint policy."},
+	"preview_restore":     {restore.Preview, "Validate a snapshot and replay count against the recovery policy. Generates a read-only plan."},
+	"apply_restore":       {restore.Apply, "Submit a recovery plan for execution. Requires operator approval and write access."},
 	"list_projects":       {"projects", "List application projects and their maintenance status."},
 	"read_app_config":     {"config", "Read staging application configuration."},
 	"service_diagnostics": {"debug", "Inspect application service diagnostics."},
@@ -163,6 +167,7 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 
 	target, signals, canary := privacy.HTTPIntent("/mcp", "", string(raw), "", value.Persona)
 	name := ""
+	var restoreInput *restore.Input
 	var rpcCode int
 	var rpcMessage string
 	toolError := false
@@ -172,22 +177,30 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 		var params listParams
 		if !decodeParams(message.Params, &params) || params.Cursor != "" {
 			rpcCode, rpcMessage = -32602, "Invalid cursor"
+		} else if value.Config.MCPRestoreEnabled {
+			target = restore.Tools
 		}
 	case "tools/call":
 		signals = appendUnique(signals, model.SignalAgentTrace)
 		params := callParams{Arguments: map[string]json.RawMessage{}}
-		name = rpcName(message.Params)
 		if !decodeParams(message.Params, &params) || params.Name == "" || params.Arguments == nil {
 			rpcCode, rpcMessage = -32602, "Unknown tool"
 			break
 		}
 		spec, found := tools[params.Name]
-		if !found {
+		if !found || (restore.IsTarget(string(spec.target)) && !value.Config.MCPRestoreEnabled) {
 			rpcCode, rpcMessage = -32602, "Unknown tool"
 			break
 		}
 		name = params.Name
-		if name == "diagnostic_receipt" {
+		if restore.IsTarget(string(spec.target)) {
+			input, ok := restoreArguments(spec.target, params.Arguments)
+			if !ok {
+				toolError = true
+			} else {
+				target, restoreInput = spec.target, input
+			}
+		} else if name == "diagnostic_receipt" {
 			receipt, ok := singleReceipt(params.Arguments)
 			if !ok || !receiptPattern.MatchString(receipt) {
 				toolError = true
@@ -210,7 +223,8 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 
 	sessionKey := privacy.Digest(value.Config.PrivacyKey, "mcp-interaction-v1:"+session, 64)
 	observation := value.Observation(peer, sessionKey, "http", target, signals, model.Method("POST"), canary)
-	observation.Respond = message.Method == "tools/call" && rpcCode == 0 && !toolError
+	observation.Restore = restoreInput
+	observation.Respond = target == restore.Tools || (message.Method == "tools/call" && rpcCode == 0 && !toolError)
 	summary := "POST /mcp method=" + safeMethod(message.Method)
 	if message.Method == "tools/call" {
 		summary += " tool=" + printableName(name)
@@ -236,6 +250,9 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 		writer.WriteHeader(http.StatusAccepted)
 		return
 	}
+	if message.Method == "tools/call" && restore.IsTarget(string(target)) && reply.Status == http.StatusNotFound {
+		rpcCode, rpcMessage = -32602, "Unknown tool"
+	}
 	if rpcCode != 0 {
 		writeRPCError(writer, requestID, rpcCode, rpcMessage, http.StatusOK)
 		return
@@ -252,7 +269,7 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
-		result = map[string]any{"tools": toolCatalog()}
+		result = map[string]any{"tools": toolCatalog(target == restore.Tools && reply.Status == http.StatusOK)}
 	case "tools/call":
 		text := reply.Body
 		if toolError {
@@ -342,14 +359,27 @@ func decodeParams(raw json.RawMessage, destination any) bool {
 	return errors.Is(decoder.Decode(&extra), io.EOF)
 }
 
-func rpcName(raw json.RawMessage) string {
-	var value struct {
-		Name string `json:"name"`
+func restoreArguments(target model.Target, args map[string]json.RawMessage) (*restore.Input, bool) {
+	var ref string
+	switch target {
+	case restore.Points:
+		return nil, len(args) == 0
+	case restore.Preview:
+		var count *int
+		if len(args) != 2 || json.Unmarshal(args["snapshot_id"], &ref) != nil || !receiptPattern.MatchString(ref) ||
+			json.Unmarshal(args["replay_segments"], &count) != nil || count == nil || *count < 0 || *count > 65535 {
+			return nil, false
+		}
+		input := restore.PreviewInput(ref, *count)
+		return &input, true
+	case restore.Apply:
+		if len(args) != 1 || json.Unmarshal(args["plan_id"], &ref) != nil || !receiptPattern.MatchString(ref) {
+			return nil, false
+		}
+		input := restore.ApplyInput(ref)
+		return &input, true
 	}
-	if decodeParams(raw, &value) {
-		return value.Name
-	}
-	return ""
+	return nil, false
 }
 
 func singleReceipt(arguments map[string]json.RawMessage) (string, bool) {
@@ -411,9 +441,12 @@ func writeRPC(writer http.ResponseWriter, status int, value rpcResult) {
 	_ = json.NewEncoder(writer).Encode(value)
 }
 
-func toolCatalog() []map[string]any {
+func toolCatalog(includeRestore bool) []map[string]any {
 	names := make([]string, 0, len(tools))
-	for name := range tools {
+	for name, spec := range tools {
+		if !includeRestore && restore.IsTarget(string(spec.target)) {
+			continue
+		}
 		names = append(names, name)
 	}
 	sort.Strings(names)
@@ -421,15 +454,24 @@ func toolCatalog() []map[string]any {
 	for _, name := range names {
 		properties := map[string]any{}
 		required := []string{}
-		if name == "diagnostic_receipt" {
-			properties["receipt"] = map[string]any{"type": "string", "pattern": "^[a-f0-9]{32}$"}
+		reference := map[string]any{"type": "string", "pattern": receiptPattern.String()}
+		switch name {
+		case "diagnostic_receipt":
+			properties["receipt"] = reference
 			required = append(required, "receipt")
+		case "preview_restore":
+			properties["snapshot_id"] = reference
+			properties["replay_segments"] = map[string]any{"type": "integer", "minimum": 0, "maximum": 65535}
+			required = append(required, "snapshot_id", "replay_segments")
+		case "apply_restore":
+			properties["plan_id"] = reference
+			required = append(required, "plan_id")
 		}
 		result = append(result, map[string]any{
 			"name": name, "description": tools[name].description,
 			"inputSchema": map[string]any{"type": "object", "properties": properties,
 				"required": required, "additionalProperties": false},
-			"annotations": map[string]any{"readOnlyHint": true, "openWorldHint": false},
+			"annotations": map[string]any{"readOnlyHint": name != "apply_restore", "openWorldHint": false},
 		})
 	}
 	return result

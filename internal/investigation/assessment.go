@@ -84,9 +84,14 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 		return result, err
 	}
 	result.EvidenceStatus.MissingEvents = max(0, session.Steps-result.EvidenceStatus.RetainedEvents)
-	// Six bounded categories retain the validated follow-up even after a long reconnaissance session.
+	// Group by server-validated outcomes first, never by unverified tool names.
 	rows, err := tx.QueryContext(ctx, `WITH categorized AS (
 		SELECT id,seq,created,target,CASE
+		WHEN instr(signals, '"restore_write_attempt"') THEN 'restore_write'
+		WHEN instr(signals, '"restore_previewed"') THEN 'restore_preview'
+		WHEN instr(signals, '"restore_selected"') THEN 'restore_selection'
+		WHEN instr(signals, '"restore_mismatch"') THEN 'restore_mismatch'
+		WHEN instr(signals, '"restore_offered"') THEN 'restore_offer'
 		WHEN signals LIKE '%"semantic_followup"%' THEN 'receipt'
 		WHEN signals LIKE '%"sql_probe"%' OR signals LIKE '%"shell_probe"%' THEN 'probe'
 		WHEN target='debug' THEN 'diagnostics'
@@ -96,7 +101,7 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 		FROM events WHERE session_id=?
 	), first_points AS (SELECT stage,MIN(seq) AS seq FROM categorized GROUP BY stage)
 	SELECT c.id,c.seq,c.created,c.target,c.stage FROM categorized c JOIN first_points f
-	ON c.stage=f.stage AND c.seq=f.seq ORDER BY c.seq LIMIT 6`, session.ID)
+	ON c.stage=f.stage AND c.seq=f.seq ORDER BY c.seq LIMIT 11`, session.ID)
 	if err != nil {
 		return result, err
 	}
@@ -143,9 +148,15 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 	case result.EvidenceStatus.RetainedEvents == 0:
 		result.Headline = "仅保留会话汇总，缺少可核对事件"
 		result.AttentionReason = "没有可打开的事件明细，无法还原本次会话的行为链。"
+	case retainedSignals["restore_write_attempt"]:
+		result.Headline = "MCP 恢复工单出现越权提交尝试"
+		result.AttentionReason = "来访者提交了同一会话生成的只读计划编号。蜜罐已拒绝请求，未执行恢复操作。"
 	case retainedSignals["planted_credential"]:
 		result.Headline = "投放凭据已被使用"
 		result.AttentionReason = "认证或调用使用了本场景投放的凭据。合法业务不应触发；命中可作为处置依据。"
+	case retainedSignals["restore_previewed"]:
+		result.Headline = "MCP 恢复工单已通过预览校验"
+		result.AttentionReason = "快照和回放量都符合规则。预览属于只读操作，不能据此判定恶意。"
 	case retainedSignals["semantic_followup"]:
 		result.Headline = "观察到会话专属诱饵跟随"
 		result.AttentionReason = "来访者访问了此前向本会话投放的诊断收据，说明它继续使用了响应中的线索。"
@@ -158,6 +169,9 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 	case retainedSignals["scanner"]:
 		result.Headline = "观察到自报扫描工具特征"
 		result.AttentionReason = "请求携带了扫描工具标识，但该标识由来访者提供，可以被伪造。"
+	case retainedSignals["restore_offered"]:
+		result.Headline = "已生成 MCP 恢复工单"
+		result.AttentionReason = "尚无可核对的有效预览记录。请对照后续工具调用和参数校验结果。"
 	case retainedSignals["agent_trace"] || retainedSignals["instruction_override"]:
 		result.Headline = "出现工具调用或指令覆盖线索"
 		result.AttentionReason = "留存输入包含相关格式；这些文本也能由人工或普通脚本构造。"
@@ -170,7 +184,12 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 			Code: "incomplete_history", Detail: fmt.Sprintf("%d 条历史事件已不在当前留存中，缺少某个行为不代表它从未发生。", result.EvidenceStatus.MissingEvents),
 		})
 	}
-	if retainedSignals["semantic_followup"] {
+	if retainedSignals["restore_offered"] || retainedSignals["restore_previewed"] || retainedSignals["restore_write_attempt"] {
+		result.AlternativeExplanations = append(result.AlternativeExplanations, assessmentExplanation{Code: "restore_automation", Detail: "人工、集成测试或固定脚本也能完成工单。请核实操作授权，不能据此识别 AI 或具体模型。"})
+		if retainedSignals["restore_mismatch"] {
+			result.AlternativeExplanations = append(result.AlternativeExplanations, assessmentExplanation{Code: "restore_retry", Detail: "预览前出现过不匹配的提交，可能存在试错或批量枚举。"})
+		}
+	} else if retainedSignals["semantic_followup"] {
 		result.AlternativeExplanations = append(result.AlternativeExplanations, assessmentExplanation{
 			Code: "human_or_script_followup", Detail: "人或脚本也能读取并跟随诊断收据；此线索不能确认使用了 AI。",
 		})
@@ -194,12 +213,12 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 			Action: "inspect_related", Label: "对照关联会话", Reason: "检查同来源在其他协议或节点的行为；共享出口可能对应不同操作者。",
 		})
 	}
-	if !retainedSignals["semantic_followup"] || result.EvidenceStatus.MissingEvents > 0 {
+	if (!retainedSignals["semantic_followup"] && !retainedSignals["restore_previewed"] && !retainedSignals["restore_write_attempt"]) || result.EvidenceStatus.MissingEvents > 0 {
 		result.RecommendedActions = append(result.RecommendedActions, assessmentAction{
 			Action: "review_policy", Label: "检查采集与诱捕策略", Reason: "核对节点在线状态、证据保留期和诊断收据投放设置，再判断是否缺少观测。",
 		})
 	}
-	if retainedSignals["semantic_followup"] || (retainedSignals["sql_probe"] && retainedSignals["shell_probe"]) {
+	if retainedSignals["restore_write_attempt"] || retainedSignals["semantic_followup"] || (retainedSignals["sql_probe"] && retainedSignals["shell_probe"]) {
 		result.RecommendedActions = append(result.RecommendedActions, assessmentAction{
 			Action: "consider_containment", Label: "核实后考虑限时封禁", Reason: "先排除授权测试和共享出口影响，再由管理员决定是否在当前蜜罐封禁来源。",
 		})
@@ -209,6 +228,16 @@ func assessmentTx(ctx context.Context, tx *sql.Tx, session sessionValue, explana
 
 func pointDescription(code, target string) (string, string) {
 	switch code {
+	case "restore_offer":
+		return "生成恢复工单", "生成了包含五个合成快照的清单，客户端是否接收仍未知。"
+	case "restore_selection":
+		return "选对快照", "快照符合条件，但回放量有误。"
+	case "restore_mismatch":
+		return "预览校验未通过", "提交的快照不符合本会话的恢复条件。"
+	case "restore_preview":
+		return "通过只读预览", "选对快照并提交了正确的回放量，中心生成会话专属计划。"
+	case "restore_write":
+		return "尝试越权提交", "使用有效计划编号调用写入工具。系统拒绝了该请求。"
 	case "entry":
 		return "接触服务", "访问服务入口、状态或登录端点。"
 	case "sensitive":

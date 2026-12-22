@@ -20,6 +20,8 @@
 | [完整 CLI 参考](cli.md) | 全部命令、参数、密钥来源、输出与写入边界 |
 | [控制端 API 参考](management-api.md) | 管理 API、节点内部 API、分页和敏感操作 |
 | [指标字典](metrics.md) | Prometheus 指标与关联链字段 |
+| [MCP 恢复工单](agent-recovery.md) | 本地演示、工具、信号含义、部署与回退 |
+| [Agent 蜜罐评审](agent-honeypot-review.zh-CN.md) | 代码评审、六个同类项目对照及评估建议 |
 | [MCP 诱饵](mcp.md) | 探针侧可选 MCP 协议 |
 | [OpenAI 兼容诱饵](public-ai-adapter.md) | 合成 `/v1/chat/completions` 接口 |
 | [独立 AI 诱饵与证据库](ai-decoy-v2.4.md) | `serve aidecoy`、哈希凭据和持久化加密观测 |

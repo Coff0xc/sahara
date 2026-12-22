@@ -264,7 +264,20 @@ const sourceFilterSQL = `(?='all' OR (?='exclude' AND source_suppressed=0) OR (?
 
 // SessionsWithSourceFilter applies visibility before pagination without changing stored data.
 func (value *Store) SessionsWithSourceFilter(ctx context.Context, classification string, limit, offset int, nodeID, filter string) ([]map[string]any, error) {
-	if !ValidSourceFilter(filter) {
+	return value.FilterSessions(ctx, classification, limit, offset, nodeID, filter, "")
+}
+
+func ValidRestoreStage(stage string) bool {
+	switch stage {
+	case "", "restore_offered", "restore_selected", "restore_previewed", "restore_write_attempt", "restore_mismatch":
+		return true
+	}
+	return false
+}
+
+// FilterSessions intersects the verified workflow stage with the usual source and node filters.
+func (value *Store) FilterSessions(ctx context.Context, classification string, limit, offset int, nodeID, filter, stage string) ([]map[string]any, error) {
+	if !ValidSourceFilter(filter) || !ValidRestoreStage(stage) {
 		return nil, ErrSourceRuleInvalid
 	}
 	if filter == "" {
@@ -272,8 +285,8 @@ func (value *Store) SessionsWithSourceFilter(ctx context.Context, classification
 	}
 	rows, err := value.DB.QueryContext(ctx, `WITH visible AS (SELECT s.*,(`+sourceSuppressedSQL+`) AS source_suppressed FROM sessions s)
  SELECT id,sensor_id,peer_ref,transport,first_seen,last_seen,steps,state,score,classification,signals,source_suppressed
- FROM visible WHERE (?='' OR classification=?) AND (?='' OR sensor_id IN (?,?)) AND `+sourceFilterSQL+`
- ORDER BY last_seen DESC,id LIMIT ? OFFSET ?`, model.Epoch(time.Now()), classification, classification, nodeID, nodeID+"-http", nodeID+"-ssh", filter, filter, filter, limit, offset)
+ FROM visible WHERE (?='' OR instr(signals, ?)>0) AND (?='' OR classification=?) AND (?='' OR sensor_id IN (?,?)) AND `+sourceFilterSQL+`
+ ORDER BY last_seen DESC,id LIMIT ? OFFSET ?`, model.Epoch(time.Now()), stage, `"`+stage+`"`, classification, classification, nodeID, nodeID+"-http", nodeID+"-ssh", filter, filter, filter, limit, offset)
 	if err != nil {
 		return nil, err
 	}

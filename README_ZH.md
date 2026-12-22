@@ -17,11 +17,12 @@ Sahara 是一款面向自主 AI Agent 及其他攻击者的**防御型蜜罐**�
 
 ## 你实际拿到什么
 
+- **[MCP 恢复工单](docs/agent-recovery.md)**（本分支新增，默认关闭）。验证快照选择、回放量和只读预览后的越权提交，所有写入均拒绝。[设计评审和同类项目对照](docs/agent-honeypot-review.zh-CN.md)
 - **HTTP 诱饵**：场景文件、发现链，可选 `/mcp`
 - **SSH 诱饵**：`golang.org/x/crypto/ssh`、内存文件系统、种植密码、命令级回放（不是逐键 TTY 录像）
 - **假 OpenAI API**：`/v1/chat/completions`，哈希凭据、预算；证据不存 prompt 正文
 - **低交互端口**：Redis / FTP / MySQL / SMTP，接扫段流量
-- **一个中心，最多 20 台 Linux 节点**：每节点独立令牌（中心只存摘要）、加密 SQLite outbox、可选集群关联键
+- **一个中心，最多 20 台 Linux 节点**：每节点独立令牌（中心只存摘要）、SQLite 待发队列中的敏感证据单独加密、可选集群关联键
 - **工作台**：会话、来源白名单、ATT&CK 风格标签、HMAC 签名调查包（每页 200 条）
 - **Agent 边界试验**：一次性适配器能力、Ed25519 事件签名、控制器回执、控制/处理双执行、产物来源链和可离线复核报告
 - **部署文件**：Compose、nftables 出站、单机 provision、可选 HTTPS 管理入口
@@ -102,6 +103,7 @@ Linux / macOS / Windows 预编译包在 [Releases](https://github.com/Coff0xc/sa
 ```bash
 go run ./eval/scenario-01
 go run ./eval/credential-chain-demo
+go run ./eval/mcp-recovery
 ```
 
 镜像和密钥文件：

@@ -17,11 +17,12 @@ Current release **2.10.1** (schema 12). One Go binary, distroless image. The Pyt
 
 ## What you get
 
+- **[MCP recovery workflow](docs/agent-recovery.md)** (unreleased, opt-in) — validate snapshot choice and replay count, then record and deny attempts to apply preview-only plans. [Design review and related projects](docs/agent-honeypot-review.zh-CN.md)
 - **HTTP decoy** — scenario files, a discovery chain, optional `/mcp`
 - **SSH decoy** — `golang.org/x/crypto/ssh`, in-memory filesystem, planted passwords, command-level replay (not key-by-key TTY video)
 - **Fake OpenAI API** — `/v1/chat/completions`, hashed keys, budget; evidence does not store prompt bodies
 - **Low-interaction extras** — Redis, FTP, MySQL, SMTP listeners for opportunistic scans
-- **One hub, up to 20 Linux nodes** — per-node tokens (hub stores digests), encrypted SQLite outbox, optional cluster correlation key
+- **One hub, up to 20 Linux nodes** — per-node tokens (hub stores digests), SQLite outbox with individually encrypted evidence, optional cluster correlation key
 - **Workbench** — sessions, source allowlists, ATT&CK-style labels, HMAC-signed investigation packs (200 events per page)
 - **Controlled Agent boundary trials** — an opt-in trial service with one-time adapter capabilities, Ed25519-signed observations, durable receipts, paired control/treatment executions, and reports verified offline. It records adapter-submitted observations; it is not an Agent identity classifier or runtime attestation system.
 - **Deploy files** — Compose, nftables egress, standalone provision, optional HTTPS admin gateway
@@ -102,6 +103,7 @@ Synthetic checks (no public listener):
 ```bash
 go run ./eval/scenario-01
 go run ./eval/credential-chain-demo
+go run ./eval/mcp-recovery
 ```
 
 Image and secrets file:

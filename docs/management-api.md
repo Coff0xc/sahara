@@ -26,6 +26,10 @@ Schema 12 增加了场景期望部署与节点加载报告表。当前是 API-fi
 
 ## 会话、调查与导出
 
+[恢复工单](agent-recovery.md)在 `GET /api/v1/overview` 的 `counters` 中新增 `restore_offered`、`restore_selected`、`restore_previewed`、`restore_write_attempt` 和 `restore_mismatch`。这些键也可用作 `GET /api/v1/sessions` 的 `restore_stage` 参数值，空值表示全部，未知阶段返回 422。按会话计数，允许阶段重叠。筛选与来源、分类和节点条件共同作用于分页之前。包含工单投放的会话在分析中使用规则标识 `behavior-v2+restore-v1`。
+
+内部 `POST /internal/v1/interact` 增加 `restore_tools`、`restore_points`、`restore_preview` 和 `restore_apply` 目标，仅接受已注册节点的 HTTP POST 交互及绑定的密封证据。预览和提交通过可选 `restore` 对象传递 `reference_sha256`，预览还需 `replay_sha256`。阶段结果由中心计算，禁止节点直接指定。
+
 | 方法与路径 | 用途、主要参数与边界 |
 |---|---|
 | GET /api/v1/overview | 总览、runtime status、模型调用计数。配置状态不等于部署版本确认。 |

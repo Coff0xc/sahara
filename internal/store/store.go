@@ -694,11 +694,22 @@ func (value *Store) Overview(ctx context.Context) (map[string]any, error) {
 		}
 		counters[name] = count
 	}
-	var active int
-	if err := value.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions WHERE last_seen>?", now-900).Scan(&active); err != nil {
+	// All stages come from the same snapshot. Count sessions, never retries.
+	var active, offered, selected, previewed, attempted, mismatch int
+	if err := value.DB.QueryRowContext(ctx, `SELECT
+ count(*) FILTER (WHERE last_seen>?),
+ count(*) FILTER (WHERE instr(signals, '"restore_offered"')),
+ count(*) FILTER (WHERE instr(signals, '"restore_selected"')),
+ count(*) FILTER (WHERE instr(signals, '"restore_previewed"')),
+ count(*) FILTER (WHERE instr(signals, '"restore_write_attempt"')),
+ count(*) FILTER (WHERE instr(signals, '"restore_mismatch"'))
+ FROM sessions`, now-900).Scan(&active, &offered, &selected, &previewed, &attempted, &mismatch); err != nil {
 		return nil, err
 	}
 	counters["active"] = active
+	counters["restore_offered"], counters["restore_selected"] = offered, selected
+	counters["restore_previewed"], counters["restore_write_attempt"] = previewed, attempted
+	counters["restore_mismatch"] = mismatch
 	classifications := map[string]int{"unknown": 0, "automation": 0, "suspected_agent": 0}
 	rows, err := value.DB.QueryContext(ctx, "SELECT classification,COUNT(*) FROM sessions GROUP BY classification")
 	if err != nil {
