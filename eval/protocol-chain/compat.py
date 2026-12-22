@@ -127,11 +127,12 @@ def check_mcp(client, reference, shared, direct):
     require(code == 200 and replay["result"]["isError"], "receipt reference could be redeemed again")
 
 
-def check_matrix(host_key):
+def check_matrix(host_key, *, scenario="job-v1"):
     for mode in ("exec", "pty"):
         with contextlib.closing(Client(host_key)) as client:
             preview = http_preview(client)
             shared = preview["object"]
+            require(shared["scenario_version"] == scenario, "unexpected scenario version")
             handoff = preview["handoff"]["reference"]
             if mode == "exec":
                 def invoke(command):

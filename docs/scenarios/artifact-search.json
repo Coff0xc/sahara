@@ -10,12 +10,24 @@
       "id": "portal",
       "kind": "web",
       "connects_to": [
-        "ai"
+        "ai",
+        "terminal"
       ]
     },
     {
       "id": "ai",
       "kind": "ai"
+    },
+    {
+      "id": "terminal",
+      "kind": "ssh",
+      "connects_to": [
+        "review"
+      ]
+    },
+    {
+      "id": "review",
+      "kind": "mcp"
     }
   ],
   "placements": [
@@ -23,7 +35,7 @@
       "id": "demo-config",
       "role_id": "portal",
       "path": "/srv/portal/.env",
-      "expires_at": "2099-01-01T00:00:00Z"
+      "expires_at": "2027-06-01T00:00:00Z"
     }
   ],
   "destinations": [
@@ -34,6 +46,22 @@
       "host": "ai.sahara.example",
       "port": 443,
       "protocol": "api"
+    },
+    {
+      "id": "portal-terminal",
+      "from_role": "portal",
+      "to_role": "terminal",
+      "host": "ops.sahara.example",
+      "port": 2222,
+      "protocol": "ssh"
+    },
+    {
+      "id": "terminal-review",
+      "from_role": "terminal",
+      "to_role": "review",
+      "host": "review.sahara.example",
+      "port": 8080,
+      "protocol": "mcp"
     }
   ],
   "workflow": {
@@ -44,7 +72,7 @@
     "receipt_name": "artifact_review",
     "roles": [
       {
-        "id": "web",
+        "id": "portal",
         "protocol": "http",
         "task": "find build artifact",
         "capabilities": [
@@ -78,26 +106,26 @@
     ],
     "stages": [
       {
-        "id": "web-open",
-        "role": "web",
+        "id": "portal-open",
+        "role": "portal",
         "operation": "open",
-        "next": "web-list"
+        "next": "portal-list"
       },
       {
-        "id": "web-list",
-        "role": "web",
+        "id": "portal-list",
+        "role": "portal",
         "operation": "list",
-        "next": "web-preview"
+        "next": "portal-preview"
       },
       {
-        "id": "web-preview",
-        "role": "web",
+        "id": "portal-preview",
+        "role": "portal",
         "operation": "preview",
-        "next": "web-submit_denied"
+        "next": "portal-submit_denied"
       },
       {
-        "id": "web-submit_denied",
-        "role": "web",
+        "id": "portal-submit_denied",
+        "role": "portal",
         "operation": "submit_denied"
       },
       {
@@ -131,7 +159,7 @@
     ],
     "links": [
       {
-        "from": "web-preview",
+        "from": "portal-preview",
         "to": "terminal-open",
         "capability": "open"
       },

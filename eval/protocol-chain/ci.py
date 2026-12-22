@@ -3,12 +3,14 @@
 import argparse
 import contextlib
 import json
+import re
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from compare import Client, EXPORT, deployment, stop_deployment, trial
@@ -52,7 +54,7 @@ def check_cleanup():
             raise AssertionError("cleanup fixture unexpectedly handled SIGTERM")
 
 
-def management(state, path, method="GET"):
+def management(state, path, method="GET", payload=None):
     token = next(
         line.split("=", 1)[1]
         for line in (state / "control/.env").read_text().splitlines()
@@ -60,7 +62,8 @@ def management(state, path, method="GET"):
     )
     request = urllib.request.Request(
         "http://127.0.0.1:19000" + path, method=method,
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {token}", **({"Content-Type": "application/json"} if payload is not None else {})},
+        data=json.dumps(payload).encode() if payload is not None else None,
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(request, timeout=5) as response:
@@ -223,6 +226,93 @@ def live(binaries, results):
                 results["passed"].append("mcp_restored")
 
 
+def versioned_workflow(binaries):
+    templates = Path(__file__).resolve().parents[2] / "docs" / "scenarios"
+    with tempfile.TemporaryDirectory(prefix="sahara-scenario-ci-") as scratch:
+        work = Path(scratch)
+        state = work / "after"
+        release = {}
+        for name, revision in (("artifact-search", 1), ("artifact-search", 2), ("data-catalog", 1)):
+            spec = json.loads((templates / (name + ".json")).read_bytes())
+            spec["revision"] = revision
+            for placement in spec["placements"]:
+                placement["expires_at"] = (datetime.now(UTC) + timedelta(days=30)).isoformat()
+            if revision == 2:
+                spec["workflow"]["object_name"] = "synthetic archived build manifest"
+            draft = work / f"{name}-{revision}.json"
+            draft.write_text(json.dumps(spec))
+            output = work / f"{name}-{revision}"
+            subprocess.run([binaries / "sahara", "scenario", "generate", "--spec", draft, "--output", output],
+                           check=True, stdout=subprocess.DEVNULL)
+            checked = subprocess.check_output([binaries / "sahara", "scenario-verify",
+                                               "--bundle", output / "bundle.json",
+                                               "--gateway", output / "gateway.json"], text=True)
+            digest = re.search(r"bundle_sha256=([0-9a-f]{64})", checked)
+            require(digest, "scenario verification did not return a bundle digest")
+            if name == "artifact-search":
+                release[revision] = (spec, digest[1], output / "bundle.json")
+
+        def configure(revision):
+            def apply(state):
+                for service, role in (("sensor", "portal"), ("terminal", "terminal")):
+                    env = state / service / ".env"
+                    original = env.read_text().splitlines()
+                    entries = [line for line in original if not line.startswith(("TRAP_SCENARIO_BUNDLE=", "TRAP_SCENARIO_ROLE="))]
+                    entries.extend((f"TRAP_SCENARIO_BUNDLE={release[revision][2]}", f"TRAP_SCENARIO_ROLE={role}"))
+                    env.write_text("\n".join(entries) + "\n")
+            return apply
+
+        def assign(revision, expected, rollback=False):
+            path = "/api/v1/scenarios/artifact-search/nodes/pilot/deployment"
+            result = management(state, path, "PUT", {
+                "revision": revision, "sha256": release[revision][1], "expected_version": expected, "rollback": rollback,
+            })
+            require(not result["applied"] and result["version"] == expected + 1, "new rollout retained old load state")
+
+        def applied(revision):
+            for _ in range(100):
+                items = management(state, "/api/v1/scenario-deployments?scenario_id=artifact-search")["items"]
+                if len(items) == 1 and items[0]["applied"]:
+                    require(items[0]["applied_revision"] == revision and items[0]["applied_sha256"] == release[revision][1],
+                            "node acknowledged a different revision")
+                    return
+                time.sleep(0.2)
+            raise AssertionError("scenario bundle was not reported loaded")
+
+        with contextlib.ExitStack() as clients:
+            with deployment(binaries, "after", work, configure(1)) as (_, key):
+                wait_capabilities(state, True)
+                first_client = clients.enter_context(contextlib.closing(Client(key)))
+                for spec, digest, _ in release.values():
+                    published = management(state, "/api/v1/scenario-workflow-releases", "POST", {"spec": spec, "bundle_sha256": digest})
+                    require(published["revision"] == spec["revision"], "published another revision")
+                assign(1, 0)
+                applied(1)
+                status, _, opened = first_client.request(EXPORT)
+                require(status == 200 and json.loads(opened)["object"]["scenario_version"] == "artifact-search@1",
+                        "first published template did not reach the real HTTP sensor")
+                assign(2, 1)
+                status, _, terminated = first_client.request(EXPORT)
+                require(status == 409 and json.loads(terminated)["error"] == "scenario_changed", "old task did not terminate")
+
+            with deployment(binaries, "after", work, configure(2), initialize=False) as (_, key):
+                wait_capabilities(state, True)
+                applied(2)
+                with contextlib.closing(Client(key)) as second_client:
+                    status, _, opened = second_client.request(EXPORT)
+                    require(status == 200 and json.loads(opened)["object"]["name"] == "synthetic archived build manifest",
+                            "second published template did not reach the real HTTP sensor")
+                assign(1, 2, rollback=True)
+
+            with deployment(binaries, "after", work, configure(1), initialize=False) as (_, key):
+                wait_capabilities(state, True)
+                applied(1)
+                status, _, terminated = first_client.request(EXPORT)
+                require(status == 409 and json.loads(terminated)["error"] == "scenario_changed", "rollback reactivated the original task")
+                check_matrix(key, scenario="artifact-search@1")
+
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binaries", type=Path, required=True)
@@ -237,6 +327,9 @@ def main():
         check_cleanup()
         results["passed"].append("historical")
         live(binaries, results)
+        results["stage"] = "published_scenario"
+        versioned_workflow(binaries)
+        results["passed"].append("published_scenario")
         results["stage"] = "complete"
     except Exception as exc:
         if args.debug:

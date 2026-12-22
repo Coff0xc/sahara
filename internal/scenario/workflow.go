@@ -5,7 +5,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/Coff0xc/sahara/internal/job"
 )
@@ -62,4 +64,33 @@ func CompareWorkflows(left, right WorkflowPreview) ([]string, error) {
 		}
 	}
 	return changes, nil
+}
+
+func (s Spec) validateWorkflowDeployment(roles map[string]string) error {
+	if s.Workflow == nil {
+		return nil
+	}
+	kinds := map[string]string{"http": "web", "ssh": "ssh", "mcp": "mcp"}
+	protocols := map[string]string{}
+	stages := map[string]string{}
+	for i, role := range s.Workflow.Roles {
+		if roles[role.ID] != kinds[role.Protocol] {
+			return &job.DefinitionError{Field: fmt.Sprintf("workflow.roles[%d].id", i),
+				Message: "requires a matching scenario role with the deployment protocol"}
+		}
+		protocols[role.ID] = role.Protocol
+	}
+	for _, stage := range s.Workflow.Stages {
+		stages[stage.ID] = stage.Role
+	}
+	for i, link := range s.Workflow.Links {
+		from, to := stages[link.From], stages[link.To]
+		if !slices.ContainsFunc(s.Destinations, func(destination Destination) bool {
+			return destination.FromRole == from && destination.ToRole == to && destination.Protocol == protocols[to]
+		}) {
+			return &job.DefinitionError{Field: fmt.Sprintf("workflow.links[%d].to", i),
+				Message: "requires a declared destination with the receiving protocol"}
+		}
+	}
+	return nil
 }

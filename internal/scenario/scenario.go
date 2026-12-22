@@ -128,10 +128,10 @@ func (s Spec) Validate() error {
 	if len(s.Roles) < 2 || len(s.Roles) > 4 || len(s.Placements) < 1 || len(s.Placements) > 32 {
 		return errors.New("scenario requires 2-4 roles and 1-32 placements")
 	}
-	roles := map[string]bool{}
+	roles := map[string]string{}
 	aiCount := 0
 	for _, role := range s.Roles {
-		if !ValidID(role.ID) || roles[role.ID] {
+		if !ValidID(role.ID) || roles[role.ID] != "" {
 			return errors.New("invalid or duplicate role")
 		}
 		switch role.Kind {
@@ -141,7 +141,7 @@ func (s Spec) Validate() error {
 		default:
 			return errors.New("unsupported role kind")
 		}
-		roles[role.ID] = true
+		roles[role.ID] = role.Kind
 	}
 	if aiCount != 1 {
 		return errors.New("scenario requires exactly one ai role")
@@ -152,7 +152,7 @@ func (s Spec) Validate() error {
 			return errors.New("too many role references")
 		}
 		for _, target := range role.ConnectsTo {
-			if !roles[target] || target == role.ID || seen[target] {
+			if roles[target] == "" || target == role.ID || seen[target] {
 				return errors.New("invalid role reference")
 			}
 			seen[target] = true
@@ -161,7 +161,7 @@ func (s Spec) Validate() error {
 	destinations := map[string]bool{}
 	hosts := map[string]string{}
 	for _, d := range s.Destinations {
-		if !ValidID(d.ID) || destinations[d.ID] || !roles[d.FromRole] || !roles[d.ToRole] || d.FromRole == d.ToRole {
+		if !ValidID(d.ID) || destinations[d.ID] || roles[d.FromRole] == "" || roles[d.ToRole] == "" || d.FromRole == d.ToRole {
 			return errors.New("invalid or duplicate destination")
 		}
 		if len(d.Host) > 253 || d.Host == "" || strings.ContainsAny(d.Host, " /\\") {
@@ -180,6 +180,9 @@ func (s Spec) Validate() error {
 		}
 		destinations[d.ID], hosts[d.Host] = true, d.ToRole
 	}
+	if err := s.validateWorkflowDeployment(roles); err != nil {
+		return err
+	}
 	// Every role that plants a credential must have a declared way to the AI
 	// role; otherwise the "discover then use" chain cannot be walked.
 	aiRole := ""
@@ -190,7 +193,7 @@ func (s Spec) Validate() error {
 	}
 	placements, locations := map[string]bool{}, map[string]bool{}
 	for _, p := range s.Placements {
-		if !ValidID(p.ID) || placements[p.ID] || !roles[p.RoleID] || p.ExpiresAt.IsZero() {
+		if !ValidID(p.ID) || placements[p.ID] || roles[p.RoleID] == "" || p.ExpiresAt.IsZero() {
 			return errors.New("invalid placement identity or expiry")
 		}
 		if err := validateArtifactPath(p.Path); err != nil {

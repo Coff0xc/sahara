@@ -64,6 +64,8 @@ type Config struct {
 	WorkflowChainEnabled         bool
 	WorkflowSSHAddress           string
 	WorkflowMCPURL               string
+	ScenarioBundle               string
+	ScenarioRole                 string
 	NarrativeProfile             string
 	SSHConnections               int
 	SSHIdleSeconds               int
@@ -164,6 +166,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_NODE_ID": &value.NodeID, "TRAP_PERSONA_SEED": &value.PersonaSeed,
 		"TRAP_NARRATIVE_PROFILE":    &value.NarrativeProfile,
 		"TRAP_WORKFLOW_SSH_ADDRESS": &value.WorkflowSSHAddress, "TRAP_WORKFLOW_MCP_URL": &value.WorkflowMCPURL,
+		"TRAP_SCENARIO_BUNDLE": &value.ScenarioBundle, "TRAP_SCENARIO_ROLE": &value.ScenarioRole,
 		"TRAP_EVIDENCE_KEY": &value.EvidenceKey, "TRAP_CONTROL_URL": &value.ControlURL,
 		"TRAP_CONTROL_CA": &value.ControlCA, "TRAP_CONTROL_TLS_CERT": &value.ControlTLSCert,
 		"TRAP_CONTROL_TLS_KEY": &value.ControlTLSKey, "TRAP_LLM_URL": &value.LLMURL,

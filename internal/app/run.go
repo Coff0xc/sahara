@@ -357,12 +357,12 @@ func openHTTPSensorWithScenario(ctx context.Context, cfg config.Config, componen
 		slog.Warn("correlation_key_fallback", "component", component,
 			"detail", "TRAP_CORRELATION_KEY is unset; credential chains are per-node and may be incomplete across nodes")
 	}
-	bundle, err := loadScenarioBundle(os.Getenv("TRAP_SCENARIO_BUNDLE"))
+	bundle, err := loadScenarioBundle(cfg.ScenarioBundle)
 	if err != nil {
 		_ = runtime.Close()
 		return nil, nil, err
 	}
-	if err := runtime.SetScenarioBundle(bundle, os.Getenv("TRAP_SCENARIO_ROLE")); err != nil {
+	if err := runtime.SetScenarioBundle(bundle, cfg.ScenarioRole); err != nil {
 		_ = runtime.Close()
 		return nil, nil, err
 	}
@@ -539,7 +539,7 @@ func serveTerminal(ctx context.Context, cfg config.Config, address string) error
 		slog.Warn("correlation_key_fallback", "component", "terminal",
 			"detail", "TRAP_CORRELATION_KEY is unset; credential chains are per-node and may be incomplete across nodes")
 	}
-	planted, err := loadTerminalScenario(runtime, os.Getenv("TRAP_SCENARIO_BUNDLE"), os.Getenv("TRAP_SCENARIO_ROLE"))
+	planted, err := loadTerminalScenario(runtime, cfg.ScenarioBundle, cfg.ScenarioRole)
 	if err != nil {
 		_ = runtime.Close()
 		return err
