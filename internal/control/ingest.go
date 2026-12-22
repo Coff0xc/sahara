@@ -19,9 +19,10 @@ import (
 )
 
 type heartbeatInput struct {
-	SensorID string           `json:"sensor_id"`
-	Pending  int              `json:"pending"`
-	Terminal *TerminalMetrics `json:"terminal"`
+	SensorID string                      `json:"sensor_id"`
+	Pending  int                         `json:"pending"`
+	Terminal *TerminalMetrics            `json:"terminal"`
+	Workflow *model.WorkflowCapabilities `json:"workflow"`
 }
 
 func (value *Server) interact(writer http.ResponseWriter, request *http.Request) {
@@ -108,7 +109,7 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 	}
 	selected := value.Engine
 	if registered {
-		selected = &engine.Engine{Store: value.Store, MaxEvents: value.Config.MaxEvents, NodeID: identity.ID,
+		selected = &engine.Engine{Store: value.Store, MaxEvents: value.Config.MaxEvents, NodeID: identity.ID, HandoffReady: value.workflowReady,
 			Persona: persona.FromSeed(identity.PersonaSeed, value.Config.SSHPort, value.Config.HTTPPort).WithProject(value.ScenarioProject)}
 	}
 	reply, err := selected.Interact(request.Context(), observation, sourceRef)
@@ -174,7 +175,8 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	if !validSensorID(input.SensorID) || input.Pending < 0 || input.Pending > 200000 ||
-		(input.Terminal != nil && !input.Terminal.valid()) {
+		(input.Terminal != nil && !input.Terminal.valid()) ||
+		(input.Workflow != nil && !validWorkflowCapabilities(input.SensorID, *input.Workflow)) {
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
@@ -197,6 +199,10 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 			return
 		}
 	}
+	if input.Workflow != nil && !registered {
+		api.Error(writer, http.StatusForbidden, "node_identity_mismatch")
+		return
+	}
 	if input.Terminal != nil && (!registered || len(input.SensorID) < 4 || input.SensorID[len(input.SensorID)-4:] != "-ssh") {
 		api.Error(writer, http.StatusForbidden, "node_identity_mismatch")
 		return
@@ -208,6 +214,15 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 	if input.Terminal != nil {
 		value.terminalMu.Lock()
 		value.terminals[input.SensorID] = terminalSample{seen: time.Now(), metrics: *input.Terminal}
+		value.terminalMu.Unlock()
+	}
+	if registered {
+		value.terminalMu.Lock()
+		if input.Workflow != nil {
+			value.workflows[input.SensorID] = workflowSample{WorkflowCapabilities: *input.Workflow, Seen: time.Now()}
+		} else {
+			delete(value.workflows, input.SensorID)
+		}
 		value.terminalMu.Unlock()
 	}
 	api.JSON(writer, http.StatusOK, map[string]string{"status": "ok"})

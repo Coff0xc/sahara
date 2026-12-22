@@ -77,6 +77,11 @@ func (value *Server) runtimeStatus(ctx context.Context) (runtimeStatus, error) {
 		if item["policy_override"].(bool) {
 			result.NodeSummary.Overrides++
 		}
+		health, err := value.workflowStatus(ctx, item["id"].(string))
+		if err != nil {
+			return runtimeStatus{}, err
+		}
+		item["workflow"] = health
 		policy := item["effective_policy"].(model.Policy)
 		result.NodeSummary.Modes[policy.Mode]++
 		if policy.Mode == "adaptive" && policy.ChallengeEnabled && policy.SamplePercent > 0 {

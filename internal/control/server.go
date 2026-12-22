@@ -56,6 +56,7 @@ type Server struct {
 	throttled         atomic.Uint64
 	lifecycleCapacity atomic.Uint64
 	terminals         map[string]terminalSample
+	workflows         map[string]workflowSample
 	ScenarioProject   string
 	terminalMu        sync.Mutex
 
@@ -112,6 +113,7 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		limiter:         delivery.NewRateLimiter(maxInt(cfg.RequestsPerMinute*4, 240)),
 		ingressLimiter:  delivery.NewRateLimiter(maxInt(cfg.RequestsPerMinute*4, 240) * maxInt(cfg.MaxNodes, 1)),
 		terminals:       map[string]terminalSample{},
+		workflows:       map[string]workflowSample{},
 	}
 	value.buildHandler()
 	return value, nil

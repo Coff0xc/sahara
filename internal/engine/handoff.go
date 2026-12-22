@@ -38,6 +38,9 @@ func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observ
 	} else if contains(session.Signals, job.Offered) {
 		return false, false, nil
 	}
+	if e.HandoffReady != nil && !e.HandoffReady(e.NodeID, destination) {
+		return false, false, nil
+	}
 	return store.RedeemHandoff(ctx, tx, obs.HandoffProof, e.NodeID, destination, handoffScope(policy), obs.EventID.String(), now)
 }
 
@@ -52,6 +55,15 @@ func (e *Engine) offerHandoff(obs model.Observation, session store.Session, poli
 	var body map[string]any
 	if err := json.Unmarshal([]byte(reply.Body), &body); err != nil {
 		return nil, nil, err
+	}
+	if e.HandoffReady != nil && !e.HandoffReady(e.NodeID, destination) {
+		body["handoff_unavailable"] = destination
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return nil, nil, err
+		}
+		reply.Body = string(encoded)
+		return nil, signals, nil
 	}
 	// Domain separation keeps this reference distinct from job and plan IDs.
 	ref := strings.TrimPrefix(job.Window(session.SessionKey, "handoff:"+session.ID+":"+obs.EventID.String()), "job-window-")

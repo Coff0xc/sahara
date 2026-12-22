@@ -62,9 +62,10 @@ type Metrics struct {
 }
 
 type heartbeatInput struct {
-	SensorID string   `json:"sensor_id"`
-	Pending  int      `json:"pending"`
-	Terminal *Metrics `json:"terminal,omitempty"`
+	SensorID string                      `json:"sensor_id"`
+	Pending  int                         `json:"pending"`
+	Terminal *Metrics                    `json:"terminal,omitempty"`
+	Workflow *model.WorkflowCapabilities `json:"workflow,omitempty"`
 }
 
 // ScenarioRoute is a declared downstream target. Virtual clients may only
@@ -77,6 +78,7 @@ type ScenarioRoute struct {
 
 type Runtime struct {
 	Config                     config.Config
+	WorkflowBuild              string
 	ScenarioRoutes             map[string]ScenarioRoute
 	Outbox                     *delivery.Outbox
 	Persona                    persona.Persona
@@ -403,7 +405,17 @@ func (value *Runtime) Synchronize(ctx context.Context) error {
 		terminal = &snapshot
 	}
 	writeHeartbeat := func(pending int) error {
-		heartbeat, err := json.Marshal(heartbeatInput{SensorID: value.Config.SensorID, Pending: pending, Terminal: terminal})
+		input := heartbeatInput{SensorID: value.Config.SensorID, Pending: pending, Terminal: terminal}
+		if value.WorkflowBuild != "" && value.Config.NodeID != "" && (terminal != nil || strings.HasSuffix(value.Config.SensorID, "-http")) {
+			enabled := value.Config.HTTPJobEnabled
+			if terminal != nil {
+				enabled = value.Config.SSHJobEnabled
+			}
+			input.Workflow = &model.WorkflowCapabilities{Version: value.WorkflowBuild,
+				Listening: value.listening.Load(), Workflow: enabled,
+				Chain: value.Config.WorkflowChainEnabled, MCP: terminal == nil && value.Config.MCPEnabled}
+		}
+		heartbeat, err := json.Marshal(input)
 		if err != nil {
 			return err
 		}

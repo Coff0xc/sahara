@@ -34,10 +34,11 @@ var ErrConflict = errors.New("event or session identity mismatch")
 var ErrDuplicateContent = errors.New("event content mismatch")
 
 type Engine struct {
-	Store     *store.Store
-	MaxEvents int
-	Persona   persona.Persona
-	NodeID    string
+	Store        *store.Store
+	MaxEvents    int
+	Persona      persona.Persona
+	NodeID       string
+	HandoffReady func(node, protocol string) bool
 }
 
 func (value *Engine) Interact(ctx context.Context, obs model.Observation, sourceRef string) (model.Reply, error) {

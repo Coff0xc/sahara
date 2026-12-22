@@ -192,6 +192,15 @@ function renderRuntimeStatus(status) {
     const policy = item.effective_policy, row = node("tr"), identity = node("td"), current = node("td");
     identity.append(node("strong", item.label), node("small", item.id));
     if (item.revoked) identity.append(node("span", "凭据已吊销", "badge warn"));
+    if (item.workflow) {
+      const health = ["http", "ssh", "mcp"].map((protocol) => {
+        const service = item.workflow[protocol];
+        const label = service.ready ? "链路就绪" : !service.reported ? "未上报" : !service.fresh ? "上报过期" : service.enabled ? "能力已上报" : "未启用";
+        return `${protocol.toUpperCase()} ${label}`;
+      });
+      identity.append(node("small", health.join(" · ")));
+      identity.append(node("small", item.workflow.last_verified_at ? `最近回执 ${fmtTime(item.workflow.last_verified_at)}` : "尚未验证回执"));
+    }
     current.append(node("span", labels[policy.mode], "badge"), node("small", `版本 ${policy.version}；${policy.expires_at ? `到期 ${fmtTime(policy.expires_at)}` : "未设置到期时间"}`));
     if (policy.narrative_profile) current.append(node("small", `叙事表层：${policy.narrative_profile}`));
     row.append(identity, node("td", item.policy_source === "override" ? "节点专属" : "继承中心默认"), current, node("td", policy.mode === "adaptive" && policy.challenge_enabled && policy.sample_percent > 0 ? `投放，采样 ${policy.sample_percent}%` : `未投放；配置采样 ${policy.sample_percent}%`));

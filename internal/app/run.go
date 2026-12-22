@@ -380,6 +380,7 @@ func serveSensor(ctx context.Context, cfg config.Config, address string) error {
 		_ = runtime.Close()
 		return err
 	}
+	runtime.WorkflowBuild = control.Version
 	done := runtime.Start(runCtx)
 	defer func() {
 		cancel()
@@ -393,6 +394,7 @@ func serveSensor(ctx context.Context, cfg config.Config, address string) error {
 	}()
 	go func() { _ = lures.Serve(runCtx) }()
 	serverConfig := httpserver.Defaults(address)
+	serverConfig.OnListening = runtime.SetListening
 	slog.Info("sensor_started", "component", "sensor", "address", address)
 	return httpserver.Run(runCtx, serverConfig, runtime.Handler())
 }
@@ -548,6 +550,7 @@ func serveTerminal(ctx context.Context, cfg config.Config, address string) error
 		return err
 	}
 	server.Credentials = planted
+	runtime.WorkflowBuild = control.Version
 	done := runtime.Start(runCtx)
 	defer func() {
 		shutdownCtx, stopShutdown := context.WithTimeout(context.Background(), 10*time.Second)
