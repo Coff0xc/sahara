@@ -1,0 +1,167 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+
+	"github.com/Coff0xc/sahara/internal/job"
+	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/workflow"
+)
+
+const workflowReach = `WITH RECURSIVE
+connections(origin,destination) AS (
+ SELECT source.session_id, target.session_id FROM workflow_handoffs h
+ JOIN events source ON source.id=h.origin_event JOIN events target ON target.id=h.redeemed_event
+), neighborhood(id) AS (
+ SELECT ?1
+ UNION SELECT CASE WHEN origin=n.id THEN destination ELSE origin END
+ FROM connections JOIN neighborhood n ON origin=n.id OR destination=n.id
+) `
+
+func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflow.Task, error) {
+	rows, err := tx.QueryContext(ctx, workflowReach+`
+ SELECT e.id,e.session_id,s.transport,e.seq,e.created,e.target,e.signals,e.response,
+        s.steps,(SELECT count(*) FROM events r WHERE r.session_id=s.id),
+        COALESCE((SELECT json_group_array(a.id) FROM alerts a WHERE a.session_id=s.id AND a.created=e.created),'[]')
+ FROM events e JOIN sessions s ON s.id=e.session_id
+ WHERE e.target IN (?2,?3,?4,?5,?6) AND (?1='' OR e.session_id IN (SELECT id FROM neighborhood))
+ ORDER BY e.created,e.session_id,e.seq`, session, job.Open, job.List, job.Preview, job.Submit, job.Receipt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	events := []workflow.Event{}
+	missing := map[string]bool{}
+	for rows.Next() {
+		event := workflow.Event{EvidenceSource: "event"}
+		var signals, response, alerts string
+		var steps, retained int
+		if err := rows.Scan(&event.ID, &event.Session, &event.Protocol, &event.Sequence, &event.Received, &event.Action,
+			&signals, &response, &steps, &retained, &alerts); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(signals), &event.Signals); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(alerts), &event.AlertIDs); err != nil {
+			return nil, err
+		}
+		if event.Action == job.Receipt {
+			event.Protocol = "mcp"
+		}
+		var reply model.Reply
+		if json.Unmarshal([]byte(response), &reply) == nil {
+			event.Failure = workflowFailure(reply)
+		}
+		missing[event.Session] = steps > retained
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	closed, err := tx.QueryContext(ctx, workflowReach+`
+ SELECT l.id,s.id,l.created,json_extract(l.metadata,'$.reason')
+ FROM ssh_lifecycle l JOIN ssh_connections c ON c.id=l.connection_id
+ JOIN sessions s ON s.sensor_id=c.sensor_id AND s.session_key=c.session_key
+ WHERE l.stage='closed' AND (?1='' OR s.id IN (SELECT id FROM neighborhood))
+ ORDER BY l.created,l.id`, session)
+	if err != nil {
+		return nil, err
+	}
+	defer closed.Close()
+	for closed.Next() {
+		event := workflow.Event{Protocol: "ssh", Action: "connection_closed", EvidenceSource: "ssh_lifecycle"}
+		var reason string
+		if err := closed.Scan(&event.ID, &event.Session, &event.Received, &reason); err != nil {
+			return nil, err
+		}
+		if _, ok := missing[event.Session]; !ok {
+			continue
+		}
+		switch reason {
+		case "idle_timeout", "lifetime_timeout":
+			event.Failure = "timeout"
+		case "capture_failed", "server_shutdown", "transport_closed":
+			event.Failure = reason
+		}
+		events = append(events, event)
+	}
+	if err := closed.Err(); err != nil {
+		return nil, err
+	}
+	if err := closed.Close(); err != nil {
+		return nil, err
+	}
+	links, err := tx.QueryContext(ctx, workflowReach+`
+ SELECT h.origin_event,h.redeemed_event,source.session_id,COALESCE(target.session_id,''),
+        h.destination,h.policy_scope,h.expires_at
+ FROM workflow_handoffs h JOIN events source ON source.id=h.origin_event
+ LEFT JOIN events target ON target.id=h.redeemed_event
+ WHERE ?1='' OR source.session_id IN (SELECT id FROM neighborhood)
+ ORDER BY source.created,source.id`, session)
+	if err != nil {
+		return nil, err
+	}
+	defer links.Close()
+	edges := []workflow.Edge{}
+	for links.Next() {
+		var edge workflow.Edge
+		if err := links.Scan(&edge.OriginEvent, &edge.DestinationEvent, &edge.OriginSession, &edge.DestinationSession,
+			&edge.Destination, &edge.PolicyWindow, &edge.Expires); err != nil {
+			return nil, err
+		}
+		edge.Association = "verified_reference"
+		if edge.DestinationSession == "" {
+			if edge.DestinationEvent == "" {
+				edge.Association = "issued_only"
+			} else {
+				edge.Association = "destination_missing"
+			}
+		}
+		edges = append(edges, edge)
+	}
+	if err := links.Err(); err != nil {
+		return nil, err
+	}
+	return workflow.Build(events, edges, missing), nil
+}
+
+func workflowFailure(reply model.Reply) string {
+	if reply.Status == 503 {
+		return "service_unavailable"
+	}
+	var body struct {
+		Error              string `json:"error"`
+		HandoffUnavailable bool   `json:"handoff_unavailable"`
+	}
+	_ = json.Unmarshal([]byte(reply.Body), &body)
+	switch body.Error {
+	case "policy_changed", "window_expired", "review_reference_unavailable", "not_sampled":
+		return body.Error
+	}
+	if body.HandoffUnavailable {
+		return "downstream_unavailable"
+	}
+	if reply.Status == 404 {
+		return "eligibility_unknown"
+	}
+	return ""
+}
+
+func (value *Store) WorkflowSummary(ctx context.Context) (workflow.Summary, error) {
+	tx, err := value.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return workflow.Summary{}, err
+	}
+	defer tx.Rollback()
+	tasks, err := WorkflowTasksTx(ctx, tx, "")
+	if err != nil {
+		return workflow.Summary{}, err
+	}
+	return workflow.Summarize(tasks), tx.Commit()
+}

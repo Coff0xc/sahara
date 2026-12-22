@@ -163,6 +163,12 @@ def live(binaries, results):
                         shallow = trial(db, key, "shallow", None, entry, "after", 1, ssh_surface=surface)
                         require(shallow["end"] == "stop" and not shallow["handoffs"] and not shallow["facts"],
                                 "shallow client should stop at discovery")
+                    counts = management(state, "/api/v1/overview")["workflow_summary"]
+                    require(counts["entries"] == {"http": 1, "ssh": 2} and counts["unknown_fragments"] == 0,
+                            "retained task roots did not match the three completed workflows")
+                    require(counts["observed_stages"]["http"]["handoff"] == 1 and
+                            counts["observed_stages"]["ssh"]["handoff"] == 2,
+                            "handoff counters counted hops or retries as separate tasks")
                 elif mode == "no_mcp":
                     for entry in ("http", "ssh"):
                         run = trial(db, key, "script", None, entry, "after", 1)

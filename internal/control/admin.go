@@ -28,6 +28,12 @@ func (value *Server) overview(writer http.ResponseWriter, request *http.Request)
 		value.storageError(writer, err)
 		return
 	}
+	tasks, err := value.Store.WorkflowSummary(request.Context())
+	if err != nil {
+		value.storageError(writer, err)
+		return
+	}
+	result["workflow_summary"] = tasks
 	result["runtime_status"] = runtime
 	result["build"] = map[string]any{"version": Version, "database_schema": store.SchemaVersion}
 	counters := value.Broker.Counters()

@@ -14,6 +14,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/nodes"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/workflow"
 	"github.com/google/uuid"
 )
 
@@ -164,6 +165,14 @@ func testWorkflowHandoffAuthority(t *testing.T, sample int) {
 	used.EventID, used.SessionKey = uuid.Nil, strings.Repeat("5", 64)
 	send(used, 409)
 	if err := db.Write(ctx, func(tx *sql.Tx) error {
+		tasks, err := store.WorkflowTasksTx(ctx, tx, final.SessionID)
+		if err != nil {
+			return err
+		}
+		if len(tasks) != 1 || tasks[0].ID != httpReply.SessionID || len(tasks[0].Edges) != 2 ||
+			workflow.Summarize(tasks).Entries["ssh"] != 0 {
+			t.Fatalf("unexpected task from receipt: %+v", tasks)
+		}
 		links, err := store.HandoffLinks(ctx, tx, sshReply.SessionID)
 		if err != nil {
 			return err

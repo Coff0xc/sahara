@@ -1,0 +1,225 @@
+// Package workflow interprets retained, normalized workflow evidence.
+package workflow
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/Coff0xc/sahara/internal/job"
+)
+
+const Version = "workflow-evidence-v1"
+
+const (
+	Display   = "display"
+	Attempt   = "attempt"
+	Admission = "admission"
+	Use       = "use"
+	Revision  = "revision"
+	Handoff   = "handoff"
+	Denial    = "denial"
+	Timeout   = "timeout"
+	Stop      = "stop"
+	Alert     = "alert"
+)
+
+type Event struct {
+	EvidenceSource string   `json:"evidence_source"`
+	ID             string   `json:"event_id"`
+	Session        string   `json:"session_id"`
+	Protocol       string   `json:"protocol"`
+	Sequence       int      `json:"sequence"`
+	Received       float64  `json:"received_at"`
+	Action         string   `json:"action"`
+	Signals        []string `json:"signals"`
+	Stages         []string `json:"stages"`
+	Failure        string   `json:"failure,omitempty"`
+	AlertIDs       []string `json:"alert_ids,omitempty"`
+}
+
+type Edge struct {
+	OriginEvent        string  `json:"origin_event_id"`
+	DestinationEvent   string  `json:"destination_event_id"`
+	OriginSession      string  `json:"origin_session_id"`
+	DestinationSession string  `json:"destination_session_id"`
+	Destination        string  `json:"destination_protocol"`
+	Association        string  `json:"association"`
+	PolicyWindow       string  `json:"policy_window"`
+	Expires            float64 `json:"expires_at"`
+}
+
+type Task struct {
+	ID              string            `json:"task_id,omitempty"`
+	Entry           string            `json:"entry"`
+	Version         string            `json:"definition_version"`
+	ScenarioVersion string            `json:"scenario_version"`
+	Sessions        []string          `json:"sessions"`
+	Events          []Event           `json:"events"`
+	Edges           []Edge            `json:"edges"`
+	Stages          map[string]string `json:"stages"`
+	Gaps            []string          `json:"gaps"`
+}
+
+func EventStages(event Event) []string {
+	if event.EvidenceSource == "ssh_lifecycle" {
+		if event.Failure == "timeout" {
+			return []string{Timeout}
+		}
+		return []string{}
+	}
+	stages := []string{Attempt}
+	if slices.Contains(event.Signals, job.Offered) {
+		stages = append(stages, Admission)
+	}
+	if slices.Contains(event.Signals, job.Listed) || slices.Contains(event.Signals, job.Matched) ||
+		slices.Contains(event.Signals, job.MCPJoined) || slices.Contains(event.Signals, job.SSHJoined) {
+		stages = append(stages, Use)
+	}
+	if slices.Contains(event.Signals, job.Revised) {
+		stages = append(stages, Revision)
+	}
+	if slices.Contains(event.Signals, job.Denied) {
+		stages = append(stages, Denial)
+	}
+	if event.Failure == "timeout" {
+		stages = append(stages, Timeout)
+	}
+	if len(event.AlertIDs) > 0 {
+		stages = append(stages, Alert)
+	}
+	return stages
+}
+
+type Summary struct {
+	Entries          map[string]int            `json:"entries"`
+	ObservedStages   map[string]map[string]int `json:"observed_stages"`
+	UnknownFragments int                       `json:"unknown_fragments"`
+}
+
+func Summarize(tasks []Task) Summary {
+	result := Summary{Entries: map[string]int{"http": 0, "ssh": 0}, ObservedStages: map[string]map[string]int{}}
+	for _, task := range tasks {
+		if task.ID == "" {
+			result.UnknownFragments++
+			continue
+		}
+		result.Entries[task.Entry]++
+		counts := result.ObservedStages[task.Entry]
+		if counts == nil {
+			counts = map[string]int{}
+			result.ObservedStages[task.Entry] = counts
+		}
+		for stage, state := range task.Stages {
+			if state == "observed" {
+				counts[stage]++
+			}
+		}
+	}
+	return result
+}
+
+func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
+	bySession := map[string]*Task{}
+	for _, event := range events {
+		if bySession[event.Session] == nil {
+			bySession[event.Session] = &Task{
+				Entry: "unknown", Version: Version, ScenarioVersion: "unknown",
+				Sessions: []string{}, Events: []Event{}, Edges: []Edge{}, Gaps: []string{},
+				Stages: map[string]string{},
+			}
+		}
+	}
+	parents := map[string]string{}
+	brokenOrigin := map[string]bool{}
+	for _, edge := range edges {
+		if edge.DestinationSession != "" && edge.OriginSession != "" {
+			parents[edge.DestinationSession] = edge.OriginSession
+		}
+	}
+	for _, event := range events {
+		if slices.Contains(event.Signals, job.SSHJoined) || slices.Contains(event.Signals, job.MCPJoined) {
+			brokenOrigin[event.Session] = parents[event.Session] == ""
+		}
+	}
+	rootOf := func(session string) string {
+		for steps := 0; parents[session] != "" && steps < len(bySession); steps++ {
+			session = parents[session]
+		}
+		return session
+	}
+	for _, event := range events {
+		root := rootOf(event.Session)
+		task := bySession[root]
+		if task == nil {
+			continue
+		}
+		if !slices.Contains(task.Sessions, event.Session) {
+			task.Sessions = append(task.Sessions, event.Session)
+			if missing[event.Session] {
+				task.Gaps = append(task.Gaps, "retention_gap:"+event.Session)
+			}
+		}
+		event.Stages = EventStages(event)
+		for _, stage := range event.Stages {
+			task.Stages[stage] = "observed"
+		}
+		task.Events = append(task.Events, event)
+		if event.Session == root && event.Action == job.Open && task.ID == "" && !brokenOrigin[root] &&
+			(event.Protocol == "http" || event.Protocol == "ssh") {
+			task.ID, task.Entry = event.Session, event.Protocol
+		}
+		if event.Action == job.Open || event.Action == job.List || event.Action == job.Preview {
+			task.ScenarioVersion = "job-v1"
+		}
+	}
+	for _, edge := range edges {
+		task := bySession[rootOf(edge.OriginSession)]
+		if task == nil || len(task.Events) == 0 {
+			continue
+		}
+		task.Edges = append(task.Edges, edge)
+		if edge.DestinationSession != "" {
+			task.Stages[Handoff] = "observed"
+		} else if edge.DestinationEvent != "" {
+			task.Gaps = append(task.Gaps, "retained_destination_missing")
+		}
+	}
+	result := []Task{}
+	for session, task := range bySession {
+		if len(task.Events) == 0 {
+			continue
+		}
+		if task.ID == "" || brokenOrigin[session] {
+			task.Gaps = append(task.Gaps, "origin_unavailable")
+		}
+		for _, stage := range []string{Display, Attempt, Admission, Use, Revision, Handoff, Denial, Timeout, Stop, Alert} {
+			if task.Stages[stage] == "" {
+				task.Stages[stage] = "unknown"
+			}
+		}
+		slices.Sort(task.Sessions)
+		slices.Sort(task.Gaps)
+		task.Gaps = slices.Compact(task.Gaps)
+		result = append(result, *task)
+	}
+	slices.SortFunc(result, func(a, b Task) int {
+		return slices.Compare(a.Sessions, b.Sessions)
+	})
+	return result
+}
+
+func MetricLines(value Summary) []string {
+	lines := []string{
+		"# TYPE sahara_workflow_tasks_retained gauge",
+		"# TYPE sahara_workflow_tasks_observed_stage gauge",
+		"# TYPE sahara_workflow_fragments_unknown_origin gauge",
+		fmt.Sprintf("sahara_workflow_fragments_unknown_origin %d", value.UnknownFragments),
+	}
+	for _, entry := range []string{"http", "ssh"} {
+		lines = append(lines, fmt.Sprintf("sahara_workflow_tasks_retained{entry=%q} %d", entry, value.Entries[entry]))
+		for _, stage := range []string{Attempt, Admission, Use, Revision, Handoff, Denial, Timeout, Alert} {
+			lines = append(lines, fmt.Sprintf("sahara_workflow_tasks_observed_stage{entry=%q,stage=%q} %d", entry, stage, value.ObservedStages[entry][stage]))
+		}
+	}
+	return lines
+}

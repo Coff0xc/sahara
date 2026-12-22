@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/workflow"
 
 	"github.com/google/uuid"
 )
@@ -164,6 +165,12 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 				fmt.Sprintf("sahara_ssh_errors_reported{node=%q} %d", nodeID, sample.metrics.Errors))
 		}
 	}
+	tasks, err := value.Store.WorkflowSummary(request.Context())
+	if err != nil {
+		value.storageError(writer, err)
+		return
+	}
+	lines = append(lines, workflow.MetricLines(tasks)...)
 	writer.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	writer.WriteHeader(http.StatusOK)
 	_, _ = writer.Write([]byte(strings.Join(lines, "\n") + "\n"))

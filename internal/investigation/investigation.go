@@ -241,7 +241,12 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 	if err != nil {
 		return nil, err
 	}
+	tasks, err := store.WorkflowTasksTx(ctx, tx, sessionID)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{
+		"workflow_tasks":    tasks,
 		"workflow_handoffs": links,
 		"session_id":        sessionID, "classification": session.Classification, "rule_version": version,
 		"signals": session.Signals, "signal_explanations": explanations,

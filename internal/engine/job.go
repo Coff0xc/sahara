@@ -21,7 +21,11 @@ func jobReply(obs model.Observation, s store.Session, p model.Policy, service st
 		return model.Reply{Status: 409, Body: `{"error":"policy_changed"}`, MediaType: "application/json", Source: "rules"}, nil, ""
 	}
 	if !jobAllowed(p, obs.SessionKey, contains(s.Signals, job.SSHJoined)) {
-		return restoreUnavailable(), nil, ""
+		reply := restoreUnavailable()
+		if p.Mode == "adaptive" && p.ChallengeEnabled {
+			reply.Body = `{"error":"not_sampled"}`
+		}
+		return reply, nil, ""
 	}
 	window := jobWindow(s, p)
 	if contains(s.Signals, job.Offered) && !job.HasWindow(s.Targets, window) {
