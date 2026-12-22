@@ -6,6 +6,8 @@
 
 | 目标 | 文档 | 适用范围 |
 | --- | --- | --- |
+| 判断专项蜜罐能否扩大部署 | [AI Agent 蜜罐能力评审](agent-capability-assessment.zh-CN.md) | 试点分支 59f7fe9 的实测、代码质量、发布风险、11 个同类项目与验收建议 |
+| 复核跨协议入口的可用性 | [入口与观测复验](../eval/protocol-chain/review/README.zh-CN.md) | SSH 通道差异、灰度采样、错误配置和计数分母 |
 | 了解已经实现什么、哪些只是调查线索 | [产品能力与验收边界](product-capabilities.md) | 当前能力、证据限制、与成熟产品的功能对照 |
 | 理解运行结构与信任边界 | [架构说明](architecture.md) | 中心、节点、数据流与安全边界 |
 | 部署单机或分布式实例 | [单机部署](../deploy/standalone.md)、[中心 Compose](../deploy/compose.hub.yaml)、[节点 Compose](../deploy/compose.node.yaml) | 部署拓扑和宿主配置 |
