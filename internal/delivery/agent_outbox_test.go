@@ -134,6 +134,32 @@ func TestAgentOutboxRejectsConflictingEventIDAndKeepsOriginal(t *testing.T) {
 	}
 }
 
+func TestAgentOutboxDoesNotTreatEmptyCorruptPayloadAsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	outbox, err := OpenAgentOutbox(ctx, filepath.Join(t.TempDir(), "agent-outbox.db"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = outbox.Close() })
+	action := testAgentAction()
+	if err := outbox.Put(ctx, action); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := outbox.DB.ExecContext(ctx, "UPDATE agent_outbox SET payload='' WHERE id=?", action.EventID); err != nil {
+		t.Fatal(err)
+	}
+	if err := outbox.Put(ctx, action); !errors.Is(err, ErrAgentEventConflict) {
+		t.Fatalf("empty corrupt payload was treated as idempotent: %v", err)
+	}
+	var payload string
+	if err := outbox.DB.QueryRowContext(ctx, "SELECT payload FROM agent_outbox WHERE id=?", action.EventID).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload != "" {
+		t.Fatalf("conflicting retry changed corrupt source: %q", payload)
+	}
+}
+
 func TestAgentOutboxRejectConflictLeavesQueuedEvidenceIntact(t *testing.T) {
 	ctx := context.Background()
 	outbox, err := OpenAgentOutbox(ctx, filepath.Join(t.TempDir(), "agent-outbox.db"), 10)
@@ -200,5 +226,70 @@ func TestAgentOutboxDoesNotRequeueDeadLetteredEvent(t *testing.T) {
 	conflict.Purpose = "changed after rejection"
 	if err := outbox.Put(ctx, conflict); !errors.Is(err, ErrAgentEventConflict) {
 		t.Fatalf("dead-letter ID conflict returned %v", err)
+	}
+}
+
+func TestAgentOutboxDeadLetterCapacityBackpressuresWithoutDroppingSource(t *testing.T) {
+	ctx := context.Background()
+	outbox, err := OpenAgentOutbox(ctx, filepath.Join(t.TempDir(), "agent-outbox.db"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = outbox.Close() })
+	outbox.DeadLetterLimit = 1
+	first, pending := testAgentAction(), testAgentAction()
+	if err := outbox.Put(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := outbox.Reject(ctx, first, "control_422"); err != nil {
+		t.Fatal(err)
+	}
+	if err := outbox.Put(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
+	if err := outbox.Reject(ctx, pending, "control_422"); !errors.Is(err, ErrDeadLetterFull) {
+		t.Fatalf("full dead-letter table returned %v", err)
+	}
+	count, err := outbox.Pending(ctx)
+	if err != nil || count != 1 {
+		t.Fatalf("full dead-letter table lost source event: pending=%d err=%v", count, err)
+	}
+	batch, err := outbox.Batch(ctx)
+	if err != nil || len(batch) != 1 || batch[0] != pending {
+		t.Fatalf("source event did not remain retryable: batch=%+v err=%v", batch, err)
+	}
+}
+
+func TestAgentOutboxQuarantineCapacityKeepsCorruptSource(t *testing.T) {
+	ctx := context.Background()
+	outbox, err := OpenAgentOutbox(ctx, filepath.Join(t.TempDir(), "agent-outbox.db"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = outbox.Close() })
+	outbox.DeadLetterLimit = 1
+	retained := testAgentAction()
+	if err := outbox.Put(ctx, retained); err != nil {
+		t.Fatal(err)
+	}
+	if err := outbox.Reject(ctx, retained, "control_422"); err != nil {
+		t.Fatal(err)
+	}
+	damaged := testAgentAction()
+	if err := outbox.Put(ctx, damaged); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := outbox.DB.ExecContext(ctx, "UPDATE agent_outbox SET payload=? WHERE id=?", "{malformed", damaged.EventID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := outbox.Batch(ctx); !errors.Is(err, ErrDeadLetterFull) {
+		t.Fatalf("full dead-letter table did not preserve corrupt source: %v", err)
+	}
+	var payload string
+	if err := outbox.DB.QueryRowContext(ctx, "SELECT payload FROM agent_outbox WHERE id=?", damaged.EventID).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload != "{malformed" {
+		t.Fatalf("corrupt source changed after quarantine backpressure: %q", payload)
 	}
 }

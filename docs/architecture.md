@@ -36,7 +36,7 @@ SSH 传输采用 Go `golang.org/x/crypto/ssh`，自有 `Shell` / `VirtualTree` �
 
 节点保存来源 IP、观察时间、输入 SHA-256、受限脱敏摘要及 URL 主机线索，用每节点 Fernet 密钥加密后进入 SQLite outbox。中心核对证据的事件、协议和节点身份，并基于源地址计算中心 HMAC 进行跨节点关联。SSH 用户名/密码和 HTTP Authorization/Cookie 不采集；HTTP 表单正文不保存。任意命令或路径的脱敏不能保证完全去除敏感信息，故证据仍受加密、鉴权和审计保护。
 
-可选 `serve agent` 还有 loopback-only 的 `agent_outbox`，容量使用 `TRAP_SPOOL_LIMIT`。普通网络/中心暂时失败时记录保留并在后续同步重试；中心明确返回 payload 身份/校验类 400、409、422 时转入 `agent_deadletter`。启动后读到结构损坏或 SQL row ID 与 JSON `event_id` 不一致时，按原始 payload 和创建时间事务性隔离到同一死信表，再继续同批健康项。失败隔离会回滚，不删除源行；该表没有容量、保留期或管理端清理/导出接口，数量非零会使 Agent health 降为 503。它只说明本地队列状态，不证明观测覆盖或客户端接收。
+可选 `serve agent` 还有 loopback-only 的 `agent_outbox`，待发队列和 `agent_deadletter` 的容量都使用 `TRAP_SPOOL_LIMIT`。普通网络/中心暂时失败时记录保留并在后续同步重试；中心明确返回 payload 身份/校验类 400、409、422 时转入 `agent_deadletter`。启动后读到结构损坏或 SQL row ID 与 JSON `event_id` 不一致时，按原始 payload 和创建时间事务性隔离到同一死信表，再继续同批健康项。死信表满时，拒绝新的转入并保留 outbox 原件；不自动丢弃旧证据。死信数量非零会使 Agent health 降为 503。当前没有管理端清理/导出接口，需运维离线处理。它只说明本地队列状态，不证明观测覆盖或客户端接收。
 
 SSH v2 证据还包含通道 ID、相对时间、耗时、cwd、受限脱敏命令与生成 stdout/stderr、退出码和超限标记。登录仍使用 v1，关闭 recording 后命令也使用 v1。两者保存在既有 event_evidence 中；2.0 的运营功能将数据库升级至 schema 7，迁移与回退见 [重构记录](refactor.md)。中心认证解密 API、签名调查包和保留期删除共用原路径，普通事件列表不解密。管理台使用 textContent 显示回放文本，不解析终端 HTML 或控制序列；清除操作使尚未完成的解密请求失效。
 

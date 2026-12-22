@@ -47,7 +47,7 @@ Config.RequireSecrets 还会按角色要求 control 具备互不相同的 sensor
 | TRAP_HTTP_PORT | 8080 | 整数 1–65535 | HTTP sensor listener。 |
 | TRAP_SSH_PORT | 2222 | 整数 1–65535 | SSH terminal listener。 |
 | TRAP_AGENT_PORT | 9090 | 整数 1–65535 | Agent gateway listener。 |
-| TRAP_AGENT_ENABLED | true | bool | 是否启动/允许节点 Agent gateway。该 loopback 服务以单独 `agent_outbox` 重放；容量按 `TRAP_SPOOL_LIMIT`，死信详情没有管理 API。 |
+| TRAP_AGENT_ENABLED | true | bool | 是否启动/允许节点 Agent gateway。该 loopback 服务以单独 `agent_outbox` 重放；待发队列与死信各自最多 `TRAP_SPOOL_LIMIT` 行，满载时保留源证据并施加背压；死信详情没有管理 API。 |
 | TRAP_MCP_ENABLED | false | bool | 是否启用探针端 MCP 入口；详见 [MCP 说明](mcp.md)。 |
 | TRAP_SSH_RECORDING | true | bool | 是否记录 SSH 命令级取证。 |
 | TRAP_SSH_LIFECYCLE | true | bool | 是否新建 SSH 连接阶段观测。关闭不删除本地已排队阶段。 |
@@ -76,7 +76,7 @@ Trial 使用审计密钥保护账本/报告；独立协议和运维流程见 [Tr
 |---|---|---|---|
 | TRAP_RETENTION_DAYS | 7 | 整数 1–365 | 中心事件保留天数。 |
 | TRAP_MAX_EVENTS | 100000 | 整数 100–10000000 | 中心事件容量；满时会拒绝新事件。 |
-| TRAP_SPOOL_LIMIT | 10000 | 整数 10–100000 | 节点本地交付队列容量，多个组件各自使用配置值；增大前评估磁盘和恢复耗时。 |
+| TRAP_SPOOL_LIMIT | 10000 | 整数 10–100000 | 节点本地交付队列容量，多个组件各自使用配置值；Agent 待发队列和死信分别受此上限约束。增大前评估磁盘和恢复耗时。 |
 | TRAP_SSH_LIFECYCLE_MAX_EVENTS | 100000 | 整数 3–10000000 | 中心 SSH lifecycle 全局容量。 |
 | TRAP_SSH_LIFECYCLE_MAX_EVENTS_PER_NODE | 100000 | 整数 3 到全局容量，且不能超过全局值 | 单节点 SSH lifecycle 容量。 |
 | TRAP_REQUESTS_PER_MINUTE | 120 | 整数 1–10000 | 基准请求限流；仍受路径/节点限流和并发闸门约束。 |

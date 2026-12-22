@@ -174,6 +174,10 @@ func safeError(err error) string {
 		return "canceled"
 	case errors.Is(err, delivery.ErrQueueFull):
 		return "queue_full"
+	case errors.Is(err, delivery.ErrDeadLetterFull):
+		return "dead_letter_full"
+	case errors.Is(err, delivery.ErrAgentEventConflict):
+		return "event_conflict"
 	default:
 		return "unavailable"
 	}

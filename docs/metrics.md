@@ -76,7 +76,7 @@ Lure（Redis/FTP/SMTP）：`internal/lureproto/server.go` 命中时写同一键�
 | `HTTPPassiveQueueFull` | 入队失败（容量满） | — |
 | `inflight` / `connections` | 活动请求/连接 | 秒级快照，不是累计人数 |
 
-Agent gateway 是另一个 loopback-only listener，`GET /_sensor/healthz` 返回 `pending`、`dead_lettered`、`delivery_failures`、`accepted`、`last_success` 和 workspace usage。只有 pending 和死信均为 0，且最近一次同步在 90 秒内时才返回 200；否则返回 503 `status=degraded`。该 health 只描述本节点 Agent gateway 的队列/同步条件，不代表外部客户端成功读取，也不替代 sensor / terminal 健康状态。Malformed/身份不匹配的已存行会按原始 payload 移入死信并继续当前批健康项；死信仍保留，需人工离线处理。
+Agent gateway 是另一个 loopback-only listener，`GET /_sensor/healthz` 返回 `pending`、`dead_lettered`、`delivery_failures`、`accepted`、`last_success` 和 workspace usage。只有 pending 和死信均为 0，且最近一次同步在 90 秒内时才返回 200；否则返回 503 `status=degraded`。该 health 只描述本节点 Agent gateway 的队列/同步条件，不代表外部客户端成功读取，也不替代 sensor / terminal 健康状态。Malformed/身份不匹配的已存行会按原始 payload 移入死信并继续当前批健康项；死信上限等于 `TRAP_SPOOL_LIMIT`。满载时保留源行并返回错误，不清理已有死信或 outbox 记录。
 
 ## 5. 不能用于结论的指标（汇总）
 
