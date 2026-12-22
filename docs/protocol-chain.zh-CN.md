@@ -49,3 +49,7 @@ SSH 与 MCP 地址是展示给访问者的固定部署配置，由运营者填�
 - 需要停用时先将策略切到观察，再关闭 `TRAP_WORKFLOW_CHAIN_ENABLED` 并重启探针。数据库和已留存的历史交接继续可查。
 
 端到端比较使用真实的基线与新版服务，详见[实验目录](../eval/protocol-chain/README.md)。原有部署规范见[多阶段实施方案](agent-implementation.zh-CN.md)。
+
+## v2.11.0 开发构建与回退
+
+试点二进制的 `sahara version` 显示 `2.11.0-dev`，镜像带相同版本标签，管理概览的 `build` 对象报告构建版本和数据库 schema。升级前用原中心的 `sahara backup` 备份，并单独保全核验历史证据所需的配置和审计密钥。先在副本用新版打开并运行 `sahara verify-audit`。回退时停止写入，使用旧版和升级前的备份恢复到新状态目录，再核对审计与历史报告。旧版不应打开已升级的 schema 13 数据库。

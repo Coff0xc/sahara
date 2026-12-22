@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -202,7 +203,7 @@ func (value *Store) initialize(ctx context.Context) error {
 		return err
 	}
 	if version < 0 || version > SchemaVersion {
-		return errors.New("unsupported database schema; use the matching release")
+		return fmt.Errorf("unsupported database schema %d (maximum %d); use the matching release or restore a pre-upgrade backup", version, SchemaVersion)
 	}
 	if _, err := value.DB.ExecContext(ctx, schema); err != nil {
 		return err

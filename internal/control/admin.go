@@ -29,6 +29,7 @@ func (value *Server) overview(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	result["runtime_status"] = runtime
+	result["build"] = map[string]any{"version": Version, "database_schema": store.SchemaVersion}
 	counters := value.Broker.Counters()
 	result["model"] = map[string]any{
 		"enabled": value.Config.LLMURL != "", "configured": value.Config.LLMURL != "", "daily_limit": value.Config.LLMDailyCalls,

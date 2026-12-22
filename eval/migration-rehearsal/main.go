@@ -106,7 +106,7 @@ func run() error {
 	}
 	report["deployment_rows"] = deployTable
 	report["public_ai_adapter"] = "served by `serve publicai`; not exercised by this migration rehearsal"
-	report["rollback"] = "schema 13 is newer than the 2.8 binary; downgrade requires restoring the pre-upgrade backup. There is no in-place down-migration."
+	report["rollback"] = "schema 13 requires a compatible release; downgrade requires restoring the pre-upgrade backup. There is no in-place down-migration."
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(report)
