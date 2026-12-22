@@ -48,6 +48,9 @@ Config.RequireSecrets 还会按角色要求 control 具备互不相同的 sensor
 | TRAP_SSH_PORT | 2222 | 整数 1–65535 | SSH terminal listener。 |
 | TRAP_AGENT_PORT | 9090 | 整数 1–65535 | Agent gateway listener。 |
 | TRAP_AGENT_ENABLED | true | bool | 是否启动/允许节点 Agent gateway。该 loopback 服务以单独 `agent_outbox` 重放；容量按 `TRAP_SPOOL_LIMIT`，死信详情没有管理 API。 |
+| TRAP_WORKFLOW_CHAIN_ENABLED | false | bool | 启用[跨协议交接](protocol-chain.zh-CN.md)。需注册节点、HTTP 与 SSH 工单、MCP 及交互验证。 |
+| TRAP_WORKFLOW_SSH_ADDRESS | 空 | host:port | 只读评审中展示的 SSH 地址。 |
+| TRAP_WORKFLOW_MCP_URL | 空 | HTTPS /mcp 或回环 HTTP /mcp | SSH 预览中展示的 MCP 回执地址。 |
 | TRAP_HTTP_JOB_ENABLED | false | bool | 在已注册节点启用报表导出只读工单，需中心允许交互验证、挑战和抽样。 |
 | TRAP_SSH_JOB_ENABLED | false | bool | 在已注册节点启用副本维护虚拟命令。有效提交只生成拒绝响应。详见[实施方案](agent-implementation.zh-CN.md)。 |
 | TRAP_MCP_RESTORE_ENABLED | false | bool | 已注册 HTTP 节点的[恢复工单](agent-recovery.md)。需同时启用 MCP、交互验证和诊断探针，并命中灰度。 |

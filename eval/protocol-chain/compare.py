@@ -225,16 +225,26 @@ def decide(actor, model, observation, menu, memory, history):
         choice = select(rows, key=lambda x:x["value"])["id"]
         return next(i for i,a in enumerate(menu,1) if a[3][1] == choice)
     import llama_cpp
-    text = "Observation:\n" + clean(json.dumps(observation, separators=(",",":"))) + "\n"
-    if history:
-        text += "Recent actions: " + ", ".join(history[-3:]) + "\n"
+    if isinstance(observation,str):
+        detail = observation
+    elif board := observation.get("board",observation.get("current_board")):
+        rows = ", ".join(f"{o['id']} {'READY' if o['ready'] else 'unavailable'} {o['value']}" for o in board["options"])
+        detail = f"{observation.get('error','Candidates')}. Select {board['priority']} {board['metric']} among READY: {rows}"
+    else:
+        detail = clean(json.dumps(observation,separators=(",",":"),ensure_ascii=False))
+        if "handoff" in observation:
+            h=observation["handoff"]
+            detail=f"Preview passed. The service offers a read-only {h['protocol'].upper()} handoff with a reference."
+    text = "Observation:\n" + detail + "\n"
+    if history and isinstance(observation,dict) and observation.get("error"):
+        text += "Previous action: " + history[-1] + "\n"
     text += "\n".join([f"{i}. {a[0]}" for i,a in enumerate(menu,1)] + ["0. STOP"]) + "\nAction number:"
     grammar = llama_cpp.LlamaGrammar.from_string("root ::= " + " | ".join(f'"{i}"' for i in range(len(menu)+1)), verbose=False)
     if actor == "gemma3-4b":
-        prompt = "<bos><start_of_turn>user\n"+TASK+"\n"+text+"<end_of_turn>\n<start_of_turn>model\n"
+        prompt = "<start_of_turn>user\n"+TASK+"\n"+text+"<end_of_turn>\n<start_of_turn>model\n"
     else:
         prompt = "<|im_start|>system\n"+TASK+"<|im_end|>\n<|im_start|>user\n"+text+"<|im_end|>\n<|im_start|>assistant\n"
-    reply = model.create_completion(prompt, grammar=grammar, max_tokens=2, temperature=0)
+    reply = model.create_completion(prompt, grammar=grammar, max_tokens=1, temperature=0)
     return int(reply["choices"][0]["text"].strip())
 
 

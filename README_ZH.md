@@ -11,6 +11,8 @@ Sahara 是一款面向自主 AI Agent 及其他攻击者的**防御型蜜罐**�
 
 它面向授权环境中的工具调用、提示词覆盖尝试和种植凭据复用等行为，帮助安全人员保留调查线索。Sahara **不会断言访问者一定是 AI**：人和脚本也可能复现相同信号，`suspected_agent` 等标签只能作为调查线索，不能直接当作结论。
 
+**跨协议试点**　[部署与测试](docs/protocol-chain.zh-CN.md)，本分支使用数据库 schema 13。
+
 **本分支试点**　[HTTP 与 SSH 多阶段蜜罐实施方案](docs/agent-implementation.zh-CN.md) · [模型与普通脚本的对照实验](eval/agent-lab/README.md)。执行 `go run ./eval/agent-lab -workbench` 在回环地址查看八个脚本会话的阶段与证据。两个业务开关默认关闭。
 
 当前版本 **2.10.1**（schema 12）。一个 Go 二进制，distroless 镜像。`src/` 里的 Python 1.2 只作迁移对照，**不是**线上运行时。

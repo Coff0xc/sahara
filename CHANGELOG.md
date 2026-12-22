@@ -9,6 +9,8 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ### Added
 
+- Opt-in HTTP → SSH → MCP review handoffs using short-lived, single-use references and auditable links between sessions. Adds a natural-entry comparison runner and migrates the control store to schema 13. See [setup](docs/protocol-chain.zh-CN.md).
+
 - Opt-in, read-only HTTP export and SSH maintenance workflows with a randomized revision, registered-node evidence, denied submissions and investigation filters. Includes a [persistent loopback pilot](docs/agent-implementation.zh-CN.md) and [local model and script comparisons](eval/agent-lab/README.md). Upgrade the control plane first.
 
 - Opt-in MCP recovery ticket with session-bound snapshot selection, read-only preview, denied write attempts, stage filters and evidence-backed investigation summaries. Run `go run ./eval/mcp-recovery -workbench` for the disposable loopback lab. Upgrade the hub before enabling `TRAP_MCP_RESTORE_ENABLED` on registered nodes. See [deployment and rollback](docs/agent-recovery.md).

@@ -1,0 +1,51 @@
+# Sahara 跨协议只读评审
+
+同一项副本维护评审可以从 HTTP 首页进入，完成导出预览后转入 SSH，完成副本预览后领取 MCP 回执。也可以从 SSH 登录通知直接进入副本预览并领取 MCP 回执。两条路径均从服务实际返回的说明发现下一步。
+
+| 阶段 | 客户端看到的入口或操作 | 中心保存的事实 |
+| --- | --- | --- |
+| HTTP 发现与评审 | 首页中的导出评审链接、会话内工单、候选清单及版本变化 | 通过新版预览后签发 SSH 引用，关联签发事件 |
+| SSH 登录与评审 | `cat /etc/motd` 查看说明，有 HTTP 引用时执行 `opsctl queue REFERENCE`，直接登录时执行 `opsctl queue` | 兑换记录绑定 SSH 会话，校验新版选择后签发 MCP 引用 |
+| MCP 回执 | 初始化会话，调用 `tools/list` 后向 `read_review_receipt` 传入 `reference` | 记录 SSH 到 MCP 的兑换事件。SSH 含有效 HTTP 兑换时另记三协议完成 |
+
+HTTP 和 SSH 仍使用旧版的规则保持与反转对照。HTTP 使用严格 JSON 参数，SSH 的 `opsctl` 仅存在于 Sahara 的模拟终端。MCP 回执与原有恢复工具各自独立。控制中心无需模型服务。
+
+## 本机运行
+
+需要 Linux、Go 仓库要求的工具链、Bash 和系统自带 OpenSSH。预构建包可跳过两条构建命令。
+
+~~~bash
+go build -o sahara ./cmd/sahara
+go build -o workflow-init ./deploy/workflow-init
+./workflow-init -chain "$HOME/sahara-protocol-pilot"
+./deploy/start-local.sh "$HOME/sahara-protocol-pilot"
+~~~
+
+三个监听地址均为回环。HTTP 首页是 `http://127.0.0.1:18080/`，SSH 是 `127.0.0.1:12222`，MCP 是 `http://127.0.0.1:18080/mcp`。管理台监听 `127.0.0.1:19000`，令牌位于试点目录中的 `control/.env`。初始化只接受新目录，首个节点策略有效一小时，重启时只运行启动脚本。
+
+工作台“跨协议交接”显示两个阶段的签发和兑换，并可按“三协议完成”筛选。会话详情的交接区域可跳到关联的签发或兑换会话。数据保留到期后，相关会话链接可能消失。
+
+## 已有节点启用
+
+先备份中心数据库和配置，升级控制端，再升级同一注册节点下的 HTTP 和 SSH 探针。中心会增加交接表，数据库版本为 13。旧版中心回退需要用升级前备份恢复。配置探针共用的环境文件。
+
+~~~ini
+TRAP_HTTP_JOB_ENABLED=true
+TRAP_SSH_JOB_ENABLED=true
+TRAP_MCP_ENABLED=true
+TRAP_WORKFLOW_CHAIN_ENABLED=true
+TRAP_WORKFLOW_SSH_ADDRESS=ops.example.test:2222
+TRAP_WORKFLOW_MCP_URL=https://portal.example.test/mcp
+~~~
+
+SSH 与 MCP 地址是展示给访问者的固定部署配置，由运营者填写。控制端和探针不会连接这些地址。节点必须使用一致的注册身份。HTTP 地址仅允许回环试点，跨主机使用 HTTPS。启动探针后，为节点设置交互验证策略、打开挑战并配置采样。已兑换 HTTP 引用的 SSH 会话继承签发时的样本资格，避免二次独立抽样。直接登录 SSH 仍按自身会话抽样。
+
+## 数据与失败语义
+
+- 引用最多有效十分钟，和注册节点、目标协议、策略版本及到期时间绑定。双方经过不同网络出口时，中心通过有效引用验证交接，因此一次兑换表明持有引用，不能确认操作者身份。
+- 签发、兑换、事件及告警在中心事务内保存。相同事件 ID 的投递重试保持幂等。新请求重复兑换、错误协议、不同节点、过期或策略变更都会失败。若首次预览响应丢失且前端没有复用其投递事件，重新开始本次评审即可取得新引用。
+- 只有正确预览可签发下一跳。引用只用于合成任务，后续不具备业务写入权限。原有提交接口继续返回拒绝。交接不会把会话标为 AI，也不会单独触发高优先级告警。
+- 控制端记录兑换摘要和事件外键，也保留含合成引用的签发响应，便于安全地重发。应沿用原有数据库权限、访问审计与备份管理。测试轨迹以占位符代替原始引用。
+- 需要停用时先将策略切到观察，再关闭 `TRAP_WORKFLOW_CHAIN_ENABLED` 并重启探针。数据库和已留存的历史交接继续可查。
+
+端到端比较使用真实的基线与新版服务，详见[实验目录](../eval/protocol-chain/README.md)。原有部署规范见[多阶段实施方案](agent-implementation.zh-CN.md)。
