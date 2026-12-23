@@ -9,7 +9,7 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
+	"path"
 	"regexp"
 	"time"
 
@@ -163,8 +163,8 @@ func (cfg PoolConfig) validate() error {
 	return nil
 }
 
-func validPoolPath(path string) bool {
-	return poolPath.MatchString(path) && filepath.IsAbs(path) && filepath.Clean(path) == path
+func validPoolPath(value string) bool {
+	return poolPath.MatchString(value) && path.IsAbs(value) && path.Clean(value) == value
 }
 
 func validSHA256(value string) bool {

@@ -130,7 +130,8 @@ for an already reserved event cannot allocate a second guest.
 
 The configured Firecracker guest gets a second read-only drive with one sector
 containing the approved task ID and digest. Configure the approved guest image
-to run `sahara-guest read-case` to read that sector from `/dev/vdb`. Admission
+with the checksummed `sahara-guest-linux-amd64` candidate program and run
+`sahara-guest read-case` to read that sector from `/dev/vdb`. Admission
 continues through the pool's existing quota, expiry and cleanup paths. Network
 and console-input isolation continue to apply. A lease receipt attests to the
 host-side lifecycle. Acceptance of guest reading the drive, cross-lease erase

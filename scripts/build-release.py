@@ -115,13 +115,13 @@ def validate_image(source, binary, output, revision, version, workspace):
         run("docker", "image", "rm", image, capture=True)
 
 
-def write_sbom(output, version, revision, builds, pool, image, packages):
-    toolchain = {info["GoVersion"] for _, info in [*builds.values(), pool]}
+def write_sbom(output, version, revision, builds, helpers, image, packages):
+    toolchain = {info["GoVersion"] for _, info in [*builds.values(), *helpers.values()]}
     if len(toolchain) != 1:
         raise ValueError("release targets used different Go toolchains")
     bundled = {}
     linked = {}
-    for target, (_, info) in {**builds, "sahara-hivm/linux/amd64": pool}.items():
+    for target, (_, info) in {**builds, **{f"{name}/linux/amd64": artifact for name, artifact in helpers.items()}}.items():
         linked[target] = []
         for dep in info["Deps"]:
             entry = component("golang", dep["Path"], dep["Version"])
@@ -136,17 +136,18 @@ def write_sbom(output, version, revision, builds, pool, image, packages):
                "properties": [{"name": "sahara:go-toolchain", "value": toolchain.pop()}]}
     base = {"type": "container", "name": image["base"], "bom-ref": "image-base",
             "properties": [{"name": "sahara:image-target", "value": image["target"]}]}
-    helper = {**component("golang", MODULE + "/cmd/sahara-hivm", version), "type": "application",
-              "bom-ref": "sahara-hivm", "properties": [{"name": "sahara:linked-target", "value": "linux/amd64"}]}
+    applications = [{**component("golang", MODULE + "/cmd/" + name, version), "type": "application",
+                     "bom-ref": name, "properties": [{"name": "sahara:linked-target", "value": "linux/amd64"}]}
+                    for name in helpers]
     for key, entry in bundled.items():
         entry["bom-ref"] = key
     for entry in packages:
         entry["bom-ref"] = entry["purl"]
     write_json(output / "sahara.sbom.cdx.json", {
         "bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
-        "metadata": {"component": program}, "components": [*bundled.values(), helper, base, *packages],
+        "metadata": {"component": program}, "components": [*bundled.values(), *applications, base, *packages],
         "dependencies": [{"ref": "sahara", "dependsOn": [*runtime_deps, "image-base"]},
-                         {"ref": "sahara-hivm", "dependsOn": linked["sahara-hivm/linux/amd64"]},
+                         *({"ref": name, "dependsOn": linked[f"{name}/linux/amd64"]} for name in helpers),
                          {"ref": "image-base", "dependsOn": [entry["bom-ref"] for entry in packages]}],
     })
 
@@ -172,9 +173,11 @@ def build(output, expected_version):
             package.extractall(source, filter="data")
         run("bash", ROOT / "scripts/check-release-source.sh", archive)
         builds = {f"{system}/{arch}": build_program(source, stage, "sahara", system, arch) for system, arch in TARGETS}
-        pool = build_program(source, stage, "sahara-hivm", "linux", "amd64")
-        run("python3", source / "scripts/check-release-notices.py", *[binary for binary, _ in [*builds.values(), pool]])
-        if "pool check|init|status" not in run(pool[0], "pool", "--help", capture=True):
+        helpers = {name: build_program(source, stage, name, "linux", "amd64")
+                   for name in ("sahara-hivm", "sahara-guest")}
+        run("python3", source / "scripts/check-release-notices.py",
+            *[binary for binary, _ in [*builds.values(), *helpers.values()]])
+        if "preview-case|request-case" not in run(helpers["sahara-hivm"][0], "pool", "--help", capture=True):
             raise ValueError("high-interaction pool helper command is missing")
         binary = builds[IMAGE_TARGET][0]
         version_output = run(binary, "version", capture=True)
@@ -185,7 +188,7 @@ def build(output, expected_version):
         if expected_version and version != expected_version:
             raise ValueError(f"candidate version {version} differs from tag version {expected_version}")
         image, packages = validate_image(source, binary, stage, revision, version, workspace)
-        write_sbom(stage, version, revision, builds, pool, image, packages)
+        write_sbom(stage, version, revision, builds, helpers, image, packages)
         if (run("git", "rev-parse", "HEAD", capture=True) != revision
                 or run("git", "status", "--porcelain", "--untracked-files=no", capture=True)):
             raise ValueError("tracked source changed during release verification")
@@ -193,8 +196,8 @@ def build(output, expected_version):
             f"# Sahara {version}\n\n"
             f"Built from `{revision}`. Verified an independent source archive and all six Linux, macOS and Windows "
             f"programs (amd64 and arm64). The Linux amd64 image contains the identical verified executable.\n\n"
-            "The separate Linux amd64 pool helper requires an operator-controlled Firecracker host. "
-            "Hardware isolation and capacity must be verified on that host.\n\n"
+            "The separate Linux amd64 Firecracker pool and guest programs provide the reviewed case handoff. "
+            "Hardware isolation, guest input and capacity must be verified on the approved host.\n\n"
             f"Image config digest `{image['config_digest']}`. Verify all files using `SHA256SUMS`. "
             "See `release-provenance.json`, the CycloneDX inventory and `third_party/` in the source archive.\n\n"
             f"The rollback drill uses `{ROLLBACK}` and its schema 15 backup. Restore a matching checkpoint "
@@ -207,7 +210,8 @@ def build(output, expected_version):
         write_json(stage / "release-provenance.json", {
             "format": 1, "source": SOURCE, "commit": revision, "tree": tree, "version": version,
             "built_at": dt.datetime.now(dt.UTC).isoformat(), "go_version": builds[IMAGE_TARGET][1]["GoVersion"],
-            "programs": {target: path.name for target, (path, _) in builds.items()}, "image": image, "sha256": files,
+            "programs": {target: path.name for target, (path, _) in builds.items()},
+            "helpers": {name: path.name for name, (path, _) in helpers.items()}, "image": image, "sha256": files,
             "rollback": {"tested_commit": ROLLBACK, "schema": 15, "requires_its_verified_backup": True},
         })
         files["release-provenance.json"] = sha256(stage / "release-provenance.json")
@@ -215,7 +219,7 @@ def build(output, expected_version):
         (stage / "SHA256SUMS").write_text(checksums, encoding="ascii")
         run("sha256sum", "--strict", "--check", "SHA256SUMS", cwd=stage)
         stage.rename(output)
-    print(f"Verified candidate {version} at {revision} ({len(builds)} runtime programs, one pool helper, {IMAGE_TARGET} image)")
+    print(f"Verified candidate {version} at {revision} ({len(builds)} runtime programs, {len(helpers)} isolation helpers, {IMAGE_TARGET} image)")
 
 
 def main():
