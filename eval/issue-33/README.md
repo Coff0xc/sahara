@@ -11,6 +11,7 @@ in the [delivery report](../../docs/issue-33-delivery.md).
 | `protocol.json` | Loopback pilot and two enterprise bundles with real processes, HTTP, Paramiko exec and PTY, and two independent MCP transports. Recovery uses the real encrypted evidence and audit storage. |
 | `workbench-browser.json`, `deployment-checks.json`, `egress.txt` | Chromium 156 scripts for English, narrow Simplified Chinese, keyboard navigation, private download and logout, plus real Compose, browser, and isolated network namespace tests. HTML interaction timing belongs to these scripts. |
 | `capacity-baseline.jsonl`, `capacity-candidate.jsonl` | Same-workload synthetic SQLite control-plane runs at 1,000, 10,000, 50,000 and 100,000 seeded sessions. Each scale runs 1,200 writes and both read endpoints. |
+| `ab-*.jsonl`, `ab-anchor.txt` | Repeated A/B/B/A trials at 10,000 and 100,000 sessions using PR #32 and the candidate. Both binaries use the same anchor, request volume and sampling instructions. |
 | `replay-1000.json`, `outage-30m-10000.json`, `pressure-10000.json` | Real loopback outage and restart, 30 minutes of paced inputs, ID-by-ID reconciliation, queue refusals, and separate real HTTP 429 and 503 responses. |
 | `restore-two-nodes.json`, `schema-*-20-*.json` | Two-node restore and rollback from schema 11, 12, 15 and 18. The post-checkpoint missing events are deliberately retained negative controls. |
 
