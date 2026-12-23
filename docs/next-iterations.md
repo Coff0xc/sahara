@@ -1,5 +1,7 @@
 # 后续三轮交付与验收
 
+本文保留原有三轮目标和验收口径。跨版本安排、当前试点进展和新增能力的交付条件见[未来 12 个月的产品与工程规划](roadmap.zh-CN.md)。
+
 2.5 已完成其中的 HTTP 被动离线留证、有界历史证据密钥、基本 PTY 交互与凭据状态展示，见 [本轮评估](research-v2.5/assessment.md)。以下较大闭环仍待实施：完整离线交互、归档联动、场景发布状态和对照评测；不得把已完成切片视为整轮验收通过。
 
 场景发布现在有一个生产 API 切片：schema 12 的 `scenario_assignments` 可由管理员按节点 CAS 指定期望 revision 和完整 bundle 摘要；注册节点的常规同步会自报告当前加载 revision/hash，中心只在二者匹配时显示 `applied`。这不是远程证明。管理 API 已接通，但管理界面尚未接线；配置仍由操作员分发；生产 `health` 和带事件 ID 的端到端 `verified`、失败回滚、部署清理尚未实现。旧 `scenario_deployments` 中的 health/verified/cleanup 仍仅用于存储/合成验收，不能作生产证据。见[场景编译器与验收](scenario-compiler.md)。因此第二轮仍未完成。

@@ -10,6 +10,7 @@ The [root README](../README.md) explains the product and quick start. The [Chine
 | Get oriented in the code and runtime boundaries | [Architecture](architecture.md) | Hub, sensors, data flow and trust boundaries |
 | Install one host or a split hub/node deployment | [Standalone deployment](../deploy/standalone.md); [hub Compose](../deploy/compose.hub.yaml); [node Compose](../deploy/compose.node.yaml) | Deployment topology and host setup |
 | Operate the product day to day | [Usage](usage.md) | CLI and operator cookbook |
+| Plan development and acceptance | [12-month product and engineering roadmap (Chinese)](roadmap.zh-CN.md) | Milestones, interaction, evidence, evaluation, and rollout criteria |
 | Find every document in this tree | [Documentation source index](README.md) | This page |
 
 ## Interfaces and configuration

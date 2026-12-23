@@ -10,6 +10,7 @@
 | 理解运行结构与信任边界 | [架构说明](architecture.md) | 中心、节点、数据流与安全边界 |
 | 部署单机或分布式实例 | [单机部署](../deploy/standalone.md)、[中心 Compose](../deploy/compose.hub.yaml)、[节点 Compose](../deploy/compose.node.yaml) | 部署拓扑和宿主配置 |
 | 日常使用 | [操作手册](usage.md) | CLI 和运营流程 |
+| 规划开发与验收 | [未来 12 个月的产品与工程规划](roadmap.zh-CN.md) | 现有任务、动态场景、高交互、调查取证、评测与上线条件 |
 | 查看所有文档 | [英文总目录](README.md) | 完整主题清单 |
 
 ## 配置、API 与功能接口
