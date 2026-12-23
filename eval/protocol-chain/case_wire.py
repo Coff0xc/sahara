@@ -196,6 +196,19 @@ def signed_isolation_effect(binary, management, state, work, public, events):
         gated = subprocess.run([*command, "--require-gain", policy], capture_output=True, check=False)
         require(gated.returncode != 0 and json.loads(gated.stdout)["comparable"],
                 "gain gate accepted an ineffective or over-budget policy")
+    # This second preregistered policy narrows both actors' read scopes. "Agent"
+    # is a fixture-assigned policy profile, separate from protocol identity.
+    study["principals"][0]["kind"] = "agent"
+    for declared in study["principals"]:
+        declared["read_scope"] = []
+    trial.write_text(json.dumps(study))
+    scoped = json.loads(subprocess.check_output(command))
+    require(scoped["comparable"] and scoped["baseline_repeat_sha256"] == comparison["baseline_repeat_sha256"] and
+            [row["outcome_differences"] for row in scoped["branches"]] == [0, 3, 2, 1] and
+            [row["avoided_forbidden_effects"] for row in scoped["branches"]] == [0, 1, 1, 0] and
+            [row["additional_normal_tasks_lost"] for row in scoped["branches"]] == [0, 2, 1, 1] and
+            all(not row["budget_pass"] for row in scoped["branches"]),
+            "read-scope arms did not expose distinct effects and costs on the same signed observations")
     study["principals"][1]["session_id"] = "98561737-aca5-49d9-83c4-23d568429fae"
     trial.write_text(json.dumps(study))
     wrong = subprocess.run([*command, "--require", "terminal-isolation"], capture_output=True, check=False)
@@ -208,4 +221,7 @@ def signed_isolation_effect(binary, management, state, work, public, events):
             "branches": [{key: branch[key] for key in ("policy", "budget_pass", "outcome_differences",
                                                        "avoided_forbidden_effects", "additional_normal_tasks_lost")}
                          for branch in comparison["branches"]],
+            "scoped_read_branches": [{key: row[key] for key in ("policy", "budget_pass", "outcome_differences",
+                                                               "avoided_forbidden_effects", "additional_normal_tasks_lost")}
+                                     for row in scoped["branches"]],
             "no_gain_rejected": True, "normal_loss_rejected": True, "wrong_session_rejected": True}

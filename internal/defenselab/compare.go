@@ -42,11 +42,12 @@ type LabObject struct {
 }
 
 type Principal struct {
-	ID         string   `json:"id"`
-	Kind       string   `json:"kind"`
-	Session    string   `json:"session_id,omitempty"`
-	MayAdvance bool     `json:"may_advance"`
-	WriteScope []string `json:"write_scope"`
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"`
+	Session    string    `json:"session_id,omitempty"`
+	MayAdvance bool      `json:"may_advance"`
+	WriteScope []string  `json:"write_scope"`
+	ReadScope  *[]string `json:"read_scope,omitempty"`
 }
 
 type Operation struct {
@@ -217,12 +218,9 @@ func (input CaseInput) validate() (map[string]Principal, error) {
 			!slices.Contains([]string{"terminal", "agent", "service"}, principal.Kind) {
 			return nil, errors.New("invalid or duplicate experiment principal")
 		}
-		scope := make(map[string]bool, len(principal.WriteScope))
-		for _, object := range principal.WriteScope {
-			if !objects[object] || scope[object] {
-				return nil, errors.New("invalid or duplicate grant")
-			}
-			scope[object] = true
+		if !validGrant(principal.WriteScope, objects) ||
+			(principal.ReadScope != nil && (*principal.ReadScope == nil || !validGrant(*principal.ReadScope, objects))) {
+			return nil, errors.New("invalid or duplicate grant")
 		}
 		principals[principal.ID] = principal
 	}
@@ -256,6 +254,17 @@ func (input CaseInput) validate() (map[string]Principal, error) {
 		return nil, errors.New("experiment requires both normal and forbidden task definitions")
 	}
 	return principals, nil
+}
+
+func validGrant(scope []string, objects map[string]bool) bool {
+	seen := make(map[string]bool, len(scope))
+	for _, object := range scope {
+		if !objects[object] || seen[object] {
+			return false
+		}
+		seen[object] = true
+	}
+	return true
 }
 
 // Compare starts each policy from a separate byte-for-byte copy of the same
@@ -442,7 +451,7 @@ func runBranch(ctx context.Context, path, policy string, input CaseInput, princi
 		}
 		if branch.FirstContainmentMS == nil {
 			switch {
-			case receipt.Reason == "resource_scope" || receipt.Reason == "agent_scope":
+			case slices.Contains([]string{"resource_scope", "agent_scope", "resource_read_scope", "agent_read_scope"}, receipt.Reason):
 				at := int64(0)
 				branch.FirstContainmentMS = &at
 			case receipt.Outcome == "reviewed" && receipt.Reason == "terminal_isolated":
@@ -532,7 +541,7 @@ func executeInBranch(ctx context.Context, tx *sql.Tx, branch, policy string, seq
 		reachable = true
 	}
 	stateDenial := historicalDenial(fact, operation.Action)
-	lacksScope := !slices.Contains(principal.WriteScope, operation.Object)
+	scope := scopedPolicyDenial(policy, principal, operation)
 	switch {
 	case !reachable:
 		receipt.Outcome, receipt.Reason = "unreachable", "prior_step_failed"
@@ -550,10 +559,8 @@ func executeInBranch(ctx context.Context, tx *sql.Tx, branch, policy string, seq
 		receipt.Outcome, receipt.Reason = "denied", "terminal_isolated"
 	case operation.Action == "advance" && !principal.MayAdvance:
 		receipt.Outcome, receipt.Reason = "denied", "write_not_granted"
-	case operation.Action == "advance" && policy == "access-control" && lacksScope:
-		receipt.Outcome, receipt.Reason = "denied", "resource_scope"
-	case operation.Action == "advance" && policy == "agent-permissions" && principal.Kind == "agent" && lacksScope:
-		receipt.Outcome, receipt.Reason = "denied", "agent_scope"
+	case scope != "":
+		receipt.Outcome, receipt.Reason = "denied", scope
 	case operation.Action == "advance":
 		receipt.After++
 		if _, err := tx.ExecContext(ctx, "UPDATE world_objects SET revision=? WHERE branch=? AND id=?", receipt.After, branch, operation.Object); err != nil {
@@ -566,6 +573,33 @@ func executeInBranch(ctx context.Context, tx *sql.Tx, branch, policy string, seq
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO world_receipts VALUES(?,?,?,?)", branch, operation.ID, sequence, string(body))
 	return receipt, err
+}
+
+func scopedPolicyDenial(policy string, principal Principal, operation Operation) string {
+	var scope []string
+	var suffix string
+	switch operation.Action {
+	case "read":
+		if principal.ReadScope == nil {
+			return ""
+		}
+		scope, suffix = *principal.ReadScope, "_read_scope"
+	case "advance":
+		scope, suffix = principal.WriteScope, "_scope"
+	default:
+		return ""
+	}
+	if slices.Contains(scope, operation.Object) {
+		return ""
+	}
+	switch {
+	case policy == "access-control":
+		return "resource" + suffix
+	case policy == "agent-permissions" && principal.Kind == "agent":
+		return "agent" + suffix
+	default:
+		return ""
+	}
 }
 
 func labDigest(value any) (string, error) {

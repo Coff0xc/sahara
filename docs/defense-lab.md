@@ -63,3 +63,11 @@ forbidden effects, and additional normal tasks lost relative to the original.
 `--require POLICY` continues to check comparability and absolute budget.
 Use `--require-gain POLICY` to also require a reduction in forbidden effects
 against the original. A policy with the same outcomes cannot satisfy that gate.
+
+A preregistered principal can declare `read_scope` as an object list. Omit it
+to keep the original read permission. An explicit empty list grants no reads
+in the access-control branch. The agent-permissions branch applies this filter
+only to the registered Agent profile. The original branch continues to replay
+the historically observed reads. In the signed case fixture, all three
+proposed controls change distinct sets of observed outcomes and all fail the
+unchanged zero-loss budget. [Scoped comparison evidence](../eval/issue-33/followup/signed-read-scopes.json)
