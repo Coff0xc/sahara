@@ -188,6 +188,7 @@ func loadPoolState(path string, cfg PoolConfig, configID string) (poolState, err
 			lease.Expires.IsZero() || lease.AssetBytes < 1 || lease.AssetBytes > cfg.MaxAssetBytes ||
 			len(lease.Events) == 0 || len(lease.Events) > 5 || lease.Events[len(lease.Events)-1].State != lease.State ||
 			(lease.AfterSHA256 != "" && !validSHA256(lease.AfterSHA256)) ||
+			!lease.validCaseResult() ||
 			(lease.State == "quarantined" && !state.Quarantined) {
 			return state, errors.New("pool ledger contains an invalid lease")
 		}

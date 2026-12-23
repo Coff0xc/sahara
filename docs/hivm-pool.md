@@ -136,3 +136,25 @@ continues through the pool's existing quota, expiry and cleanup paths. Network
 and console-input isolation continue to apply. A lease receipt attests to the
 host-side lifecycle. Acceptance of guest reading the drive, cross-lease erase
 and the power-loss paths requires the dedicated KVM host.
+
+### Restore a scoped business read
+
+Add `-replay` to both `preview-case` and `request-case` and approve the
+resulting digest. Use a checksummed image built with the supplied
+`sahara-guest-case.service` and guest binary. The image restores the case's
+typed business proof from the read-only input and evaluates its retained read.
+The proof carries the approved asset, revision, inventory and observed state.
+The guest writes a single lease-bound receipt to the fixed result disk and
+flushes it. The VMM can write only to that file in its private stage.
+
+After stopping the unit, the host recomputes the expected read and compares the
+receipt against the approved input and lease. The ledger records `matched`,
+`missing`, or `invalid` before cleanup. Only a match gets a result digest.
+The digest is a reconciliation record for the scoped workload. Dedicated KVM
+acceptance is still required for image boot, device order, guest flush and
+power-loss recovery.
+
+Before returning to a binary that predates scoped replay, drain the pool, retain
+the complete newer ledger and approved artifacts, and reinitialize the old
+binary against a separate state directory. Keep the newer ledger with its
+results and destroyed lease records.

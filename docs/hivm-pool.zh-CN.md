@@ -46,3 +46,9 @@ HTTP、SSH 或 MCP 只读观测。`pool request-case` 核对人工批准的摘�
 申请一次租约。微型虚拟机通过第二只读磁盘接收任务 ID 和摘要，批准的镜像可运行
 `sahara-guest read-case` 读取该输入。通过站点宿主实验核验实际读取、过期回收和跨租约无残留。
 [命令和回执范围](hivm-pool.md#bind-a-retained-protocol-session)
+
+预审和申请同时加上 `-replay` 时，新的批准摘要还绑定结构化业务证明。配套镜像
+从只读盘恢复批准的资产、权限状态和修订，再把限定的读取回执写入单扇区结果盘。
+宿主确认进程停止后重算预期结果。账本先记录匹配、缺失或失配，再清除私有暂存。
+仅匹配结果保存摘要。仍需专用 KVM 宿主验收启动、设备顺序、落盘和断电恢复。
+[来宾配置与回退](hivm-pool.md#restore-a-scoped-business-read)

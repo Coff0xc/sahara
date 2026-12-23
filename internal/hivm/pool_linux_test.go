@@ -181,3 +181,40 @@ func TestCaseReplayUsesReadOnlyDriveWithoutNetwork(t *testing.T) {
 		t.Fatalf("unexpected isolated case configuration: %s", body)
 	}
 }
+
+func TestScopedReplayAddsOnlyFixedResultDevice(t *testing.T) {
+	lease := PoolLease{ID: strings.Repeat("e", 32), Request: replayRequest()}
+	stage := "/var/lib/sahara-test/lease-" + lease.ID
+	wire, err := poolFirecrackerConfig(stage, lease, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Boot struct {
+			Args string `json:"boot_args"`
+		} `json:"boot-source"`
+		Drives []struct {
+			ID       string `json:"drive_id"`
+			ReadOnly bool   `json:"is_read_only"`
+			Cache    string `json:"cache_type"`
+		} `json:"drives"`
+	}
+	if err := json.Unmarshal(wire, &config); err != nil {
+		t.Fatal(err)
+	}
+	if len(config.Drives) != 3 || !config.Drives[0].ReadOnly || !config.Drives[1].ReadOnly ||
+		config.Drives[2].ID != "case-result" || config.Drives[2].ReadOnly || config.Drives[2].Cache != "Writeback" ||
+		!strings.Contains(config.Boot.Args, " sahara.case_replay=1") ||
+		strings.Contains(string(wire), "network-interfaces") || strings.Contains(string(wire), "vsock") {
+		t.Fatalf("invalid scoped guest configuration: %s", wire)
+	}
+	var writable []string
+	for _, arg := range poolSystemdArguments(poolTestConfig(), lease, stage, 61, 15) {
+		if path, ok := strings.CutPrefix(arg, "--property=ReadWritePaths="); ok {
+			writable = append(writable, path)
+		}
+	}
+	if len(writable) != 1 || writable[0] != stage+"/"+caseResultName {
+		t.Fatalf("service authorized unexpected write paths: %v", writable)
+	}
+}

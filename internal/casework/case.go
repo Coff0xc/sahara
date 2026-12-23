@@ -279,7 +279,7 @@ func validate(snapshot Snapshot) error {
 		if !ValidID(fact.ID) || !ValidID(fact.Session) || fact.Sequence < 1 || fact.Received < 1 || facts[fact.ID].ID != "" {
 			return errors.New("case has malformed or duplicate event references")
 		}
-		if fact.Business != nil && (!fact.Business.valid(fact.Received) ||
+		if fact.Business != nil && (!fact.Business.ValidAt(fact.Received) ||
 			!slices.Contains([]string{"http", "ssh", "mcp"}, fact.Protocol) || fact.ScenarioVersion == "unknown") {
 			return errors.New("case has a malformed retained business observation")
 		}

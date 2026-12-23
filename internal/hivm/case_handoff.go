@@ -36,6 +36,15 @@ type CasePoolDecision struct {
 // PrepareCaseHandoff accepts a bundle already verified with the site's
 // trusted case key. A fresh request needs an explicit digest approval.
 func PrepareCaseHandoff(bundle casework.Bundle, site, event string, seconds int) (CaseHandoff, error) {
+	return prepareCaseHandoff(bundle, site, event, seconds, false)
+}
+
+// PrepareCaseReplay includes the approved scoped state for the guest workload.
+func PrepareCaseReplay(bundle casework.Bundle, site, event string, seconds int) (CaseHandoff, error) {
+	return prepareCaseHandoff(bundle, site, event, seconds, true)
+}
+
+func prepareCaseHandoff(bundle casework.Bundle, site, event string, seconds int, replay bool) (CaseHandoff, error) {
 	if bundle.Format != casework.BusinessFormat || !poolID.MatchString(site) ||
 		!validSHA256(bundle.Digest) || seconds < 5 || seconds > 3600 {
 		return CaseHandoff{}, errors.New("a verified business case, expected site and bounded lease are required")
@@ -58,6 +67,12 @@ func PrepareCaseHandoff(bundle casework.Bundle, site, event string, seconds int)
 		Session: fact.Session, Protocol: fact.Protocol, Scenario: fact.ScenarioVersion,
 		Generation: proof.Generation, Inventory: proof.InventorySHA256, SourceEvent: proof.SourceEvent,
 		Revision: proof.Revision, Request: PoolRequest{Task: "case-" + event, VCPUs: 1, MemoryMiB: 128, Seconds: seconds, CaseReplay: true}}
+	if replay {
+		plan.Request.ReplayWorld = CaseWorld{Proof: *proof, Protocol: fact.Protocol, Action: fact.Action}
+		if !plan.Request.ReplayWorld.valid(site) {
+			return CaseHandoff{}, errors.New("invalid scoped case workload")
+		}
+	}
 	raw, err := json.Marshal(plan)
 	if err != nil {
 		return CaseHandoff{}, err

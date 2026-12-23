@@ -126,13 +126,24 @@ def preview_pool_protocols(binary, management, state, work, public, events):
         bundle = export_case(management, state, selected)
         path = work / f"case-{protocol}.json"
         path.write_text(json.dumps(bundle))
-        plan = json.loads(subprocess.check_output([binary.with_name("sahara-hivm"), "pool", "preview-case",
-                                                  "-case", path, "-public", public, "-site", "northwind"]))
+        command = [binary.with_name("sahara-hivm"), "pool", "preview-case",
+                   "-case", path, "-public", public, "-site", "northwind"]
+        plan = json.loads(subprocess.check_output(command))
         require(plan["protocol"] == protocol and plan["event_id"] == selected and
                 plan["session_id"] == observed["session_id"] and plan["request"]["case_replay"],
                 "pool handoff lost the original retained session")
+        replay = json.loads(subprocess.check_output([*command, "-replay"]))
+        world = replay["request"]["replay_world"]
+        require(replay["request"]["before_sha256"] != plan["request"]["before_sha256"] and
+                world["protocol"] == protocol and world["action"] == action and
+                world["proof"]["source_event"] == plan["source_event"] and
+                world["proof"]["business_revision"] == plan["business_revision"] and
+                world["proof"]["state"] == "reapproved",
+                "the separately approved replay lost the retained business fact")
         results.append({"protocol": protocol, "case_sha256": plan["case_snapshot_sha256"],
-                        "before_sha256": plan["request"]["before_sha256"]})
+                        "before_sha256": plan["request"]["before_sha256"],
+                        "replay_approval_sha256": replay["request"]["before_sha256"],
+                        "business_revision": world["proof"]["business_revision"]})
     require(len({item["before_sha256"] for item in results}) == 3, "distinct sessions shared a pool approval")
     return results
 

@@ -52,12 +52,13 @@ type PoolConfig struct {
 }
 
 type PoolRequest struct {
-	Task         string `json:"task"`
-	BeforeSHA256 string `json:"before_sha256"`
-	VCPUs        int    `json:"vcpus"`
-	MemoryMiB    int    `json:"memory_mib"`
-	Seconds      int    `json:"seconds"`
-	CaseReplay   bool   `json:"case_replay,omitempty"`
+	Task         string    `json:"task"`
+	BeforeSHA256 string    `json:"before_sha256"`
+	VCPUs        int       `json:"vcpus"`
+	MemoryMiB    int       `json:"memory_mib"`
+	Seconds      int       `json:"seconds"`
+	CaseReplay   bool      `json:"case_replay,omitempty"`
+	ReplayWorld  CaseWorld `json:"replay_world,omitzero"`
 }
 
 type PoolEvent struct {
@@ -70,6 +71,7 @@ type PoolLease struct {
 	ID          string      `json:"id"`
 	Request     PoolRequest `json:"request"`
 	AfterSHA256 string      `json:"after_sha256,omitempty"`
+	CaseResult  string      `json:"case_result,omitempty"`
 	ImageSHA256 string      `json:"image_sha256"`
 	Expires     time.Time   `json:"expires"`
 	Seconds     int         `json:"effective_seconds"`
@@ -77,6 +79,22 @@ type PoolLease struct {
 	BootID      string      `json:"boot_id"`
 	State       string      `json:"state"`
 	Events      []PoolEvent `json:"events"`
+}
+
+func (lease PoolLease) validCaseResult() bool {
+	if !lease.Request.replayEnabled() {
+		return lease.CaseResult == ""
+	}
+	switch lease.CaseResult {
+	case "":
+		return lease.State != "destroyed" && lease.AfterSHA256 == ""
+	case caseResultMissing, caseResultInvalid:
+		return lease.AfterSHA256 == "" && lease.State != "preparing" && lease.State != "running"
+	case caseResultMatched:
+		return validSHA256(lease.AfterSHA256) && lease.State != "preparing" && lease.State != "running"
+	default:
+		return false
+	}
 }
 
 type PoolReport struct {
@@ -99,6 +117,7 @@ type poolHost interface {
 	Launch(context.Context, PoolLease) error
 	Running(context.Context, PoolLease) (bool, error)
 	Destroy(context.Context, PoolLease) error
+	CaptureCaseResult(context.Context, PoolLease) (string, string, error)
 }
 
 func LoadPoolConfig(path string) (PoolConfig, error) {
@@ -174,6 +193,7 @@ func validSHA256(value string) bool {
 
 func (cfg PoolConfig) validateRequest(req PoolRequest) error {
 	if !poolID.MatchString(req.Task) || !validSHA256(req.BeforeSHA256) || (req.CaseReplay && !caseTask(req.Task)) ||
+		(req.ReplayWorld != (CaseWorld{}) && (!req.CaseReplay || !req.ReplayWorld.valid(cfg.Site))) ||
 		req.VCPUs < 1 || req.VCPUs > min(32, cfg.MaxVCPUs) ||
 		req.MemoryMiB < 128 || req.MemoryMiB > min(32768, cfg.MaxMemoryMiB) ||
 		req.Seconds < 5 || req.Seconds > cfg.MaxLeaseSeconds {

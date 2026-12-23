@@ -32,6 +32,7 @@ type poolTestHost struct {
 	running                         map[string]bool
 	readyErr, launchErr, destroyErr error
 	beforeLaunch                    func(PoolLease)
+	capture                         func(PoolLease) (string, string, error)
 }
 
 func (h *poolTestHost) Ready(context.Context) (int64, error) { return 500, h.readyErr }
@@ -52,6 +53,13 @@ func (h *poolTestHost) Destroy(_ context.Context, lease PoolLease) error {
 	}
 	delete(h.running, lease.ID)
 	return nil
+}
+
+func (h *poolTestHost) CaptureCaseResult(_ context.Context, lease PoolLease) (string, string, error) {
+	if h.capture != nil {
+		return h.capture(lease)
+	}
+	return caseResultMissing, "", nil
 }
 
 func poolTestManager() (*poolManager, *poolTestHost, *time.Time, *[]string) {

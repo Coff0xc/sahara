@@ -1,0 +1,47 @@
+{
+  "protocol_stage": "complete",
+  "passed": [
+    "historical",
+    "healthy",
+    "no_mcp",
+    "mcp_restored",
+    "sample_20",
+    "sample_0",
+    "published_scenario",
+    "enterprise_scenarios",
+    "inventory_rollout"
+  ],
+  "signed_handoffs": [
+    {
+      "protocol": "http",
+      "case_sha256": "1d8657ce6c0c13295cc3987c5e3b1a02ecf2e8fd0f89ef176e93da42f8eaf234",
+      "before_sha256": "f7a3c43d7d80607a9fbb2e009a5ea9486d8ffff919e270569a4faff49929474d",
+      "replay_approval_sha256": "7a769b59ea27df05d4ccc771b8176b597a45ab6a28f8fe775a26e9391db92f09",
+      "business_revision": 3
+    },
+    {
+      "protocol": "ssh",
+      "case_sha256": "87d7266725fb705e3bf60f7bb41d7e4571cf75c94f3bbabba2164e444296aad1",
+      "before_sha256": "ace1b23327f549ecb965f634974955e2fa9cf5050827115ebea97cb04d2f9d3e",
+      "replay_approval_sha256": "85ab51f59ba692269a95f577147d00d5ff26fb8c886548da3c48fc337317ee4c",
+      "business_revision": 3
+    },
+    {
+      "protocol": "mcp",
+      "case_sha256": "743d7965c396cf0ba11847caea6e7e028ca34a08b6b16e665994cebf66d94e3e",
+      "before_sha256": "1bb2346d4b518e8fa9a53e78d0334d9156b3fe28f30cf36aa8ef4ce178a85145",
+      "replay_approval_sha256": "64c378a3c8d0622123ac9adf83fd28efdd3480be60cd566001ed36523b671d55",
+      "business_revision": 3
+    }
+  ],
+  "software_tests": [
+    "TestScopedCaseReplayRejectsAlteredOrForeignReceipt",
+    "TestScopedReplayDurablyRecordsResultBeforeRemovingStage",
+    "TestScopedReplayAddsOnlyFixedResultDevice"
+  ],
+  "software_observations": [
+    "case_replay_test.go:43: input_bytes=2048 result_bytes=512 status=matched sha256=3780ffa786d707d3ef6fb63b3d60f64c9aefbc1a9700beaee3396dcd736e70ab",
+    "case_replay_test.go:111: final_state=destroyed capture_count=1 status=matched"
+  ],
+  "kvm_guest_execution": "not_run_no_kvm_device"
+}

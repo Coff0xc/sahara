@@ -40,13 +40,14 @@ func ProjectBusiness(object job.Object, received int64, status int) *BusinessPro
 		SourceEvent: view.SourceEvent, PreviousRevision: view.PreviousRevisionEvent,
 		EffectiveMS: view.EffectiveAt.UnixMilli(), SnapshotMS: view.SnapshotAt.UnixMilli(), ReplyStatus: status,
 	}
-	if !proof.valid(received) {
+	if !proof.ValidAt(received) {
 		return nil
 	}
 	return proof
 }
 
-func (proof BusinessProof) valid(received int64) bool {
+// ValidAt checks that the scoped business proof could have been observed at received.
+func (proof BusinessProof) ValidAt(received int64) bool {
 	return businessSite.MatchString(proof.Site) && len(proof.Asset) <= 40 && businessAsset.MatchString(proof.Asset) &&
 		proof.ReplyStatus >= 100 && proof.ReplyStatus <= 599 && proof.Generation > 0 && proof.Revision > 0 && proof.Revision <= 1000000000 &&
 		slices.Contains([]string{"approved", "reapproved", "withdrawn", "held", "expired"}, proof.State) &&

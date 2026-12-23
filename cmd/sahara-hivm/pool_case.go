@@ -22,6 +22,7 @@ func poolCase(name string, args []string, stdout, stderr io.Writer) error {
 	event := flags.String("event", "", "primary case event, defaults to the anchor")
 	site := flags.String("site", "", "expected site identifier")
 	seconds := flags.Int("seconds", 30, "maximum requested lifetime")
+	replay := flags.Bool("replay", false, "restore and verify the scoped read in an approved replay guest")
 	var config, approval string
 	if name == "request-case" {
 		flags.StringVar(&config, "config", "/etc/sahara-hivm/pool.json", "root-owned pool configuration")
@@ -49,7 +50,11 @@ func poolCase(name string, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	plan, err := hivm.PrepareCaseHandoff(bundle, *site, *event, *seconds)
+	prepare := hivm.PrepareCaseHandoff
+	if *replay {
+		prepare = hivm.PrepareCaseReplay
+	}
+	plan, err := prepare(bundle, *site, *event, *seconds)
 	if err != nil {
 		return err
 	}

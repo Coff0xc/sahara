@@ -72,9 +72,7 @@ func (p *poolManager) request(ctx context.Context, req PoolRequest) (PoolDecisio
 	if err != nil || assetBytes < 1 {
 		return p.fallback("host_unavailable")
 	}
-	if req.CaseReplay {
-		assetBytes += caseDriveSize
-	}
+	assetBytes += req.caseAssetBytes()
 	lifetime := min(req.Seconds, p.cfg.MaxIdleSeconds)
 	if !p.hasCapacity(req, lifetime, assetBytes) {
 		return p.fallback("quota_reached")
@@ -157,6 +155,9 @@ func (p *poolManager) retire(ctx context.Context, id, digest string) error {
 	if lease == nil {
 		return errors.New("unknown lease")
 	}
+	if lease.Request.replayEnabled() && digest != "" {
+		return errors.New("scoped replay results are captured from the stopped lease")
+	}
 	if lease.State == "destroyed" {
 		if digest != "" && digest != lease.AfterSHA256 {
 			return errors.New("destroyed lease evidence is immutable")
@@ -181,15 +182,29 @@ func (p *poolManager) finish(ctx context.Context, lease *PoolLease, reason strin
 			return err
 		}
 	}
-	if err := p.host.Destroy(ctx, *lease); err != nil {
-		p.state.Quarantined = true
-		p.state.Enabled = false
-		if lease.State == "quarantined" {
-			return nil
+	if lease.Request.replayEnabled() && lease.CaseResult == "" {
+		result, digest, err := p.host.CaptureCaseResult(ctx, *lease)
+		if err != nil {
+			return p.quarantine(lease)
 		}
-		return p.event(lease, "quarantined", "destruction_unverified")
+		lease.CaseResult, lease.AfterSHA256 = result, digest
+		if err := p.save(p.state); err != nil {
+			return err
+		}
+	}
+	if err := p.host.Destroy(ctx, *lease); err != nil {
+		return p.quarantine(lease)
 	}
 	return p.event(lease, "destroyed", "unit_inactive_and_stage_absent")
+}
+
+func (p *poolManager) quarantine(lease *PoolLease) error {
+	p.state.Quarantined = true
+	p.state.Enabled = false
+	if lease.State == "quarantined" {
+		return nil
+	}
+	return p.event(lease, "quarantined", "destruction_unverified")
 }
 
 func (p *poolManager) reconcile(ctx context.Context, drain bool) error {

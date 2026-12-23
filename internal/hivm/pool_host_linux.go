@@ -146,10 +146,10 @@ func (h linuxPoolHost) Launch(ctx context.Context, lease PoolLease) error {
 	defer cancel()
 	remaining := lease.AssetBytes
 	if lease.Request.CaseReplay {
-		if err := stageCaseDrive(stage, lease.Request, h.cfg.RunGID); err != nil {
+		if err := stageCaseDrive(stage, lease, h.cfg.RunGID); err != nil {
 			return err
 		}
-		remaining -= caseDriveSize
+		remaining -= lease.Request.caseAssetBytes()
 	}
 	for _, asset := range h.assets() {
 		length, err := stagePoolArtifact(stageContext, asset, filepath.Join(stage, asset.name), h.cfg.RunGID, remaining)
@@ -242,8 +242,14 @@ func (r poolContextReader) Read(buf []byte) (int, error) {
 	return r.reader.Read(buf)
 }
 
-func stageCaseDrive(stage string, request PoolRequest, gid int) error {
-	raw, err := newCaseDrive(request)
+func stageCaseDrive(stage string, lease PoolLease, gid int) error {
+	var raw []byte
+	var err error
+	if lease.Request.replayEnabled() {
+		raw, err = caseWorldDrive(lease)
+	} else {
+		raw, err = newCaseDrive(lease.Request)
+	}
 	if err != nil {
 		return err
 	}
@@ -254,13 +260,30 @@ func stageCaseDrive(stage string, request PoolRequest, gid int) error {
 	if err := os.Chown(path, 0, gid); err != nil {
 		return err
 	}
-	return os.Chmod(path, 0440)
+	if err := os.Chmod(path, 0440); err != nil {
+		return err
+	}
+	if !lease.Request.replayEnabled() {
+		return nil
+	}
+	result := filepath.Join(stage, caseResultName)
+	if err := os.WriteFile(result, make([]byte, caseDriveSize), 0600); err != nil {
+		return err
+	}
+	if err := os.Chown(result, 0, gid); err != nil {
+		return err
+	}
+	return os.Chmod(result, 0660)
 }
 
 func poolFirecrackerConfig(stage string, lease PoolLease, withInitrd bool) ([]byte, error) {
+	bootArgs := "reboot=k panic=1 pci=off root=/dev/vda ro"
+	if lease.Request.replayEnabled() {
+		bootArgs += " sahara.case_replay=1"
+	}
 	boot := map[string]any{
 		"kernel_image_path": filepath.Join(stage, "kernel"),
-		"boot_args":         "reboot=k panic=1 pci=off root=/dev/vda ro",
+		"boot_args":         bootArgs,
 	}
 	if withInitrd {
 		boot["initrd_path"] = filepath.Join(stage, "initrd")
@@ -275,6 +298,12 @@ func poolFirecrackerConfig(stage string, lease PoolLease, withInitrd bool) ([]by
 			"is_root_device": false, "is_read_only": true,
 		})
 	}
+	if lease.Request.replayEnabled() {
+		drives = append(drives, map[string]any{
+			"drive_id": "case-result", "path_on_host": filepath.Join(stage, caseResultName),
+			"is_root_device": false, "is_read_only": false, "cache_type": "Writeback",
+		})
+	}
 	return json.Marshal(map[string]any{
 		"boot-source": boot,
 		"drives":      drives,
@@ -285,7 +314,7 @@ func poolFirecrackerConfig(stage string, lease PoolLease, withInitrd bool) ([]by
 }
 
 func poolSystemdArguments(cfg PoolConfig, lease PoolLease, stage string, kvmGID uint32, seconds int) []string {
-	return []string{
+	args := []string{
 		"--quiet", "--collect", "--unit=" + poolUnit(lease.ID), "--slice=" + poolSlice,
 		"--property=Type=exec", "--property=Restart=no", "--property=TimeoutStopSec=5s", "--property=KillMode=control-group",
 		"--property=RuntimeMaxSec=" + strconv.Itoa(seconds) + "s",
@@ -300,8 +329,11 @@ func poolSystemdArguments(cfg PoolConfig, lease PoolLease, stage string, kvmGID 
 		"--property=RestrictNamespaces=yes", "--property=CapabilityBoundingSet=", "--property=DevicePolicy=closed",
 		"--property=DeviceAllow=/dev/kvm rw", "--property=RestrictAddressFamilies=AF_UNIX",
 		"--property=StandardInput=null", "--property=StandardOutput=null", "--property=StandardError=null",
-		"--", filepath.Join(stage, "firecracker"), "--no-api", "--config-file", filepath.Join(stage, "vm.json"),
 	}
+	if lease.Request.replayEnabled() {
+		args = append(args, "--property=ReadWritePaths="+filepath.Join(stage, caseResultName))
+	}
+	return append(args, "--", filepath.Join(stage, "firecracker"), "--no-api", "--config-file", filepath.Join(stage, "vm.json"))
 }
 
 type poolUnitStatus struct {
@@ -391,6 +423,37 @@ func (h linuxPoolHost) Destroy(ctx context.Context, lease PoolLease) error {
 	})
 }
 
+func (h linuxPoolHost) CaptureCaseResult(ctx context.Context, lease PoolLease) (string, string, error) {
+	stage := h.stage(lease)
+	if err := disarmPoolStage(stage); err != nil {
+		return "", "", err
+	}
+	if err := stopPoolUnit(ctx, lease); err != nil {
+		return "", "", err
+	}
+	fd, err := unix.Open(filepath.Join(stage, caseResultName), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return caseResultMissing, "", nil
+	}
+	if err != nil {
+		return caseResultInvalid, "", nil
+	}
+	file := os.NewFile(uintptr(fd), caseResultName)
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() != caseDriveSize ||
+		info.Mode().Perm() != 0660 || info.Sys().(*syscall.Stat_t).Uid != 0 ||
+		info.Sys().(*syscall.Stat_t).Gid != uint32(h.cfg.RunGID) {
+		return caseResultInvalid, "", nil
+	}
+	var raw [caseDriveSize]byte
+	if _, err := io.ReadFull(file, raw[:]); err != nil {
+		return caseResultInvalid, "", nil
+	}
+	status, digest := verifyCaseResult(raw[:], lease)
+	return status, digest, nil
+}
+
 func stopPoolUnit(ctx context.Context, lease PoolLease) error {
 	status, err := inspectPoolUnit(ctx, lease)
 	if err != nil {
@@ -422,10 +485,7 @@ func stopPoolUnit(ctx context.Context, lease PoolLease) error {
 }
 
 func destroyPoolStage(stage string, proveStopped func() error) error {
-	// A timed-out systemd client may have queued a start before it was killed.
-	// Disarm the private executable before checking the unit and cgroup so a
-	// start that registers after those checks cannot execute the approved VMM.
-	if err := os.Remove(filepath.Join(stage, "firecracker")); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := disarmPoolStage(stage); err != nil {
 		return err
 	}
 	if err := proveStopped(); err != nil {
@@ -438,6 +498,16 @@ func destroyPoolStage(stage string, proveStopped func() error) error {
 		return errors.New("isolated stage remains on disk")
 	}
 	return syncPoolDir(filepath.Dir(stage))
+}
+
+func disarmPoolStage(stage string) error {
+	// A timed-out systemd client may have queued a start before it was killed.
+	// Disarm the private executable before checking the unit and cgroup so a
+	// start that registers after those checks cannot execute the approved VMM.
+	if err := os.Remove(filepath.Join(stage, "firecracker")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func hasEmptyPoolCgroup(events []byte) bool {
