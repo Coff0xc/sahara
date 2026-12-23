@@ -42,3 +42,11 @@ The importer freezes supplied relationships for review and provenance. Enterpris
 ## 中文操作说明
 
 仅导入站点已批准的假名资产 ID、角色及关系。先执行 `world preview` 检查规范化结果和差异，人工确认摘要后通过 `world import` 生成新的场景文件，再沿用现有生成、校验、发布和回退流程。资产改名保持 ID，删除角色时应一并移除关联。后续导入需要连续的清单修订号并绑定上一版摘要。发布后的业务视图提供清单修订和摘要，以便调查员核对节点服务过的版本。
+
+## Repeatable CLI acceptance
+
+Run the bundled synthetic cases against an already built binary. The check uses its own temporary scenario and package directory, then writes `world-inventory-result.json` with the binary digest, verified bundle digest, approved inventory digests and exact changes.
+
+```sh
+python3 eval/issue-33/world-inventory.py --binary dist/sahara --output /tmp/world-acceptance
+```
