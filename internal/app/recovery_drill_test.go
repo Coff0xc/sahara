@@ -230,10 +230,29 @@ func TestTwoNodeRestoreAndReplayDrill(t *testing.T) {
 		report.AuditEntries < 2 || !report.AuditKeyExercised {
 		t.Fatalf("restored control verification: %+v %v", report, err)
 	}
+	fresh := drillObservation(t, collectors[0])
+	if _, err := collectors[0].Deliver(ctx, fresh); err != nil {
+		t.Fatal(err)
+	}
+	drillEventCount(t, ctx, restored.Store, fresh.EventID, 1)
+	rto := time.Since(interruption).Milliseconds()
 	t.Setenv("TRAP_AUDIT_KEY", drillSecret())
 	stdout.Reset()
 	if err := Run(ctx, run, &stdout, &stderr); err == nil || stdout.Len() != 0 {
 		t.Fatal("control verification accepted the wrong key")
+	}
+	if path := os.Getenv("SAHARA_RECOVERY_DRILL_REPORT"); path != "" {
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reading := map[string]any{"acceptance": map[string]any{
+			"rto_ms": rto, "checkpoint_age_ms": interruption.Sub(checkpointAt).Milliseconds(),
+			"lost_acknowledged": 1, "lost_durable": 0, "duplicate_rows": 0, "verified": true,
+		}}
+		if err := errors.Join(json.NewEncoder(file).Encode(reading), file.Close()); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	t.Logf("recovery nodes=%d backlog_after_restart=%d replayed_new=%d duplicate_replays=2 unqueued_overflow=2 realtime_fallbacks=2 acknowledged_after_checkpoint_missing=1 snapshot_window_ms=%d restore_ready_ms=%d interruption_to_reconciled_ms=%d",

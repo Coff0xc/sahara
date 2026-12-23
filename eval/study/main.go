@@ -21,7 +21,7 @@ func main() {
 
 func run(args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected plan, packet, inventory, score, analyst-packet or analyst-score")
+		return errors.New("expected plan, packet, inventory, score, cutover, analyst-packet or analyst-score")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	out := json.NewEncoder(stdout)
@@ -45,6 +45,8 @@ func run(args []string, stdout io.Writer) error {
 		return runAnalyst(flags, args, stdout)
 	case "score":
 		return runScore(flags, args[1:], out)
+	case "cutover":
+		return runCutover(flags, args[1:], out)
 	}
 	planFile := flags.String("plan", "", "operator-only preregistration")
 	switch args[0] {
@@ -84,7 +86,7 @@ func run(args []string, stdout io.Writer) error {
 		digest, _ := plan.Digest()
 		return out.Encode(map[string]any{"plan_digest": digest, "cells": result})
 	default:
-		return errors.New("expected plan, packet, inventory, score, analyst-packet or analyst-score")
+		return errors.New("expected plan, packet, inventory, score, cutover, analyst-packet or analyst-score")
 	}
 }
 

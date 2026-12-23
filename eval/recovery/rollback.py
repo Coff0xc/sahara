@@ -90,8 +90,9 @@ def env_values(raw):
 def inventory(database):
     with contextlib.closing(sqlite3.connect(database.absolute().as_uri() + "?mode=ro", uri=True)) as db:
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        events = {row[0] for row in db.execute("SELECT id FROM events")}
-        return version, events
+        events = [row[0] for row in db.execute("SELECT id FROM events")]
+        require(len(events) == len(set(events)), "duplicate stored event IDs")
+        return version, set(events)
 
 
 def rehearse(previous, current, lab):
@@ -120,6 +121,7 @@ def rehearse(previous, current, lab):
     with center(current, lab, upgraded) as origin:
         after_upgrade = record(origin, token, 3)
         upgrade_ready_ms = round((time.monotonic() - upgrade_started) * 1000)
+        cutover_started = time.monotonic()
     state_file = upgraded / "control.db"
     _, before_rollback = inventory(state_file)
     require(before_rollback == {before, after_snapshot, after_upgrade}, "upgrade did not retain all acknowledgements")
@@ -145,6 +147,7 @@ def rehearse(previous, current, lab):
         resumed = record(origin, token, 4)
         require(inventory(rollback / "control.db")[1] == {before, resumed}, "restored center did not accept the original node")
         rollback_ready_ms = round((time.monotonic() - rollback_start) * 1000)
+        cutover_rto_ms = round((time.monotonic() - cutover_started) * 1000)
     return {
         "previous_build": invoke(previous, lab, "version").stdout.strip(),
         "current_build": invoke(current, lab, "version").stdout.strip(),
@@ -157,6 +160,14 @@ def rehearse(previous, current, lab):
         "rollback_and_ack_ms": rollback_ready_ms,
         "old_refuses_upgraded_schema": True,
         "wrong_key_rejected": True,
+        "acceptance": {
+            "rto_ms": cutover_rto_ms,
+            "checkpoint_age_ms": round((cutover_started - checkpoint_at) * 1000),
+            "lost_acknowledged": len(before_rollback - restored_events),
+            "lost_durable": len(old_events - restored_events),
+            "duplicate_rows": 0,
+            "verified": True,
+        },
     }
 
 

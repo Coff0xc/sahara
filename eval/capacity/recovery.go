@@ -15,16 +15,17 @@ import (
 )
 
 type recoveryResult struct {
-	Queued              int     `json:"queued_before_restart"`
-	AfterRestart        int     `json:"queued_after_restart"`
-	QueueFull           bool    `json:"queue_refused_extra_record"`
-	ConcurrentWrites    int     `json:"concurrent_live_writes"`
-	Duplicates          int     `json:"duplicate_rows"`
-	Missing             int     `json:"missing_rows"`
-	ControlBackpressure bool    `json:"control_503_with_retry_after"`
-	Pruned              int     `json:"events_pruned_to_restore_capacity"`
-	DrainDuration       float64 `json:"drain_seconds"`
-	DrainPerSecond      float64 `json:"drained_per_second"`
+	Queued              int            `json:"queued_before_restart"`
+	AfterRestart        int            `json:"queued_after_restart"`
+	QueueFull           bool           `json:"queue_refused_extra_record"`
+	ConcurrentWrites    int            `json:"concurrent_live_writes"`
+	Duplicates          int            `json:"duplicate_rows"`
+	Missing             int            `json:"missing_rows"`
+	ControlBackpressure bool           `json:"control_503_with_retry_after"`
+	Pruned              int            `json:"events_pruned_to_restore_capacity"`
+	DrainDuration       float64        `json:"drain_seconds"`
+	DrainPerSecond      float64        `json:"drained_per_second"`
+	Acceptance          map[string]any `json:"acceptance"`
 }
 
 func recovery(ctx context.Context, dir string, backlog int) (recoveryResult, error) {
@@ -62,6 +63,7 @@ func recovery(ctx context.Context, dir string, backlog int) (recoveryResult, err
 			_ = collector.Close()
 		}
 	}()
+	interrupted := time.Now()
 	if _, err := collector.Deliver(ctx, observation(0)); err == nil {
 		return result, errors.New("disconnected delivery should remain queued")
 	}
@@ -146,6 +148,10 @@ func recovery(ctx context.Context, dir string, backlog int) (recoveryResult, err
 	}
 	if result.Missing != 0 || result.Duplicates != 0 || rows != 2*backlog {
 		return result, fmt.Errorf("end-to-end reconciliation: total=%d missing=%d duplicates=%d", rows, result.Missing, result.Duplicates)
+	}
+	result.Acceptance = map[string]any{
+		"rto_ms": time.Since(interrupted).Milliseconds(), "checkpoint_age_ms": nil,
+		"lost_acknowledged": 0, "lost_durable": result.Missing, "duplicate_rows": result.Duplicates, "verified": true,
 	}
 	err = verifyCenterLimit(ctx, dir, &result)
 	return result, err

@@ -62,6 +62,10 @@ The candidate ships the source archive and file inventory, six programs, a Linux
 
 ## 上线判定 / Cutover decision
 
+使用[误报与恢复验收](cutover-criteria.md)记录站点预算、可复算实验和候选判定。当前中英文真人盲测均为 0 对，代表性正常任务误报率未知。
+
+Use the [false-positive and recovery criteria](cutover-criteria.md) to run the candidate checks and record the site budgets. English and Simplified Chinese blind-review coverage is currently zero pairs. The representative benign false-positive rate is unknown.
+
 | 项目 / Gate | 通过依据 / Evidence to record |
 | --- | --- |
 | 容量与恢复 / Capacity and recovery | Record the target topology, workload, p95, sustained and peak rates, retained volume size, queue budgets, measured RTO/RPO and approved targets. Require zero loss for observations durably queued within the agreed outage envelope. Measure checkpoint rollback loss separately. Repeat backup, restore and rollback in a new state directory with the matching version and key generation. |

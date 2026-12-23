@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "topology": "split",
+  "normal_risk": {
+    "cells": ["cross-01", "cross-02", "cross-07"],
+    "minimum_tasks_per_cell": 400,
+    "max_high_alert_basis_points": 100
+  },
+  "analyst_pairs_per_locale": 30,
+  "recovery": {
+    "collector_replay": {"max_rto_ms": 60000, "max_checkpoint_age_ms": null, "max_lost_acknowledged": 0},
+    "hub_restore": {"max_rto_ms": 900000, "max_checkpoint_age_ms": 300000, "max_lost_acknowledged": 0},
+    "version_rollback": {"max_rto_ms": 900000, "max_checkpoint_age_ms": 300000, "max_lost_acknowledged": 0}
+  }
+}
