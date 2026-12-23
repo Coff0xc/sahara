@@ -42,25 +42,20 @@ def component(kind, name, version):
             "purl": f"pkg:{kind}/{quote(name, safe='/')}@{quote(version, safe='')}"}
 
 
-def build_programs(source, output):
-    builds = {}
-    for system, arch in TARGETS:
-        target = f"{system}/{arch}"
-        name = f"sahara-{system}-{arch}" + (".exe" if system == "windows" else "")
-        binary = output / name
-        env = {**os.environ, "GOWORK": "off", "GOFLAGS": "", "GOTOOLCHAIN": "local", "GOPROXY": "off",
-               "CGO_ENABLED": "0", "GOOS": system, "GOARCH": arch}
-        run("go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid=",
-            "-o", binary, "./cmd/sahara", cwd=source, env=env)
-        build_info = json.loads(run("go", "version", "-m", "-json", binary, capture=True))
-        settings = {entry["Key"]: entry.get("Value", "") for entry in build_info["Settings"]}
-        if (settings.get("GOOS"), settings.get("GOARCH"), settings.get("CGO_ENABLED")) != (system, arch, "0"):
-            raise ValueError(f"unexpected program target for {name}")
-        if build_info["Path"] != MODULE + "/cmd/sahara" or any("Replace" in dep for dep in build_info["Deps"]):
-            raise ValueError(f"unexpected Go source or dependencies in {name}")
-        builds[target] = (binary, build_info)
-    run("python3", source / "scripts/check-release-notices.py", *[binary for binary, _ in builds.values()])
-    return builds
+def build_program(source, output, command, system, arch):
+    name = f"{command}-{system}-{arch}" + (".exe" if system == "windows" else "")
+    binary = output / name
+    env = {**os.environ, "GOWORK": "off", "GOFLAGS": "", "GOTOOLCHAIN": "local", "GOPROXY": "off",
+           "CGO_ENABLED": "0", "GOOS": system, "GOARCH": arch}
+    run("go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid=",
+        "-o", binary, f"./cmd/{command}", cwd=source, env=env)
+    build_info = json.loads(run("go", "version", "-m", "-json", binary, capture=True))
+    settings = {entry["Key"]: entry.get("Value", "") for entry in build_info["Settings"]}
+    if (settings.get("GOOS"), settings.get("GOARCH"), settings.get("CGO_ENABLED")) != (system, arch, "0"):
+        raise ValueError(f"unexpected program target for {name}")
+    if build_info["Path"] != f"{MODULE}/cmd/{command}" or any("Replace" in dep for dep in build_info["Deps"]):
+        raise ValueError(f"unexpected Go source or dependencies in {name}")
+    return binary, build_info
 
 
 def distro_components(status_dir):
@@ -120,31 +115,38 @@ def validate_image(source, binary, output, revision, version, workspace):
         run("docker", "image", "rm", image, capture=True)
 
 
-def write_sbom(output, version, revision, builds, image, packages):
-    toolchain = {info["GoVersion"] for _, info in builds.values()}
+def write_sbom(output, version, revision, builds, pool, image, packages):
+    toolchain = {info["GoVersion"] for _, info in [*builds.values(), pool]}
     if len(toolchain) != 1:
         raise ValueError("release targets used different Go toolchains")
     bundled = {}
-    for target, (_, info) in builds.items():
+    linked = {}
+    for target, (_, info) in {**builds, "sahara-hivm/linux/amd64": pool}.items():
+        linked[target] = []
         for dep in info["Deps"]:
             entry = component("golang", dep["Path"], dep["Version"])
             key = entry["purl"]
             if key not in bundled:
                 bundled[key] = dict(entry, properties=[])
             bundled[key]["properties"].append({"name": "sahara:linked-target", "value": target})
+            linked[target].append(key)
+    runtime_deps = sorted({key for target in builds for key in linked[target]})
     program = {**component("golang", MODULE, version), "type": "application", "bom-ref": "sahara",
                "externalReferences": [{"type": "vcs", "url": f"{SOURCE}/commit/{revision}"}],
                "properties": [{"name": "sahara:go-toolchain", "value": toolchain.pop()}]}
     base = {"type": "container", "name": image["base"], "bom-ref": "image-base",
             "properties": [{"name": "sahara:image-target", "value": image["target"]}]}
+    helper = {**component("golang", MODULE + "/cmd/sahara-hivm", version), "type": "application",
+              "bom-ref": "sahara-hivm", "properties": [{"name": "sahara:linked-target", "value": "linux/amd64"}]}
     for key, entry in bundled.items():
         entry["bom-ref"] = key
     for entry in packages:
         entry["bom-ref"] = entry["purl"]
     write_json(output / "sahara.sbom.cdx.json", {
         "bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
-        "metadata": {"component": program}, "components": [*bundled.values(), base, *packages],
-        "dependencies": [{"ref": "sahara", "dependsOn": [*bundled, "image-base"]},
+        "metadata": {"component": program}, "components": [*bundled.values(), helper, base, *packages],
+        "dependencies": [{"ref": "sahara", "dependsOn": [*runtime_deps, "image-base"]},
+                         {"ref": "sahara-hivm", "dependsOn": linked["sahara-hivm/linux/amd64"]},
                          {"ref": "image-base", "dependsOn": [entry["bom-ref"] for entry in packages]}],
     })
 
@@ -169,7 +171,11 @@ def build(output, expected_version):
         with tarfile.open(archive) as package:
             package.extractall(source, filter="data")
         run("bash", ROOT / "scripts/check-release-source.sh", archive)
-        builds = build_programs(source, stage)
+        builds = {f"{system}/{arch}": build_program(source, stage, "sahara", system, arch) for system, arch in TARGETS}
+        pool = build_program(source, stage, "sahara-hivm", "linux", "amd64")
+        run("python3", source / "scripts/check-release-notices.py", *[binary for binary, _ in [*builds.values(), pool]])
+        if "pool check|init|status" not in run(pool[0], "pool", "--help", capture=True):
+            raise ValueError("high-interaction pool helper command is missing")
         binary = builds[IMAGE_TARGET][0]
         version_output = run(binary, "version", capture=True)
         match = re.fullmatch(r"sahara (\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?)", version_output)
@@ -179,7 +185,7 @@ def build(output, expected_version):
         if expected_version and version != expected_version:
             raise ValueError(f"candidate version {version} differs from tag version {expected_version}")
         image, packages = validate_image(source, binary, stage, revision, version, workspace)
-        write_sbom(stage, version, revision, builds, image, packages)
+        write_sbom(stage, version, revision, builds, pool, image, packages)
         if (run("git", "rev-parse", "HEAD", capture=True) != revision
                 or run("git", "status", "--porcelain", "--untracked-files=no", capture=True)):
             raise ValueError("tracked source changed during release verification")
@@ -187,6 +193,8 @@ def build(output, expected_version):
             f"# Sahara {version}\n\n"
             f"Built from `{revision}`. Verified an independent source archive and all six Linux, macOS and Windows "
             f"programs (amd64 and arm64). The Linux amd64 image contains the identical verified executable.\n\n"
+            "The separate Linux amd64 pool helper requires an operator-controlled Firecracker host. "
+            "Hardware isolation and capacity must be verified on that host.\n\n"
             f"Image config digest `{image['config_digest']}`. Verify all files using `SHA256SUMS`. "
             "See `release-provenance.json`, the CycloneDX inventory and `third_party/` in the source archive.\n\n"
             f"The rollback drill uses `{ROLLBACK}` and its schema 15 backup. Restore a matching checkpoint "
@@ -207,7 +215,7 @@ def build(output, expected_version):
         (stage / "SHA256SUMS").write_text(checksums, encoding="ascii")
         run("sha256sum", "--strict", "--check", "SHA256SUMS", cwd=stage)
         stage.rename(output)
-    print(f"Verified candidate {version} at {revision} ({len(builds)} programs, {IMAGE_TARGET} image)")
+    print(f"Verified candidate {version} at {revision} ({len(builds)} runtime programs, one pool helper, {IMAGE_TARGET} image)")
 
 
 def main():

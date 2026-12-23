@@ -58,7 +58,7 @@ python3 scripts/build-release.py --output dist/candidate
 
 源码包解包后独立构建全部五个 Go 入口。发行二进制覆盖 Linux、macOS、Windows 的 amd64 和 arm64。Linux amd64 镜像内的程序与发布二进制逐字节匹配，检查容器用户和版本。`release-provenance.json` 记录提交、源树、镜像配置摘要、产物摘要和已演练的回退提交。CycloneDX 清单涵盖各目标链接的 Go 模块和镜像中的 Debian 包。各非本机目标完成交叉构建和依赖通知检查，仍需目标系统上的启动验证。
 
-The candidate ships the source archive and file inventory, six programs, a Linux amd64 image archive, CycloneDX inventory, provenance, notes and checksums. Version is measured from the candidate program and image. The current development build reports `2.14.0-dev`. The v3.0.0 milestone tracks acceptance. The explicit stable release workflow requires a matching stable tag on `main` and a separate publish request after sign-off.
+The candidate ships the source archive and file inventory, six Sahara runtime programs, a separate Linux amd64 Firecracker pool helper, a Linux amd64 image archive, CycloneDX inventory, provenance, notes and checksums. Version is measured from the candidate program and image. The current development build reports `2.14.0-dev`. The v3.0.0 milestone tracks acceptance. The explicit stable release workflow requires a matching stable tag on `main` and a separate publish request after sign-off.
 
 ## 上线判定 / Cutover decision
 

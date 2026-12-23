@@ -50,6 +50,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
+      - name: Replay offline history and policy comparisons
+        run: bash eval/defense-lab/check.sh dist/sahara-linux-amd64 "$RUNNER_TEMP/defense-lab"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: defense-lab-results
+          path: ${{ runner.temp }}/defense-lab/
+          if-no-files-found: ignore
       - name: Backup, restore and cross-schema rollback drill
         run: |
           set -euo pipefail
@@ -239,3 +247,10 @@ jobs:
             dist/sahara.sbom.cdx.json
             dist/SHA256SUMS
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'pull_request'
+        with:
+          name: review-candidate
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
