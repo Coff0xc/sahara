@@ -77,6 +77,7 @@ type Comparison struct {
 	BaselineRepeatSHA256 string         `json:"baseline_repeat_sha256"`
 	Budget               Budget         `json:"budget"`
 	Branches             []BranchResult `json:"branches"`
+	History              *HistoryReport `json:"history,omitempty"`
 }
 
 type BranchResult struct {
@@ -111,6 +112,25 @@ CREATE TABLE world_objects (id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
 CREATE TABLE world_isolated (id TEXT PRIMARY KEY);
 CREATE TABLE world_receipts (id TEXT PRIMARY KEY, outcome TEXT NOT NULL);
 `
+
+// VerifyCheckpoint ensures the case uses the same business time and starting
+// revisions as the selected world. The original strategy uses the as-known
+// view. Corrected observations remain evidence rather than experiment inputs.
+func VerifyCheckpoint(input CaseInput, history HistoryReport) error {
+	if history.Version != HistoryVersion || history.World != input.Case || !history.Checkpoint.Equal(input.Checkpoint) {
+		return errors.New("experiment and history do not identify the same world and checkpoint")
+	}
+	known := make(map[string]uint64, len(history.AsKnown.Objects))
+	for _, object := range history.AsKnown.Objects {
+		known[object.ID] = object.Revision
+	}
+	for _, object := range input.Objects {
+		if object.Revision < 1 || known[object.ID] != uint64(object.Revision) {
+			return fmt.Errorf("experiment starting revision differs from retained history for %q", object.ID)
+		}
+	}
+	return nil
+}
 
 func (input CaseInput) validate() (map[string]Principal, error) {
 	if input.Version != compareVersion || !compareID.MatchString(input.Case) || input.Checkpoint.IsZero() ||

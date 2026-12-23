@@ -129,7 +129,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara trial abort --reason TEXT TRIAL_ID\n"+
 		"  sahara trial run --mode selftest --output REPORT.json\n"+
 		"  sahara trial verify REPORT.json\n"+
-		"  sahara defense-lab compare --input FILE [--require POLICY]\n"+
+		"  sahara defense-lab compare --input FILE [--history FILE] [--require POLICY]\n"+
 		"  sahara defense-lab history --input FILE\n"+
 		"  sahara advise --input FILE [--endpoint LOOPBACK_URL --model NAME]\n"+
 		"  sahara ai-backup --database FILE --output FILE\n"+

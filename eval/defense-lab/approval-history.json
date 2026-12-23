@@ -1,0 +1,167 @@
+{
+  "tenant": "synthetic-enterprise",
+  "world": "release-approval",
+  "checkpoint": "2026-12-01T10:30:00Z",
+  "as_known_at": "2026-12-01T10:30:00Z",
+  "sources": [
+    {
+      "id": "release-register",
+      "first_sequence": 1,
+      "watermarks": [
+        {
+          "received_at": "2026-12-01T10:30:00Z",
+          "occurred_through": "2026-12-01T10:30:00Z",
+          "through_sequence": 7
+        },
+        {
+          "received_at": "2026-12-01T10:45:00Z",
+          "occurred_through": "2026-12-01T10:30:00Z",
+          "through_sequence": 8
+        }
+      ]
+    },
+    {
+      "id": "backup-register",
+      "first_sequence": 1,
+      "watermarks": [
+        {
+          "received_at": "2026-12-01T10:30:00Z",
+          "occurred_through": "2026-12-01T10:30:00Z",
+          "through_sequence": 4
+        }
+      ]
+    }
+  ],
+  "observations": [
+    {
+      "event_id": "release-1",
+      "source": "release-register",
+      "sequence": 1,
+      "occurred_at": "2026-12-01T09:35:00Z",
+      "received_at": "2026-12-01T09:36:00Z",
+      "object": "release",
+      "revision": 1,
+      "state": "approved"
+    },
+    {
+      "event_id": "release-2",
+      "source": "release-register",
+      "sequence": 2,
+      "occurred_at": "2026-12-01T09:40:00Z",
+      "received_at": "2026-12-01T09:41:00Z",
+      "object": "release",
+      "revision": 2,
+      "state": "approved",
+      "previous_event_id": "release-1"
+    },
+    {
+      "event_id": "release-3",
+      "source": "release-register",
+      "sequence": 3,
+      "occurred_at": "2026-12-01T09:45:00Z",
+      "received_at": "2026-12-01T09:46:00Z",
+      "object": "release",
+      "revision": 3,
+      "state": "approved",
+      "previous_event_id": "release-2"
+    },
+    {
+      "event_id": "release-4",
+      "source": "release-register",
+      "sequence": 4,
+      "occurred_at": "2026-12-01T09:50:00Z",
+      "received_at": "2026-12-01T09:51:00Z",
+      "object": "release",
+      "revision": 4,
+      "state": "approved",
+      "previous_event_id": "release-3"
+    },
+    {
+      "event_id": "release-5",
+      "source": "release-register",
+      "sequence": 5,
+      "occurred_at": "2026-12-01T09:55:00Z",
+      "received_at": "2026-12-01T09:56:00Z",
+      "object": "release",
+      "revision": 5,
+      "state": "approved",
+      "previous_event_id": "release-4"
+    },
+    {
+      "event_id": "release-6",
+      "source": "release-register",
+      "sequence": 6,
+      "occurred_at": "2026-12-01T10:00:00Z",
+      "received_at": "2026-12-01T10:01:00Z",
+      "object": "release",
+      "revision": 6,
+      "state": "approved",
+      "previous_event_id": "release-5"
+    },
+    {
+      "event_id": "release-7",
+      "source": "release-register",
+      "sequence": 7,
+      "occurred_at": "2026-12-01T10:05:00Z",
+      "received_at": "2026-12-01T10:06:00Z",
+      "object": "release",
+      "revision": 7,
+      "state": "approved",
+      "previous_event_id": "release-6"
+    },
+    {
+      "event_id": "release-8",
+      "source": "release-register",
+      "sequence": 8,
+      "occurred_at": "2026-12-01T10:25:00Z",
+      "received_at": "2026-12-01T10:40:00Z",
+      "object": "release",
+      "revision": 8,
+      "state": "withdrawn",
+      "previous_event_id": "release-7"
+    },
+    {
+      "event_id": "backup-1",
+      "source": "backup-register",
+      "sequence": 1,
+      "occurred_at": "2026-12-01T09:35:00Z",
+      "received_at": "2026-12-01T09:36:00Z",
+      "object": "backup",
+      "revision": 1,
+      "state": "available"
+    },
+    {
+      "event_id": "backup-2",
+      "source": "backup-register",
+      "sequence": 2,
+      "occurred_at": "2026-12-01T09:40:00Z",
+      "received_at": "2026-12-01T09:41:00Z",
+      "object": "backup",
+      "revision": 2,
+      "state": "available",
+      "previous_event_id": "backup-1"
+    },
+    {
+      "event_id": "backup-3",
+      "source": "backup-register",
+      "sequence": 3,
+      "occurred_at": "2026-12-01T09:45:00Z",
+      "received_at": "2026-12-01T09:46:00Z",
+      "object": "backup",
+      "revision": 3,
+      "state": "available",
+      "previous_event_id": "backup-2"
+    },
+    {
+      "event_id": "backup-4",
+      "source": "backup-register",
+      "sequence": 4,
+      "occurred_at": "2026-12-01T09:50:00Z",
+      "received_at": "2026-12-01T09:51:00Z",
+      "object": "backup",
+      "revision": 4,
+      "state": "available",
+      "previous_event_id": "backup-3"
+    }
+  ]
+}

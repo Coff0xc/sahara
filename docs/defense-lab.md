@@ -5,11 +5,11 @@ Run the case in a local workspace with all Sahara listeners stopped.
 ```sh
 sahara defense-lab history --input eval/defense-lab/history.json > history.json
 sahara defense-lab compare --input eval/defense-lab/approval-controls.json \
-  --require access-control > comparison.json
+  --history eval/defense-lab/approval-history.json --require access-control > comparison.json
 bash eval/defense-lab/check.sh "$(command -v sahara)" /path/to/lab-results
 ```
 
-历史工具在同一业务时点生成两份视图。原貌按当时已收到的记录投影，事后校正允许纳入晚到的记录。每份结果保留事件编号、修订与来源缺口。历史投影与策略实验分别读取指定输入。操作员保存两份输入及案件编号来建立交叉引用。[历史数据契约](history-replay.md)
+历史工具在同一业务时点生成两份视图。原貌按当时已收到的记录投影，事后校正允许纳入晚到的记录。每份结果保留事件编号、修订与来源缺口。用 `--history` 绑定同一世界和时点的观测。实验初始修订必须与原貌匹配，校正记录作为独立事实保留。来源缺口或不确定记录会阻止结果通过验收门槛。[历史数据契约](history-replay.md)
 
 策略实验把合成对象和修订写入只读基准快照。四个策略各使用独立的 SQLite 副本，第五次执行复验原策略。每个可达步骤在事务内应用判权和对象更新。输入定义精确顺序、公共任务和依赖关系。前序失败后的步骤记录为不可达，部署或调查结论不会据此补写原始事件。
 

@@ -25,6 +25,7 @@ func runDefenseLab(ctx context.Context, args []string, stdout, stderr io.Writer)
 	flags := flag.NewFlagSet("defense-lab compare", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	path := flags.String("input", "", "approved synthetic comparison JSON")
+	historyPath := flags.String("history", "", "paired observations for the same world and checkpoint")
 	require := flags.String("require", "", "fail if this policy exceeds the registered budget or cannot be compared")
 	scratch := flags.String("scratch", "", "optional directory for disposable SQLite copies")
 	if err := flags.Parse(args[1:]); err != nil {
@@ -43,9 +44,29 @@ func runDefenseLab(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err := readDefenseInput(*path, &input); err != nil {
 		return err
 	}
+	var history *defenselab.HistoryReport
+	if *historyPath != "" {
+		var observations defenselab.HistoryInput
+		if err := readDefenseInput(*historyPath, &observations); err != nil {
+			return err
+		}
+		projected, err := defenselab.ReplayHistory(observations)
+		if err != nil {
+			return err
+		}
+		if err := defenselab.VerifyCheckpoint(input, projected); err != nil {
+			return err
+		}
+		history = &projected
+	}
 	report, err := defenselab.Compare(ctx, input, *scratch)
 	if err != nil {
 		return err
+	}
+	report.History = history
+	if history != nil && (len(history.Missing) != 0 || len(history.AsKnown.Uncertain) != 0 || len(history.Corrected.Uncertain) != 0) {
+		report.Comparable = false
+		report.Reasons = append(report.Reasons, "linked_history_incomplete")
 	}
 	if err := json.NewEncoder(stdout).Encode(report); err != nil {
 		return err
