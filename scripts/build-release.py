@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = [(system, arch) for system in ("linux", "darwin", "windows") for arch in ("amd64", "arm64")]
-ROLLBACK = "0b61aceca01144a794f82eb6e83d49694856881f"
+ROLLBACK = "71b61f5d4d4260aeee1a612f11659b46292d2c4a"
 MODULE = "github.com/Coff0xc/sahara"
 SOURCE = "https://github.com/Coff0xc/sahara"
 IMAGE_TARGET = "linux/amd64"
