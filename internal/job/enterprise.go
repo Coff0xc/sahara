@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"time"
 	_ "time/tzdata" // Keep IANA calendars available in minimal container images.
 )
 
 const EnterpriseVersion = 1
+
+var syntheticSite = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}[a-z0-9]$|^[a-z]$`)
 
 type EnterpriseInput struct {
 	Version        int       `json:"version"`
@@ -78,7 +81,7 @@ type BusinessView struct {
 // imports user records nor calls a model. Never use the seed to mint credentials.
 func CompileEnterprise(input EnterpriseInput) (*Enterprise, error) {
 	if input.Version != EnterpriseVersion ||
-		!safeName.MatchString(input.Site) || !safeLabel.MatchString(input.Organization) ||
+		!syntheticSite.MatchString(input.Site) || !safeLabel.MatchString(input.Organization) ||
 		!safeName.MatchString(input.Industry) || !safeName.MatchString(input.Region) ||
 		!slices.Contains([]string{"small", "medium", "large"}, input.Size) ||
 		!slices.Contains([]string{"en", "zh-CN"}, input.Language) ||
@@ -200,7 +203,11 @@ func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int
 	if protocol == "ssh" {
 		interval := time.Duration(e.Input.SnapshotMins) * time.Minute
 		// Align to local midnight so the configured lag has the same meaning in every zone.
-		location, _ := time.LoadLocation(e.Input.TimeZone) // Frozen and validated by the compiler.
+		location, err := time.LoadLocation(e.Input.TimeZone)
+		if err != nil {
+			view.Status, view.Source = "unavailable", "backup_snapshot"
+			return view, 0
+		}
 		local := now.In(location)
 		start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location).UTC()
 		view.Source = "backup_snapshot"
@@ -219,10 +226,10 @@ func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int
 		view.Edition = event.Edition
 		view.SourceEvent = event.ID
 		view.EffectiveAt = &event.At
-		record := BusinessRecord{Project: e.Project, OwnerGroup: e.Groups[0], Edition: event.Edition,
+		record := BusinessRecord{Project: e.Project, OwnerGroup: "artifact-maintainers", Edition: event.Edition,
 			Permission: "preview_only", Location: fmt.Sprintf("releases/%d/manifest.json", event.Edition)}
 		if e.Input.Template == "data-catalog" {
-			record.OwnerGroup = e.Groups[1]
+			record.OwnerGroup = "catalog-maintainers"
 			record.Location = fmt.Sprintf("catalog/%d/dictionary.json", event.Edition)
 		}
 		view.Record = &record
