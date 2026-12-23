@@ -23,7 +23,10 @@ func PrepareInventory(base Spec, input world.Input, site string) (Spec, world.Fr
 	}
 	next := base.Clone()
 	next.Revision++
-	next.Workflow.Enterprise.Inventory = &frozen
+	next.Workflow.Enterprise, err = job.CompileEnterpriseForInventory(existing.Input, &frozen)
+	if err != nil {
+		return Spec{}, world.Frozen{}, err
+	}
 	if err := next.Validate(); err != nil {
 		return Spec{}, world.Frozen{}, err
 	}

@@ -7,11 +7,13 @@ import (
 )
 
 type Diff struct {
-	Site         string   `json:"site"`
-	ScenarioID   string   `json:"scenario_id"`
-	BeforeSHA256 string   `json:"before_sha256,omitempty"`
-	AfterSHA256  string   `json:"after_sha256"`
-	Changes      []Change `json:"changes"`
+	Site           string         `json:"site"`
+	ScenarioID     string         `json:"scenario_id"`
+	BeforeSHA256   string         `json:"before_sha256,omitempty"`
+	AfterSHA256    string         `json:"after_sha256"`
+	BeforeWorkflow *WorkflowState `json:"before_workflow,omitempty"`
+	AfterWorkflow  *WorkflowState `json:"after_workflow,omitempty"`
+	Changes        []Change       `json:"changes"`
 }
 
 type Change struct {
@@ -29,7 +31,7 @@ func Compare(before *Frozen, after Frozen, site string) (Diff, error) {
 		return Diff{}, err
 	}
 	var previous Input
-	diff := Diff{Site: site, ScenarioID: after.ScenarioID, AfterSHA256: after.SHA256, Changes: []Change{}}
+	diff := Diff{Site: site, ScenarioID: after.ScenarioID, AfterSHA256: after.SHA256, BeforeWorkflow: before.WorkflowState(), AfterWorkflow: after.WorkflowState(), Changes: []Change{}}
 	if before != nil {
 		if err := before.Validate(site); err != nil {
 			return Diff{}, err
@@ -42,6 +44,7 @@ func Compare(before *Frozen, after Frozen, site string) (Diff, error) {
 	} else if after.Inventory.Revision != 1 {
 		return Diff{}, errors.New("inventory diff requires the preceding approved revision")
 	}
+	diff.compareWorkflow(previous.Workflow, after.Inventory.Workflow)
 	diff.compareAssets(previous.Assets, after.Inventory.Assets)
 	diff.compareRoles(previous.Roles, after.Inventory.Roles)
 	compareEntries(previous.Assignments, after.Inventory.Assignments, assignmentKey, func(b, a Assignment, existed, exists bool) {
@@ -61,6 +64,25 @@ func Compare(before *Frozen, after Frozen, site string) (Diff, error) {
 		}
 	})
 	return diff, nil
+}
+
+func (diff *Diff) compareWorkflow(before, after *Workflow) {
+	var left, right Workflow
+	if before != nil {
+		left = *before
+	}
+	if after != nil {
+		right = *after
+	}
+	for _, field := range []struct{ name, before, after string }{
+		{"primary_asset", left.PrimaryAsset, right.PrimaryAsset},
+		{"upstream_data", left.UpstreamData, right.UpstreamData},
+		{"snapshot_asset", left.SnapshotAsset, right.SnapshotAsset},
+	} {
+		if field.before != field.after {
+			diff.Changes = append(diff.Changes, Change{Kind: "workflow_binding_changed", ID: field.name, Before: field.before, After: field.after})
+		}
+	}
 }
 
 func (diff *Diff) compareAssets(before, after []Asset) {

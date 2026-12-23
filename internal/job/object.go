@@ -5,6 +5,12 @@ import (
 	"regexp"
 )
 
+const (
+	BusinessPermissionUnavailable = "business_permission_unavailable"
+	BusinessSnapshotUnavailable   = "business_snapshot_unavailable"
+	ReviewPermissionUnavailable   = "review_permission_unavailable"
+)
+
 // Object is the task's synthetic business state. A protocol's decision board
 // can change independently after a verified handoff, while this view stays shared.
 type Object struct {

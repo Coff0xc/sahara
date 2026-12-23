@@ -26,6 +26,7 @@ type Input struct {
 	Roles        []Role       `json:"roles"`
 	Assignments  []Assignment `json:"assignments"`
 	Dependencies []Dependency `json:"dependencies"`
+	Workflow     *Workflow    `json:"workflow,omitempty"`
 }
 
 type Asset struct {
@@ -74,6 +75,9 @@ func Freeze(input Input, site, scenarioID string, scenarioRevision int, previous
 		if previous.ScenarioID != scenarioID || previous.ScenarioRevision >= scenarioRevision ||
 			previous.Inventory.Revision+1 != normalized.Revision {
 			return Frozen{}, errors.New("inventory must be the next revision of the same scenario")
+		}
+		if previous.Inventory.Workflow != nil && normalized.Workflow == nil {
+			return Frozen{}, errors.New("an existing workflow binding must be supplied explicitly")
 		}
 		frozen.ParentSHA256 = previous.SHA256
 	}
@@ -125,6 +129,10 @@ func (f Frozen) Clone() Frozen {
 	}
 	f.Inventory.Assignments = clone(f.Inventory.Assignments)
 	f.Inventory.Dependencies = clone(f.Inventory.Dependencies)
+	if f.Inventory.Workflow != nil {
+		binding := *f.Inventory.Workflow
+		f.Inventory.Workflow = &binding
+	}
 	return f
 }
 
@@ -151,6 +159,9 @@ func normalize(raw Input, site string) (Input, error) {
 		}
 		assets[asset.ID], aliases[asset.Alias] = true, true
 		result.Assets[i] = asset
+	}
+	if err := result.Workflow.normalize(result.Assets); err != nil {
+		return Input{}, err
 	}
 	roles := map[string]bool{}
 	clear(aliases)

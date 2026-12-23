@@ -201,12 +201,12 @@ func workflowFailure(reply model.Reply) string {
 	}
 	_ = json.Unmarshal([]byte(reply.Body), &body)
 	switch body.Error {
-	case "policy_changed", "window_expired", "business_revision_changed", "business_object_unavailable", "review_reference_unavailable", "not_sampled", "scenario_changed", "scenario_not_loaded":
+	case "policy_changed", "window_expired", "business_revision_changed", "business_object_unavailable", job.BusinessPermissionUnavailable, job.BusinessSnapshotUnavailable, "review_reference_unavailable", "not_sampled", "scenario_changed", "scenario_not_loaded":
 		return body.Error
 	}
 	if body.HandoffUnavailable {
 		switch body.HandoffFailure {
-		case "capability_missing", "service_unavailable", "object_unavailable":
+		case "capability_missing", "service_unavailable", "object_unavailable", job.BusinessSnapshotUnavailable, job.ReviewPermissionUnavailable:
 			return body.HandoffFailure
 		default:
 			return "downstream_unavailable"

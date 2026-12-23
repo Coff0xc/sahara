@@ -295,6 +295,9 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 					if err != nil {
 						return err
 					}
+					if !workflowObjectVisible(reply, derived) {
+						window = ""
+					}
 				}
 				if err := attachWorkflowObject(&reply, object); err != nil {
 					return err

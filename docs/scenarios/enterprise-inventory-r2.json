@@ -2,13 +2,14 @@
   "version": 1,
   "site": "northwind",
   "revision": 2,
+  "workflow": {"primary_asset": "asset-release", "upstream_data": "asset-index", "snapshot_asset": "asset-backup"},
   "assets": [
     {"id": "asset-index", "alias": "release-index", "kind": "data"},
     {"id": "asset-release", "alias": "build-repository", "kind": "service"},
     {"id": "asset-backup", "alias": "backup-device", "kind": "device"}
   ],
   "roles": [
-    {"id": "role-review", "alias": "artifact-review", "permissions": ["read_metadata"]}
+    {"id": "role-review", "alias": "artifact-review", "permissions": ["read_metadata", "preview_object"]}
   ],
   "assignments": [
     {"asset": "asset-release", "role": "role-review"}

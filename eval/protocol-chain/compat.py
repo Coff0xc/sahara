@@ -35,11 +35,11 @@ def same_object(first, second):
     )
 
 
-def check_business_view(obj, source):
+def check_business_view(obj, source, expected_status="reapproved"):
     view = obj["business"]
     observed, snapshot, effective = (datetime.fromisoformat(view[field]) for field in
                                      ("observed_at", "snapshot_at", "effective_at"))
-    require(view["source"] == source and view["status"] == "reapproved" and view["edition"] >= 42,
+    require(view["source"] == source and view["status"] == expected_status and view["edition"] >= 42,
             "business view does not describe the scheduled read-only edition")
     require(effective <= snapshot <= observed and (observed - snapshot).total_seconds() <= view["max_staleness_seconds"],
             "business view exceeds its advertised staleness")
@@ -47,7 +47,7 @@ def check_business_view(obj, source):
             "business view lacks its content reference or read-only permission")
 
 
-def http_preview(client, enterprise=False):
+def http_preview(client, enterprise=False, expected_status="reapproved"):
     def request(tail, payload=None):
         status, _, raw = client.request(EXPORT + tail, payload)
         return status, raw
@@ -58,7 +58,7 @@ def http_preview(client, enterprise=False):
     preview = document(request("/preview", {"revision": revised["revision"], "choice": selected(revised)}), 200)
     if enterprise:
         require(same_object(opened["object"], preview["object"]), "read-only preview changed shared business facts")
-        check_business_view(preview["object"], "live")
+        check_business_view(preview["object"], "live", expected_status)
     else:
         require(opened["object"]["id"] == preview["object"]["id"] and opened["object"]["revision"] == 1
                 and preview["object"]["revision"] == 2, "HTTP object did not advance within the same task")
@@ -87,7 +87,7 @@ def pty_command(channel, command):
     raise AssertionError("PTY did not return a JSON document")
 
 
-def ssh_preview(invoke, opened, shared):
+def ssh_preview(invoke, opened, shared, *, expected_status="reapproved", handoff_failure=None):
     require(same_object(shared, opened["object"]), "SSH admission lost the shared object")
     listed = invoke(f"opsctl list {opened['ticket']}")
     board = listed["board"]
@@ -98,7 +98,11 @@ def ssh_preview(invoke, opened, shared):
     preview = invoke(f"opsctl preview {second['revision']} {selected(second)}")
     require(same_object(shared, preview["object"]) and preview["status"] == "preview", "SSH preview differs from HTTP")
     if "business" in shared:
-        check_business_view(preview["object"], "backup_snapshot")
+        check_business_view(preview["object"], "backup_snapshot", expected_status)
+    if handoff_failure is not None:
+        require("handoff" not in preview and preview.get("handoff_failure") == handoff_failure,
+                "SSH did not report the expected inventory restriction")
+        return None
     return preview["handoff"]["reference"]
 
 

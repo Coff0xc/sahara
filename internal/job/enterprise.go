@@ -49,13 +49,16 @@ type Enterprise struct {
 }
 
 type BusinessEvent struct {
-	ID       string    `json:"id"`
-	Source   string    `json:"source"`
-	Kind     string    `json:"kind"`
-	At       time.Time `json:"effective_at"`
-	Edition  int       `json:"edition,omitempty"`
-	Revision int       `json:"revision,omitempty"`
-	Previous string    `json:"previous_event,omitempty"`
+	ID              string    `json:"id"`
+	Source          string    `json:"source"`
+	Kind            string    `json:"kind"`
+	At              time.Time `json:"effective_at"`
+	Edition         int       `json:"edition,omitempty"`
+	Revision        int       `json:"revision,omitempty"`
+	Previous        string    `json:"previous_event,omitempty"`
+	InventorySHA256 string    `json:"inventory_sha256,omitempty"`
+	AssetID         string    `json:"asset_id,omitempty"`
+	Reason          string    `json:"reason,omitempty"`
 }
 
 type BusinessRecord struct {
@@ -67,24 +70,31 @@ type BusinessRecord struct {
 }
 
 type BusinessView struct {
-	Status             string          `json:"status"`
-	Edition            int             `json:"edition,omitempty"`
-	Language           string          `json:"language"`
-	Source             string          `json:"source"`
-	SourceEvent        string          `json:"source_event,omitempty"`
-	EffectiveAt        *time.Time      `json:"effective_at,omitempty"`
-	SnapshotAt         time.Time       `json:"snapshot_at"`
-	ObservedAt         time.Time       `json:"observed_at"`
-	MaxStalenessSecond int             `json:"max_staleness_seconds"`
-	ContentSHA256      string          `json:"content_sha256,omitempty"`
-	Record             *BusinessRecord `json:"record,omitempty"`
-	InventorySHA256    string          `json:"inventory_sha256,omitempty"`
-	InventoryRevision  int             `json:"inventory_revision,omitempty"`
+	Status                string               `json:"status"`
+	Edition               int                  `json:"edition,omitempty"`
+	Language              string               `json:"language"`
+	Source                string               `json:"source"`
+	SourceEvent           string               `json:"source_event,omitempty"`
+	EffectiveAt           *time.Time           `json:"effective_at,omitempty"`
+	SnapshotAt            time.Time            `json:"snapshot_at"`
+	ObservedAt            time.Time            `json:"observed_at"`
+	MaxStalenessSecond    int                  `json:"max_staleness_seconds"`
+	ContentSHA256         string               `json:"content_sha256,omitempty"`
+	Record                *BusinessRecord      `json:"record,omitempty"`
+	InventorySHA256       string               `json:"inventory_sha256,omitempty"`
+	InventoryRevision     int                  `json:"inventory_revision,omitempty"`
+	InventoryAccess       *world.WorkflowState `json:"inventory_access,omitempty"`
 }
 
 // CompileEnterprise freezes only schema-validated synthetic facts. It neither
 // imports user records nor calls a model. Never use the seed to mint credentials.
 func CompileEnterprise(input EnterpriseInput) (*Enterprise, error) {
+	return CompileEnterpriseForInventory(input, nil)
+}
+
+// CompileEnterpriseForInventory applies only the frozen synthetic workflow
+// graph. Older inventories have no workflow binding and keep their calendar.
+func CompileEnterpriseForInventory(input EnterpriseInput, inventory *world.Frozen) (*Enterprise, error) {
 	if input.Version != EnterpriseVersion ||
 		!syntheticSite.MatchString(input.Site) || !safeLabel.MatchString(input.Organization) ||
 		!safeName.MatchString(input.Industry) || !safeName.MatchString(input.Region) ||
@@ -131,6 +141,14 @@ func CompileEnterprise(input EnterpriseInput) (*Enterprise, error) {
 		return nil, errors.New("placement expiration must cover the calendar and end within one year after it")
 	}
 
+	if inventory != nil {
+		if err := inventory.Validate(input.Site); err != nil {
+			return nil, err
+		}
+		frozen := inventory.Clone()
+		inventory = &frozen
+	}
+	state := inventory.WorkflowState()
 	identifier := enterpriseDigest(struct {
 		Site, Template string
 	}{input.Site, input.Template})
@@ -138,11 +156,14 @@ func CompileEnterprise(input EnterpriseInput) (*Enterprise, error) {
 	enterprise := &Enterprise{
 		Input: input, Project: input.Template + "-" + content[:8],
 		Groups: []string{"artifact-maintainers", "catalog-maintainers"},
-		Device: "backup-" + content[8:16], ObjectID: identifier[:32], HistoryEnd: historyEnd,
+		Device: "backup-" + content[8:16], ObjectID: identifier[:32], HistoryEnd: historyEnd, Inventory: inventory,
 	}
 	revision := 0
-	add := func(at time.Time, kind string, edition int, changesObject bool) {
-		event := BusinessEvent{Source: "synthetic_schedule", Kind: kind, At: at.UTC(), Edition: edition}
+	appendEvent := func(at time.Time, kind string, edition int, changesObject bool, reason string) {
+		event := BusinessEvent{Source: "synthetic_schedule", Kind: kind, At: at.UTC(), Edition: edition, Reason: reason}
+		if state != nil {
+			event.Source, event.InventorySHA256, event.AssetID = "inventory_schedule", inventory.SHA256, state.AssetID
+		}
 		if changesObject {
 			revision++
 			event.Revision = revision
@@ -155,6 +176,9 @@ func CompileEnterprise(input EnterpriseInput) (*Enterprise, error) {
 			Event   BusinessEvent
 		}{content, event})
 		enterprise.Events = append(enterprise.Events, event)
+	}
+	add := func(at time.Time, kind string, edition int, changesObject bool) {
+		appendEvent(at, kind, edition, changesObject, "")
 	}
 	// Calendar construction uses wall time for shift changes across DST.
 	at := func(day time.Time, hour, minute int) time.Time {
@@ -174,11 +198,17 @@ func CompileEnterprise(input EnterpriseInput) (*Enterprise, error) {
 			continue
 		}
 		add(at(day, 7, 0), prepare, 0, false)
-		add(at(day, 8, 15+int((input.Seed+uint64(offset))%15)), success, edition, false)
-		add(at(day, 9, 0), "approved", edition, true)
-		add(at(day, 9, 4), "withdrawn", edition, true)
-		add(at(day, 10, 0), "reapproved", edition, true)
-		add(at(day, 18, 0), "expired", edition, true)
+		ready := at(day, 8, 15+int((input.Seed+uint64(offset))%15))
+		end := at(day, 18, 0)
+		if state == nil {
+			add(ready, success, edition, false)
+			add(at(day, 9, 0), "approved", edition, true)
+			add(at(day, 9, 4), "withdrawn", edition, true)
+			add(at(day, 10, 0), "reapproved", edition, true)
+			add(end, "expired", edition, true)
+		} else {
+			appendInventoryDay(state, ready, end, edition, success, appendEvent)
+		}
 		edition++
 	}
 	if len(enterprise.Events) > input.MaxEvents {
@@ -213,7 +243,12 @@ func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int
 		view.InventorySHA256 = e.Inventory.SHA256
 		view.InventoryRevision = e.Inventory.Inventory.Revision
 	}
+	view.InventoryAccess = e.Inventory.WorkflowState()
 	if protocol == "ssh" {
+		if view.InventoryAccess != nil && !view.InventoryAccess.SnapshotAvailable {
+			view.Source, view.Status = "backup_snapshot", "unavailable"
+			return view, 0
+		}
 		interval := time.Duration(e.Input.SnapshotMins) * time.Minute
 		// Align to local midnight so the configured lag has the same meaning in every zone.
 		location, err := time.LoadLocation(e.Input.TimeZone)
@@ -244,6 +279,15 @@ func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int
 		if e.Input.Template == "data-catalog" {
 			record.OwnerGroup = "catalog-maintainers"
 			record.Location = fmt.Sprintf("catalog/%d/dictionary.json", event.Edition)
+		}
+		if access := view.InventoryAccess; access != nil {
+			if !access.ReadMetadata {
+				return view, event.Revision
+			}
+			record.Project, record.OwnerGroup = access.Alias, access.OwnerGroup
+			if !access.PreviewObject || !access.UpstreamReady {
+				record.Permission = "metadata_only"
+			}
 		}
 		view.Record = &record
 		view.ContentSHA256 = enterpriseDigest(struct {

@@ -11,7 +11,21 @@ import (
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/world"
 )
+
+func workflowAccessFailure(access *world.WorkflowState, destination string) string {
+	if access == nil {
+		return ""
+	}
+	if destination == "ssh" && !access.SnapshotAvailable {
+		return job.BusinessSnapshotUnavailable
+	}
+	if destination == "mcp" && (!access.ReadMetadata || !access.ReviewReceipt) {
+		return job.ReviewPermissionUnavailable
+	}
+	return ""
+}
 
 func handoffError() model.Reply {
 	return model.Reply{Status: 409, MediaType: "application/json", Source: "rules", Body: `{"error":"review_reference_unavailable"}`}
@@ -28,6 +42,10 @@ func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observ
 			return false, false, "", nil
 		}
 	} else if contains(session.Signals, job.Offered) {
+		return false, false, "", nil
+	}
+	if enterprise := deployment.Definition.Enterprise; enterprise != nil &&
+		workflowAccessFailure(enterprise.Inventory.WorkflowState(), destination) != "" {
 		return false, false, "", nil
 	}
 	if e.HandoffFailure != nil && e.HandoffFailure(e.NodeID, destination) != "" {
@@ -60,7 +78,10 @@ func (e *Engine) offerHandoff(obs model.Observation, session store.Session, poli
 		failure = "object_unavailable"
 	case !deployment.Definition.Allows(obs.Transport, destination):
 		failure = "capability_missing"
-	case e.HandoffFailure != nil:
+	case object.Business != nil:
+		failure = workflowAccessFailure(object.Business.InventoryAccess, destination)
+	}
+	if failure == "" && e.HandoffFailure != nil {
 		failure = e.HandoffFailure(e.NodeID, destination)
 	}
 	if failure != "" {

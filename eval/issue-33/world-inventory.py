@@ -12,8 +12,8 @@ from pathlib import Path
 FIXTURES = Path(__file__).resolve().parents[2] / "docs" / "scenarios"
 SITE = "northwind"
 APPROVAL_DIGESTS = (
-    "788386db8050e75ee193d71d46d29cd6ea057f7a1c10f9cf583ff908881b690e",
-    "4dc1a0225c9ebab3edf58328f3e46b2cddb773844cead48a2b895076e1b4cb93",
+    "38c79ee958bac17b9b937aed149b5de7b86af6604482653ec2818d17d70f3dc1",
+    "e3ea0c288ef564af33d9d7852386b4ccaa8d418007b735368d694de0af17beda",
 )
 EXPECTED_DIFF = [
     {"kind": "asset_renamed", "id": "asset-release", "before": "artifact-repository", "after": "build-repository"},
@@ -77,6 +77,19 @@ def accept(binary, work):
     diff = json.loads(invoke(binary, "world", "diff", "--site", SITE, *comparison))
     require(diff["site"] == SITE and [diff["before_sha256"], diff["after_sha256"]] == list(APPROVAL_DIGESTS)
             and diff["changes"] == EXPECTED_DIFF, "unexpected changes in reviewed inventory diff")
+    before, after = diff["before_workflow"], diff["after_workflow"]
+    require(before["asset_id"] == after["asset_id"] == "asset-release" and before["review_receipt"] and
+            not after["review_receipt"] and before["snapshot_available"] and not after["snapshot_available"] and
+            before["preview_object"] and after["preview_object"], "preview did not show the effective workflow")
+    generated = [json.loads(path.read_bytes())["workflow"]["enterprise"]["events"] for path in specs[1:]]
+    calendar = [[event["kind"] for event in sequence if event.get("edition") == 42] for sequence in generated]
+    require(calendar == [
+        ["build_succeeded", "approved", "withdrawn", "reapproved", "expired"],
+        ["build_succeeded", "approved", "snapshot_unavailable", "expired"],
+    ], "the reviewed inventory did not alter business events")
+    require(all(event["inventory_sha256"] == approvals[index]["sha256"] and event["asset_id"] == "asset-release"
+                for index, sequence in enumerate(generated) for event in sequence),
+            "a calendar event lacks the approved graph provenance")
     invoke(binary, "world", "diff", "--site", "orchid", *comparison,
            rejects="an enterprise scenario for the expected site is required")
 
@@ -92,9 +105,12 @@ def accept(binary, work):
         "scenario_id": diff["scenario_id"],
         "approvals": approvals,
         "changes": diff["changes"],
+        "effective_workflows": [before, after],
+        "business_calendars": calendar,
         "bundle_sha256": digest[1],
         "checks": ["deterministic_preview", "approved_parent_chain", "wrong_approval_rejected",
-                   "two_frozen_imports", "exact_inventory_diff", "cross_site_refused", "scenario_bundle_verified"],
+                   "two_frozen_imports", "exact_inventory_diff", "cross_site_refused", "scenario_bundle_verified",
+                   "effective_workflow_diff", "inventory_driven_business_events"],
     }
 
 

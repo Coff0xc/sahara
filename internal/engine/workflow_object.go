@@ -57,6 +57,14 @@ func projectWorkflowObject(object job.Object, deployment store.WorkflowDeploymen
 }
 
 func enterpriseDecision(ctx context.Context, tx *sql.Tx, obs model.Observation, session string, reply model.Reply, signals []string, object job.Object) (model.Reply, []string, error) {
+	if access := object.Business.InventoryAccess; access != nil {
+		if obs.Transport == "ssh" && !access.SnapshotAvailable {
+			return workflowError(job.BusinessSnapshotUnavailable), nil, nil
+		}
+		if !access.ReadMetadata || (obs.Target == job.Preview && !access.PreviewObject) {
+			return workflowError(job.BusinessPermissionUnavailable), nil, nil
+		}
+	}
 	switch obs.Target {
 	case job.Preview:
 		listed, found, err := store.WorkflowListedObject(ctx, tx, session)

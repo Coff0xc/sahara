@@ -37,7 +37,16 @@ The example diff finds a renamed asset, a renamed role, a revoked role and assig
 - A snapshot allows up to 64 assets, 32 roles, 128 assignments and 128 dependencies. The compiled scenario and inventory together remain subject to the existing scenario size bound.
 - Approval is an explicit local operator action tied to the preview digest and scenario revision. Publish to the control service through the existing authenticated release API. Retain the review, original verified bundle and reference release together. The business view carries the inventory revision and digest once the node has loaded it. [Scenario rollout and rollback](scenario-compiler.md)
 
-The importer freezes supplied relationships for review and provenance. Enterprise synchronization and identity-system integration are later roadmap work. The compiled HTTP, SSH and MCP permissions come from the existing preview-only workflow. Use the original verified bundle for each deployed or rollback revision.
+Use the original verified bundle for each deployed or rollback revision. Unbound inventories remain provenance records. The `workflow` binding opts a release into inventory-driven business state. It requires a `primary_asset`, distinct `upstream_data` and a `snapshot_asset` of kind `device`. A later inventory must supply the binding explicitly. Preview and diff show the effective state on both sides of the change.
+
+| Reviewed relation | Runtime effect |
+| --- | --- |
+| Primary asset reads the declared upstream data | The scheduled task can produce an approval. If the dependency is absent, the task enters a held state. |
+| A role assigned to the primary grants `read_metadata` or `preview_object` | The current release exposes the corresponding metadata or preview. The scheduled approval depends on both grants. |
+| The snapshot device backs up the same upstream and has an assigned metadata grant | SSH serves its bounded snapshot. A missing path or grant makes SSH unavailable and blocks HTTP handoff to it. |
+| A role assigned to the primary grants `review_receipt` | An available SSH snapshot can issue the MCP handoff. Restoring the snapshot alone preserves a prior revocation. |
+
+Approval and review times derive from the scheduled upstream result for bound inventories. Event IDs and served views retain the approved digest and asset. The preview-only workflow remains the maximum capability. Role assignments configure a synthetic service within the assigned release. Enterprise identity, live synchronization and access to external resources require their own authorized integrations.
 
 ## 中文操作说明
 

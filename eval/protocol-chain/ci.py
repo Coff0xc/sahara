@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 from compare import Client, EXPORT, deployment, stop_deployment, trial
 from compat import check_matrix
+from inventory_wire import check_inventory_wire
 from report import report
 
 
@@ -430,6 +431,9 @@ def main():
         results["stage"] = "enterprise_scenarios"
         results["enterprise_client_matrix"] = enterprise_workflow(binaries)
         results["passed"].append("enterprise_scenarios")
+        results["stage"] = "inventory_rollout"
+        results["inventory_rollout"] = check_inventory_wire(binaries, management, wait_capabilities)
+        results["passed"].append("inventory_rollout")
         results["stage"] = "complete"
     except Exception as exc:
         if args.debug:
