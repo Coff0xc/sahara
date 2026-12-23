@@ -60,3 +60,9 @@ go run ./eval/study analyst-score --responses analyst-responses.jsonl
 ```
 
 Open the files locally. The materials do not contact a server. Participants consent before the timer starts. Opening evidence or following a verified issuance link counts as one check. Submitting downloads the result for private collection. Use `--fixture` for scripted or rehearsal output. That output is excluded from the human estimates. The report compares completed pairs and lists incomplete pairs, misjudgments, each error dimension, median time and median checks. The same fact pool is rendered as a flat event list or a timeline with reference navigation. These packets are a controlled UI comparison. Use the actual workbench as a separate usability check for production deployment and accessibility.
+
+## 6. Enterprise benchmark catalogue
+
+Use the [offline catalogue audit](benchmark-catalog.md) to freeze and check
+distinct business definitions, variants and provenance before collecting
+v8 benchmark observations.
