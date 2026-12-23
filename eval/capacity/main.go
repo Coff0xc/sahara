@@ -70,8 +70,12 @@ type lab struct {
 }
 
 func openLab(ctx context.Context, dir string, cap int, wrap func(http.Handler) http.Handler) (*lab, error) {
+	return openLabWithRate(ctx, dir, cap, 10000, wrap)
+}
+
+func openLabWithRate(ctx context.Context, dir string, cap, requestsPerMinute int, wrap func(http.Handler) http.Handler) (*lab, error) {
 	cfg := config.Defaults()
-	cfg.StateDir, cfg.MaxEvents, cfg.RequestsPerMinute = filepath.Join(dir, "center"), cap, 10000
+	cfg.StateDir, cfg.MaxEvents, cfg.RequestsPerMinute = filepath.Join(dir, "center"), cap, requestsPerMinute
 	cfg.AdminToken, cfg.SensorToken, cfg.PrivacyKey, cfg.AuditKey =
 		strings.Repeat("a", 48), strings.Repeat("s", 48), strings.Repeat("p", 48), strings.Repeat("u", 48)
 	center, err := control.New(ctx, cfg)
@@ -310,17 +314,21 @@ func main() {
 	anchor := flag.Int64("anchor", time.Now().Unix(), "identical fixture reference time for comparable runs")
 	recoverCount := flag.Int("recovery", 0, "use only the outage test with this many queued records (minimum 10)")
 	outage := flag.Duration("outage", 0, "pace recovery inputs over this wall-clock outage; requires -recovery")
+	pressureCount := flag.Int("pressure", 0, "use only the loopback pressure test with this many rejected inputs (10000 to 100000)")
 	flag.Parse()
-	if err := run(*sizes, *writes, *repeats, *anchor, *recoverCount, *outage); err != nil {
+	if err := run(*sizes, *writes, *repeats, *anchor, *recoverCount, *outage, *pressureCount); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(sizes string, writes, reads int, anchor int64, recoverCount int, outage time.Duration) error {
+func run(sizes string, writes, reads int, anchor int64, recoverCount int, outage time.Duration, pressureCount int) error {
 	if writes < 4 || reads < 1 || recoverCount < 0 || (recoverCount > 0 && recoverCount < 10) ||
 		outage < 0 || outage > 24*time.Hour || (outage > 0 && recoverCount == 0) {
 		return errors.New("invalid sample count or outage duration")
+	}
+	if pressureCount < 0 || (pressureCount > 0 && (pressureCount < 10000 || pressureCount > 100000 || recoverCount > 0)) {
+		return errors.New("pressure requires 10000 to 100000 rejected inputs, independently of recovery")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), outage+15*time.Minute)
 	defer cancel()
@@ -330,6 +338,13 @@ func run(sizes string, writes, reads int, anchor int64, recoverCount int, outage
 	}
 	defer os.RemoveAll(root)
 	encoder := json.NewEncoder(os.Stdout)
+	if pressureCount > 0 {
+		result, err := pressure(ctx, root, pressureCount)
+		if err != nil {
+			return err
+		}
+		return encoder.Encode(result)
+	}
 	if recoverCount > 0 {
 		result, err := recovery(ctx, root, recoverCount, outage)
 		if err != nil {

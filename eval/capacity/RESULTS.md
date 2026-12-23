@@ -85,3 +85,23 @@ successful retry. The short run in CI uses the same reconciliation without
 a pacing delay. This command exercises the ordinary collector queue. It
 does not cover power loss, a full filesystem, multiple centers or production
 retention and failover.
+
+## Loopback refusal pressure / 回环拒收压力
+
+```sh
+GOMAXPROCS=4 go run ./eval/capacity -pressure 10000 > pressure.json
+```
+
+A single registered collector fills its 100-record queue while the connection
+is closed. The run verifies the durable refusal counter and every event ID
+after reopening the collector. The collector drains into one center with a
+100-event capacity. The same node then submits a separate set of 10,000
+requests to the center over loopback. It records the actual HTTP 503
+`capacity_reached` and HTTP 429 `rate_limited` responses and validates
+`Retry-After`. The final reconciliation covers both rejection groups and
+the accepted events. Use the JSON report for the measured counts and duration
+of each run.
+
+这项试验分别复核队列容量、中心存储容量和中心限流。一次运行覆盖
+同一个采集器与中心，使用独立生成的合成事件 ID。输出 JSON 包含
+重启后持久计数、逐条核对范围、实际 HTTP 响应与耗时。
