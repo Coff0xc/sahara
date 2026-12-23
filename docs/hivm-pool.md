@@ -80,7 +80,7 @@ An isolated decision has `tier=isolated`. A protocol decision has `tier=protocol
 | Storage | Total bytes reserved for private artifact copies, read-only root drive and stage |
 | Network | No guest NIC, isolated host network namespace and no IP socket families for the VMM |
 | Lifetime | Earliest of requested duration and idle ceiling. Leases have no renewal and systemd enforces a hard runtime limit |
-| Recovery | Reap interrupted, expired or unverified units, verify the cgroup is empty and remove their private stage before releasing capacity |
+| Recovery | Disarm the staged executable, stop interrupted, expired or unverified units, verify the cgroup is empty and remove the remaining private stage before releasing capacity |
 
 The ledger caps stored leases at 10,000 per configuration. Plan controlled archival before reaching that limit. Preserve each archive under the site's evidence retention policy. Reconcile also runs before admission to an enabled pool. If strict unit and cgroup checks fail, the ledger disables admission and marks the host quarantined. Once cleanup is independently verified, run `enable` to release quarantine. Status remains queryable while quarantined. `disable`, `reconcile` and `retire` return a failing status while quarantine remains, so operators can alert on the result.
 

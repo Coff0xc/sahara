@@ -358,6 +358,12 @@ func hasPoolCPUQuota(raw []byte, vcpus int) bool {
 }
 
 func (h linuxPoolHost) Destroy(ctx context.Context, lease PoolLease) error {
+	return destroyPoolStage(h.stage(lease), func() error {
+		return stopPoolUnit(ctx, lease)
+	})
+}
+
+func stopPoolUnit(ctx context.Context, lease PoolLease) error {
 	status, err := inspectPoolUnit(ctx, lease)
 	if err != nil {
 		return err
@@ -384,14 +390,26 @@ func (h linuxPoolHost) Destroy(ctx context.Context, lease PoolLease) error {
 	if err == nil && !hasEmptyPoolCgroup(events) {
 		return errors.New("isolated control group is not empty")
 	}
-	stage := h.stage(lease)
+	return nil
+}
+
+func destroyPoolStage(stage string, proveStopped func() error) error {
+	// A timed-out systemd client may have queued a start before it was killed.
+	// Disarm the private executable before checking the unit and cgroup so a
+	// start that registers after those checks cannot execute the approved VMM.
+	if err := os.Remove(filepath.Join(stage, "firecracker")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := proveStopped(); err != nil {
+		return err
+	}
 	if err := os.RemoveAll(stage); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(stage); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("isolated stage remains on disk")
 	}
-	return syncPoolDir(h.cfg.StateDir)
+	return syncPoolDir(filepath.Dir(stage))
 }
 
 func hasEmptyPoolCgroup(events []byte) bool {

@@ -4,6 +4,7 @@ package hivm
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -121,5 +122,39 @@ func TestPoolVerifiesCgroupLimits(t *testing.T) {
 	}
 	if err := verifyPoolCgroup(group, lease); err == nil {
 		t.Fatal("unlimited CPU quota was accepted")
+	}
+}
+
+func TestPoolDisarmsQueuedStartBeforeRetiringStage(t *testing.T) {
+	stage := filepath.Join(t.TempDir(), "lease")
+	if err := os.Mkdir(stage, 0700); err != nil {
+		t.Fatal(err)
+	}
+	executable := filepath.Join(stage, "firecracker")
+	if err := os.WriteFile(executable, []byte("synthetic VMM fixture"), 0500); err != nil {
+		t.Fatal(err)
+	}
+	rootfs := filepath.Join(stage, "rootfs")
+	if err := os.WriteFile(rootfs, []byte("synthetic image fixture"), 0400); err != nil {
+		t.Fatal(err)
+	}
+	unverified := errors.New("stop proof unavailable")
+	proveStillStopped := func() error {
+		if _, err := os.Open(executable); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("a delayed start could still open the VMM executable: %v", err)
+		}
+		if _, err := os.Stat(rootfs); err != nil {
+			t.Fatalf("stage was removed before the stop proof: %v", err)
+		}
+		return unverified
+	}
+	if err := destroyPoolStage(stage, proveStillStopped); !errors.Is(err, unverified) {
+		t.Fatalf("unverified stop did not prevent cleanup completion: %v", err)
+	}
+	if err := destroyPoolStage(stage, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stage); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("verified cleanup left a private stage: %v", err)
 	}
 }
