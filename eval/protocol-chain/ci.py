@@ -149,9 +149,10 @@ def check_restored_workflow(binaries, state, work):
     snapshot = work / "workflow-checkpoint.db"
     restored = work / "restored-control"
     binary = binaries / "sahara"
+    lab_environment = {name: value for name, value in os.environ.items() if not name.upper().startswith("TRAP_")}
 
     def run(*args, environment=None):
-        return subprocess.run([binary, *args], cwd=control, env=environment,
+        return subprocess.run([binary, *args], cwd=control, env=environment or lab_environment,
                               capture_output=True, text=True, timeout=20)
 
     require(run("backup", "--state-dir", control / "data", snapshot).returncode == 0, "task backup failed")
@@ -159,7 +160,7 @@ def check_restored_workflow(binaries, state, work):
     key = next(line.split("=", 1)[1] for line in (control / ".env").read_text().splitlines()
                if line.startswith("TRAP_AUDIT_KEY="))
     args = ("control-recovery-verify", "--database", restored / "control.db")
-    outcome = run(*args, environment={**os.environ, "TRAP_AUDIT_KEY": key})
+    outcome = run(*args, environment={**lab_environment, "TRAP_AUDIT_KEY": key})
     require(outcome.returncode == 0, f"restored workflow did not verify: {outcome.stderr.strip()}")
     coverage = json.loads(outcome.stdout)
     with sqlite3.connect(snapshot) as source:
@@ -169,12 +170,12 @@ def check_restored_workflow(binaries, state, work):
             "restored workflow edge denominator changed")
     require(coverage["handoffs_missing_retained_destination"] == 0 and coverage["ssh_lifecycle_evidence"] > 0
             and coverage["encrypted_evidence"] > 0 and coverage["audit_entries"] > 0, "restored evidence coverage incomplete")
-    wrong = run(*args, environment={**os.environ, "TRAP_AUDIT_KEY": "synthetic-wrong-key" * 3})
+    wrong = run(*args, environment={**lab_environment, "TRAP_AUDIT_KEY": "synthetic-wrong-key" * 3})
     require(wrong.returncode != 0 and not wrong.stdout, "wrong audit key produced a recovery report")
     with sqlite3.connect(restored / "control.db") as staged:
         changed = staged.execute("UPDATE workflow_handoffs SET redeemed_event=origin_event WHERE redeemed_event<>''").rowcount
     require(changed > 0, "mismatch fixture had no completed handoffs")
-    broken = run(*args, environment={**os.environ, "TRAP_AUDIT_KEY": key})
+    broken = run(*args, environment={**lab_environment, "TRAP_AUDIT_KEY": key})
     require(broken.returncode != 0 and not broken.stdout and "handoff bindings" in broken.stderr,
             "mismatched edge passed offline verification")
     return coverage

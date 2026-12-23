@@ -27,7 +27,15 @@ const (
 	LifecycleLane Lane = "lifecycle"
 )
 
+type RecoveryStats struct {
+	TrackedSince                float64 `json:"tracked_since"`
+	CapacityRefusals            uint64  `json:"capacity_refusals"`
+	LiveResponseUnavailable     uint64  `json:"live_response_unavailable"`
+	LastLiveResponseUnavailable float64 `json:"last_live_response_unavailable"`
+}
+
 type QueueStats struct {
+	Recovery           RecoveryStats      `json:"recovery"`
 	Ordinary           int                `json:"ordinary"`
 	Lifecycle          int                `json:"lifecycle"`
 	Deferred           int                `json:"deferred"`
@@ -170,6 +178,13 @@ func (value *Outbox) migrate(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS outbox_lane_retry ON outbox(lane,blocks_lane,available_at)"); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `
+ CREATE TABLE IF NOT EXISTS outbox_recovery(
+  id INTEGER PRIMARY KEY CHECK(id=1), tracked_since REAL NOT NULL, capacity_refusals INTEGER NOT NULL DEFAULT 0,
+  live_response_unavailable INTEGER NOT NULL DEFAULT 0, last_live_response_unavailable REAL NOT NULL DEFAULT 0);
+ INSERT OR IGNORE INTO outbox_recovery(id,tracked_since) VALUES(1,?);`, model.Epoch(time.Now())); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -203,6 +218,12 @@ func (value *Outbox) Put(ctx context.Context, observation model.Observation) err
 		}
 		if existing == 0 {
 			value.refused.Add(1)
+			if _, err := tx.ExecContext(ctx, "UPDATE outbox_recovery SET capacity_refusals=capacity_refusals+1 WHERE id=1"); err != nil {
+				return errors.Join(ErrQueueFull, err)
+			}
+			if err := tx.Commit(); err != nil {
+				return errors.Join(ErrQueueFull, err)
+			}
 			return ErrQueueFull
 		}
 	}
@@ -302,7 +323,22 @@ func (value *Outbox) Stats(ctx context.Context) (QueueStats, error) {
 	}
 	result.OrdinaryRemaining = max(0, value.Limit-result.Ordinary)
 	result.LifecycleRemaining = max(0, value.Limit-result.Lifecycle)
-	return result, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return result, err
+	}
+	err = value.DB.QueryRowContext(ctx, `SELECT tracked_since,capacity_refusals,live_response_unavailable,last_live_response_unavailable
+ FROM outbox_recovery WHERE id=1`).Scan(&result.Recovery.TrackedSince, &result.Recovery.CapacityRefusals,
+		&result.Recovery.LiveResponseUnavailable, &result.Recovery.LastLiveResponseUnavailable)
+	return result, err
+}
+
+// RecordUnavailableResponse tracks a failed active reply without retaining a
+// request, a response body, or a session reference. Queue replay never resets it.
+func (value *Outbox) RecordUnavailableResponse(ctx context.Context) error {
+	_, err := value.DB.ExecContext(ctx, `UPDATE outbox_recovery
+ SET live_response_unavailable=live_response_unavailable+1,
+     last_live_response_unavailable=MAX(last_live_response_unavailable,?) WHERE id=1`, model.Epoch(time.Now()))
+	return err
 }
 
 // Next preserves FIFO among eligible records in a lane. A 429/503 retry gates

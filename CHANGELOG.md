@@ -7,6 +7,11 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ## [Unreleased]
 
+### v3.0.0 development
+
+- Verify restored control audit, historical evidence and retained task handoffs offline. Record collector capacity refusals and unavailable live responses across restarts.
+- Rehearse dual-node recovery and schema rollback with measured checkpoint loss, and document role-specific backup and key pairing.
+
 ### v2.14.0 development
 
 - Preregister independent protocol comparisons and add signed outcome scoring plus bilingual analyst trial materials.

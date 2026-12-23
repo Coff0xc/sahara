@@ -618,7 +618,21 @@ func (value *Runtime) flushLocked(ctx context.Context) error {
 	return err
 }
 
-func (value *Runtime) Deliver(ctx context.Context, observation model.Observation) (model.Reply, error) {
+func (value *Runtime) Deliver(ctx context.Context, observation model.Observation) (_ model.Reply, deliveryErr error) {
+	if observation.Respond {
+		defer func() {
+			if deliveryErr == nil {
+				return
+			}
+			// The request deadline may already have elapsed. Recording this
+			// local aggregate is best-effort and cannot change the reply.
+			logCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 250*time.Millisecond)
+			defer cancel()
+			if err := value.Outbox.RecordUnavailableResponse(logCtx); err != nil {
+				slog.Warn("collector_recovery_counter_unavailable", "component", "sensor")
+			}
+		}()
+	}
 	completed := make(chan model.Reply, 1)
 	value.waitingMu.Lock()
 	if _, exists := value.waiting[observation.EventID]; exists {
