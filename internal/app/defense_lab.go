@@ -31,6 +31,7 @@ func runDefenseLab(ctx context.Context, args []string, stdout, stderr io.Writer)
 	var sources defenseHistoryFlags
 	sources.bind(flags, "history")
 	require := flags.String("require", "", "fail if this policy exceeds the registered budget or cannot be compared")
+	gain := flags.String("require-gain", "", "require avoided forbidden effects and a passing budget for this policy")
 	scratch := flags.String("scratch", "", "optional directory for disposable SQLite copies")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -41,7 +42,14 @@ func runDefenseLab(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if *path == "" || flags.NArg() != 0 {
 		return errors.New("defense-lab compare requires --input FILE")
 	}
-	if *require != "" && !slices.Contains([]string{"original", "access-control", "terminal-isolation", "agent-permissions"}, *require) {
+	if *require != "" && *gain != "" {
+		return errors.New("choose either --require or --require-gain")
+	}
+	policy := *require
+	if *gain != "" {
+		policy = *gain
+	}
+	if policy != "" && !slices.Contains([]string{"original", "access-control", "terminal-isolation", "agent-permissions"}, policy) {
 		return errors.New("unknown defense lab policy")
 	}
 	var input defenselab.CaseInput
@@ -59,15 +67,16 @@ func runDefenseLab(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err := json.NewEncoder(stdout).Encode(report); err != nil {
 		return err
 	}
-	if *require == "" {
+	if policy == "" {
 		return nil
 	}
 	for _, candidate := range report.Branches {
-		if candidate.Policy == *require && candidate.BudgetPass && report.Comparable {
+		if candidate.Policy == policy && candidate.BudgetPass && report.Comparable &&
+			(*gain == "" || candidate.AvoidedForbiddenEffects > 0) {
 			return nil
 		}
 	}
-	return fmt.Errorf("%s did not meet the defense experiment gate", *require)
+	return fmt.Errorf("%s did not meet the defense experiment gate", policy)
 }
 
 func readLinkedHistory(path string) (*defenselab.HistoryReport, error) {

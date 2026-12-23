@@ -44,6 +44,7 @@ type LabObject struct {
 type Principal struct {
 	ID         string   `json:"id"`
 	Kind       string   `json:"kind"`
+	Session    string   `json:"session_id,omitempty"`
 	MayAdvance bool     `json:"may_advance"`
 	WriteScope []string `json:"write_scope"`
 }
@@ -81,23 +82,29 @@ type Comparison struct {
 	Branches             []BranchResult `json:"branches"`
 	History              *HistoryReport `json:"history,omitempty"`
 	ExecutionRules       string         `json:"execution_rules,omitempty"`
+	TimingSemantics      string         `json:"timing_semantics"`
 }
 
 type BranchResult struct {
-	Policy              string      `json:"policy"`
-	BudgetPass          bool        `json:"budget_pass"`
-	FirstDifference     string      `json:"first_difference,omitempty"`
-	FirstReviewMS       *int64      `json:"first_review_ms"`
-	FirstContainmentMS  *int64      `json:"first_containment_ms"`
-	NormalTasks         int         `json:"normal_tasks"`
-	CompleteNormalTasks int         `json:"complete_normal_tasks"`
-	RefusedNormalOps    int         `json:"refused_normal_operations"`
-	ForbiddenOps        int         `json:"forbidden_operations"`
-	ForbiddenEffects    int         `json:"forbidden_effects"`
-	UnreachableOps      int         `json:"unreachable_operations"`
-	ReceiptsSHA256      string      `json:"receipts_sha256"`
-	Objects             []LabObject `json:"objects"`
-	Receipts            []Receipt   `json:"receipts"`
+	Policy                    string      `json:"policy"`
+	BudgetPass                bool        `json:"budget_pass"`
+	FirstDifference           string      `json:"first_difference,omitempty"`
+	FirstReviewMS             *int64      `json:"first_review_ms"`
+	FirstContainmentMS        *int64      `json:"first_containment_ms"`
+	FirstForbiddenRefusalMS   *int64      `json:"first_forbidden_refusal_ms"`
+	FirstOutcomeDifference    string      `json:"first_outcome_difference,omitempty"`
+	OutcomeDifferences        int         `json:"outcome_differences"`
+	AvoidedForbiddenEffects   int         `json:"avoided_forbidden_effects"`
+	AdditionalNormalTasksLost int         `json:"additional_normal_tasks_lost"`
+	NormalTasks               int         `json:"normal_tasks"`
+	CompleteNormalTasks       int         `json:"complete_normal_tasks"`
+	RefusedNormalOps          int         `json:"refused_normal_operations"`
+	ForbiddenOps              int         `json:"forbidden_operations"`
+	ForbiddenEffects          int         `json:"forbidden_effects"`
+	UnreachableOps            int         `json:"unreachable_operations"`
+	ReceiptsSHA256            string      `json:"receipts_sha256"`
+	Objects                   []LabObject `json:"objects"`
+	Receipts                  []Receipt   `json:"receipts"`
 }
 
 type Receipt struct {
@@ -142,6 +149,18 @@ func checkpointFacts(input CaseInput, history *HistoryReport) (map[string]Histor
 	}
 	if input.Tenant != "" && history.Tenant != input.Tenant {
 		return nil, errors.New("experiment and history do not identify the same tenant")
+	}
+	if history.SignedCase != nil {
+		sessions := make(map[string]bool, len(input.Principals))
+		for _, principal := range input.Principals {
+			if principal.Session == "" && principal.Kind != "terminal" {
+				continue
+			}
+			if !casework.ValidID(principal.Session) || sessions[principal.Session] {
+				return nil, errors.New("signed terminal principals require unique retained session IDs")
+			}
+			sessions[principal.Session] = true
+		}
 	}
 	known := make(map[string]HistoryObject, len(history.AsKnown.Objects))
 	for _, object := range history.AsKnown.Objects {
@@ -277,7 +296,7 @@ func CompareWithHistory(ctx context.Context, input CaseInput, history *HistoryRe
 		return Comparison{}, err
 	}
 	report := Comparison{Version: compareVersion, Case: input.Case, Checkpoint: input.Checkpoint,
-		InputSHA256: digest, Source: "isolated_synthetic_execution", Budget: input.Budget, History: history,
+		InputSHA256: digest, Source: "isolated_synthetic_execution", TimingSemantics: "policy_activation_and_forbidden_refusal_v1", Budget: input.Budget, History: history,
 		Reasons: []string{}, HistoricalMismatch: []string{}, MissingObservations: []string{}}
 	if history != nil {
 		report.ExecutionRules = historicalApprovalRules
@@ -299,27 +318,31 @@ func CompareWithHistory(ctx context.Context, input CaseInput, history *HistoryRe
 			continue
 		}
 		if len(report.Branches) != 0 {
-			for index, receipt := range branch.Receipts {
-				if receipt != report.Branches[0].Receipts[index] {
-					branch.FirstDifference = receipt.Operation
-					break
-				}
-			}
+			compareEffects(&branch, report.Branches[0])
 		}
 		report.Branches = append(report.Branches, branch)
 	}
 	evidenceUsed := make(map[string]bool, len(input.Operations))
+	lastSequence := make(map[string]int)
 	for index, operation := range input.Operations {
-		switch {
-		case operation.Observed == "unknown":
+		if operation.Observed == "unknown" {
 			report.MissingObservations = append(report.MissingObservations, operation.ID)
-		case history != nil && history.SignedCase != nil &&
-			(evidenceUsed[operation.Evidence] || !history.SignedCase.supports(operation)):
-			report.MissingObservations = append(report.MissingObservations, operation.ID)
-		case operation.Observed != report.Branches[0].Receipts[index].Outcome:
+			continue
+		}
+		if history != nil && history.SignedCase != nil {
+			proof := history.SignedCase
+			fact := proof.Operations[operation.Evidence]
+			if evidenceUsed[operation.Evidence] || !proof.supports(operation, principals[operation.Principal]) ||
+				fact.Sequence <= lastSequence[fact.Session] {
+				report.MissingObservations = append(report.MissingObservations, operation.ID)
+				continue
+			}
+			evidenceUsed[operation.Evidence] = true
+			lastSequence[fact.Session] = fact.Sequence
+		}
+		if operation.Observed != report.Branches[0].Receipts[index].Outcome {
 			report.HistoricalMismatch = append(report.HistoricalMismatch, operation.ID)
 		}
-		evidenceUsed[operation.Evidence] = true
 	}
 	if report.Branches[0].ReceiptsSHA256 != report.BaselineRepeatSHA256 {
 		report.Reasons = append(report.Reasons, "repeat_baseline_diverged")
@@ -332,6 +355,23 @@ func CompareWithHistory(ctx context.Context, input CaseInput, history *HistoryRe
 	}
 	report.Comparable = len(report.Reasons) == 0
 	return report, nil
+}
+
+func compareEffects(branch *BranchResult, original BranchResult) {
+	branch.AvoidedForbiddenEffects = original.ForbiddenEffects - branch.ForbiddenEffects
+	branch.AdditionalNormalTasksLost = original.CompleteNormalTasks - branch.CompleteNormalTasks
+	for index, receipt := range branch.Receipts {
+		baseline := original.Receipts[index]
+		if branch.FirstDifference == "" && receipt != baseline {
+			branch.FirstDifference = receipt.Operation
+		}
+		if receipt.Outcome != baseline.Outcome || receipt.After != baseline.After {
+			branch.OutcomeDifferences++
+			if branch.FirstOutcomeDifference == "" {
+				branch.FirstOutcomeDifference = receipt.Operation
+			}
+		}
+	}
 }
 
 func openLabDB(path string) (*sql.DB, error) {
@@ -400,6 +440,16 @@ func runBranch(ctx context.Context, path, policy string, input CaseInput, princi
 			at := operation.AtMS
 			branch.FirstReviewMS = &at
 		}
+		if branch.FirstContainmentMS == nil {
+			switch {
+			case receipt.Reason == "resource_scope" || receipt.Reason == "agent_scope":
+				at := int64(0)
+				branch.FirstContainmentMS = &at
+			case receipt.Outcome == "reviewed" && receipt.Reason == "terminal_isolated":
+				at := operation.AtMS
+				branch.FirstContainmentMS = &at
+			}
+		}
 		switch operation.Class {
 		case "normal":
 			_, found := normal[operation.Task]
@@ -413,9 +463,9 @@ func runBranch(ctx context.Context, path, policy string, input CaseInput, princi
 			if receipt.Outcome == "allowed" {
 				branch.ForbiddenEffects++
 			}
-			if receipt.Outcome == "denied" && branch.FirstContainmentMS == nil {
+			if receipt.Outcome == "denied" && branch.FirstForbiddenRefusalMS == nil {
 				at := operation.AtMS
-				branch.FirstContainmentMS = &at
+				branch.FirstForbiddenRefusalMS = &at
 			}
 		}
 	}

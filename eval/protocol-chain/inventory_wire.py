@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from case_wire import preview_pool_protocols, signed_case_replay
+from case_wire import preview_pool_protocols, signed_case_replay, signed_isolation_effect
 from compare import Client, deployment
 from compat import DirectMCP, check_matrix, document, http_preview, require, ssh_preview
 
@@ -152,6 +152,12 @@ def check_inventory_wire(binaries, management, wait_capabilities):
                             require(not access["review_receipt"], "restoring the snapshot granted a receipt")
                             failure = "review_permission_unavailable"
                             ssh_preview(invoke, opened, preview["object"], expected_status=expected, handoff_failure=failure)
+                            # Register an ordinary recheck and then one protected
+                            # synthetic follow-up before reading their receipts.
+                            for _ in range(2):
+                                code, raw = client.command(f"opsctl list {opened['ticket']}")
+                                require(code == 0 and json.loads(raw)["object"]["id"] == preview["object"]["id"],
+                                        "post-review read did not complete on the retained SSH session")
                 if generation > 1:
                     check_revoked_mcp(reference)
                 summary, events = retained_workflow(management, state, version, inventory, failure)
@@ -162,6 +168,9 @@ def check_inventory_wire(binaries, management, wait_capabilities):
                         binaries / "sahara", management, state, work, public, events)
                 if generation == 2:
                     result["signed_history_replay"] = signed_case_replay(
+                        binaries / "sahara", management, state, work, public, events)
+                if generation == 3:
+                    result["signed_isolation_effect"] = signed_isolation_effect(
                         binaries / "sahara", management, state, work, public, events)
                 retained.append(result)
         return retained

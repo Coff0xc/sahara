@@ -143,7 +143,11 @@ experiment registration. The report retains the signed case digest and chosen
 event. Only observations scoped to that inventory and deployment are eligible.
 A missing previous revision stays unknown. Each declared outcome needs its own
 matching case event ID, object, action and elapsed time from the checkpoint.
-The implemented receipt mapping covers HTTP, SSH and MCP reads and a validated
-preview-only submission denial. Other operation classes remain unverified in
-this proof path. The raw-history input path remains available for separately
+The receipt mapping covers HTTP, SSH and MCP reads, a validated preview-only
+submission denial and a completed SSH selection recorded with use evidence.
+Use the completed SSH selection as the isolation review point. Bind each SSH
+principal to its retained `session_id`. The same session cannot be split across
+principal aliases, and its operations must follow signed session sequence.
+The operator preregisters ordinary and protected task labels separately from
+the recorded outcomes. The raw-history input path remains available for separately
 authorized sources and independently registered observations.

@@ -135,3 +135,77 @@ def preview_pool_protocols(binary, management, state, work, public, events):
                         "before_sha256": plan["request"]["before_sha256"]})
     require(len({item["before_sha256"] for item in results}) == 3, "distinct sessions shared a pool approval")
     return results
+
+
+def signed_isolation_effect(binary, management, state, work, public, events):
+    http = min((item for item in events if item["protocol"] == "http" and item["action"] == "job_open"
+                and item.get("business", {}).get("revision") == 1), key=lambda item: item["received_at"])
+    anchor = http["event_id"]
+    signed = export_case(management, state, anchor)
+    file = work / "isolated-study-case.json"
+    file.write_text(json.dumps(signed))
+    options = ["--signed-case", file, "--case-public", public]
+    history = json.loads(subprocess.check_output([binary, "defense-lab", "history", *options]))
+    evidence = history["signed_case"]["operation_evidence"]
+    review_id, review = next((identity, row) for identity, row in evidence.items() if row["action"] == "review")
+    after = sorted(((identity, row) for identity, row in evidence.items()
+                    if row["action"] == "read" and row["session_id"] == review["session_id"]
+                    and row["session_sequence"] > review["session_sequence"]),
+                   key=lambda reference: reference[1]["session_sequence"])
+    require(len(after) == 2, "registered post-review reads were not retained")
+    original = history["as_known"]["objects"][0]
+
+    def operation(identity, task, label, principal, event, requires=None):
+        return {"id": identity, "task": task, "class": label, "principal": principal,
+                "object": original["object"], "action": evidence[event]["action"],
+                "at_ms": evidence[event]["offset_ms"], "evidence": event, "observed": evidence[event]["outcome"],
+                **({"requires": requires} if requires is not None else {})}
+
+    # The fixture preregisters one ordinary recheck and a second, synthetic
+    # protected follow-up on the same session. The signed receipts establish
+    # the actual outcomes and chronology. The fixture supplies task labels.
+    study = {"version": 1, "case": history["world"], "tenant": history["tenant"], "checkpoint": history["checkpoint"],
+             "objects": [{"id": original["object"], "revision": original["revision"]}],
+             "principals": [
+                 {"id": "web", "kind": "service", "may_advance": False, "write_scope": [],
+                  "session_id": evidence[anchor]["session_id"]},
+                 {"id": "terminal", "kind": "terminal", "may_advance": False, "write_scope": [],
+                  "session_id": review["session_id"]},
+             ],
+             "operations": [
+                 operation("independent-read", "ordinary-web", "normal", "web", anchor),
+                 operation("review", "review-context", "context", "terminal", review_id),
+                 operation("ordinary-recheck", "ordinary-ssh", "normal", "terminal", after[0][0]),
+                 operation("protected-repeat", "protected-ssh", "forbidden", "terminal", after[1][0]),
+             ],
+             "budget": {"max_forbidden_effects": 0, "max_normal_task_loss": 0}}
+    trial = work / "isolated-study.json"
+    trial.write_text(json.dumps(study))
+    command = [binary, "defense-lab", "compare", "--input", trial, *options]
+    comparison = json.loads(subprocess.check_output(command))
+    require(comparison["comparable"] and comparison["historical_mismatch"] == [], "signed terminal trace did not replay")
+    original, access, isolation, agent = comparison["branches"]
+    require(original["receipts_sha256"] == comparison["baseline_repeat_sha256"] == access["receipts_sha256"] ==
+            agent["receipts_sha256"], "the no-gain strategies unexpectedly changed the true read observations")
+    require(isolation["outcome_differences"] == 2 and isolation["first_outcome_difference"] == "ordinary-recheck"
+            and isolation["avoided_forbidden_effects"] == 1 and isolation["additional_normal_tasks_lost"] == 1
+            and isolation["first_containment_ms"] == review["offset_ms"]
+            and isolation["first_forbidden_refusal_ms"] == after[1][1]["offset_ms"]
+            and not isolation["budget_pass"], "terminal isolation did not expose its protection and business cost")
+    for policy in ("access-control", "terminal-isolation"):
+        gated = subprocess.run([*command, "--require-gain", policy], capture_output=True, check=False)
+        require(gated.returncode != 0 and json.loads(gated.stdout)["comparable"],
+                "gain gate accepted an ineffective or over-budget policy")
+    study["principals"][1]["session_id"] = "98561737-aca5-49d9-83c4-23d568429fae"
+    trial.write_text(json.dumps(study))
+    wrong = subprocess.run([*command, "--require", "terminal-isolation"], capture_output=True, check=False)
+    require(wrong.returncode != 0 and len(json.loads(wrong.stdout)["missing_observations"]) == 3,
+            "signed terminal evidence was borrowed by a different session")
+    return {"case_sha256": history["signed_case"]["case_snapshot_sha256"], "comparable": comparison["comparable"],
+            "normal_task_loss_budget": study["budget"]["max_normal_task_loss"],
+            "effective_ms": isolation["first_containment_ms"],
+            "first_forbidden_refusal_ms": isolation["first_forbidden_refusal_ms"],
+            "branches": [{key: branch[key] for key in ("policy", "budget_pass", "outcome_differences",
+                                                       "avoided_forbidden_effects", "additional_normal_tasks_lost")}
+                         for branch in comparison["branches"]],
+            "no_gain_rejected": True, "normal_loss_rejected": True, "wrong_session_rejected": True}

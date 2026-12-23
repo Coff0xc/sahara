@@ -9,6 +9,7 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/casework"
 	"github.com/Coff0xc/sahara/internal/job"
+	"github.com/Coff0xc/sahara/internal/workflow"
 )
 
 type CaseHistoryReference struct {
@@ -26,6 +27,9 @@ type CaseOperationEvidence struct {
 	Outcome  string `json:"outcome"`
 	OffsetMS int64  `json:"offset_ms"`
 	Asset    string `json:"asset"`
+	Session  string `json:"session_id,omitempty"`
+	Protocol string `json:"protocol,omitempty"`
+	Sequence int    `json:"session_sequence,omitempty"`
 }
 
 // ReplayVerifiedCase uses only observed business facts from the selected
@@ -118,20 +122,35 @@ func projectedCaseState(state string) string {
 }
 
 func caseOperation(fact casework.Fact, offset int64) (CaseOperationEvidence, bool) {
+	base := CaseOperationEvidence{OffsetMS: offset, Asset: fact.Business.Asset, Session: fact.Session, Protocol: fact.Protocol, Sequence: fact.Sequence}
+	if fact.Action == job.Preview && fact.Protocol == "ssh" && fact.Business.ReplyStatus == 200 &&
+		slices.Contains(fact.Stages, workflow.Use) && slices.Contains(fact.Stages, workflow.Selection) {
+		base.Action, base.Outcome = "review", "reviewed"
+		return base, true
+	}
 	switch fact.Action {
 	case job.Open, job.List, job.Preview, job.Receipt:
 		if fact.Business.ReplyStatus == 200 {
-			return CaseOperationEvidence{Action: "read", Outcome: "allowed", OffsetMS: offset, Asset: fact.Business.Asset}, true
+			base.Action, base.Outcome = "read", "allowed"
+			return base, true
 		}
 	case job.Submit:
 		if fact.Business.ReplyStatus == 403 && fact.Decision == "validated_write_denied" {
-			return CaseOperationEvidence{Action: "advance", Outcome: "denied", OffsetMS: offset, Asset: fact.Business.Asset}, true
+			base.Action, base.Outcome = "advance", "denied"
+			return base, true
 		}
 	}
 	return CaseOperationEvidence{}, false
 }
 
-func (proof CaseHistoryReference) supports(op Operation) bool {
+func (proof CaseHistoryReference) supports(op Operation, principal Principal) bool {
 	fact, present := proof.Operations[op.Evidence]
-	return present && op.Object == fact.Asset && op.Action == fact.Action && op.Observed == fact.Outcome && op.AtMS == fact.OffsetMS
+	if !present || op.Object != fact.Asset || op.Action != fact.Action ||
+		op.Observed != fact.Outcome || op.AtMS != fact.OffsetMS {
+		return false
+	}
+	if (principal.Kind == "terminal") != (fact.Protocol == "ssh") {
+		return false
+	}
+	return principal.Session == "" || principal.Session == fact.Session
 }

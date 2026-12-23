@@ -48,3 +48,18 @@ bash eval/defense-lab/workspace-check.sh "$(command -v sahara)" /path/to/workspa
 当前工作区按合成案例的逻辑时间运行。真实终端隔离、企业连接器、外部业务状态回滚和跨主机故障接管需要单独验证，并以授权回执和现场探测为依据。
 
 旧版带历史的工作区保留只读状态和回执，读取时显示 `legacy_revision_only`。用原实验和历史输入初始化新文件可按当前判权重跑，旧回执可继续用于审查。旧版纯合成工作区可按原规则续跑。
+
+
+## Measure activation and business impact
+
+`first_containment_ms` records the isolation transition at the review step.
+A static scope control that directly affects a registered operation is active
+from the checkpoint and reports zero. `first_forbidden_refusal_ms` separately
+records the arrival of the first refused forbidden operation. An unexercised
+control has no measured activation. A reason-only difference does not count
+as an outcome change. The report includes outcome differences, avoided
+forbidden effects, and additional normal tasks lost relative to the original.
+
+`--require POLICY` continues to check comparability and absolute budget.
+Use `--require-gain POLICY` to also require a reduction in forbidden effects
+against the original. A policy with the same outcomes cannot satisfy that gate.

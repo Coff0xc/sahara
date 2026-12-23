@@ -50,7 +50,8 @@ func TestComparisonStartsEachPolicyAtTheSameCheckpoint(t *testing.T) {
 		}
 	}
 	access := report.Branches[1]
-	if access.FirstContainmentMS == nil || *access.FirstContainmentMS != 2000 ||
+	if access.FirstContainmentMS == nil || *access.FirstContainmentMS != 0 ||
+		access.FirstForbiddenRefusalMS == nil || *access.FirstForbiddenRefusalMS != 2000 ||
 		access.Receipts[3].Outcome != "unreachable" || access.Receipts[2].Before != access.Receipts[2].After ||
 		report.Branches[2].RefusedNormalOps != 1 {
 		t.Fatal("first divergence, denied write, unreachable work or false-positive count was omitted")
@@ -83,5 +84,21 @@ func TestComparisonPreservesHistoricalGapsAndCatchesRegression(t *testing.T) {
 	input.Operations[0].Requires = "agent-write"
 	if _, err := Compare(t.Context(), input, t.TempDir()); err == nil {
 		t.Fatal("future prerequisite was accepted")
+	}
+}
+
+func TestIsolationActivationIsIndependentOfNextRequest(t *testing.T) {
+	for _, requestAt := range []int64{1100, 2000} {
+		input := frozenCase(t)
+		input.Operations[2].AtMS = requestAt
+		report, err := Compare(t.Context(), input, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		isolated := report.Branches[2]
+		if isolated.FirstContainmentMS == nil || *isolated.FirstContainmentMS != 1000 ||
+			isolated.FirstForbiddenRefusalMS == nil || *isolated.FirstForbiddenRefusalMS != requestAt {
+			t.Fatalf("activation changed with traffic: %+v", isolated)
+		}
 	}
 }
