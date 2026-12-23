@@ -232,4 +232,30 @@ func TestWorkflowTimelineTracesRetainedEventsAndSignedProvenance(t *testing.T) {
 		t.Fatal("SIEM returned a proven source after retention removed it")
 	}
 
+	revokeEvent, revokeRef := mint("http", "6", "")
+	revokePath := "/api/v1/workflow-handoffs/" + revokeEvent
+	for _, token := range []string{"", f.node} {
+		if denied := f.request(t, http.MethodPost, revokePath+"/revoke", token, nil); denied.Code != http.StatusUnauthorized {
+			t.Fatalf("unauthorized handoff revocation returned %d", denied.Code)
+		}
+	}
+	if state := f.request(t, http.MethodGet, revokePath, f.admin, nil); state.Code != http.StatusOK ||
+		!strings.Contains(state.Body.String(), `"status":"issued"`) || strings.Contains(state.Body.String(), revokeRef) {
+		t.Fatalf("issued operation not visible to administrator: %d %s", state.Code, state.Body.String())
+	}
+	for range 2 {
+		if state := f.request(t, http.MethodPost, revokePath+"/revoke", f.admin, nil); state.Code != http.StatusOK ||
+			!strings.Contains(state.Body.String(), `"status":"revoked"`) || strings.Contains(state.Body.String(), revokeRef) {
+			t.Fatalf("revocation failed: %d %s", state.Code, state.Body.String())
+		}
+	}
+	_, rejected := send("ssh", "7", job.Open, revokeRef, "", http.StatusConflict)
+	if retained := analysis(rejected.SessionID); len(retained.Events) != 1 || retained.Events[0].Failure != "handoff_revoked" {
+		t.Fatalf("timeline omitted the confirmed revocation: %+v", retained)
+	}
+	if state := f.request(t, http.MethodPost, "/api/v1/workflow-handoffs/"+sshEvent+"/revoke", f.admin, nil); state.Code != http.StatusConflict ||
+		!strings.Contains(state.Body.String(), `"status":"redeemed"`) {
+		t.Fatalf("already redeemed handoff was modified: %d %s", state.Code, state.Body.String())
+	}
+
 }

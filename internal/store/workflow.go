@@ -102,6 +102,10 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string) ([]workflow.
 			}
 		}
 		switch {
+		case slices.Contains(event.Signals, "handoff_revoked"):
+			event.Failure = "handoff_revoked"
+		case slices.Contains(event.Signals, "handoff_expired"):
+			event.Failure = "handoff_expired"
 		case slices.Contains(event.Signals, job.EntryDisplay):
 			event.Action, event.EvidenceSource = "entry_display", "probe_entry"
 		case slices.Contains(event.Signals, job.EntryUnsampled):
@@ -153,9 +157,10 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string) ([]workflow.
 	}
 	links, err := tx.QueryContext(ctx, workflowReach+`
  SELECT h.origin_event,h.redeemed_event,source.session_id,COALESCE(target.session_id,''),
-        h.destination,h.policy_scope,h.expires_at
+        h.destination,h.policy_scope,h.expires_at,r.revoked_at
  FROM workflow_handoffs h JOIN events source ON source.id=h.origin_event
  LEFT JOIN events target ON target.id=h.redeemed_event
+ LEFT JOIN workflow_handoff_revocations r USING(origin_event)
  WHERE ?1='' OR source.session_id IN (SELECT id FROM neighborhood)
  ORDER BY source.created,source.id`, session)
 	if err != nil {
@@ -166,7 +171,7 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string) ([]workflow.
 	for links.Next() {
 		var edge workflow.Edge
 		if err := links.Scan(&edge.OriginEvent, &edge.DestinationEvent, &edge.OriginSession, &edge.DestinationSession,
-			&edge.Destination, &edge.PolicyWindow, &edge.Expires); err != nil {
+			&edge.Destination, &edge.PolicyWindow, &edge.Expires, &edge.RevokedAt); err != nil {
 			return nil, err
 		}
 		edge.Association = "verified_reference"

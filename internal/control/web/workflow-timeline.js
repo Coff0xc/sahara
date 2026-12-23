@@ -25,6 +25,7 @@ const timelineLabels = {
     pending: "Pending", unavailable: "Unavailable", backup_snapshot: "Backup snapshot", live: "Live view",
     business_revision_changed: "Business revision changed. List the available records again.",
     business_object_unavailable: "Business object unavailable for preview.",
+    handoff_revoked: "Handoff revoked", handoff_expired: "Handoff expired",
     review_reference_unavailable: "Reference unavailable", eligibility_unknown: "Eligibility unknown", showSession: "View task timeline",
   },
   zh: {
@@ -51,6 +52,7 @@ const timelineLabels = {
     pending: "等待发布", unavailable: "不可用", backup_snapshot: "备份快照", live: "实时视图",
     business_revision_changed: "业务修订已变更，请重新列出可用记录。",
     business_object_unavailable: "业务对象无法预览。",
+    handoff_revoked: "交接已撤销", handoff_expired: "交接已过期",
     review_reference_unavailable: "引用不可用", eligibility_unknown: "资格未知", showSession: "查看任务时间线",
   },
 };
@@ -262,7 +264,11 @@ function renderWorkflowTrace(analysis) {
       if (event.evidence_source === "behavior_marker") actions.append(workflowBadge("weakMarker", "weak"));
       for (const edge of outgoing.get(event.event_id) || []) {
         const verified = byRedemption.has(edge.destination_event_id);
-        actions.append(workflowBadge(verified ? "verified_reference" : edge.association === "issued_only" ? "issued_only" : "destination_missing", verified ? "verified" : "missing"));
+        if (edge.revoked_at) {
+          actions.append(workflowBadge("handoff_revoked", "missing"), workflowTimestamp(edge.revoked_at));
+        } else {
+          actions.append(workflowBadge(verified ? "verified_reference" : edge.association === "issued_only" ? "issued_only" : "destination_missing", verified ? "verified" : "missing"));
+        }
       }
       const upstream = byRedemption.get(event.event_id) || (event.stages.includes("issuance") && byReceiver.get(event.session_id));
       if (upstream) {

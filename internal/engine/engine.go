@@ -138,7 +138,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 					return nil
 				}
 				if isReceipt {
-					valid, err := store.RetainedHandoff(ctx, tx, obs.EventID.String(), value.NodeID, handoffScope(policy, deployment), now)
+					valid, err := store.RetainedHandoff(ctx, tx, obs.EventID.String(), value.NodeID, store.HandoffScope(policy, deployment), now)
 					if err != nil {
 						return err
 					}
@@ -222,11 +222,14 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 			reply = workflowError(code)
 		}
 		if reply.Status == 0 && (isReceipt || obs.HandoffProof != "") {
-			redeemed, fromHTTP, err := value.redeemHandoff(ctx, tx, obs, policy, session, now, deployment)
+			redeemed, fromHTTP, failure, err := value.redeemHandoff(ctx, tx, obs, policy, session, now, deployment)
 			if err != nil {
 				return err
 			}
 			if !redeemed {
+				if failure != "" {
+					incoming = append(incoming, failure)
+				}
 				id := session.ID
 				reply = handoffError()
 				reply.SessionID = id

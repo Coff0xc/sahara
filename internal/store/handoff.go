@@ -37,6 +37,7 @@ func RedeemHandoff(ctx context.Context, tx *sql.Tx, proof, node, destination, sc
 	var fromHTTP bool
 	err := tx.QueryRowContext(ctx, `UPDATE workflow_handoffs SET redeemed_event=?
  WHERE proof=? AND node_id=? AND destination=? AND policy_scope=? AND redeemed_event='' AND expires_at>?
+ AND NOT EXISTS(SELECT 1 FROM workflow_handoff_revocations r WHERE r.origin_event=workflow_handoffs.origin_event)
  RETURNING from_http`, event, proof, node, destination, scope, now).Scan(&fromHTTP)
 	if err == sql.ErrNoRows {
 		return false, false, nil

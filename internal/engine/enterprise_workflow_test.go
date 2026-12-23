@@ -104,13 +104,14 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 		Handoff             struct{ Reference string }
 	}
 	var lastReply model.Reply
+	var lastEvent uuid.UUID
 	send := func(obs model.Observation, status int) doc {
 		t.Helper()
 		reply, err := engine.Interact(ctx, obs, "synthetic")
 		if err != nil || reply.Status != status {
 			t.Fatalf("%s: got %d want %d: %s (%v)", obs.Target, reply.Status, status, reply.Body, err)
 		}
-		lastReply = reply
+		lastReply, lastEvent = reply, obs.EventID
 		var value doc
 		if err := json.Unmarshal([]byte(reply.Body), &value); err != nil {
 			t.Fatal(err)
@@ -158,6 +159,9 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 
 	http := observation("http", "1", job.Open)
 	origin := preview(http, send(http, 200).Ticket)
+	expireHTTP := observation("http", "8", job.Open)
+	expiring := preview(expireHTTP, send(expireHTTP, 200).Ticket)
+	expiringEvent := lastEvent
 	otherHTTP := observation("http", "2", job.Open)
 	otherTicket := send(otherHTTP, 200).Ticket
 	oldBoard := send(set(otherHTTP, job.List, otherTicket, ""), 200).Board
@@ -234,10 +238,77 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 		t.Fatal(err)
 	}
 
+	// Issue a second handoff against the 09:00 snapshot for revocation at 09:06.
+	revokeSource := observation("ssh", "9", job.Open)
+	revokeTicket := send(revokeSource, 200).Ticket
+	revocable := preview(revokeSource, revokeTicket)
+	revocableEvent := lastEvent
+	peerSource := observation("ssh", "0", job.Open)
+	peer := preview(peerSource, send(peerSource, 200).Ticket)
+	peerEvent := lastEvent
+	cancel := func(origin uuid.UUID, revoke bool, status string) store.HandoffState {
+		t.Helper()
+		state, err := db.ChangeHandoff(ctx, origin.String(), engine.clock, revoke)
+		if err != nil || state.Status != status {
+			t.Fatalf("handoff disposition: %+v, %v; expected %s", state, err, status)
+		}
+		return state
+	}
+	now = start.Add(6 * time.Minute)
+	cancel(revocableEvent, false, "issued")
+	revoked := cancel(revocableEvent, true, "revoked")
+	if repeated := cancel(revocableEvent, true, "revoked"); revoked.RevokedAt == nil ||
+		repeated.RevokedAt == nil || *revoked.RevokedAt != *repeated.RevokedAt {
+		t.Fatal("idempotent revocation did not return the stored original time")
+	}
+	attempt := observation("mcp", "a", job.Receipt)
+	attempt.HandoffProof = proof(revocable.Handoff.Reference)
+	if failed := send(attempt, 409); failed.Error != "review_reference_unavailable" {
+		t.Fatalf("revocation leaked internal state or permitted redemption: %+v", failed)
+	}
+	revokedSession := lastReply.SessionID
+	attemptPeer := observation("mcp", "c", job.Receipt)
+	attemptPeer.HandoffProof = proof(peer.Handoff.Reference)
+	if accepted := send(attemptPeer, 200); accepted.Object.ID != origin.Object.ID || accepted.Object.Revision != 2 {
+		t.Fatalf("unrelated handoff did not remain valid: %+v", accepted)
+	}
+	cancel(peerEvent, true, "redeemed")
+	cancel(expiringEvent, false, "issued")
+
 	now = start.Add(7 * time.Minute)
 	refreshed := send(set(ssh, job.List, sshOpening.Ticket, ""), 200)
 	if !reflect.DeepEqual(refreshed.Object.Business.Record, receipt.Object.Business.Record) ||
 		refreshed.Object.Business.ContentSHA256 != receipt.Object.Business.ContentSHA256 {
 		t.Fatal("refreshed SSH did not match the live revision")
+	}
+	now = start.Add(10 * time.Minute)
+	cancel(expiringEvent, false, "expired")
+	cancel(expiringEvent, true, "expired")
+	expired := observation("ssh", "b", job.Open)
+	expired.HandoffProof = proof(expiring.Handoff.Reference)
+	if failed := send(expired, 409); failed.Error != "review_reference_unavailable" {
+		t.Fatalf("expiry leaked internal state or permitted redemption: %+v", failed)
+	}
+	expiredSession := lastReply.SessionID
+	if err := db.Read(ctx, func(tx *sql.Tx) error {
+		for session, want := range map[string]string{revokedSession: "handoff_revoked", expiredSession: "handoff_expired"} {
+			tasks, err := store.WorkflowTasksTx(ctx, tx, session)
+			if err != nil {
+				return err
+			}
+			if len(tasks) != 1 || len(tasks[0].Events) != 1 || tasks[0].Events[0].Failure != want {
+				t.Fatalf("analyst timeline did not distinguish %s: %+v", want, tasks)
+			}
+		}
+		var count int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM audit WHERE action='workflow_handoff_revoked'").Scan(&count); err != nil {
+			return err
+		}
+		if count != 1 {
+			t.Fatalf("expected exactly one authorization audit record, got %d", count)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

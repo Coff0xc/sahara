@@ -55,14 +55,15 @@ type BusinessFact struct {
 }
 
 type Edge struct {
-	OriginEvent        string  `json:"origin_event_id"`
-	DestinationEvent   string  `json:"destination_event_id"`
-	OriginSession      string  `json:"origin_session_id"`
-	DestinationSession string  `json:"destination_session_id"`
-	Destination        string  `json:"destination_protocol"`
-	Association        string  `json:"association"`
-	PolicyWindow       string  `json:"policy_window"`
-	Expires            float64 `json:"expires_at"`
+	OriginEvent        string   `json:"origin_event_id"`
+	DestinationEvent   string   `json:"destination_event_id"`
+	OriginSession      string   `json:"origin_session_id"`
+	DestinationSession string   `json:"destination_session_id"`
+	Destination        string   `json:"destination_protocol"`
+	Association        string   `json:"association"`
+	PolicyWindow       string   `json:"policy_window"`
+	Expires            float64  `json:"expires_at"`
+	RevokedAt          *float64 `json:"revoked_at,omitempty"`
 }
 
 type Task struct {

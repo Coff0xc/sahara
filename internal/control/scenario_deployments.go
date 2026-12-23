@@ -26,6 +26,8 @@ type scenarioLoadedInput struct {
 
 func (value *Server) scenarioDeploymentRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/scenario-workflow-releases", value.admin(http.HandlerFunc(value.publishScenarioWorkflow)))
+	mux.Handle("GET /api/v1/workflow-handoffs/{event_id}", value.admin(http.HandlerFunc(value.workflowHandoff)))
+	mux.Handle("POST /api/v1/workflow-handoffs/{event_id}/revoke", value.admin(http.HandlerFunc(value.workflowHandoff)))
 	mux.Handle("GET /api/v1/scenario-deployments", value.admin(http.HandlerFunc(value.scenarioDeployments)))
 	mux.Handle("PUT /api/v1/scenarios/{scenario_id}/nodes/{node_id}/deployment", value.admin(http.HandlerFunc(value.assignScenarioDeployment)))
 	mux.Handle("POST /internal/v1/scenario/report", value.node(http.HandlerFunc(value.reportScenarioDeployment)))
