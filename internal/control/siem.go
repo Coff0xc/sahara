@@ -20,7 +20,7 @@ func (value *Server) exportSIEM(w http.ResponseWriter, r *http.Request) {
 	if err == nil && rawAfter != "" {
 		after, err = strconv.ParseInt(rawAfter, 10, 64)
 	}
-	if err != nil || after < 0 || (stream != "" && uuid.Validate(stream) != nil) {
+	if err != nil || after < 0 || (after > 0 && stream == "") || (stream != "" && uuid.Validate(stream) != nil) {
 		api.Error(w, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}

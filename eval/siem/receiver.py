@@ -18,7 +18,7 @@ def load_page(db, page):
         db.execute(
             """CREATE TABLE IF NOT EXISTS events(
             stream TEXT NOT NULL, id TEXT NOT NULL, sequence INTEGER NOT NULL, ecs TEXT NOT NULL,
-            PRIMARY KEY(stream,id), UNIQUE(stream,sequence))"""
+            PRIMARY KEY(id), UNIQUE(stream,sequence))"""
         )
         for row in page["events"]:
             event, sahara = row["event"], row["sahara"]
@@ -27,7 +27,7 @@ def load_page(db, page):
                     or not isinstance(event["id"], str) or not 1 <= len(event["id"]) <= 90):
                 raise ValueError("unsupported event")
             result = db.execute(
-                "INSERT INTO events VALUES(?,?,?,?) ON CONFLICT(stream,id) DO NOTHING",
+                "INSERT INTO events VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
                 (stream, event["id"], event["sequence"], json.dumps(row, separators=(",", ":"))),
             )
             inserted += result.rowcount

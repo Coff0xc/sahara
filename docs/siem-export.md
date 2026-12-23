@@ -21,9 +21,9 @@ Administrators can poll the retained event feed. The response is a versioned pag
 ## 持续拉取 / Polling
 
 1. 从 `after=0` 开始。默认每页 200 条，最大 500 条。
-2. 原子确认本页入库后，保存 `stream_id` 和 `next_cursor`。下次请求带上二者。使用流和事件 ID 幂等接收。分页重试可重复投递，首次接收端无需按时间排序。
+2. 原子确认本页入库后，保存 `stream_id` 和 `next_cursor`。非零游标必须带上流 ID。接收端按中心与事件 ID 幂等入库。分页重试可重复投递，首次接收端无需按时间排序。
 3. `high_watermark` 表示本次快照已分配的最大序号。`unavailable_sequences` 是请求游标到下一个游标之间的留存缺口，可在空页出现。不要把缺口填成事件。检查本地归档或升级前备份。
-4. 流发生变化，或恢复点早于游标时，接口返回 HTTP 409 `siem_cursor_mismatch`。运维人员核对旧流与接收端确认点，再选择可用检查点。并发新写入由后续轮询取得。
+4. 官方 `sahara restore` 为恢复库生成新流 ID，事件 ID 保持稳定。旧流游标或高于当前上界的游标返回 HTTP 409 `siem_cursor_mismatch`。核对恢复点后从新流重新拉取，保留接收端已有记录。直接替换数据卷时需要主动重新初始化接收端游标。并发新写入由后续轮询取得。
 
 ## 回环验收 / Local receiver
 
@@ -37,7 +37,7 @@ python3 eval/siem/receiver.py --database /tmp/sahara-local-siem.db < /tmp/sahara
 python3 eval/siem/receiver.py --database /tmp/sahara-local-siem.db < /tmp/sahara-siem-page.json
 ```
 
-示例接收器用 `(stream_id,event.id)` 去重，可接受乱序分页。第二次导入报告重复。生产接收端应独立保存游标和处理缺口。普通巡检在端到端回归中保留低风险口径，有效权限拒绝保留 `validated_write_denied`、`permission-risk-v1` 与 `rejected_unchanged`。在 ECS 平台建立 `sahara.*` 模板后，将 `events[]` 中各条对象入库。
+示例接收器每个中心使用独立数据库，按 `event.id` 去重，重建后的流和乱序分页均可接收。第二次导入报告重复。生产接收端应独立保存游标和处理缺口。普通巡检在端到端回归中保留低风险口径，有效权限拒绝保留 `validated_write_denied`、`permission-risk-v1` 与 `rejected_unchanged`。在 ECS 平台建立 `sahara.*` 模板后，将 `events[]` 中各条对象入库。
 
 版本 1 允许添加可选字段，接收端应忽略未知字段。改名、移除字段、修改枚举语义或改变游标解释时使用新的 schema 版本并并行提供迁移期。保留原事件 ID 与旧导出兼容。
 

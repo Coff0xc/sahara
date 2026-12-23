@@ -103,6 +103,9 @@ func Restore(ctx context.Context, source, stateDir, auditKey string) (string, er
 		return "", fmt.Errorf("validate restored database: %w", err)
 	}
 	valid, verifyErr := staged.VerifyAudit(ctx)
+	if verifyErr == nil && valid {
+		verifyErr = staged.RenewSIEMStream(ctx)
+	}
 	closeErr := staged.Close()
 	if verifyErr != nil {
 		return "", verifyErr

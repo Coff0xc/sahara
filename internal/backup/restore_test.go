@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,17 @@ func TestRestoreValidatesAuditAndRequiresEmptyDestination(t *testing.T) {
 		return database.Audit(ctx, tx, "fixture", map[string]any{"value": 1})
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := database.DB.Exec(`
+INSERT INTO sessions(id,sensor_id,session_key,peer_ref,transport,first_seen,last_seen,steps,state,score,classification,signals,cwd,canary,targets)
+ VALUES('session','sensor','fixture','fixture','http',1,1,1,'observed',0,'unknown','[]','','','[]');
+INSERT INTO events(id,session_id,seq,created,target,method,signals,state,score,response)
+ VALUES('fixture','session',1,1,'root','GET','[]','observed',0,'{}')`); err != nil {
+		t.Fatal(err)
+	}
+	original, err := database.SIEMPage(ctx, "", 0, 1)
+	if err != nil || len(original.Events) != 1 {
+		t.Fatalf("capture missing: %+v %v", original, err)
 	}
 	backupPath := filepath.Join(t.TempDir(), "backup.db")
 	if err := database.Backup(ctx, backupPath); err != nil {
@@ -47,6 +59,13 @@ func TestRestoreValidatesAuditAndRequiresEmptyDestination(t *testing.T) {
 	}
 	if !valid {
 		t.Fatal("restored audit chain invalid")
+	}
+	if _, err := restored.SIEMPage(ctx, original.StreamID, original.NextCursor, 1); !errors.Is(err, store.ErrSIEMCursor) {
+		t.Fatalf("restored backup accepted the source cursor: %v", err)
+	}
+	page, err := restored.SIEMPage(ctx, "", 0, 1)
+	if err != nil || page.StreamID == original.StreamID || len(page.Events) != 1 || page.Events[0].Event.ID != original.Events[0].Event.ID {
+		t.Fatalf("restore did not keep the stable record identity: %+v %v", page, err)
 	}
 	_ = restored.Close()
 	if _, err := Restore(ctx, backupPath, destination, auditKey); err == nil {

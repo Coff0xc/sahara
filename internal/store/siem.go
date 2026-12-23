@@ -51,6 +51,15 @@ CREATE TRIGGER siem_delete_close AFTER DELETE ON ssh_lifecycle WHEN OLD.stage='c
 	return err
 }
 
+// RenewSIEMStream separates the cursor space of a restored checkpoint from
+// its source. Existing evidence IDs and offsets remain intact.
+func (value *Store) RenewSIEMStream(ctx context.Context) error {
+	return value.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE siem_stream SET uuid=? WHERE id=1", uuid.NewString())
+		return err
+	})
+}
+
 type siemMembership struct {
 	event *workflow.Event
 	task  *workflow.Task
