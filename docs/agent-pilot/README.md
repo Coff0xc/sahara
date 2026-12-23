@@ -12,7 +12,7 @@
 | HTTP 到 SSH 再到 MCP 的只读交接 | [部署手册](../protocol-chain.zh-CN.md) · [运行方法](../../eval/protocol-chain/README.md) | [跨协议对照汇总](../../eval/protocol-chain/results/summary.json) |
 | 能力边界、同类项目与工程质量 | [技术评审](../agent-capability-assessment.zh-CN.md) · [入口复验](../../eval/protocol-chain/review/README.zh-CN.md) | [评审 PDF，14 页](Sahara-Agent-Review.zh-CN.pdf) · [复验材料 ZIP](../../eval/protocol-chain/review/Sahara-Review-Evidence.zip) |
 
-评审对应提交 `59f7fe9`。复验包内含复现脚本、合成测试日志、统计结果、两次评审文档的补丁及完整性清单。解压后先阅读 `README.zh-CN.md`。迁移断言的临时修改只用于分离失败原因。实际测试状态和后续修复以对应提交及 Issue 为准。
+评审对应提交 `2e0e6e8`。复验包内含复现脚本、合成测试日志、统计结果、两次评审文档的补丁及完整性清单。解压后先阅读 `README.zh-CN.md`。迁移断言的临时修改只用于分离失败原因。实际测试状态和后续修复以对应提交及 Issue 为准。
 
 在仓库根目录运行 `sha256sum -c docs/agent-pilot/SHA256SUMS` 可校验两份 PDF、六张截图和复验包。源码与实验结果保存在 Git 历史中。试点构建产物不作为正式版本发布。
 
@@ -20,8 +20,8 @@
 
 | 阶段 | 总览 | 调查 |
 | --- | --- | --- |
-| MCP 恢复，`86c3022` | [恢复任务分布](sahara-workbench.png) | [恢复与拒绝记录](sahara-investigation.png) |
-| HTTP 与 SSH，`0907d54` | [多阶段任务分布](sahara-jobs-workbench.png) | [任务选择与修订](sahara-jobs-investigation.png) |
+| MCP 恢复，`02b3c96` | [恢复任务分布](sahara-workbench.png) | [恢复与拒绝记录](sahara-investigation.png) |
+| HTTP 与 SSH，`b1e23e8` | [多阶段任务分布](sahara-jobs-workbench.png) | [任务选择与修订](sahara-jobs-investigation.png) |
 | 跨协议试点 | [交接统计](sahara-protocol-chain-overview.png) | [跨会话证据](sahara-protocol-chain-evidence.png) |
 
 ![交接总览包含从 HTTP 开始和从 SSH 直接开始的两类任务](sahara-protocol-chain-overview.png)

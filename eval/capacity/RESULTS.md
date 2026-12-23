@@ -9,7 +9,7 @@ bash eval/capacity/compare.sh /tmp/sahara-capacity-results
 go run ./eval/capacity -recovery 1000
 ```
 
-本次基线为 `d383c0e`。两版在同一 Cloud Linux x86-64 环境顺序运行，共享 AMD EPYC 9V74、4 vCPU 配额、32 GiB 内存上限及本地 overlayfs，Go 1.27.5，`GOMAXPROCS=4`。两版使用同一时间锚点、同一 SQLite WAL/FULL 持久化配置和相同夹具。每会话一个留存事件，约 0.5% 带工作流入口，约 0.5% 带扫描器标记，时间戳从同一锚点按固定间隔向过去分布。各轮先预热，再分别进行 25 次不并发写入的总览和指标请求。随后由 4 个并行客户端写入 1,200 个注册节点 HTTP 观测，另有客户端每 100 ms 尝试依序请求同两个读接口。各请求均经真实控制 HTTP handler，使用回环连接和新建本地数据库。CI 跑较小的回归夹具。
+本次基线为 `0b61ace`。两版在同一 Cloud Linux x86-64 环境顺序运行，共享 AMD EPYC 9V74、4 vCPU 配额、32 GiB 内存上限及本地 overlayfs，Go 1.27.5，`GOMAXPROCS=4`。两版使用同一时间锚点、同一 SQLite WAL/FULL 持久化配置和相同夹具。每会话一个留存事件，约 0.5% 带工作流入口，约 0.5% 带扫描器标记，时间戳从同一锚点按固定间隔向过去分布。各轮先预热，再分别进行 25 次不并发写入的总览和指标请求。随后由 4 个并行客户端写入 1,200 个注册节点 HTTP 观测，另有客户端每 100 ms 尝试依序请求同两个读接口。各请求均经真实控制 HTTP handler，使用回环连接和新建本地数据库。CI 跑较小的回归夹具。
 
 Each latency cell is p50/p95/p99 in milliseconds. Read latency includes HTTP response transfer. Write latency includes arrival at the hub, SQLite commit and acknowledgement. Throughput counts acknowledged writes. Memory reports sampled Go heap during the mixed phase. SQLite pages, RSS, remote TLS, encrypted evidence, denser workflows and multiple hubs require separate measurement.
 

@@ -54,7 +54,7 @@ jobs:
           set -euo pipefail
           previous="$RUNNER_TEMP/recovery-schema-15"
           trap 'git worktree remove --force "$previous"' EXIT
-          git worktree add --detach "$previous" d383c0e4c05afa2887a1a77e794eddb014189f16
+          git worktree add --detach "$previous" 0b61aceca01144a794f82eb6e83d49694856881f
           go -C "$previous" build -o "$RUNNER_TEMP/sahara-schema-15" ./cmd/sahara
           python eval/recovery/rollback.py --previous "$RUNNER_TEMP/sahara-schema-15" --current dist/sahara-linux-amd64 | tee "$RUNNER_TEMP/rollback-result.json"
           go test -count=1 -v ./internal/app -run '^TestTwoNodeRestoreAndReplayDrill$' | tee "$RUNNER_TEMP/recovery-drill.txt"

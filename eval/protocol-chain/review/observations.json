@@ -1,5 +1,5 @@
 {
-  "source_commit": "59f7fe91b9a234943701e9d72587fd362ce571f5",
+  "source_commit": "2e0e6e834005f63fa1e9872b31e3f4d81c09ed72",
   "scope": "loopback only, synthetic SSH login, scripted reads, no model inference",
   "sha256": {
     "sahara": "edbd4130023a5e8ab6d3cd0d122b3777ec306e6b45860fae93fbe58ef3abe503",

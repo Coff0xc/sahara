@@ -21,7 +21,7 @@
 2. 把进入、选择、重算、兑换、越权、告警和身份判断分开统计。先回答模型为何停下，再谈成功率。
 3. 修复迁移回归、源码打包和版本标识，补齐配置验收后再扩大投放。
 
-**版本边界**　GitHub [main · 7f22cd6](https://github.com/Coff0xc/sahara/tree/7f22cd63b9c998c4dd7dbf83eaab79e0c78f26e8) 是 schema 12。本文审查本地 `feature/agent-protocol-chain` 的 `59f7fe9`，schema 13，领先该主干 18 个提交。实验基线 `0907d54` 已含独立 HTTP、SSH 工单。下文所有跨协议结果仅针对试点分支。
+**版本边界**　GitHub [main · 7f22cd6](https://github.com/Coff0xc/sahara/tree/7f22cd63b9c998c4dd7dbf83eaab79e0c78f26e8) 是 schema 12。本文审查本地 `feature/agent-protocol-chain` 的 `2e0e6e8`，schema 13，领先该主干 18 个提交。实验基线 `b1e23e8` 已含独立 HTTP、SSH 工单。下文所有跨协议结果仅针对试点分支。
 
 ---
 
@@ -175,7 +175,7 @@
 
 ## 08　代码质量与自动化测试
 
-以 `59f7fe9` 的 Git 跟踪文件统计。共 555 个文件，277 个 Go 文件。`cmd`、`internal`、`pkg` 下 132 个非测试 Go 文件共 33,798 行，134 个测试文件共 22,205 行，含空行和注释。`internal` 下有 42 个一级包。
+以 `2e0e6e8` 的 Git 跟踪文件统计。共 555 个文件，277 个 Go 文件。`cmd`、`internal`、`pkg` 下 132 个非测试 Go 文件共 33,798 行，134 个测试文件共 22,205 行，含空行和注释。`internal` 下有 42 个一级包。
 
 ### 哪些测试值得信任
 

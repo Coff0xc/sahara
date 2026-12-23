@@ -15,7 +15,7 @@ clean() {
   rm -rf "$tmp"
 }
 trap clean EXIT
-git -C "$repo" worktree add --detach "$tmp/baseline" d383c0e
+git -C "$repo" worktree add --detach "$tmp/baseline" 0b61ace
 mkdir -p "$tmp/baseline/eval/capacity"
 cp "$repo"/eval/capacity/*.go "$tmp/baseline/eval/capacity/"
 cp "$repo/internal/store/write_wait.go" "$tmp/baseline/internal/store/"
