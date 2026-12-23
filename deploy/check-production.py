@@ -211,11 +211,11 @@ def check_journal(directory: Path) -> dict:
         return journal_state(metadata[0][0], metadata[0][1], count)
 
 
-def admin_host(root: Path) -> str:
+def admin_endpoint(root: Path) -> tuple[str, str]:
     path = root / "admin.env"
     regular(path, 65536, root_owned=True)
-    values = [line.split("=", 1)[1].strip() for line in path.read_text(encoding="utf-8").splitlines()
-              if line.startswith("TRAP_ADMIN_HOST=")]
+    lines = path.read_text(encoding="utf-8").splitlines()
+    values = [line.partition("=")[2].strip() for line in lines if line.startswith("TRAP_ADMIN_HOST=")]
     require(len(values) == 1, "admin_host_missing_or_duplicate")
     host = values[0]
     try:
@@ -223,7 +223,15 @@ def admin_host(root: Path) -> str:
     except ValueError:
         require(0 < len(host) <= 253 and all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
                                             for label in host.split(".")), "admin_host_invalid")
-    return host
+    binds = [line.partition("=")[2].strip() for line in lines if line.startswith("TRAP_ADMIN_BIND=")]
+    require(len(binds) <= 1, "admin_bind_duplicate")
+    try:
+        address = ipaddress.ip_address((binds[0] if binds else "") or "0.0.0.0")
+    except ValueError as error:
+        raise CheckError("admin_bind_invalid") from error
+    if address.is_unspecified:
+        return host, "127.0.0.1" if address.version == 4 else "::1"
+    return host, str(address)
 
 
 def tls_state(certificate: dict, now: float) -> dict:
@@ -233,10 +241,10 @@ def tls_state(certificate: dict, now: float) -> dict:
     return {"remaining_seconds": int(remaining)}
 
 
-def check_tls(host: str, port: int) -> dict:
+def check_tls(host: str, port: int, address: str = "127.0.0.1") -> dict:
     # Connect locally, preserving real SNI/IP verification against system CAs.
     context = ssl.create_default_context()
-    with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+    with socket.create_connection((address, port), timeout=5, source_address=(address, 0)) as raw:
         raw.settimeout(5)
         with context.wrap_socket(raw, server_hostname=host) as connection:
             return tls_state(connection.getpeercert(), time.time())
@@ -295,12 +303,14 @@ def inspect(args, report: dict) -> None:
         check("ai_journal", lambda: check_journal(paths["aidecoy"]))
     else:
         report["checks"]["ai_journal"] = {"status": "failed", "code": "ai_volume_unavailable"}
-    host = check("tls_configuration", lambda: admin_host(args.root))
-    for port in (443, 8443):
-        if host is None:
+    endpoint = check("tls_configuration", lambda: admin_endpoint(args.root))
+    if endpoint is None:
+        for port in (443, 8443):
             report["checks"]["tls_" + str(port)] = {"status": "failed", "code": "tls_configuration_unavailable"}
-        else:
-            check("tls_" + str(port), lambda p=port: check_tls(host, p))
+        return
+    host, address = endpoint
+    check("tls_443", lambda: check_tls(host, 443, address))
+    check("tls_8443", lambda: check_tls(host, 8443))
 
 
 class SyntheticTests(unittest.TestCase):
@@ -370,7 +380,7 @@ class SyntheticTests(unittest.TestCase):
             "inspect_project": lambda *a: (_ for _ in ()).throw(RuntimeError("synthetic-private-value")),
             "check_disk": lambda *a: (_ for _ in ()).throw(OSError("synthetic-private-value")),
             "check_backup": lambda *a: (_ for _ in ()).throw(ValueError("synthetic-private-value")),
-            "admin_host": lambda *a: (_ for _ in ()).throw(ValueError("synthetic-private-value")),
+            "admin_endpoint": lambda *a: (_ for _ in ()).throw(ValueError("synthetic-private-value")),
         }):
             inspect(args, report)
         self.assertTrue(report["checks"])
@@ -384,10 +394,23 @@ class SyntheticTests(unittest.TestCase):
              patch.object(socket, "create_connection") as connect:
             context.wrap_socket.side_effect = ssl.SSLCertVerificationError("synthetic failure")
             with self.assertRaises(ssl.SSLCertVerificationError):
-                check_tls("owned.example.test", 8443)
+                check_tls("owned.example.test", 443, "192.0.2.15")
             factory.assert_called_once_with()
-            connect.assert_called_once_with(("127.0.0.1", 8443), timeout=5)
+            connect.assert_called_once_with(("192.0.2.15", 443), timeout=5, source_address=("192.0.2.15", 0))
             self.assertEqual(context.wrap_socket.call_args.kwargs["server_hostname"], "owned.example.test")
+
+    def test_admin_endpoint_uses_bind_from_private_configuration(self):
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(admin_endpoint.__globals__, {"regular": lambda *a, **kw: None}):
+            path = Path(directory) / "admin.env"
+            for binding, expected in (("", "127.0.0.1"), ("::", "::1"), ("10.0.0.15", "10.0.0.15")):
+                path.write_text(f"TRAP_ADMIN_HOST=owned.example.test\nTRAP_ADMIN_BIND={binding}\n")
+                self.assertEqual(admin_endpoint(path.parent), ("owned.example.test", expected))
+            path.write_text("TRAP_ADMIN_HOST=owned.example.test\nTRAP_ADMIN_BIND=external.example.test\n")
+            with self.assertRaisesRegex(CheckError, "^admin_bind_invalid$"):
+                admin_endpoint(path.parent)
 
     def test_deadline_does_not_leave_container_metadata_in_report(self):
         from unittest.mock import patch

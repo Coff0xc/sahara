@@ -13,12 +13,40 @@ from collections import Counter
 import httpx
 import pytest
 from playwright.async_api import async_playwright, expect
-from test_deployment import ROOT, certificates, compose, eventually, free_port, initialize
+from test_deployment import IMAGE, ROOT, certificates, compose, eventually, free_port, initialize
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_CONTAINER_TESTS") != "1",
     reason="Set RUN_CONTAINER_TESTS=1 with Docker running",
 )
+CADDY_IMAGE = (
+    "caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
+)
+
+
+@pytest.mark.parametrize(
+    ("bind", "upstream"),
+    [("127.0.0.1", "9083"), ("0.0.0.0", "9084")],  # noqa: S104 - parse only, no listener.
+)
+def test_caddy_uses_one_certificate_policy_for_both_listeners(bind, upstream):
+    config = ROOT / "deploy" / "Caddyfile.admin"
+    command = [
+        shutil.which("docker"), "run", "--rm", "--network", "none",
+        "-e", "TRAP_ADMIN_HOST=admin.example.test", "-e", f"TRAP_ADMIN_BIND={bind}",
+        "-e", f"TRAP_PUBLIC_AI_UPSTREAM_PORT={upstream}",
+        "-v", f"{config}:/etc/caddy/Caddyfile:ro", CADDY_IMAGE,
+        "caddy", "adapt", "--config", "/etc/caddy/Caddyfile",
+    ]
+    result = subprocess.run(  # noqa: S603 - pinned image and repository config.
+        command, text=True, capture_output=True, check=True, timeout=30,
+    )
+    apps = json.loads(result.stdout)["apps"]
+    listens = {addr for server in apps["http"]["servers"].values() for addr in server["listen"]}
+    assert listens == {f"{bind}:443", "0.0.0.0:8443", "127.0.0.1:9081"}
+    policy, = apps["tls"]["automation"]["policies"]
+    issuer, = policy["issuers"]
+    assert issuer["module"] == "acme" and issuer["profile"] == "shortlived"
+    assert f'"dial": "127.0.0.1:{upstream}"' in json.dumps(apps["http"])
 
 
 async def test_https_admin_authentication_isolation_limits_and_private_logs():
@@ -34,7 +62,7 @@ async def test_https_admin_authentication_isolation_limits_and_private_logs():
         subprocess.run,  # noqa: S603 - pinned image, synthetic password supplied through stdin.
         [
             shutil.which("docker"), "run", "--rm", "-i",
-            "caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
+            CADDY_IMAGE,
             "caddy", "hash-password", "--algorithm", "bcrypt", "--bcrypt-cost", "10",
         ],
         input=access_password + "\n", text=True, capture_output=True, check=True, timeout=30,
@@ -48,7 +76,7 @@ async def test_https_admin_authentication_isolation_limits_and_private_logs():
     )
     with hub_env.open("a", encoding="utf-8") as stream:
         stream.write(
-            "TRAP_ADMIN_HOST=127.0.0.1\nTRAP_ACCESS_IMAGE=sahara:2.0.0\n"
+            f"TRAP_ADMIN_HOST=127.0.0.1\nTRAP_ACCESS_IMAGE={IMAGE}\n"
             + f"TRAP_ACCESS_ENV_FILE={access_env.as_posix()}\n"
         )
     env = dict(
@@ -57,9 +85,13 @@ async def test_https_admin_authentication_isolation_limits_and_private_logs():
         if line and not line.startswith("#")
     )
     configuration = (ROOT / "deploy" / "Caddyfile.admin").read_text(encoding="utf-8")
+    configuration, issuers = re.subn(
+        r"\tcert_issuer acme \{.*?\n\t\}\n", "", configuration, flags=re.S,
+    )
+    assert issuers == 1
     configuration, tls_blocks = re.subn(
-        r"\ttls \{\n\t\tissuer acme \{.*?\n\t\t\}\n\t\}",
-        "\ttls /certs/server.crt /certs/server.key", configuration, flags=re.S,
+        r"(https://\{\$TRAP_ADMIN_HOST\}(?::8443)? \{\n)",
+        r"\1\ttls /certs/server.crt /certs/server.key\n", configuration,
     )
     assert tls_blocks == 2
     local_config = directory / "Caddyfile"
@@ -73,7 +105,7 @@ async def test_https_admin_authentication_isolation_limits_and_private_logs():
             {
                 "services": {
                     "control": {
-                        "image": "sahara:2.0.0",
+                        "image": IMAGE,
                         "command": ["serve", "control", "--host", "127.0.0.1", "--port", "9000"],
                         "env_file": [hub_env.as_posix()],
                         "environment": {"TRAP_STATE_DIR": "/data"},

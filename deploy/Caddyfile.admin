@@ -2,6 +2,11 @@
 	admin off
 	persist_config off
 	auto_https disable_redirects
+	cert_issuer acme {
+		dir {$TRAP_ADMIN_ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+		profile shortlived
+		disable_http_challenge
+	}
 	default_sni {$TRAP_ADMIN_HOST}
 	servers {
 		protocols h1 h2
@@ -26,13 +31,6 @@
 
 https://{$TRAP_ADMIN_HOST} {
 	bind {$TRAP_ADMIN_BIND:0.0.0.0}
-	tls {
-		issuer acme {
-			dir {$TRAP_ADMIN_ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
-			profile shortlived
-			disable_http_challenge
-		}
-	}
 	header {
 		-Server
 		Cache-Control no-store
@@ -67,13 +65,6 @@ http://127.0.0.1:9081 {
 
 https://{$TRAP_ADMIN_HOST}:8443 {
 	bind 0.0.0.0
-	tls {
-		issuer acme {
-			dir {$TRAP_ADMIN_ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
-			profile shortlived
-			disable_http_challenge
-		}
-	}
 	header -Server
 	request_body {
 		max_size 128KiB
