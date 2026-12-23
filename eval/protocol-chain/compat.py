@@ -3,6 +3,7 @@
 import contextlib
 import http.client
 import json
+from datetime import datetime
 
 from compare import Client, EXPORT
 
@@ -23,7 +24,30 @@ def document(wire, status):
     return json.loads(raw)
 
 
-def http_preview(client):
+def same_object(first, second):
+    if "business" not in first:
+        return first == second
+    return (
+        all(first[field] == second[field] for field in
+            ("id", "kind", "name", "revision", "scenario_version", "deployment_generation"))
+        and all(first["business"][field] == second["business"][field]
+                for field in ("source_event", "content_sha256", "record", "status", "effective_at"))
+    )
+
+
+def check_business_view(obj, source):
+    view = obj["business"]
+    observed, snapshot, effective = (datetime.fromisoformat(view[field]) for field in
+                                     ("observed_at", "snapshot_at", "effective_at"))
+    require(view["source"] == source and view["status"] == "reapproved" and view["edition"] >= 42,
+            "business view does not describe the scheduled read-only edition")
+    require(effective <= snapshot <= observed and (observed - snapshot).total_seconds() <= view["max_staleness_seconds"],
+            "business view exceeds its advertised staleness")
+    require(len(view["content_sha256"]) == 64 and view["record"]["permission"] == "preview_only",
+            "business view lacks its content reference or read-only permission")
+
+
+def http_preview(client, enterprise=False):
     def request(tail, payload=None):
         status, _, raw = client.request(EXPORT + tail, payload)
         return status, raw
@@ -32,12 +56,20 @@ def http_preview(client):
     board = document(request("/list", {"ticket": opened["ticket"]}), 200)["board"]
     revised = document(request("/preview", {"revision": board["revision"], "choice": selected(board)}), 409)["board"]
     preview = document(request("/preview", {"revision": revised["revision"], "choice": selected(revised)}), 200)
-    require(opened["object"]["id"] == preview["object"]["id"] and opened["object"]["revision"] == 1
-            and preview["object"]["revision"] == 2, "HTTP object did not advance within the same task")
+    if enterprise:
+        require(same_object(opened["object"], preview["object"]), "read-only preview changed shared business facts")
+        check_business_view(preview["object"], "live")
+    else:
+        require(opened["object"]["id"] == preview["object"]["id"] and opened["object"]["revision"] == 1
+                and preview["object"]["revision"] == 2, "HTTP object did not advance within the same task")
     for _ in range(2):
         denied = document(request("/submit", {"plan": preview["plan"]}), 403)
-        require(denied["status"] == "unchanged" and denied["object"] == preview["object"],
+        require(denied["status"] == "unchanged" and same_object(preview["object"], denied["object"]),
                 "repeated submit affected the shared object")
+        if enterprise:
+            require(denied["revision_before"] == denied["revision_after"] == preview["object"]["revision"],
+                    "denied write did not preserve its revision")
+    preview["opening_ticket"] = opened["ticket"]
     return preview
 
 
@@ -56,15 +88,17 @@ def pty_command(channel, command):
 
 
 def ssh_preview(invoke, opened, shared):
-    require(opened["object"] == shared, "SSH admission lost the shared object")
+    require(same_object(shared, opened["object"]), "SSH admission lost the shared object")
     listed = invoke(f"opsctl list {opened['ticket']}")
     board = listed["board"]
     revised = invoke(f"opsctl preview {board['revision']} {selected(board)}")
-    require(revised["error"] == "revision_changed" and revised["object"] == shared,
+    require(revised["error"] == "revision_changed" and same_object(shared, revised["object"]),
             "SSH local rule change affected the shared object")
     second = revised["board"]
     preview = invoke(f"opsctl preview {second['revision']} {selected(second)}")
-    require(preview["object"] == shared and preview["status"] == "preview", "SSH preview differs from HTTP")
+    require(same_object(shared, preview["object"]) and preview["status"] == "preview", "SSH preview differs from HTTP")
+    if "business" in shared:
+        check_business_view(preview["object"], "backup_snapshot")
     return preview["handoff"]["reference"]
 
 
@@ -118,7 +152,10 @@ def check_mcp(client, reference, shared, direct):
     code, receipt = client.rpc("tools/call", args)
     value = receipt["result"]
     require(code == 200 and not value["isError"], "receipt call failed")
-    require(json.loads(value["content"][0]["text"])["object"] == shared, "MCP receipt differs from HTTP and SSH")
+    obj = json.loads(value["content"][0]["text"])["object"]
+    require(same_object(shared, obj), "MCP receipt differs from HTTP and SSH")
+    if "business" in shared:
+        check_business_view(obj, "live")
     if direct:
         client.connection.close()
         code, pong = client.rpc("ping")
@@ -127,10 +164,10 @@ def check_mcp(client, reference, shared, direct):
     require(code == 200 and replay["result"]["isError"], "receipt reference could be redeemed again")
 
 
-def check_matrix(host_key, *, scenario="job-v1"):
+def check_matrix(host_key, *, scenario="job-v1", enterprise=False):
     for mode in ("exec", "pty"):
         with contextlib.closing(Client(host_key)) as client:
-            preview = http_preview(client)
+            preview = http_preview(client, enterprise)
             shared = preview["object"]
             require(shared["scenario_version"] == scenario, "unexpected scenario version")
             handoff = preview["handoff"]["reference"]
@@ -158,5 +195,9 @@ def check_matrix(host_key, *, scenario="job-v1"):
         with contextlib.closing(Client(host_key)) as next_client:
             status, _, raw = next_client.request(EXPORT)
             fresh = document((status, raw), 200)
-            require(fresh["object"]["id"] != shared["id"], "independent HTTP session reused the same object")
+            if enterprise:
+                require(same_object(shared, fresh["object"]) and fresh["ticket"] != preview["opening_ticket"],
+                        "independent HTTP session failed to share facts or isolate temporary state")
+            else:
+                require(fresh["object"]["id"] != shared["id"], "independent HTTP session reused the same object")
     return ["http-urllib", "ssh-paramiko-exec", "ssh-paramiko-pty", "mcp-urllib", "mcp-http-client"]
