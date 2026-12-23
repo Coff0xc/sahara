@@ -222,3 +222,44 @@ func TestDeferredPayloadIsRetainedAndAutomaticallyBecomesEligible(t *testing.T) 
 		}
 	}
 }
+
+func TestOutboxRejectsConflictingRetryAtCapacity(t *testing.T) {
+	ctx := t.Context()
+	queue, err := OpenOutbox(ctx, filepath.Join(t.TempDir(), "outbox.db"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer queue.Close()
+	first := testObservation(0)
+	if err := queue.Put(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.MarshalIndent(first, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.DB.ExecContext(ctx, "UPDATE outbox SET payload=? WHERE id=?", string(raw), first.EventID.String()); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i < 10; i++ {
+		if err := queue.Put(ctx, testObservation(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := queue.Put(ctx, first); err != nil {
+		t.Fatalf("identical legacy document refused: %v", err)
+	}
+	conflicting := first
+	conflicting.Method = "HEAD"
+	if err := queue.Put(ctx, conflicting); !errors.Is(err, ErrObservationConflict) {
+		t.Fatalf("conflicting retry error = %v", err)
+	}
+	got, found, err := queue.Next(ctx, OrdinaryLane, time.Now())
+	if err != nil || !found || got.EventID != first.EventID || got.Method != first.Method {
+		t.Fatalf("retained record changed: %+v %v %v", got, found, err)
+	}
+	stats, err := queue.Stats(ctx)
+	if err != nil || stats.Ordinary != 10 || stats.Recovery.CapacityRefusals != 0 {
+		t.Fatalf("queue counters changed: %+v %v", stats, err)
+	}
+}

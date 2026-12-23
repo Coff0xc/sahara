@@ -309,18 +309,20 @@ func main() {
 	repeats := flag.Int("reads", 25, "single read samples per endpoint per scale")
 	anchor := flag.Int64("anchor", time.Now().Unix(), "identical fixture reference time for comparable runs")
 	recoverCount := flag.Int("recovery", 0, "use only the outage test with this many queued records (minimum 10)")
+	outage := flag.Duration("outage", 0, "pace recovery inputs over this wall-clock outage; requires -recovery")
 	flag.Parse()
-	if err := run(*sizes, *writes, *repeats, *anchor, *recoverCount); err != nil {
+	if err := run(*sizes, *writes, *repeats, *anchor, *recoverCount, *outage); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(sizes string, writes, reads int, anchor int64, recoverCount int) error {
-	if writes < 4 || reads < 1 || recoverCount < 0 || (recoverCount > 0 && recoverCount < 10) {
-		return errors.New("invalid sample count")
+func run(sizes string, writes, reads int, anchor int64, recoverCount int, outage time.Duration) error {
+	if writes < 4 || reads < 1 || recoverCount < 0 || (recoverCount > 0 && recoverCount < 10) ||
+		outage < 0 || outage > 24*time.Hour || (outage > 0 && recoverCount == 0) {
+		return errors.New("invalid sample count or outage duration")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), outage+15*time.Minute)
 	defer cancel()
 	root, err := os.MkdirTemp("", "sahara-capacity-")
 	if err != nil {
@@ -329,7 +331,7 @@ func run(sizes string, writes, reads int, anchor int64, recoverCount int) error 
 	defer os.RemoveAll(root)
 	encoder := json.NewEncoder(os.Stdout)
 	if recoverCount > 0 {
-		result, err := recovery(ctx, root, recoverCount)
+		result, err := recovery(ctx, root, recoverCount, outage)
 		if err != nil {
 			return err
 		}

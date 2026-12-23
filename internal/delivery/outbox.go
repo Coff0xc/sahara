@@ -19,6 +19,7 @@ import (
 )
 
 var ErrQueueFull = errors.New("durable queue capacity reached")
+var ErrObservationConflict = errors.New("queued observation content differs for this event ID")
 
 type Lane string
 
@@ -203,6 +204,31 @@ func (value *Outbox) Put(ctx context.Context, observation model.Observation) err
 		return err
 	}
 	defer tx.Rollback()
+	id := observation.EventID.String()
+	var retained string
+	err = tx.QueryRowContext(ctx, "SELECT payload FROM outbox WHERE id=?", id).Scan(&retained)
+	switch {
+	case err == nil:
+		if retained == string(payload) {
+			return nil
+		}
+		// Legacy Python nodes may have written the same document with a
+		// different property order or indentation.
+		old, err := decodeObservation(retained)
+		if err != nil {
+			return &StoredRecordError{ID: id, Err: err}
+		}
+		normalized, err := json.Marshal(old)
+		if err != nil {
+			return err
+		}
+		if string(normalized) != string(payload) {
+			return ErrObservationConflict
+		}
+		return nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
 	lane := OrdinaryLane
 	if observation.Lifecycle != nil {
 		lane = LifecycleLane
@@ -212,23 +238,17 @@ func (value *Outbox) Put(ctx context.Context, observation model.Observation) err
 		return err
 	}
 	if count >= value.Limit {
-		var existing int
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM outbox WHERE id=?", observation.EventID.String()).Scan(&existing); err != nil {
-			return err
+		value.refused.Add(1)
+		if _, err := tx.ExecContext(ctx, "UPDATE outbox_recovery SET capacity_refusals=capacity_refusals+1 WHERE id=1"); err != nil {
+			return errors.Join(ErrQueueFull, err)
 		}
-		if existing == 0 {
-			value.refused.Add(1)
-			if _, err := tx.ExecContext(ctx, "UPDATE outbox_recovery SET capacity_refusals=capacity_refusals+1 WHERE id=1"); err != nil {
-				return errors.Join(ErrQueueFull, err)
-			}
-			if err := tx.Commit(); err != nil {
-				return errors.Join(ErrQueueFull, err)
-			}
-			return ErrQueueFull
+		if err := tx.Commit(); err != nil {
+			return errors.Join(ErrQueueFull, err)
 		}
+		return ErrQueueFull
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO outbox(id,payload,created,lane) VALUES(?,?,?,?)",
-		observation.EventID.String(), string(payload), model.Epoch(time.Now()), lane); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO outbox(id,payload,created,lane) VALUES(?,?,?,?)",
+		id, string(payload), model.Epoch(time.Now()), lane); err != nil {
 		return err
 	}
 	return tx.Commit()

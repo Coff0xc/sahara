@@ -64,3 +64,24 @@ The outage test verifies the durable collector queue and real control endpoint. 
 The deployment figures set initial test targets. Validate peak and sustained throughput, node-local queue storage, clock synchronization and retention with the organization’s own event shape and recovery objective. With 80,000 events and seven-day retention, one hub can average about 0.13 accepted events/s across that period before exceeding the 80% budget. Isolate independent deployments where region-specific retention or residency demands it.
 
 指标字段见 [指标字典](../../docs/metrics.md)。
+
+## Extended outage and reconciliation / 长时间断线与逐条对账
+
+Run the isolated collector and center with reproducible IDs and a real
+wall-clock outage. Redirect the result to an operator-owned output directory.
+
+```sh
+GOMAXPROCS=4 go run ./eval/capacity -recovery 10000 -outage 30m > outage-30m.json
+```
+
+The fixture drops an actual loopback connection, paces 10,000 ordinary
+observations into the durable queue during disconnection, and closes and
+reopens the collector against the same database. Verify the persisted
+refusal count after restart. On reconnect, compare the accepted and refused
+ID ranges against the real center database while adding new live records.
+A deliberately replayed acknowledgment must remain unique. The separate
+capacity check still verifies HTTP 503 with `Retry-After`, cleanup and
+successful retry. The short run in CI uses the same reconciliation without
+a pacing delay. This command exercises the ordinary collector queue. It
+does not cover power loss, a full filesystem, multiple centers or production
+retention and failover.

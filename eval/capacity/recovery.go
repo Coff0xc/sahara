@@ -18,6 +18,9 @@ type recoveryResult struct {
 	Queued              int            `json:"queued_before_restart"`
 	AfterRestart        int            `json:"queued_after_restart"`
 	QueueFull           bool           `json:"queue_refused_extra_record"`
+	Refused             uint64         `json:"durable_capacity_refusals"`
+	OutageSeconds       float64        `json:"outage_seconds"`
+	OldestPending       float64        `json:"oldest_pending_seconds_at_reconnect"`
 	ConcurrentWrites    int            `json:"concurrent_live_writes"`
 	Duplicates          int            `json:"duplicate_rows"`
 	Missing             int            `json:"missing_rows"`
@@ -28,7 +31,7 @@ type recoveryResult struct {
 	Acceptance          map[string]any `json:"acceptance"`
 }
 
-func recovery(ctx context.Context, dir string, backlog int) (recoveryResult, error) {
+func recovery(ctx context.Context, dir string, backlog int, outage time.Duration) (recoveryResult, error) {
 	result := recoveryResult{}
 	var connected atomic.Bool
 	value, err := openLab(ctx, dir, backlog*3+100, func(next http.Handler) http.Handler {
@@ -68,6 +71,16 @@ func recovery(ctx context.Context, dir string, backlog int) (recoveryResult, err
 		return result, errors.New("disconnected delivery should remain queued")
 	}
 	for i := 1; i < backlog; i++ {
+		if outage > 0 {
+			due := interrupted.Add(time.Duration(float64(outage) * float64(i) / float64(backlog-1)))
+			timer := time.NewTimer(time.Until(due))
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				timer.Stop()
+				return result, ctx.Err()
+			}
+		}
 		if err := collector.Outbox.Put(ctx, observation(i)); err != nil {
 			return result, err
 		}
@@ -94,6 +107,20 @@ func recovery(ctx context.Context, dir string, backlog int) (recoveryResult, err
 	if err != nil || result.AfterRestart != backlog {
 		return result, fmt.Errorf("after restart: queued=%d err=%v", result.AfterRestart, err)
 	}
+	stats, err := collector.Outbox.Stats(ctx)
+	if err != nil {
+		return result, err
+	}
+	result.Refused = stats.Recovery.CapacityRefusals
+	if result.Refused != 1 {
+		return result, fmt.Errorf("after restart: capacity refusals=%d want=1", result.Refused)
+	}
+	result.OutageSeconds = time.Since(interrupted).Seconds()
+	var oldest float64
+	if err := collector.Outbox.DB.QueryRowContext(ctx, "SELECT MIN(created) FROM outbox").Scan(&oldest); err != nil {
+		return result, err
+	}
+	result.OldestPending = float64(time.Now().UnixNano())/float64(time.Second) - oldest
 	connected.Store(true)
 	// Register a center acknowledgement that the restarted collector has not
 	// seen. Its queued copy still must drain without adding another row.
@@ -137,12 +164,15 @@ func recovery(ctx context.Context, dir string, backlog int) (recoveryResult, err
 		return result, err
 	}
 	result.Duplicates = rows - ids
-	for i := range backlog {
+	for i := range 3 * backlog {
 		var found bool
 		if err := value.center.Store.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM events WHERE id=?)", observation(i).EventID.String()).Scan(&found); err != nil {
 			return result, err
 		}
-		if !found {
+		if found && i >= backlog && i < 2*backlog {
+			return result, fmt.Errorf("an input outside the accepted ranges was stored: %d", i)
+		}
+		if !found && (i < backlog || i >= 2*backlog) {
 			result.Missing++
 		}
 	}
