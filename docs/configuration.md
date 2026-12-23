@@ -1,0 +1,131 @@
+# 环境变量与配置参考（Go 当前实现）
+
+本页依据 internal/config/config.go 与 internal/app 命令消费者整理。默认值来自 Config.Defaults()；有效范围只在代码有验证时列出。没有默认值或范围验证时明确说明，不推断隐藏默认值。启动行为见 [internal/app/run.go](../internal/app/run.go)。
+
+## 加载方式
+
+调用 config.Load 的命令从内建默认值开始读取进程环境中 TRAP_ 开头的变量，然后读取状态目录/.env，最后尝试当前目录/.env；仅当某键还未设置时文件值才生效，因此进程环境优先、状态目录文件优先于当前目录文件。Windows 环境变量名不区分大小写。文件支持一行 TRAP_NAME=value，首尾单/双引号会移除；不支持 shell 插值。serve 命令的 --state-dir 可覆盖状态目录。
+
+有些组件不调用统一加载器，而直接用 os.Getenv 读取变量。这类值必须放在进程环境或容器 environment 中；只写 .env 不会使消费者看到这些值。它们列于最后一节。
+
+sahara serve control、sensor、terminal、agent、publicai、gateway、trial 使用 SAHARA_BIND 作为默认 host，空值时为 127.0.0.1；命令行 --host、--port 优先。各角色没有统一端口环境变量：默认分别是 control 9000、sensor TRAP_HTTP_PORT、terminal TRAP_SSH_PORT、agent TRAP_AGENT_PORT、publicai 9084、gateway 9099、trial TRAP_TRIAL_PORT。serve access 有独立 flags，默认 loopback 127.0.0.1:9082，不调用 config.Load。
+
+## 通用身份、密钥与状态目录
+
+| 变量 | 默认 | 格式/校验 | 使用范围和说明 |
+|---|---|---|---|
+| TRAP_STATE_DIR | data | 目录路径；--state-dir 可覆盖 | SQLite、outbox 等持久状态目录；使用受限持久卷。 |
+| TRAP_ADMIN_TOKEN | 空，control 必须提供 | control 角色要求至少 32 字符，且与同角色其他密钥不同 | 管理 API Bearer，只给管理员。 |
+| TRAP_APPROVER_TOKEN | 空，可选 | 设置时至少 32 字符，且不同于 admin/sensor token | 独立通知审批认证。 |
+| TRAP_SENSOR_TOKEN | 空 | sensor/terminal/agent 角色要求至少 32 字符并与其他所需密钥不同 | 节点到中心认证；优先使用逐节点凭据。 |
+| TRAP_PRIVACY_KEY | 空 | sensor/terminal/agent/control 对应角色要求至少 32 字符且不可与本角色其他密钥复用 | 隐私关联/HMAC 派生用途。 |
+| TRAP_CORRELATION_KEY | 空 | 若设置，至少 32 字符；多节点配置需一致 | 跨节点及协议关联投放凭据。不设置时可能退回 per-node 关联并使链不完整。 |
+| TRAP_AUDIT_KEY | 空 | control 必须提供，至少 32 字符且在角色内唯一 | 审计 HMAC、报告验证及包装证据密钥。离线保管备份。 |
+| TRAP_EVIDENCE_KEY | 空 | 必须能解析为 Fernet key；sensor/terminal/agent 角色必需 | 节点本地证据加密与 outbox。密钥轮换要遵循 keyring 与恢复流程。 |
+| TRAP_SENSOR_ID | edge-01 | 1–40 位小写字母、数字、连字符 | 探针 ID。设置 node ID 时必须属于该节点且以 -http、-ssh 或 -agent 结尾。 |
+| TRAP_NODE_ID | 空 | 1–32 位，小写字母/数字开头，后续可含小写字母、数字、连字符 | 注册节点 ID。设置时要求 persona seed，并检查 sensor ID 归属。 |
+| TRAP_PERSONA_SEED | 空 | 可选时必须为 64 位小写十六进制；注册节点必需 | 稳定的合成 Persona 种子，按节点保管。 |
+| TRAP_ALLOW_LEGACY_SENSORS | false | bool | 控制端兼容旧式共享 sensor token。迁移后建议保持关闭。 |
+
+Config.RequireSecrets 还会按角色要求 control 具备互不相同的 sensor/privacy/admin/audit secrets；sensor/terminal/agent 具备互不相同的 sensor/privacy/evidence secrets。以上必需密钥各至少 32 字符。可运行 sahara init 初始化所需密钥。
+
+## 中心与节点连接
+
+| 变量 | 默认 | 格式/范围 | 使用范围和说明 |
+|---|---|---|---|
+| TRAP_MAX_NODES | 20 | 整数 1–20 | 中心登记节点上限。 |
+| TRAP_CONTROL_URL | http://127.0.0.1:9000 | 绝对 HTTP(S) URL，不含 userinfo、query、fragment；远端默认须 HTTPS | 节点访问中心地址。 |
+| TRAP_CONTROL_CA | 空 | CA 文件路径 | 节点 HTTP 客户端附加信任的 CA；空值使用系统信任库。 |
+| TRAP_CONTROL_ALLOW_HTTP | false | bool | 显式允许远端明文控制连接。只适用于受隔离网络；loopback 可用 HTTP。 |
+| TRAP_CONTROL_TLS_CERT、TRAP_CONTROL_TLS_KEY | 都为空 | 证书/私钥文件路径；必须成对设置 | control 服务 TLS；私钥应限制读取权限。 |
+| TRAP_WEBHOOK_ALLOWED_CIDRS | 空 | 逗号分隔 CIDR 清单 | 通知目标地址允许策略。公共地址按默认规则处理；私有/特殊网络地址需要显式 CIDR 放行。解析后的地址会在连接时校验。 |
+
+## 监听、诱饵及运行开关
+
+| 变量 | 默认 | 格式/范围 | 使用范围和说明 |
+|---|---|---|---|
+| TRAP_HTTP_PORT | 8080 | 整数 1–65535 | HTTP sensor listener。 |
+| TRAP_SSH_PORT | 2222 | 整数 1–65535 | SSH terminal listener。 |
+| TRAP_AGENT_PORT | 9090 | 整数 1–65535 | Agent gateway listener。 |
+| TRAP_AGENT_ENABLED | true | bool | 是否启动/允许节点 Agent gateway。该 loopback 服务以单独 `agent_outbox` 重放；容量按 `TRAP_SPOOL_LIMIT`，死信详情没有管理 API。 |
+| TRAP_MCP_ENABLED | false | bool | 是否启用探针端 MCP 入口；详见 [MCP 说明](mcp.md)。 |
+| TRAP_SSH_RECORDING | true | bool | 是否记录 SSH 命令级取证。 |
+| TRAP_SSH_LIFECYCLE | true | bool | 是否新建 SSH 连接阶段观测。关闭不删除本地已排队阶段。 |
+| TRAP_REDIS_PORT | 0，未启用 | 整数 0–65535 | 非零时启用虚拟 Redis 诱饵监听。 |
+| TRAP_FTP_PORT | 0，未启用 | 整数 0–65535 | 非零时启用虚拟 FTP 诱饵监听。 |
+| TRAP_MYSQL_PORT | 0，未启用 | 整数 0–65535 | 非零时启用虚拟 MySQL 诱饵监听。 |
+| TRAP_SMTP_PORT | 0，未启用 | 整数 0–65535 | 非零时启用虚拟 SMTP 诱饵监听。 |
+| TRAP_PUBLICAI_LATENCY_MS | 0 | 整数 0–15000 | publicai 合成响应延迟中位数设置；0 不额外增加该延迟。 |
+| TRAP_NARRATIVE_PROFILE | 空 | 空或 ops-portal | 受限叙事 profile 名；代码只允许列出的值。 |
+
+HTTP、SSH、Agent、Trial 四个主应用端口必须两两不同。非零 Redis/FTP/MySQL/SMTP 诱饵端口也必须与其他监听不冲突。Compose 发布到宿主的端口可能另有值，应和容器内监听端口分开检查。
+
+## Trial 服务
+
+| 变量 | 默认 | 格式/范围 | 使用范围和说明 |
+|---|---|---|---|
+| TRAP_TRIAL_PORT | 9085 | 整数 1–65535 | trial 服务的默认 listener port；命令 --port 可覆盖。 |
+| TRAP_TRIAL_TLS_CERT、TRAP_TRIAL_TLS_KEY | 都为空 | 证书和私钥路径，必须成对 | trial TLS。 |
+| TRAP_TRIAL_ALLOW_HTTP | false | bool | 允许非 loopback trial listener 在没有 TLS 时启动。远程生产使用 TLS；不要用它向不可信网络开放明文。 |
+
+Trial 使用审计密钥保护账本/报告；独立协议和运维流程见 [Trial 协议](trial-protocol-v1.md) 与 [Trial 运维手册](trial-operations.md)。
+
+## 容量、存储和资源
+
+| 变量 | 默认 | 格式/范围 | 使用范围和说明 |
+|---|---|---|---|
+| TRAP_RETENTION_DAYS | 7 | 整数 1–365 | 中心事件保留天数。 |
+| TRAP_MAX_EVENTS | 100000 | 整数 100–10000000 | 中心事件容量；满时会拒绝新事件。 |
+| TRAP_SPOOL_LIMIT | 10000 | 整数 10–100000 | 节点本地交付队列容量，多个组件各自使用配置值；增大前评估磁盘和恢复耗时。 |
+| TRAP_SSH_LIFECYCLE_MAX_EVENTS | 100000 | 整数 3–10000000 | 中心 SSH lifecycle 全局容量。 |
+| TRAP_SSH_LIFECYCLE_MAX_EVENTS_PER_NODE | 100000 | 整数 3 到全局容量，且不能超过全局值 | 单节点 SSH lifecycle 容量。 |
+| TRAP_REQUESTS_PER_MINUTE | 120 | 整数 1–10000 | 基准请求限流；仍受路径/节点限流和并发闸门约束。 |
+| TRAP_MINIMUM_DISK_MB | 64 | 整数；Config.Validate 未设置边界 | control readyz 最低磁盘剩余阈值，单位按 MiB 计算。设置正值并留恢复空间。 |
+| TRAP_SSH_CONNECTIONS | 64 | 整数 1–1024 | SSH 并发连接上限。 |
+| TRAP_SSH_IDLE_SECONDS | 300 | 整数，至少 1 | SSH idle 超时秒。 |
+| TRAP_SSH_SESSION_SECONDS | 1800 | 整数，至少 1 | SSH session 超时秒。 |
+
+存储、队列和恢复边界见 [产品能力说明](product-capabilities.md) 与 [部署验收](deploy-acceptance.md)。
+
+## 受限模型调用
+
+| 变量 | 默认 | 格式/范围 | 使用范围和说明 |
+|---|---|---|---|
+| TRAP_LLM_URL | 空，未配置上游 | 绝对 HTTP(S) URL，不含 userinfo、query、fragment | 配置后用于受限文本诊断请求。HTTPS 默认必需。 |
+| TRAP_LLM_MODEL | 空 | 配置 URL 时必填；代码未设单独格式范围 | 请求的 model 字段。 |
+| TRAP_LLM_KEY | 空 | Bearer credential；未设置最小长度 | 仅发往模型 endpoint，作为第三方密钥保管。 |
+| TRAP_LLM_ALLOW_HTTP | false | bool | 明确允许 HTTP 模型 endpoint；只用于隔离测试。 |
+| TRAP_LLM_DAILY_CALLS | 200 | 整数；当前无 Validate 范围 | 中心日预算。 |
+| TRAP_LLM_SESSION_CALLS | 3 | 整数；当前无 Validate 范围 | 每会话预算。 |
+| TRAP_LLM_TIMEOUT | 3 秒 | 数字秒，可为小数；只检查能否解析浮点数 | HTTP 请求 timeout。当前无正数/上界校验，建议使用有限正数。 |
+
+模型只用于受限合成诊断文本，不会变成攻击者驱动的真实代理。见 [公开 AI 适配器](public-ai-adapter.md)。
+
+## 未统一加载的直接环境变量
+
+这些变量由命令或组件直接调用 os.Getenv 读取，不在 config.Load 的映射内。缺少默认值的项目明确写“未设置/启动时报错”，不推断默认。部署时用进程环境或容器 environment 注入。这里包含非 TRAP_ 的 SAHARA_BIND，因为命令启动时直接读它。
+
+| 变量 | 默认/缺省行为 | 格式和消费者 | 说明 |
+|---|---|---|---|
+| SAHARA_BIND | 空时 serve role 使用 127.0.0.1 | host/IP 字符串；internal/app/run.go | serve control/sensor/terminal/agent/publicai/gateway/trial；--host 覆盖。 |
+| TRAP_SCENARIO_BUNDLE | 空表示不加载 | bundle 文件路径；sensor/publicai/terminal 启动 | 加载场景 bundle；只读挂载受信生成产物。 |
+| TRAP_SCENARIO_ROLE | 空 | bundle 中角色 ID；sensor/terminal 启动 | terminal bundle 有多个 SSH role 时必须指定；单个时可推导。 |
+| TRAP_ACCESS_USER | 未设置时 access 启动校验失败 | 1–64 个非空白字符；serve access | 外层管理登录用户名。 |
+| TRAP_ACCESS_PASSWORD_HASH | 未设置时 access 启动校验失败 | bcrypt hash，cost 10–14；serve access | 密码只存 bcrypt hash。 |
+| TRAP_ACCESS_ORIGIN | 未设置时 access 启动校验失败 | HTTPS origin，不带 path/credentials/query/fragment；serve access | 外层登录的可信公开 origin。 |
+| TRAP_GATEWAY_DEFAULT_CLUSTER | 空时采用 default | cluster 字符串；serve gateway | Envoy external processor 的 fallback cluster label。 |
+| TRAP_GATEWAY_DEBUG | 空时关闭 | 仅精确等于 true 时开启；serve gateway | Gateway debug 开关。 |
+| TRAP_AIDECOY_DATABASE | 空表示管理端显示未配置 | AI journal 文件路径；control handler | 设置后管理 API 尝试只读打开 journal。 |
+| TRAP_AIDECOY_EVIDENCE_KEY | 未设置会导致 journal 打开/校验失败 | AI journal 加密 key；control、serve aidecoy、AI backup/migrate/verify | 与节点 TRAP_EVIDENCE_KEY 分开管理。 |
+| TRAP_AIDECOY_GATEWAY | 空表示 control 不加载配置 | gateway.json 路径；control handler | 供 AI decoy 状态页检查 scenario/credential coverage；只读挂载。serve aidecoy 使用必需的 --gateway CLI flag。 |
+| TRAP_AIDECOY_TRUSTED_PROXY | 空表示没有 trusted proxy override | 单个 IP；serve aidecoy | 只信任该 socket peer 转发的 X-Forwarded-For；不能写 CIDR。 |
+
+outbox-verify 命令也通过进程环境直接读取已在统一表出现的 TRAP_EVIDENCE_KEY；使用 --control-database 做 keyring 校验时，还直接读取 TRAP_NODE_ID、TRAP_AUDIT_KEY。因此这几个命令场景下，不能只把相关值放在 config.Load 会读的 .env 里。
+
+## aidecoy 命令行专用默认值
+
+sahara serve aidecoy 不经通用 serve role 和统一配置 loader；它使用 CLI flags：--host 默认 127.0.0.1，--port 默认 9083，--gateway 必填，--state-dir 默认 data，--max-events 默认 100000，--excerpt-bytes 默认 0（关闭摘录）。端口需在 1–65535；max-events 和 excerpt-bytes 会传给 journal/handler。TRAP_AIDECOY_EVIDENCE_KEY 与可选 TRAP_AIDECOY_TRUSTED_PROXY 仍来自进程环境。不要把 AI journal 的本地状态路径与控制端 TRAP_STATE_DIR 混为一谈。
+
+角色启动前检查必需密钥、节点/sensor ID 组合、TLS 文件配对、监听端口冲突、远端 HTTP 限制及磁盘阈值。`ai-backup`、`ai-migrate`、`ai-verify` 从进程环境读取 `TRAP_AIDECOY_EVIDENCE_KEY`，不读配置目录 `.env`。Compose 端口映射、管理入口和部署边界见 [README](../README.md) 与 [架构说明](architecture.md)。
+
+包括备份、离线校验与所有试验命令的参数、输出和写入边界见[完整 CLI 参考](cli.md)。

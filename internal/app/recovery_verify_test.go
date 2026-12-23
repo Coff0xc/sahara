@@ -202,7 +202,11 @@ func TestScenarioVerifyHistoricalBundleAndMismatch(t *testing.T) {
 	if err := Run(context.Background(), args, &stdout, &stderr); err != nil {
 		t.Fatalf("historical bundle rejected: %v", err)
 	}
-	if !strings.Contains(stdout.String(), "1 placements, 1 credentials") || strings.Contains(stdout.String(), "sk-sahara-") {
+	digest, err := scenario.BundleDigest(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stdout.String(), "1 placements, 1 credentials") || !strings.Contains(stdout.String(), "bundle_sha256="+digest) || strings.Contains(stdout.String(), "sk-sahara-") {
 		t.Fatal("invalid scenario output")
 	}
 	for _, kind := range []string{"gateway-key", "gateway-revocation", "missing-gateway", "missing-bundle", "duplicate-json"} {

@@ -27,7 +27,7 @@ import (
 )
 
 var (
-	ErrFull          = errors.New("decoy journal capacity reached")
+	ErrFull          = aidecoy.ErrRecorderCapacity
 	ErrConflict      = errors.New("decoy journal event identity conflict")
 	ErrReadOnly      = errors.New("decoy journal is read-only")
 	ErrKeyMismatch   = errors.New("decoy journal key does not match")

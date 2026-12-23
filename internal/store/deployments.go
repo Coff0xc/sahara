@@ -2,10 +2,185 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
+	"regexp"
+	"strings"
 	"time"
 )
+
+var scenarioIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
+
+var (
+	ErrScenarioAssignmentConflict = errors.New("scenario assignment version conflict")
+	ErrScenarioAssignmentMissing  = errors.New("scenario assignment missing")
+	ErrScenarioAssignmentInvalid  = errors.New("invalid scenario assignment")
+)
+
+// ScenarioAssignment combines administrator desired state and a node's latest
+// authenticated self-report. It is not remote attestation or path verification.
+type ScenarioAssignment struct {
+	ScenarioID       string  `json:"scenario_id"`
+	NodeID           string  `json:"node_id"`
+	DesiredRevision  int     `json:"desired_revision"`
+	DesiredSHA256    string  `json:"desired_sha256"`
+	Version          int     `json:"version"`
+	UpdatedAt        float64 `json:"updated_at"`
+	ReportedRevision int     `json:"reported_revision"`
+	ReportedSHA256   string  `json:"reported_sha256"`
+	ReportedAt       float64 `json:"reported_at"`
+	AppliedRevision  int     `json:"applied_revision"`
+	AppliedSHA256    string  `json:"applied_sha256"`
+	AppliedAt        float64 `json:"applied_at"`
+	Applied          bool    `json:"applied"`
+	Verified         bool    `json:"verified"`
+	Verification     string  `json:"verification"`
+}
+
+func validScenarioDigest(value string) bool {
+	if len(value) != sha256.Size*2 {
+		return false
+	}
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(decoded) == sha256.Size && strings.ToLower(value) == value
+}
+
+// AssignScenarioDesired records one desired scenario revision for an active
+// registered node. Creation uses expectedVersion=0; updates require the exact
+// current version and a strictly higher scenario revision.
+func (value *Store) AssignScenarioDesired(ctx context.Context, scenarioID, nodeID string, revision int, digest string, expectedVersion int) (ScenarioAssignment, error) {
+	if !scenarioIDPattern.MatchString(scenarioID) || nodeID == "" || revision < 1 || expectedVersion < 0 || !validScenarioDigest(digest) {
+		return ScenarioAssignment{}, ErrScenarioAssignmentInvalid
+	}
+	var result ScenarioAssignment
+	err := value.Write(ctx, func(tx *sql.Tx) error {
+		var active int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM nodes WHERE id=? AND revoked=0", nodeID).Scan(&active); err != nil {
+			return err
+		}
+		if active != 1 {
+			return ErrScenarioAssignmentMissing
+		}
+		now := float64(time.Now().UnixNano()) / 1e9
+		var currentRevision, currentVersion int
+		err := tx.QueryRowContext(ctx, `SELECT desired_revision,version FROM scenario_assignments
+          WHERE scenario_id=? AND node_id=?`, scenarioID, nodeID).Scan(&currentRevision, &currentVersion)
+		if errors.Is(err, sql.ErrNoRows) {
+			if expectedVersion != 0 {
+				return ErrScenarioAssignmentConflict
+			}
+			result = ScenarioAssignment{ScenarioID: scenarioID, NodeID: nodeID, DesiredRevision: revision, DesiredSHA256: digest, Version: 1, UpdatedAt: now, Verification: "unavailable_without_path_evidence"}
+			_, err = tx.ExecContext(ctx, `INSERT INTO scenario_assignments(scenario_id,node_id,desired_revision,desired_sha256,version,updated)
+              VALUES(?,?,?,?,1,?)`, scenarioID, nodeID, revision, digest, now)
+		} else if err != nil {
+			return err
+		} else {
+			if expectedVersion != currentVersion || revision <= currentRevision {
+				return ErrScenarioAssignmentConflict
+			}
+			result = ScenarioAssignment{ScenarioID: scenarioID, NodeID: nodeID, DesiredRevision: revision, DesiredSHA256: digest, Version: currentVersion + 1, UpdatedAt: now, Verification: "unavailable_without_path_evidence"}
+			var update sql.Result
+			update, err = tx.ExecContext(ctx, `UPDATE scenario_assignments SET desired_revision=?,desired_sha256=?,version=?,updated=?,
+              reported_revision=0,reported_sha256='',reported_at=0,applied_revision=0,applied_sha256='',applied_at=0
+              WHERE scenario_id=? AND node_id=? AND version=?`, revision, digest, result.Version, now, scenarioID, nodeID, currentVersion)
+			if err == nil {
+				var changed int64
+				changed, err = update.RowsAffected()
+				if err == nil && changed != 1 {
+					return ErrScenarioAssignmentConflict
+				}
+			}
+		}
+		if err != nil {
+			return err
+		}
+		return value.Audit(ctx, tx, "scenario_desired_assigned", map[string]any{
+			"scenario_id": scenarioID, "node_id": nodeID, "revision": revision, "sha256": digest, "version": result.Version,
+		})
+	})
+	return result, err
+}
+
+// ReportScenarioLoaded attributes the report to the authenticated node ID; a
+// stale revision or wrong digest is retained as reported state but not applied.
+func (value *Store) ReportScenarioLoaded(ctx context.Context, scenarioID, nodeID string, revision int, digest string) (ScenarioAssignment, error) {
+	if !scenarioIDPattern.MatchString(scenarioID) || nodeID == "" || revision < 1 || !validScenarioDigest(digest) {
+		return ScenarioAssignment{}, ErrScenarioAssignmentInvalid
+	}
+	var result ScenarioAssignment
+	err := value.Write(ctx, func(tx *sql.Tx) error {
+		var active int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM nodes WHERE id=? AND revoked=0", nodeID).Scan(&active); err != nil {
+			return err
+		}
+		if active != 1 {
+			return ErrScenarioAssignmentMissing
+		}
+		var desiredRevision, version, reportedRevision, appliedRevision int
+		var desiredDigest, reportedDigest, appliedDigest string
+		var updated, appliedAt float64
+		if err := tx.QueryRowContext(ctx, `SELECT desired_revision,desired_sha256,version,updated,reported_revision,reported_sha256,applied_revision,applied_sha256,applied_at
+          FROM scenario_assignments WHERE scenario_id=? AND node_id=?`, scenarioID, nodeID).Scan(&desiredRevision, &desiredDigest, &version, &updated, &reportedRevision, &reportedDigest, &appliedRevision, &appliedDigest, &appliedAt); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrScenarioAssignmentMissing
+			}
+			return err
+		}
+		if revision < reportedRevision || (revision == reportedRevision && reportedDigest != "" && digest != reportedDigest && digest != desiredDigest) {
+			return ErrScenarioAssignmentConflict
+		}
+		now := float64(time.Now().UnixNano()) / 1e9
+		matched := revision == desiredRevision && digest == desiredDigest
+		if matched {
+			if appliedRevision != revision || appliedDigest != digest {
+				appliedAt = now
+			}
+			appliedRevision, appliedDigest = revision, digest
+		} else {
+			appliedRevision, appliedDigest, appliedAt = 0, "", 0
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE scenario_assignments SET reported_revision=?,reported_sha256=?,reported_at=?,
+          applied_revision=?,applied_sha256=?,applied_at=? WHERE scenario_id=? AND node_id=? AND version=?`,
+			revision, digest, now, appliedRevision, appliedDigest, appliedAt, scenarioID, nodeID, version)
+		if err != nil {
+			return err
+		}
+		result = ScenarioAssignment{ScenarioID: scenarioID, NodeID: nodeID, DesiredRevision: desiredRevision, DesiredSHA256: desiredDigest, Version: version, UpdatedAt: updated, ReportedRevision: revision, ReportedSHA256: digest, ReportedAt: now, AppliedRevision: appliedRevision, AppliedSHA256: appliedDigest, AppliedAt: appliedAt, Applied: matched, Verification: "unavailable_without_path_evidence"}
+		return nil
+	})
+	return result, err
+}
+
+func (value *Store) ScenarioAssignments(ctx context.Context, scenarioID string) ([]ScenarioAssignment, error) {
+	if scenarioID != "" && !scenarioIDPattern.MatchString(scenarioID) {
+		return nil, ErrScenarioAssignmentInvalid
+	}
+	query := `SELECT scenario_id,node_id,desired_revision,desired_sha256,version,updated,reported_revision,reported_sha256,reported_at,applied_revision,applied_sha256,applied_at FROM scenario_assignments`
+	args := []any{}
+	if scenarioID != "" {
+		query += " WHERE scenario_id=?"
+		args = append(args, scenarioID)
+	}
+	query += " ORDER BY scenario_id,node_id"
+	rows, err := value.DB.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ScenarioAssignment{}
+	for rows.Next() {
+		var item ScenarioAssignment
+		if err := rows.Scan(&item.ScenarioID, &item.NodeID, &item.DesiredRevision, &item.DesiredSHA256, &item.Version, &item.UpdatedAt, &item.ReportedRevision, &item.ReportedSHA256, &item.ReportedAt, &item.AppliedRevision, &item.AppliedSHA256, &item.AppliedAt); err != nil {
+			return nil, err
+		}
+		item.Applied = item.AppliedRevision == item.DesiredRevision && item.AppliedSHA256 == item.DesiredSHA256
+		item.Verification = "unavailable_without_path_evidence"
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
 
 // DeploymentStage names an independently recorded deployment fact. Registering
 // a node is not deployment; each stage is proven separately.

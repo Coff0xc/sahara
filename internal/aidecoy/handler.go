@@ -47,6 +47,11 @@ type Event struct {
 	OccurredAt       time.Time `json:"occurred_at"`
 }
 
+// ErrRecorderCapacity reports that durable observation storage reached its
+// configured hard limit. Recorders must keep accepted evidence and reject only
+// new event IDs with this sentinel.
+var ErrRecorderCapacity = errors.New("observation recorder capacity reached")
+
 // Record must commit to durable storage (or a durable outbox), honor ctx, and
 // return an error on capacity or persistence failures. Success is not delivery.
 type Recorder interface {
@@ -247,6 +252,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.config.Recorder.Record(ctx, event); err != nil {
+		if errors.Is(err, ErrRecorderCapacity) {
+			writeError(w, 503, "journal_capacity_reached", "Evidence storage is full.")
+			return
+		}
 		writeError(w, 503, "recording_unavailable", "Service temporarily unavailable.")
 		return
 	}

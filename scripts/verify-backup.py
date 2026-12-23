@@ -18,7 +18,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "deploy"))
 from backup_support import (BackupError, DATABASES, command, copy_regular,
-                            copy_tree, db_summary, digest, no_symlinks,
+                            copy_tree, database_services, db_summary, digest, no_symlinks,
                             private_dir, read_manifest, require,
                             relative_file, write_json)
 
@@ -64,6 +64,24 @@ def outbox_result(output: str, expected_observations: int) -> dict:
             "key_pairing": "verified" if encrypted else "not_tested"}
 
 
+def manifest_databases(manifest: dict) -> dict[str, str]:
+    """Validate and return the exact supported service topology in a manifest."""
+    require(isinstance(manifest.get("databases"), dict), "invalid_database_topology")
+    selected = database_services(manifest["databases"].keys())
+    require(isinstance(manifest.get("volumes"), dict) and
+            set(manifest["volumes"]) == set(selected),
+            "backup_service_topology_mismatch")
+    expected_files = {"databases/" + service + ".db" for service in selected}
+    actual_files = {path for path in manifest["files"] if path.startswith("databases/")}
+    require(actual_files == expected_files, "database_inventory_mismatch")
+    return selected
+
+
+def outbox_services_for(databases: dict[str, str]) -> tuple[str, ...]:
+    return tuple(service for service in ("sensor", "terminal", "public-ai")
+                 if service in databases)
+
+
 def verify(args) -> dict:
     require(sys.platform == "linux" and os.geteuid() == 0, "linux_root_required")
     os.umask(0o077)
@@ -72,8 +90,10 @@ def verify(args) -> dict:
     if args.manifest_sha256:
         require(hmac.compare_digest(before, args.manifest_sha256), "external_manifest_checkpoint_mismatch")
     manifest = read_manifest(backup)
+    selected_databases = manifest_databases(manifest)
+    expected_database_files = {"databases/" + service + ".db" for service in selected_databases}
     required = {"secrets/hub.env", "secrets/node.env", "secrets/aidecoy.env", "configuration/release.env", "hostkeys/ssh_host_ed25519_key"}
-    required.update("databases/" + s + ".db" for s in DATABASES)
+    required.update(expected_database_files)
     scenario_relative = manifest.get("scenario_directory", "")
     scenario_path = relative_file(backup, scenario_relative)
     require(scenario_path.is_relative_to(backup / "secrets") and scenario_path != backup / "secrets", "invalid_scenario_directory")
@@ -99,11 +119,11 @@ def verify(args) -> dict:
         if manifest.get("admin_tls_included"):
             copy_tree(backup / "admin-tls", destination / "admin-tls")
         (destination / "inputs").mkdir(mode=0o700)
-        for service in DATABASES:
+        for service in selected_databases:
             source = backup / "databases" / (service + ".db")
             require(db_summary(source, service) == {key: manifest["databases"][service][key] for key in ("user_version", "counts")}, "database_summary_mismatch")
             copy_regular(source, destination / "inputs" / (service + ".db"), 8 << 30)
-        result["checks"].append("file_hashes_and_four_sqlite_integrity_checks")
+        result["checks"].append("file_hashes_and_all_selected_sqlite_integrity_checks")
         hub = destination / "secrets" / "hub.env"
         ai = destination / "secrets" / "aidecoy.env"
         scenario_container = "/restore/" + scenario_relative
@@ -117,7 +137,8 @@ def verify(args) -> dict:
         application(image, destination, ai, ["ai-verify", "--database", "/restore/aidecoy/ai-events.db"], args.timeout)
         result["checks"].append("all_ai_events_decrypted_and_authenticated")
         node = destination / "secrets" / "node.env"
-        for service in ("sensor", "terminal"):
+        outbox_services = outbox_services_for(selected_databases)
+        for service in outbox_services:
             (destination / service).mkdir(mode=0o700)
             target = destination / service / DATABASES[service]
             copy_regular(destination / "inputs" / (service + ".db"), target, 8 << 30)
@@ -129,7 +150,7 @@ def verify(args) -> dict:
                 # Saved pre-keyring images retain their original CLI contract.
                 output = application(image, destination, node, verify_args, args.timeout)
             result["outboxes"][service] = outbox_result(output, manifest["databases"][service]["counts"]["outbox"])
-        result["checks"].append("two_outboxes_structure_identity_and_available_evidence")
+        result["checks"].append("selected_outboxes_structure_identity_and_available_evidence")
         copy_regular(destination / "hostkeys" / "ssh_host_ed25519_key", destination / "terminal" / "ssh_host_ed25519_key", 65536)
         legacy = destination / "hostkeys" / "ssh_host_rsa_key"
         if legacy.exists():
@@ -139,7 +160,7 @@ def verify(args) -> dict:
             command(["ssh-keygen", "-y", "-P", "", "-f", str(target / "ssh_host_rsa_key")])
         command(["ssh-keygen", "-y", "-P", "", "-f", str(destination / "terminal" / "ssh_host_ed25519_key")])
         result["checks"].append("ssh_private_key_parse_and_exact_copy")
-        for service, filename in DATABASES.items():
+        for service, filename in selected_databases.items():
             require(db_summary(destination / service / filename, service)["counts"] == manifest["databases"][service]["counts"], "restored_database_count_mismatch")
         # Rehash after use so changes to the input backup cannot silently pass.
         read_manifest(backup)

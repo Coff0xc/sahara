@@ -3,6 +3,8 @@
 How to run Sahara on **your** machines. Replace `HUB_HOST` with a hostname
 you administer. This file never names a live deployment.
 
+For every command, flag, key source and write boundary, use the [CLI reference](cli.md). Environment defaults and loading rules are in [configuration](configuration.md); control routes are in the [management API reference](management-api.md).
+
 ## 0. Prove it on the build machine
 
 ```bash
@@ -94,3 +96,20 @@ go run ./cmd/sahara scenario generate --spec spec.json --output out/
 - Expose admin / AI-upstream loopback ports on the public Internet.
 - Call `suspected_agent` a confirmed AI.
 - Call `delivery_written` “the client read the body.”
+
+## 7. Agent boundary trial smoke
+
+For the controlled control/treatment evidence plane, use the dedicated guide:
+
+- [中文完整指南](agent-boundary-trials.zh-CN.md)
+- [Trial protocol v1](trial-protocol-v1.md)
+- [Trial operations](trial-operations.md)
+
+Synthetic format check:
+
+```bash
+./sahara trial run --mode selftest --output synthetic-trial.json
+./sahara trial verify synthetic-trial.json
+```
+
+The self-test is serialization and verification only. A production result requires an operator-provisioned capability and observations emitted by a real controlled runtime.

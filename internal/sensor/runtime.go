@@ -97,18 +97,23 @@ type Runtime struct {
 	listening                  atomic.Bool
 	controlRefreshes           atomic.Uint64
 
-	operation        chan struct{}
-	replaySlot       int
-	waitingMu        sync.Mutex
-	waiting          map[uuid.UUID]chan model.Reply
-	stateMu          sync.RWMutex
-	policy           model.Policy
-	seen             time.Time
-	directives       map[string]Directive
-	narrativePack    *narrative.Pack
-	narrativeProfile string
-	scenarioBundle   *scenario.Bundle
-	scenarioRoleID   string
+	operation         chan struct{}
+	replaySlot        int
+	waitingMu         sync.Mutex
+	waiting           map[uuid.UUID]chan model.Reply
+	stateMu           sync.RWMutex
+	policy            model.Policy
+	seen              time.Time
+	policySource      string
+	scenarioSHA256    string
+	scenarioID        string
+	scenarioRevision  int
+	cachedPolicyValid bool
+	directives        map[string]Directive
+	narrativePack     *narrative.Pack
+	narrativeProfile  string
+	scenarioBundle    *scenario.Bundle
+	scenarioRoleID    string
 
 	metricsMu sync.Mutex
 	now       func() time.Time
@@ -149,12 +154,14 @@ func New(ctx context.Context, cfg config.Config, outboxName string) (*Runtime, e
 		Persona: scene,
 		Client:  client, Limiter: delivery.NewRateLimiter(cfg.RequestsPerMinute),
 		policy: model.Policy{Version: 1, Mode: "paused"}, directives: map[string]Directive{},
+		policySource: "cold", scenarioSHA256: noScenarioDigest(),
 		now: time.Now, operation: make(chan struct{}, 1), waiting: map[uuid.UUID]chan model.Reply{},
 	}
 	if err := value.buildNarrativeLocked(""); err != nil {
 		_ = outbox.Close()
 		return nil, err
 	}
+	value.restoreCachedPolicy()
 	return value, nil
 }
 
@@ -162,6 +169,15 @@ func New(ctx context.Context, cfg config.Config, outboxName string) (*Runtime, e
 func (value *Runtime) ActiveNarrative() *narrative.Pack {
 	value.stateMu.RLock()
 	defer value.stateMu.RUnlock()
+	now := time.Now()
+	if value.now != nil {
+		now = value.now()
+	}
+	age := now.Sub(value.seen)
+	if value.policySource != "control" || age < 0 || age > policyStaleAfter ||
+		(value.policy.ExpiresAt != nil && *value.policy.ExpiresAt <= float64(now.Unix())) {
+		return nil
+	}
 	return value.narrativePack
 }
 
@@ -202,15 +218,108 @@ func (value *Runtime) buildNarrativeLocked(policyProfile string) error {
 // narrative profiles enabled at startup or via control policy hot-reload
 // include synthetic bundle keys without mutating the node Persona.
 func (value *Runtime) SetScenarioBundle(bundle *scenario.Bundle, roleID string) error {
+	digest := noScenarioDigest()
+	scenarioID := ""
+	scenarioRevision := 0
+	var credentials []scenario.Credential
+	if bundle != nil {
+		computed, err := scenario.BundleDigest(bundle)
+		if err != nil {
+			return errors.New("cannot fingerprint validated scenario bundle")
+		}
+		digest = computed
+		scenarioID = bundle.Spec.ID
+		scenarioRevision = bundle.Spec.Revision
+		credentials = append([]scenario.Credential(nil), bundle.Credentials...)
+	}
+	value.stateMu.Lock()
+	now := time.Now()
+	if value.now != nil {
+		now = value.now()
+	}
+	wasControlFresh := value.policySource == "control" && now.Sub(value.seen) >= 0 && now.Sub(value.seen) <= policyStaleAfter &&
+		(value.policy.ExpiresAt == nil || *value.policy.ExpiresAt > float64(now.Unix()))
+	value.scenarioBundle = bundle
+	value.scenarioRoleID = roleID
+	value.scenarioSHA256 = digest
+	value.scenarioID = scenarioID
+	value.scenarioRevision = scenarioRevision
+	value.Credentials = credentials
+	value.cachedPolicyValid = false
+	if !wasControlFresh {
+		value.policy = model.Policy{Version: 1, Mode: "paused"}
+		value.seen = time.Time{}
+		value.policySource = "cold"
+		value.cachedPolicyValid = false
+		value.directives = map[string]Directive{}
+		if record, err := value.readPolicyCache(now); err == nil {
+			value.policy = record.Policy
+			value.seen = time.Unix(record.SavedAt, 0)
+			value.policySource = "cache"
+			value.cachedPolicyValid = true
+		}
+	}
+	err := value.buildNarrativeLocked(value.policy.NarrativeProfile)
+	policy, savedAt := value.policy, value.seen
+	value.stateMu.Unlock()
+	if err == nil && wasControlFresh && value.Config.NodeID != "" {
+		cacheErr := value.persistPolicyCache(policy, savedAt)
+		value.stateMu.Lock()
+		value.cachedPolicyValid = cacheErr == nil
+		value.stateMu.Unlock()
+	}
+	return err
+}
+
+// SetLoadedScenario binds the digest and revision for an already validated
+// bundle. Terminal runtime setup uses this without changing role credentials.
+func (value *Runtime) SetLoadedScenario(bundle *scenario.Bundle) error {
 	if bundle == nil {
 		return nil
 	}
-	value.Credentials = append([]scenario.Credential(nil), bundle.Credentials...)
+	digest, err := scenario.BundleDigest(bundle)
+	if err != nil {
+		return errors.New("cannot fingerprint validated scenario bundle")
+	}
 	value.stateMu.Lock()
-	defer value.stateMu.Unlock()
-	value.scenarioBundle = bundle
-	value.scenarioRoleID = roleID
-	return value.buildNarrativeLocked(value.policy.NarrativeProfile)
+	now := time.Now()
+	if value.now != nil {
+		now = value.now()
+	}
+	wasControlFresh := value.policySource == "control" && now.Sub(value.seen) >= 0 && now.Sub(value.seen) <= policyStaleAfter &&
+		(value.policy.ExpiresAt == nil || *value.policy.ExpiresAt > float64(now.Unix()))
+	value.scenarioSHA256 = digest
+	value.scenarioID = bundle.Spec.ID
+	value.scenarioRevision = bundle.Spec.Revision
+	value.cachedPolicyValid = false
+	if !wasControlFresh {
+		value.policy = model.Policy{Version: 1, Mode: "paused"}
+		value.seen = time.Time{}
+		value.policySource = "cold"
+		value.cachedPolicyValid = false
+		value.directives = map[string]Directive{}
+		if record, err := value.readPolicyCache(now); err == nil {
+			value.policy = record.Policy
+			value.seen = time.Unix(record.SavedAt, 0)
+			value.policySource = "cache"
+			value.cachedPolicyValid = true
+		}
+	}
+	policy, savedAt := value.policy, value.seen
+	value.stateMu.Unlock()
+	if wasControlFresh && value.Config.NodeID != "" {
+		cacheErr := value.persistPolicyCache(policy, savedAt)
+		value.stateMu.Lock()
+		value.cachedPolicyValid = cacheErr == nil
+		value.stateMu.Unlock()
+	}
+	return nil
+}
+
+func (value *Runtime) loadedScenarioIdentity() (string, int, string) {
+	value.stateMu.RLock()
+	defer value.stateMu.RUnlock()
+	return value.scenarioID, value.scenarioRevision, value.scenarioSHA256
 }
 
 func NewHTTP(ctx context.Context, cfg config.Config) (*Runtime, error) {
@@ -345,7 +454,19 @@ func (value *Runtime) Synchronize(ctx context.Context) error {
 	value.policy = policy
 	value.directives = directives
 	value.seen = value.now()
+	value.policySource = "control"
+	value.cachedPolicyValid = false
+	savedAt := value.seen
 	value.stateMu.Unlock()
+	if value.Config.NodeID != "" {
+		if err := value.persistPolicyCache(policy, savedAt); err != nil {
+			slog.Warn("node_policy_cache_write_failed", "component", "sensor", "error_class", "storage")
+		} else {
+			value.stateMu.Lock()
+			value.cachedPolicyValid = true
+			value.stateMu.Unlock()
+		}
+	}
 	value.controlRefreshes.Add(1)
 	// Updating policy before replay lets a throttled evidence endpoint recover a paused node.
 	flushErr := value.flushLocked(ctx)
@@ -358,9 +479,35 @@ func (value *Runtime) Synchronize(ctx context.Context) error {
 		heartbeatErr = writeHeartbeat(remaining)
 	}
 	if terminal != nil {
-		return errors.Join(flushErr, heartbeatErr, value.writeTerminalHealth(ctx, remaining))
+		terminalErr := value.writeTerminalHealth(ctx, remaining)
+		value.reportLoadedScenario(ctx)
+		return errors.Join(flushErr, heartbeatErr, terminalErr)
 	}
+	value.reportLoadedScenario(ctx)
 	return errors.Join(flushErr, heartbeatErr)
+}
+
+type scenarioLoadedReport struct {
+	ScenarioID string `json:"scenario_id"`
+	Revision   int    `json:"revision"`
+	SHA256     string `json:"sha256"`
+}
+
+// reportLoadedScenario is best-effort and does not block policy refresh or
+// durable event delivery when no admin assignment exists.
+func (value *Runtime) reportLoadedScenario(ctx context.Context) {
+	scenarioID, revision, digest := value.loadedScenarioIdentity()
+	if scenarioID == "" {
+		return
+	}
+	body, err := json.Marshal(scenarioLoadedReport{ScenarioID: scenarioID, Revision: revision, SHA256: digest})
+	if err != nil {
+		slog.Warn("scenario_deployment_report_failed", "component", "sensor", "error_class", "encode")
+		return
+	}
+	if _, err := value.controlRequest(ctx, http.MethodPost, "/internal/v1/scenario/report", body); err != nil {
+		slog.Warn("scenario_deployment_report_failed", "component", "sensor", "error_class", "control")
+	}
 }
 
 func validPolicy(value model.Policy) bool {
@@ -655,17 +802,76 @@ func (value *Runtime) BlockedRef(peerRef string) bool {
 func (value *Runtime) Policy() (model.Policy, bool) {
 	value.stateMu.RLock()
 	defer value.stateMu.RUnlock()
-	return value.policy, value.now().Sub(value.seen) <= policyStaleAfter
+	age := value.now().Sub(value.seen)
+	if value.policySource == "control" && age >= 0 && age <= policyStaleAfter {
+		if value.policy.ExpiresAt == nil || *value.policy.ExpiresAt > float64(value.now().Unix()) {
+			return value.policy, true
+		}
+	}
+	if value.cachedPolicyValid && age >= 0 && age <= policyCacheMaxAge &&
+		(value.policy.ExpiresAt == nil || *value.policy.ExpiresAt > float64(value.now().Unix())) {
+		return conservativePolicy(value.policy), true
+	}
+	return model.Policy{Version: max(1, value.policy.Version), Mode: "paused"}, false
 }
 
 func (value *Runtime) Paused() bool {
 	policy, fresh := value.Policy()
-	return !fresh || policy.Mode == "paused"
+	return !fresh || !value.ControlFresh() || policy.Mode == "paused"
 }
 
 func (value *Runtime) Healthy() bool {
-	_, fresh := value.Policy()
-	return fresh && value.Inflight.Load() < 64
+	return value.ControlFresh() && value.Inflight.Load() < 64
+}
+
+// ControlFresh is true only for a recently validated live control response.
+// A valid cached policy is a degraded safety hint, never control-plane health.
+func (value *Runtime) ControlFresh() bool {
+	value.stateMu.RLock()
+	defer value.stateMu.RUnlock()
+	age := value.now().Sub(value.seen)
+	return value.policySource == "control" && age >= 0 && age <= policyStaleAfter &&
+		(value.policy.ExpiresAt == nil || *value.policy.ExpiresAt > float64(value.now().Unix()))
+}
+
+func (value *Runtime) PolicySource() string {
+	value.stateMu.RLock()
+	defer value.stateMu.RUnlock()
+	age := value.now().Sub(value.seen)
+	usable := age >= 0 && age <= policyCacheMaxAge &&
+		(value.policy.ExpiresAt == nil || *value.policy.ExpiresAt > float64(value.now().Unix()))
+	if value.policySource == "control" && value.now().Sub(value.seen) > policyStaleAfter &&
+		usable && value.cachedPolicyValid {
+		return "cache"
+	}
+	if value.policySource == "cache" && !usable {
+		return "expired"
+	}
+	if value.policySource == "control" && !value.ControlFreshLocked() {
+		return "stale"
+	}
+	return value.policySource
+}
+
+func (value *Runtime) ControlFreshLocked() bool {
+	age := value.now().Sub(value.seen)
+	return value.policySource == "control" && age >= 0 && age <= policyStaleAfter &&
+		(value.policy.ExpiresAt == nil || *value.policy.ExpiresAt > float64(value.now().Unix()))
+}
+
+func (value *Runtime) restoreCachedPolicy() {
+	record, err := value.readPolicyCache(value.now())
+	if err != nil {
+		return
+	}
+	value.stateMu.Lock()
+	value.policy = record.Policy
+	value.seen = time.Unix(record.SavedAt, 0)
+	value.policySource = "cache"
+	value.cachedPolicyValid = true
+	value.directives = map[string]Directive{}
+	_ = value.buildNarrativeLocked("")
+	value.stateMu.Unlock()
 }
 
 func (value *Runtime) MetricsSnapshot() Metrics {

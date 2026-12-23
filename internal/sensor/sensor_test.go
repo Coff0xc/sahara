@@ -21,6 +21,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/fernet"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/privacy"
+	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
@@ -48,6 +49,64 @@ func TestTerminalSynchronizationPublishesHealthSnapshot(t *testing.T) {
 	}
 	if health.Pending != 0 || health.Updated <= 0 {
 		t.Fatalf("invalid terminal health: %+v", health)
+	}
+}
+
+func TestSynchronizationReportsLoadedScenarioIdentity(t *testing.T) {
+	fixture := newSensorFixture(t, false, 120)
+	now := time.Now().UTC()
+	bundle, err := scenario.Generate(scenario.Spec{
+		SchemaVersion: scenario.SchemaVersion, ID: "atlas", Revision: 3, ProjectName: "Atlas",
+		BaseURL: "https://api.example.test/v1", ModelID: "atlas-model",
+		Roles:      []scenario.Role{{ID: "web", Kind: "web"}, {ID: "ai", Kind: "ai"}},
+		Placements: []scenario.Placement{{ID: "web-key", RoleID: "web", Path: "/config/application.env", ExpiresAt: now.Add(time.Hour)}},
+	}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.runtime.SetScenarioBundle(bundle, "web"); err != nil {
+		t.Fatal(err)
+	}
+	digest, err := scenario.BundleDigest(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reports := 0
+	hub := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Authorization") != "Bearer "+fixture.runtime.Config.SensorToken {
+			http.Error(writer, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		switch request.URL.Path {
+		case "/internal/v1/heartbeat":
+			_ = json.NewEncoder(writer).Encode(map[string]string{"status": "ok"})
+		case "/internal/v1/policy":
+			_ = json.NewEncoder(writer).Encode(model.Policy{Version: 1, Mode: "observe", SamplePercent: 100})
+		case "/internal/v1/directives":
+			_ = json.NewEncoder(writer).Encode(map[string]any{"items": []any{}, "server_time": model.Epoch(time.Now())})
+		case "/internal/v1/scenario/report":
+			var report scenarioLoadedReport
+			if err := json.NewDecoder(request.Body).Decode(&report); err != nil {
+				t.Errorf("scenario report JSON: %v", err)
+				return
+			}
+			if report.ScenarioID != "atlas" || report.Revision != 3 || report.SHA256 != digest {
+				t.Errorf("scenario report identity: %+v digest=%s", report, digest)
+			}
+			reports++
+			_ = json.NewEncoder(writer).Encode(map[string]any{"assigned": false, "applied": false, "verified": false})
+		default:
+			http.NotFound(writer, request)
+		}
+	}))
+	defer hub.Close()
+	fixture.runtime.Config.ControlURL = hub.URL
+	if err := fixture.runtime.Synchronize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if reports != 1 {
+		t.Fatalf("loaded scenario report count=%d", reports)
 	}
 }
 

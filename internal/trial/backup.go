@@ -236,12 +236,6 @@ func vacuumInto(ctx context.Context, database *sql.DB, destination string) error
 	return nil
 }
 
-func removeSQLiteFiles(path string) {
-	_ = os.Remove(path)
-	_ = os.Remove(path + "-wal")
-	_ = os.Remove(path + "-shm")
-}
-
 func syncTrialDirectory(path string) error {
 	if runtime.GOOS == "windows" {
 		return nil

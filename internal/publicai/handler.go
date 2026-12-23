@@ -291,8 +291,12 @@ func (value *Server) streamChat(writer http.ResponseWriter, answer string, promp
 	writeChunk(map[string]any{"role": "assistant", "content": ""}, nil)
 	writeChunk(map[string]any{"content": answer}, nil)
 	writeChunk(map[string]any{}, "stop")
-	usage, _ := json.Marshal(map[string]any{"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion})
-	_, _ = writer.Write([]byte("data: {\"usage\":" + string(usage) + "}\n\ndata: [DONE]\n\n"))
+	usage, _ := json.Marshal(map[string]any{
+		"id": id, "object": "chat.completion.chunk", "created": value.now().Unix(), "model": value.Config.Model,
+		"choices": []any{},
+		"usage":   map[string]any{"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion},
+	})
+	_, _ = writer.Write([]byte("data: " + string(usage) + "\n\ndata: [DONE]\n\n"))
 	if flusher, ok := writer.(http.Flusher); ok {
 		flusher.Flush()
 	}

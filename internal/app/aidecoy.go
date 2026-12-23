@@ -155,6 +155,9 @@ func loadTerminalScenario(runtime *sensor.Runtime, file string, roleID string) (
 			planted = append(planted, cred)
 		}
 	}
+	if err := runtime.SetLoadedScenario(bundle); err != nil {
+		return nil, err
+	}
 	return planted, nil
 }
 
@@ -271,5 +274,24 @@ func runAIBackup(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		return err
 	}
 	_, err = fmt.Fprintln(stdout, "Created consistent AI journal backup; use ai-verify to check event integrity")
+	return err
+}
+
+func runAIMigrate(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("ai-migrate", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	database := flags.String("database", "", "full existing journal to preserve")
+	output := flags.String("output", "", "new expanded journal path; must not exist")
+	capacity := flags.Int("max-events", 0, "new hard capacity; must exceed the old capacity")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *database == "" || *output == "" || *capacity < 1 || flags.NArg() != 0 {
+		return errors.New("ai-migrate requires --database, --output, --max-events and no positional arguments")
+	}
+	if err := decoyjournal.MigrateCapacity(ctx, *database, *output, os.Getenv("TRAP_AIDECOY_EVIDENCE_KEY"), *capacity); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(stdout, "Created and verified a new AI journal with capacity %d. The source journal was retained; switch the writer separately.\n", *capacity)
 	return err
 }

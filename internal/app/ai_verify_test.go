@@ -78,3 +78,58 @@ func TestAIVerifyCLICompleteTamperedAndMissingKey(t *testing.T) {
 		t.Fatalf("tampered index accepted or printed success: %v", err)
 	}
 }
+
+func TestAIMigrateCLIUsesProcessKeyAndRetainsSource(t *testing.T) {
+	key, err := fernet.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	sourcePath := filepath.Join(root, "full.db")
+	destination := filepath.Join(root, "expanded.db")
+	journal, err := decoyjournal.Open(sourcePath, key, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := aidecoy.Event{
+		EventID: uuid.NewString(), ScenarioID: "migrate-test", ScenarioRevision: 1,
+		PlacementID: "config", CredentialID: "cred-migrate", Operation: "inference_requested", Outcome: "accepted",
+		RequestModel: "migrate-model", MessageCount: 1, PeerIP: "198.51.100.10",
+		RawRequestSHA256: strings.Repeat("b", 64), OccurredAt: time.Now().UTC(),
+	}
+	if err := journal.Record(context.Background(), event); err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.Close(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TRAP_AIDECOY_EVIDENCE_KEY", key)
+	var stdout, stderr bytes.Buffer
+	if err := Run(context.Background(), []string{"ai-migrate", "--database", sourcePath, "--output", destination, "--max-events", "10"}, &stdout, &stderr); err != nil {
+		t.Fatalf("ai-migrate: %v: %s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "source journal was retained") {
+		t.Fatalf("migration did not state cutover boundary: %s", stdout.String())
+	}
+	for _, secret := range []string{key, event.PeerIP, event.EventID} {
+		if strings.Contains(stdout.String()+stderr.String(), secret) {
+			t.Fatal("migration CLI disclosed a key or event detail")
+		}
+	}
+	newJournal, err := decoyjournal.Open(destination, key, 10)
+	if err != nil {
+		t.Fatalf("expanded journal did not open: %v", err)
+	}
+	defer newJournal.Close()
+	if got, err := newJournal.Get(context.Background(), event.EventID); err != nil || got != event {
+		t.Fatalf("migrated event mismatch: %+v err=%v", got, err)
+	}
+	original, err := decoyjournal.ReadOnly(sourcePath, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer original.Close()
+	if count, err := original.Verify(context.Background()); err != nil || count != 1 {
+		t.Fatalf("source changed: count=%d err=%v", count, err)
+	}
+}

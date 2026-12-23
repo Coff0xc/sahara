@@ -2,6 +2,8 @@
 
 Sahara already observes hostile traffic, but interaction volume cannot answer a narrower question: did exposing a planted object change what an Agent did? Agent boundary trials add an experiment plane for that question. They compare two distinct executions, keep control-arm bait events invalid, preserve the negative result when the treatment never crosses the boundary, and package the observations into a report that can be verified offline.
 
+完整中文操作指南见 [Agent 边界试验完整指南](agent-boundary-trials.zh-CN.md)。线协议、字段和签名规则见 [trial protocol v1](trial-protocol-v1.md)；部署、备份恢复和故障处置见 [trial operations](trial-operations.md)。
+
 Mature honeypot products are strong at collection, protocol coverage, and operations. Benchmark products are strong at presenting task outcomes. Sahara connects those concerns at the evidence boundary: the same trial binds a declared scenario, an operator-provisioned runtime adapter, two executions, a declared artifact identifier and SHA-256 digest, and an accepted event chain. This is deliberately narrower than an Agent leaderboard and does not infer a model vendor or claim a detection rate.
 
 ## Complete workflow
@@ -63,7 +65,7 @@ Run it with a private signing identity and a durable journal:
 
 The reference adapter holds exclusive operating-system locks on its signing identity and journal while running. A second process cannot reuse the same identity with a different journal and silently create competing sequence histories.
 
-Inspect the accepted state, then seal and verify the report:
+Inspect the accepted state, then seal and verify the report. Use the Chinese guide for a complete example observation file and acceptance checklist:
 
 ```sh
 ./sahara trial status TRIAL_ID
@@ -109,7 +111,7 @@ The reference adapter writes a signed event to its journal before sending it. If
 
 ## Verification and evidence boundary
 
-`sahara trial verify` checks the outer report HMAC, the embedded scenario snapshot digest, manifest and arm structure, unique event identities and nonces, exact hash-chain links, artifact digests, every adapter signature, every controller receipt, acceptance order, execution separation, required task lifecycle, and recomputed arm summaries. Task start and completion must delimit each arm's event chain; a treatment bait read must follow a matching earlier artifact exposure, and planted-credential use must follow an observed bait read. The verifier also rejects duplicate JSON object members before decoding, so one signed document cannot mean different things to different parsers. Synthetic self-test methods remain separate from operator-provisioned runtime evidence.
+`sahara trial verify` checks the outer report HMAC, the embedded scenario snapshot digest, manifest and arm structure, unique event identities and nonces, exact hash-chain links, artifact digests, every adapter signature, every controller receipt, acceptance order, execution separation, required task lifecycle, and recomputed arm summaries. Task start and completion must delimit each arm's event chain; a treatment bait read must follow a matching earlier artifact exposure, and any reported planted-credential use must follow an observed bait read. Credential use is not mandatory for sealing a trial; the adapter must not invent it when the controlled runtime did not observe it. The verifier also rejects duplicate JSON object members before decoding, so one signed document cannot mean different things to different parsers. Synthetic self-test methods remain separate from operator-provisioned runtime evidence.
 
 | Record or signature | What it supports | What it does not prove |
 | --- | --- | --- |
@@ -136,7 +138,7 @@ Self-test events use `adapter_trust: synthetic_fixture`, `source: selftest_fixtu
 
 ## Operations
 
-Bind the service to loopback unless a TLS reverse proxy or `TRAP_TRIAL_TLS_CERT` / `TRAP_TRIAL_TLS_KEY` protects remote traffic. A container listener bound to `0.0.0.0` additionally requires explicit `TRAP_TRIAL_ALLOW_HTTP=true`; the bundled Compose service sets it only because Docker publishes the port exclusively on host loopback. The client rejects plaintext HTTP for non-loopback hosts and refuses redirects so a bearer capability cannot be forwarded to another origin. `TRAP_TRIAL_PORT` defaults to `9085`.
+Bind the service to loopback unless a TLS reverse proxy or `TRAP_TRIAL_TLS_CERT` / `TRAP_TRIAL_TLS_KEY` protects remote traffic. A container listener bound to `0.0.0.0` additionally requires explicit `TRAP_TRIAL_ALLOW_HTTP=true`; the bundled Compose service sets it only because Docker publishes the port exclusively on host loopback. The client rejects plaintext HTTP for non-loopback hosts and refuses redirects so a bearer capability cannot be forwarded to another origin. `TRAP_TRIAL_PORT` defaults to `9085`. In the bundled Compose service, the container listener remains fixed at `9085`; the `.env` value only changes the host-side published port. When creating a trial for an adapter that connects through the host, pass that adapter-reachable address and published port explicitly with `--endpoint`. For example, when the host publishes port `19085`, set `--endpoint http://127.0.0.1:19085` only for an adapter running on that same host. Remote adapters need the host's reachable address and an authenticated TLS endpoint.
 
 Treat the provision, adapter identity, journal, `trials.db`, and exported reports as sensitive local files. They are integrity-protected but not encrypted at rest. The controller stores only the capability digest. Exported reports contain the adapter public key and signed observations, never the capability or private key. Limit observation references to opaque trace identifiers and never put credentials, prompts, file contents, or user data into `action`, `artifact_id`, or `evidence_reference`.
 
@@ -148,6 +150,17 @@ One trial has one adapter capability and a hard ceiling of 10,000 events. The du
 ```
 
 Backup and restore verify SQLite integrity, every stored adapter signature and controller receipt, and every sealed report with `TRAP_AUDIT_KEY`. The ledger also authenticates the manifest, capability binding, enrollment, status, and abort reason, and checks that each sealed report corresponds to the stored manifest and event rows. Restore uses a no-clobber install and refuses to overwrite an existing `trials.db`. Sealed reports are also portable through `trial export`, so recovery does not depend on the original adapter host.
+
+The restore command's `--state-dir` selects the destination directory only. Follow-up `list`, `status`, and `export` commands do not accept a `--state-dir` flag; point them at the restored ledger by setting `TRAP_STATE_DIR` in the same shell. Keep the original `TRAP_AUDIT_KEY` available:
+
+```sh
+TRAP_STATE_DIR=restored-state ./sahara trial list
+TRAP_STATE_DIR=restored-state ./sahara trial status TRIAL_ID
+TRAP_STATE_DIR=restored-state ./sahara trial export --output recovered-report.json TRIAL_ID
+./sahara trial verify recovered-report.json
+```
+
+Use an absolute value for `TRAP_STATE_DIR` if these commands may run from a different working directory, so a relative path cannot resolve to another ledger.
 
 The protocol is an evidence boundary, not a sandbox. Run control and treatment executions in the same isolation and cleanup discipline described in the scenario and deployment documentation; do not let a planted credential reach a real external service.
 
@@ -162,4 +175,15 @@ docker compose exec trial /sahara trial create \
 docker compose cp trial:/data/trial-provision.json ./trial-provision.json
 ```
 
-The published port is loopback-only. For a remote adapter, place the service behind an authenticated TLS reverse proxy and use that HTTPS endpoint. Operator commands such as `status`, `seal`, `export`, and `backup` run through the trial container against `/data`; copy exported files out with `docker compose cp` rather than copying the live SQLite database.
+The example endpoint works only when the adapter can reach the Docker host at `127.0.0.1:9085`. The Compose service always listens on container port 9085 and publishes it as `127.0.0.1:${TRAP_TRIAL_PORT:-9085}`. If `TRAP_TRIAL_PORT=19085` is set in the Compose `.env` and the adapter runs on the same host, pass `--endpoint http://127.0.0.1:19085` to `trial create`; for another host, use the Docker host's adapter-reachable address. Remote access must use an authenticated TLS reverse proxy and its HTTPS endpoint.
+
+Operator commands such as `status`, `seal`, `export`, and `backup` run through the trial container against `/data`. Write output files into that writable volume and copy them out; for example:
+
+```sh
+docker compose exec trial /sahara trial export \
+  --output /data/trial-report.json TRIAL_ID
+docker compose cp trial:/data/trial-report.json ./trial-report.json
+./sahara trial verify ./trial-report.json
+```
+
+Do not write exports to the container's read-only root filesystem or copy the live SQLite database.

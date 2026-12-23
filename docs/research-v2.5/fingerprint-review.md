@@ -8,7 +8,7 @@
 - 已调用 `web.run` 多次但返回空内容；改用 GitHub 官方 REST、`raw.githubusercontent.com` 固定提交和厂商/标准组织官方 HTTP。未将空搜索结果当成核查。
 - 证据目录：`../evidence/research-v2.5/fingerprint/`。`inventory.json` 保存十个仓库的 commit、提交时间、archive 状态、许可元数据、抓取时间；`sources.json` 保存固定提交源文件 URL、文件名和 SHA-256；`official-pages.json` 保存官方页面及失败记录。
 - 只连接 GitHub/文献发布站点和本机 `127.0.0.1` 临时服务；没有扫描第三方、反打或真实凭据收集。没有执行下载的检测器和外部脚本。
-- 许可仅记录仓库原文，不构成商业许可结论；未将第三方检测签名复制进产品代码。Palisade 的 README、探针代码和论文源码，以及未确认再分发许可的四份官方网页正文，仅保留在本机核查缓存，已由精确 `.gitignore` 规则排除，不随仓库分发；来源、固定提交、URL、哈希及本报告摘要保留。可提交原文与本机缓存的范围见[证据与许可说明](../evidence/research-v2.5/README.md)。
+- 许可仅记录仓库原文，不构成商业许可结论；未将第三方检测签名复制进产品代码。Palisade 的 README、探针代码和论文源码，以及未确认再分发许可的四份官方网页正文，仅保留在本机核查缓存，已由精确 `.gitignore` 规则排除，不随仓库分发；来源、固定提交、URL、哈希及本报告摘要保留。可提交原文与本机缓存的范围见[证据与许可说明](../evidence/README.md)。
 
 ## 可立即实施的前三项
 
