@@ -1,0 +1,125 @@
+//go:build linux && amd64
+
+package hivm
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPoolLedgerPersistenceAndFingerprint(t *testing.T) {
+	manager, _, _, _ := poolTestManager()
+	configID, err := poolConfigID(manager.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.state.ConfigSHA256 = configID
+	path := filepath.Join(t.TempDir(), poolLedgerName)
+	manager.save = func(state poolState) error { return storePoolState(path, state) }
+	if err := manager.enable(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	lease := poolAssertDecision(t, manager, poolTestRequest("example"), "isolated", "lease_active").Lease
+	loaded, err := loadPoolState(path, manager.cfg, configID)
+	if err != nil || len(loaded.Leases) != 1 || loaded.Leases[0].ID != lease.ID {
+		t.Fatalf("persisted lease was not reconstructed: %+v, %v", loaded, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("ledger has unexpected mode: %v, %v", info, err)
+	}
+	if _, err := loadPoolState(path, manager.cfg, strings.Repeat("c", 64)); err == nil {
+		t.Fatal("loaded the ledger under a different approved configuration")
+	}
+	loaded.Leases = append(loaded.Leases, loaded.Leases[0])
+	if err := storePoolState(path, loaded); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadPoolState(path, manager.cfg, configID); err == nil {
+		t.Fatal("loaded a ledger with duplicate leases")
+	}
+}
+
+func TestPoolManifestAndUnitAreRestricted(t *testing.T) {
+	cfg := poolTestConfig()
+	lease := PoolLease{ID: strings.Repeat("1", 32), Request: poolTestRequest("example"), Expires: time.Now().Add(time.Minute)}
+	base := filepath.Join(cfg.StateDir, "lease-"+lease.ID)
+	data, err := poolFirecrackerConfig(base, lease, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest map[string]json.RawMessage
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if len(manifest) != 3 || manifest["boot-source"] == nil || manifest["machine-config"] == nil || manifest["drives"] == nil {
+		t.Fatalf("manifest contains unexpected devices or metadata: %s", data)
+	}
+	if !strings.Contains(string(manifest["drives"]), `"is_read_only":true`) ||
+		!strings.Contains(string(manifest["boot-source"]), filepath.Join(base, "initrd")) {
+		t.Fatalf("manifest lost read-only storage or pinned boot source: %s", data)
+	}
+	args := poolSystemdArguments(cfg, lease, base, 4321, 58)
+	for _, expected := range []string{
+		"--no-api", "--slice=saharahivm.slice", "--property=RuntimeMaxSec=58s", "--property=MemoryMax=192M",
+		"--property=CPUQuota=100%", "--property=TasksMax=128", "--property=User=61234", "--property=Group=61234",
+		"--property=SupplementaryGroups=4321", "--property=PrivateNetwork=yes", "--property=NoNewPrivileges=yes",
+		"--property=RestrictAddressFamilies=AF_UNIX", "--property=DeviceAllow=/dev/kvm rw",
+		"--property=StandardInput=null", "--property=StandardOutput=null",
+	} {
+		if !slices.Contains(args, expected) {
+			t.Errorf("missing required unit argument %q", expected)
+		}
+	}
+}
+
+func TestPoolDestroyEvidenceParsing(t *testing.T) {
+	status, exact := parsePoolUnitStatus("LoadState=not-found\nActiveState=inactive\nControlGroup=\n")
+	if !exact || status.load != "not-found" || status.active != "inactive" || status.cgroup != "" {
+		t.Fatalf("valid absence report rejected: %+v", status)
+	}
+	for _, malformed := range []string{
+		"LoadState=not-found\nActiveState=inactive\n",
+		"LoadState=not-found\nActiveState=inactive\nControlGroup=\nLoadState=loaded",
+		"LoadState=broken\nActiveState=inactive\nControlGroup=\n",
+	} {
+		if _, ok := parsePoolUnitStatus(malformed); ok {
+			t.Errorf("accepted ambiguous unit state %q", malformed)
+		}
+	}
+	if !hasEmptyPoolCgroup([]byte("populated 0\nfrozen 0\n")) ||
+		hasEmptyPoolCgroup([]byte("populated 1\nfrozen 0\n")) ||
+		hasEmptyPoolCgroup([]byte("frozen 0\n")) {
+		t.Fatal("cgroup population proof was not fail-closed")
+	}
+}
+
+func TestPoolVerifiesCgroupLimits(t *testing.T) {
+	group := t.TempDir()
+	lease := PoolLease{Request: poolTestRequest("example")}
+	limits := map[string]string{
+		"memory.max":      "201326592\n",
+		"memory.swap.max": "0\n",
+		"pids.max":        "128\n",
+		"cpu.max":         "100000 100000\n",
+	}
+	for name, value := range limits {
+		if err := os.WriteFile(filepath.Join(group, name), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := verifyPoolCgroup(group, lease); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(group, "cpu.max"), []byte("max 100000\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyPoolCgroup(group, lease); err == nil {
+		t.Fatal("unlimited CPU quota was accepted")
+	}
+}
