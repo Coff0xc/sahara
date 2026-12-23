@@ -1,6 +1,8 @@
 """Connect actual retained HTTP decisions to the signed-case replay gate."""
+import contextlib
 import json
 import subprocess
+import time
 
 from compat import require
 
@@ -117,9 +119,65 @@ def review_case(binary, work, case_path, public):
     changed = subprocess.run(verify, capture_output=True, check=False)
     require(changed.returncode != 0 and b"invalid audit signature" in changed.stderr,
             "modified audit was accepted")
+    resident = resident_review(binary, work, case_path, public, auditor_seed, auditor_key, roles, proposal)
     return {"roles": [*roles, "auditor"], "observed_independent_business_sources": 1,
             "result": "vetoed", "reasons": audit["reasons"], "proposal_sha256": audit["proposal_sha256"],
-            "same_signer_rejected": True, "altered_audit_rejected": True}
+            "same_signer_rejected": True, "altered_audit_rejected": True, "resident_queue": resident}
+
+
+def resident_review(binary, work, case_path, public, seed, audit_key, roles, proposal):
+    database = work / "resident-review.db"
+    base = [binary, "defense-review", "queue"]
+    scope = ["--db", database, "--site", "northwind", "--case-public", public, "--audit-public", audit_key]
+
+    def queue(action, *args):
+        return json.loads(subprocess.check_output([*base, action, *scope, *args], timeout=12))
+
+    def stop(worker):
+        if worker.poll() is None:
+            worker.terminate()
+        try:
+            worker.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            worker.kill()
+            worker.wait(timeout=4)
+
+    def await_state(identity, predicate):
+        for _ in range(65):
+            state = queue("status", "--id", identity)
+            if predicate(state):
+                return state
+            time.sleep(0.2)
+        raise AssertionError("resident review did not reach its required stage")
+
+    queue("init")
+    with contextlib.ExitStack() as stack:
+        def start(role, *args):
+            worker = subprocess.Popen([*base, "worker", *scope, "--role", role, *args],
+                                      stdout=subprocess.DEVNULL)
+            stack.callback(stop, worker)
+            return worker
+
+        workers = [start(role) for role in roles]
+        job = queue("enqueue", "--case", case_path)
+        require(queue("enqueue", "--case", case_path)["id"] == job["id"], "queue accepted a duplicate task")
+        pending = await_state(job["id"], lambda item: item.get("next_role") == "auditor")
+        require(pending["state"] == "pending" and "audit" not in pending and pending["proposal"] == proposal,
+                "queue published a decision without the independent auditor")
+        wrong = subprocess.run([*base, "worker", *scope, "--role", "auditor", "--once",
+                                "--audit-private", work / "case.seed"], capture_output=True, check=False, timeout=12)
+        require(wrong.returncode != 0 and b"configured independent key" in wrong.stderr,
+                "case signer took over the resident auditor")
+        workers.append(start("auditor", "--audit-private", seed))
+        final = await_state(job["id"], lambda item: item["state"] == "vetoed")
+        require(all(worker.poll() is None for worker in workers) and len({worker.pid for worker in workers}) == 6,
+                "one or more role processes exited before the audit")
+    reopened = queue("status", "--id", job["id"])
+    require(final == reopened and "single_business_source" in final["audit"]["reasons"],
+            "reopened queue lost the independent veto")
+    return {"roles": [*roles, "auditor"], "processes": len(workers), "case_sha256": job["case_snapshot_sha256"],
+            "auditor_unavailable_state": pending["state"], "result": final["state"],
+            "reasons": final["audit"]["reasons"], "persisted_proposal_sha256": final["audit"]["proposal_sha256"]}
 
 def export_case(management, state, event):
     opened = management(state, "/api/v1/cases", "POST", {"event_id": event})

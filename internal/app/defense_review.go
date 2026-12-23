@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
@@ -11,10 +12,13 @@ import (
 	"github.com/Coff0xc/sahara/internal/defensereview"
 )
 
-func runDefenseReview(args []string, stdout, stderr io.Writer) error {
-	const usage = "usage: sahara defense-review plan|audit|verify"
+func runDefenseReview(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	const usage = "usage: sahara defense-review plan|audit|verify|queue"
 	if len(args) == 0 {
 		return errors.New(usage)
+	}
+	if args[0] == "queue" {
+		return runReviewQueue(ctx, args[1:], stdout, stderr)
 	}
 	flags := flag.NewFlagSet("defense-review "+args[0], flag.ContinueOnError)
 	flags.SetOutput(stderr)

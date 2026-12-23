@@ -95,7 +95,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "case-key":
 		return runCaseKey(args[1:], stderr)
 	case "defense-review":
-		return runDefenseReview(args[1:], stdout, stderr)
+		return runDefenseReview(ctx, args[1:], stdout, stderr)
 	case "case-verify":
 		return runCaseVerify(args[1:], stdout, stderr)
 	case "verify-report":
@@ -151,7 +151,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara verify-report REPORT.json\n"+
 		"  sahara case-key --private FILE --public FILE\n"+
 		"  sahara case-verify --public FILE CASE.json\n"+
-		"  sahara defense-review plan|audit|verify\n"+
+		"  sahara defense-review plan|audit|verify|queue\n"+
 		"  sahara terminal-health [--check-banner] [--host 127.0.0.1] [--port PORT]\n"+
 		"  sahara health --url URL\n"+
 		"  sahara version\n")

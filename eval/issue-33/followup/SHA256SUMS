@@ -29,6 +29,8 @@ be1323ef288be8813581b55392a8df834b6c1395fee68be271251f2deec3fbe1  ./recovery/sch
 78250f8d2084b2a9943df8cd192b5358905b1b17434e0b9f1bdaf57e812ca3ea  ./recovery/schema-20-21-20.json
 1f88e9390c484a1fb386f76f384203c0011b7898362ef08f7613b0c551a14ebf  ./recovery/verified.json
 4276a47ca50acaa2151fbed82637f6b49508eb8b783115641974126b31b772b0  ./replay-1000.json
+bd140c0555f73cd72e8beed2847c817e2b914f22a15456e75d1506cb25157231  ./resident-defense-review-tests.txt
+e97a0e46916911b5b2161ad558a0eb5b27d04f8b7be927a01a8adb9d4c10dec0  ./resident-defense-review.json
 da2af359575c12702e4117eaf0cedb30b8013e29d9f7755cdf5d1d4e63d7ee02  ./rolling-calendar-benchmark.txt
 8fab74b81cba292df1952d4fecd4571a51828f31da9514197dbfadffada98372  ./rolling-calendar.json
 a1646f69dca9ef75077714f3ba0726e550d0553b59e34330d725d1e3450d1146  ./rolling-signed-checkpoint.json

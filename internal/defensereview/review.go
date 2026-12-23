@@ -19,6 +19,8 @@ import (
 
 const auditDomain = "sahara:defense-regression-audit:v1\x00"
 
+var roles = [...]string{"architect", "observer", "investigator", "intelligence", "defender", "auditor"}
+
 type Step struct {
 	Role         string   `json:"role"`
 	Decision     string   `json:"decision"`
@@ -50,9 +52,28 @@ type Audit struct {
 }
 
 func Build(bundle casework.Bundle, selected string) (Proposal, error) {
-	history, err := defenselab.ReplayVerifiedCase(bundle, selected)
+	evidence, err := inspectReview(bundle, selected)
 	if err != nil {
 		return Proposal{}, err
+	}
+	result := evidence.proposal
+	for _, role := range roles[:len(roles)-1] {
+		if err := appendStep(&result, evidence.step(role)); err != nil {
+			return Proposal{}, err
+		}
+	}
+	return result, nil
+}
+
+type reviewEvidence struct {
+	proposal                Proposal
+	events, denied, sources []string
+}
+
+func inspectReview(bundle casework.Bundle, selected string) (reviewEvidence, error) {
+	history, err := defenselab.ReplayVerifiedCase(bundle, selected)
+	if err != nil {
+		return reviewEvidence{}, err
 	}
 	proof := history.SignedCase
 	result := Proposal{Version: 1, Case: bundle.Digest, Event: proof.SelectedEvent,
@@ -95,28 +116,39 @@ func Build(bundle casework.Bundle, selected string) (Proposal, error) {
 	if len(sources) < 2 {
 		result.Reasons = append(result.Reasons, "single_business_source")
 	}
-	for _, step := range []Step{
-		{Role: "architect", Decision: "bind_versioned_inventory", Inputs: []string{result.Event}},
-		{Role: "observer", Decision: "record_retained_coverage", Inputs: events},
-		{Role: "investigator", Decision: "retain_verified_submit_denials", Inputs: denied},
-		{Role: "intelligence", Decision: "deduplicate_business_sources", Inputs: events, SourceEvents: slices.Sorted(maps.Keys(sources))},
-		{Role: "defender", Decision: "propose_offline_regression", Inputs: denied},
-	} {
-		step.Inputs = slices.Sorted(slices.Values(step.Inputs))
-		if step.Inputs == nil {
-			step.Inputs = []string{}
-		}
-		if len(result.Steps) > 0 {
-			step.Previous = result.Steps[len(result.Steps)-1].SHA256
-		}
-		digest, err := sum(step)
-		if err != nil {
-			return Proposal{}, err
-		}
-		step.SHA256 = digest
-		result.Steps = append(result.Steps, step)
+	return reviewEvidence{result, events, denied, slices.Sorted(maps.Keys(sources))}, nil
+}
+
+func (e reviewEvidence) step(role string) Step {
+	switch role {
+	case "architect":
+		return Step{Role: role, Decision: "bind_versioned_inventory", Inputs: []string{e.proposal.Event}}
+	case "observer":
+		return Step{Role: role, Decision: "record_retained_coverage", Inputs: e.events}
+	case "investigator":
+		return Step{Role: role, Decision: "retain_verified_submit_denials", Inputs: e.denied}
+	case "intelligence":
+		return Step{Role: role, Decision: "deduplicate_business_sources", Inputs: e.events, SourceEvents: e.sources}
+	default: // defender
+		return Step{Role: role, Decision: "propose_offline_regression", Inputs: e.denied}
 	}
-	return result, nil
+}
+
+func appendStep(result *Proposal, step Step) error {
+	step.Inputs = slices.Sorted(slices.Values(step.Inputs))
+	if step.Inputs == nil {
+		step.Inputs = []string{}
+	}
+	if len(result.Steps) > 0 {
+		step.Previous = result.Steps[len(result.Steps)-1].SHA256
+	}
+	digest, err := sum(step)
+	if err != nil {
+		return err
+	}
+	step.SHA256 = digest
+	result.Steps = append(result.Steps, step)
+	return nil
 }
 
 func sum(value any) (string, error) {
@@ -184,6 +216,16 @@ func MakeAudit(bundle casework.Bundle, proposal Proposal, key ed25519.PrivateKey
 // VerifyAudit checks the separate signer and independently checks the policy
 // floor. A valid signature alone is insufficient to clear an incomplete case.
 func VerifyAudit(bundle casework.Bundle, proposal Proposal, record Audit, key ed25519.PublicKey) error {
+	if err := verifyAudit(bundle, proposal, record, key); err != nil {
+		return err
+	}
+	if record.Result == "vetoed" {
+		return errors.New("offline regression vetoed: " + strings.Join(record.Reasons, ", "))
+	}
+	return nil
+}
+
+func verifyAudit(bundle casework.Bundle, proposal Proposal, record Audit, key ed25519.PublicKey) error {
 	if len(key) != ed25519.PublicKeySize || hexSHA(key) != record.KeyID || record.KeyID == bundle.KeyID {
 		return errors.New("untrusted or non-independent auditor")
 	}
@@ -211,9 +253,6 @@ func VerifyAudit(bundle casework.Bundle, proposal Proposal, record Audit, key ed
 		(len(want) == 0 && record.Result != "cleared_for_offline_regression") ||
 		(len(want) != 0 && record.Result != "vetoed") {
 		return errors.New("audit disagrees with the independently checked policy floor")
-	}
-	if len(want) > 0 {
-		return errors.New("offline regression vetoed: " + strings.Join(want, ", "))
 	}
 	return nil
 }
