@@ -50,7 +50,9 @@ SSH 与 MCP 地址是展示给访问者的固定部署配置，由运营者填�
 
 端到端比较使用真实的基线与新版服务，详见[实验目录](../eval/protocol-chain/README.md)。原有部署规范见[多阶段实施方案](agent-implementation.zh-CN.md)。
 
-## v2.11.0 开发构建与回退
+## 2.14.0-dev 开发构建与回退
+
+本分支打开控制库即升级至 schema 18。发布标签 v2.10.1 对应 schema 11，主干构建 `0c0a41d` 对应 schema 12。两者都显示 2.10.1，请记录旧二进制摘要并核对备份中数据库的 `PRAGMA user_version`。
 
 当前开发版二进制的 `sahara version` 显示 `2.14.0-dev`，镜像带相同版本标签，管理概览的 `build` 对象报告构建版本和数据库 schema。升级前用原中心的 `sahara backup` 备份，并单独保全核验历史证据所需的配置和审计密钥。先在副本用新版打开并运行 `sahara verify-audit`。回退时停止写入，使用旧版和升级前的备份恢复到新状态目录，再核对审计与历史报告。旧版应使用升级前的备份与对应 schema。
 

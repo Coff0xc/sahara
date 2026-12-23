@@ -4,6 +4,8 @@
 
 ## 复现 / Reproduce
 
+历史重写后，脚本从[基线文件](../../scripts/schema-15.commit)读取 `d4b0888`。它与原测量使用的 `71b61f5` 具有相同的 Git 树 `592add5c5e9d06b13c4dd3022a1899fb46854d30`。下表保留原测量结果。
+
 ```bash
 bash eval/capacity/compare.sh /tmp/sahara-capacity-results
 go run ./eval/capacity -recovery 1000

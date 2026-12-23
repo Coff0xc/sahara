@@ -71,7 +71,7 @@ Agent 边界试验使用独立可选服务与账本，不属于管理 API。其�
 | v2.5 历史评估 | [综合评估](research-v2.5/assessment.md)、[功能覆盖](research-v2.5/function-coverage.md)、[厂商与项目对照](research-v2.5/vendor-landscape.md)、[蜜罐指纹审查](research-v2.5/fingerprint-review.md) |
 | 设计参考 | [研究与模块对应](reference-integration.md)、[早期研究](research.md)、[日期化研究记录](research-2026-11-25.md) |
 | 离线行为评测 | [评测器用法与边界](../eval/README.md#offline-scorer)、[行为对照集 v1](../eval/corpus/README.md) |
-| 当前升级 | [2.10.1 升级与回滚](upgrade-2.10.1.md) |
+| 升级与回退 | [当前试点与 schema 18](protocol-chain.zh-CN.md) · [历史构建从 schema 11 到 12](upgrade-2.10.1.md) |
 | 后续计划 | [下一轮迭代](next-iterations.md) |
 | 较早可靠性和验收 | [可靠性 v2.4](reliability-v2.4.md)、[部署验收记录](deploy-acceptance.md)、[验证记录](verification.md) |
 | v2.4 记录 | [发布](release-v2.4.md)、[验收](acceptance-v2.4.md)、[AI 质量](quality-ai-v2.4-review.md)、[生产复核](production-review-v2.4.md) |

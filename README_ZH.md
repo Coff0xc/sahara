@@ -15,11 +15,11 @@ Sahara 是一款面向自主 AI Agent 及其他攻击者的**防御型蜜罐**�
 
 它面向授权环境中的工具调用、提示词覆盖尝试和种植凭据复用等行为，帮助安全人员保留调查线索。Sahara **不会断言访问者一定是 AI**：人和脚本也可能复现相同信号，`suspected_agent` 等标签只能作为调查线索，不能直接当作结论。
 
-**跨协议试点**　[版本路线与模块进度](https://github.com/Coff0xc/sahara/issues/13) · [部署与测试](docs/protocol-chain.zh-CN.md) · [报告、截图与复验材料](docs/agent-pilot/README.md)。试点程序打开控制库时会升级至 schema 13，请先备份。
+**跨协议试点 2.14.0-dev**　打开控制库即迁移至 schema 18，即使关闭任务开关也会迁移。先备份，再用隔离副本验证。回退需要旧程序和升级前的配套备份。[版本路线与模块进度](https://github.com/Coff0xc/sahara/issues/13) · [部署与测试](docs/protocol-chain.zh-CN.md) · [报告、截图与复验材料](docs/agent-pilot/README.md)
 
 **本分支试点**　[HTTP 与 SSH 多阶段蜜罐实施方案](docs/agent-implementation.zh-CN.md) · [模型与普通脚本的对照实验](eval/agent-lab/README.md)。执行 `go run ./eval/agent-lab -workbench` 在回环地址查看八个脚本会话的阶段与证据。两个业务开关默认关闭。
 
-当前版本 **2.10.1**（schema 12）。一个 Go 二进制，distroless 镜像。`src/` 里的 Python 1.2 只作迁移对照，**不是**线上运行时。
+发布标签 [v2.10.1](https://github.com/Coff0xc/sahara/releases/tag/v2.10.1) 对应 schema 11。后续主干构建 `0c0a41d` 也报告 2.10.1，使用 schema 12。升级前请同时核对构建和数据库版本。运行时使用 Go 二进制与 distroless 镜像，`src/` 里的 Python 1.2 用于迁移对照。
 
 > 只许部署在你拥有、或已有**书面授权**的主机上。[LEGAL.md](LEGAL.md) · [SECURITY.md](SECURITY.md)
 
@@ -117,9 +117,9 @@ go run ./eval/mcp-recovery
 镜像和密钥文件：
 
 ```bash
-docker build -t sahara:2.10.1 .
+docker build -t sahara:2.14.0-dev .
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
-  sahara:2.10.1 init --output hub.env
+  sahara:2.14.0-dev init --output hub.env
 chmod 600 hub.env
 ```
 

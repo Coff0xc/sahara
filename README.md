@@ -15,9 +15,9 @@ Sahara is a **defensive, AI-aware honeypot** for observing autonomous AI agents 
 
 It is designed to capture tool use, prompt-override attempts, and planted-credential reuse in authorized environments. It **does not identify AI with certainty**: people and scripts can produce the same signals, so labels such as `suspected_agent` are investigation leads, not verdicts.
 
-Current release **2.10.1** (schema 12). One Go binary, distroless image. The Python tree under `src/` is a 1.2 compatibility oracle and is **not** what runs in production.
+The [v2.10.1 release tag](https://github.com/Coff0xc/sahara/releases/tag/v2.10.1) uses schema 11. The later main build `0c0a41d` also reports 2.10.1 and uses schema 12. Check both the build and the database version before upgrading. The runtime uses a Go binary in a distroless image. The Python tree under `src/` is a 1.2 compatibility oracle.
 
-**Unreleased pilot** · [HTTP, SSH and MCP handoffs](docs/protocol-chain.zh-CN.md) · [Reports and synthetic experiments](docs/agent-pilot/README.md) · [Roadmap](https://github.com/Coff0xc/sahara/issues/13). The pilot upgrades the control database to schema 13 on open. Back up before testing.
+**Unreleased pilot 2.14.0-dev** upgrades the control database to schema 18 on open, even with workflows disabled. Back up first and test on an isolated copy. Rollback requires the old binary and its matching pre-upgrade backup. [HTTP, SSH and MCP handoffs](docs/protocol-chain.zh-CN.md) · [Reports and synthetic experiments](docs/agent-pilot/README.md) · [Roadmap](https://github.com/Coff0xc/sahara/issues/13)
 
 > Use it only on hosts you own or have **written** authorization to instrument. [LEGAL.md](LEGAL.md) · [SECURITY.md](SECURITY.md)
 
@@ -115,9 +115,9 @@ go run ./eval/mcp-recovery
 Image and secrets file:
 
 ```bash
-docker build -t sahara:2.10.1 .
+docker build -t sahara:2.14.0-dev .
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
-  sahara:2.10.1 init --output hub.env
+  sahara:2.14.0-dev init --output hub.env
 chmod 600 hub.env
 ```
 

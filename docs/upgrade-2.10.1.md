@@ -1,6 +1,6 @@
 # 2.10.1 升级与回滚说明
 
-本文描述当前仓库从 2.10.x / schema 11 到 2.10.1 / schema 12 的升级边界。`docs/upgrade-2.9.md` 保留为 2.8→2.9 的历史记录，不是本版本的迁移步骤。
+本文记录发布标签 v2.10.1（schema 11）到主干构建 `0c0a41d`（schema 12）的历史升级流程。两者均显示 2.10.1。下文命令和断言适用于该主干构建。当前试点 2.14.0-dev 打开控制库即升级至 schema 18，请按[跨协议试点部署与回退说明](protocol-chain.zh-CN.md)操作。
 
 ## 迁移前
 
@@ -10,7 +10,7 @@
 
 ## 升级
 
-1. 部署 2.10.1 二进制或等摘要镜像。首次打开 schema 11 数据库时，Sahara 创建 `scenario_assignments` 表并把 `user_version` 原子更新为 12；原有事件、节点、证据密钥和 `scenario_deployments` 保留。
+1. 部署构建 `0c0a41d` 的二进制或对应镜像。首次打开 schema 11 数据库时，Sahara 创建 `scenario_assignments` 表并把 `user_version` 原子更新为 12。原有事件、节点、证据密钥和 `scenario_deployments` 保留。
 2. 逐节点启动并检查 health。节点会在控制同步成功后写入受 HMAC 保护的 last-known-good 策略缓存；缓存只用于控制面过期时的 observe 降级，不会启用 challenge/narrative 或恢复处置指令。
 3. 需要运营场景时，使用 `scenario-verify` 输出的 `bundle_sha256`，调用 `PUT /api/v1/scenarios/{scenario_id}/nodes/{node_id}/deployment`，首次 `expected_version` 为 `0`。随后按现有受控流程分发 bundle；节点同步时向 `/internal/v1/scenario/report` 自报告 revision/hash。
 4. 通过 `GET /api/v1/scenario-deployments` 检查 desired/reported/applied。`applied` 只表示已认证节点的自报告与期望值一致，当前 `verified` 始终不可用；接口不推送文件、不回滚、不检查 listener health，也不证明 SSH→Web→AI 路径。
