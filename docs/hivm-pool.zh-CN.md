@@ -38,3 +38,11 @@ sudo sahara-hivm pool enable
 ## 站点验收
 
 在正式启用前，按[验收矩阵](hivm-pool.md#target-host-acceptance)记录候选提交、宿主配置、制品摘要和实测结果。验收覆盖真实 KVM 启动、连续租约间无残留、授权隔离网络内的出站证据、预算耗尽后协议层可用、重启后清理以及高峰分配和销毁耗时。仓库内 Go 测试覆盖状态机、账本和资源配置。真实宿主实验单独签收。
+
+## 从留存协议会话交接
+
+`pool preview-case` 用受信任公钥核验 v2 案卷，筛选指定站点中成功且获批的
+HTTP、SSH 或 MCP 只读观测。`pool request-case` 核对人工批准的摘要并沿用池账本
+申请一次租约。微型虚拟机通过第二只读磁盘接收任务 ID 和摘要，批准的镜像可运行
+`sahara-guest read-case` 读取该输入。通过站点宿主实验核验实际读取、过期回收和跨租约无残留。
+[命令和回执范围](hivm-pool.md#bind-a-retained-protocol-session)

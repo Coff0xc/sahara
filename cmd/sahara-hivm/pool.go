@@ -14,11 +14,14 @@ import (
 
 func pool(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: sahara-hivm pool check|init|status|enable|disable|reconcile|request|retire")
+		return errors.New("usage: sahara-hivm pool check|init|status|enable|disable|reconcile|request|retire|preview-case|request-case")
+	}
+	if args[0] == "preview-case" || args[0] == "request-case" {
+		return poolCase(args[0], args[1:], os.Stdout, os.Stderr)
 	}
 	command := hivm.PoolCommand{Name: args[0]}
 	if command.Name == "-h" || command.Name == "--help" {
-		fmt.Fprintln(os.Stdout, "usage: sahara-hivm pool check|init|status|enable|disable|reconcile|request|retire")
+		fmt.Fprintln(os.Stdout, "usage: sahara-hivm pool check|init|status|enable|disable|reconcile|request|retire|preview-case|request-case")
 		return nil
 	}
 	flags := flag.NewFlagSet("pool "+command.Name, flag.ContinueOnError)

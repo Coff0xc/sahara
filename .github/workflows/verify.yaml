@@ -141,6 +141,7 @@ jobs:
           cp dist/sahara-linux-amd64 "$RUNNER_TEMP/protocol-bin/sahara"
           cp deploy/start-local.sh "$RUNNER_TEMP/protocol-bin/"
           go build -o "$RUNNER_TEMP/protocol-bin/workflow-init" ./deploy/workflow-init
+          go build -o "$RUNNER_TEMP/protocol-bin/sahara-hivm" ./cmd/sahara-hivm
           "$protocol_python" eval/protocol-chain/ci.py --binaries "$RUNNER_TEMP/protocol-bin" --output "$RUNNER_TEMP/protocol-result.json"
       - uses: actions/upload-artifact@v7
         if: always()

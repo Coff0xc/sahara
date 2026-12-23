@@ -158,3 +158,26 @@ func TestPoolDisarmsQueuedStartBeforeRetiringStage(t *testing.T) {
 		t.Fatalf("verified cleanup left a private stage: %v", err)
 	}
 }
+
+func TestCaseReplayUsesReadOnlyDriveWithoutNetwork(t *testing.T) {
+	lease := PoolLease{Request: PoolRequest{CaseReplay: true, VCPUs: 1, MemoryMiB: 128}}
+	body, err := poolFirecrackerConfig("/var/lib/sahara-test", lease, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var configuration struct {
+		Drives []struct {
+			ID   string `json:"drive_id"`
+			Root bool   `json:"is_root_device"`
+			Read bool   `json:"is_read_only"`
+		} `json:"drives"`
+	}
+	if err := json.Unmarshal(body, &configuration); err != nil {
+		t.Fatal(err)
+	}
+	if len(configuration.Drives) != 2 || configuration.Drives[1].ID != "case-input" ||
+		configuration.Drives[1].Root || !configuration.Drives[1].Read ||
+		strings.Contains(string(body), "network-interfaces") || strings.Contains(string(body), "vsock") {
+		t.Fatalf("unexpected isolated case configuration: %s", body)
+	}
+}

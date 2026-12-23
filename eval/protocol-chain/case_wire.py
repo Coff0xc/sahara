@@ -13,6 +13,22 @@ def signed_case_replay(binary, management, state, work, public, events):
     require(signed["format"] == "sahara-case-v2", "retained inventory observations did not reach the signed case")
     case_path = work / "signed-case.json"
     case_path.write_text(json.dumps(signed))
+    pool = binary.with_name("sahara-hivm")
+    handoff = ["-case", case_path, "-public", public, "-site", "northwind"]
+    preview_command = [pool, "pool", "preview-case", *handoff]
+    preview_wire = subprocess.check_output(preview_command)
+    require(preview_wire == subprocess.check_output(preview_command), "signed lease preview changed on retry")
+    preview = json.loads(preview_wire)
+    require(preview["event_id"] == anchor["event_id"] and preview["case_snapshot_sha256"] == signed["snapshot_sha256"]
+            and preview["protocol"] == "http" and preview["request"]["case_replay"],
+            "pool did not bind to the retained protocol session")
+    denied_request = subprocess.run([pool, "pool", "request-case", *handoff, "-approve-sha256", "0" * 64],
+                                    capture_output=True, check=False)
+    require(denied_request.returncode != 0 and not denied_request.stdout and
+            b"differs from the approved preview" in denied_request.stderr,
+            "an unapproved plan reached the privileged pool")
+    wrong_site = subprocess.run([*preview_command, "-site", "orchid"], capture_output=True, check=False)
+    require(wrong_site.returncode != 0 and not wrong_site.stdout, "pool accepted another site's evidence")
     options = ["--signed-case", case_path, "--case-public", public]
     history = json.loads(subprocess.check_output([binary, "defense-lab", "history", *options]))
     proof = history["signed_case"]
@@ -59,4 +75,7 @@ def signed_case_replay(binary, management, state, work, public, events):
     return {"format": signed["format"], "inventory_sha256": proof["inventory_sha256"],
             "historical_state": original["state"], "case_snapshot_sha256": proof["case_snapshot_sha256"],
             "registered_outcomes": ["allowed", "denied"], "gate_passed": True,
-            "receipt_reuse_rejected": True, "case_tampering_rejected": True}
+            "receipt_reuse_rejected": True, "case_tampering_rejected": True,
+            "pool_handoff": {"site": preview["site"], "protocol": preview["protocol"],
+                             "digest": preview["request"]["before_sha256"],
+                             "unapproved_rejected": True, "wrong_site_rejected": True}}

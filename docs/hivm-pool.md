@@ -108,3 +108,30 @@ Run with exclusively synthetic images and approved internal evidence. Record the
 | Measured cost | Record lease launch and verified destruction latency, aggregate usage and refusal rates at the proposed site concurrency |
 
 The Go tests verify software invariants and configuration construction. Target-host KVM boot, workload evidence, egress measurements, isolation between guests and power-loss acceptance require the separate host exercises above.
+
+## Bind a retained protocol session
+
+An operator selects a retained HTTP, SSH or MCP read from a v2 signed site case.
+An approved business revision and a matching site are required. The preview
+fixes the selected session, case and inventory digests, deployment generation,
+one vCPU, 128 MiB and the requested lifetime. The explicit approval digest
+binds those values to the existing pool request ledger.
+
+```sh
+sahara-hivm pool preview-case -case case.json -public site.pub -site northwind
+sudo sahara-hivm pool request-case -case case.json -public site.pub \
+  -site northwind -approve-sha256 "$REVIEWED_DIGEST"
+```
+
+Keep trusted keys and pool configuration under the site's administrative
+control. Use the same `-event` and `-seconds` on both commands if overriding
+defaults. A repeated request uses the same event task ID. A different approval
+for an already reserved event cannot allocate a second guest.
+
+The configured Firecracker guest gets a second read-only drive with one sector
+containing the approved task ID and digest. Configure the approved guest image
+to run `sahara-guest read-case` to read that sector from `/dev/vdb`. Admission
+continues through the pool's existing quota, expiry and cleanup paths. Network
+and console-input isolation continue to apply. A lease receipt attests to the
+host-side lifecycle. Acceptance of guest reading the drive, cross-lease erase
+and the power-loss paths requires the dedicated KVM host.

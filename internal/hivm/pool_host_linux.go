@@ -145,6 +145,12 @@ func (h linuxPoolHost) Launch(ctx context.Context, lease PoolLease) error {
 	stageContext, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	remaining := lease.AssetBytes
+	if lease.Request.CaseReplay {
+		if err := stageCaseDrive(stage, lease.Request, h.cfg.RunGID); err != nil {
+			return err
+		}
+		remaining -= caseDriveSize
+	}
 	for _, asset := range h.assets() {
 		length, err := stagePoolArtifact(stageContext, asset, filepath.Join(stage, asset.name), h.cfg.RunGID, remaining)
 		if err != nil {
@@ -236,6 +242,21 @@ func (r poolContextReader) Read(buf []byte) (int, error) {
 	return r.reader.Read(buf)
 }
 
+func stageCaseDrive(stage string, request PoolRequest, gid int) error {
+	raw, err := newCaseDrive(request)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(stage, caseDriveName)
+	if err := os.WriteFile(path, raw, 0400); err != nil {
+		return err
+	}
+	if err := os.Chown(path, 0, gid); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0440)
+}
+
 func poolFirecrackerConfig(stage string, lease PoolLease, withInitrd bool) ([]byte, error) {
 	boot := map[string]any{
 		"kernel_image_path": filepath.Join(stage, "kernel"),
@@ -244,12 +265,19 @@ func poolFirecrackerConfig(stage string, lease PoolLease, withInitrd bool) ([]by
 	if withInitrd {
 		boot["initrd_path"] = filepath.Join(stage, "initrd")
 	}
+	drives := []map[string]any{{
+		"drive_id": "root", "path_on_host": filepath.Join(stage, "rootfs"),
+		"is_root_device": true, "is_read_only": true,
+	}}
+	if lease.Request.CaseReplay {
+		drives = append(drives, map[string]any{
+			"drive_id": "case-input", "path_on_host": filepath.Join(stage, caseDriveName),
+			"is_root_device": false, "is_read_only": true,
+		})
+	}
 	return json.Marshal(map[string]any{
 		"boot-source": boot,
-		"drives": []map[string]any{{
-			"drive_id": "root", "path_on_host": filepath.Join(stage, "rootfs"),
-			"is_root_device": true, "is_read_only": true,
-		}},
+		"drives":      drives,
 		"machine-config": map[string]any{
 			"vcpu_count": lease.Request.VCPUs, "mem_size_mib": lease.Request.MemoryMiB, "smt": false,
 		},

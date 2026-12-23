@@ -72,6 +72,9 @@ func (p *poolManager) request(ctx context.Context, req PoolRequest) (PoolDecisio
 	if err != nil || assetBytes < 1 {
 		return p.fallback("host_unavailable")
 	}
+	if req.CaseReplay {
+		assetBytes += caseDriveSize
+	}
 	lifetime := min(req.Seconds, p.cfg.MaxIdleSeconds)
 	if !p.hasCapacity(req, lifetime, assetBytes) {
 		return p.fallback("quota_reached")

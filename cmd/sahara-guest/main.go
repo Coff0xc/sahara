@@ -22,6 +22,17 @@ type config struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "read-case" {
+		if len(os.Args) != 2 {
+			fmt.Fprintln(os.Stderr, "usage: sahara-guest read-case")
+			os.Exit(2)
+		}
+		if err := readCase("/dev/vdb", os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	path := "/etc/sahara-guest.json"
 	if len(os.Args) > 1 {
 		path = os.Args[1]
@@ -30,6 +41,19 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func readCase(path string, stdout io.Writer) error {
+	input, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	binding, err := hivm.ReadCaseDrive(input)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(stdout).Encode(binding)
 }
 
 func run(path string) error {

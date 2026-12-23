@@ -57,6 +57,7 @@ type PoolRequest struct {
 	VCPUs        int    `json:"vcpus"`
 	MemoryMiB    int    `json:"memory_mib"`
 	Seconds      int    `json:"seconds"`
+	CaseReplay   bool   `json:"case_replay,omitempty"`
 }
 
 type PoolEvent struct {
@@ -172,7 +173,7 @@ func validSHA256(value string) bool {
 }
 
 func (cfg PoolConfig) validateRequest(req PoolRequest) error {
-	if !poolID.MatchString(req.Task) || !validSHA256(req.BeforeSHA256) ||
+	if !poolID.MatchString(req.Task) || !validSHA256(req.BeforeSHA256) || (req.CaseReplay && !caseTask(req.Task)) ||
 		req.VCPUs < 1 || req.VCPUs > min(32, cfg.MaxVCPUs) ||
 		req.MemoryMiB < 128 || req.MemoryMiB > min(32768, cfg.MaxMemoryMiB) ||
 		req.Seconds < 5 || req.Seconds > cfg.MaxLeaseSeconds {
