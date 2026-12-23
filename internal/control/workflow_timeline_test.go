@@ -1,7 +1,10 @@
 package control
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -10,11 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/casework"
 	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/Coff0xc/sahara/internal/siem"
+	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/Coff0xc/sahara/internal/workflow"
 	"github.com/google/uuid"
 )
@@ -97,6 +102,7 @@ func TestWorkflowTimelineTracesRetainedEventsAndSignedProvenance(t *testing.T) {
 	}
 	read := func(reply model.Reply) (out struct {
 		Ticket  string
+		Plan    string
 		Board   job.Board
 		Handoff struct{ Reference string }
 	}) {
@@ -116,7 +122,7 @@ func TestWorkflowTimelineTracesRetainedEventsAndSignedProvenance(t *testing.T) {
 		}
 		return chosen.ID
 	}
-	mint := func(protocol, key, handoff string) (string, string) {
+	mint := func(protocol, key, handoff string) (string, string, string) {
 		t.Helper()
 		_, opened := send(protocol, key, job.Open, handoff, "", 200)
 		_, listed := send(protocol, key, job.List, read(opened).Ticket, "", 200)
@@ -124,13 +130,13 @@ func TestWorkflowTimelineTracesRetainedEventsAndSignedProvenance(t *testing.T) {
 		_, revised := send(protocol, key, job.Preview, board.Revision, pick(board), 409)
 		board = read(revised).Board
 		id, plan := send(protocol, key, job.Preview, board.Revision, pick(board), 200)
-		return id, read(plan).Handoff.Reference
+		return id, read(plan).Handoff.Reference, read(plan).Plan
 	}
-	httpEvent, sshRef := mint("http", "1", "")
-	sshEvent, mcpRef := mint("ssh", "2", sshRef)
+	httpEvent, sshRef, _ := mint("http", "1", "")
+	sshEvent, mcpRef, sshPlan := mint("ssh", "2", sshRef)
 	mcpEvent, receipt := send("mcp", "3", job.Receipt, mcpRef, "", 200)
-	_, directRef := mint("ssh", "4", "")
-	_, direct := send("mcp", "5", job.Receipt, directRef, "", 200)
+	_, directRef, _ := mint("ssh", "4", "")
+	directEvent, direct := send("mcp", "5", job.Receipt, directRef, "", 200)
 	path := "/api/v1/sessions/" + receipt.SessionID
 	for _, token := range []string{"", f.node} {
 		for _, endpoint := range []struct{ method, path string }{
@@ -194,6 +200,9 @@ func TestWorkflowTimelineTracesRetainedEventsAndSignedProvenance(t *testing.T) {
 		}
 		return page, response.Body.String()
 	}
+	denied, _ := send("ssh", "2", job.Submit, sshPlan, "", 403)
+	verifyCaseRetention := testCaseDelivery(t, f, node.ID, mcpEvent, denied, directEvent, []string{sshRef, mcpRef, directRef})
+
 	const siemPath = "/api/v1/events/siem"
 	page, exported := fetch(siemPath)
 	if page.SchemaVersion != siem.Version || page.Missing != 0 || page.HasMore ||
@@ -231,8 +240,9 @@ func TestWorkflowTimelineTracesRetainedEventsAndSignedProvenance(t *testing.T) {
 		}) {
 		t.Fatal("SIEM returned a proven source after retention removed it")
 	}
+	verifyCaseRetention()
 
-	revokeEvent, revokeRef := mint("http", "6", "")
+	revokeEvent, revokeRef, _ := mint("http", "6", "")
 	revokePath := "/api/v1/workflow-handoffs/" + revokeEvent
 	for _, token := range []string{"", f.node} {
 		if denied := f.request(t, http.MethodPost, revokePath+"/revoke", token, nil); denied.Code != http.StatusUnauthorized {
@@ -257,5 +267,174 @@ func TestWorkflowTimelineTracesRetainedEventsAndSignedProvenance(t *testing.T) {
 		!strings.Contains(state.Body.String(), `"status":"redeemed"`) {
 		t.Fatalf("already redeemed handoff was modified: %d %s", state.Code, state.Body.String())
 	}
+}
 
+func testCaseDelivery(t *testing.T, f *controlFixture, nodeID, anchor, denied, benignEvent string, privateRefs []string) func() {
+	t.Helper()
+	ctx := context.Background()
+	const path = "/api/v1/cases"
+	decode := func(method, url string, input, target any) string {
+		t.Helper()
+		w := f.request(t, method, url, f.admin, input)
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("case route %s returned %d: %s", url, w.Code, w.Body.String())
+		}
+		raw := w.Body.String()
+		if target != nil {
+			if err := json.Unmarshal([]byte(raw), target); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return raw
+	}
+	input := map[string]string{"event_id": anchor}
+	if w := f.request(t, http.MethodPost, path, f.node, input); w.Code != 401 {
+		t.Fatalf("case opened by node token: %d", w.Code)
+	}
+	var opened, retried, benign casework.Case
+	decode(http.MethodPost, path, input, &opened)
+	decode(http.MethodPost, path, input, &retried)
+	if opened != retried || opened.Revision != 1 {
+		t.Fatalf("case opening was not idempotent: %+v %+v", opened, retried)
+	}
+	decode(http.MethodPost, path, map[string]string{"event_id": benignEvent}, &benign)
+	var hits struct{ Items []casework.Case }
+	decode(http.MethodGet, path+"?event_id="+anchor, nil, &hits)
+	if len(hits.Items) != 1 || hits.Items[0] != opened {
+		t.Fatalf("SIEM event lookup: %+v", hits)
+	}
+	url := path + "/" + opened.ID
+	var current casework.Snapshot
+	decode(http.MethodGet, url, nil, &current)
+	if len(current.Edges) != 2 || len(current.Findings) != 1 || current.Findings[0].Result != "matched" ||
+		!slices.Contains(current.Findings[0].Support, denied) || len(current.Findings[0].Counter) == 0 {
+		t.Fatalf("missing verified denial shadow evidence: %+v", current)
+	}
+	samples := []casework.ShadowSample{{CaseID: opened.ID, Expected: "positive"}, {CaseID: benign.ID, Expected: "benign"}}
+	var shadow casework.ShadowResult
+	decode(http.MethodPost, "/api/v1/case-shadow", map[string]any{"samples": samples}, &shadow)
+	if shadow.TruePositive != 1 || shadow.TrueNegative != 1 || shadow.FalsePositive != 0 || shadow.FalseNegative != 0 || shadow.Insufficient != 0 {
+		t.Fatalf("shadow accounting changed: %+v", shadow)
+	}
+
+	inventory := casework.AdvisoryInput{CatalogVersion: "exercise-1", Fact: casework.InventoryFact{
+		Product: "synthetic/catalog", Version: "1.0", Behavior: "read_only"},
+		Advisories: []casework.Advisory{{ID: "CVE-2099-4242", Product: "synthetic/catalog",
+			Versions: []string{"1.0"}, Behavior: "permission_denied"}}}
+	observe := func(event string) (casework.AdvisoryGroup, bool) {
+		t.Helper()
+		var triage struct {
+			Sample    casework.AdvisoryGroup `json:"sample"`
+			Duplicate bool                   `json:"duplicate"`
+		}
+		decode(http.MethodPost, url+"/advisories", map[string]any{"event_id": event, "inventory": inventory}, &triage)
+		return triage.Sample, triage.Duplicate
+	}
+	unknown, duplicate := observe(anchor)
+	if duplicate || unknown.Result.Classification != "unclassified" || len(unknown.Events) != 1 {
+		t.Fatalf("first observation not queued: %+v", unknown)
+	}
+	repeated, duplicate := observe(anchor)
+	if !duplicate || repeated.ID != unknown.ID || len(repeated.Events) != 1 || repeated.First != unknown.First || repeated.Last != unknown.Last {
+		t.Fatalf("advisory sample was not deduplicated: %+v", repeated)
+	}
+	second, duplicate := observe(denied)
+	if duplicate || second.ID != unknown.ID || len(second.Events) != 2 {
+		t.Fatalf("second event did not extend the group: %+v", second)
+	}
+	var groups struct{ Items []casework.AdvisoryGroup }
+	decode(http.MethodGet, url+"/advisories?classification=unclassified", nil, &groups)
+	if len(groups.Items) != 1 || len(groups.Items[0].Events) != 2 {
+		t.Fatalf("unclassified queue: %+v", groups)
+	}
+	inventory.CatalogVersion = "exercise-2"
+	inventory.Fact.Behavior = "permission_denied"
+	later, duplicate := observe(denied)
+	if duplicate || later.ID == second.ID || later.Result.Classification != "known_advisory_candidate" {
+		t.Fatalf("updated inventory lost its own evidence: %+v", later)
+	}
+
+	review := store.CaseReviewInput{Operation: uuid.NewString(), Expected: 1, Action: "associate", Event: benignEvent, Reason: "possible_common_context"}
+	var associated casework.Review
+	reviewURL := url + "/reviews"
+	decode(http.MethodPost, reviewURL, review, &associated)
+	decode(http.MethodGet, url, nil, &current)
+	if len(current.Related) != 1 || current.Related[0].ID != benignEvent || len(current.Edges) != 2 {
+		t.Fatalf("reviewed case fact was not isolated from authoritative handoffs %+v", current)
+	}
+
+	withdraw := store.CaseReviewInput{Operation: uuid.NewString(), Expected: 2, Action: "withdraw", Withdraws: review.Operation, Reason: "independent_activity"}
+	var withdrawn casework.Review
+	decode(http.MethodPost, reviewURL, withdraw, &withdrawn)
+	var replay casework.Review
+	decode(http.MethodPost, reviewURL, review, &replay)
+	if associated != replay || withdrawn.Withdraws != associated.ID {
+		t.Fatalf("review receipts are unstable: %+v %+v %+v", associated, withdrawn, replay)
+	}
+	review.Reason = "material_overlap"
+	if w := f.request(t, http.MethodPost, reviewURL, f.admin, review); w.Code != 409 {
+		t.Fatalf("changed idempotency request returned %d", w.Code)
+	}
+	withdraw.Operation = uuid.NewString()
+	if w := f.request(t, http.MethodPost, reviewURL, f.admin, withdraw); w.Code != 409 {
+		t.Fatalf("stale case revision returned %d", w.Code)
+	}
+
+	decoy, err := f.server.Store.CreateDecoy(ctx, store.DecoyInput{NodeID: nodeID, Transport: "http",
+		Label: "Case exercise", Body: "redact-this-original", MediaType: "text/plain", Discoverable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.server.Store.Write(ctx, func(tx *sql.Tx) error {
+		return f.server.Store.RecordDecoyHitTx(ctx, tx, decoy.ID, denied, decoy.Version)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	revoke := store.CaseReviewInput{Operation: uuid.NewString(), Expected: 3, Action: "revoke_decoy",
+		Event: benignEvent, Decoy: decoy.ID, DecoyVersion: decoy.Version, Reason: "decoy_exposure"}
+	if w := f.request(t, http.MethodPost, reviewURL, f.admin, revoke); w.Code != 404 {
+		t.Fatalf("out-of-case decoy action returned %d", w.Code)
+	}
+	revoke.Event = denied
+	var disposition, dispositionRetry casework.Review
+	decode(http.MethodPost, reviewURL, revoke, &disposition)
+	decode(http.MethodPost, reviewURL, revoke, &dispositionRetry)
+	decoys, err := f.server.Store.ListDecoys(ctx, nodeID)
+	if err != nil || len(decoys) != 1 || decoys[0].Status != "revoked" || decoys[0].Discoverable ||
+		dispositionRetry != disposition || disposition.DecoyVersion != decoys[0].Version {
+		t.Fatalf("local revocation not confirmed: %+v %+v %v", disposition, decoys, err)
+	}
+
+	if w := f.request(t, http.MethodPost, url+"/export", f.admin, nil); w.Code != 503 {
+		t.Fatalf("unsigned case export returned %d", w.Code)
+	}
+	public, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.server.caseSigningKey = private
+	raw := decode(http.MethodPost, url+"/export", nil, nil)
+	signed, err := casework.Verify(strings.NewReader(raw), public)
+	if err != nil || signed.Snapshot.Case.Revision != 4 || len(signed.Snapshot.Reviews) != 3 || len(signed.Snapshot.Related) != 0 {
+		t.Fatalf("case signature or state verification failed: %+v %v", signed, err)
+	}
+	for _, secret := range append(privateRefs, "192.0.2.44", "synthetic workflow", "peer_ref", "policy_window", "redact-this-original", "sealed") {
+		if strings.Contains(raw, secret) {
+			t.Fatalf("signed redaction leaked %q", secret)
+		}
+	}
+	if _, err := casework.Verify(bytes.NewBufferString(strings.Replace(raw, `"result":"matched"`, `"result":"not_matched"`, 1)), public); err == nil {
+		t.Fatal("case verifier accepted a modified redacted bundle")
+	}
+	if ok, err := f.server.Store.VerifyAudit(ctx); err != nil || !ok {
+		t.Fatalf("case operations broke audit chain: %t %v", ok, err)
+	}
+	return func() {
+		raw := decode(http.MethodPost, url+"/export", nil, nil)
+		signed, err := casework.Verify(strings.NewReader(raw), public)
+		if err != nil || signed.Snapshot.Findings[0].Result != "insufficient_evidence" ||
+			!slices.ContainsFunc(signed.Snapshot.Gaps, func(gap casework.Gap) bool { return gap.Code == "handoff_origin_missing" }) {
+			t.Fatalf("signed retention gaps cannot support independent replay: %+v %v", signed, err)
+		}
+	}
 }

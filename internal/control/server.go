@@ -2,7 +2,9 @@ package control
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"net"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/casework"
 	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/delivery"
 	"github.com/Coff0xc/sahara/internal/engine"
@@ -46,6 +49,7 @@ type Server struct {
 	Broker        *llm.Broker
 	Handler       http.Handler
 
+	caseSigningKey    ed25519.PrivateKey
 	gate              *api.Gate
 	limiter           *delivery.RateLimiter
 	ingressLimiter    *delivery.RateLimiter
@@ -71,6 +75,14 @@ type Server struct {
 func New(ctx context.Context, cfg config.Config) (*Server, error) {
 	if err := cfg.RequireSecrets("control"); err != nil {
 		return nil, err
+	}
+	var signingKey ed25519.PrivateKey
+	if cfg.CaseSigningKeyFile != "" {
+		seed, err := casework.ReadKey(cfg.CaseSigningKeyFile, ed25519.SeedSize)
+		if err != nil {
+			return nil, fmt.Errorf("case signing seed: %w", err)
+		}
+		signingKey = ed25519.NewKeyFromSeed(seed)
 	}
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return nil, err
@@ -114,6 +126,7 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		Investigation:   investigation.New(database, registry),
 		Engine:          &engine.Engine{Store: database, MaxEvents: cfg.MaxEvents, Persona: scene},
 		Broker:          broker,
+		caseSigningKey:  signingKey,
 		gate:            api.NewGate(128),
 		limiter:         delivery.NewRateLimiter(maxInt(cfg.RequestsPerMinute*4, 240)),
 		ingressLimiter:  delivery.NewRateLimiter(maxInt(cfg.RequestsPerMinute*4, 240) * maxInt(cfg.MaxNodes, 1)),
@@ -223,6 +236,7 @@ func (value *Server) buildHandler() {
 	mux.Handle("POST /internal/v1/delivery", value.node(http.HandlerFunc(value.recordDelivery)))
 
 	mux.Handle("GET /api/v1/overview", value.admin(http.HandlerFunc(value.overview)))
+	value.caseRoutes(mux)
 	mux.Handle("GET /api/v1/workflow-timeline", value.admin(http.HandlerFunc(value.workflowTimeline)))
 	mux.Handle("GET /api/v1/sessions", value.admin(http.HandlerFunc(value.sessions)))
 	mux.Handle("GET /api/v1/sessions/{session_id}", value.admin(http.HandlerFunc(value.session)))

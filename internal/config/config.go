@@ -36,6 +36,7 @@ type Config struct {
 	// silently stand in for it on multi-node deployments.
 	CorrelationKey               string
 	AuditKey                     string
+	CaseSigningKeyFile           string
 	SensorID                     string
 	NodeID                       string
 	PersonaSeed                  string
@@ -163,8 +164,9 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 	stringsMap := map[string]*string{
 		"TRAP_STATE_DIR": &value.StateDir, "TRAP_ADMIN_TOKEN": &value.AdminToken, "TRAP_APPROVER_TOKEN": &value.ApproverToken, "TRAP_WEBHOOK_ALLOWED_CIDRS": &value.WebhookAllowedCIDRs,
 		"TRAP_SENSOR_TOKEN": &value.SensorToken, "TRAP_PRIVACY_KEY": &value.PrivacyKey,
-		"TRAP_CORRELATION_KEY": &value.CorrelationKey,
-		"TRAP_AUDIT_KEY":       &value.AuditKey, "TRAP_SENSOR_ID": &value.SensorID,
+		"TRAP_CORRELATION_KEY":       &value.CorrelationKey,
+		"TRAP_CASE_SIGNING_KEY_FILE": &value.CaseSigningKeyFile,
+		"TRAP_AUDIT_KEY":             &value.AuditKey, "TRAP_SENSOR_ID": &value.SensorID,
 		"TRAP_NODE_ID": &value.NodeID, "TRAP_PERSONA_SEED": &value.PersonaSeed,
 		"TRAP_NARRATIVE_PROFILE":    &value.NarrativeProfile,
 		"TRAP_WORKFLOW_SSH_ADDRESS": &value.WorkflowSSHAddress, "TRAP_WORKFLOW_MCP_URL": &value.WorkflowMCPURL,

@@ -96,7 +96,10 @@ function workflowLocale(render = true) {
   workflowOptions($("workflow-stage"), [["", "all"], ...timelineStages.map(stage => [stage, stage])]);
   workflowOptions($("workflow-risk"), [["", "all"], ...["low", "medium", "high", "unknown"].map(risk => [risk, risk])]);
   workflowOptions($("workflow-gap"), [["", "all"], ...["any", "none", "retention_gap", "origin_unavailable", "retained_destination_missing"].map(gap => [gap, gap])]);
-  if (render) renderWorkflowTimeline();
+  if (render) {
+    renderWorkflowTimeline();
+    if (typeof renderCaseWorkspace === "function") renderCaseWorkspace();
+  }
 }
 
 function clearWorkflowTimeline() {
@@ -113,6 +116,7 @@ function clearWorkflowTimeline() {
 
 async function openWorkflowTimeline(session = "") {
   if (!state.token || state.tab !== "workflow" || document.hidden) return;
+  document.dispatchEvent(new Event("sahara:clear-case"));
   workflowLocale(false);
   timeline.session = session;
   timeline.index = null;
@@ -286,6 +290,9 @@ function renderWorkflowTrace(analysis) {
       const provenance = node("details", undefined, "workflow-provenance");
       provenance.append(node("summary", workflowText("provenance")),
         node("small", [event.evidence_source, event.node_id, event.sensor_id, event.event_id, event.scenario_version, event.risk_rule_version].filter(Boolean).join(" · ")));
+      if (typeof openInvestigationCase === "function" && validCaseID(event.event_id)) {
+        provenance.append(actionButton(caseText("open"), () => openInvestigationCase(event.event_id)));
+      }
       card.append(provenance);
       sequence.append(card);
     }

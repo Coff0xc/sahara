@@ -380,3 +380,10 @@ footer span { text-align: right; }
   .workflow-card-facts { grid-column: 1 / -1; }
   .workflow-card button { justify-self: end; }
 }
+
+#case-panel { display: block; margin-top: 1.25rem; padding: 1rem; overflow-wrap: anywhere; }
+#case-panel[hidden] { display: none; }
+#case-panel .filters { margin-top: 1rem; }
+#case-panel button { margin: .25rem .5rem .25rem 0; }
+#case-panel input { max-width: 100%; }
+.case-reference-list { margin: .5rem 0; padding-inline-start: 1.25rem; }

@@ -1,0 +1,87 @@
+# Investigation cases
+
+Open a case from a retained event in the task timeline. Expand **Event provenance** on the event and choose **Open investigation case**. The case carries the selected event back through recorded handoff redemptions. The panel is available in English and Simplified Chinese, and uses the timeline's language selector. An analyst can review an additional event, withdraw an earlier association, and download the signed, redacted case. The timeline remains the entry point for authorized source evidence. The browser clears case contents on navigation, logout, or page hide and checks that an asynchronous response still belongs to the visible case before displaying or downloading it.
+
+## Deployment and access
+
+Case operations require the existing management bearer credential on the control service. One control database defines the site boundary. Where different enterprises or teams require separate authentication or retention policies, use separate control instances and databases. Event and session IDs are pseudonymous and linkable within one site, so treat case bundles as site-restricted data. Distribute bundles and verification keys using the site's approved channels. Existing source evidence and SIEM APIs keep their versioned wire contracts.
+
+Create a dedicated signing key with the deployed binary.
+
+```sh
+sahara case-key --private /secure/sahara-case.seed --public /secure/sahara-case.pub
+```
+
+Set `TRAP_CASE_SIGNING_KEY_FILE=/secure/sahara-case.seed` for the control process and restart it. The private file contains an Ed25519 seed and is created with owner-only permissions on Unix. On container deployments, mount the private file read-only into the control container, make it readable by the control service UID, and keep it outside sensor mounts. Provide the file from a secret manager or protected site storage. Publish only the verification key to authorized recipients through a trusted channel. Save old public keys when rotating so historical bundles remain verifiable. The export endpoint returns `case_signing_unavailable` when the site has no configured key. A configured unreadable or malformed seed fails startup with a configuration error. Existing audit and report verification continue using their own keys.
+
+For a bundle downloaded through the timeline or the API, verify the signature, references, digest, and rule recomputation offline.
+
+```sh
+sahara case-verify --public /secure/sahara-case.pub sahara-case-bundle.json
+```
+
+`sahara-case-v1` signs the project's canonical JSON encoding of `snapshot` with the domain prefix `sahara:case-bundle:v1\x00`. `snapshot_sha256` is the hexadecimal digest of the canonical snapshot. `key_id` is the SHA-256 digest of the trusted raw Ed25519 public key, and `signature` is hexadecimal Ed25519. Verification requires the caller's trusted key. Review history, redacted event IDs, paired handoffs, gaps and shadow findings all travel in the signed portion. The signature records what the control service could verify at export time. Event retention or later reviews may produce a different valid snapshot of the same case revision. Keep the export digest when citing a signed snapshot.
+
+Cases reserve their anchor and derive a bounded view of up to 256 retained facts from 16 connected sessions. Each case supports up to 64 review revisions after opening. A control database can hold up to 10,000 cases. Reviewed associations include a separate redacted fact, with the original review remaining in the history after withdrawal. Shared egress or similar client behavior never verifies a handoff. Opening a case reserves the anchor's identity in the database. If it expires, the next snapshot names the missing anchor and the case can still be read and exported. Other gap codes distinguish missing sessions, sequence gaps, inconsistent or missing handoffs, unavailable sealed excerpts, unavailable permission decisions, review reference loss and output limits. Source evidence remains subject to the existing retention and decryption policy. Case bundles contain normalized facts and do not carry source addresses, sealed excerpts, response bodies, credentials, or redeemable references. A site archivist must maintain export retention outside this API.
+
+## Management API
+
+Case routes use the existing JSON error envelope. UUIDs must use the lowercase hyphenated form. Case data responses use `Cache-Control: no-store`.
+
+| Request | Result |
+| --- | --- |
+| `POST /api/v1/cases` with `{"event_id":"…"}` | Opens a case for a retained event. Repeating the request for the same event returns its existing case. |
+| `GET /api/v1/cases?event_id=…` | Locates the case anchored on a SIEM event ID. Without a filter the response contains the newest 100 cases. |
+| `GET /api/v1/cases/{case_id}` | Returns the current audited redacted snapshot. |
+| `POST /api/v1/cases/{case_id}/reviews` | Records a reviewed association, withdrawal, or local decoy revocation. |
+| `POST /api/v1/cases/{case_id}/export` | Returns a signed attachment and records its digest in the audit chain. |
+| `POST /api/v1/case-shadow` | Scores up to 32 independently labeled site cases using the current shadow rule. |
+| `POST /api/v1/case-advisories` | Compares structured inventory to a provided, frozen advisory list. |
+| `POST /api/v1/cases/{case_id}/advisories` | Applies inventory comparison to a retained case fact and saves the observation. |
+| `GET /api/v1/cases/{case_id}/advisories?classification=unclassified` | Lists unmapped inventory groups. Omit the filter for all groups, or use `insufficient_evidence` or `known_advisory_candidate`. |
+
+Each review uses a caller-generated `operation_id` and the current `expected_revision`. On an ambiguous timeout, repeat the same request with the original IDs and fields to retrieve the committed receipt. Different content under the same ID and stale revisions return 409. Review reasons are limited to stable codes.
+
+| Action | Additional fields | Reasons |
+| --- | --- | --- |
+| `associate` | `event_id` | `material_overlap`, `corroborated_sequence`, `possible_common_context` |
+| `withdraw` | `withdraws` with the original operation ID | `shared_infrastructure`, `independent_activity`, `insufficient_evidence` |
+| `revoke_decoy` | `event_id`, `decoy_id`, `expected_decoy_version` | `decoy_exposure`, `end_of_exercise` |
+
+Revocation requires a retained case fact matching a hit or publication of the current decoy generation. It atomically disables the decoy using the existing management transition, hides its publication, and records its confirmed version. The action is local to the control service's decoy registry. The audit records the management action and its evidence references. Individual analyst identity requires a site access layer with individual authentication and logs.
+
+## Detection and advisory review
+
+The `verified-handoff-write-denied` rule at `case-shadow-v1` requires a retained verified redemption followed by a center-validated write denial with an unchanged state in the same session. Evidence is attached to event IDs. Retained read-only operations and input mismatches are counterexamples. An incomplete case without positive evidence is marked insufficient when the missing piece could affect the decision. A shadow run accepts `{"samples":[{"case_id":"…","expected":"positive"},{"case_id":"…","expected":"benign"}]}` and reports four confusion counts plus a separate evidence-insufficient count. Labels are supplied by the caller. Shadow results do not trigger alerts or change risk, policy, or decoys. Compare frozen cases across rule versions and separate normal-task false positives from evidence insufficiency. The fixture results in CI exercise the logic, and production operating rates require a representative site cohort.
+
+Advisory comparison accepts a catalog version, normalized product and version identifiers, and a finite behavior category. The analyst supplies a curated list with exact affected versions and a public CVE or GHSA identifier. Valid behavior categories are `read_only`, `permission_denied`, `unexpected_state_change`, and `availability_loss`. A match requires the exact product, listed version, and behavior. A comparison can also show a version or behavior counterexample, an unclassified observation, or missing evidence. A candidate records an inventory comparison and requires independent vendor verification before making a case attribution. The API never fetches advisory URLs or accepts raw payloads. An example uses a deliberately synthetic advisory ID.
+
+```json
+{
+  "catalog_version": "exercise-1",
+  "fact": {"product": "synthetic/catalog", "version": "1.0", "behavior": "permission_denied"},
+  "advisories": [
+    {
+      "advisory_id": "CVE-2099-4242",
+      "product": "synthetic/catalog",
+      "affected_versions": ["1.0"],
+      "behavior": "permission_denied"
+    }
+  ]
+}
+```
+
+To save a comparison, send the above object as `inventory` and a retained case fact ID as `event_id` to the case advisory route. The grouping key includes the normalized facts, matcher version, catalog version and catalog digest. Repeated event IDs preserve the original first and last timestamps and are returned as duplicates. Distinct events extend the group. An updated catalog or corrected inventory makes a new result while retaining the earlier group. The case API bounds advisory groups and evidence references to 128 of each per case and group respectively. Retain the curated list out of band alongside its digest when documenting a comparison. Signed case exports cover normalized investigation evidence and the built-in case shadow finding. Case advisory entries remain in the management API and audit trail.
+
+## Backup and rollback
+
+Case tables are added transactionally in schema 20. Upgrades preserve source evidence and the existing audit chain. Test an upgrade on a copy, then save a matching binary and a verified pre-upgrade backup. Follow the existing backup and recovery procedure. A binary supporting an earlier SQLite schema must open a compatible restored copy. A reverse migration by changing `user_version` alone is unsafe. To pause signed exports while leaving investigation operational, remove the signing file setting and restart the control process. Signed bundles already distributed remain verifiable with the retained public keys.
+
+Focused checks run the real authenticated control and ingestion handlers and then the offline verifier using isolated synthetic data.
+
+```sh
+go test -v ./internal/casework ./internal/control -run 'Test(RedactedCase|ExactAdvisory|WorkflowTimelineTraces)'
+node scripts/test-workflow-ui.cjs
+```
+
+See the [management API guide](management-api.md), [task workbench](workflow-workbench.md), and [SIEM integration](siem-export.md).

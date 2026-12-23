@@ -1,0 +1,79 @@
+package app
+
+import (
+	"crypto/ed25519"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/Coff0xc/sahara/internal/casework"
+)
+
+func runCaseKey(args []string, stderr io.Writer) error {
+	flags := flag.NewFlagSet("case-key", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	privatePath := flags.String("private", "", "new signer seed file")
+	publicPath := flags.String("public", "", "new trusted public key file")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *privatePath == "" || *publicPath == "" || filepath.Clean(*privatePath) == filepath.Clean(*publicPath) {
+		return errors.New("case-key requires distinct --private and --public files")
+	}
+	public, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		return err
+	}
+	writeKey := func(path string, key []byte, mode os.FileMode) error {
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+		if err != nil {
+			return err
+		}
+		_, writeErr := fmt.Fprintln(file, hex.EncodeToString(key))
+		err = errors.Join(writeErr, file.Close())
+		if err != nil {
+			return errors.Join(err, os.Remove(path))
+		}
+		return nil
+	}
+	if err := writeKey(*privatePath, private.Seed(), 0o600); err != nil {
+		return err
+	}
+	if err := writeKey(*publicPath, public, 0o644); err != nil {
+		return errors.Join(err, os.Remove(*privatePath))
+	}
+	return nil
+}
+
+func runCaseVerify(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("case-verify", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	publicPath := flags.String("public", "", "trusted public key supplied by the site")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 1 || *publicPath == "" {
+		return errors.New("case-verify requires --public FILE and one case bundle")
+	}
+	public, err := casework.ReadKey(*publicPath, ed25519.PublicKeySize)
+	if err != nil {
+		return err
+	}
+	file, err := os.Open(flags.Arg(0))
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	bundle, err := casework.Verify(file, ed25519.PublicKey(public))
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "Verified %s revision %d, %d events, %d evidence gaps, %d shadow findings\n",
+		bundle.Snapshot.Case.ID, bundle.Snapshot.Case.Revision, len(bundle.Snapshot.Facts),
+		len(bundle.Snapshot.Gaps), len(bundle.Snapshot.Findings))
+	return err
+}
