@@ -357,6 +357,7 @@ def versioned_workflow(binaries):
 def enterprise_workflow(binaries):
     templates = Path(__file__).resolve().parents[2] / "docs" / "scenarios"
     tested = {}
+    rolling_result = {}
     with tempfile.TemporaryDirectory(prefix="sahara-enterprise-wire-") as scratch:
         for name, hour in (("artifact-search", 13), ("data-catalog", 15)):
             work = Path(scratch) / name
@@ -368,6 +369,9 @@ def enterprise_workflow(binaries):
             offset = (hour - now.hour + 12) % 24 - 12
             zone = f"Etc/GMT{-offset:+}" if offset else "UTC"
             start = now.astimezone(ZoneInfo(zone)).date()
+            if name == "artifact-search":
+                start -= timedelta(days=20)
+                source["rolling"] = True
             source.update(time_zone=zone, start_date=start.isoformat(), schedule_days=1,
                           business_days=["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
                           placement_until=(now + timedelta(days=4)).isoformat())
@@ -408,7 +412,20 @@ def enterprise_workflow(binaries):
                 else:
                     raise AssertionError("enterprise node did not acknowledge the verified bundle")
                 tested[name] = check_matrix(key, scenario=f"{spec['id']}@1", enterprise=True)
-    return tested
+                if source.get("rolling"):
+                    with contextlib.closing(Client(key)) as client:
+                        status, _, body = client.request(EXPORT)
+                        require(status == 200, "the rolling release did not serve a fresh HTTP session")
+                        served = json.loads(body)["object"]
+                        business = served["business"]
+                        require(business["edition"] == 62 and served["revision"] == 83 and
+                                served["deployment_generation"] == 1 and business["status"] == "reapproved",
+                                "the clients did not reach the expected post-prefix revision")
+                        rolling_result = {"day_offset": 20, "generation": served["deployment_generation"],
+                                          "revision": served["revision"], "edition": business["edition"],
+                                          "status": business["status"], "source_event": business["source_event"],
+                                          "client_matrix": tested[name]}
+    return tested, rolling_result
 
 
 def main():
@@ -429,7 +446,7 @@ def main():
         versioned_workflow(binaries)
         results["passed"].append("published_scenario")
         results["stage"] = "enterprise_scenarios"
-        results["enterprise_client_matrix"] = enterprise_workflow(binaries)
+        results["enterprise_client_matrix"], results["rolling_calendar"] = enterprise_workflow(binaries)
         results["passed"].append("enterprise_scenarios")
         results["stage"] = "inventory_rollout"
         results["inventory_rollout"] = check_inventory_wire(binaries, management, wait_capabilities)

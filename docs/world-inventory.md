@@ -48,9 +48,19 @@ Use the original verified bundle for each deployed or rollback revision. Unbound
 
 Approval and review times derive from the scheduled upstream result for bound inventories. Event IDs and served views retain the approved digest and asset. The preview-only workflow remains the maximum capability. Role assignments configure a synthetic service within the assigned release. Enterprise identity, live synchronization and access to external resources require their own authorized integrations.
 
+## Continue an approved calendar
+
+Set `"rolling": true` in the enterprise input before running `scenario synthesize`. Keep the initial `schedule_days` and `max_events` as the limits on the history stored in the bundle. Set `placement_until` to the last authorized instant. The existing expiration limit allows up to one year beyond the initial calendar. Releases that omit `rolling` keep the original fixed calendar.
+
+Later business days derive their revisions on demand from the approved inventory, seed and local work calendar. Planned synthetic upstream delays can hold an edition before approval. Missing permissions or dependencies remain in force. Each day has at most four additional object revisions. The original prefix and the applied deployment generation remain stable. Live HTTP and MCP views agree, and SSH converges at its next snapshot. The normal policy and session windows still apply independently of the business calendar.
+
+The loopback acceptance exercises a deployed release at day 20 with just one day in its bundled calendar. The regression tests cover the DST change, a skipped weekend, replay after reload, a reviewed permission change, and the exclusive placement expiry. [Protocol check](../eval/protocol-chain/ci.py)
+
 ## 中文操作说明
 
 仅导入站点已批准的假名资产 ID、角色及关系。先执行 `world preview` 检查规范化结果和差异，人工确认摘要后通过 `world import` 生成新的场景文件，再沿用现有生成、校验、发布和回退流程。资产改名保持 ID，删除角色时应一并移除关联。后续导入需要连续的清单修订号并绑定上一版摘要。发布后的业务视图提供清单修订和摘要，以便调查员核对节点服务过的版本。
+
+场景输入可启用 `"rolling": true`，根据批准的工作日、合成上游条件和资产权限，按需生成初始日历之后的业务修订。HTTP 和 MCP 共享实时修订，SSH 在下一次快照时收敛。场景在 `placement_until` 到期后停止提供可用业务状态。访问仍受节点策略和会话时限约束。
 
 ## Repeatable CLI acceptance
 

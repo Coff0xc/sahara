@@ -50,14 +50,14 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previousDay := time.Now().In(location).AddDate(0, 0, -1)
-	start := time.Date(previousDay.Year(), previousDay.Month(), previousDay.Day(), 9, 0, 0, 0, location)
+	seedDay := time.Now().In(location).AddDate(0, 0, -21)
+	start := time.Date(seedDay.Year(), seedDay.Month(), seedDay.Day(), 9, 0, 0, 0, location)
 	spec, err := scenario.SynthesizeEnterprise(job.EnterpriseInput{
 		Version: job.EnterpriseVersion, Site: "parallel-review", Organization: "Synthetic Enterprise",
 		Industry: "software", Size: "medium", Region: "test", Language: language,
 		Template: template, Seed: 42, StartDate: start.Format(time.DateOnly), TimeZone: zone,
 		BusinessDays: []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"},
-		ScheduleDays: 1, SnapshotMins: 6, MaxEvents: 10, PlacementUntil: start.Add(72 * time.Hour),
+		ScheduleDays: 1, SnapshotMins: 6, MaxEvents: 10, PlacementUntil: start.AddDate(0, 0, 28), Rolling: true,
 	}, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -329,4 +329,26 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
+	// Use the same installed generation well beyond its compiled prefix.
+	nextDay := start.AddDate(0, 0, 20)
+	now = time.Date(nextDay.Year(), nextDay.Month(), nextDay.Day(), 9, 42, 0, 0, location)
+	nextHTTP := observation("http", "d", job.Open)
+	nextOrigin := preview(nextHTTP, send(nextHTTP, 200).Ticket)
+	nextSSH := observation("ssh", "e", job.Open)
+	nextSSH.HandoffProof = proof(nextOrigin.Handoff.Reference)
+	nextPreview := preview(nextSSH, send(nextSSH, 200).Ticket)
+	nextMCP := observation("mcp", "f", job.Receipt)
+	nextMCP.HandoffProof = proof(nextPreview.Handoff.Reference)
+	nextReceipt := send(nextMCP, 200)
+	nextBusiness := nextReceipt.Object.Business
+	if nextBusiness.Status != "approved" || nextBusiness.Edition != 62 ||
+		nextReceipt.Object.Generation != origin.Object.Generation || nextReceipt.Object.Revision <= receipt.Object.Revision ||
+		nextReceipt.Object.ID != origin.Object.ID || nextBusiness.InventorySHA256 != approvedInventory ||
+		nextBusiness.ContentSHA256 != nextPreview.Object.Business.ContentSHA256 ||
+		nextBusiness.ContentSHA256 != nextOrigin.Object.Business.ContentSHA256 {
+		t.Fatalf("day 20 did not retain a common rolling fact: %+v", nextReceipt.Object)
+	}
+	t.Logf("day_offset=20 edition=%d generation=%d revision=%d status=%s same_three_protocols=true",
+		nextBusiness.Edition, nextReceipt.Object.Generation, nextReceipt.Object.Revision, nextBusiness.Status)
 }

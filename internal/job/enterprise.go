@@ -35,6 +35,7 @@ type EnterpriseInput struct {
 	SnapshotMins   int       `json:"snapshot_minutes"`
 	MaxEvents      int       `json:"max_events"`
 	PlacementUntil time.Time `json:"placement_until"`
+	Rolling        bool      `json:"rolling,omitempty"`
 }
 
 type Enterprise struct {
@@ -160,6 +161,9 @@ func CompileEnterpriseForInventory(input EnterpriseInput, inventory *world.Froze
 		Groups: []string{"artifact-maintainers", "catalog-maintainers"},
 		Device: "backup-" + content[8:16], ObjectID: identifier[:32], HistoryEnd: historyEnd, Inventory: inventory,
 	}
+	if input.Rolling {
+		enterprise.HistoryEnd = input.PlacementUntil
+	}
 	revision := 0
 	appendEvent := func(at time.Time, kind string, edition int, changesObject bool, reason string) {
 		event := BusinessEvent{Source: "synthetic_schedule", Kind: kind, At: at.UTC(), Edition: edition, Reason: reason}
@@ -267,11 +271,8 @@ func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int
 		view.SnapshotAt = start.Add(now.Sub(start).Truncate(interval))
 		view.MaxStalenessSecond = int(interval / time.Second)
 	}
-	for i := len(e.Events) - 1; i >= 0; i-- {
-		event := e.Events[i]
-		if event.Revision == 0 || event.At.After(view.SnapshotAt) {
-			continue
-		}
+	event, previous := e.latestRevision(view.SnapshotAt, view.InventoryAccess)
+	if event.Revision != 0 {
 		view.Status = event.Kind
 		if !now.Before(e.HistoryEnd) {
 			view.Status = "unavailable"
@@ -279,13 +280,8 @@ func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int
 		view.Edition = event.Edition
 		view.SourceEvent = event.ID
 		view.EffectiveAt = &event.At
-		if view.InventoryAccess != nil && event.Revision > 1 {
-			for j := i - 1; j >= 0; j-- {
-				if e.Events[j].Revision == event.Revision-1 {
-					view.PreviousRevisionEvent = e.Events[j].ID
-					break
-				}
-			}
+		if view.InventoryAccess != nil {
+			view.PreviousRevisionEvent = previous
 		}
 		record := BusinessRecord{Project: e.Project, OwnerGroup: "artifact-maintainers", Edition: event.Edition,
 			Permission: "preview_only", Location: fmt.Sprintf("releases/%d/manifest.json", event.Edition)}
@@ -311,4 +307,24 @@ func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int
 		return view, event.Revision
 	}
 	return view, 0
+}
+
+func (e Enterprise) latestRevision(at time.Time, state *world.WorkflowState) (BusinessEvent, string) {
+	if e.Input.Rolling {
+		if event, previous := e.rollingRevision(at, state); event.Revision != 0 {
+			return event, previous
+		}
+	}
+	var latest BusinessEvent
+	for i := len(e.Events) - 1; i >= 0; i-- {
+		event := e.Events[i]
+		if event.Revision == 0 || event.At.After(at) {
+			continue
+		}
+		if latest.Revision != 0 {
+			return latest, event.ID
+		}
+		latest = event
+	}
+	return latest, ""
 }
