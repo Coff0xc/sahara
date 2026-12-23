@@ -119,3 +119,31 @@ node scripts/test-workflow-ui.cjs
 ```
 
 See the [management API guide](management-api.md), [task workbench](workflow-workbench.md), and [SIEM integration](siem-export.md).
+
+## Reconstruct a signed business checkpoint
+
+Exports containing an inventory-backed business observation use `sahara-case-v2`
+and the signing domain `sahara:case-bundle:v2\x00`. The verifier still accepts
+existing `sahara-case-v1` exports. The v2 proof binds the deployment generation,
+inventory digest, asset, visible approval, previous business revision event and
+time boundaries. Role aliases, business record content and request bodies stay
+outside the proof.
+
+Use the trusted site public key to reconstruct the view associated with the
+case anchor. Select a different retained event with `--case-event EVENT_ID`.
+
+```sh
+sahara defense-lab history --signed-case CASE.json --case-public SITE.pub
+sahara defense-lab compare --input CASE-EXPERIMENT.json \
+  --signed-case CASE.json --case-public SITE.pub --require access-control
+```
+
+Use the reported tenant, world, checkpoint and visible object revision in the
+experiment registration. The report retains the signed case digest and chosen
+event. Only observations scoped to that inventory and deployment are eligible.
+A missing previous revision stays unknown. Each declared outcome needs its own
+matching case event ID, object, action and elapsed time from the checkpoint.
+The implemented receipt mapping covers HTTP, SSH and MCP reads and a validated
+preview-only submission denial. Other operation classes remain unverified in
+this proof path. The raw-history input path remains available for separately
+authorized sources and independently registered observations.

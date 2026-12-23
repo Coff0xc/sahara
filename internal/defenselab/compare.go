@@ -15,6 +15,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/casework"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 	_ "modernc.org/sqlite"
 )
@@ -136,6 +137,9 @@ func checkpointFacts(input CaseInput, history *HistoryReport) (map[string]Histor
 	if history.Version != HistoryVersion || history.World != input.Case || !history.Checkpoint.Equal(input.Checkpoint) {
 		return nil, errors.New("experiment and history do not identify the same world and checkpoint")
 	}
+	if history.SignedCase != nil && input.Tenant == "" {
+		return nil, errors.New("experiments using a signed case require an explicit tenant")
+	}
 	if input.Tenant != "" && history.Tenant != input.Tenant {
 		return nil, errors.New("experiment and history do not identify the same tenant")
 	}
@@ -214,7 +218,7 @@ func (input CaseInput) validate() (map[string]Principal, error) {
 			!slices.Contains([]string{"read", "advance", "review"}, operation.Action) ||
 			!slices.Contains([]string{"normal", "forbidden", "context"}, operation.Class) ||
 			!slices.Contains([]string{"allowed", "denied", "reviewed", "unreachable", "unknown"}, operation.Observed) ||
-			(operation.Evidence != "" && !compareID.MatchString(operation.Evidence)) ||
+			(operation.Evidence != "" && !compareID.MatchString(operation.Evidence) && !casework.ValidID(operation.Evidence)) ||
 			(operation.Observed != "unknown" && operation.Evidence == "") ||
 			(operation.Action == "review" && operation.Class != "context") ||
 			(operation.Requires != "" && events[operation.Requires] != operation.Task) ||
@@ -304,13 +308,18 @@ func CompareWithHistory(ctx context.Context, input CaseInput, history *HistoryRe
 		}
 		report.Branches = append(report.Branches, branch)
 	}
+	evidenceUsed := make(map[string]bool, len(input.Operations))
 	for index, operation := range input.Operations {
 		switch {
 		case operation.Observed == "unknown":
 			report.MissingObservations = append(report.MissingObservations, operation.ID)
+		case history != nil && history.SignedCase != nil &&
+			(evidenceUsed[operation.Evidence] || !history.SignedCase.supports(operation)):
+			report.MissingObservations = append(report.MissingObservations, operation.ID)
 		case operation.Observed != report.Branches[0].Receipts[index].Outcome:
 			report.HistoricalMismatch = append(report.HistoricalMismatch, operation.ID)
 		}
+		evidenceUsed[operation.Evidence] = true
 	}
 	if report.Branches[0].ReceiptsSHA256 != report.BaselineRepeatSHA256 {
 		report.Reasons = append(report.Reasons, "repeat_baseline_diverged")

@@ -23,12 +23,13 @@ func runDefenseWorkspace(ctx context.Context, args []string, stdout, stderr io.W
 	flags := flag.NewFlagSet("defense-lab workspace "+action, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	path := flags.String("db", "", "private experiment workspace database")
-	var inputPath, historyPath string
+	var inputPath string
+	var sources defenseHistoryFlags
 	request := defenselab.BranchChange{Action: action}
 	switch action {
 	case "init":
 		flags.StringVar(&inputPath, "input", "", "approved synthetic comparison JSON")
-		flags.StringVar(&historyPath, "history", "", "paired history for the same world and checkpoint")
+		sources.bind(flags, "history")
 	case "status":
 		flags.StringVar(&request.Name, "branch", "", "branch to inspect, or omit to list")
 	case "resume", "pause", "step", "clone", "rollback", "delete":
@@ -60,7 +61,7 @@ func runDefenseWorkspace(ctx context.Context, args []string, stdout, stderr io.W
 		if err := readDefenseInput(inputPath, &input); err != nil {
 			return err
 		}
-		history, err := readLinkedHistory(historyPath)
+		history, err := sources.project()
 		if err != nil {
 			return err
 		}

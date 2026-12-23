@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/casework"
+	"github.com/Coff0xc/sahara/internal/job"
+	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/risk"
 	"github.com/Coff0xc/sahara/internal/workflow"
 	"github.com/google/uuid"
@@ -436,22 +438,22 @@ func caseSnapshot(ctx context.Context, tx *sql.Tx, id string) (casework.Snapshot
 	return snapshot, nil
 }
 
-var caseScenarioVersion = regexp.MustCompile(`^(job-v1|(?:artifact-search|data-catalog)@[1-9][0-9]{0,8})$`)
+var caseScenarioVersion = regexp.MustCompile(`^(job-v1|(?:artifact-search|data-catalog)(?:-[0-9a-f]{12})?@[1-9][0-9]{0,8})$`)
 
 const caseFactQuery = `SELECT e.id,e.session_id,s.transport,e.seq,CAST(e.created*1000 AS INTEGER),e.target,e.signals,
  COALESCE(r.decision,''), v.event_id IS NOT NULL,
- CASE WHEN json_valid(e.response) THEN COALESCE(json_extract(e.response,'$.scenario_version'),'') ELSE '' END
+ e.response
  FROM events e JOIN sessions s ON s.id=e.session_id
  LEFT JOIN event_risk r ON r.event_id=e.id LEFT JOIN event_evidence v ON v.event_id=e.id`
 
 type caseFactScanner interface{ Scan(...any) error }
 
 func scanCaseFact(row caseFactScanner, addGap func(casework.Gap)) (casework.Fact, error) {
-	var id, session, protocol, target, signals, riskJSON, scenarioVersion string
+	var id, session, protocol, target, signals, riskJSON, response string
 	var sequence int
 	var received int64
 	var sealed bool
-	if err := row.Scan(&id, &session, &protocol, &sequence, &received, &target, &signals, &riskJSON, &sealed, &scenarioVersion); err != nil {
+	if err := row.Scan(&id, &session, &protocol, &sequence, &received, &target, &signals, &riskJSON, &sealed, &response); err != nil {
 		return casework.Fact{}, err
 	}
 	var decoded []string
@@ -459,8 +461,12 @@ func scanCaseFact(row caseFactScanner, addGap func(casework.Gap)) (casework.Fact
 		return casework.Fact{}, err
 	}
 	fact := casework.ProjectEvent(id, session, protocol, sequence, received, target, decoded)
-	if caseScenarioVersion.MatchString(scenarioVersion) {
-		fact.ScenarioVersion = scenarioVersion
+	var reply model.Reply
+	if json.Unmarshal([]byte(response), &reply) == nil && caseScenarioVersion.MatchString(reply.ScenarioVersion) {
+		fact.ScenarioVersion = reply.ScenarioVersion
+		if object, found := job.ReadObject(reply.Body); found && fact.Protocol != "unknown" {
+			fact.Business = casework.ProjectBusiness(object, received, reply.Status)
+		}
 	}
 	decision, err := DecodeRisk(riskJSON)
 	if err != nil {

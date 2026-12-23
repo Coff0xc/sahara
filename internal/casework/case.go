@@ -21,13 +21,15 @@ import (
 )
 
 const (
-	Format         = "sahara-case-v1"
-	RuleVersion    = "case-shadow-v1"
-	MaxEvents      = 256
-	MaxSessions    = 16
-	MaxRevisions   = 64
-	MaxBundleBytes = 2 << 20
-	signingDomain  = "sahara:case-bundle:v1\x00"
+	Format                = "sahara-case-v1"
+	BusinessFormat        = "sahara-case-v2"
+	RuleVersion           = "case-shadow-v1"
+	MaxEvents             = 256
+	MaxSessions           = 16
+	MaxRevisions          = 64
+	MaxBundleBytes        = 2 << 20
+	signingDomain         = "sahara:case-bundle:v1\x00"
+	businessSigningDomain = "sahara:case-bundle:v2\x00"
 )
 
 type Case struct {
@@ -38,18 +40,19 @@ type Case struct {
 }
 
 type Fact struct {
-	ID              string   `json:"event_id"`
-	Session         string   `json:"session_id"`
-	Protocol        string   `json:"protocol"`
-	Sequence        int      `json:"sequence"`
-	Received        int64    `json:"received_unix_ms"`
-	Action          string   `json:"action"`
-	Stages          []string `json:"stages"`
-	Risk            string   `json:"permission_risk"`
-	ScenarioVersion string   `json:"scenario_version"`
-	RiskVersion     string   `json:"risk_rule_version"`
-	Decision        string   `json:"decision"`
-	Failure         string   `json:"failure"`
+	ID              string         `json:"event_id"`
+	Session         string         `json:"session_id"`
+	Protocol        string         `json:"protocol"`
+	Sequence        int            `json:"sequence"`
+	Received        int64          `json:"received_unix_ms"`
+	Action          string         `json:"action"`
+	Stages          []string       `json:"stages"`
+	Risk            string         `json:"permission_risk"`
+	ScenarioVersion string         `json:"scenario_version"`
+	RiskVersion     string         `json:"risk_rule_version"`
+	Decision        string         `json:"decision"`
+	Failure         string         `json:"failure"`
+	Business        *BusinessProof `json:"business,omitempty"`
 }
 
 type Edge struct {
@@ -182,6 +185,14 @@ func Evaluate(facts []Fact, edges []Edge, gaps []Gap) []Finding {
 	return []Finding{finding}
 }
 
+func versionFor(snapshot Snapshot) (string, string) {
+	hasBusiness := func(fact Fact) bool { return fact.Business != nil }
+	if slices.ContainsFunc(snapshot.Facts, hasBusiness) || slices.ContainsFunc(snapshot.Related, hasBusiness) {
+		return BusinessFormat, businessSigningDomain
+	}
+	return Format, signingDomain
+}
+
 func Sign(snapshot Snapshot, private ed25519.PrivateKey) (Bundle, error) {
 	if len(private) != ed25519.PrivateKeySize {
 		return Bundle{}, errors.New("invalid case signing key")
@@ -193,9 +204,10 @@ func Sign(snapshot Snapshot, private ed25519.PrivateKey) (Bundle, error) {
 	if err != nil {
 		return Bundle{}, err
 	}
-	bundle := Bundle{Format: Format, KeyID: digest(private.Public().(ed25519.PublicKey)),
+	format, domain := versionFor(snapshot)
+	bundle := Bundle{Format: format, KeyID: digest(private.Public().(ed25519.PublicKey)),
 		Snapshot: snapshot, Digest: digest(raw)}
-	bundle.Signature = hex.EncodeToString(ed25519.Sign(private, append([]byte(signingDomain), raw...)))
+	bundle.Signature = hex.EncodeToString(ed25519.Sign(private, append([]byte(domain), raw...)))
 	return bundle, nil
 }
 
@@ -236,7 +248,8 @@ func Verify(reader io.Reader, public ed25519.PublicKey) (Bundle, error) {
 	if err != nil || !bytes.Equal(canonicalDocument, canonicalBundle) {
 		return Bundle{}, errors.New("case bundle representation does not match its versioned format")
 	}
-	if bundle.Format != Format || bundle.KeyID != digest(public) {
+	format, domain := versionFor(bundle.Snapshot)
+	if bundle.Format != format || bundle.KeyID != digest(public) {
 		return Bundle{}, errors.New("unknown case format or untrusted signing key")
 	}
 	body, err := canonical.Marshal(bundle.Snapshot)
@@ -244,7 +257,7 @@ func Verify(reader io.Reader, public ed25519.PublicKey) (Bundle, error) {
 		return Bundle{}, err
 	}
 	signature, err := hex.DecodeString(bundle.Signature)
-	if err != nil || bundle.Digest != digest(body) || !ed25519.Verify(public, append([]byte(signingDomain), body...), signature) {
+	if err != nil || bundle.Digest != digest(body) || !ed25519.Verify(public, append([]byte(domain), body...), signature) {
 		return Bundle{}, errors.New("case bundle signature or digest mismatch")
 	}
 	return bundle, validate(bundle.Snapshot)
@@ -265,6 +278,10 @@ func validate(snapshot Snapshot) error {
 	for _, fact := range append(slices.Clone(snapshot.Facts), snapshot.Related...) {
 		if !ValidID(fact.ID) || !ValidID(fact.Session) || fact.Sequence < 1 || fact.Received < 1 || facts[fact.ID].ID != "" {
 			return errors.New("case has malformed or duplicate event references")
+		}
+		if fact.Business != nil && (!fact.Business.valid(fact.Received) ||
+			!slices.Contains([]string{"http", "ssh", "mcp"}, fact.Protocol) || fact.ScenarioVersion == "unknown") {
+			return errors.New("case has a malformed retained business observation")
 		}
 		facts[fact.ID] = fact
 	}

@@ -28,7 +28,8 @@ func runDefenseLab(ctx context.Context, args []string, stdout, stderr io.Writer)
 	flags := flag.NewFlagSet("defense-lab compare", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	path := flags.String("input", "", "approved synthetic comparison JSON")
-	historyPath := flags.String("history", "", "paired observations for the same world and checkpoint")
+	var sources defenseHistoryFlags
+	sources.bind(flags, "history")
 	require := flags.String("require", "", "fail if this policy exceeds the registered budget or cannot be compared")
 	scratch := flags.String("scratch", "", "optional directory for disposable SQLite copies")
 	if err := flags.Parse(args[1:]); err != nil {
@@ -47,7 +48,7 @@ func runDefenseLab(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err := readDefenseInput(*path, &input); err != nil {
 		return err
 	}
-	history, err := readLinkedHistory(*historyPath)
+	history, err := sources.project()
 	if err != nil {
 		return err
 	}
@@ -87,23 +88,23 @@ func readLinkedHistory(path string) (*defenselab.HistoryReport, error) {
 func runDefenseHistory(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("defense-lab history", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	path := flags.String("input", "", "authorized redacted historical observations JSON")
+	var sources defenseHistoryFlags
+	sources.bind(flags, "input")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
 	}
-	if *path == "" || flags.NArg() != 0 {
-		return errors.New("defense-lab history requires --input FILE")
+	if flags.NArg() != 0 {
+		return errors.New("defense-lab history accepts options only")
 	}
-	var input defenselab.HistoryInput
-	if err := readDefenseInput(*path, &input); err != nil {
-		return err
-	}
-	report, err := defenselab.ReplayHistory(input)
+	report, err := sources.project()
 	if err != nil {
 		return err
+	}
+	if report == nil {
+		return errors.New("defense-lab history requires --input or a signed case")
 	}
 	return json.NewEncoder(stdout).Encode(report)
 }

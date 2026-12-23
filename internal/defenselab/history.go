@@ -53,14 +53,15 @@ type Observation struct {
 }
 
 type HistoryReport struct {
-	Version    string       `json:"version"`
-	Tenant     string       `json:"tenant,omitempty"`
-	World      string       `json:"world,omitempty"`
-	Checkpoint time.Time    `json:"checkpoint"`
-	AsKnownAt  time.Time    `json:"as_known_at"`
-	AsKnown    HistoryView  `json:"as_known"`
-	Corrected  HistoryView  `json:"corrected"`
-	Missing    []HistoryGap `json:"missing"`
+	Version    string                `json:"version"`
+	Tenant     string                `json:"tenant,omitempty"`
+	World      string                `json:"world,omitempty"`
+	Checkpoint time.Time             `json:"checkpoint"`
+	AsKnownAt  time.Time             `json:"as_known_at"`
+	AsKnown    HistoryView           `json:"as_known"`
+	Corrected  HistoryView           `json:"corrected"`
+	Missing    []HistoryGap          `json:"missing"`
+	SignedCase *CaseHistoryReference `json:"signed_case,omitempty"`
 }
 
 type HistoryView struct {

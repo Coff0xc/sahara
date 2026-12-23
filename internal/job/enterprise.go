@@ -84,6 +84,8 @@ type BusinessView struct {
 	InventorySHA256       string               `json:"inventory_sha256,omitempty"`
 	InventoryRevision     int                  `json:"inventory_revision,omitempty"`
 	InventoryAccess       *world.WorkflowState `json:"inventory_access,omitempty"`
+	InventorySite         string               `json:"inventory_site,omitempty"`
+	PreviousRevisionEvent string               `json:"previous_revision_event,omitempty"`
 }
 
 // CompileEnterprise freezes only schema-validated synthetic facts. It neither
@@ -244,6 +246,9 @@ func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int
 		view.InventoryRevision = e.Inventory.Inventory.Revision
 	}
 	view.InventoryAccess = e.Inventory.WorkflowState()
+	if view.InventoryAccess != nil {
+		view.InventorySite = e.Input.Site
+	}
 	if protocol == "ssh" {
 		if view.InventoryAccess != nil && !view.InventoryAccess.SnapshotAvailable {
 			view.Source, view.Status = "backup_snapshot", "unavailable"
@@ -274,6 +279,14 @@ func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int
 		view.Edition = event.Edition
 		view.SourceEvent = event.ID
 		view.EffectiveAt = &event.At
+		if view.InventoryAccess != nil && event.Revision > 1 {
+			for j := i - 1; j >= 0; j-- {
+				if e.Events[j].Revision == event.Revision-1 {
+					view.PreviousRevisionEvent = e.Events[j].ID
+					break
+				}
+			}
+		}
 		record := BusinessRecord{Project: e.Project, OwnerGroup: "artifact-maintainers", Edition: event.Edition,
 			Permission: "preview_only", Location: fmt.Sprintf("releases/%d/manifest.json", event.Edition)}
 		if e.Input.Template == "data-catalog" {

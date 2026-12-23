@@ -59,16 +59,7 @@ func runCaseVerify(args []string, stdout, stderr io.Writer) error {
 	if flags.NArg() != 1 || *publicPath == "" {
 		return errors.New("case-verify requires --public FILE and one case bundle")
 	}
-	public, err := casework.ReadKey(*publicPath, ed25519.PublicKeySize)
-	if err != nil {
-		return err
-	}
-	file, err := os.Open(flags.Arg(0))
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	bundle, err := casework.Verify(file, ed25519.PublicKey(public))
+	bundle, err := readVerifiedCase(flags.Arg(0), *publicPath)
 	if err != nil {
 		return err
 	}
@@ -76,4 +67,17 @@ func runCaseVerify(args []string, stdout, stderr io.Writer) error {
 		bundle.Snapshot.Case.ID, bundle.Snapshot.Case.Revision, len(bundle.Snapshot.Facts),
 		len(bundle.Snapshot.Gaps), len(bundle.Snapshot.Findings))
 	return err
+}
+
+func readVerifiedCase(path, publicPath string) (casework.Bundle, error) {
+	public, err := casework.ReadKey(publicPath, ed25519.PublicKeySize)
+	if err != nil {
+		return casework.Bundle{}, err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return casework.Bundle{}, err
+	}
+	defer file.Close()
+	return casework.Verify(file, ed25519.PublicKey(public))
 }

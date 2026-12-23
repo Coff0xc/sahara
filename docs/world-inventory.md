@@ -59,3 +59,13 @@ Run the bundled synthetic cases against an already built binary. The check uses 
 ```sh
 python3 eval/issue-33/world-inventory.py --binary dist/sahara --output /tmp/world-acceptance
 ```
+
+The workflow regression publishes three approved releases and exercises the
+running HTTP, SSH and MCP listeners. It checks a normal receipt, withdrawal of
+the SSH snapshot path, and restoration of that path with the MCP grant still
+revoked. The retained timeline includes the applied inventory digest and
+controlled refusal reason. [Wire acceptance](../eval/protocol-chain/ci.py)
+
+已批准的清单可以绑定业务资产、上游数据和快照设备。依赖与授权决定审批演化、SSH
+快照和 MCP 回执。管理工作台保留生效的清单摘要和拒绝原因。恢复快照后，已撤销的
+评审回执仍需单独授权。

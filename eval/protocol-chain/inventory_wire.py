@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from case_wire import signed_case_replay
 from compare import Client, deployment
 from compat import DirectMCP, check_matrix, document, http_preview, require, ssh_preview
 
@@ -49,7 +50,11 @@ def reviewed_releases(binary, templates, work):
         yield revision, json.loads(base.read_bytes()), approved, bundle[1], out / "bundle.json"
 
 
-def configure_bundle(state, bundle):
+def configure_bundle(state, bundle, signing_key):
+    control = state / "control" / ".env"
+    if "TRAP_CASE_SIGNING_KEY_FILE=" not in control.read_text():
+        with control.open("a") as handle:
+            handle.write(f"TRAP_CASE_SIGNING_KEY_FILE={signing_key}\n")
     prefix = ("TRAP_SCENARIO_BUNDLE=", "TRAP_SCENARIO_ROLE=")
     for service, role in (("sensor", "web"), ("terminal", "terminal")):
         env = state / service / ".env"
@@ -84,7 +89,7 @@ def retained_workflow(management, state, version, inventory, expected_failure):
     if expected_failure:
         require(any(event.get("failure") == expected_failure for event in events),
                 "investigation did not preserve the inventory decision")
-    return sorted(backed)
+    return sorted(backed), events
 
 
 def check_inventory_wire(binaries, management, wait_capabilities):
@@ -92,11 +97,13 @@ def check_inventory_wire(binaries, management, wait_capabilities):
     with tempfile.TemporaryDirectory(prefix="sahara-inventory-wire-") as directory:
         work = Path(directory)
         state = work / "after"
+        private, public = work / "case.seed", work / "case.pub"
+        subprocess.run([binaries / "sahara", "case-key", "--private", private, "--public", public], check=True)
         releases = list(reviewed_releases(binaries / "sahara", templates, work))
         retained = []
         reference = None
         for generation, (revision, spec, inventory, digest, bundle) in enumerate(releases, 1):
-            with deployment(binaries, "after", work, lambda path: configure_bundle(path, bundle),
+            with deployment(binaries, "after", work, lambda path: configure_bundle(path, bundle, private),
                             initialize=generation == 1) as (_, host_key):
                 wait_capabilities(state, True)
                 published = management(state, "/api/v1/scenario-workflow-releases", "POST",
@@ -147,8 +154,11 @@ def check_inventory_wire(binaries, management, wait_capabilities):
                             ssh_preview(invoke, opened, preview["object"], expected_status=expected, handoff_failure=failure)
                 if generation > 1:
                     check_revoked_mcp(reference)
-                summary = retained_workflow(management, state, version, inventory, failure)
-                retained.append({"revision": revision, "inventory_sha256": inventory, "protocols_retained": summary,
-                                 "access": access, "expected_failure": failure,
-                                 "prior_mcp_reference_rejected": generation > 1})
+                summary, events = retained_workflow(management, state, version, inventory, failure)
+                result = {"revision": revision, "inventory_sha256": inventory, "protocols_retained": summary,
+                          "access": access, "expected_failure": failure, "prior_mcp_reference_rejected": generation > 1}
+                if generation == 2:
+                    result["signed_history_replay"] = signed_case_replay(
+                        binaries / "sahara", management, state, work, public, events)
+                retained.append(result)
         return retained
