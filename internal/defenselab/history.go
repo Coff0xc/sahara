@@ -107,6 +107,10 @@ type historyPosition struct {
 // receipt time gates the first view; the second uses the frozen input. No
 // listener, database, generation or policy execution is involved.
 func ReplayHistory(input HistoryInput) (HistoryReport, error) {
+	return replayHistory(input, "")
+}
+
+func replayHistory(input HistoryInput, baseline string) (HistoryReport, error) {
 	if input.Checkpoint.IsZero() || input.AsKnownAt.IsZero() || len(input.Sources) == 0 ||
 		len(input.Sources) > MaxHistorySources || len(input.Observations) > MaxHistoryObservations {
 		return HistoryReport{}, fmt.Errorf("history cutoffs or input size invalid")
@@ -125,8 +129,8 @@ func ReplayHistory(input HistoryInput) (HistoryReport, error) {
 		return HistoryReport{}, err
 	}
 	checkpoint, asKnownAt := input.Checkpoint.UTC(), input.AsKnownAt.UTC()
-	known, knownMissing := projectHistory("as_known", checkpoint, asKnownAt, sources, observations)
-	corrected, correctedMissing := projectHistory("corrected", checkpoint, time.Time{}, sources, observations)
+	known, knownMissing := projectHistory("as_known", checkpoint, asKnownAt, sources, observations, baseline)
+	corrected, correctedMissing := projectHistory("corrected", checkpoint, time.Time{}, sources, observations, baseline)
 	return HistoryReport{Version: HistoryVersion, Tenant: input.Tenant, World: input.World, Checkpoint: checkpoint,
 		AsKnownAt: asKnownAt, AsKnown: known, Corrected: corrected, Missing: append(knownMissing, correctedMissing...)}, nil
 }
@@ -217,7 +221,7 @@ func historyState(state string) bool {
 	return false
 }
 
-func projectHistory(name string, checkpoint, receiptCutoff time.Time, sources map[string]Source, observations []Observation) (HistoryView, []HistoryGap) {
+func projectHistory(name string, checkpoint, receiptCutoff time.Time, sources map[string]Source, observations []Observation, baseline string) (HistoryView, []HistoryGap) {
 	view := HistoryView{Objects: []HistoryObject{}, References: make([]Observation, 0, len(observations)),
 		Uncertain: []HistoryUncertainty{}, Sources: make([]HistoryCoverage, 0, len(sources))}
 	missing := []HistoryGap{}
@@ -247,7 +251,7 @@ func projectHistory(name string, checkpoint, receiptCutoff time.Time, sources ma
 		for next < len(objects) && objects[next].Object == objects[index].Object {
 			next++
 		}
-		state, uncertainties := projectHistoryObject(objects[index:next])
+		state, uncertainties := projectHistoryObject(objects[index:next], baseline)
 		view.Objects = append(view.Objects, state)
 		view.Uncertain = append(view.Uncertain, uncertainties...)
 		index = next
@@ -271,7 +275,7 @@ func knownReceipt(received, cutoff time.Time) bool {
 	return cutoff.IsZero() || !received.After(cutoff)
 }
 
-func projectHistoryObject(observations []*Observation) (HistoryObject, []HistoryUncertainty) {
+func projectHistoryObject(observations []*Observation, baseline string) (HistoryObject, []HistoryUncertainty) {
 	head, valid := &Observation{}, &Observation{}
 	var uncertain []HistoryUncertainty
 	for index := 0; index < len(observations); {
@@ -286,7 +290,7 @@ func projectHistoryObject(observations []*Observation) (HistoryObject, []History
 			for _, competing := range observations[index:next] {
 				uncertain = append(uncertain, HistoryUncertainty{Reason: "competing_revision", Event: competing.ID})
 			}
-		case event.Revision == 1:
+		case event.Revision == 1 || event.ID == baseline:
 			valid = event
 		case valid.ID != event.Previous || valid.Revision+1 != event.Revision || event.OccurredAt.Before(valid.OccurredAt):
 			uncertain = append(uncertain, HistoryUncertainty{Reason: "causal_parent_unavailable", Event: event.ID, Previous: event.Previous})

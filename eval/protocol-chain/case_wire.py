@@ -7,9 +7,9 @@ from compat import require
 
 def signed_case_replay(binary, management, state, work, public, events):
     anchor = min((event for event in events if event["action"] == "job_open" and event["protocol"] == "http"
-                  and event.get("business", {}).get("revision") == 1), key=lambda event: event["received_at"])
+                  and event.get("business", {}).get("revision", 0) > 1), key=lambda event: event["received_at"])
     signed = export_case(management, state, anchor["event_id"])
-    require(signed["format"] == "sahara-case-v2", "retained inventory observations did not reach the signed case")
+    require(signed["format"] == "sahara-case-v3", "the rolling release checkpoint did not reach the signed case")
     case_path = work / "signed-case.json"
     case_path.write_text(json.dumps(signed))
     pool = binary.with_name("sahara-hivm")
@@ -33,6 +33,7 @@ def signed_case_replay(binary, management, state, work, public, events):
     proof = history["signed_case"]
     require(proof["selected_event_id"] == anchor["event_id"] and
             proof["case_snapshot_sha256"] == signed["snapshot_sha256"] and
+            proof["business_checkpoint"]["event_id"] == anchor["event_id"] and
             history["as_known"]["objects"][0]["state"] == "approved" and history["missing"] == [],
             "case did not establish the as-known revision")
     evidence = proof["operation_evidence"]
@@ -67,13 +68,21 @@ def signed_case_replay(binary, management, state, work, public, events):
     require(reused.returncode != 0 and json.loads(reused.stdout)["missing_observations"] == ["submit"],
             "a receipt was incorrectly counted as evidence for two operations")
     audit = review_case(binary, work, case_path, public)
+    signed["snapshot"]["business_checkpoints"][0]["workflow_sha256"] = "0" * 64
+    case_path.write_text(json.dumps(signed))
+    untrusted_checkpoint = subprocess.run([binary, "defense-lab", "history", *options], capture_output=True, check=False)
+    require(untrusted_checkpoint.returncode != 0 and not untrusted_checkpoint.stdout,
+            "changed signed checkpoint was accepted")
+    signed = export_case(management, state, anchor["event_id"])
     business = next(fact["business"] for fact in signed["snapshot"]["facts"] if fact["event_id"] == anchor["event_id"])
     business["state"] = "withdrawn"
     case_path.write_text(json.dumps(signed))
     changed = subprocess.run([binary, "defense-lab", "history", *options], capture_output=True, check=False)
     require(changed.returncode != 0 and not changed.stdout, "changed signed business evidence was accepted")
     return {"format": signed["format"], "inventory_sha256": proof["inventory_sha256"],
-            "historical_state": original["state"], "case_snapshot_sha256": proof["case_snapshot_sha256"],
+            "historical_state": original["state"], "rolling_day_offset": 20, "business_revision": original["revision"],
+            "checkpoint": proof["business_checkpoint"], "checkpoint_tampering_rejected": True,
+            "case_snapshot_sha256": proof["case_snapshot_sha256"],
             "registered_outcomes": ["allowed", "denied"], "gate_passed": True,
             "receipt_reuse_rejected": True, "case_tampering_rejected": True, "independent_review": audit,
             "pool_handoff": {"site": preview["site"], "protocol": preview["protocol"],
@@ -150,7 +159,7 @@ def preview_pool_protocols(binary, management, state, work, public, events):
 
 def signed_isolation_effect(binary, management, state, work, public, events):
     http = min((item for item in events if item["protocol"] == "http" and item["action"] == "job_open"
-                and item.get("business", {}).get("revision") == 1), key=lambda item: item["received_at"])
+                and item.get("business", {}).get("revision", 0) > 1), key=lambda item: item["received_at"])
     anchor = http["event_id"]
     signed = export_case(management, state, anchor)
     file = work / "isolated-study-case.json"
@@ -220,6 +229,7 @@ def signed_isolation_effect(binary, management, state, work, public, events):
             [row["additional_normal_tasks_lost"] for row in scoped["branches"]] == [0, 2, 1, 1] and
             all(not row["budget_pass"] for row in scoped["branches"]),
             "read-scope arms did not expose distinct effects and costs on the same signed observations")
+    regression = repeat_workspace(binary, work, trial, options, scoped)
     study["principals"][1]["session_id"] = "98561737-aca5-49d9-83c4-23d568429fae"
     trial.write_text(json.dumps(study))
     wrong = subprocess.run([*command, "--require", "terminal-isolation"], capture_output=True, check=False)
@@ -235,4 +245,29 @@ def signed_isolation_effect(binary, management, state, work, public, events):
             "scoped_read_branches": [{key: row[key] for key in ("policy", "budget_pass", "outcome_differences",
                                                                "avoided_forbidden_effects", "additional_normal_tasks_lost")}
                                      for row in scoped["branches"]],
-            "no_gain_rejected": True, "normal_loss_rejected": True, "wrong_session_rejected": True}
+            "no_gain_rejected": True, "normal_loss_rejected": True, "wrong_session_rejected": True,
+            "durable_regression": regression}
+
+
+def repeat_workspace(binary, work, trial, options, comparison):
+    database = work / "rolling-regression.db"
+
+    def workspace(action, *args):
+        result = subprocess.check_output([binary, "defense-lab", "workspace", action, "--db", database, *args])
+        return json.loads(result)
+
+    initial = workspace("init", "--input", trial, *options)
+    require(initial["checkpoint_sha256"] == comparison["input_sha256"], "workspace lost the signed checkpoint")
+    for expected in comparison["branches"]:
+        branch = ("--branch", expected["policy"])
+        generation = 1
+        for _ in range(2):
+            active = workspace("resume", *branch, "--expect", str(generation))
+            complete = workspace("step", *branch, "--expect", str(active["generation"]), "--count", "100")
+            state = workspace("status", *branch)
+            require(state["branches"][0]["state"] == "complete" and state["receipts"] == expected["receipts"],
+                    "durable branch did not reproduce the signed comparison")
+            reset = workspace("rollback", *branch, "--expect", str(complete["generation"]))
+            require(reset["cursor"] == 0, "regression failed to return to the signed checkpoint")
+            generation = reset["generation"]
+    return {"checkpoint_sha256": initial["checkpoint_sha256"], "branches_replayed_twice": len(comparison["branches"])}

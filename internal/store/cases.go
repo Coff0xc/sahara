@@ -295,6 +295,10 @@ func (value *Store) ExportCase(ctx context.Context, id string, key ed25519.Priva
 		if err != nil {
 			return err
 		}
+		snapshot.Checkpoints, err = caseCheckpoints(ctx, tx, snapshot.Facts)
+		if err != nil {
+			return err
+		}
 		bundle, err = casework.Sign(snapshot, key)
 		if err != nil {
 			return err

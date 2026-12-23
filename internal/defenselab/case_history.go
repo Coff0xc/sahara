@@ -13,13 +13,14 @@ import (
 )
 
 type CaseHistoryReference struct {
-	CaseID          string                           `json:"case_id"`
-	SnapshotSHA256  string                           `json:"case_snapshot_sha256"`
-	SelectedEvent   string                           `json:"selected_event_id"`
-	ScenarioVersion string                           `json:"scenario_version"`
-	Generation      int                              `json:"deployment_generation"`
-	InventorySHA256 string                           `json:"inventory_sha256"`
-	Operations      map[string]CaseOperationEvidence `json:"operation_evidence"`
+	CaseID             string                           `json:"case_id"`
+	SnapshotSHA256     string                           `json:"case_snapshot_sha256"`
+	SelectedEvent      string                           `json:"selected_event_id"`
+	ScenarioVersion    string                           `json:"scenario_version"`
+	Generation         int                              `json:"deployment_generation"`
+	InventorySHA256    string                           `json:"inventory_sha256"`
+	Operations         map[string]CaseOperationEvidence `json:"operation_evidence"`
+	BusinessCheckpoint *casework.BusinessCheckpoint     `json:"business_checkpoint,omitempty"`
 }
 
 type CaseOperationEvidence struct {
@@ -35,7 +36,7 @@ type CaseOperationEvidence struct {
 // ReplayVerifiedCase uses only observed business facts from the selected
 // deployment. Its caller must verify the bundle with the trusted site key.
 func ReplayVerifiedCase(bundle casework.Bundle, selected string) (HistoryReport, error) {
-	if bundle.Format != casework.BusinessFormat {
+	if !bundle.HasBusinessProofs() {
 		return HistoryReport{}, errors.New("verified case carries no inventory-backed business evidence")
 	}
 	if selected == "" {
@@ -59,6 +60,18 @@ func ReplayVerifiedCase(bundle casework.Bundle, selected string) (HistoryReport,
 		Observations: []Observation{},
 	}
 	source := Source{ID: "retained-business-view", FirstSequence: 1, Watermarks: []Watermark{}}
+	var checkpoint *casework.BusinessCheckpoint
+	var baseline string
+	if candidate := casework.CheckpointCandidates(bundle.Snapshot.Facts)[chosen.BusinessScope()]; candidate.Business != nil {
+		for _, item := range bundle.Snapshot.Checkpoints {
+			if item.Event == candidate.ID {
+				checkpoint = &item
+				baseline = candidate.Business.SourceEvent
+				source.FirstSequence = uint64(candidate.Business.Revision)
+				break
+			}
+		}
+	}
 	facts := slices.Clone(bundle.Snapshot.Facts)
 	slices.SortFunc(facts, func(a, b casework.Fact) int {
 		return cmp.Or(cmp.Compare(a.Received, b.Received), cmp.Compare(a.ID, b.ID))
@@ -99,13 +112,14 @@ func ReplayVerifiedCase(bundle casework.Bundle, selected string) (HistoryReport,
 		}
 	}
 	input.Sources = []Source{source}
-	report, err := ReplayHistory(input)
+	report, err := replayHistory(input, baseline)
 	if err != nil {
 		return HistoryReport{}, err
 	}
 	report.SignedCase = &CaseHistoryReference{
 		CaseID: bundle.Snapshot.Case.ID, SnapshotSHA256: bundle.Digest, SelectedEvent: chosen.ID,
 		ScenarioVersion: chosen.ScenarioVersion, Generation: basis.Generation, InventorySHA256: basis.InventorySHA256, Operations: operations,
+		BusinessCheckpoint: checkpoint,
 	}
 	return report, nil
 }

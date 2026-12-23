@@ -129,6 +129,14 @@ inventory digest, asset, visible approval, previous business revision event and
 time boundaries. Role aliases, business record content and request bodies stay
 outside the proof.
 
+For a rolling-world export with a source revision after the bundled history,
+the control service can produce `sahara-case-v3`. It independently computes
+the earliest retained revision in each eligible scope from the immutable
+published workflow at the recorded snapshot time. The signature binds the
+matching primary event and the workflow and bundle digests. The scope includes
+the site, asset, inventory and deployment generation. The selected event's
+checkpoint appears in the signed-case history report.
+
 Use the trusted site public key to reconstruct the view associated with the
 case anchor. Select a different retained event with `--case-event EVENT_ID`.
 
@@ -141,7 +149,11 @@ sahara defense-lab compare --input CASE-EXPERIMENT.json \
 Use the reported tenant, world, checkpoint and visible object revision in the
 experiment registration. The report retains the signed case digest and chosen
 event. Only observations scoped to that inventory and deployment are eligible.
-A missing previous revision stays unknown. Each declared outcome needs its own
+A missing previous revision stays unknown beyond the signed baseline. The
+baseline establishes the state at that revision and leaves earlier coverage
+outside the replay. A later receipt cannot populate the earlier as-known view.
+Retain the v3-capable verifier and the site public key alongside exported
+bundles when rolling the running service back. Each declared outcome needs its own
 matching case event ID, object, action and elapsed time from the checkpoint.
 The receipt mapping covers HTTP, SSH and MCP reads, a validated preview-only
 submission denial and a completed SSH selection recorded with use evidence.

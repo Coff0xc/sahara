@@ -21,15 +21,17 @@ import (
 )
 
 const (
-	Format                = "sahara-case-v1"
-	BusinessFormat        = "sahara-case-v2"
-	RuleVersion           = "case-shadow-v1"
-	MaxEvents             = 256
-	MaxSessions           = 16
-	MaxRevisions          = 64
-	MaxBundleBytes        = 2 << 20
-	signingDomain         = "sahara:case-bundle:v1\x00"
-	businessSigningDomain = "sahara:case-bundle:v2\x00"
+	Format                  = "sahara-case-v1"
+	BusinessFormat          = "sahara-case-v2"
+	CheckpointFormat        = "sahara-case-v3"
+	RuleVersion             = "case-shadow-v1"
+	MaxEvents               = 256
+	MaxSessions             = 16
+	MaxRevisions            = 64
+	MaxBundleBytes          = 2 << 20
+	signingDomain           = "sahara:case-bundle:v1\x00"
+	businessSigningDomain   = "sahara:case-bundle:v2\x00"
+	checkpointSigningDomain = "sahara:case-bundle:v3\x00"
 )
 
 type Case struct {
@@ -87,13 +89,14 @@ type Finding struct {
 }
 
 type Snapshot struct {
-	Case     Case      `json:"case"`
-	Facts    []Fact    `json:"facts"`
-	Related  []Fact    `json:"reviewed_related_facts"`
-	Edges    []Edge    `json:"verified_handoffs"`
-	Gaps     []Gap     `json:"gaps"`
-	Reviews  []Review  `json:"reviews"`
-	Findings []Finding `json:"shadow_findings"`
+	Case        Case                 `json:"case"`
+	Facts       []Fact               `json:"facts"`
+	Related     []Fact               `json:"reviewed_related_facts"`
+	Edges       []Edge               `json:"verified_handoffs"`
+	Gaps        []Gap                `json:"gaps"`
+	Reviews     []Review             `json:"reviews"`
+	Findings    []Finding            `json:"shadow_findings"`
+	Checkpoints []BusinessCheckpoint `json:"business_checkpoints,omitempty"`
 }
 
 type Bundle struct {
@@ -186,6 +189,9 @@ func Evaluate(facts []Fact, edges []Edge, gaps []Gap) []Finding {
 }
 
 func versionFor(snapshot Snapshot) (string, string) {
+	if len(snapshot.Checkpoints) != 0 {
+		return CheckpointFormat, checkpointSigningDomain
+	}
 	hasBusiness := func(fact Fact) bool { return fact.Business != nil }
 	if slices.ContainsFunc(snapshot.Facts, hasBusiness) || slices.ContainsFunc(snapshot.Related, hasBusiness) {
 		return BusinessFormat, businessSigningDomain
@@ -284,6 +290,9 @@ func validate(snapshot Snapshot) error {
 			return errors.New("case has a malformed retained business observation")
 		}
 		facts[fact.ID] = fact
+	}
+	if err := validateCheckpoints(snapshot.Facts, snapshot.Checkpoints); err != nil {
+		return err
 	}
 	if facts[record.Anchor].ID == "" && !gaps[Gap{Code: "anchor_missing", Event: record.Anchor}] {
 		return errors.New("case anchor is missing without a gap")

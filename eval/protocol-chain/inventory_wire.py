@@ -19,7 +19,8 @@ def reviewed_releases(binary, templates, work):
     offset = (13 - now.hour + 12) % 24 - 12
     zone = f"Etc/GMT{-offset:+}" if offset else "UTC"
     source = json.loads((templates / "enterprise-artifact-search.json").read_bytes())
-    source.update(time_zone=zone, start_date=now.astimezone(ZoneInfo(zone)).date().isoformat(),
+    start = now.astimezone(ZoneInfo(zone)).date() - timedelta(days=20)
+    source.update(time_zone=zone, start_date=start.isoformat(), rolling=True,
                   schedule_days=1, placement_until=(now + timedelta(days=4)).isoformat(),
                   business_days=["sun", "mon", "tue", "wed", "thu", "fri", "sat"])
     source_path, base = work / "calendar.json", work / "base.json"
@@ -127,7 +128,8 @@ def check_inventory_wire(binaries, management, wait_capabilities):
                     preview = http_preview(client, enterprise=True, expected_status=expected)
                     access = preview["object"]["business"]["inventory_access"]
                     require(preview["object"]["business"]["inventory_sha256"] == inventory and
-                            access["preview_object"], "HTTP served a different approved inventory")
+                            access["preview_object"] and preview["object"]["business"]["edition"] == 62,
+                            "HTTP did not serve the approved day-20 inventory")
                     if generation == 2:
                         failure = "business_snapshot_unavailable"
                         require(access["read_metadata"] and not access["snapshot_available"] and

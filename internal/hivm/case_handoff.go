@@ -45,7 +45,7 @@ func PrepareCaseReplay(bundle casework.Bundle, site, event string, seconds int) 
 }
 
 func prepareCaseHandoff(bundle casework.Bundle, site, event string, seconds int, replay bool) (CaseHandoff, error) {
-	if bundle.Format != casework.BusinessFormat || !poolID.MatchString(site) ||
+	if !bundle.HasBusinessProofs() || !poolID.MatchString(site) ||
 		!validSHA256(bundle.Digest) || seconds < 5 || seconds > 3600 {
 		return CaseHandoff{}, errors.New("a verified business case, expected site and bounded lease are required")
 	}
