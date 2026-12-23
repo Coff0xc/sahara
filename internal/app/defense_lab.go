@@ -47,18 +47,13 @@ func runDefenseLab(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err := readDefenseInput(*path, &input); err != nil {
 		return err
 	}
-	history, err := readLinkedHistory(*historyPath, input)
+	history, err := readLinkedHistory(*historyPath)
 	if err != nil {
 		return err
 	}
-	report, err := defenselab.Compare(ctx, input, *scratch)
+	report, err := defenselab.CompareWithHistory(ctx, input, history, *scratch)
 	if err != nil {
 		return err
-	}
-	report.History = history
-	if history != nil && (len(history.Missing) != 0 || len(history.AsKnown.Uncertain) != 0 || len(history.Corrected.Uncertain) != 0) {
-		report.Comparable = false
-		report.Reasons = append(report.Reasons, "linked_history_incomplete")
 	}
 	if err := json.NewEncoder(stdout).Encode(report); err != nil {
 		return err
@@ -74,7 +69,7 @@ func runDefenseLab(ctx context.Context, args []string, stdout, stderr io.Writer)
 	return fmt.Errorf("%s did not meet the defense experiment gate", *require)
 }
 
-func readLinkedHistory(path string, input defenselab.CaseInput) (*defenselab.HistoryReport, error) {
+func readLinkedHistory(path string) (*defenselab.HistoryReport, error) {
 	if path == "" {
 		return nil, nil
 	}
@@ -84,9 +79,6 @@ func readLinkedHistory(path string, input defenselab.CaseInput) (*defenselab.His
 	}
 	projected, err := defenselab.ReplayHistory(observations)
 	if err != nil {
-		return nil, err
-	}
-	if err := defenselab.VerifyCheckpoint(input, projected); err != nil {
 		return nil, err
 	}
 	return &projected, nil

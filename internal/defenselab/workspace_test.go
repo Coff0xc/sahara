@@ -1,6 +1,8 @@
 package defenselab
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,7 +12,7 @@ import (
 
 func newTestWorkspace(t *testing.T) (string, *Workspace) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "workspace?literal.db")
+	path := filepath.Join(t.TempDir(), "workspace # %2F 中文.db")
 	if err := CreateWorkspace(t.Context(), path, frozenCase(t), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -122,5 +124,65 @@ BEGIN SELECT RAISE(ABORT, 'synthetic batch interruption'); END;`); err != nil {
 	status, err = workspace.Observe(ctx, branch)
 	if err != nil || status.Branches[0].Cursor != 3 || status.Branches[0].Generation != 3 || len(status.Receipts) != 3 {
 		t.Fatalf("incorrect committed cursor or receipts: %+v, %v", status, err)
+	}
+}
+
+func TestLegacyWorkspacePreservesReadbackAndSyntheticExecution(t *testing.T) {
+	ctx := t.Context()
+	input := frozenCase(t)
+	raw, err := os.ReadFile("../../eval/defense-lab/approval-history.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var source HistoryInput
+	if err := json.Unmarshal(raw, &source); err != nil {
+		t.Fatal(err)
+	}
+	history, err := ReplayHistory(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		history *HistoryReport
+		basis   string
+	}{
+		{name: "linked", history: &history, basis: "legacy_revision_only"},
+		{name: "synthetic", basis: "synthetic"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "old.db")
+			if err := CreateWorkspace(ctx, path, input, tc.history); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(frozenCheckpoint{Input: input, History: tc.history})
+			if err != nil {
+				t.Fatal(err)
+			}
+			db, err := openWorkspaceDB(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = db.ExecContext(ctx, "UPDATE lab_checkpoint SET snapshot=?, sha256=?; PRAGMA user_version=1", raw, hashCheckpoint(raw))
+			if err = errors.Join(err, db.Close()); err != nil {
+				t.Fatal(err)
+			}
+			old, err := OpenWorkspace(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer old.Close()
+			status, err := old.Observe(ctx, "original")
+			if err != nil || status.Version != 1 || status.HistoryBasis != tc.basis {
+				t.Fatalf("legacy readback = %+v, %v", status, err)
+			}
+			_, err = old.Change(ctx, BranchChange{Name: "original", Action: "resume", ExpectedGeneration: 1})
+			if tc.history == nil && err != nil {
+				t.Fatal(err)
+			}
+			if tc.history != nil && (err == nil || !strings.Contains(err.Error(), "read-only")) {
+				t.Fatalf("legacy history execution was not blocked: %v", err)
+			}
+		})
 	}
 }

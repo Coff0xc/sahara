@@ -30,7 +30,7 @@ must_fail() {
 }
 
 workspace init --input "$fixtures/approval-controls.json" --history "$fixtures/approval-history.json" > "$output/workspace-initial.json"
-jq -e '.version == 1 and .history_basis == "as_known" and .operation_count == 7 and
+jq -e '.version == 2 and .history_basis == "as_known" and .operation_count == 7 and
   (.branches | length) == 4 and all(.branches[]; .cursor == 0 and .generation == 1 and .state == "paused")' "$output/workspace-initial.json" >/dev/null
 must_fail "step requires a running branch" workspace step --branch access-control --expect 1 --count 4
 workspace resume --branch access-control --expect 1 >/dev/null
@@ -56,7 +56,20 @@ jq -e '.branches[0].state == "deleted" and .branches[0].cursor == 0 and .branche
 must_fail "branch was deleted" workspace resume --branch access-copy --expect 4
 must_fail "clone branch name has already been used" workspace clone --branch access-control --expect 4 --as access-copy
 
-"$binary" defense-lab compare --input "$fixtures/approval-controls.json" > "$run/ephemeral.json"
+"$binary" defense-lab compare --input "$fixtures/approval-controls.json" \
+  --history "$fixtures/approval-history.json" > "$run/ephemeral.json"
+jq -es '.[0].checkpoint_sha256 == .[1].input_sha256' "$output/workspace-initial.json" "$run/ephemeral.json" >/dev/null
+jq '(.observations[] | select(.event_id == "release-7").state) = "withdrawn"' \
+  "$fixtures/approval-history.json" > "$run/withdrawn.json"
+"$binary" defense-lab workspace init --db "$run/withdrawn.db" \
+  --input "$fixtures/approval-controls.json" --history "$run/withdrawn.json" > "$output/workspace-withdrawn-initial.json"
+"$binary" defense-lab workspace resume --db "$run/withdrawn.db" --branch original --expect 1 >/dev/null
+"$binary" defense-lab workspace step --db "$run/withdrawn.db" --branch original --expect 2 --count 4 >/dev/null
+"$binary" defense-lab workspace status --db "$run/withdrawn.db" --branch original > "$output/workspace-withdrawn-stepped.json"
+jq -es '.[0].checkpoint_sha256 != .[1].checkpoint_sha256 and
+  .[1].receipts[2].reason == "checkpoint_approval_withdrawn" and
+  .[1].receipts[3].outcome == "unreachable"' \
+  "$output/workspace-initial.json" "$output/workspace-withdrawn-stepped.json" >/dev/null
 for policy in original access-control terminal-isolation agent-permissions; do
   generation=1
   if [[ "$policy" == access-control ]]; then generation=4; fi

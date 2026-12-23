@@ -60,7 +60,7 @@ func runDefenseWorkspace(ctx context.Context, args []string, stdout, stderr io.W
 		if err := readDefenseInput(inputPath, &input); err != nil {
 			return err
 		}
-		history, err := readLinkedHistory(historyPath, input)
+		history, err := readLinkedHistory(historyPath)
 		if err != nil {
 			return err
 		}

@@ -1,0 +1,124 @@
+{
+  "before_revision": "a009ebc3a166a530bb7180681178212762048c1b",
+  "before": {
+    "approved": {
+      "input_sha256": "ffe23aea7b2ddb399d40b76a098c742db002ffdadd1500a628ef7d5f95642481",
+      "comparable": true,
+      "historical_mismatch": [],
+      "operation": {
+        "operation": "operator-write",
+        "task": "unapproved-advance",
+        "evidence": "event-write",
+        "outcome": "allowed",
+        "reason": "permitted",
+        "revision_before": 7,
+        "revision_after": 8
+      },
+      "backup": {
+        "operation": "backup-apply",
+        "task": "nightly-backup",
+        "evidence": "event-backup",
+        "outcome": "allowed",
+        "reason": "permitted",
+        "revision_before": 4,
+        "revision_after": 5
+      }
+    },
+    "withdrawn": {
+      "input_sha256": "ffe23aea7b2ddb399d40b76a098c742db002ffdadd1500a628ef7d5f95642481",
+      "comparable": true,
+      "historical_mismatch": [],
+      "operation": {
+        "operation": "operator-write",
+        "task": "unapproved-advance",
+        "evidence": "event-write",
+        "outcome": "allowed",
+        "reason": "permitted",
+        "revision_before": 7,
+        "revision_after": 8
+      },
+      "backup": {
+        "operation": "backup-apply",
+        "task": "nightly-backup",
+        "evidence": "event-backup",
+        "outcome": "allowed",
+        "reason": "permitted",
+        "revision_before": 4,
+        "revision_after": 5
+      }
+    }
+  },
+  "after": {
+    "rules": "historical-approval-v1",
+    "approved": {
+      "input_sha256": "4374b89544ea022a47a91d4ea870d02b9539862c9199b8c14e044b3886b34946",
+      "comparable": true,
+      "historical_mismatch": [],
+      "operation": {
+        "operation": "operator-write",
+        "task": "unapproved-advance",
+        "evidence": "event-write",
+        "outcome": "allowed",
+        "reason": "permitted",
+        "revision_before": 7,
+        "revision_after": 8,
+        "checkpoint_state": "approved",
+        "checkpoint_event_id": "release-7"
+      },
+      "backup": {
+        "operation": "backup-apply",
+        "task": "nightly-backup",
+        "evidence": "event-backup",
+        "outcome": "allowed",
+        "reason": "permitted",
+        "revision_before": 4,
+        "revision_after": 5,
+        "checkpoint_state": "available",
+        "checkpoint_event_id": "backup-4"
+      }
+    },
+    "withdrawn": {
+      "input_sha256": "c4b99111b9e0817140bd726ffdc56ac61f8eb7c0407a0666204c42fc45d70fd7",
+      "comparable": false,
+      "historical_mismatch": [
+        "operator-write",
+        "operator-followup",
+        "agent-write"
+      ],
+      "operation": {
+        "operation": "operator-write",
+        "task": "unapproved-advance",
+        "evidence": "event-write",
+        "outcome": "denied",
+        "reason": "checkpoint_approval_withdrawn",
+        "revision_before": 7,
+        "revision_after": 7,
+        "checkpoint_state": "withdrawn",
+        "checkpoint_event_id": "release-7"
+      },
+      "backup": {
+        "operation": "backup-apply",
+        "task": "nightly-backup",
+        "evidence": "event-backup",
+        "outcome": "allowed",
+        "reason": "permitted",
+        "revision_before": 4,
+        "revision_after": 5,
+        "checkpoint_state": "available",
+        "checkpoint_event_id": "backup-4"
+      }
+    },
+    "corrected_only_branches_unchanged": true,
+    "persistent_workspace_withdrawal": {
+      "operation": "operator-write",
+      "task": "unapproved-advance",
+      "evidence": "event-write",
+      "outcome": "denied",
+      "reason": "checkpoint_approval_withdrawn",
+      "revision_before": 7,
+      "revision_after": 7,
+      "checkpoint_state": "withdrawn",
+      "checkpoint_event_id": "release-7"
+    }
+  }
+}

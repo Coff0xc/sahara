@@ -8,6 +8,7 @@ c812697c26b81f03769a490c7110a345fe82fb59c0e17cea36a0918917007113  ./candidate-ab
 b26e4924d24ea3f2712c96639634a0e47de6ecf14a060922218f274674f67019  ./candidate-ab/commits.txt
 c15c608cd6e23e18adee1d594cc3ed1210eaf834c89036ba61f79c79c1707b82  ./capacity-smoke.jsonl
 c5a292b01bcc9b4f7cd8ff1f269b186ad8acff9c4ceabdb371f58c60f92591f4  ./deployment-acceptance.json
+15a9d9237596ac5017ce46f140f43bb06e3c7d3e4eb3d89b8f2da6d6330bd665  ./history-authorization.json
 4efafd329bdf6d39cde1832156d24f0206b328680dfbf481eec81d0a20ef26f3  ./outage-30m-10000.json
 fa196a75fa0e3f9ec3160285effc9ffe364f800981926c6d578793e45253d6e5  ./paired-capacity/baseline.jsonl
 b15d87b9515fea1842bac88ede87161effd26dedce9e9aec0498e5810ea5dd0b  ./paired-capacity/current.jsonl

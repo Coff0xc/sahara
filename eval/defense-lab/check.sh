@@ -19,7 +19,9 @@ jq -e '.version == "sahara-history-v1" and
 case_path="$fixtures/approval-controls.json"
 "$binary" defense-lab compare --input "$case_path" --history "$fixtures/approval-history.json" --require access-control > "$output/comparison.json"
 jq -e '.source == "isolated_synthetic_execution" and
-        .comparable and
+        .comparable and .execution_rules == "historical-approval-v1" and
+        .branches[0].receipts[2].checkpoint_state == "approved" and
+        .branches[0].receipts[2].checkpoint_event_id == "release-7" and
         any(.history.as_known.objects[]; .object == "release" and .revision == 7) and
         any(.history.corrected.objects[]; .object == "release" and .revision == 8 and .state == "withdrawn") and
         .baseline_repeat_sha256 == .branches[0].receipts_sha256 and
@@ -37,6 +39,30 @@ if "$binary" defense-lab compare --input "$case_path" --history "$output/unrelat
   exit 1
 fi
 test ! -s "$output/unrelated-result.json"
+
+# Keep tenant, world, checkpoint and starting revisions fixed. Only the
+# approval visible at the checkpoint changes.
+jq '(.observations[] | select(.event_id == "release-7").state) = "withdrawn"'   "$fixtures/approval-history.json" > "$output/withdrawn-history.json"
+if "$binary" defense-lab compare --input "$case_path" --history "$output/withdrawn-history.json"   --require access-control > "$output/withdrawn-comparison.json"; then
+  echo "The original historical outcome was accepted after withdrawal" >&2
+  exit 1
+fi
+jq -es '
+  .[0] as $approved | .[1] as $withdrawn |
+  $approved.input_sha256 != $withdrawn.input_sha256 and
+  $withdrawn.comparable == false and
+  $withdrawn.historical_mismatch == ["operator-write","operator-followup","agent-write"] and
+  $withdrawn.baseline_repeat_sha256 == $withdrawn.branches[0].receipts_sha256 and
+  all($withdrawn.branches[]; .receipts[2].checkpoint_state == "withdrawn" and
+    .receipts[2].reason == "checkpoint_approval_withdrawn" and
+    .receipts[2].revision_before == 7 and .receipts[2].revision_after == 7 and
+    .receipts[3].outcome == "unreachable" and
+    .receipts[6].outcome == "allowed" and .receipts[6].revision_after == 5)
+' "$output/comparison.json" "$output/withdrawn-comparison.json" >/dev/null
+
+jq '(.observations[] | select(.event_id == "release-8").state) = "held"'   "$fixtures/approval-history.json" > "$output/corrected-only-history.json"
+"$binary" defense-lab compare --input "$case_path" --history "$output/corrected-only-history.json"   --require access-control > "$output/corrected-only-comparison.json"
+jq -es '.[0].branches == .[1].branches and .[0].history.corrected != .[1].history.corrected'   "$output/comparison.json" "$output/corrected-only-comparison.json" >/dev/null
 
 # Deliberately weaken the incumbent terminal scope. The binary must still
 # produce an inspectable report and return a failing exit status.

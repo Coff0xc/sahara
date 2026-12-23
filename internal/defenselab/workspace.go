@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	workspaceVersion = 1
+	workspaceVersion = 2
 	workspaceAppID   = 0x53484c42 // SHLB
 	maxBranches      = 32
 	maxTransitions   = 32768
@@ -41,6 +41,15 @@ CREATE TABLE lab_transitions (
 type frozenCheckpoint struct {
 	Input   CaseInput      `json:"input"`
 	History *HistoryReport `json:"history,omitempty"`
+	Rules   string         `json:"rules,omitempty"`
+}
+
+func freezeCheckpoint(input CaseInput, history *HistoryReport) frozenCheckpoint {
+	snapshot := frozenCheckpoint{Input: input, History: history}
+	if history != nil {
+		snapshot.Rules = historicalApprovalRules
+	}
+	return snapshot
 }
 
 type Workspace struct {
@@ -48,6 +57,8 @@ type Workspace struct {
 	snapshot   frozenCheckpoint
 	digest     string
 	principals map[string]Principal
+	facts      map[string]HistoryObject
+	version    int
 }
 
 type BranchStatus struct {
@@ -98,15 +109,13 @@ func CreateWorkspace(ctx context.Context, path string, input CaseInput, history 
 	if _, err := input.validate(); err != nil {
 		return err
 	}
-	if history != nil {
-		if err := VerifyCheckpoint(input, *history); err != nil {
-			return err
-		}
+	if _, err := checkpointFacts(input, history); err != nil {
+		return err
 	}
 	if path == "" {
 		return errors.New("database path is required")
 	}
-	raw, err := json.Marshal(frozenCheckpoint{Input: input, History: history})
+	raw, err := json.Marshal(freezeCheckpoint(input, history))
 	if err != nil {
 		return err
 	}
@@ -193,11 +202,11 @@ func loadWorkspace(ctx context.Context, db *sql.DB) (*Workspace, error) {
 	if err := db.QueryRowContext(ctx, "SELECT application_id,user_version FROM pragma_application_id(),pragma_user_version()").Scan(&appID, &version); err != nil {
 		return nil, err
 	}
-	if appID != workspaceAppID || version != workspaceVersion {
+	if appID != workspaceAppID || (version != 1 && version != workspaceVersion) {
 		return nil, errors.New("unsupported defense workspace database")
 	}
 	var raw []byte
-	workspace := &Workspace{db: db}
+	workspace := &Workspace{db: db, version: version}
 	if err := db.QueryRowContext(ctx, "SELECT snapshot,sha256 FROM lab_checkpoint WHERE id=1").Scan(&raw, &workspace.digest); err != nil {
 		return nil, err
 	}
@@ -211,12 +220,18 @@ func loadWorkspace(ctx context.Context, db *sql.DB) (*Workspace, error) {
 	if err != nil {
 		return nil, err
 	}
-	if workspace.snapshot.History != nil {
-		if err := VerifyCheckpoint(workspace.snapshot.Input, *workspace.snapshot.History); err != nil {
-			return nil, err
-		}
+	expectedRules := ""
+	if version >= 2 && workspace.snapshot.History != nil {
+		expectedRules = historicalApprovalRules
 	}
-	workspace.principals = principals
+	if workspace.snapshot.Rules != expectedRules {
+		return nil, errors.New("workspace checkpoint has incompatible execution rules")
+	}
+	facts, err := checkpointFacts(workspace.snapshot.Input, workspace.snapshot.History)
+	if err != nil {
+		return nil, err
+	}
+	workspace.principals, workspace.facts = principals, facts
 	return workspace, nil
 }
 
@@ -251,13 +266,16 @@ func scanBranch(source sqlScanner) (branch BranchStatus, err error) {
 }
 
 func (workspace *Workspace) Observe(ctx context.Context, name string) (WorkspaceReport, error) {
-	report := WorkspaceReport{Version: workspaceVersion, Case: workspace.snapshot.Input.Case,
+	report := WorkspaceReport{Version: workspace.version, Case: workspace.snapshot.Input.Case,
 		CheckpointSHA256: workspace.digest, OperationCount: len(workspace.snapshot.Input.Operations),
 		HistoryBasis: "synthetic", Branches: []BranchStatus{}}
 	if history := workspace.snapshot.History; history != nil {
 		report.HistoryBasis = "as_known"
-		if len(history.Missing)+len(history.AsKnown.Uncertain)+len(history.Corrected.Uncertain) > 0 {
+		if history.incomplete() {
 			report.HistoryBasis = "as_known_with_gaps"
+		}
+		if workspace.version == 1 {
+			report.HistoryBasis = "legacy_revision_only"
 		}
 	}
 	tx, err := workspace.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -356,6 +374,9 @@ func inspectBranch(ctx context.Context, tx *sql.Tx, name string, report *Workspa
 }
 
 func (workspace *Workspace) Change(ctx context.Context, request BranchChange) (BranchStatus, error) {
+	if workspace.version == 1 && workspace.snapshot.History != nil {
+		return BranchStatus{}, errors.New("legacy historical workspace is read-only; initialize a new workspace from the original inputs")
+	}
 	if !compareID.MatchString(request.Name) || request.ExpectedGeneration < 1 {
 		return BranchStatus{}, errors.New("branch name and positive expected generation are required")
 	}
@@ -426,7 +447,7 @@ func (workspace *Workspace) applyChange(ctx context.Context, tx *sql.Tx, branch 
 		for sequence := branch.Cursor; sequence < end; sequence++ {
 			operation := operations[sequence]
 			if _, err := executeInBranch(ctx, tx, branch.Name, branch.Policy, sequence, operation,
-				workspace.principals[operation.Principal]); err != nil {
+				workspace.principals[operation.Principal], workspace.facts[operation.Object]); err != nil {
 				return err
 			}
 		}
