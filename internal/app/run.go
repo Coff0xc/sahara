@@ -66,6 +66,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runScenario(args[1:], stdout, stderr)
 	case "trial":
 		return runTrial(ctx, args[1:], stdout, stderr)
+	case "advise":
+		return runAdvice(ctx, args[1:], stdout, stderr)
 	case "ai-backup":
 		return runAIBackup(ctx, args[1:], stdout, stderr)
 	case "ai-migrate":
@@ -120,6 +122,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara trial abort --reason TEXT TRIAL_ID\n"+
 		"  sahara trial run --mode selftest --output REPORT.json\n"+
 		"  sahara trial verify REPORT.json\n"+
+		"  sahara advise --input FILE [--endpoint LOOPBACK_URL --model NAME]\n"+
 		"  sahara ai-backup --database FILE --output FILE\n"+
 		"  sahara ai-migrate --database FILE --output NEW_FILE --max-events N\n"+
 		"  sahara ai-verify --database FILE\n"+
