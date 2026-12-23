@@ -116,6 +116,11 @@ func (s Spec) Validate() error {
 		if err := s.Workflow.Validate(); err != nil {
 			return err
 		}
+		if enterprise := s.Workflow.Enterprise; enterprise != nil && enterprise.Inventory != nil {
+			if enterprise.Inventory.ScenarioID != s.ID || enterprise.Inventory.ScenarioRevision != s.Revision {
+				return errors.New("frozen inventory belongs to a different scenario revision")
+			}
+		}
 	}
 	if s.SchemaVersion != SchemaVersion || !ValidID(s.ID) || s.Revision < 1 || s.Revision > 1_000_000 {
 		return errors.New("invalid scenario version or identity")

@@ -114,3 +114,5 @@ Administrators can inspect an issuance using `GET /api/v1/workflow-handoffs/{eve
 ### 中文部署备注
 
 合成制品与数据目录使用同一时区规则和业务修订机制，各站点通过 `site` 隔离业务对象。生产灰度先分配到一台节点，核对节点回报的包摘要和 HTTP、SSH、MCP 的实际就绪情况，再逐节点拓展。实际发布包和工作流摘要须一并留存。切换或回滚都会增加部署代次，验收时应从新工单开始。调查界面的业务生效时间和 SSH 快照时间使用 UTC。自动合成只使用显式输入，不导入企业真实记录或调用外部模型。超出日历范围后视图显示不可用，持续运行需要发布下一期日历。
+
+To review and freeze pseudonymous asset, role and dependency relationships into a synthetic enterprise release, see the [offline world inventory workflow](world-inventory.md).

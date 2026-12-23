@@ -186,6 +186,12 @@ func (d Definition) Validate() error {
 		if err != nil {
 			return invalid("enterprise", err.Error())
 		}
+		if d.Enterprise.Inventory != nil {
+			if err := d.Enterprise.Inventory.Validate(expected.Input.Site); err != nil {
+				return invalid("enterprise.inventory", err.Error())
+			}
+			expected.Inventory = d.Enterprise.Inventory
+		}
 		if !reflect.DeepEqual(expected, d.Enterprise) {
 			return invalid("enterprise", "compiled enterprise history does not match its input")
 		}

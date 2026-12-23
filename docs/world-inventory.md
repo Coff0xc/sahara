@@ -1,0 +1,44 @@
+# Importing a synthetic enterprise inventory
+
+Use this offline workflow to review asset, role and dependency changes before publishing a new enterprise scenario revision. The input must contain site-approved pseudonymous identifiers and synthetic aliases. Keep production hostnames, addresses, account names, credentials, request bodies and free-form metadata outside the import file. The parser accepts a finite schema and fails on extra fields, duplicate JSON keys, repeated relationships and references to absent assets or roles.
+
+## Review and approve a revision
+
+The example inventory and enterprise calendar belong to the synthetic site `northwind`. Update the calendar dates and placement expiry for an active lab if needed. Supply the expected site independently at each step.
+
+```sh
+sahara scenario synthesize --input docs/scenarios/enterprise-artifact-search.json > scenario-1.json
+sahara world preview --site northwind --spec scenario-1.json \
+  --input docs/scenarios/enterprise-inventory-r1.json > preview-1.json
+```
+
+Review the normalized inventory, proposed changes and `approval.sha256` in the preview. Import the exact reviewed content using its approved digest.
+
+```sh
+sahara world import --site northwind --spec scenario-1.json \
+  --input docs/scenarios/enterprise-inventory-r1.json \
+  --approve-sha256 "$REVIEWED_DIGEST" > scenario-2.json
+sahara scenario generate --spec scenario-2.json --output enterprise-release
+sahara scenario-verify --bundle enterprise-release/bundle.json --gateway enterprise-release/gateway.json
+```
+
+Every import advances the scenario revision and creates a new file. It leaves the prior scenario available for audit and rollback. To review the second inventory, repeat preview and import with `scenario-2.json` and [the second synthetic inventory](scenarios/enterprise-inventory-r2.json). Approve its new digest separately. Use the successive specs to verify recorded changes.
+
+```sh
+sahara world diff --site northwind --before scenario-2.json --after scenario-3.json
+```
+
+The example diff finds a renamed asset, a renamed role, a revoked role and assignment, a removed read-only permission, and a removed backup dependency. An asset rename retains its stable ID. Removing a role or asset also requires removing its references. The comparison verifies the same site and scenario, consecutive revisions and the exact parent inventory digest.
+
+## Input and scope
+
+- Set `version` to 1 and start inventory `revision` at 1. The inventory revision advances independently of the scenario and is frozen into the published definition. Case and surrounding whitespace in input identifiers are normalized before review. Stable IDs use `asset-` or `role-` prefixes. The normalized snapshot sorts identifiers, assignments and directed dependencies. Reordering otherwise equal inputs produces the same approval digest.
+- Asset kinds are `service`, `data`, `device` and `project`. Roles label `read_metadata`, `preview_object` or `review_receipt`. Dependency kinds are `calls`, `reads` and `backs_up`. Relationships use existing IDs and never supply network addresses.
+- A snapshot allows up to 64 assets, 32 roles, 128 assignments and 128 dependencies. The compiled scenario and inventory together remain subject to the existing scenario size bound.
+- Approval is an explicit local operator action tied to the preview digest and scenario revision. Publish to the control service through the existing authenticated release API. Retain the review, original verified bundle and reference release together. The business view carries the inventory revision and digest once the node has loaded it. [Scenario rollout and rollback](scenario-compiler.md)
+
+The importer freezes supplied relationships for review and provenance. Enterprise synchronization and identity-system integration are later roadmap work. The compiled HTTP, SSH and MCP permissions come from the existing preview-only workflow. Use the original verified bundle for each deployed or rollback revision.
+
+## 中文操作说明
+
+仅导入站点已批准的假名资产 ID、角色及关系。先执行 `world preview` 检查规范化结果和差异，人工确认摘要后通过 `world import` 生成新的场景文件，再沿用现有生成、校验、发布和回退流程。资产改名保持 ID，删除角色时应一并移除关联。后续导入需要连续的清单修订号并绑定上一版摘要。发布后的业务视图提供清单修订和摘要，以便调查员核对节点服务过的版本。

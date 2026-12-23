@@ -10,6 +10,8 @@ import (
 	"slices"
 	"time"
 	_ "time/tzdata" // Keep IANA calendars available in minimal container images.
+
+	"github.com/Coff0xc/sahara/internal/world"
 )
 
 const EnterpriseVersion = 1
@@ -43,6 +45,7 @@ type Enterprise struct {
 	ObjectID   string          `json:"object_id"`
 	Events     []BusinessEvent `json:"events"`
 	HistoryEnd time.Time       `json:"history_end"`
+	Inventory  *world.Frozen   `json:"inventory,omitempty"`
 }
 
 type BusinessEvent struct {
@@ -75,6 +78,8 @@ type BusinessView struct {
 	MaxStalenessSecond int             `json:"max_staleness_seconds"`
 	ContentSHA256      string          `json:"content_sha256,omitempty"`
 	Record             *BusinessRecord `json:"record,omitempty"`
+	InventorySHA256    string          `json:"inventory_sha256,omitempty"`
+	InventoryRevision  int             `json:"inventory_revision,omitempty"`
 }
 
 // CompileEnterprise freezes only schema-validated synthetic facts. It neither
@@ -192,6 +197,10 @@ func (e Enterprise) Clone() Enterprise {
 	e.Input.BusinessDays = slices.Clone(e.Input.BusinessDays)
 	e.Groups = slices.Clone(e.Groups)
 	e.Events = slices.Clone(e.Events)
+	if e.Inventory != nil {
+		inventory := e.Inventory.Clone()
+		e.Inventory = &inventory
+	}
 	return e
 }
 
@@ -200,6 +209,10 @@ func (e Enterprise) Clone() Enterprise {
 func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int) {
 	now = now.UTC()
 	view := BusinessView{Status: "pending", Source: "live", Language: e.Input.Language, SnapshotAt: now, ObservedAt: now}
+	if e.Inventory != nil {
+		view.InventorySHA256 = e.Inventory.SHA256
+		view.InventoryRevision = e.Inventory.Inventory.Revision
+	}
 	if protocol == "ssh" {
 		interval := time.Duration(e.Input.SnapshotMins) * time.Minute
 		// Align to local midnight so the configured lag has the same meaning in every zone.

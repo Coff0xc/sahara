@@ -64,6 +64,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runInit(args[1:], stdout, stderr)
 	case "scenario":
 		return runScenario(args[1:], stdout, stderr)
+	case "world":
+		return runWorld(args[1:], stdout, stderr)
 	case "trial":
 		return runTrial(ctx, args[1:], stdout, stderr)
 	case "defense-lab":
@@ -117,6 +119,8 @@ func writeUsage(writer io.Writer) {
 		"  sahara serve aidecoy --gateway FILE --state-dir DIR [--host HOST] [--port PORT]\n"+
 		"  sahara serve trial [--host 127.0.0.1] [--port 9085]\n"+
 		"  sahara scenario synthesize --input FILE [--revision NUMBER]\n"+
+		"  sahara world preview|import --site SITE --spec FILE --input FILE [--approve-sha256 DIGEST]\n"+
+		"  sahara world diff --site SITE --before FILE --after FILE\n"+
 		"  sahara scenario generate --spec FILE --output DIRECTORY\n"+
 		"  sahara scenario preview --spec FILE | diff --spec FILE --against FILE\n"+
 		"  sahara trial create --harness ID --source SOURCE --boundary TEXT --provision FILE\n"+

@@ -15,6 +15,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/nodes"
 	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/world"
 	"github.com/google/uuid"
 )
 
@@ -60,6 +61,19 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 	}, 1)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var approvedInventory string
+	if template == "data-catalog" {
+		updated, approval, err := scenario.PrepareInventory(spec, world.Input{
+			Version: world.Version, Site: "parallel-review", Revision: 1,
+			Assets:      []world.Asset{{ID: "asset-catalog", Alias: "catalog-entry", Kind: "data"}},
+			Roles:       []world.Role{{ID: "role-review", Alias: "catalog-review", Permissions: []string{"review_receipt"}}},
+			Assignments: []world.Assignment{{Asset: "asset-catalog", Role: "role-review"}},
+		}, "parallel-review")
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec, approvedInventory = updated, approval.SHA256
 	}
 	bundle, err := scenario.Generate(spec, start)
 	if err != nil {
@@ -195,6 +209,10 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 		receipt.Object.Business.ContentSHA256 == origin.Object.Business.ContentSHA256 ||
 		secondSSH.Object.Business.ContentSHA256 != origin.Object.Business.ContentSHA256 {
 		t.Fatalf("SSH and live facts diverged from declared revisions: %+v %+v", secondSSH.Object, receipt.Object)
+	}
+	if receipt.Object.Business.InventorySHA256 != approvedInventory ||
+		(approvedInventory != "" && receipt.Object.Business.InventoryRevision != 1) {
+		t.Fatal("applied workflow or MCP receipt lost its approved inventory revision")
 	}
 	send(mcp, 200)
 	if lastReply != receiptReply {
