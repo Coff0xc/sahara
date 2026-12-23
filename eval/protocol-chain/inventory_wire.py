@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from case_wire import signed_case_replay
+from case_wire import preview_pool_protocols, signed_case_replay
 from compare import Client, deployment
 from compat import DirectMCP, check_matrix, document, http_preview, require, ssh_preview
 
@@ -157,6 +157,9 @@ def check_inventory_wire(binaries, management, wait_capabilities):
                 summary, events = retained_workflow(management, state, version, inventory, failure)
                 result = {"revision": revision, "inventory_sha256": inventory, "protocols_retained": summary,
                           "access": access, "expected_failure": failure, "prior_mcp_reference_rejected": generation > 1}
+                if generation == 1:
+                    result["pool_protocols"] = preview_pool_protocols(
+                        binaries / "sahara", management, state, work, public, events)
                 if generation == 2:
                     result["signed_history_replay"] = signed_case_replay(
                         binaries / "sahara", management, state, work, public, events)

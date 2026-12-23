@@ -264,8 +264,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Test offline defense lab on Windows
-        run: go test ./internal/defenselab ./internal/sqliteutil -count=1
+      - name: Test offline defense replay and audit on Windows
+        run: go test ./internal/defenselab ./internal/defensereview ./internal/sqliteutil -count=1
 
   release-rehearsal:
     runs-on: ubuntu-24.04

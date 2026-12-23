@@ -9,8 +9,10 @@ b26e4924d24ea3f2712c96639634a0e47de6ecf14a060922218f274674f67019  ./candidate-ab
 c15c608cd6e23e18adee1d594cc3ed1210eaf834c89036ba61f79c79c1707b82  ./capacity-smoke.jsonl
 2f4943adb2070b17b8e7907edd3345a33177a6020ff3d99a60a09d99f75e1f98  ./case-history-replay.json
 47f5bac431969067628d98f2663b0bc4c3c0687ddc9a764b5ef9deb4d7ed46d6  ./case-pool-handoff.json
+a1175eb1bb3c13055f60171702fe34dc1600ad425ddfb7cb204f7dbb59e30d69  ./case-pool-protocols.json
 c5a292b01bcc9b4f7cd8ff1f269b186ad8acff9c4ceabdb371f58c60f92591f4  ./deployment-acceptance.json
 15a9d9237596ac5017ce46f140f43bb06e3c7d3e4eb3d89b8f2da6d6330bd665  ./history-authorization.json
+7aaa0a1eb7db30b46c8306bd5fbfa4456cf4a342737f048fb888e2785a9f233e  ./independent-review-veto.json
 4efafd329bdf6d39cde1832156d24f0206b328680dfbf481eec81d0a20ef26f3  ./outage-30m-10000.json
 fa196a75fa0e3f9ec3160285effc9ffe364f800981926c6d578793e45253d6e5  ./paired-capacity/baseline.jsonl
 b15d87b9515fea1842bac88ede87161effd26dedce9e9aec0498e5810ea5dd0b  ./paired-capacity/current.jsonl
