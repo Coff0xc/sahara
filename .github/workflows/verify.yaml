@@ -53,9 +53,12 @@ jobs:
       - name: Backup, restore and cross-schema rollback drill
         run: |
           set -euo pipefail
+          baseline=$(cat scripts/schema-15.commit)
+          [[ "$baseline" =~ ^[a-f0-9]{40}$ ]]
+          git merge-base --is-ancestor "$baseline" HEAD
           previous="$RUNNER_TEMP/recovery-schema-15"
+          git worktree add --detach "$previous" "$baseline"
           trap 'git worktree remove --force "$previous"' EXIT
-          git worktree add --detach "$previous" 71b61f5d4d4260aeee1a612f11659b46292d2c4a
           go -C "$previous" build -o "$RUNNER_TEMP/sahara-schema-15" ./cmd/sahara
           python eval/recovery/rollback.py --previous "$RUNNER_TEMP/sahara-schema-15" --current dist/sahara-linux-amd64 | tee "$RUNNER_TEMP/rollback-result.json"
           SAHARA_RECOVERY_DRILL_REPORT="$RUNNER_TEMP/restore-result.json" go test -count=1 -v ./internal/app -run '^TestTwoNodeRestoreAndReplayDrill$' | tee "$RUNNER_TEMP/recovery-drill.txt"

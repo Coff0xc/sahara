@@ -14,9 +14,9 @@ Notices are copied from the versioned Go module cache. The inventory includes li
 | github.com/mattn/go-isatty | v0.0.24 | [LICENSE](github.com_mattn_go-isatty@v0.0.24/LICENSE) |
 | github.com/ncruces/go-strftime | v1.1.0 | [LICENSE](github.com_ncruces_go-strftime@v1.1.0/LICENSE) |
 | github.com/remyoudompheng/bigfft | v0.0.0-20230129092748-24d4a6f8daec | [LICENSE](github.com_remyoudompheng_bigfft@v0.0.0-20230129092748-24d4a6f8daec/LICENSE) |
-| golang.org/x/crypto | v0.61.0 | [LICENSE](golang.org_x_crypto@v0.61.0/LICENSE), [PATENTS](golang.org_x_crypto@v0.61.0/PATENTS) |
+| golang.org/x/crypto | v0.62.0 | [LICENSE](golang.org_x_crypto@v0.62.0/LICENSE), [PATENTS](golang.org_x_crypto@v0.62.0/PATENTS) |
 | golang.org/x/mod | v0.42.0 | [LICENSE](golang.org_x_mod@v0.42.0/LICENSE), [PATENTS](golang.org_x_mod@v0.42.0/PATENTS) |
-| golang.org/x/net | v0.64.0 | [LICENSE](golang.org_x_net@v0.64.0/LICENSE), [PATENTS](golang.org_x_net@v0.64.0/PATENTS) |
+| golang.org/x/net | v0.65.0 | [LICENSE](golang.org_x_net@v0.65.0/LICENSE), [PATENTS](golang.org_x_net@v0.65.0/PATENTS) |
 | golang.org/x/sync | v0.24.0 | [LICENSE](golang.org_x_sync@v0.24.0/LICENSE), [PATENTS](golang.org_x_sync@v0.24.0/PATENTS) |
 | golang.org/x/sys | v0.51.0 | [LICENSE](golang.org_x_sys@v0.51.0/LICENSE), [PATENTS](golang.org_x_sys@v0.51.0/PATENTS) |
 | golang.org/x/term | v0.48.0 | [LICENSE](golang.org_x_term@v0.48.0/LICENSE), [PATENTS](golang.org_x_term@v0.48.0/PATENTS) |
