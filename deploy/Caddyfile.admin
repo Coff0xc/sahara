@@ -25,7 +25,7 @@
 }
 
 https://{$TRAP_ADMIN_HOST} {
-	bind 0.0.0.0
+	bind {$TRAP_ADMIN_BIND:0.0.0.0}
 	tls {
 		issuer acme {
 			dir {$TRAP_ADMIN_ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
@@ -80,7 +80,7 @@ https://{$TRAP_ADMIN_HOST}:8443 {
 	}
 	@api path /v1/models /v1/chat/completions /v1/responses
 	handle @api {
-		reverse_proxy 127.0.0.1:9084 {
+		reverse_proxy 127.0.0.1:{$TRAP_PUBLIC_AI_UPSTREAM_PORT:9083} {
 			header_up X-Forwarded-For {http.request.remote.host}
 			flush_interval -1
 		}

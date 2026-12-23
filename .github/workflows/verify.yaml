@@ -138,6 +138,16 @@ jobs:
           docker compose --env-file "$fixture_env" -f deploy/compose.node.yaml config --quiet
           docker compose --env-file "$fixture_env" -f deploy/compose.standalone.yaml config --quiet
           docker compose --env-file "$fixture_env" -f deploy/compose.admin.yaml config --quiet
+          for layout in hub node standalone admin; do
+            python deploy/check-role-isolation.py "$layout" --env-file "$fixture_env" --private-admin
+          done
+      - name: Install and exercise egress rules in an isolated network namespace
+        run: |
+          if ! command -v nft >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends nftables
+          fi
+          sudo unshare --net --fork bash eval/deploy-acceptance/check-egress.sh
       - run: uv run --locked --extra dev playwright install --with-deps chromium
       - name: Two-node TLS, outage, and management gateway acceptance
         run: |
@@ -183,4 +193,30 @@ jobs:
         with:
           name: coverage
           path: coverage.out
+          if-no-files-found: error
+
+  release-rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python scripts/build-release.py --output dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-verification
+          path: |
+            dist/release-notes.md
+            dist/release-provenance.json
+            dist/sahara.sbom.cdx.json
+            dist/SHA256SUMS
           if-no-files-found: error

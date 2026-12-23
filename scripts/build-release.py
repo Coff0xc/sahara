@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Build and verify a release candidate without publishing it."""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+from urllib.parse import quote
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGETS = [(system, arch) for system in ("linux", "darwin", "windows") for arch in ("amd64", "arm64")]
+ROLLBACK = "0b61aceca01144a794f82eb6e83d49694856881f"
+MODULE = "github.com/Coff0xc/sahara"
+SOURCE = "https://github.com/Coff0xc/sahara"
+IMAGE_TARGET = "linux/amd64"
+
+
+def run(*args, cwd=ROOT, env=None, capture=False):
+    result = subprocess.run(args, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE if capture else None,
+                            check=True, timeout=1200)
+    return result.stdout.strip() if capture else None
+
+
+def sha256(path):
+    with path.open("rb") as binary:
+        return hashlib.file_digest(binary, "sha256").hexdigest()
+
+
+def write_json(path, value):
+    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def component(kind, name, version):
+    return {"type": "library", "name": name, "version": version,
+            "purl": f"pkg:{kind}/{quote(name, safe='/')}@{quote(version, safe='')}"}
+
+
+def build_programs(source, output):
+    builds = {}
+    for system, arch in TARGETS:
+        target = f"{system}/{arch}"
+        name = f"sahara-{system}-{arch}" + (".exe" if system == "windows" else "")
+        binary = output / name
+        env = {**os.environ, "GOWORK": "off", "GOFLAGS": "", "GOTOOLCHAIN": "local", "GOPROXY": "off",
+               "CGO_ENABLED": "0", "GOOS": system, "GOARCH": arch}
+        run("go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid=",
+            "-o", binary, "./cmd/sahara", cwd=source, env=env)
+        build_info = json.loads(run("go", "version", "-m", "-json", binary, capture=True))
+        settings = {entry["Key"]: entry.get("Value", "") for entry in build_info["Settings"]}
+        if (settings.get("GOOS"), settings.get("GOARCH"), settings.get("CGO_ENABLED")) != (system, arch, "0"):
+            raise ValueError(f"unexpected program target for {name}")
+        if build_info["Path"] != MODULE + "/cmd/sahara" or any("Replace" in dep for dep in build_info["Deps"]):
+            raise ValueError(f"unexpected Go source or dependencies in {name}")
+        builds[target] = (binary, build_info)
+    run("python3", source / "scripts/check-release-notices.py", *[binary for binary, _ in builds.values()])
+    return builds
+
+
+def distro_components(status_dir):
+    packages = {}
+    for path in sorted(status_dir.iterdir()):
+        if not path.is_file() or path.suffix == ".md5sums":
+            continue
+        fields = dict(re.findall(r"(?m)^(Package|Version|Architecture): (.+)$", path.read_text(encoding="utf-8")))
+        if {"Package", "Version", "Architecture"} <= fields.keys():
+            name, version, arch = (fields[key] for key in ("Package", "Version", "Architecture"))
+            entry = component("deb", "debian/" + name, version)
+            entry["purl"] += "?arch=" + quote(arch, safe="")
+            entry["name"] = name
+            packages[entry["purl"]] = entry
+    if not packages:
+        raise ValueError("missing image package inventory")
+    return list(packages.values())
+
+
+def validate_image(source, binary, output, revision, version, workspace):
+    prepared = workspace / "image-context"
+    (prepared / "out/data").mkdir(parents=True)
+    (prepared / "out/data/.keep").touch()
+    shutil.copy2(binary, prepared / "out/sahara")
+    image = "sahara-rehearsal:" + workspace.name.lower()
+    run("docker", "buildx", "build", "--load", "--platform", IMAGE_TARGET,
+        "--build-context", f"prebuilt={prepared}", "--build-arg", "SAHARA_BINARY_SOURCE=prebuilt",
+        "--build-arg", f"SAHARA_VERSION={version}", "--build-arg", f"SAHARA_REVISION={revision}",
+        "--tag", image, source)
+    try:
+        info, = json.loads(run("docker", "image", "inspect", image, capture=True))
+        labels = info["Config"]["Labels"]
+        if (f"{info['Os']}/{info['Architecture']}" != IMAGE_TARGET or info["Config"]["User"] != "10001:10001"
+                or labels.get("org.opencontainers.image.revision") != revision
+                or labels.get("org.opencontainers.image.version") != version
+                or labels.get("org.opencontainers.image.source") != SOURCE):
+            raise ValueError("image metadata or runtime identity mismatch")
+        container = run("docker", "create", "--network", "none", image, "version", capture=True)
+        try:
+            run("docker", "cp", f"{container}:/sahara", workspace / "image-sahara")
+            if sha256(workspace / "image-sahara") != sha256(binary):
+                raise ValueError("image program does not match the Linux release artifact")
+            run("docker", "cp", f"{container}:/var/lib/dpkg/status.d", workspace / "dpkg-status")
+            packages = distro_components(workspace / "dpkg-status")
+            if run("docker", "start", "-a", container, capture=True) != f"sahara {version}":
+                raise ValueError("image reported a different version")
+        finally:
+            run("docker", "rm", container, capture=True)
+        archive = output / "sahara-image-linux-amd64.tar"
+        run("docker", "image", "save", "--output", archive, image)
+        # Record the image config digest used by Docker and the pinned Debian base.
+        base = next(line.split()[1] for line in (source / "Dockerfile").read_text().splitlines()
+                    if line.startswith("FROM gcr.io/distroless/"))
+        return {"target": IMAGE_TARGET, "config_digest": info["Id"], "base": base,
+                "binary_sha256": sha256(binary), "archive": archive.name, "load_reference": image}, packages
+    finally:
+        run("docker", "image", "rm", image, capture=True)
+
+
+def write_sbom(output, version, revision, builds, image, packages):
+    toolchain = {info["GoVersion"] for _, info in builds.values()}
+    if len(toolchain) != 1:
+        raise ValueError("release targets used different Go toolchains")
+    bundled = {}
+    for target, (_, info) in builds.items():
+        for dep in info["Deps"]:
+            entry = component("golang", dep["Path"], dep["Version"])
+            key = entry["purl"]
+            if key not in bundled:
+                bundled[key] = dict(entry, properties=[])
+            bundled[key]["properties"].append({"name": "sahara:linked-target", "value": target})
+    program = {**component("golang", MODULE, version), "type": "application", "bom-ref": "sahara",
+               "externalReferences": [{"type": "vcs", "url": f"{SOURCE}/commit/{revision}"}],
+               "properties": [{"name": "sahara:go-toolchain", "value": toolchain.pop()}]}
+    base = {"type": "container", "name": image["base"], "bom-ref": "image-base",
+            "properties": [{"name": "sahara:image-target", "value": image["target"]}]}
+    for key, entry in bundled.items():
+        entry["bom-ref"] = key
+    for entry in packages:
+        entry["bom-ref"] = entry["purl"]
+    write_json(output / "sahara.sbom.cdx.json", {
+        "bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
+        "metadata": {"component": program}, "components": [*bundled.values(), base, *packages],
+        "dependencies": [{"ref": "sahara", "dependsOn": [*bundled, "image-base"]},
+                         {"ref": "image-base", "dependsOn": [entry["bom-ref"] for entry in packages]}],
+    })
+
+
+def build(output, expected_version):
+    if run("git", "status", "--porcelain", "--untracked-files=no", capture=True):
+        raise ValueError("release requires a clean tracked checkout")
+    revision = run("git", "rev-parse", "HEAD", capture=True)
+    tree = run("git", "rev-parse", "HEAD^{tree}", capture=True)
+    run("git", "merge-base", "--is-ancestor", ROLLBACK, revision)
+    if output.exists():
+        raise ValueError("choose a new release output directory")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="release-", dir=output.parent) as scratch:
+        workspace = Path(scratch)
+        stage = workspace / "artifacts"
+        stage.mkdir()
+        archive = stage / "sahara-source.tar.gz"
+        run("go", "mod", "download")
+        run("python3", ROOT / "scripts/package-source.py", "--output", archive)
+        source = workspace / "source"
+        with tarfile.open(archive) as package:
+            package.extractall(source, filter="data")
+        run("bash", ROOT / "scripts/check-release-source.sh", archive)
+        builds = build_programs(source, stage)
+        binary = builds[IMAGE_TARGET][0]
+        version_output = run(binary, "version", capture=True)
+        match = re.fullmatch(r"sahara (\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?)", version_output)
+        if not match:
+            raise ValueError("invalid candidate version")
+        version = match[1]
+        if expected_version and version != expected_version:
+            raise ValueError(f"candidate version {version} differs from tag version {expected_version}")
+        image, packages = validate_image(source, binary, stage, revision, version, workspace)
+        write_sbom(stage, version, revision, builds, image, packages)
+        if (run("git", "rev-parse", "HEAD", capture=True) != revision
+                or run("git", "status", "--porcelain", "--untracked-files=no", capture=True)):
+            raise ValueError("tracked source changed during release verification")
+        (stage / "release-notes.md").write_text(
+            f"# Sahara {version}\n\n"
+            f"Built from `{revision}`. Verified an independent source archive and all six Linux, macOS and Windows "
+            f"programs (amd64 and arm64). The Linux amd64 image contains the identical verified executable.\n\n"
+            f"Image config digest `{image['config_digest']}`. Verify all files using `SHA256SUMS`. "
+            "See `release-provenance.json`, the CycloneDX inventory and `third_party/` in the source archive.\n\n"
+            f"The rollback drill uses `{ROLLBACK}` and its schema 15 backup. Restore a matching checkpoint "
+            "to a separate state directory before resuming traffic.\n\n"
+            "Deployment scope, pilot features, evaluation gaps and operator sign-off are documented in the "
+            f"[production acceptance runbook]({SOURCE}/blob/{revision}/docs/production-acceptance.md).\n",
+            encoding="utf-8",
+        )
+        files = {path.name: sha256(path) for path in sorted(stage.iterdir())}
+        write_json(stage / "release-provenance.json", {
+            "format": 1, "source": SOURCE, "commit": revision, "tree": tree, "version": version,
+            "built_at": dt.datetime.now(dt.UTC).isoformat(), "go_version": builds[IMAGE_TARGET][1]["GoVersion"],
+            "programs": {target: path.name for target, (path, _) in builds.items()}, "image": image, "sha256": files,
+            "rollback": {"tested_commit": ROLLBACK, "schema": 15, "requires_its_verified_backup": True},
+        })
+        files["release-provenance.json"] = sha256(stage / "release-provenance.json")
+        checksums = "".join(f"{digest}  {name}\n" for name, digest in sorted(files.items()))
+        (stage / "SHA256SUMS").write_text(checksums, encoding="ascii")
+        run("sha256sum", "--strict", "--check", "SHA256SUMS", cwd=stage)
+        stage.rename(output)
+    print(f"Verified candidate {version} at {revision} ({len(builds)} programs, {IMAGE_TARGET} image)")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--expect-version", help="Require the embedded version to match an exact release tag")
+    args = parser.parse_args()
+    try:
+        build(args.output.resolve(), args.expect_version)
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        raise SystemExit(f"Release verification failed: {error}") from error
+
+
+if __name__ == "__main__":
+    main()

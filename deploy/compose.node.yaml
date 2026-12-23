@@ -2,6 +2,7 @@ name: sahara-node-${TRAP_NODE_ID:?Register a node in the management console firs
 
 x-node: &node
   image: ${SAHARA_IMAGE:-sahara:2.10.1}
+  user: "10001:10001"
   env_file: ["${TRAP_NODE_ENV_FILE:-../node.env}"]
   restart: unless-stopped
   read_only: true
@@ -20,6 +21,8 @@ services:
     <<: *node
     command: ["serve", "sensor", "--host", "0.0.0.0", "--port", "8080"]
     networks: [node-egress]
+    dns: [127.0.0.1]
+    dns_search: ["."]
     environment:
       TRAP_STATE_DIR: /data
       TRAP_SENSOR_ID: ${TRAP_NODE_ID:?}-http
@@ -58,6 +61,8 @@ services:
     <<: *node
     command: ["serve", "terminal", "--host", "0.0.0.0", "--port", "2222"]
     networks: [node-egress]
+    dns: [127.0.0.1]
+    dns_search: ["."]
     environment:
       TRAP_STATE_DIR: /data
       TRAP_SENSOR_ID: ${TRAP_NODE_ID:?}-ssh
@@ -79,13 +84,19 @@ services:
     profiles: [public-ai]
     command: ["serve", "publicai", "--host", "0.0.0.0", "--port", "9084"]
     networks: [node-egress]
+    dns: [127.0.0.1]
+    dns_search: ["."]
     environment:
       TRAP_STATE_DIR: /data
       TRAP_SENSOR_ID: ${TRAP_NODE_ID:?}-http
       TRAP_SCENARIO_BUNDLE: /scenario/bundle.json
     volumes:
       - public-ai-data:/data
-      - ${TRAP_SCENARIO_DIR:?Set the compiled scenario directory}:/scenario:ro
+      - type: bind
+        source: ${TRAP_SCENARIO_DIR:-./scenario}
+        target: /scenario
+        read_only: true
+        bind: {create_host_path: false}
       - ${TRAP_NODE_CA_DIR:-./node-certs}:/certs:ro
     ports: ["127.0.0.1:9084:9084"]
     mem_limit: 256m
@@ -96,7 +107,9 @@ services:
       retries: 3
 
 networks:
-  node-egress: {}
+  node-egress:
+    driver_opts:
+      com.docker.network.bridge.name: ${TRAP_NODE_EGRESS_BRIDGE:-br-sah-node}
 
 volumes:
   public-ai-data: {}

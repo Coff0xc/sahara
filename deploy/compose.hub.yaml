@@ -3,6 +3,7 @@ name: sahara-hub
 services:
   control:
     image: ${SAHARA_IMAGE:-sahara:2.10.1}
+    user: "10001:10001"
     build: {context: .., dockerfile: Dockerfile}
     command: ["serve", "control", "--host", "0.0.0.0", "--port", "9000"]
     env_file: ["${TRAP_HUB_ENV_FILE:-../.env}"]
@@ -12,6 +13,8 @@ services:
     ports: ["127.0.0.1:${TRAP_ADMIN_PORT:-9000}:9000"]
     volumes: [hub-data:/data]
     networks: [ingestion, model-egress]
+    dns: [127.0.0.1]
+    dns_search: ["."]
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -38,6 +41,8 @@ services:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - ${TRAP_TLS_DIR:-./certs}:/certs:ro
     networks: [ingestion, edge]
+    dns: [127.0.0.1]
+    dns_search: ["."]
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -58,8 +63,12 @@ services:
 
 networks:
   ingestion: {internal: true}
-  edge: {}
-  model-egress: {}
+  edge:
+    driver_opts:
+      com.docker.network.bridge.name: ${TRAP_HUB_EDGE_BRIDGE:-br-sah-edge}
+  model-egress:
+    driver_opts:
+      com.docker.network.bridge.name: ${TRAP_HUB_EGRESS_BRIDGE:-br-sah-model}
 
 volumes:
   hub-data: {}

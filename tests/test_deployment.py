@@ -1,6 +1,7 @@
 """Exercise the shipped Compose files against disposable Linux containers."""
 
 import asyncio
+import base64
 import ipaddress
 import json
 import os
@@ -29,6 +30,7 @@ pytestmark = pytest.mark.skipif(
     reason="Set RUN_CONTAINER_TESTS=1 with Docker running",
 )
 ROOT = Path(__file__).resolve().parents[1]
+IMAGE = os.environ.get("SAHARA_ACCEPTANCE_IMAGE", "sahara:2.0.0")
 
 
 def free_port():
@@ -168,7 +170,7 @@ def scenario_dir(directory):
             *ownership,
             "-v",
             f"{directory}:/work",
-            "sahara:2.0.0",
+            IMAGE,
             "scenario",
             "generate",
             "--spec",
@@ -181,6 +183,9 @@ def scenario_dir(directory):
         text=True,
         timeout=30,
     )
+    destination.chmod(0o755)
+    for artifact in destination.iterdir():
+        artifact.chmod(0o644)
     return destination.as_posix()
 
 
@@ -194,7 +199,7 @@ def initialize(destination):
             *ownership,
             "-v",
             f"{destination.parent}:/work",
-            "sahara:2.0.0",
+            IMAGE,
             "init",
             "--output",
             "/work/" + destination.name,
@@ -228,7 +233,9 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
         stream.write(
             f"TRAP_HUB_ENV_FILE={hub_env.as_posix()}\nTRAP_ADMIN_PORT={admin_port}\n"
             f"TRAP_INGEST_PORT={ingest_port}\nTRAP_INGEST_BIND=127.0.0.1\n"
-            f"TRAP_TLS_DIR={hub_certs.as_posix()}\nSAHARA_IMAGE=sahara:2.0.0\n"
+            f"TRAP_HUB_EDGE_BRIDGE=br-sah-edge{run_id[:4]}\n"
+            f"TRAP_HUB_EGRESS_BRIDGE=br-sah-model{run_id[:3]}\n"
+            f"TRAP_TLS_DIR={hub_certs.as_posix()}\nSAHARA_IMAGE={IMAGE}\n"
         )
     env = dict(
         line.split("=", 1)
@@ -281,6 +288,7 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                     assert report.status_code == 401
             node_envs = []
             scenario = scenario_dir(directory)
+            node_tokens = {}
             for node_id in ("lab-a", "lab-b"):
                 created = await control.post(
                     "/api/v1/nodes",
@@ -299,20 +307,30 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                     for line in registered_env.splitlines()
                     if line.startswith("TRAP_SENSOR_TOKEN=")
                 )
+                assert node_token not in (env["TRAP_ADMIN_TOKEN"], *node_tokens.values())
+                node_tokens[node_id] = node_token
+                node_auth = {"Authorization": f"Bearer {node_token}"}
+                assert (await control.get("/api/v1/nodes", headers=node_auth)).status_code == 401
                 async with httpx.AsyncClient(verify=tls, trust_env=False) as public:
                     report = await public.post(
                         scenario_report,
-                        headers={"Authorization": f"Bearer {node_token}"},
+                        headers=node_auth,
                         json={"scenario_id": "ci-scenario", "revision": 1, "sha256": "a" * 64},
                     )
                     assert report.status_code == 200
                     assert report.json() == {"assigned": False, "applied": False, "verified": False}
+                    delivery = origin + "/internal/v1/delivery"
+                    assert (await public.post(delivery, headers=admin, json={})).status_code == 401
+                    response = await public.post(delivery, headers=node_auth, json={})
+                    assert response.status_code == 422
                 deployment_env = registered_env.replace(
                     "TRAP_MCP_ENABLED=false", f"TRAP_MCP_ENABLED={str(node_id == 'lab-a').lower()}"
                 )
                 node_env.write_text(
                     deployment_env + f"TRAP_HTTP_PORT={web_port}\nTRAP_SSH_PORT={ssh_port}\n"
                     f"TRAP_NODE_ENV_FILE={node_env.as_posix()}\n"
+                    f"SAHARA_IMAGE={IMAGE}\n"
+                    f"TRAP_NODE_EGRESS_BRIDGE=br-sah-node{node_id[-1]}{run_id[:3]}\n"
                     f"TRAP_CONTROL_CA=/certs/ca.crt\nTRAP_NODE_CA_DIR={node_certs.as_posix()}\n"
                     f"TRAP_SCENARIO_DIR={scenario}\n"
                 )
@@ -625,11 +643,19 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                 assert (
                     await visitor.get(f"http://127.0.0.1:{node_envs[1][1]}/")
                 ).status_code == 503
-                rotated = (
-                    await control.post(
-                        "/api/v1/nodes/lab-b/credentials", json={"expected_version": version + 1}
-                    )
-                ).json()
+                rotation = await control.post(
+                    "/api/v1/nodes/lab-b/credentials", json={"expected_version": version + 1}
+                )
+                assert rotation.status_code == 200
+                rotated = rotation.json()
+                assert rotated["sensor_token"] != node_tokens["lab-b"]
+                async with httpx.AsyncClient(verify=tls, trust_env=False) as public:
+                    expected_policy = ((node_tokens["lab-b"], 401), (rotated["sensor_token"], 200),
+                                       (node_tokens["lab-a"], 200))
+                    for token, status in expected_policy:
+                        policy = await public.get(origin + "/internal/v1/policy",
+                                                  headers={"Authorization": f"Bearer {token}"})
+                        assert policy.status_code == status
                 b_env = node_envs[1][3]
                 lines = b_env.read_text().splitlines()
                 b_env.write_text(
@@ -652,7 +678,11 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                     "60",
                     override=override,
                 )
-            assert (await control.get("/api/v1/audit")).json()["valid"]
+            audit = (await control.get("/api/v1/audit")).json()
+            assert audit["valid"]
+            assert {"node_created", "node_revoked", "node_rotated"} <= {
+                entry["action"] for entry in audit["items"]
+            }
             complete = True
             (directory / "result.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
             print(f"Validated deployment: {directory / 'result.json'}")
@@ -688,3 +718,68 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                     check=False,
                 )
             compose(hub_project, hub_env, "compose.hub.yaml", "down", "--volumes", check=False)
+
+
+async def test_standalone_role_credentials_and_health():
+    project = "sahara-single-it-" + secrets.token_hex(4)
+    directory = ROOT / "artifacts" / project
+    directory.mkdir(parents=True, mode=0o700)
+    hub, node, ai, env = (
+        directory / name for name in ("hub.env", "node.env", "ai.env", "compose.env")
+    )
+    initialize(hub)
+    admin_port, http_port, ssh_port, ai_port = (free_port() for _ in range(4))
+    node.touch(mode=0o600)
+    ai.touch(mode=0o600)
+    ai_key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
+    ai.write_text(f"TRAP_AIDECOY_EVIDENCE_KEY={ai_key}\n")
+    env.write_text(
+        f"SAHARA_IMAGE={IMAGE}\nTRAP_HUB_ENV_FILE={hub}\nTRAP_NODE_ENV_FILE={node}\n"
+        f"TRAP_AI_ENV_FILE={ai}\nTRAP_SCENARIO_DIR={scenario_dir(directory)}\nTRAP_NODE_ID=single-node\n"
+    )
+    override = directory / "loopback.yaml"
+    override.write_text(
+        "services:\n"
+        f"  control:\n    ports: !override ['127.0.0.1:{admin_port}:9000']\n"
+        f"  sensor:\n    ports: !override ['127.0.0.1:{http_port}:8080']\n"
+        f"  terminal:\n    ports: !override ['127.0.0.1:{ssh_port}:2222']\n"
+        f"  aidecoy:\n    ports: !override ['127.0.0.1:{ai_port}:9083']\n"
+    )
+    admin_token = next(line.partition("=")[2] for line in hub.read_text().splitlines()
+                       if line.startswith("TRAP_ADMIN_TOKEN="))
+    admin = {"Authorization": f"Bearer {admin_token}"}
+    try:
+        compose(project, env, "compose.standalone.yaml", "up", "-d", "--wait",
+                "control", "aidecoy", override=override)
+        async with httpx.AsyncClient(trust_env=False, timeout=15) as client:
+            control = f"http://127.0.0.1:{admin_port}"
+            response = await client.post(
+                control + "/api/v1/nodes", headers=admin,
+                json={"id": "single-node", "label": "Single VM acceptance", "control_url": control},
+            )
+            assert response.status_code == 201
+            credentials = response.json()["deployment_env"]
+            node.write_text(credentials)
+            token = next(line.partition("=")[2] for line in credentials.splitlines()
+                         if line.startswith("TRAP_SENSOR_TOKEN="))
+            node_auth = {"Authorization": f"Bearer {token}"}
+            compose(project, env, "compose.standalone.yaml", "up", "-d", "--wait",
+                    override=override)
+            compose(project, env, "compose.standalone.yaml", "exec", "-T", "sensor",
+                    "/sahara", "health", "--url", "http://127.0.0.1:8080/_sensor/healthz",
+                    override=override)
+            sensor = f"http://127.0.0.1:{http_port}"
+            assert (await client.get(sensor + "/_sensor/healthz")).status_code == 404
+            assert (await client.get(sensor + "/api/v1/audit")).status_code == 404
+            unprivileged = await client.get(control + "/api/v1/audit", headers=node_auth)
+            assert unprivileged.status_code == 401
+            audit = (await client.get(control + "/api/v1/audit", headers=admin)).json()
+            assert audit["valid"]
+            assert any(entry["action"] == "node_created" for entry in audit["items"])
+            compose(project, env, "compose.standalone.yaml", "exec", "-T", "aidecoy",
+                    "/sahara", "health", "--url", "http://127.0.0.1:9083/_aidecoy/healthz",
+                    override=override)
+    finally:
+        compose(project, env, "compose.standalone.yaml", "down", "--volumes",
+                override=override, check=False)
+        shutil.rmtree(directory)

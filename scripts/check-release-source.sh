@@ -2,9 +2,12 @@
 set -euo pipefail
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
-python3 scripts/package-source.py --output "$stage/source.tar.gz"
+archive=${1:-$stage/source.tar.gz}
+if [ $# -eq 0 ]; then
+    python3 scripts/package-source.py --output "$archive"
+fi
 mkdir "$stage/source"
-tar -xzf "$stage/source.tar.gz" -C "$stage/source"
+tar -xzf "$archive" -C "$stage/source"
 cd "$stage/source"
 export GOPROXY=off CGO_ENABLED=0
 for target in cmd/sahara cmd/sahara-gateway cmd/sahara-guest cmd/sahara-hivm deploy/workflow-init; do
