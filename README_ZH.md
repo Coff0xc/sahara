@@ -11,17 +11,25 @@
 
 **English: [README.md](README.md)**
 
-Sahara 是一款面向自主 AI Agent 及其他攻击者的**防御型蜜罐**。它提供仿真的 HTTP、SSH、MCP 和 OpenAI 兼容接口诱饵，观察访问行为，记录加密且可校验的证据，并关联多个节点上的活动。
+Sahara 是面向 AI Agent 安全的**开源诱捕与防御验证平台**。安全团队可以构建合成企业，追踪 HTTP、SSH、MCP 和 OpenAI 兼容接口诱饵中的活动，并离线校验调查证据。关闭诱饵监听后，也可在隔离环境里运行防御实验。
 
 它面向授权环境中的工具调用、提示词覆盖尝试和种植凭据复用等行为，帮助安全人员保留调查线索。Sahara **不会断言访问者一定是 AI**：人和脚本也可能复现相同信号，`suspected_agent` 等标签只能作为调查线索，不能直接当作结论。
 
-**跨协议试点 2.14.0-dev**　打开控制库即迁移至 schema 18，即使关闭任务开关也会迁移。先备份，再用隔离副本验证。回退需要旧程序和升级前的配套备份。[版本路线与模块进度](https://github.com/Coff0xc/sahara/issues/13) · [部署与测试](docs/protocol-chain.zh-CN.md) · [报告、截图与复验材料](docs/agent-pilot/README.md)
+**Issue #33 集成候选版本 2.14.0-dev，尚未发布。** 打开控制库即迁移至 schema 20，关闭任务开关时也会迁移。先备份，再用隔离副本验证升级。回退需要旧程序和升级前的配套备份。[候选交付与验证](docs/issue-33-delivery.md) · [部署与测试](docs/protocol-chain.zh-CN.md) · [报告、截图与复验材料](docs/agent-pilot/README.md)
 
 **本分支试点**　[HTTP 与 SSH 多阶段蜜罐实施方案](docs/agent-implementation.zh-CN.md) · [模型与普通脚本的对照实验](eval/agent-lab/README.md)。执行 `go run ./eval/agent-lab -workbench` 在回环地址查看八个脚本会话的阶段与证据。两个业务开关默认关闭。
 
 发布标签 [v2.10.1](https://github.com/Coff0xc/sahara/releases/tag/v2.10.1) 对应 schema 11。后续主干构建 `0c0a41d` 也报告 2.10.1，使用 schema 12。升级前请同时核对构建和数据库版本。运行时使用 Go 二进制与 distroless 镜像，`src/` 里的 Python 1.2 用于迁移对照。
 
 > 只许部署在你拥有、或已有**书面授权**的主机上。[LEGAL.md](LEGAL.md) · [SECURITY.md](SECURITY.md)
+
+## 当前候选版本可验证的能力
+
+- **合成企业场景。** 从固定输入与业务日历生成制品检索或数据目录。HTTP 和 MCP 读取实时业务修订，SSH 提供有界快照。调查时间线显示已留存的业务修订、生效时间和 SSH 快照时间。[场景编译与灰度部署](docs/scenario-compiler.md)
+- **调查案件。** 从已留存证据在中英文工作台创建案件，记录经审核的关联及撤回，并使用受信任的公钥离线验证脱敏签名报告。[调查案件](docs/investigation-cases.md)
+- **离线防御实验。** 通过 `sahara defense-lab compare` 从同一合成检查点启动四个独立策略分支，对照安全结果与正常业务影响。通过 `sahara defense-lab history` 对照历史时点当时已知的证据与基于后到记录重建的视图。[候选交付与验证](docs/issue-33-delivery.md)
+
+v3.0–v10.0 路线图包含授权构建企业数字孪生、历史回溯与平行实验、六个防御角色协作、企业防御响应接入、独立 Agent 基准和自愿情报交换。集群每秒持久确认 10 万条事件及留存 180 天属于待验证目标。[路线图 #13](https://github.com/Coff0xc/sahara/issues/13) · [技术验收方案 #33](https://github.com/Coff0xc/sahara/issues/33)
 
 ## 你实际拿到什么
 
@@ -138,8 +146,12 @@ chmod 600 hub.env
     sahara serve ROLE [--host HOST] [--port PORT] [--state-dir DIR]
     sahara serve access [--host 127.0.0.1] [--port 9082]
     sahara serve aidecoy --gateway FILE [--host HOST] [--port PORT] [--state-dir DIR]
+    sahara scenario synthesize --input FILE [--revision NUMBER]
     sahara scenario generate --spec FILE --output DIR
     sahara scenario-verify --bundle FILE --gateway FILE
+    sahara defense-lab compare --input FILE [--require POLICY]
+    sahara defense-lab history ...
+    sahara case-verify --public FILE CASE.json
     sahara backup [--state-dir DIR] DESTINATION
     sahara restore [--state-dir DIR] SOURCE
     sahara verify-audit [--state-dir DIR]
@@ -203,7 +215,9 @@ third_party/        Go 依赖许可文本
 | [docs/ai-decoy-v2.4.md](docs/ai-decoy-v2.4.md) | 独立 AI 诱饵与加密证据库 |
 | [docs/narrative-chains.md](docs/narrative-chains.md) | 可选多步业务叙事 |
 | [docs/high-interaction.md](docs/high-interaction.md) | 实验性 Firecracker 客体 |
-| [docs/scenario-compiler.md](docs/scenario-compiler.md) | 场景包 |
+| [docs/scenario-compiler.md](docs/scenario-compiler.md) | 合成企业与场景包 |
+| [docs/issue-33-delivery.md](docs/issue-33-delivery.md) | 候选交付、离线对照、部署与验证缺口 |
+| [docs/investigation-cases.md](docs/investigation-cases.md) | 案件复核与签名导出验证 |
 | [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Agent 边界试验英文概述与证据边界 |
 | [docs/agent-boundary-trials.zh-CN.md](docs/agent-boundary-trials.zh-CN.md) | 中文完整接入、事件顺序、排障和验收指南 |
 | [docs/trial-protocol-v1.md](docs/trial-protocol-v1.md) | 试验 HTTP/JSON 协议与签名规则 |
