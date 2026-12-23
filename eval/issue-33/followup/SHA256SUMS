@@ -1,6 +1,17 @@
 9c06aec8dc656e19d1c18a3995cbe15ae2abeef5faec582c08f6159e58568584  ./advisory-review.json
 4f92b1e4c20a4f32df9ee26dc6bdf75d2a257a4582d25130f873d1c6c420a8de  ./benchmark-catalog.json
+909e328b8058a77e9bf06e81edfca2d3758acb954fd2aae880dae3403abe9312  ./candidate-ab/20-first.jsonl
+ec82f9d1f27544917204fff99642015f1f108575d4def5293c70bf867d52de23  ./candidate-ab/20-second.jsonl
+796ba9703c84512d0d73c81f403da0bf5fcb7c7ec4fa030bfcd3c76a21add6f5  ./candidate-ab/21-first.jsonl
+c7fbd3ceaffe7d95ea22ba26daf92c2463f63f73bff8bd6097fee09e28c9899e  ./candidate-ab/21-second.jsonl
+c812697c26b81f03769a490c7110a345fe82fb59c0e17cea36a0918917007113  ./candidate-ab/anchor.txt
+b26e4924d24ea3f2712c96639634a0e47de6ecf14a060922218f274674f67019  ./candidate-ab/commits.txt
 c15c608cd6e23e18adee1d594cc3ed1210eaf834c89036ba61f79c79c1707b82  ./capacity-smoke.jsonl
+c5a292b01bcc9b4f7cd8ff1f269b186ad8acff9c4ceabdb371f58c60f92591f4  ./deployment-acceptance.json
+4efafd329bdf6d39cde1832156d24f0206b328680dfbf481eec81d0a20ef26f3  ./outage-30m-10000.json
+fa196a75fa0e3f9ec3160285effc9ffe364f800981926c6d578793e45253d6e5  ./paired-capacity/baseline.jsonl
+b15d87b9515fea1842bac88ede87161effd26dedce9e9aec0498e5810ea5dd0b  ./paired-capacity/current.jsonl
+b13e2c18c896ea6190a06acf8cc4674b9b13ff10b4f0ef1c6de882e3b5c21eae  ./paired-capacity/recovery.json
 8c684a334aeea18402a146aaa5e8d21e9705cbc7fe6f51e0c0d259e99a94cb53  ./pressure-10000.json
 28b066702deecb4838a8a4fa81d64e06bc1f09b3837375278ed1f9e06eb8afd9  ./protocol.json
 dbfe1c642096966eb47e2b6f07fb69d7e1709ce0bf656c3f1c37e129ae7a4d50  ./recovery/loss.json
@@ -14,6 +25,7 @@ be1323ef288be8813581b55392a8df834b6c1395fee68be271251f2deec3fbe1  ./recovery/sch
 1f88e9390c484a1fb386f76f384203c0011b7898362ef08f7613b0c551a14ebf  ./recovery/verified.json
 4276a47ca50acaa2151fbed82637f6b49508eb8b783115641974126b31b772b0  ./replay-1000.json
 da511dd3b59f01eb695d21d07c7906b5f187f06167544db79d9b4d0641653f8b  ./two-node-restore.json
+8f9345a76504446b62b920e6a46234d8572fce817628d830ce0fbcfe00dd6f25  ./workflow-browser.json
 515ce9cac114a10f3698b853c919d15495b4a326d16da6a6b893ac26047005c2  ./workspace/workspace-access-control.json
 fdfabb5af0539d39a89daa22d4579233126dff7f8d211ffcc8c61b51fe7bf323  ./workspace/workspace-agent-permissions.json
 8b91c17784b40d9eedd4f73fe8c33b0fb99739cd84f7a62aed166ba563acfdb3  ./workspace/workspace-clone-completed.json

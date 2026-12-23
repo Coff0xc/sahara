@@ -58,12 +58,16 @@ checks against the current PR checkout.
 | `recovery/{rollback,verified,loss,pending}.json` | One unchanged receipt-ledger digest across all three reconciliation reports. The upgraded backup retained all three registered IDs, the older checkpoint retained one, and an absent backup left all three unknown. |
 | `protocol.json`, `two-node-restore.json` | Subsequent HTTP, SSH exec, SSH PTY and two-client MCP regression and real two-node restore. Checks 110 encrypted retained evidence rows, eight verified handoffs and one expected missing post-checkpoint acknowledgement in the restore drill. |
 | `capacity-smoke.jsonl`, `replay-1000.json`, `pressure-10000.json` | Single-center capacity smoke, 1,000 queued inputs surviving restart with zero missing or duplicate rows, and separate 10,000 durable refusal pressure with HTTP 429 and 503 observed. |
+| `outage-30m-10000.json` | Actual 30-minute loopback interruption using the archived `ac61554` runtime source. All 10,000 inputs survived restart and were reconciled by ID. The center drained the backlog in 44.09 seconds while acknowledging 7,596 concurrent writes. |
+| `paired-capacity/`, `candidate-ab/` | Same-fixture sequential measurements at four scales with the instrumented schema 15 baseline, followed by A/B/B/A against the preceding schema 20 candidate at 10,000 and 100,000 sessions. The latter preserves the shared time anchor and exact source commits. |
+| `deployment-acceptance.json`, `workflow-browser.json` | Actual Docker Compose and Chromium results on the local cloud. Five deployment tests and 13 selected live browser tests passed. The separate scripted UI regression ran English desktop, Simplified Chinese narrow layout and English keyboard flow. |
 
 ```sh
 binary="$(command -v sahara)"
 bash eval/defense-lab/workspace-check.sh "$binary" /path/to/workspace-results
 python3 eval/issue-33/world-inventory.py --binary "$binary" --output /path/to/world-results
 bash eval/recovery/reconcile-drill.sh /path/to/previous-sahara "$binary" /path/to/recovery-results
+GOMAXPROCS=4 go run ./eval/capacity -recovery 10000 -outage 30m
 go test ./internal/control ./internal/store -run 'Test(CaseAdvisory|ExactAdvisory)' -count=1
 (cd eval/issue-33/followup && sha256sum -c SHA256SUMS)
 ```
