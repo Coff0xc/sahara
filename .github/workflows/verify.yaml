@@ -30,6 +30,7 @@ jobs:
           set -euo pipefail
           go run ./eval/capacity -sizes 1000 -reads 3 -writes 40
           go run ./eval/capacity -recovery 1000 | tee "$RUNNER_TEMP/replay-result.json"
+          go run ./eval/capacity -pressure 10000 | tee "$RUNNER_TEMP/pressure-result.json"
       - name: Coverage
         run: go test -coverprofile=coverage.out ./...
       - name: Staticcheck
@@ -90,6 +91,7 @@ jobs:
           name: recovery-drill
           path: |
             ${{ runner.temp }}/rollback-result.json
+            ${{ runner.temp }}/pressure-result.json
             ${{ runner.temp }}/recovery-drill.txt
             ${{ runner.temp }}/cutover-result.json
           if-no-files-found: ignore
