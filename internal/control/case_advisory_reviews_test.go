@@ -1,9 +1,14 @@
 package control
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -71,6 +76,7 @@ func TestCaseAdvisoryReevaluationPreservesHistoryAndRetraction(t *testing.T) {
 	path := samples + "/" + initial.Sample.ID
 	request(http.MethodGet, path+"/history", f.node, nil, 401, nil)
 	request(http.MethodGet, samples+"/"+strings.Repeat("a", 64)+"/history", f.admin, nil, 404, nil)
+	original := request(http.MethodGet, path+"/history", f.admin, nil, 200, nil)
 
 	published := time.Date(2025, 2, 3, 10, 0, 0, 0, time.FixedZone("catalog-author", 5*60*60))
 	first := casework.AdvisoryReviewInput{Operation: uuid.NewString(), Expected: new(0), Action: "reevaluate", Catalog: &casework.AdvisoryCatalog{
@@ -82,7 +88,7 @@ func TestCaseAdvisoryReevaluationPreservesHistoryAndRetraction(t *testing.T) {
 	missingRevision.Expected = nil
 	request(http.MethodPost, path+"/reviews", f.admin, missingRevision, 422, nil)
 	var reviewed, retry casework.AdvisoryReview
-	request(http.MethodPost, path+"/reviews", f.admin, first, 200, &reviewed)
+	firstReceipt := request(http.MethodPost, path+"/reviews", f.admin, first, 200, &reviewed)
 	request(http.MethodPost, path+"/reviews", f.admin, first, 200, &retry)
 	if !reflect.DeepEqual(reviewed, retry) || reviewed.Revision != 1 || reviewed.Result.Classification != "known_advisory_candidate" ||
 		reviewed.Publication != "observed_before_publication" || reviewed.FirstObserved != testObserved.UnixMilli() ||
@@ -90,6 +96,7 @@ func TestCaseAdvisoryReevaluationPreservesHistoryAndRetraction(t *testing.T) {
 		len(reviewed.Evidence) != 1 || reviewed.Evidence[0].Retention != "retained_event" || reviewed.Evidence[0].Excerpt != "retained_sealed" {
 		t.Fatalf("reevaluation lost provenance: %+v", reviewed)
 	}
+	candidate := request(http.MethodGet, path+"/history", f.admin, nil, 200, nil)
 	duplicateCatalog := *first.Catalog
 	duplicateCatalog.Advisories = []casework.Advisory{
 		{ID: "CVE-2099-4242", Product: fact.Product, Versions: []string{"4.2", "4.1"}, Behavior: "read_only"},
@@ -113,7 +120,7 @@ func TestCaseAdvisoryReevaluationPreservesHistoryAndRetraction(t *testing.T) {
 	}
 	retract := casework.AdvisoryReviewInput{Operation: uuid.NewString(), Expected: new(1), Action: "retract", Target: reviewed.ID, Reason: "analyst_correction"}
 	var retracted casework.AdvisoryReview
-	request(http.MethodPost, path+"/reviews", f.admin, retract, 200, &retracted)
+	retractedReceipt := request(http.MethodPost, path+"/reviews", f.admin, retract, 200, &retracted)
 	if retracted.Revision != 2 || retracted.Target != reviewed.ID || len(retracted.Evidence) != 1 ||
 		retracted.Evidence[0].Retention != "derived_only" || retracted.Evidence[0].Observed != testObserved.UnixMilli() ||
 		retracted.Evidence[0].Excerpt != "unavailable" {
@@ -135,19 +142,32 @@ func TestCaseAdvisoryReevaluationPreservesHistoryAndRetraction(t *testing.T) {
 		{ID: "CVE-2099-4242", Product: fact.Product, Versions: []string{"4.1"}, Behavior: "read_only"},
 	}
 	var later casework.AdvisoryReview
-	request(http.MethodPost, path+"/reviews", f.admin,
+	correctedReceipt := request(http.MethodPost, path+"/reviews", f.admin,
 		casework.AdvisoryReviewInput{Operation: uuid.NewString(), Expected: new(2), Action: "reevaluate", Catalog: &corrected}, 200, &later)
 	if later.Result.Classification != "unclassified" || later.Result.Candidates[0].Reason != "version_not_listed" ||
 		later.Evidence[0].Retention != "derived_only" || later.Publication != "observed_before_publication" {
 		t.Fatalf("corrected catalog did not preserve known history: %+v", later)
 	}
-	request(http.MethodGet, path+"/history", f.admin, nil, 200, &history)
+	correctedHistory := request(http.MethodGet, path+"/history", f.admin, nil, 200, &history)
 	if history.Current.ID != later.ID || history.Current.Classification != "unclassified" ||
 		history.Retractions[reviewed.ID] != retracted.ID || len(history.Reviews) != 3 {
 		t.Fatalf("updated catalog revived the wrong historical candidate: %+v", history)
 	}
 	if valid, err := f.server.Store.VerifyAudit(ctx); err != nil || !valid {
 		t.Fatalf("advisory audit chain: %t %v", valid, err)
+	}
+	audit := verifyAdvisoryAuditReceipts(t, f, record.ID, initial.Sample.ID, map[string]string{
+		reviewed.ID: firstReceipt, retracted.ID: retractedReceipt, later.ID: correctedReceipt,
+	})
+	if directory := os.Getenv("SAHARA_TEST_ADVISORY_CAPTURE_DIR"); directory != "" {
+		t.Cleanup(func() {
+			if !t.Failed() {
+				captureAdvisoryReview(t, directory, advisoryReviewCapture{
+					Original: json.RawMessage(original), Candidate: json.RawMessage(candidate),
+					Retracted: json.RawMessage(raw), Corrected: json.RawMessage(correctedHistory), Audit: audit,
+				})
+			}
+		})
 	}
 }
 
@@ -159,4 +179,96 @@ func checkRetractionHistory(history casework.AdvisoryHistory, original casework.
 		return fmt.Errorf("history did not retain original/reviewed/retracted states: %+v", history)
 	}
 	return nil
+}
+
+type advisoryReviewCapture struct {
+	Original  json.RawMessage      `json:"original"`
+	Candidate json.RawMessage      `json:"candidate"`
+	Retracted json.RawMessage      `json:"after_retention_and_retraction"`
+	Corrected json.RawMessage      `json:"corrected"`
+	Audit     advisoryAuditCapture `json:"audit"`
+}
+
+type advisoryAuditCapture struct {
+	Valid    bool                   `json:"valid"`
+	Receipts []advisoryAuditReceipt `json:"receipts"`
+}
+
+type advisoryAuditReceipt struct {
+	Case          string `json:"case_id"`
+	Sample        string `json:"sample_id"`
+	Operation     string `json:"operation_id"`
+	Revision      int    `json:"revision"`
+	Action        string `json:"action"`
+	ReceiptDigest string `json:"receipt_sha256"`
+}
+
+func verifyAdvisoryAuditReceipts(t *testing.T, f *controlFixture, caseID, sample string, receipts map[string]string) advisoryAuditCapture {
+	t.Helper()
+	response := f.request(t, http.MethodGet, "/api/v1/audit", f.admin, nil)
+	var result struct {
+		Valid bool `json:"valid"`
+		Items []struct {
+			Action string `json:"action"`
+			Detail string `json:"detail"`
+		} `json:"items"`
+	}
+	err := json.Unmarshal(response.Body.Bytes(), &result)
+	if response.Code != 200 || err != nil || !result.Valid {
+		t.Fatalf("audit API did not verify the chain: HTTP %d (%v)", response.Code, err)
+	}
+	capture := advisoryAuditCapture{Valid: result.Valid}
+	for _, item := range result.Items {
+		if item.Action != "case_advisory_reevaluate" && item.Action != "case_advisory_retract" {
+			continue
+		}
+		var row advisoryAuditReceipt
+		if err := json.Unmarshal([]byte(item.Detail), &row); err != nil {
+			t.Fatal(err)
+		}
+		if row.Case != caseID || row.Sample != sample {
+			continue
+		}
+		raw, ok := receipts[row.Operation]
+		digest := sha256.Sum256([]byte(strings.TrimSpace(raw)))
+		if !ok || row.ReceiptDigest != hex.EncodeToString(digest[:]) {
+			t.Fatalf("audit does not bind API receipt for %s", row.Operation)
+		}
+		delete(receipts, row.Operation)
+		row.Action = item.Action
+		capture.Receipts = append(capture.Receipts, row)
+	}
+	if len(receipts) != 0 {
+		t.Fatal("review receipt missing from the verified audit chain")
+	}
+	return capture
+}
+
+func captureAdvisoryReview(t *testing.T, directory string, capture advisoryReviewCapture) {
+	t.Helper()
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		t.Fatalf("read advisory capture directory: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatal("advisory capture requires an empty directory")
+	}
+	body, err := json.MarshalIndent(capture, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []string{"192.0.2.14", "synthetic-advisory-source-excerpt", "peer_ref", "Authorization", "token_hash"} {
+		if strings.Contains(string(body), private) {
+			t.Fatal("advisory capture contained private source data")
+		}
+	}
+	path := filepath.Join(directory, "advisory-review.json")
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := file.Write(append(body, '\n'))
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		t.Fatal(errors.Join(err, os.Remove(path)))
+	}
 }

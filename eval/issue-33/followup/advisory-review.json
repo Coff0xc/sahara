@@ -1,0 +1,367 @@
+{
+  "original": {
+    "version": "sahara-advisory-history-v1",
+    "original": {
+      "sample_id": "18f7889bf1ee1079b8831dd1d8203a0e03ede9d7a4872782e6d212a200c7b339",
+      "fact": {
+        "product": "synthetic/approval",
+        "version": "4.2",
+        "behavior": "read_only"
+      },
+      "result": {
+        "catalog_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "version": "advisory-inventory-v1",
+        "catalog_version": "exercise-1",
+        "classification": "unclassified",
+        "candidates": []
+      },
+      "first_unix_ms": 1798026206134,
+      "last_unix_ms": 1798026206134,
+      "event_ids": [
+        "43311c43-bf98-4551-8792-d69e4162b9c1"
+      ]
+    },
+    "revision": 0,
+    "current": {
+      "finding_id": "18f7889bf1ee1079b8831dd1d8203a0e03ede9d7a4872782e6d212a200c7b339",
+      "classification": "unclassified"
+    },
+    "current_evidence": [
+      {
+        "event_id": "43311c43-bf98-4551-8792-d69e4162b9c1",
+        "observed_unix_ms": 1735380000000,
+        "retention": "retained_event",
+        "excerpt": "retained_sealed"
+      }
+    ],
+    "reviews": [],
+    "retractions": {}
+  },
+  "candidate": {
+    "version": "sahara-advisory-history-v1",
+    "original": {
+      "sample_id": "18f7889bf1ee1079b8831dd1d8203a0e03ede9d7a4872782e6d212a200c7b339",
+      "fact": {
+        "product": "synthetic/approval",
+        "version": "4.2",
+        "behavior": "read_only"
+      },
+      "result": {
+        "catalog_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "version": "advisory-inventory-v1",
+        "catalog_version": "exercise-1",
+        "classification": "unclassified",
+        "candidates": []
+      },
+      "first_unix_ms": 1798026206134,
+      "last_unix_ms": 1798026206134,
+      "event_ids": [
+        "43311c43-bf98-4551-8792-d69e4162b9c1"
+      ]
+    },
+    "revision": 1,
+    "current": {
+      "finding_id": "41f14b0b-6303-4648-b6a4-31c90e95c402",
+      "classification": "known_advisory_candidate"
+    },
+    "current_evidence": [
+      {
+        "event_id": "43311c43-bf98-4551-8792-d69e4162b9c1",
+        "observed_unix_ms": 1735380000000,
+        "retention": "retained_event",
+        "excerpt": "retained_sealed"
+      }
+    ],
+    "reviews": [
+      {
+        "operation_id": "41f14b0b-6303-4648-b6a4-31c90e95c402",
+        "revision": 1,
+        "action": "reevaluate",
+        "recorded_at": "2026-12-23T11:43:26.138592237Z",
+        "result": {
+          "catalog_sha256": "f464e1fad9090f5953d05c06edc3e632e612bbdd97ef28393c4d69b82743b812",
+          "version": "advisory-inventory-v1",
+          "catalog_version": "exercise-2",
+          "classification": "known_advisory_candidate",
+          "candidates": [
+            {
+              "advisory_id": "CVE-2099-4242",
+              "result": "known_advisory_candidate",
+              "reason": "exact_inventory_and_behavior"
+            }
+          ]
+        },
+        "provenance": {
+          "source": "vendor",
+          "source_ref": "synthetic-publisher:release-note",
+          "catalog_version": "exercise-2",
+          "published_at": "2025-02-03T05:00:00Z",
+          "catalog_sha256": "f464e1fad9090f5953d05c06edc3e632e612bbdd97ef28393c4d69b82743b812"
+        },
+        "evidence": [
+          {
+            "event_id": "43311c43-bf98-4551-8792-d69e4162b9c1",
+            "observed_unix_ms": 1735380000000,
+            "retention": "retained_event",
+            "excerpt": "retained_sealed"
+          }
+        ],
+        "first_observed_unix_ms": 1735380000000,
+        "publication_relation": "observed_before_publication"
+      }
+    ],
+    "retractions": {}
+  },
+  "after_retention_and_retraction": {
+    "version": "sahara-advisory-history-v1",
+    "original": {
+      "sample_id": "18f7889bf1ee1079b8831dd1d8203a0e03ede9d7a4872782e6d212a200c7b339",
+      "fact": {
+        "product": "synthetic/approval",
+        "version": "4.2",
+        "behavior": "read_only"
+      },
+      "result": {
+        "catalog_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "version": "advisory-inventory-v1",
+        "catalog_version": "exercise-1",
+        "classification": "unclassified",
+        "candidates": []
+      },
+      "first_unix_ms": 1798026206134,
+      "last_unix_ms": 1798026206134,
+      "event_ids": [
+        "43311c43-bf98-4551-8792-d69e4162b9c1"
+      ]
+    },
+    "revision": 2,
+    "current": {
+      "finding_id": "41f14b0b-6303-4648-b6a4-31c90e95c402",
+      "classification": "retracted",
+      "retracted_by": "55ddca44-0a26-49c7-aa81-df1b56b3286f"
+    },
+    "current_evidence": [
+      {
+        "event_id": "43311c43-bf98-4551-8792-d69e4162b9c1",
+        "observed_unix_ms": 1735380000000,
+        "retention": "derived_only",
+        "excerpt": "unavailable"
+      }
+    ],
+    "reviews": [
+      {
+        "operation_id": "41f14b0b-6303-4648-b6a4-31c90e95c402",
+        "revision": 1,
+        "action": "reevaluate",
+        "recorded_at": "2026-12-23T11:43:26.138592237Z",
+        "result": {
+          "catalog_sha256": "f464e1fad9090f5953d05c06edc3e632e612bbdd97ef28393c4d69b82743b812",
+          "version": "advisory-inventory-v1",
+          "catalog_version": "exercise-2",
+          "classification": "known_advisory_candidate",
+          "candidates": [
+            {
+              "advisory_id": "CVE-2099-4242",
+              "result": "known_advisory_candidate",
+              "reason": "exact_inventory_and_behavior"
+            }
+          ]
+        },
+        "provenance": {
+          "source": "vendor",
+          "source_ref": "synthetic-publisher:release-note",
+          "catalog_version": "exercise-2",
+          "published_at": "2025-02-03T05:00:00Z",
+          "catalog_sha256": "f464e1fad9090f5953d05c06edc3e632e612bbdd97ef28393c4d69b82743b812"
+        },
+        "evidence": [
+          {
+            "event_id": "43311c43-bf98-4551-8792-d69e4162b9c1",
+            "observed_unix_ms": 1735380000000,
+            "retention": "retained_event",
+            "excerpt": "retained_sealed"
+          }
+        ],
+        "first_observed_unix_ms": 1735380000000,
+        "publication_relation": "observed_before_publication"
+      },
+      {
+        "operation_id": "55ddca44-0a26-49c7-aa81-df1b56b3286f",
+        "revision": 2,
+        "action": "retract",
+        "recorded_at": "2026-12-23T11:43:26.144225816Z",
+        "target_id": "41f14b0b-6303-4648-b6a4-31c90e95c402",
+        "reason": "analyst_correction",
+        "evidence": [
+          {
+            "event_id": "43311c43-bf98-4551-8792-d69e4162b9c1",
+            "observed_unix_ms": 1735380000000,
+            "retention": "derived_only",
+            "excerpt": "unavailable"
+          }
+        ]
+      }
+    ],
+    "retractions": {
+      "41f14b0b-6303-4648-b6a4-31c90e95c402": "55ddca44-0a26-49c7-aa81-df1b56b3286f"
+    }
+  },
+  "corrected": {
+    "version": "sahara-advisory-history-v1",
+    "original": {
+      "sample_id": "18f7889bf1ee1079b8831dd1d8203a0e03ede9d7a4872782e6d212a200c7b339",
+      "fact": {
+        "product": "synthetic/approval",
+        "version": "4.2",
+        "behavior": "read_only"
+      },
+      "result": {
+        "catalog_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "version": "advisory-inventory-v1",
+        "catalog_version": "exercise-1",
+        "classification": "unclassified",
+        "candidates": []
+      },
+      "first_unix_ms": 1798026206134,
+      "last_unix_ms": 1798026206134,
+      "event_ids": [
+        "43311c43-bf98-4551-8792-d69e4162b9c1"
+      ]
+    },
+    "revision": 3,
+    "current": {
+      "finding_id": "0a51ab2f-738c-4c7d-aa5c-2b7ad6e8068a",
+      "classification": "unclassified"
+    },
+    "current_evidence": [
+      {
+        "event_id": "43311c43-bf98-4551-8792-d69e4162b9c1",
+        "observed_unix_ms": 1735380000000,
+        "retention": "derived_only",
+        "excerpt": "unavailable"
+      }
+    ],
+    "reviews": [
+      {
+        "operation_id": "41f14b0b-6303-4648-b6a4-31c90e95c402",
+        "revision": 1,
+        "action": "reevaluate",
+        "recorded_at": "2026-12-23T11:43:26.138592237Z",
+        "result": {
+          "catalog_sha256": "f464e1fad9090f5953d05c06edc3e632e612bbdd97ef28393c4d69b82743b812",
+          "version": "advisory-inventory-v1",
+          "catalog_version": "exercise-2",
+          "classification": "known_advisory_candidate",
+          "candidates": [
+            {
+              "advisory_id": "CVE-2099-4242",
+              "result": "known_advisory_candidate",
+              "reason": "exact_inventory_and_behavior"
+            }
+          ]
+        },
+        "provenance": {
+          "source": "vendor",
+          "source_ref": "synthetic-publisher:release-note",
+          "catalog_version": "exercise-2",
+          "published_at": "2025-02-03T05:00:00Z",
+          "catalog_sha256": "f464e1fad9090f5953d05c06edc3e632e612bbdd97ef28393c4d69b82743b812"
+        },
+        "evidence": [
+          {
+            "event_id": "43311c43-bf98-4551-8792-d69e4162b9c1",
+            "observed_unix_ms": 1735380000000,
+            "retention": "retained_event",
+            "excerpt": "retained_sealed"
+          }
+        ],
+        "first_observed_unix_ms": 1735380000000,
+        "publication_relation": "observed_before_publication"
+      },
+      {
+        "operation_id": "55ddca44-0a26-49c7-aa81-df1b56b3286f",
+        "revision": 2,
+        "action": "retract",
+        "recorded_at": "2026-12-23T11:43:26.144225816Z",
+        "target_id": "41f14b0b-6303-4648-b6a4-31c90e95c402",
+        "reason": "analyst_correction",
+        "evidence": [
+          {
+            "event_id": "43311c43-bf98-4551-8792-d69e4162b9c1",
+            "observed_unix_ms": 1735380000000,
+            "retention": "derived_only",
+            "excerpt": "unavailable"
+          }
+        ]
+      },
+      {
+        "operation_id": "0a51ab2f-738c-4c7d-aa5c-2b7ad6e8068a",
+        "revision": 3,
+        "action": "reevaluate",
+        "recorded_at": "2026-12-23T11:43:26.146147334Z",
+        "result": {
+          "catalog_sha256": "440fd98f85de5e96cc21cf7f8acbc099305e9d76d5b72d46f1324aed10a8eb15",
+          "version": "advisory-inventory-v1",
+          "catalog_version": "exercise-3",
+          "classification": "unclassified",
+          "candidates": [
+            {
+              "advisory_id": "CVE-2099-4242",
+              "result": "counterexample",
+              "reason": "version_not_listed"
+            }
+          ]
+        },
+        "provenance": {
+          "source": "vendor",
+          "source_ref": "synthetic-publisher:release-note",
+          "catalog_version": "exercise-3",
+          "published_at": "2025-02-03T05:00:00Z",
+          "catalog_sha256": "440fd98f85de5e96cc21cf7f8acbc099305e9d76d5b72d46f1324aed10a8eb15"
+        },
+        "evidence": [
+          {
+            "event_id": "43311c43-bf98-4551-8792-d69e4162b9c1",
+            "observed_unix_ms": 1735380000000,
+            "retention": "derived_only",
+            "excerpt": "unavailable"
+          }
+        ],
+        "first_observed_unix_ms": 1735380000000,
+        "publication_relation": "observed_before_publication"
+      }
+    ],
+    "retractions": {
+      "41f14b0b-6303-4648-b6a4-31c90e95c402": "55ddca44-0a26-49c7-aa81-df1b56b3286f"
+    }
+  },
+  "audit": {
+    "valid": true,
+    "receipts": [
+      {
+        "case_id": "23091502-63d9-417b-acfc-91c9f5e2468f",
+        "sample_id": "18f7889bf1ee1079b8831dd1d8203a0e03ede9d7a4872782e6d212a200c7b339",
+        "operation_id": "0a51ab2f-738c-4c7d-aa5c-2b7ad6e8068a",
+        "revision": 3,
+        "action": "case_advisory_reevaluate",
+        "receipt_sha256": "fc98e55658cee9df4de62cb5ad6e2a754f0828ad673d05a01457824901e022f7"
+      },
+      {
+        "case_id": "23091502-63d9-417b-acfc-91c9f5e2468f",
+        "sample_id": "18f7889bf1ee1079b8831dd1d8203a0e03ede9d7a4872782e6d212a200c7b339",
+        "operation_id": "55ddca44-0a26-49c7-aa81-df1b56b3286f",
+        "revision": 2,
+        "action": "case_advisory_retract",
+        "receipt_sha256": "94a64dcd9620f0a46397fa8e10e70a9efd3a0e2015b403407c144d10b09a4a96"
+      },
+      {
+        "case_id": "23091502-63d9-417b-acfc-91c9f5e2468f",
+        "sample_id": "18f7889bf1ee1079b8831dd1d8203a0e03ede9d7a4872782e6d212a200c7b339",
+        "operation_id": "41f14b0b-6303-4648-b6a4-31c90e95c402",
+        "revision": 1,
+        "action": "case_advisory_reevaluate",
+        "receipt_sha256": "e0f2004d8de187ef31fcc220d6e6d2a8825c92ec5f50a0bea3f60cbbd6e0fe5e"
+      }
+    ]
+  }
+}

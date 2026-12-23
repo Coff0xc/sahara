@@ -51,6 +51,7 @@ checks against the current PR checkout.
 | Artifact | Execution |
 | --- | --- |
 | `workspace/*.json` | Fresh CLI processes, four paused branches, exact agreement with the disposable comparison and a repeated terminal-isolation replay after rollback. Covers generation checks, clone lineage and deletion. |
+| `advisory-review.json` | Authenticated management API histories for the original assessment, the later catalog candidate, retraction after source retention expires, and the corrected catalog. Includes the audit API verification result and the three matching receipt digests. |
 | `world-inventory-result.json` | Two approved imports into an existing synthetic scenario, exact six-change diff and verified bundle. Checks a wrong approval and an independent site mismatch. |
 | `recovery/schema-*-21-*.json` | Actual upgrade to 21 and restore of the previous backup, from official 2.10.1 (schema 11), main `0c0a41d`, `d4b0888`, draft #32 `f581416` and the preceding candidate `84d8985`. Wrong-key restore and high-schema use by the previous binary were refused throughout. |
 | `recovery/{rollback,verified,loss,pending}.json` | One unchanged receipt-ledger digest across all three reconciliation reports. The upgraded backup retained all three registered IDs, the older checkpoint retained one, and an absent backup left all three unknown. |
@@ -64,4 +65,13 @@ python3 eval/issue-33/world-inventory.py --binary "$binary" --output /path/to/wo
 bash eval/recovery/reconcile-drill.sh /path/to/previous-sahara "$binary" /path/to/recovery-results
 go test ./internal/control ./internal/store -run 'Test(CaseAdvisory|ExactAdvisory)' -count=1
 (cd eval/issue-33/followup && sha256sum -c SHA256SUMS)
+```
+
+Regenerate the advisory review capture with an existing empty directory.
+The example records use synthetic observations and catalogs. The test
+checks the three receipt digests against the audit API and exports only the
+case histories and selected audit receipt metadata.
+
+```sh
+SAHARA_TEST_ADVISORY_CAPTURE_DIR=/absolute/empty/path go test -count=1 -v ./internal/control -run '^TestCaseAdvisoryReevaluationPreservesHistoryAndRetraction$'
 ```
