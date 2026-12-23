@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "site": "orchid",
+  "organization": "兰庭软件",
+  "industry": "software",
+  "size": "large",
+  "region": "ap-east",
+  "language": "zh-CN",
+  "template": "data-catalog",
+  "seed": 12391,
+  "start_date": "2027-03-12",
+  "time_zone": "Asia/Shanghai",
+  "business_days": ["tue", "wed", "thu", "fri", "sat"],
+  "schedule_days": 7,
+  "snapshot_minutes": 6,
+  "max_events": 40,
+  "placement_until": "2027-03-18T16:00:00Z"
+}

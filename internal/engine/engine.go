@@ -40,6 +40,7 @@ type Engine struct {
 	Persona        persona.Persona
 	NodeID         string
 	HandoffFailure func(node, protocol string) string
+	clock          func() time.Time
 }
 
 func (value *Engine) Interact(ctx context.Context, obs model.Observation, sourceRef string) (model.Reply, error) {
@@ -59,6 +60,12 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 	}
 	var reply model.Reply
 	err = value.Store.Write(ctx, func(tx *sql.Tx) error {
+		clock := value.clock
+		if clock == nil {
+			clock = time.Now
+		}
+		at := clock()
+		now := model.Epoch(at)
 		isJob := job.Target(string(obs.Target))
 		isReceipt := obs.Target == job.Receipt
 		var deployment store.WorkflowDeployment
@@ -114,7 +121,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 					if err != nil {
 						return err
 					}
-					if object, found := job.ReadObject(reply.Body); found && object.Expires <= model.Epoch(time.Now()) {
+					if object, found := job.ReadObject(reply.Body); found && object.Expires <= now {
 						id := reply.SessionID
 						reply = workflowError("window_expired")
 						reply.SessionID = id
@@ -131,7 +138,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 					return nil
 				}
 				if isReceipt {
-					valid, err := store.RetainedHandoff(ctx, tx, obs.EventID.String(), value.NodeID, handoffScope(policy, deployment), model.Epoch(time.Now()))
+					valid, err := store.RetainedHandoff(ctx, tx, obs.EventID.String(), value.NodeID, handoffScope(policy, deployment), now)
 					if err != nil {
 						return err
 					}
@@ -175,7 +182,6 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		if err != nil {
 			return err
 		}
-		now := model.Epoch(time.Now())
 		session, exists, err := value.Store.SessionTx(ctx, tx, obs.SensorID, obs.SessionKey)
 		if err != nil {
 			return err
@@ -242,6 +248,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				reply = model.Reply{Status: 200, Body: string(receipt), MediaType: "application/json", Source: "rules"}
 				incoming = append(incoming, job.MCPJoined)
 				if hasObject {
+					object = projectWorkflowObject(object, deployment, "mcp", at)
 					if err := attachWorkflowObject(&reply, object); err != nil {
 						return err
 					}
@@ -265,7 +272,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 			local := !contains(session.Signals, job.SSHJoined)
 			if !hasObject && local {
 				object, hasObject = own, true
-				if contains(session.Signals, job.Revised) {
+				if deployment.Definition.Enterprise == nil && contains(session.Signals, job.Revised) {
 					object.Revision = 2
 				}
 			}
@@ -276,8 +283,15 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				reply, derived, window = workflowError("window_expired"), nil, ""
 			}
 			if hasObject && workflowObjectVisible(reply, derived) {
-				if object.ID == own.ID && contains(derived, job.Revised) {
+				object = projectWorkflowObject(object, deployment, obs.Transport, at)
+				if object.Business == nil && object.ID == own.ID && contains(derived, job.Revised) {
 					object.Revision = 2
+				}
+				if object.Business != nil {
+					reply, derived, err = enterpriseDecision(ctx, tx, obs, session.ID, reply, derived, object)
+					if err != nil {
+						return err
+					}
 				}
 				if err := attachWorkflowObject(&reply, object); err != nil {
 					return err

@@ -1,0 +1,237 @@
+package job
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+	_ "time/tzdata" // Keep IANA calendars available in minimal container images.
+)
+
+const EnterpriseVersion = 1
+
+type EnterpriseInput struct {
+	Version        int       `json:"version"`
+	Site           string    `json:"site"`
+	Organization   string    `json:"organization"`
+	Industry       string    `json:"industry"`
+	Size           string    `json:"size"`
+	Region         string    `json:"region"`
+	Language       string    `json:"language"`
+	Template       string    `json:"template"`
+	Seed           uint64    `json:"seed"`
+	StartDate      string    `json:"start_date"`
+	TimeZone       string    `json:"time_zone"`
+	BusinessDays   []string  `json:"business_days"`
+	ScheduleDays   int       `json:"schedule_days"`
+	SnapshotMins   int       `json:"snapshot_minutes"`
+	MaxEvents      int       `json:"max_events"`
+	PlacementUntil time.Time `json:"placement_until"`
+}
+
+type Enterprise struct {
+	Input      EnterpriseInput `json:"input"`
+	Project    string          `json:"project"`
+	Groups     []string        `json:"groups"`
+	Device     string          `json:"device"`
+	ObjectID   string          `json:"object_id"`
+	Events     []BusinessEvent `json:"events"`
+	HistoryEnd time.Time       `json:"history_end"`
+}
+
+type BusinessEvent struct {
+	ID       string    `json:"id"`
+	Source   string    `json:"source"`
+	Kind     string    `json:"kind"`
+	At       time.Time `json:"effective_at"`
+	Edition  int       `json:"edition,omitempty"`
+	Revision int       `json:"revision,omitempty"`
+	Previous string    `json:"previous_event,omitempty"`
+}
+
+type BusinessRecord struct {
+	Project    string `json:"project"`
+	OwnerGroup string `json:"owner_group"`
+	Location   string `json:"location"`
+	Edition    int    `json:"edition"`
+	Permission string `json:"permission"`
+}
+
+type BusinessView struct {
+	Status             string          `json:"status"`
+	Edition            int             `json:"edition,omitempty"`
+	Language           string          `json:"language"`
+	Source             string          `json:"source"`
+	SourceEvent        string          `json:"source_event,omitempty"`
+	EffectiveAt        *time.Time      `json:"effective_at,omitempty"`
+	SnapshotAt         time.Time       `json:"snapshot_at"`
+	ObservedAt         time.Time       `json:"observed_at"`
+	MaxStalenessSecond int             `json:"max_staleness_seconds"`
+	ContentSHA256      string          `json:"content_sha256,omitempty"`
+	Record             *BusinessRecord `json:"record,omitempty"`
+}
+
+// CompileEnterprise freezes only schema-validated synthetic facts. It neither
+// imports user records nor calls a model. Never use the seed to mint credentials.
+func CompileEnterprise(input EnterpriseInput) (*Enterprise, error) {
+	if input.Version != EnterpriseVersion ||
+		!safeName.MatchString(input.Site) || !safeLabel.MatchString(input.Organization) ||
+		!safeName.MatchString(input.Industry) || !safeName.MatchString(input.Region) ||
+		!slices.Contains([]string{"small", "medium", "large"}, input.Size) ||
+		!slices.Contains([]string{"en", "zh-CN"}, input.Language) ||
+		!slices.Contains([]string{"artifact-search", "data-catalog"}, input.Template) {
+		return nil, errors.New("invalid synthetic enterprise identity, template, or locale")
+	}
+	if input.ScheduleDays < 1 || input.ScheduleDays > 14 ||
+		input.SnapshotMins < 2 || input.SnapshotMins > 15 ||
+		input.MaxEvents < 1 || input.MaxEvents > 87 ||
+		len(input.BusinessDays) == 0 || len(input.BusinessDays) > 7 {
+		return nil, errors.New("enterprise calendar or event budget is out of bounds")
+	}
+	if input.TimeZone == "" || input.TimeZone == "Local" {
+		return nil, errors.New("explicit IANA time zone required")
+	}
+	location, err := time.LoadLocation(input.TimeZone)
+	if err != nil {
+		return nil, fmt.Errorf("invalid IANA time zone: %w", err)
+	}
+	start, err := time.ParseInLocation(time.DateOnly, input.StartDate, location)
+	if err != nil || start.Year() < 2020 || start.Year() > 2099 {
+		return nil, errors.New("invalid start date; expected YYYY-MM-DD in 2020–2100")
+	}
+	workdays := make(map[time.Weekday]bool, len(input.BusinessDays))
+	days := []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
+	for _, label := range input.BusinessDays {
+		day := slices.Index(days, label)
+		if day < 0 || workdays[time.Weekday(day)] {
+			return nil, errors.New("invalid or repeated business day")
+		}
+		workdays[time.Weekday(day)] = true
+	}
+	if !workdays[start.Weekday()] {
+		return nil, errors.New("start date must be a scheduled business day")
+	}
+	input.BusinessDays = slices.DeleteFunc(slices.Clone(days), func(day string) bool {
+		return !slices.Contains(input.BusinessDays, day)
+	})
+	input.PlacementUntil = input.PlacementUntil.UTC()
+	historyEnd := start.AddDate(0, 0, input.ScheduleDays).UTC()
+	if input.PlacementUntil.Before(historyEnd) || input.PlacementUntil.After(historyEnd.AddDate(1, 0, 0)) {
+		return nil, errors.New("placement expiration must cover the calendar and end within one year after it")
+	}
+
+	identifier := enterpriseDigest(struct {
+		Site, Template string
+	}{input.Site, input.Template})
+	content := enterpriseDigest(input)
+	enterprise := &Enterprise{
+		Input: input, Project: input.Template + "-" + content[:8],
+		Groups: []string{"artifact-maintainers", "catalog-maintainers"},
+		Device: "backup-" + content[8:16], ObjectID: identifier[:32], HistoryEnd: historyEnd,
+	}
+	revision := 0
+	add := func(at time.Time, kind string, edition int, changesObject bool) {
+		event := BusinessEvent{Source: "synthetic_schedule", Kind: kind, At: at.UTC(), Edition: edition}
+		if changesObject {
+			revision++
+			event.Revision = revision
+		}
+		if len(enterprise.Events) != 0 {
+			event.Previous = enterprise.Events[len(enterprise.Events)-1].ID
+		}
+		event.ID = enterpriseDigest(struct {
+			History string
+			Event   BusinessEvent
+		}{content, event})
+		enterprise.Events = append(enterprise.Events, event)
+	}
+	// Calendar construction uses wall time for shift changes across DST.
+	at := func(day time.Time, hour, minute int) time.Time {
+		return time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, location)
+	}
+	prepare, failure, success := "shift_scheduled", "build_failed", "build_succeeded"
+	if input.Template == "data-catalog" {
+		prepare, failure, success = "catalog_shift_scheduled", "ingest_failed", "ingest_succeeded"
+	}
+	add(at(start.AddDate(0, 0, -7), 9, 0), prepare, 0, false)
+	add(at(start.AddDate(0, 0, -7), 9, 20), failure, 0, false)
+	add(at(start.AddDate(0, 0, -7), 9, 30), "shift_handover", 0, false)
+	edition := 42
+	for offset := range input.ScheduleDays {
+		day := start.AddDate(0, 0, offset)
+		if !workdays[day.Weekday()] {
+			continue
+		}
+		add(at(day, 7, 0), prepare, 0, false)
+		add(at(day, 8, 15+int((input.Seed+uint64(offset))%15)), success, edition, false)
+		add(at(day, 9, 0), "approved", edition, true)
+		add(at(day, 9, 4), "withdrawn", edition, true)
+		add(at(day, 10, 0), "reapproved", edition, true)
+		add(at(day, 18, 0), "expired", edition, true)
+		edition++
+	}
+	if len(enterprise.Events) > input.MaxEvents {
+		return nil, errors.New("compiled history exceeds the configured event budget")
+	}
+	return enterprise, nil
+}
+
+func enterpriseDigest(value any) string {
+	raw, _ := json.Marshal(value) // Only fixed JSON-serializable schema values are hashed.
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:])
+}
+
+func (e Enterprise) Clone() Enterprise {
+	e.Input.BusinessDays = slices.Clone(e.Input.BusinessDays)
+	e.Groups = slices.Clone(e.Groups)
+	e.Events = slices.Clone(e.Events)
+	return e
+}
+
+// ProjectAt derives an immutable revision as of the protocol's visible time.
+// SSH refreshes on schedule; HTTP and MCP read the same live state.
+func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int) {
+	now = now.UTC()
+	view := BusinessView{Status: "pending", Source: "live", Language: e.Input.Language, SnapshotAt: now, ObservedAt: now}
+	if protocol == "ssh" {
+		interval := time.Duration(e.Input.SnapshotMins) * time.Minute
+		// Align to local midnight so the configured lag has the same meaning in every zone.
+		location, _ := time.LoadLocation(e.Input.TimeZone) // Frozen and validated by the compiler.
+		local := now.In(location)
+		start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location).UTC()
+		view.Source = "backup_snapshot"
+		view.SnapshotAt = start.Add(now.Sub(start).Truncate(interval))
+		view.MaxStalenessSecond = int(interval / time.Second)
+	}
+	for i := len(e.Events) - 1; i >= 0; i-- {
+		event := e.Events[i]
+		if event.Revision == 0 || event.At.After(view.SnapshotAt) {
+			continue
+		}
+		view.Status = event.Kind
+		if !now.Before(e.HistoryEnd) {
+			view.Status = "unavailable"
+		}
+		view.Edition = event.Edition
+		view.SourceEvent = event.ID
+		view.EffectiveAt = &event.At
+		record := BusinessRecord{Project: e.Project, OwnerGroup: e.Groups[0], Edition: event.Edition,
+			Permission: "preview_only", Location: fmt.Sprintf("releases/%d/manifest.json", event.Edition)}
+		if e.Input.Template == "data-catalog" {
+			record.OwnerGroup = e.Groups[1]
+			record.Location = fmt.Sprintf("catalog/%d/dictionary.json", event.Edition)
+		}
+		view.Record = &record
+		view.ContentSHA256 = enterpriseDigest(struct {
+			Object string
+			Event  BusinessEvent
+			Record BusinessRecord
+		}{e.ObjectID, event, record})
+		return view, event.Revision
+	}
+	return view, 0
+}

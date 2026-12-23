@@ -106,7 +106,7 @@ func (value *Server) publishScenarioWorkflow(writer http.ResponseWriter, request
 		Spec         scenario.Spec `json:"spec"`
 		BundleSHA256 string        `json:"bundle_sha256"`
 	}
-	if !api.DecodeJSON(writer, request, &input, api.MaxDocumentBody) {
+	if !api.DecodeJSON(writer, request, &input, scenario.MaxSpecBytes+1024) {
 		return
 	}
 	if input.Spec.Workflow != nil {

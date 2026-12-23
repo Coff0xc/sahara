@@ -57,6 +57,7 @@ func CompareWorkflows(left, right WorkflowPreview) ([]string, error) {
 		{"roles", left.Workflow.Roles, right.Workflow.Roles},
 		{"stages", left.Workflow.Stages, right.Workflow.Stages},
 		{"links", left.Workflow.Links, right.Workflow.Links},
+		{"enterprise", left.Workflow.Enterprise, right.Workflow.Enterprise},
 	}
 	for _, field := range fields {
 		if !reflect.DeepEqual(field.a, field.b) {

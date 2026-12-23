@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
@@ -37,4 +40,44 @@ func attachWorkflowObject(reply *model.Reply, object job.Object) error {
 
 func workflowObjectVisible(reply model.Reply, signals []string) bool {
 	return reply.Status == 200 || slices.Contains(signals, job.Revised) || slices.Contains(signals, job.Denied)
+}
+
+// The release binds the view to this enterprise, while its selection window
+// and expiration still belong to the authorized session or linked origin.
+func projectWorkflowObject(object job.Object, deployment store.WorkflowDeployment, protocol string, at time.Time) job.Object {
+	enterprise := deployment.Definition.Enterprise
+	if enterprise == nil {
+		return object
+	}
+	business, revision := enterprise.ProjectAt(protocol, at)
+	object.ID = enterprise.ObjectID
+	object.Generation = deployment.Generation
+	object.Revision, object.Business = revision, &business
+	return object
+}
+
+func enterpriseDecision(ctx context.Context, tx *sql.Tx, obs model.Observation, session string, reply model.Reply, signals []string, object job.Object) (model.Reply, []string, error) {
+	switch obs.Target {
+	case job.Preview:
+		listed, found, err := store.WorkflowListedObject(ctx, tx, session)
+		if err != nil {
+			return reply, nil, err
+		}
+		if !found || listed.Revision != object.Revision {
+			return workflowError("business_revision_changed"), []string{job.Old}, nil
+		}
+		if object.Business.Status != "approved" && object.Business.Status != "reapproved" {
+			return workflowError("business_object_unavailable"), nil, nil
+		}
+	case job.Submit:
+		if slices.Contains(signals, job.Denied) {
+			raw, err := json.Marshal(map[string]any{
+				"error": "approval_required", "status": "unchanged",
+				"revision_before": object.Revision, "revision_after": object.Revision,
+			})
+			reply.Body = string(raw)
+			return reply, signals, err
+		}
+	}
+	return reply, signals, nil
 }

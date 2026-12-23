@@ -2,20 +2,22 @@ package job
 
 import (
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 )
 
 // Definition is data for the fixed read-only workflow, never executable code.
 type Definition struct {
-	Version     int     `json:"version"`
-	Permission  string  `json:"permission"`
-	ObjectKind  string  `json:"object_kind"`
-	ObjectName  string  `json:"object_name"`
-	ReceiptName string  `json:"receipt_name"`
-	Roles       []View  `json:"roles"`
-	Stages      []Stage `json:"stages"`
-	Links       []Link  `json:"links"`
+	Version     int         `json:"version"`
+	Permission  string      `json:"permission"`
+	ObjectKind  string      `json:"object_kind"`
+	ObjectName  string      `json:"object_name"`
+	ReceiptName string      `json:"receipt_name"`
+	Roles       []View      `json:"roles"`
+	Stages      []Stage     `json:"stages"`
+	Links       []Link      `json:"links"`
+	Enterprise  *Enterprise `json:"enterprise,omitempty"`
 }
 
 type View struct {
@@ -179,6 +181,15 @@ func (d Definition) Validate() error {
 		}
 		seen[link.From] = true
 	}
+	if d.Enterprise != nil {
+		expected, err := CompileEnterprise(d.Enterprise.Input)
+		if err != nil {
+			return invalid("enterprise", err.Error())
+		}
+		if !reflect.DeepEqual(expected, d.Enterprise) {
+			return invalid("enterprise", "compiled enterprise history does not match its input")
+		}
+	}
 	return nil
 }
 
@@ -189,5 +200,9 @@ func (d Definition) Clone() Definition {
 	}
 	d.Stages = slices.Clone(d.Stages)
 	d.Links = slices.Clone(d.Links)
+	if d.Enterprise != nil {
+		clone := d.Enterprise.Clone()
+		d.Enterprise = &clone
+	}
 	return d
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/decoyjournal"
 	"github.com/Coff0xc/sahara/internal/httpserver"
+	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/Coff0xc/sahara/internal/sensor"
 	"github.com/Coff0xc/sahara/internal/terminal"
@@ -27,13 +28,16 @@ import (
 
 func runScenario(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("scenario requires generate, preview or diff")
+		return errors.New("scenario requires synthesize, generate, preview or diff")
+	}
+	if args[0] == "synthesize" {
+		return synthesizeScenario(args[1:], stdout, stderr)
 	}
 	if args[0] == "preview" || args[0] == "diff" {
 		return inspectScenarioWorkflow(args, stdout, stderr)
 	}
 	if args[0] != "generate" {
-		return errors.New("scenario requires generate, preview or diff")
+		return errors.New("scenario requires synthesize, generate, preview or diff")
 	}
 	flags := flag.NewFlagSet("scenario generate", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -76,14 +80,53 @@ func runScenario(args []string, stdout, stderr io.Writer) error {
 	return err
 }
 
+func synthesizeScenario(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("scenario synthesize", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	filename := flags.String("input", "", "synthetic enterprise input JSON")
+	revision := flags.Int("revision", 1, "scenario release revision")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *filename == "" {
+		return errors.New("synthesize requires --input")
+	}
+	file, err := os.Open(*filename)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	const inputLimit = 8 << 10
+	raw, err := io.ReadAll(io.LimitReader(file, inputLimit+1))
+	if err != nil || len(raw) > inputLimit {
+		return errors.New("enterprise input is unreadable or oversized")
+	}
+	if err := scenario.CheckJSON(raw); err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder.DisallowUnknownFields()
+	var input job.EnterpriseInput
+	if err := decoder.Decode(&input); err != nil {
+		return err
+	}
+	spec, err := scenario.SynthesizeEnterprise(input, *revision)
+	if err != nil {
+		return err
+	}
+	encoder := json.NewEncoder(stdout)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(spec)
+}
+
 func readScenarioSpec(filename string) (scenario.Spec, error) {
 	file, err := os.Open(filename)
 	if err != nil {
 		return scenario.Spec{}, err
 	}
 	defer file.Close()
-	raw, err := io.ReadAll(io.LimitReader(file, 256<<10+1))
-	if err != nil || len(raw) > 256<<10 {
+	raw, err := io.ReadAll(io.LimitReader(file, scenario.MaxSpecBytes+1))
+	if err != nil || len(raw) > scenario.MaxSpecBytes {
 		return scenario.Spec{}, errors.New("scenario specification is unreadable or oversized")
 	}
 	return scenario.DecodeSpec(raw)

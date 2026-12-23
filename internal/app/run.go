@@ -110,6 +110,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara serve access [--host 127.0.0.1] [--port 9082]\n"+
 		"  sahara serve aidecoy --gateway FILE --state-dir DIR [--host HOST] [--port PORT]\n"+
 		"  sahara serve trial [--host 127.0.0.1] [--port 9085]\n"+
+		"  sahara scenario synthesize --input FILE [--revision NUMBER]\n"+
 		"  sahara scenario generate --spec FILE --output DIRECTORY\n"+
 		"  sahara scenario preview --spec FILE | diff --spec FILE --against FILE\n"+
 		"  sahara trial create --harness ID --source SOURCE --boundary TEXT --provision FILE\n"+

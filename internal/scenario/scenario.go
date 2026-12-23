@@ -28,6 +28,7 @@ import (
 )
 
 const SchemaVersion = 1
+const MaxSpecBytes = 64 << 10
 
 var (
 	idPattern        = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
@@ -404,7 +405,7 @@ func RenderBackup(b Bundle) ([]byte, error) {
 // DecodeSpec applies a bounded, strict schema to user-authored scenario JSON.
 func DecodeSpec(data []byte) (Spec, error) {
 	var s Spec
-	if len(data) > 32<<10 {
+	if len(data) > MaxSpecBytes {
 		return s, errors.New("scenario file is too large")
 	}
 	if err := CheckJSON(data); err != nil {

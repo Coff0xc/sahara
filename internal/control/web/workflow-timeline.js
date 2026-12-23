@@ -20,6 +20,11 @@ const timelineLabels = {
     downstream_unavailable: "Downstream unavailable", object_unavailable: "Shared object unavailable",
     policy_changed: "Policy changed", scenario_changed: "Scenario changed", scenario_not_loaded: "Scenario not loaded",
     window_expired: "Task expired", user_stopped: "User stopped", not_sampled: "Outside sample",
+    businessRevision: "Business revision", snapshotAt: "Snapshot at", effectiveAt: "Effective at",
+    approved: "Approved", reapproved: "Approved again", withdrawn: "Withdrawn", expired: "Expired",
+    pending: "Pending", unavailable: "Unavailable", backup_snapshot: "Backup snapshot", live: "Live view",
+    business_revision_changed: "Business revision changed. List the available records again.",
+    business_object_unavailable: "Business object unavailable for preview.",
     review_reference_unavailable: "Reference unavailable", eligibility_unknown: "Eligibility unknown", showSession: "View task timeline",
   },
   zh: {
@@ -41,6 +46,11 @@ const timelineLabels = {
     downstream_unavailable: "下游不可用", object_unavailable: "共享对象不可用",
     policy_changed: "策略已变更", scenario_changed: "场景已变更", scenario_not_loaded: "场景未加载",
     window_expired: "任务已过期", user_stopped: "用户主动停止", not_sampled: "不在采样范围",
+    businessRevision: "业务修订", snapshotAt: "快照时间", effectiveAt: "生效时间",
+    approved: "已批准", reapproved: "重新批准", withdrawn: "已撤回", expired: "已过期",
+    pending: "等待发布", unavailable: "不可用", backup_snapshot: "备份快照", live: "实时视图",
+    business_revision_changed: "业务修订已变更，请重新列出可用记录。",
+    business_object_unavailable: "业务对象无法预览。",
     review_reference_unavailable: "引用不可用", eligibility_unknown: "资格未知", showSession: "查看任务时间线",
   },
 };
@@ -237,6 +247,16 @@ function renderWorkflowTrace(analysis) {
       metadata.append(workflowTimestamp(event.received_at));
       if (event.scenario_version && event.scenario_version !== task.scenario_version) metadata.append(node("small", event.scenario_version));
       if (event.failure) metadata.append(node("small", workflowText(event.failure)));
+      if (event.business) {
+        const { revision, view } = event.business;
+        metadata.append(node("small", `${workflowText("businessRevision")} ${revision} · ${workflowText(view.status)}`));
+        if (view.source === "backup_snapshot") {
+          metadata.append(node("small", `${workflowText("snapshotAt")} ${workflowTime(Date.parse(view.snapshot_at) / 1000)}`));
+        }
+        if (view.effective_at) {
+          metadata.append(node("small", `${workflowText("effectiveAt")} ${workflowTime(Date.parse(view.effective_at) / 1000)}`));
+        }
+      }
       card.append(heading, metadata);
       const actions = node("div", undefined, "workflow-event-actions");
       if (event.evidence_source === "behavior_marker") actions.append(workflowBadge("weakMarker", "weak"));

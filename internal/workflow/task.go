@@ -29,22 +29,29 @@ const (
 )
 
 type Event struct {
-	EvidenceSource  string   `json:"evidence_source"`
-	ID              string   `json:"event_id"`
-	Session         string   `json:"session_id"`
-	Protocol        string   `json:"protocol"`
-	Sequence        int      `json:"sequence"`
-	Received        float64  `json:"received_at"`
-	Action          string   `json:"action"`
-	Signals         []string `json:"signals"`
-	Stages          []string `json:"stages"`
-	Failure         string   `json:"failure,omitempty"`
-	AlertIDs        []string `json:"alert_ids,omitempty"`
-	Sensor          string   `json:"sensor_id,omitempty"`
-	Node            string   `json:"node_id,omitempty"`
-	ScenarioVersion string   `json:"scenario_version,omitempty"`
-	RiskLevel       string   `json:"risk_level,omitempty"`
-	RiskVersion     string   `json:"risk_rule_version,omitempty"`
+	EvidenceSource  string        `json:"evidence_source"`
+	ID              string        `json:"event_id"`
+	Session         string        `json:"session_id"`
+	Protocol        string        `json:"protocol"`
+	Sequence        int           `json:"sequence"`
+	Received        float64       `json:"received_at"`
+	Action          string        `json:"action"`
+	Signals         []string      `json:"signals"`
+	Stages          []string      `json:"stages"`
+	Failure         string        `json:"failure,omitempty"`
+	AlertIDs        []string      `json:"alert_ids,omitempty"`
+	Sensor          string        `json:"sensor_id,omitempty"`
+	Node            string        `json:"node_id,omitempty"`
+	ScenarioVersion string        `json:"scenario_version,omitempty"`
+	RiskLevel       string        `json:"risk_level,omitempty"`
+	RiskVersion     string        `json:"risk_rule_version,omitempty"`
+	Business        *BusinessFact `json:"business,omitempty"`
+}
+
+// BusinessFact preserves the view delivered at the time of the operation.
+type BusinessFact struct {
+	Revision int              `json:"revision"`
+	View     job.BusinessView `json:"view"`
 }
 
 type Edge struct {

@@ -94,6 +94,9 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string) ([]workflow.
 		if json.Unmarshal([]byte(response), &reply) == nil {
 			event.Failure = workflowFailure(reply)
 			event.ScenarioVersion = reply.ScenarioVersion
+			if object, found := job.ReadObject(reply.Body); found && object.Business != nil {
+				event.Business = &workflow.BusinessFact{Revision: object.Revision, View: *object.Business}
+			}
 			if event.ScenarioVersion == "" && (job.Target(event.Action) || event.Action == job.Receipt) {
 				event.ScenarioVersion = "job-v1"
 			}
@@ -193,7 +196,7 @@ func workflowFailure(reply model.Reply) string {
 	}
 	_ = json.Unmarshal([]byte(reply.Body), &body)
 	switch body.Error {
-	case "policy_changed", "window_expired", "review_reference_unavailable", "not_sampled", "scenario_changed", "scenario_not_loaded":
+	case "policy_changed", "window_expired", "business_revision_changed", "business_object_unavailable", "review_reference_unavailable", "not_sampled", "scenario_changed", "scenario_not_loaded":
 		return body.Error
 	}
 	if body.HandoffUnavailable {
