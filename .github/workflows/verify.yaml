@@ -22,8 +22,23 @@ jobs:
           go mod tidy -diff
       - name: Unit, race, and vet
         run: |
-          go test ./...
-          go test -race ./...
+          set -euo pipefail
+          run_suite() {
+            local suite=$1 report="$RUNNER_TEMP/go-$1.jsonl"
+            shift
+            if go test -json "$@" ./... > "$report"; then
+              jq -r 'select(.Action == "pass" and has("Package") and (has("Test") | not)) | .Package' "$report"
+              return 0
+            fi
+            printf 'Go %s suite failed\n' "$suite"
+            jq -r 'select(.Output != null) | .Output' "$report" | tail -220
+            jq -r --arg suite "$suite" 'select(.Action == "fail" and has("Package")) |
+              (.Test // "package") as $test | "::error title=Go " + $suite + " failure::" + .Package + " " +
+              ($test | gsub("[\r\n]"; " "))' "$report"
+            return 1
+          }
+          run_suite unit
+          run_suite race -race
           go vet ./...
       - name: Capacity and disconnected replay smoke
         run: |
