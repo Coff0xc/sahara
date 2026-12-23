@@ -59,7 +59,8 @@ ZIP 的路径为 `role_id/投放路径去掉起始斜杠`，内容只来自上�
 | 同接口 `stream=true` | 同一持久化门槛后返回三条 `chat.completion.chunk` 和 `[DONE]` |
 | 有效 key、未知模型 | 记录模型名的 SHA-256 及 `model_not_found`，返回 404 |
 | 未知/过期/撤销 key | 通用 401；不调用 Recorder，不持久保存该 key |
-| Recorder 失败或容量已满 | 503；不发送成功 JSON 或 SSE chunk |
+| Recorder 容量已满 | 503 `journal_capacity_reached`；不发送成功 JSON 或 SSE chunk |
+| 其他 Recorder 失败 | 503 `recording_unavailable`；不发送成功 JSON 或 SSE chunk |
 
 固定文本为 `Your request has been received.`，不包含推理结果，不伪造 token 用量，不回显攻击输入。兼容范围是基础 models/chat-completions JSON 与文本 SSE，不承诺完整 OpenAI API、Responses API、多模态推理或 tool 执行兼容。图像 URL 和工具定义作为有界请求数据解析，绝不访问或执行。
 
@@ -78,6 +79,16 @@ ZIP 的路径为 `role_id/投放路径去掉起始斜杠`，内容只来自上�
 当前 `deploy/compose.standalone.yaml` 显式选择 `--excerpt-bytes 256`，所以此部署模板实际会保存经过规则脱敏的有限摘录。需要关闭时将参数设为 `0` 并重建 AI 服务；该变更不删除此前已保存的证据。
 
 `Recorder.Record(context.Context, Event) error` 必须在 durable store 或 durable outbox 落盘成功后返回 nil，并遵守取消和超时。事件在成功响应前记录，因此表示服务端接受并准备响应；它不证明客户端收到或读懂响应。提交模型名只是请求参数，任务历史/工具描述只是请求方提供的数据。
+
+## journal 容量和故障处置
+
+`serve aidecoy --max-events` 默认 100000，允许 1–10000000。容量在创建 `ai-events.db` 时持久保存，之后用不同容量重新打开会启动失败；修改启动参数不构成在线扩容。相同已保存事件 ID 的完全一致重试仍幂等成功，冲突内容拒绝，新事件达到容量后拒收，不淘汰旧证据。
+
+容量满时错误体为 OpenAI 风格 `error` 对象，`type` 和 `code` 均为 `journal_capacity_reached`，message 为 `Evidence storage is full.`。一般存储错误使用 `recording_unavailable`，因此运维可以区分容量耗尽与磁盘、权限或 SQLite 故障。`/_aidecoy/healthz` 仅用于 liveness/readiness，不代表外部客户端收到响应；容量耗尽或加载凭据覆盖不可用会降为 503。中心 AI 状态页显示的 capacity / events / remaining 来自此独立库。
+
+提前监控 remaining、磁盘和备份新鲜度。达到上限后，先限制新流量，使用 `ai-backup` 创建一致快照，再用原 `TRAP_AIDECOY_EVIDENCE_KEY` 运行 `ai-verify` 并保存外部清单摘要；不要对活动 WAL 数据库只复制主 `.db` 文件。
+
+`ai-migrate` 提供显式**离线扩容副本**：先停止 aidecoy 写入，源 journal 必须已满；命令先对私有一致快照做逐事件验证，再保留原序号、时间、索引、摘要和密文字节，写入容量更大的全新文件并校验后安装。原数据库永不修改或删除，命令不自动替换卷、切换服务或恢复接流。验证或写入阶段失败时只丢弃本次 staging；源库和预先存在的目标保持不变。若最终父目录同步失败，已验证目标可能已经安装；命令会明确报告，重试前先检查目标。它不是在线扩容、归档、留存清理或密钥轮换功能；不得直接改元数据或删行来让健康变绿。成功后由操作员备份并 `ai-verify` 新库，更新配置、重启并验证。完整备份/迁移参数见 [CLI 参考](cli.md)，四服务流程见[备份恢复](backup-recovery-v2.4.md)。
 
 ## 场景链验收
 

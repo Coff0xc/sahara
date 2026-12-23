@@ -249,6 +249,7 @@ func (value *Server) buildHandler() {
 	mux.Handle("POST /api/v1/agent-events/{event_id}/evidence", value.admin(http.HandlerFunc(value.agentEventEvidence)))
 	mux.Handle("GET /api/v1/audit", value.admin(http.HandlerFunc(value.audit)))
 	value.operationsRoutes(mux)
+	value.scenarioDeploymentRoutes(mux)
 	value.sourceRulesRoutes(mux)
 	mux.Handle("GET /api/v1/activity-groups", value.admin(http.HandlerFunc(value.activityGroups)))
 	value.sshLifecycleRoutes(mux)

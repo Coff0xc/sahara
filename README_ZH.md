@@ -11,7 +11,7 @@ Sahara 是一款面向自主 AI Agent 及其他攻击者的**防御型蜜罐**�
 
 它面向授权环境中的工具调用、提示词覆盖尝试和种植凭据复用等行为，帮助安全人员保留调查线索。Sahara **不会断言访问者一定是 AI**：人和脚本也可能复现相同信号，`suspected_agent` 等标签只能作为调查线索，不能直接当作结论。
 
-当前版本 **2.10.1**（schema 11）。一个 Go 二进制，distroless 镜像。`src/` 里的 Python 1.2 只作迁移对照，**不是**线上运行时。
+当前版本 **2.10.1**（schema 12）。一个 Go 二进制，distroless 镜像。`src/` 里的 Python 1.2 只作迁移对照，**不是**线上运行时。
 
 > 只许部署在你拥有、或已有**书面授权**的主机上。[LEGAL.md](LEGAL.md) · [SECURITY.md](SECURITY.md)
 
@@ -27,6 +27,8 @@ Sahara 是一款面向自主 AI Agent 及其他攻击者的**防御型蜜罐**�
 - **部署文件**：Compose、nftables 出站、单机 provision、可选 HTTPS 管理入口
 
 运行镜像里**没有** Python、Cowrie、Twisted、宿主 shell。
+
+试验服务是可选的独立 HTTP 服务，使用自己的账本卷与协议；它只接收受控运行时适配器提交的观测，不负责给访问者判定 AI 身份，也不证明适配器观测完整。完整入口见[中文文档导航](docs/README.zh-CN.md)。
 
 ## 它不是什么
 
@@ -45,6 +47,8 @@ Sahara 是一款面向自主 AI Agent 及其他攻击者的**防御型蜜罐**�
 
 要带 Elastic 的全家桶用 T-Pot。要把 SSH 代理进真实 jail 用 Cowrie proxy。Sahara 专注于有状态、面向 AI Agent 的诱饵，加密证据和小规模集群。
 
+仓库另含[实验性 Firecracker 路径](docs/high-interaction.md)，运行真实客体系统。它是有独立前置条件和事件日志的 staging 实验，标准镜像与 Compose 不会启动它。
+
 ## 结构
 
 ```mermaid
@@ -55,9 +59,13 @@ flowchart LR
     op[运维] -->|SSH 隧道或管理 HTTPS| ui[工作台]
     ui --> hub
     hub --> db[(SQLite WAL)]
+    op[试验操作员和受控运行时] -. 可选试验流程 .-> trial[试验协议服务]
+    trial --> trialdb[(独立试验账本)]
 ```
 
 中心和节点不共享磁盘。节点没有管理员令牌、也没有审计密钥。采集 TLS 不开放管理 API。
+
+可选 Agent 边界试验服务使用独立监听和账本。创建、封存及账本操作由操作员 CLI 执行；适配器只调用公开试验协议。
 
 ## 默认端口
 
@@ -111,28 +119,31 @@ chmod 600 hub.env
 
 要跨节点串种植凭据，所有节点用同一条 `TRAP_CORRELATION_KEY`。新节点可由中心派生；旧节点手工改。[docs/upgrade-2.9.md](docs/upgrade-2.9.md)
 
-## 命令
+## 命令速览
 
-```
-sahara init [--output .env]
-sahara serve control|sensor|terminal|agent|access|publicai|gateway|trial
-sahara scenario generate --spec FILE --output DIR
-sahara trial create --harness ID --source SOURCE --boundary TEXT --provision FILE
-sahara trial adapter --provision FILE --identity FILE --observations FILE
-sahara trial status TRIAL_ID
-sahara trial list
-sahara trial seal --output REPORT.json TRIAL_ID
-sahara trial export --output REPORT.json TRIAL_ID
-sahara trial abort --reason TEXT TRIAL_ID
-sahara trial backup --output trials-backup.db
-sahara trial restore --input trials-backup.db --state-dir DIR
-sahara backup DESTINATION
-sahara restore SOURCE
-sahara verify-report REPORT.json
-sahara version
-```
+下面是常用入口速览，不是完整参数表。serve 通用角色为 control、sensor、terminal、agent、publicai、gateway 和 trial；access 与 aidecoy 使用单独的 serve 形式。sahara help 也只输出简版，且未列 publicai/gateway。完整 flags 和写入边界见[CLI 参考](docs/cli.md)。
 
-完整列表：`sahara help`。
+    sahara help
+    sahara init [--output FILE]
+    sahara serve ROLE [--host HOST] [--port PORT] [--state-dir DIR]
+    sahara serve access [--host 127.0.0.1] [--port 9082]
+    sahara serve aidecoy --gateway FILE [--host HOST] [--port PORT] [--state-dir DIR]
+    sahara scenario generate --spec FILE --output DIR
+    sahara scenario-verify --bundle FILE --gateway FILE
+    sahara backup [--state-dir DIR] DESTINATION
+    sahara restore [--state-dir DIR] SOURCE
+    sahara verify-audit [--state-dir DIR]
+    sahara verify-report [--state-dir DIR] REPORT.json
+    sahara ai-backup --database FILE --output FILE
+    sahara ai-migrate --database FILE --output NEW_FILE --max-events N
+    sahara ai-verify --database FILE
+    sahara outbox-verify --database FILE [--control-database FILE]
+    sahara terminal-health [--check-banner] [--host HOST] [--port PORT]
+    sahara health --url URL [--timeout 3s]
+    sahara trial create|adapter|status|list|seal|export|abort|backup|restore|run|verify ...
+    sahara version
+
+AI journal 满额后的离线扩容和服务切换步骤见[AI 诱饵运维说明](docs/ai-decoy-v2.4.md)。
 
 调查包在**中心**（或已有审计密钥的机器）上校验。不要把审计密钥寄出去。
 
@@ -175,16 +186,27 @@ third_party/        Go 依赖许可文本
 | [docs/architecture.md](docs/architecture.md) | 信任边界 |
 | [docs/product-capabilities.md](docs/product-capabilities.md) | 做了什么、没做什么 |
 | [docs/usage.md](docs/usage.md) | 操作手册 |
+| [docs/cli.md](docs/cli.md) | 完整命令参考 |
 | [deploy/standalone.md](deploy/standalone.md) | 单机安装 |
 | [docs/mcp.md](docs/mcp.md) | MCP 诱饵 |
 | [docs/public-ai-adapter.md](docs/public-ai-adapter.md) | 假 OpenAI API |
+| [docs/ai-decoy-v2.4.md](docs/ai-decoy-v2.4.md) | 独立 AI 诱饵与加密证据库 |
+| [docs/narrative-chains.md](docs/narrative-chains.md) | 可选多步业务叙事 |
+| [docs/high-interaction.md](docs/high-interaction.md) | 实验性 Firecracker 客体 |
 | [docs/scenario-compiler.md](docs/scenario-compiler.md) | 场景包 |
-| [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Agent 边界试验、适配器协议与证据边界 |
+| [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Agent 边界试验英文概述与证据边界 |
+| [docs/agent-boundary-trials.zh-CN.md](docs/agent-boundary-trials.zh-CN.md) | 中文完整接入、事件顺序、排障和验收指南 |
+| [docs/trial-protocol-v1.md](docs/trial-protocol-v1.md) | 试验 HTTP/JSON 协议与签名规则 |
+| [docs/trial-operations.md](docs/trial-operations.md) | 试验部署、备份恢复和事故处置手册 |
+| [docs/management-api.md](docs/management-api.md) | 控制端管理与节点内部 API 参考 |
+| [docs/configuration.md](docs/configuration.md) | 环境变量和监听配置参考 |
 | [docs/metrics.md](docs/metrics.md) | `/metrics` 与关联链 |
 | [docs/backup-recovery-v2.4.md](docs/backup-recovery-v2.4.md) | 备份恢复 |
 | [docs/third-party.md](docs/third-party.md) | 许可 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本 |
 | [SECURITY.md](SECURITY.md) | 漏洞报告 |
+
+全部现行主题与历史记录见[中文文档导航](docs/README.zh-CN.md)。
 
 ## 开发
 

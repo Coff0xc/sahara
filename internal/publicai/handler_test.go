@@ -151,6 +151,71 @@ func TestSyntheticEndpointsAndPlantedAttribution(t *testing.T) {
 	}
 }
 
+func TestStreamUsageChunkHasOpenAICompletionChunkShape(t *testing.T) {
+	key := "sk-sahara-" + strings.Repeat("12", 32)
+	server, _, _ := fixture(t, DefaultConfig(), key)
+	response := post(t, server, "/v1/chat/completions", key, map[string]any{
+		"model": "northstar-assistant-v1", "stream": true,
+		"messages": []any{map[string]any{"role": "user", "content": "stream usage"}},
+	}, "203.0.113.10:1235")
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("unexpected stream response: status=%d content-type=%q body=%s", response.Code, response.Header().Get("Content-Type"), response.Body.String())
+	}
+	var chunks []map[string]any
+	done := false
+	for _, line := range strings.Split(response.Body.String(), "\n") {
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		data := strings.TrimPrefix(line, "data: ")
+		if data == "[DONE]" {
+			done = true
+			continue
+		}
+		if done {
+			t.Fatal("received an SSE chunk after [DONE]")
+		}
+		var chunk map[string]any
+		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+			t.Fatalf("invalid SSE JSON frame %q: %v", data, err)
+		}
+		chunks = append(chunks, chunk)
+	}
+	if !done || len(chunks) < 2 {
+		t.Fatalf("incomplete stream: done=%t chunks=%d", done, len(chunks))
+	}
+	final := chunks[len(chunks)-1]
+	id, idOK := final["id"].(string)
+	created, createdOK := final["created"].(float64)
+	if final["object"] != "chat.completion.chunk" || final["model"] != "northstar-assistant-v1" ||
+		!idOK || !strings.HasPrefix(id, "chatcmpl-") || !createdOK || created <= 0 {
+		t.Fatalf("usage frame metadata is incomplete: %#v", final)
+	}
+	for index, chunk := range chunks[:len(chunks)-1] {
+		if chunk["id"] != id || chunk["object"] != final["object"] || chunk["model"] != final["model"] {
+			t.Fatalf("stream metadata changed at chunk %d: %#v", index, chunk)
+		}
+		choices, ok := chunk["choices"].([]any)
+		if !ok || len(choices) != 1 {
+			t.Fatalf("content chunk %d lacks its choice: %#v", index, chunk)
+		}
+	}
+	choices, ok := final["choices"].([]any)
+	if !ok || len(choices) != 0 {
+		t.Fatalf("usage-only frame must have an empty choices array: %#v", final["choices"])
+	}
+	usage, ok := final["usage"].(map[string]any)
+	if !ok {
+		t.Fatalf("usage-only frame has no usage object: %#v", final)
+	}
+	prompt, promptOK := usage["prompt_tokens"].(float64)
+	completion, completionOK := usage["completion_tokens"].(float64)
+	total, totalOK := usage["total_tokens"].(float64)
+	if !promptOK || !completionOK || !totalOK || prompt <= 0 || completion <= 0 || total != prompt+completion {
+		t.Fatalf("usage-only frame has inconsistent token counts: %#v", usage)
+	}
+}
+
 func TestUnknownKeyIsRecordedButNeverAttributed(t *testing.T) {
 	server, sink, _ := fixture(t, DefaultConfig(), "sk-sahara-"+strings.Repeat("22", 32))
 	response := post(t, server, "/v1/chat/completions", "sk-sahara-wrong", map[string]any{

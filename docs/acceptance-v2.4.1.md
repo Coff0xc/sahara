@@ -12,21 +12,21 @@
 
 | 范围 | 结果与证据 |
 |---|---|
-| 本地 Go | 完整 test、race、vet、Staticcheck、deadcode、模块一致性和格式检查通过；govulncheck 未发现已知可达漏洞。日志在 [证据目录](evidence/quality-v2.4.1/)。 |
+| 本地 Go | 完整 test、race、vet、Staticcheck、deadcode、模块一致性和格式检查通过；govulncheck 未发现已知可达漏洞。日志在 [证据目录](evidence/README.md)。 |
 | Python 兼容基线 | 隔离环境按锁安装，Ruff、mypy通过，102 项 pytest 通过、16 项需额外部署的用例跳过；迁移兼容回归通过。另 25 项运维脚本、12 项部署自测、9 项健康自测、4 项 Node 管理页回归通过。 |
-| Linux 制品 | 用实际云端构建阶段镜像运行完整 Go 测试，通过后构建 distroless 运行镜像；见 [Linux 日志](evidence/quality-v2.4.1/linux-tests.txt)。 |
-| 数据保留 | 同一批数据卷；hub/node/AI/access 配置、场景、发布映射、SSH host key 的前后哈希一致；中心及 AI 库 quick_check 为 ok，检查表计数未下降。见 [升级前](evidence/quality-v2.4.1/before-public.json)、[升级后](evidence/quality-v2.4.1/after-public.json)。哈希仅在受限宿主记录，公开报告仅保留比较结果。 |
-| 部署隔离 | 78 项通过：运行身份、只读文件系统、权限与资源限制、两桥网络、DNS、IPv4/IPv6/元数据/宿主/跨桥出口边界。见 [隔离记录](evidence/quality-v2.4.1/isolation.json)。 |
-| 公网路径 | SSH 读取配置、Web 获取配置、两套独立 key、models、普通 JSON 和 SSE 推理、未知 key 401 均通过。见 [场景记录](evidence/quality-v2.4.1/scenario.json)。 |
-| 证据落盘 | 4 个 JSON/SSE 响应均关联到对应投放点的已保存事件；API journal 总数从 23 增至 29，增加的是本次测试流量，不是 AI 攻击样本。见 [关联记录](evidence/quality-v2.4.1/event-correlation.json)。 |
-| 管理 UI | 无头 Edge 验证系统 TLS、外层登录、内层令牌、AI 面板、证据读取、代理后真实客户端字段、切换/退出清除和无 JS 错误；见 [UI 记录](evidence/quality-v2.4.1/management.json)。 |
-| 运行健康 | 容器、磁盘、备份时效、journal 容量与 443/8443 TLS 检查通过；见 [健康记录](evidence/quality-v2.4.1/health.json)。 |
+| Linux 制品 | 用实际云端构建阶段镜像运行完整 Go 测试，通过后构建 distroless 运行镜像；见 [Linux 日志](evidence/README.md)。 |
+| 数据保留 | 同一批数据卷；hub/node/AI/access 配置、场景、发布映射、SSH host key 的前后哈希一致；中心及 AI 库 quick_check 为 ok，检查表计数未下降。见 [升级前](evidence/README.md)、[升级后](evidence/README.md)。哈希仅在受限宿主记录，公开报告仅保留比较结果。 |
+| 部署隔离 | 78 项通过：运行身份、只读文件系统、权限与资源限制、两桥网络、DNS、IPv4/IPv6/元数据/宿主/跨桥出口边界。见 [隔离记录](evidence/README.md)。 |
+| 公网路径 | SSH 读取配置、Web 获取配置、两套独立 key、models、普通 JSON 和 SSE 推理、未知 key 401 均通过。见 [场景记录](evidence/README.md)。 |
+| 证据落盘 | 4 个 JSON/SSE 响应均关联到对应投放点的已保存事件；API journal 总数从 23 增至 29，增加的是本次测试流量，不是 AI 攻击样本。见 [关联记录](evidence/README.md)。 |
+| 管理 UI | 无头 Edge 验证系统 TLS、外层登录、内层令牌、AI 面板、证据读取、代理后真实客户端字段、切换/退出清除和无 JS 错误；见 [UI 记录](evidence/README.md)。 |
+| 运行健康 | 容器、磁盘、备份时效、journal 容量与 443/8443 TLS 检查通过；见 [健康记录](evidence/README.md)。 |
 
 ## 备份和恢复
 
-升级前备份 `20261129T101647Z-691235c7` 已在独立目录用旧镜像完成恢复验证，并复制本地校验归档哈希，再执行升级。见 [升级前检查点](evidence/quality-v2.4.1/pre-checkpoint.json) 和 [恢复记录](evidence/quality-v2.4.1/pre-restore.json)。
+升级前备份 `20261129T101647Z-691235c7` 已在独立目录用旧镜像完成恢复验证，并复制本地校验归档哈希，再执行升级。见 [升级前检查点](evidence/README.md) 和 [恢复记录](evidence/README.md)。
 
-升级后备份 `20261129T101957Z-1ee3be57` 用 2.4.1 镜像完成独立恢复验证；包含四个数据库、配置、场景、密钥和主机密钥。将备份包与当前镜像归档复制到本地 `.local/production`，验证两份归档、manifest 和 51 个备份文件的哈希。见 [升级后检查点](evidence/quality-v2.4.1/post-checkpoint.json)、[恢复记录](evidence/quality-v2.4.1/post-restore.json)、[异机校验](evidence/quality-v2.4.1/offhost-verification.json)。
+升级后备份 `20261129T101957Z-1ee3be57` 用 2.4.1 镜像完成独立恢复验证；包含四个数据库、配置、场景、密钥和主机密钥。将备份包与当前镜像归档复制到本地 `.local/production`，验证两份归档、manifest 和 51 个备份文件的哈希。见 [升级后检查点](evidence/README.md)、[恢复记录](evidence/README.md)、[异机校验](evidence/README.md)。
 
 两次备份时 HTTP/SSH 待投递队列均为空，因此恢复工具正确报告 `key_pairing: not_tested`，不能将其记为密文队列配对验证通过。未进行本轮镜像 `docker load` 后的整机灾难重建。
 

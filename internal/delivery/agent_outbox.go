@@ -100,30 +100,55 @@ func (value *AgentOutbox) Put(ctx context.Context, action insider.Action) error 
 }
 
 func (value *AgentOutbox) Batch(ctx context.Context) ([]insider.Action, error) {
-	rows, err := value.DB.QueryContext(ctx, "SELECT payload FROM agent_outbox ORDER BY created,id LIMIT 50")
+	rows, err := value.DB.QueryContext(ctx, "SELECT id,payload FROM agent_outbox ORDER BY created,id LIMIT 50")
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	result := []insider.Action{}
+	type storedRecord struct {
+		id      string
+		payload string
+	}
+	records := make([]storedRecord, 0, 50)
 	for rows.Next() {
-		var payload string
-		if err := rows.Scan(&payload); err != nil {
+		var record storedRecord
+		if err := rows.Scan(&record.id, &record.payload); err != nil {
+			rows.Close()
 			return nil, err
 		}
-		var action insider.Action
-		decoder := json.NewDecoder(strings.NewReader(payload))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&action); err != nil {
-			return nil, err
+		records = append(records, record)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	result := make([]insider.Action, 0, len(records))
+	for _, record := range records {
+		action, decodeErr := decodeStoredAction(record.payload)
+		if decodeErr == nil && action.EventID != record.id {
+			decodeErr = errors.New("agent outbox event identity mismatch")
 		}
-		var trailing any
-		if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-			return nil, errors.New("trailing agent outbox document")
+		if decodeErr != nil {
+			if err := value.QuarantineStored(ctx, record.id, "stored_payload_invalid"); err != nil {
+				return nil, errors.Join(errors.New("quarantine invalid agent outbox record"), err)
+			}
+			continue
 		}
 		result = append(result, action)
 	}
-	return result, rows.Err()
+	return result, nil
+}
+
+func decodeStoredAction(payload string) (insider.Action, error) {
+	var action insider.Action
+	decoder := json.NewDecoder(strings.NewReader(payload))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&action); err != nil {
+		return insider.Action{}, err
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return insider.Action{}, errors.New("trailing agent outbox document")
+	}
+	return action, nil
 }
 
 func (value *AgentOutbox) Remove(ctx context.Context, eventID string) error {
@@ -152,6 +177,46 @@ func (value *AgentOutbox) Reject(ctx context.Context, action insider.Action, rea
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM agent_outbox WHERE id=?", action.EventID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// QuarantineStored moves the exact stored bytes to the dead-letter table before
+// removing the queued row. It preserves the original creation time and never
+// overwrites a different dead-letter payload under the same event ID.
+func (value *AgentOutbox) QuarantineStored(ctx context.Context, eventID, reason string) error {
+	if strings.TrimSpace(reason) == "" || len(reason) > 128 || strings.ContainsAny(reason, "\x00\r\n\t") {
+		return errors.New("invalid dead-letter reason")
+	}
+	value.mu.Lock()
+	defer value.mu.Unlock()
+	tx, err := value.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var payload string
+	var created float64
+	if err := tx.QueryRowContext(ctx, "SELECT payload,created FROM agent_outbox WHERE id=?", eventID).Scan(&payload, &created); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	now := model.Epoch(time.Now())
+	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_deadletter(id,payload,reason,created,failed)
+		VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, eventID, payload, reason, created, now); err != nil {
+		return err
+	}
+	var retained string
+	if err := tx.QueryRowContext(ctx, "SELECT payload FROM agent_deadletter WHERE id=?", eventID).Scan(&retained); err != nil {
+		return err
+	}
+	if retained != payload {
+		return errors.New("dead-letter event ID is already bound to different payload bytes")
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM agent_outbox WHERE id=?", eventID); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -23,7 +23,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 11
+const SchemaVersion = 12
 
 const schema = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -48,6 +48,13 @@ CREATE INDEX IF NOT EXISTS events_session ON events(session_id, seq);
 CREATE TABLE IF NOT EXISTS scenario_deployments(
  scenario_id TEXT NOT NULL,node_id TEXT NOT NULL,stage TEXT NOT NULL,revision INTEGER NOT NULL,
  updated REAL NOT NULL,PRIMARY KEY(scenario_id,node_id,stage));
+CREATE TABLE IF NOT EXISTS scenario_assignments(
+ scenario_id TEXT NOT NULL,node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+ desired_revision INTEGER NOT NULL CHECK(desired_revision>0),desired_sha256 TEXT NOT NULL CHECK(length(desired_sha256)=64),
+ version INTEGER NOT NULL CHECK(version>0),updated REAL NOT NULL,
+ reported_revision INTEGER NOT NULL DEFAULT 0,reported_sha256 TEXT NOT NULL DEFAULT '',reported_at REAL NOT NULL DEFAULT 0,
+ applied_revision INTEGER NOT NULL DEFAULT 0,applied_sha256 TEXT NOT NULL DEFAULT '',applied_at REAL NOT NULL DEFAULT 0,
+ PRIMARY KEY(scenario_id,node_id));
 CREATE TABLE IF NOT EXISTS requests (
  event_id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
  fingerprint TEXT NOT NULL
@@ -291,7 +298,7 @@ func (value *Store) initialize(ctx context.Context) error {
  wrapped_key TEXT NOT NULL CHECK(length(wrapped_key)>0), retired_at REAL NOT NULL,
  PRIMARY KEY(node_id,retired_version)
 );
-PRAGMA user_version=11;`)
+PRAGMA user_version=12;`)
 		return err
 	}); err != nil {
 		return err

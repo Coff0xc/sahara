@@ -55,7 +55,11 @@ func runScenarioVerify(args []string, stdout, stderr io.Writer) error {
 	if err != nil || !bytes.Equal(expected, actual) {
 		return errors.New("scenario bundle and gateway do not match")
 	}
-	_, err = fmt.Fprintf(stdout, "Scenario verified: %d placements, %d credentials. Expiry and revocation are preserved; verification does not reactivate them.\n", len(bundle.Spec.Placements), len(gateway.Credentials))
+	digest, err := scenario.BundleDigest(bundle)
+	if err != nil {
+		return errors.New("scenario bundle digest failed")
+	}
+	_, err = fmt.Fprintf(stdout, "Scenario verified: %d placements, %d credentials, bundle_sha256=%s. Expiry and revocation are preserved; verification does not reactivate them.\n", len(bundle.Spec.Placements), len(gateway.Credentials), digest)
 	return err
 }
 

@@ -2,7 +2,7 @@
 
 审计日期：2026-11-29。代码基线：`652d7b8`。本文记录该基线，后续修复须另列验收结果，不能倒推本文发现已在生产环境解决。
 
-范围：`internal/control`、`app`、`sensor`、`delivery`、`store`、`backup`、`nodes`、`agentgateway` 与 `deploy`；为核实证据读取及 SSH 暂停行为，交叉阅读 `investigation`、`terminal`、`decoyjournal`。没有连接云端或更改生产配置。部署状态依据仓库保存的 [v2.4.1 验收](../acceptance-v2.4.1.md) 和 [验收证据目录](../evidence/quality-v2.4.1/)，属于保存时状态，不是本次实时检查。
+范围：`internal/control`、`app`、`sensor`、`delivery`、`store`、`backup`、`nodes`、`agentgateway` 与 `deploy`；为核实证据读取及 SSH 暂停行为，交叉阅读 `investigation`、`terminal`、`decoyjournal`。没有连接云端或更改生产配置。部署状态依据仓库保存的 [v2.4.1 验收](../acceptance-v2.4.1.md) 和 [验收证据目录](../evidence/README.md)，属于保存时状态，不是本次实时检查。
 
 ## 核心结论
 
@@ -70,6 +70,7 @@
 | 问题 | 具体边界 | 最小改进和验收 |
 |---|---|---|
 | Agent 坏记录阻断批次 | [agent_outbox.go:102](../../internal/delivery/agent_outbox.go#L102) 解码失败退出整批；Reject 写死信但没有容量/清理 | 隔离单条损坏项、保留原始可审计错误，继续后续项；持久化退避；受限死信管理。验证重启后继续、公平性和上限 |
+
 | 场景发布生命周期不完整 | [provision-production.py:96](../../deploy/provision-production.py#L96) 只在文件不存在时生成，90 天到期；publication 也仅缺失时协调 | 增加到期检查、revision、重新生成/发布与节点确认；首先用 CLI 完成可验证流程，再接 UI |
 | 健康可能绿灯但拒收 | `/readyz` 不检查证据容量；AI health 有 80% 阈值，但全部拒收路径没有持久计数 | 区分存活、可接纳、积压、到期、备份状态；满中心、满 spool、到期 key 做故障注入 |
 | 备份包边界 | 当前四库拓扑适用；整包含密钥，依赖 0700/0600；没有自动异机留存和生产接管 | 先输出显式拓扑清单与未覆盖项；包级加密/受控异机留存；带非空队列和历史 key 做恢复，单独演练服务切换 |

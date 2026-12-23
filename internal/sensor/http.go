@@ -382,6 +382,7 @@ func (value *Runtime) health(writer http.ResponseWriter, request *http.Request) 
 		status, code = "degraded", http.StatusServiceUnavailable
 	}
 	api.JSON(writer, code, map[string]any{"status": status, "pending": pending, "queue": stats,
+		"policy_source": value.PolicySource(), "control_fresh": value.ControlFresh(),
 		"http_passive": map[string]uint64{
 			"queued": value.HTTPPassiveQueued.Load(), "queue_failures": value.HTTPPassiveQueueFailures.Load(),
 			"queue_full": value.HTTPPassiveQueueFull.Load(), "capture_failures": value.HTTPPassiveCaptureFailures.Load(),

@@ -387,8 +387,19 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
             # review-signals now opens the aidecoy tab (app.js), it no longer
             # navigates to sessions nor presets the classification filter.
             await page.locator('[data-tab="sessions"]').click()
-            await page.locator("#classification").select_option("suspected_agent")
-            await expect(page.locator("#classification")).to_have_value("suspected_agent")
+            async with page.expect_response(
+                lambda response: response.request.method == "GET"
+                and "/api/v1/sessions?" in response.url
+                and "classification=suspected_agent" in response.url
+            ) as filtered_sessions:
+                await page.locator("#classification").select_option("suspected_agent")
+            filtered_response = await filtered_sessions.value
+            assert filtered_response.status == 200
+            filtered_items = (await filtered_response.json())["items"]
+            assert filtered_items
+            await expect(page.locator("#session-rows tr").first).to_have_attribute(
+                "data-session-id", filtered_items[0]["id"]
+            )
             await page.locator("#session-rows tr").first.locator("button").press("Enter")
             await expect(page.locator("#source-address strong").first).to_be_visible()
             session_id = (await page.locator("#detail-id").inner_text()).split()[-1]

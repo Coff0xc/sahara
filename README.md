@@ -1,3 +1,7 @@
+<p align="center">
+  <img src=".github/assets/cover.jpg" width="100%" alt="Sahara · AI agent honeypot">
+</p>
+
 # Sahara
 
 [![CI](https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml/badge.svg)](https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml)
@@ -11,7 +15,7 @@ Sahara is a **defensive, AI-aware honeypot** for observing autonomous AI agents 
 
 It is designed to capture tool use, prompt-override attempts, and planted-credential reuse in authorized environments. It **does not identify AI with certainty**: people and scripts can produce the same signals, so labels such as `suspected_agent` are investigation leads, not verdicts.
 
-Current release **2.10.1** (schema 11). One Go binary, distroless image. The Python tree under `src/` is a 1.2 compatibility oracle and is **not** what runs in production.
+Current release **2.10.1** (schema 12). One Go binary, distroless image. The Python tree under `src/` is a 1.2 compatibility oracle and is **not** what runs in production.
 
 > Use it only on hosts you own or have **written** authorization to instrument. [LEGAL.md](LEGAL.md) · [SECURITY.md](SECURITY.md)
 
@@ -23,6 +27,7 @@ Current release **2.10.1** (schema 11). One Go binary, distroless image. The Pyt
 - **Low-interaction extras** — Redis, FTP, MySQL, SMTP listeners for opportunistic scans
 - **One hub, up to 20 Linux nodes** — per-node tokens (hub stores digests), encrypted SQLite outbox, optional cluster correlation key
 - **Workbench** — sessions, source allowlists, ATT&CK-style labels, HMAC-signed investigation packs (200 events per page)
+- **Controlled Agent boundary trials** — an opt-in trial service with one-time adapter capabilities, Ed25519-signed observations, durable receipts, paired control/treatment executions, and reports verified offline. It records adapter-submitted observations; it is not an Agent identity classifier or runtime attestation system.
 - **Deploy files** — Compose, nftables egress, standalone provision, optional HTTPS admin gateway
 
 Runtime image has **no** Python, Cowrie, Twisted, or host shell.
@@ -44,6 +49,8 @@ Security teams who can dedicate Linux VMs to deception and need **one investigat
 
 If you need a multi-protocol appliance with Elastic, use T-Pot. If you need a high-interaction SSH proxy to a real jail, look at Cowrie proxy mode. Sahara focuses on stateful, AI-aware decoys, encrypted evidence, and small clusters.
 
+The repository also includes an [experimental Firecracker path](docs/high-interaction.md) with a real guest OS. It is a separate staging experiment with its own prerequisites and event log; the standard image and Compose services do not start it.
+
 ## How it is put together
 
 ```mermaid
@@ -54,9 +61,13 @@ flowchart LR
     op[Operator] -->|SSH tunnel or admin HTTPS| ui[Workbench]
     ui --> hub
     hub --> db[(SQLite WAL)]
+    operator[Trial operator and controlled runtime] -. optional trial workflow .-> trial[Trial protocol service]
+    trial --> trialdb[(Separate trial ledger)]
 ```
 
 The hub never shares disks with nodes. Nodes never hold the admin token or the audit key. Ingest TLS does not expose the management API.
+
+The optional Agent trial service is a separate listener and ledger. Trial provisioning, sealing, and ledger operations use the operator CLI; adapters submit only the public trial protocol.
 
 ## Ports (defaults)
 
@@ -66,6 +77,7 @@ The hub never shares disks with nodes. Nodes never hold the admin token or the a
 | public | 2222 | SSH decoy (leave host SSH on 22) |
 | public | 6379 / 2121 / 3306 / 2525 | Redis / FTP / MySQL / SMTP lures |
 | loopback | 9000 | Workbench — tunnel only |
+| loopback | 9085 | Optional Agent trial protocol service |
 | public TLS | 443 / 8443 | Optional admin HTTPS / AI path via [deploy/admin-https.md](deploy/admin-https.md) |
 | nodes → hub | 9443 | HTTPS ingest |
 
@@ -107,34 +119,35 @@ chmod 600 hub.env
 
 `init` writes tokens into `hub.env` and **does not print them**. Do not commit that file.
 
-**Run it for real** on a dedicated host: [deploy/standalone.md](deploy/standalone.md). Split hub/nodes: `deploy/compose.hub.yaml` + `deploy/compose.node.yaml`. Day-to-day commands: [docs/usage.md](docs/usage.md).
+**Run it for real** on a dedicated host: [deploy/standalone.md](deploy/standalone.md). Split hub/nodes: `deploy/compose.hub.yaml` + `deploy/compose.node.yaml`. Day-to-day commands: [docs/usage.md](docs/usage.md). The optional Agent trial service uses the separate `trials` Compose profile and has its own data volume and protocol; start with the [documentation index](docs/README.md) or [trial operations runbook](docs/trial-operations.md).
 
 Same `TRAP_CORRELATION_KEY` on every node if you want one chain for a planted secret. New nodes can get a hub-derived value; old nodes you edit by hand. [docs/upgrade-2.9.md](docs/upgrade-2.9.md)
 
 ## CLI
 
-```
-sahara init [--output .env]
-sahara serve control|sensor|terminal|agent|access|publicai|gateway|trial
-sahara scenario generate --spec FILE --output DIR
-sahara trial create --harness ID --source SOURCE --boundary TEXT --provision FILE
-sahara trial adapter --provision FILE --identity FILE --observations FILE
-sahara trial status TRIAL_ID
-sahara trial list
-sahara trial seal --output REPORT.json TRIAL_ID
-sahara trial export --output REPORT.json TRIAL_ID
-sahara trial abort --reason TEXT TRIAL_ID
-sahara trial backup --output trials-backup.db
-sahara trial restore --input trials-backup.db --state-dir DIR
-sahara trial run --mode selftest --output REPORT.json
-sahara trial verify REPORT.json
-sahara backup DESTINATION
-sahara restore SOURCE
-sahara verify-report REPORT.json
-sahara version
-```
+The list below is a quick overview, not the full command syntax. Valid serve roles are control, sensor, terminal, agent, publicai, gateway, and trial; access and aidecoy use separate serve forms. sahara help is also a short overview and omits publicai/gateway. For all flags and write boundaries, see the [CLI reference](docs/cli.md).
 
-Full list: `sahara help`.
+    sahara help
+    sahara init [--output FILE]
+    sahara serve ROLE [--host HOST] [--port PORT] [--state-dir DIR]
+    sahara serve access [--host 127.0.0.1] [--port 9082]
+    sahara serve aidecoy --gateway FILE [--host HOST] [--port PORT] [--state-dir DIR]
+    sahara scenario generate --spec FILE --output DIR
+    sahara scenario-verify --bundle FILE --gateway FILE
+    sahara backup [--state-dir DIR] DESTINATION
+    sahara restore [--state-dir DIR] SOURCE
+    sahara verify-audit [--state-dir DIR]
+    sahara verify-report [--state-dir DIR] REPORT.json
+    sahara ai-backup --database FILE --output FILE
+    sahara ai-migrate --database FILE --output NEW_FILE --max-events N
+    sahara ai-verify --database FILE
+    sahara outbox-verify --database FILE [--control-database FILE]
+    sahara terminal-health [--check-banner] [--host HOST] [--port PORT]
+    sahara health --url URL [--timeout 3s]
+    sahara trial create|adapter|status|list|seal|export|abort|backup|restore|run|verify ...
+    sahara version
+
+For AI journal capacity migration and service cutover, see the [AI decoy operator guide](docs/ai-decoy-v2.4.md).
 
 Verify an investigation pack **on the hub** (or a host that already has the audit key). Do not ship the audit key out.
 
@@ -176,16 +189,27 @@ Production dumps, operator host files, and third-party source mirrors are **not*
 | [docs/architecture.md](docs/architecture.md) | Trust boundaries |
 | [docs/product-capabilities.md](docs/product-capabilities.md) | Implemented vs claimed |
 | [docs/usage.md](docs/usage.md) | Operator cookbook |
+| [docs/cli.md](docs/cli.md) | Complete command reference |
 | [deploy/standalone.md](deploy/standalone.md) | Single-host install |
 | [docs/mcp.md](docs/mcp.md) | MCP decoy |
 | [docs/public-ai-adapter.md](docs/public-ai-adapter.md) | Fake OpenAI API |
+| [docs/ai-decoy-v2.4.md](docs/ai-decoy-v2.4.md) | Independent AI decoy and encrypted journal |
+| [docs/narrative-chains.md](docs/narrative-chains.md) | Optional multi-step business narrative |
+| [docs/high-interaction.md](docs/high-interaction.md) | Experimental Firecracker guest |
 | [docs/scenario-compiler.md](docs/scenario-compiler.md) | Scenario bundles |
-| [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Provisioned Agent boundary trials, adapter protocol, and evidence limits |
+| [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Agent boundary trials overview and evidence limits |
+| [docs/agent-boundary-trials.zh-CN.md](docs/agent-boundary-trials.zh-CN.md) | 中文完整接入、事件顺序、排障和验收指南 |
+| [docs/trial-protocol-v1.md](docs/trial-protocol-v1.md) | Trial HTTP/JSON protocol and signatures |
+| [docs/trial-operations.md](docs/trial-operations.md) | Trial deployment, backup, recovery, and incident runbook |
+| [docs/management-api.md](docs/management-api.md) | Control-plane management and internal API reference |
+| [docs/configuration.md](docs/configuration.md) | Environment and listener configuration reference |
 | [docs/metrics.md](docs/metrics.md) | `/metrics` and chain fields |
 | [docs/backup-recovery-v2.4.md](docs/backup-recovery-v2.4.md) | Backup / restore |
 | [docs/third-party.md](docs/third-party.md) | Licenses |
 | [CHANGELOG.md](CHANGELOG.md) | Releases |
 | [SECURITY.md](SECURITY.md) | Vulnerability reports |
+
+All current topics and historical records: [documentation index](docs/README.md).
 
 ## Development
 
