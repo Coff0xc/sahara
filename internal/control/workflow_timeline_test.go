@@ -5,9 +5,12 @@ import (
 	"context"
 	"crypto/ed25519"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -418,11 +421,15 @@ func testCaseDelivery(t *testing.T, f *controlFixture, nodeID, anchor, denied, b
 	if err != nil || signed.Snapshot.Case.Revision != 4 || len(signed.Snapshot.Reviews) != 3 || len(signed.Snapshot.Related) != 0 {
 		t.Fatalf("case signature or state verification failed: %+v %v", signed, err)
 	}
-	for _, secret := range append(privateRefs, "192.0.2.44", "synthetic workflow", "peer_ref", "policy_window", "redact-this-original", "sealed") {
-		if strings.Contains(raw, secret) {
-			t.Fatalf("signed redaction leaked %q", secret)
+	checkRedaction := func(document string) {
+		t.Helper()
+		for _, secret := range append(privateRefs, f.admin, f.node, "192.0.2.44", "synthetic workflow", "peer_ref", "policy_window", "redact-this-original", "sealed") {
+			if secret == "" || strings.Contains(document, secret) {
+				t.Fatal("signed case failed the private value redaction check")
+			}
 		}
 	}
+	checkRedaction(raw)
 	if _, err := casework.Verify(bytes.NewBufferString(strings.Replace(raw, `"result":"matched"`, `"result":"not_matched"`, 1)), public); err == nil {
 		t.Fatal("case verifier accepted a modified redacted bundle")
 	}
@@ -430,11 +437,56 @@ func testCaseDelivery(t *testing.T, f *controlFixture, nodeID, anchor, denied, b
 		t.Fatalf("case operations broke audit chain: %t %v", ok, err)
 	}
 	return func() {
-		raw := decode(http.MethodPost, url+"/export", nil, nil)
-		signed, err := casework.Verify(strings.NewReader(raw), public)
+		pruned := decode(http.MethodPost, url+"/export", nil, nil)
+		signed, err := casework.Verify(strings.NewReader(pruned), public)
 		if err != nil || signed.Snapshot.Findings[0].Result != "insufficient_evidence" ||
 			!slices.ContainsFunc(signed.Snapshot.Gaps, func(gap casework.Gap) bool { return gap.Code == "handoff_origin_missing" }) {
 			t.Fatalf("signed retention gaps cannot support independent replay: %+v %v", signed, err)
+		}
+		checkRedaction(pruned)
+		if directory := os.Getenv("SAHARA_TEST_CASE_CAPTURE_DIR"); directory != "" {
+			t.Cleanup(func() {
+				if !t.Failed() {
+					captureVerifiedCases(t, directory, raw, pruned, public)
+				}
+			})
+		}
+	}
+}
+
+// The capture path exports the already verified synthetic responses exactly
+// as served by the control API. The independently generated signer stays in memory.
+func captureVerifiedCases(t *testing.T, directory, original, pruned string, public ed25519.PublicKey) {
+	t.Helper()
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		t.Fatalf("read signed case capture directory: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatal("signed case capture requires an empty directory")
+	}
+	files := []struct {
+		name string
+		body string
+	}{
+		{"case.json", original},
+		{"case-after-retention.json", pruned},
+		{"case.pub", hex.EncodeToString(public) + "\n"},
+	}
+	created := make([]string, 0, len(files))
+	for _, output := range files {
+		path := filepath.Join(directory, output.name)
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err == nil {
+			created = append(created, path)
+			_, writeErr := file.WriteString(output.body)
+			err = errors.Join(writeErr, file.Close())
+		}
+		if err != nil {
+			for _, path := range created {
+				err = errors.Join(err, os.Remove(path))
+			}
+			t.Fatalf("write %s: %v", output.name, err)
 		}
 	}
 }
