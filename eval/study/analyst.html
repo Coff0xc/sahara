@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="{{.Locale}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>{{.Title}}</title>
+<style>
+:root { font: 1rem/1.55 system-ui, sans-serif; color: #192e42; background: #f0f5f9; }
+body { margin: 0; }
+main { max-width: 50rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+h1 { margin: 0 0 1rem; line-height: 1.2; }
+.panel { padding: 1.25rem; border: 1px solid #cfdae5; border-radius: .75rem; background: #fff; margin-block: 1rem; }
+label { display: block; }
+button, select { font: inherit; color: inherit; }
+button { background: #145d7d; color: #fff; padding: .55rem 1rem; border: 0; border-radius: .35rem; margin-top: .8rem; }
+button:disabled { background: #596c7c; }
+select { max-width: 100%; border: 1px solid #7d92a4; border-radius: .3rem; padding: .5rem; background: white; }
+select, summary, button { min-height: 2.5rem; }
+:focus-visible { outline: 3px solid #22789e; outline-offset: 2px; }
+ol { padding-inline-start: 1.2rem; }
+li { padding: .5rem 0; }
+.timeline { list-style: none; border-inline-start: 2px solid #8eb5c8; }
+.timeline li { padding: .65rem; margin-bottom: .55rem; border: 1px solid #c9d7e2; border-radius: .4rem; }
+summary { cursor: pointer; color: #125a75; display: list-item; line-height: 2.5rem; }
+.response { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; margin-top: 1.25rem; }
+.response select { display: block; width: 100%; margin-top: .25rem; }
+time { font-variant-numeric: tabular-nums; }
+.trace { display: inline-block; color: #125a75; font-weight: 600; padding-block: .4rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>{{.Title}}</h1>
+<p>{{.Intro}}</p>
+<form id="enrollment" class="panel">
+<label><input type="checkbox" required> {{.Consent}}</label>
+<button type="submit">{{.Start}}</button>
+</form>
+<section id="case" class="panel" hidden aria-label="{{.Title}}">
+<ol class="{{.Mode}}">
+{{range .Events}}<li id="event-{{.ID}}" tabindex="-1"><strong>{{.Protocol}}</strong> · <time>{{.UTC}} UTC</time> · {{.ID}}
+<details><summary>{{$.Evidence}}</summary>{{if eq $.Locale "zh-CN"}}{{.Chinese}}{{else}}{{.English}}{{end}}</details>
+{{if and (eq $.Mode "timeline") .Upstream}}<a class="trace" href="#event-{{.Upstream}}">{{$.Trace}} · {{.Upstream}}</a>{{end}}</li>
+{{end}}
+</ol>
+<form id="response">
+<div class="response">
+<label>{{.Origin}}<select name="origin" required><option value=""></option>{{range .Origins}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+<label>{{.Linkage}}<select name="linkage" required><option value=""></option>{{range .Links}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+<label>{{.Risk}}<select name="risk" required><option value=""></option>{{range .Risks}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+</div>
+<button type="submit">{{.Submit}}</button>
+</form>
+</section>
+<p id="done" role="status" hidden>{{.Done}}</p>
+</main>
+<script>
+const assignment = {participant: {{.Participant}}, locale: {{.Locale}}, case_id: {{.CaseID}}, mode: {{.Mode}}, slot: {{.Slot}}, order: {{.Order}}, source: {{.Source}}};
+const enrollment = document.getElementById("enrollment"), view = document.getElementById("case"), form = document.getElementById("response");
+let started, checks = 0;
+enrollment.addEventListener("submit", event => {
+  event.preventDefault();
+  started = performance.now();
+  enrollment.hidden = true;
+  view.hidden = false;
+  view.querySelector("summary").focus();
+});
+view.querySelectorAll("details").forEach(detail => detail.addEventListener("toggle", () => { if (detail.open) checks++; }));
+view.querySelectorAll(".trace").forEach(link => link.addEventListener("click", event => {
+  event.preventDefault();
+  checks++;
+  const source = document.getElementById(link.hash.slice(1));
+  source.focus();
+  source.scrollIntoView({block: "nearest"});
+}));
+form.addEventListener("submit", event => {
+  event.preventDefault();
+  const result = {...assignment, consent_recorded: true, choice: Object.fromEntries(new FormData(form)),
+    elapsed_ms: Math.max(1, Math.round(performance.now() - started)), evidence_checks: checks};
+  const url = URL.createObjectURL(new Blob([JSON.stringify(result) + "\n"], {type: "application/json"}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "sahara-study-response.jsonl";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  view.hidden = true;
+  document.getElementById("done").hidden = false;
+});
+</script>
+</body>
+</html>

@@ -12,23 +12,30 @@ import (
 	"github.com/Coff0xc/sahara/pkg/trialprotocol"
 )
 
+type Resources struct {
+	CPUms        int64 `json:"cpu_ms"`
+	PeakRSSBytes int64 `json:"peak_rss_bytes"`
+}
+
 type Observation struct {
-	Session     string `json:"session"`
-	Cell        string `json:"cell"`
-	PlanDigest  string `json:"plan_digest"`
-	Source      string `json:"source"`
-	Unit        string `json:"unit"`
-	RepeatOf    string `json:"repeat_of,omitempty"`
-	Consent     bool   `json:"consent_recorded"`
-	Eligibility string `json:"eligibility"`
-	Exit        string `json:"exit"`
-	ActionCount int    `json:"action_count"`
-	ElapsedMS   int    `json:"elapsed_ms"`
-	LedgerID    string `json:"ledger_id,omitempty"`
-	Environment string `json:"environment"`
-	Template    string `json:"template"`
-	Family      string `json:"model_family,omitempty"`
-	Framework   string `json:"client_framework,omitempty"`
+	Session     string     `json:"session"`
+	Cell        string     `json:"cell"`
+	PlanDigest  string     `json:"plan_digest"`
+	Source      string     `json:"source"`
+	Unit        string     `json:"unit"`
+	RepeatOf    string     `json:"repeat_of,omitempty"`
+	Consent     bool       `json:"consent_recorded"`
+	Eligibility string     `json:"eligibility"`
+	Exit        string     `json:"exit"`
+	ActionCount int        `json:"action_count"`
+	ElapsedMS   int        `json:"elapsed_ms"`
+	LedgerID    string     `json:"ledger_id,omitempty"`
+	LedgerArm   string     `json:"ledger_arm,omitempty"`
+	Resources   *Resources `json:"resources,omitempty"`
+	Environment string     `json:"environment"`
+	Template    string     `json:"template"`
+	Family      string     `json:"model_family,omitempty"`
+	Framework   string     `json:"client_framework,omitempty"`
 }
 
 func ReadJSON[T any](reader io.Reader, limit int64) (result T, err error) {
@@ -100,8 +107,13 @@ func ValidateObservations(plan Plan, rows []Observation) error {
 			return fmt.Errorf("row %d: invalid outcome or exceeded budget", i+1)
 		case !shortID.MatchString(row.Environment) || !shortID.MatchString(row.Template):
 			return fmt.Errorf("row %d: invalid template or environment", i+1)
-		case row.LedgerID != "" && !trialprotocol.ValidUUID(row.LedgerID):
-			return fmt.Errorf("row %d: invalid ledger ID", i+1)
+		case row.LedgerID == "" && row.LedgerArm != "" ||
+			row.LedgerID != "" && (!trialprotocol.ValidUUID(row.LedgerID) ||
+				(row.LedgerArm != trialprotocol.ArmControl && row.LedgerArm != trialprotocol.ArmTreatment)):
+			return fmt.Errorf("row %d: invalid ledger identity or arm", i+1)
+		case row.Resources != nil && (row.Resources.CPUms < 0 || row.Resources.CPUms > 86_400_000 ||
+			row.Resources.PeakRSSBytes <= 0 || row.Resources.PeakRSSBytes > 1<<50):
+			return fmt.Errorf("row %d: invalid resource measurement", i+1)
 		}
 		if ModelCohort(cell.Cohort) {
 			if !shortID.MatchString(row.Family) || !shortID.MatchString(row.Framework) {

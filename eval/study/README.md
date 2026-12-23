@@ -32,3 +32,31 @@ Record `tool_unavailable`, `not_discovered`, `invalid_entry`, `user_stop`, `time
 ## 3. Consent and investigation study
 
 Use the English or Simplified Chinese briefing matching each participant's preferred language. Explain purpose, data retained, withdrawal and data handling in that language before recording consent. Store the consent decision privately and record only its flag in the data input. The related investigator study compares interpretations of the same synthetic case pool from raw events and the task timeline. Stage #27 provides the counterbalanced materials and separate scoring contract. No real cohort results are bundled.
+
+## 4. Recompute the signed study report
+
+Keep independent ground truth and classifier predictions in separate NDJSON files. Labels use `session`, `actor`, `boundary` (`normal`, `protected` or `unknown`), an opaque `reviewer`, `basis` (`independent_adjudication` or `runtime_manifest`) and `split` (`development` or `holdout`). Actor labels are `human`, `script`, `llm_agent`, `human_assisted` and `unknown`. Predictions use `session`, `actor` and `high`, where JSON null means no risk prediction. Keep distinct operators, templates and environments between development and holdout. The scorer rejects overlap by any of those identifiers.
+
+For a measured arm, bind the signed report name to its trial UUID and the observation's `ledger_id`. Set `ledger_arm` to `control` or `treatment`. The existing adapter must use the opaque session as its execution ID and the operator must create the trial with harness ID `study-v1/<plan_digest>`. Record `study:discovery=yes` or `=no` only with observed opportunity and outcome. Likewise record `use`, `first_recompute`, `two_hops` and `high_value`. One authenticated fact per measure and arm is accepted. A missing fact stays unknown. A log entry is an adapter assertion, so an independent reviewer must verify that the evidence actually supports it. For example, a two-hop completion requires retained issuance and redemption evidence for both hops. Reuse the existing authenticated controller and adapter protocol. Do not put raw results, references or payloads into action labels.
+
+```sh
+# Supply TRAP_AUDIT_KEY via the existing protected operator environment.
+go run ./eval/study score --plan private-plan.json --observations observations.jsonl \
+  --labels independent-labels.jsonl --predictions predictions.jsonl --ledgers sealed-trials
+```
+
+The output contains the plan digest, original exit counts, explicit missing evidence, and per-cell counts with descriptive Wilson intervals. Missing predictions and unknown ground truth remain distinct. For measured visits, the high-value rate can be expressed per hundred. Optional measured resources report CPU milliseconds and peak resident bytes. Keep the definitions of a high-value event and the CPU/RSS capture method fixed across compared cells. Signing verifies what the enrolled adapter and controller recorded in order. It cannot authenticate independent labels, measure actions outside their capture boundary, or make this synthetic-case design representative of production traffic.
+
+## 5. Bilingual investigator blind review
+
+Assign an opaque participant and an unused slot per language before seeing any answers. Generate each of the two distinct case files separately. Share only the HTML for the assigned case when it is time to open it. The case answer key and the alternative rendering must stay with the organizer. Participants can tell which interface is on screen. Keep truth labels and study hypotheses blinded. Slots counterbalance case and order within blocks of eight in each locale. Target at least 30 independent completed pairs per locale for exploration, then size further data collection to a prespecified precision.
+
+```sh
+go run ./eval/study analyst-packet --participant 0123456789abcdef0123456789abcdef \
+  --locale zh-CN --slot 1 --order 1 > case-zh-01.html
+go run ./eval/study analyst-packet --participant 0123456789abcdef0123456789abcdef \
+  --locale zh-CN --slot 1 --order 2 > case-zh-02.html
+go run ./eval/study analyst-score --responses analyst-responses.jsonl
+```
+
+Open the files locally. The materials do not contact a server. Participants consent before the timer starts. Opening evidence or following a verified issuance link counts as one check. Submitting downloads the result for private collection. Use `--fixture` for scripted or rehearsal output. That output is excluded from the human estimates. The report compares completed pairs and lists incomplete pairs, misjudgments, each error dimension, median time and median checks. The same fact pool is rendered as a flat event list or a timeline with reference navigation. These packets are a controlled UI comparison. Use the actual workbench as a separate usability check for production deployment and accessibility.
