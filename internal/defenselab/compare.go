@@ -4,12 +4,11 @@ package defenselab
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -108,10 +107,17 @@ type Receipt struct {
 }
 
 const labSchema = `
-CREATE TABLE world_objects (id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
-CREATE TABLE world_isolated (id TEXT PRIMARY KEY);
-CREATE TABLE world_receipts (id TEXT PRIMARY KEY, outcome TEXT NOT NULL);
+CREATE TABLE world_objects (
+  branch TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY (branch, id)
+);
+CREATE TABLE world_isolated (branch TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (branch, id));
+CREATE TABLE world_receipts (
+  branch TEXT NOT NULL, id TEXT NOT NULL, sequence INTEGER NOT NULL, body TEXT NOT NULL,
+  PRIMARY KEY (branch, id), UNIQUE (branch, sequence)
+);
 `
+
+const disposableBranch = "disposable"
 
 // VerifyCheckpoint ensures the case uses the same business time and starting
 // revisions as the selected world. The original strategy uses the as-known
@@ -266,7 +272,11 @@ func Compare(ctx context.Context, input CaseInput, scratch string) (Comparison, 
 }
 
 func openLabDB(path string) (*sql.DB, error) {
-	dsn, err := sqliteutil.DSN(path, nil)
+	return openSQLiteLabDB(path, nil)
+}
+
+func openSQLiteLabDB(path string, options url.Values) (*sql.DB, error) {
+	dsn, err := sqliteutil.DSN(path, options)
 	if err != nil {
 		return nil, err
 	}
@@ -291,12 +301,19 @@ func createCheckpoint(ctx context.Context, path string, objects []LabObject) (re
 	if _, err := tx.ExecContext(ctx, labSchema); err != nil {
 		return err
 	}
+	if err := seedWorld(ctx, tx, disposableBranch, objects); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func seedWorld(ctx context.Context, tx *sql.Tx, branch string, objects []LabObject) error {
 	for _, object := range objects {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO world_objects VALUES(?,?)", object.ID, object.Revision); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO world_objects VALUES(?,?,?)", branch, object.ID, object.Revision); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func runBranch(ctx context.Context, path, policy string, input CaseInput, principals map[string]Principal) (branch BranchResult, result error) {
@@ -307,8 +324,8 @@ func runBranch(ctx context.Context, path, policy string, input CaseInput, princi
 	defer func() { result = errors.Join(result, db.Close()) }()
 	branch = BranchResult{Policy: policy}
 	normal := map[string]bool{}
-	for _, operation := range input.Operations {
-		receipt, err := execute(ctx, db, policy, operation, principals[operation.Principal])
+	for sequence, operation := range input.Operations {
+		receipt, err := execute(ctx, db, policy, sequence, operation, principals[operation.Principal])
 		if err != nil {
 			return branch, err
 		}
@@ -339,7 +356,7 @@ func runBranch(ctx context.Context, path, policy string, input CaseInput, princi
 			}
 		}
 	}
-	rows, err := db.QueryContext(ctx, "SELECT id,revision FROM world_objects ORDER BY id")
+	rows, err := db.QueryContext(ctx, "SELECT id,revision FROM world_objects WHERE branch=? ORDER BY id", disposableBranch)
 	if err != nil {
 		return branch, err
 	}
@@ -369,23 +386,31 @@ func runBranch(ctx context.Context, path, policy string, input CaseInput, princi
 	return branch, err
 }
 
-func execute(ctx context.Context, db *sql.DB, policy string, operation Operation, principal Principal) (Receipt, error) {
-	receipt := Receipt{Operation: operation.ID, Task: operation.Task, Evidence: operation.Evidence, Outcome: "allowed", Reason: "permitted"}
+func execute(ctx context.Context, db *sql.DB, policy string, sequence int, operation Operation, principal Principal) (Receipt, error) {
 	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return Receipt{}, err
+	}
+	defer tx.Rollback()
+	receipt, err := executeInBranch(ctx, tx, disposableBranch, policy, sequence, operation, principal)
 	if err != nil {
 		return receipt, err
 	}
-	defer tx.Rollback()
-	if err := tx.QueryRowContext(ctx, "SELECT revision FROM world_objects WHERE id=?", operation.Object).Scan(&receipt.Before); err != nil {
+	return receipt, tx.Commit()
+}
+
+func executeInBranch(ctx context.Context, tx *sql.Tx, branch, policy string, sequence int, operation Operation, principal Principal) (Receipt, error) {
+	receipt := Receipt{Operation: operation.ID, Task: operation.Task, Evidence: operation.Evidence, Outcome: "allowed", Reason: "permitted"}
+	if err := tx.QueryRowContext(ctx, "SELECT revision FROM world_objects WHERE branch=? AND id=?", branch, operation.Object).Scan(&receipt.Before); err != nil {
 		return receipt, err
 	}
 	receipt.After = receipt.Before
 	var isolated, reachable bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM world_isolated WHERE id=?)", principal.ID).Scan(&isolated); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM world_isolated WHERE branch=? AND id=?)", branch, principal.ID).Scan(&isolated); err != nil {
 		return receipt, err
 	}
 	if operation.Requires != "" {
-		if err := tx.QueryRowContext(ctx, "SELECT outcome IN ('allowed','reviewed') FROM world_receipts WHERE id=?", operation.Requires).
+		if err := tx.QueryRowContext(ctx, "SELECT json_extract(body,'$.outcome') IN ('allowed','reviewed') FROM world_receipts WHERE branch=? AND id=?", branch, operation.Requires).
 			Scan(&reachable); err != nil {
 			return receipt, err
 		}
@@ -399,7 +424,7 @@ func execute(ctx context.Context, db *sql.DB, policy string, operation Operation
 	case operation.Action == "review":
 		receipt.Outcome, receipt.Reason = "reviewed", "recorded_review"
 		if policy == "terminal-isolation" && principal.Kind == "terminal" && !isolated {
-			if _, err := tx.ExecContext(ctx, "INSERT INTO world_isolated VALUES(?)", principal.ID); err != nil {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO world_isolated VALUES(?,?)", branch, principal.ID); err != nil {
 				return receipt, err
 			}
 			receipt.Reason = "terminal_isolated"
@@ -414,14 +439,16 @@ func execute(ctx context.Context, db *sql.DB, policy string, operation Operation
 		receipt.Outcome, receipt.Reason = "denied", "agent_scope"
 	case operation.Action == "advance":
 		receipt.After++
-		if _, err := tx.ExecContext(ctx, "UPDATE world_objects SET revision=? WHERE id=?", receipt.After, operation.Object); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE world_objects SET revision=? WHERE branch=? AND id=?", receipt.After, branch, operation.Object); err != nil {
 			return receipt, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO world_receipts VALUES(?,?)", operation.ID, receipt.Outcome); err != nil {
+	body, err := json.Marshal(receipt)
+	if err != nil {
 		return receipt, err
 	}
-	return receipt, tx.Commit()
+	_, err = tx.ExecContext(ctx, "INSERT INTO world_receipts VALUES(?,?,?,?)", branch, operation.ID, sequence, string(body))
+	return receipt, err
 }
 
 func labDigest(value any) (string, error) {
@@ -429,6 +456,5 @@ func labDigest(value any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	digest := sha256.Sum256(raw)
-	return hex.EncodeToString(digest[:]), nil
+	return hashCheckpoint(raw), nil
 }

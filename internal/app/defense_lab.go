@@ -16,11 +16,14 @@ import (
 )
 
 func runDefenseLab(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 || !slices.Contains([]string{"history", "compare"}, args[0]) {
-		return errors.New("usage: sahara defense-lab history|compare --input FILE")
+	if len(args) == 0 || !slices.Contains([]string{"history", "compare", "workspace"}, args[0]) {
+		return errors.New("usage: sahara defense-lab history|compare|workspace")
 	}
-	if args[0] == "history" {
+	switch args[0] {
+	case "history":
 		return runDefenseHistory(args[1:], stdout, stderr)
+	case "workspace":
+		return runDefenseWorkspace(ctx, args[1:], stdout, stderr)
 	}
 	flags := flag.NewFlagSet("defense-lab compare", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -44,20 +47,9 @@ func runDefenseLab(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err := readDefenseInput(*path, &input); err != nil {
 		return err
 	}
-	var history *defenselab.HistoryReport
-	if *historyPath != "" {
-		var observations defenselab.HistoryInput
-		if err := readDefenseInput(*historyPath, &observations); err != nil {
-			return err
-		}
-		projected, err := defenselab.ReplayHistory(observations)
-		if err != nil {
-			return err
-		}
-		if err := defenselab.VerifyCheckpoint(input, projected); err != nil {
-			return err
-		}
-		history = &projected
+	history, err := readLinkedHistory(*historyPath, input)
+	if err != nil {
+		return err
 	}
 	report, err := defenselab.Compare(ctx, input, *scratch)
 	if err != nil {
@@ -80,6 +72,24 @@ func runDefenseLab(ctx context.Context, args []string, stdout, stderr io.Writer)
 		}
 	}
 	return fmt.Errorf("%s did not meet the defense experiment gate", *require)
+}
+
+func readLinkedHistory(path string, input defenselab.CaseInput) (*defenselab.HistoryReport, error) {
+	if path == "" {
+		return nil, nil
+	}
+	var observations defenselab.HistoryInput
+	if err := readDefenseInput(path, &observations); err != nil {
+		return nil, err
+	}
+	projected, err := defenselab.ReplayHistory(observations)
+	if err != nil {
+		return nil, err
+	}
+	if err := defenselab.VerifyCheckpoint(input, projected); err != nil {
+		return nil, err
+	}
+	return &projected, nil
 }
 
 func runDefenseHistory(args []string, stdout, stderr io.Writer) error {

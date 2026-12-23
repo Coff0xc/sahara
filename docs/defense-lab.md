@@ -24,4 +24,23 @@ Normal and forbidden-operation labels are supplied in the frozen input and used 
 
 Use `--require POLICY` as a regression gate. Missing historical outcomes, baseline disagreement, or a failed registered budget cause a non-zero exit after writing the JSON report. The included script proves that a permissive access-scope regression fails the gate. Keep the pristine case, observed outcome labels, and SHA-256 of the report with the review record. The disposable SQLite copies are removed at the end of each invocation.
 
-此路径接受授权脱敏记录和合成操作。企业连接器、真实终端隔离、暂停续跑或恢复全天候业务现场需要后续验收。用生产控制端的授权回执与探测核实现场效果。
+## Persistent branch workspace / 持久化实验分支
+
+The workspace stores four branches and their logical replay state in a private local SQLite file. Run each command in a new process or resume on the same host after a restart. The optional linked history binds the seed to the as-known view. Keep the file and its directory under the operator's control.
+
+```sh
+sahara defense-lab workspace init --db lab.sqlite \
+  --input eval/defense-lab/approval-controls.json --history eval/defense-lab/approval-history.json
+sahara defense-lab workspace status --db lab.sqlite --branch access-control
+sahara defense-lab workspace resume --db lab.sqlite --branch access-control --expect 1
+sahara defense-lab workspace step --db lab.sqlite --branch access-control --expect 2 --count 3
+sahara defense-lab workspace pause --db lab.sqlite --branch access-control --expect 3
+sahara defense-lab workspace clone --db lab.sqlite --branch access-control --expect 4 --as review-copy
+sahara defense-lab workspace rollback --db lab.sqlite --branch review-copy --expect 1
+sahara defense-lab workspace delete --db lab.sqlite --branch review-copy --expect 2
+bash eval/defense-lab/workspace-check.sh "$(command -v sahara)" /path/to/workspace-results
+```
+
+命令输出分支的 `generation`。再次修改前使用最新代次作为 `--expect`。并发请求若使用过时代次会失败，单次 `step` 的对象更新、隔离状态、回执和游标在同一事务提交。每批最多推进 100 项，到达最后一项时分支进入 `complete`。复制保留来源分支、代次和当前状态数据，副本的后续操作独立运行。回滚恢复到冻结输入，删除清理派生状态并保留分支名和操作记录。导出需要保留的回执后再执行回滚或删除。
+
+当前工作区按合成案例的逻辑时间运行。真实终端隔离、企业连接器、外部业务状态回滚和跨主机故障接管需要单独验证，并以授权回执和现场探测为依据。
