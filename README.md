@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/cover.jpg" width="100%" alt="Sahara · AI agent honeypot">
+  <a href=".github/assets/cover.jpg"><img src=".github/assets/cover.jpg" width="100%" alt="Sahara cover · view original image"></a>
 </p>
 
 # Sahara

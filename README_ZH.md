@@ -1,3 +1,7 @@
+<p align="center">
+  <a href=".github/assets/cover.jpg"><img src=".github/assets/cover.jpg" width="100%" alt="Sahara 封面 · 点击查看原图"></a>
+</p>
+
 # Sahara
 
 [![CI](https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml/badge.svg)](https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml)
