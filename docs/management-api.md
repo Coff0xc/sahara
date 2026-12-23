@@ -22,6 +22,7 @@ Schema 12 增加了场景期望部署与节点加载报告表。当前是 API-fi
 | GET /healthz | 无 | 进程活性，返回 status=ok。 |
 | GET /readyz | 无 | 检查数据库和磁盘余量；失败为 503 storage_unavailable 或 503 disk_pressure。 |
 | GET /、GET /assets/... | 静态文件 | 内嵌管理台 HTML/资源，不是数据 API。公网场景可再加外层 HTTPS 门禁。 |
+| GET /api/v1/events/siem | 管理员 | 带版本的 ECS 事件增量页。支持稳定游标、脱敏字段及留存缺口。见 [SIEM 导出](siem-export.md)。 |
 | GET /metrics | 管理员 | Prometheus 文本指标：留存计数、认证/限流/存储失败、节点在线/待发、SSH 生命周期容量与通知队列等。不是持久审计导出。 |
 
 ## 会话、调查与导出

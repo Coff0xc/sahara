@@ -247,6 +247,7 @@ func (value *Server) buildHandler() {
 	mux.Handle("PUT /api/v1/nodes/{node_id}/policy", value.admin(http.HandlerFunc(value.changeNodePolicy)))
 	mux.Handle("DELETE /api/v1/nodes/{node_id}/policy", value.admin(http.HandlerFunc(value.resetNodePolicy)))
 	mux.Handle("GET /api/v1/events/export", value.admin(http.HandlerFunc(value.exportEvents)))
+	mux.Handle("GET /api/v1/events/siem", value.admin(http.HandlerFunc(value.exportSIEM)))
 	mux.Handle("GET /api/v1/agent-baselines", value.admin(http.HandlerFunc(value.listAgentBaselines)))
 	mux.Handle("PUT /api/v1/agent-baselines/{agent_id}", value.admin(http.HandlerFunc(value.changeAgentBaseline)))
 	mux.Handle("PUT /api/v1/agent-baselines/refs/{agent_ref}", value.admin(http.HandlerFunc(value.changeAgentBaselineByRef)))

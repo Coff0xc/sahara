@@ -16,7 +16,7 @@ connections(origin,destination) AS (
  SELECT source.session_id, target.session_id FROM workflow_handoffs h
  JOIN events source ON source.id=h.origin_event JOIN events target ON target.id=h.redeemed_event
 ), neighborhood(id) AS (
- SELECT ?1
+ SELECT value FROM json_each(NULLIF(?1,''))
  UNION SELECT CASE WHEN origin=n.id THEN destination ELSE origin END
  FROM connections JOIN neighborhood n ON origin=n.id OR destination=n.id
 ) `
@@ -31,6 +31,17 @@ const workflowEvidenceCandidates = workflowTargetCandidates + `
  OR instr(signals,'"scanner"') OR instr(signals,'"agent_trace"')`
 
 func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflow.Task, error) {
+	if session == "" {
+		return workflowTasks(ctx, tx, "")
+	}
+	encoded, err := json.Marshal([]string{session})
+	if err != nil {
+		return nil, err
+	}
+	return workflowTasks(ctx, tx, string(encoded))
+}
+
+func workflowTasks(ctx context.Context, tx *sql.Tx, session string) ([]workflow.Task, error) {
 	rows, err := tx.QueryContext(ctx, workflowReach+`
  SELECT e.id,e.session_id,s.transport,e.seq,e.created,e.target,e.signals,e.response,
         s.steps,(SELECT count(*) FROM events r WHERE r.session_id=s.id),

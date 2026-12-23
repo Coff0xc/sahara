@@ -14,6 +14,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/scenario"
+	"github.com/Coff0xc/sahara/internal/siem"
 	"github.com/Coff0xc/sahara/internal/workflow"
 	"github.com/google/uuid"
 )
@@ -184,6 +185,37 @@ func TestWorkflowTimelineTracesRetainedEventsAndSignedProvenance(t *testing.T) {
 			t.Fatal("raw handoff reference reached the export")
 		}
 	}
+	fetch := func(path string) (siem.Page, string) {
+		t.Helper()
+		response := f.request(t, http.MethodGet, path, f.admin, nil)
+		var page siem.Page
+		if err := json.Unmarshal(response.Body.Bytes(), &page); response.Code != 200 || err != nil {
+			t.Fatalf("SIEM page: %d %v", response.Code, err)
+		}
+		return page, response.Body.String()
+	}
+	const siemPath = "/api/v1/events/siem"
+	page, exported := fetch(siemPath)
+	if page.SchemaVersion != siem.Version || page.Missing != 0 || page.HasMore ||
+		!slices.ContainsFunc(page.Events, func(event siem.Event) bool {
+			return event.Event.ID == mcpEvent && event.Network.Protocol == "mcp" && event.Sahara.Task != nil &&
+				event.Sahara.Task.Entry == "http" && event.Sahara.Task.DefinitionVersion == workflow.Version &&
+				slices.Contains(event.Sahara.Stages, workflow.Receipt) && event.Sahara.Risk != nil
+		}) {
+		t.Fatalf("missing mapped MCP provenance: %+v", page)
+	}
+	for _, secret := range []string{sshRef, mcpRef, directRef, "192.0.2.44", "synthetic workflow", "peer_ref", "policy_window"} {
+		if strings.Contains(exported, secret) {
+			t.Fatal("default SIEM export included private evidence")
+		}
+	}
+	if response := f.request(t, http.MethodGet, siemPath, f.node, nil); response.Code != http.StatusUnauthorized {
+		t.Fatal("node could access the administrative SIEM feed")
+	}
+	if response := f.request(t, http.MethodGet, siemPath+"?stream_id="+uuid.NewString(), f.admin, nil); response.Code != http.StatusConflict {
+		t.Fatal("unrelated SIEM stream cursor accepted")
+	}
+
 	if _, err := f.server.Store.DB.ExecContext(ctx, "DELETE FROM events WHERE id=?", httpEvent); err != nil {
 		t.Fatal(err)
 	}
@@ -191,4 +223,13 @@ func TestWorkflowTimelineTracesRetainedEventsAndSignedProvenance(t *testing.T) {
 	if task.Entry != "unknown" || len(task.Edges) != 1 || !slices.Contains(task.Gaps, "origin_unavailable") {
 		t.Fatalf("pruned edge was presented as proven: %s %+v", task.Entry, task.Gaps)
 	}
+	pruned, _ := fetch(siemPath)
+	if pruned.HighWatermark != page.HighWatermark || pruned.Missing != 1 ||
+		!slices.ContainsFunc(pruned.Events, func(event siem.Event) bool {
+			return event.Event.ID == mcpEvent && event.Sahara.Task != nil && event.Sahara.Task.Entry == "unknown" &&
+				slices.Contains(event.Sahara.EvidenceGaps, "origin_unavailable")
+		}) {
+		t.Fatal("SIEM returned a proven source after retention removed it")
+	}
+
 }

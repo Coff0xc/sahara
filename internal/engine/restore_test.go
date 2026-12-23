@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/restore"
 	"github.com/Coff0xc/sahara/internal/risk"
+	"github.com/Coff0xc/sahara/internal/siem"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/workflow"
 	"github.com/google/uuid"
 )
 
@@ -105,6 +108,16 @@ func TestRestoreAuthorityReplayAndPolicy(t *testing.T) {
 	if err := json.Unmarshal([]byte(notification), &sent); err != nil || sent.Data.Decision != *decision || sent.Data.Operator.Type != "unknown" {
 		t.Fatalf("notification decision mismatch: %+v %v", sent, err)
 	}
+	feed, err := db.SIEMPage(ctx, "", 0, 50)
+	if err != nil || !slices.ContainsFunc(feed.Events, func(event siem.Event) bool {
+		return event.Event.ID == decision.EventID && event.Network.Protocol == "mcp" &&
+			event.Event.Outcome == "failure" && slices.Contains(event.Event.Type, "denied") &&
+			slices.Contains(event.Sahara.Stages, workflow.Denial) &&
+			event.Sahara.Risk != nil && event.Sahara.Risk.Reason == decision.Reason && event.Sahara.Risk.Version == risk.Version
+	}) {
+		t.Fatalf("validated denial did not reach the SIEM feed: %v", err)
+	}
+
 	exports, err := db.ExportRows(ctx, 50)
 	if err != nil {
 		t.Fatal(err)
