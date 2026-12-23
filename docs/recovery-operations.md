@@ -47,7 +47,7 @@ sahara trial restore --input "$TRIAL_BACKUP" --state-dir "$TRIAL_RESTORE_DIR"
 - 上线前由值班负责人记录可接受的 RPO 和 RTO。正常断线恢复目标为已持久入队的记录无丢失。备份回退的 RPO 上界受最近可用备份、快照间隔、异地保留和已从队列确认删除的事件共同约束。用独立传感器或入口清单量化检查点后的缺口。需要零丢失切换时先停接并核对最终一致检查点。
 - 将缺失的检查点、已确认事件与快照不一致、证据无法验证、旧版拒绝、中心无法接受原节点或无法确定丢失窗口列为人工介入条件。保留原数据和审计记录，使用新目录重试。
 
-A failed schema, key, integrity or evidence-binding check blocks cutover. Keep both recovery and original state available for human review. Measure RTO until the restored system accepts traffic and its queues reconcile. Measure RPO from the verified checkpoint and account for acknowledged events absent after rollback. A short lab result does not establish a production service objective.
+A failed schema, key, integrity or evidence-binding check blocks cutover. Keep both recovery and original state available for human review. Measure RTO until the restored system accepts traffic and its queues reconcile. Measure RPO from the verified checkpoint and account for acknowledged events absent after rollback. A short lab result does not establish a production service objective. For an independently captured event cohort, check the restored backup against the [offline receipt ledger](../eval/recovery/README.md).
 
 ## 4. 值班验收清单 / Cutover checklist
 
