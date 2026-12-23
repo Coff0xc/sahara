@@ -24,6 +24,7 @@ from sahara.models import Observation
 from sahara.store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
+GO_INTEGRATION_SCHEMA = 20
 
 
 @pytest.fixture(scope="module")
@@ -177,8 +178,15 @@ def test_python_schema2_data_credentials_evidence_audit_and_rollback(
     run(go_binary, tmp_path, env, "verify-report", str(report_path))
     run(go_binary, tmp_path, env, "verify-audit")
     with sqlite3.connect(settings.state_dir / "control.db") as db:
-        # Go migrates to its current schema; tracks internal/store.SchemaVersion.
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 18
+        assert db.execute("PRAGMA user_version").fetchone()[0] == GO_INTEGRATION_SCHEMA
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+        assert {
+            "workflow_handoff_revocations",
+            "investigation_cases",
+            "investigation_case_reviews",
+            "investigation_case_advisories",
+            "investigation_case_advisory_events",
+        } <= tables
     port = free_port()
     with (
         service(go_binary, tmp_path, env, "control", port),
@@ -205,7 +213,10 @@ def test_python_schema2_data_credentials_evidence_audit_and_rollback(
             "credential_uses", "alerts_open", "active",
         }
         assert overview["counters"] == old_overview["counters"] | expected_new
-        assert overview["build"] == {"version": "2.14.0-dev", "database_schema": 18}
+        assert overview["build"] == {
+            "version": "2.14.0-dev",
+            "database_schema": GO_INTEGRATION_SCHEMA,
+        }
         for field in ("states", "protocols", "timeline", "sensors"):
             assert overview[field] == old_overview[field]
         replay = current.post(
