@@ -44,7 +44,7 @@ inside `results/`. [CI workflow](../../.github/workflows/verify.yaml)
 The local reports under `followup/` use synthetic data and isolated processes.
 The persistent workspace reports use `2bfb47a56762f48d596bfa31cd3d6933386bde0e`
 for the replay implementation and were generated before committing that
-implementation. The other reports through schema 21 use runtime code from
+implementation. The protocol, recovery and inventory reports use runtime code from
 `ac615546fc2812c652a882382280021aeb506ccb`. Hosted verification reruns the
 checks against the current PR checkout.
 
@@ -52,6 +52,7 @@ checks against the current PR checkout.
 | --- | --- |
 | `workspace/*.json` | Fresh CLI processes, four paused branches, exact agreement with the disposable comparison and a repeated terminal-isolation replay after rollback. Covers generation checks, clone lineage and deletion. |
 | `advisory-review.json` | Authenticated management API histories for the original assessment, the later catalog candidate, retraction after source retention expires, and the corrected catalog. Includes the audit API verification result and the three matching receipt digests. |
+| `benchmark-catalog.json` | Actual CLI run on the `c6b8dbe` catalogue implementation. One synthetic definition and two translations remain one definition, with zero complete metadata entries because independent review is absent. The 200-definition gate exits 1. |
 | `world-inventory-result.json` | Two approved imports into an existing synthetic scenario, exact six-change diff and verified bundle. Checks a wrong approval and an independent site mismatch. |
 | `recovery/schema-*-21-*.json` | Actual upgrade to 21 and restore of the previous backup, from official 2.10.1 (schema 11), main `0c0a41d`, `d4b0888`, draft #32 `f581416` and the preceding candidate `84d8985`. Wrong-key restore and high-schema use by the previous binary were refused throughout. |
 | `recovery/{rollback,verified,loss,pending}.json` | One unchanged receipt-ledger digest across all three reconciliation reports. The upgraded backup retained all three registered IDs, the older checkpoint retained one, and an absent backup left all three unknown. |

@@ -55,6 +55,7 @@
 | v4.0 授权资产导入 | `sahara world preview\|import\|diff` 绑定站点、资产清单、审阅摘要和上一版本。两次批准导入后验出 6 项改名、撤销与依赖变化。错误批准和跨站请求被拒绝，生成场景包通过现有验证入口。[操作说明](world-inventory.md) |
 | v5.0 分支生命周期 | `sahara defense-lab workspace` 支持独立暂停、续跑、复制、回滚和清理。每批状态与回执原子落库，通过代次拒绝并发覆盖。独立进程重跑四组后，回执和对象修订逐项符合已冻结的对照结果。[实验手册](defense-lab.md) |
 | v6.0 公告复评与撤回 | 认证案件 API 保留原始判断、后续公告来源及摘要、证据缺失和撤回回执。测试通过实际保留期清理验证证据状态，复评保持幂等。schema 21 可从 11、12、15、18、20 升级。回退时使用相应的原检查点和旧二进制。[案件复评](investigation-cases.md#reevaluate-or-retract-an-advisory-finding) |
+| v8.0 任务目录 | `go run ./eval/study benchmark-catalog` 验证冻结版本、契约和本地证明摘要。来源、许可和复核未齐时保留为待验收。两个译文在实际 CLI 夹具中仍只对应一项独立任务，200 项门槛按预期未通过。[目录操作说明](../eval/study/benchmark-catalog.md) |
 
 本轮原始报告、来源提交和复现命令集中在测试材料中。回退演练保留已确认记录丢失的反例。实验室查询和补传结果适用于本次合成数据及单中心拓扑。[续交付测试材料](../eval/issue-33/README.md#schema-21-and-follow-up)
 

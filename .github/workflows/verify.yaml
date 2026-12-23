@@ -73,6 +73,7 @@ jobs:
           bash eval/defense-lab/workspace-check.sh dist/sahara-linux-amd64 "$RUNNER_TEMP/defense-lab/workspace"
           python eval/issue-33/world-inventory.py --binary dist/sahara-linux-amd64 \
             --output "$RUNNER_TEMP/world-inventory" --source-revision "$GITHUB_SHA"
+          ( cd eval/issue-33/followup && sha256sum -c SHA256SUMS )
           cases=eval/issue-33/results
           for bundle in case.json case-after-retention.json; do
             dist/sahara-linux-amd64 case-verify --public "$cases/case.pub" "$cases/$bundle"
