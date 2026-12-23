@@ -148,7 +148,7 @@ The list below is a quick overview, not the full command syntax. Valid serve rol
     sahara scenario generate --spec FILE --output DIR
     sahara scenario-verify --bundle FILE --gateway FILE
     sahara defense-lab compare --input FILE [--require POLICY]
-    sahara defense-lab history ...
+    sahara defense-lab history --input FILE
     sahara case-verify --public FILE CASE.json
     sahara backup [--state-dir DIR] DESTINATION
     sahara restore [--state-dir DIR] SOURCE

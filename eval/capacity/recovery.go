@@ -107,11 +107,11 @@ func recovery(ctx context.Context, dir string, backlog int, outage time.Duration
 	if err != nil || result.AfterRestart != backlog {
 		return result, fmt.Errorf("after restart: queued=%d err=%v", result.AfterRestart, err)
 	}
-	stats, err := collector.Outbox.Stats(ctx)
-	if err != nil {
+	// The comparison script shares this package with the older throughput
+	// baseline. Read the candidate's persisted counter in recovery mode.
+	if err := collector.Outbox.DB.QueryRowContext(ctx, "SELECT capacity_refusals FROM outbox_recovery WHERE id=1").Scan(&result.Refused); err != nil {
 		return result, err
 	}
-	result.Refused = stats.Recovery.CapacityRefusals
 	if result.Refused != 1 {
 		return result, fmt.Errorf("after restart: capacity refusals=%d want=1", result.Refused)
 	}
