@@ -82,9 +82,9 @@ ID ranges against the real center database while adding new live records.
 A deliberately replayed acknowledgment must remain unique. The separate
 capacity check still verifies HTTP 503 with `Retry-After`, cleanup and
 successful retry. The short run in CI uses the same reconciliation without
-a pacing delay. This command exercises the ordinary collector queue. It
-does not cover power loss, a full filesystem, multiple centers or production
-retention and failover.
+a pacing delay. This command exercises the ordinary collector queue. Evaluate
+power loss, a full filesystem, multiple centers, production retention and
+failover in separate exercises.
 
 ## Loopback refusal pressure / 回环拒收压力
 

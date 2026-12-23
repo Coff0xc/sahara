@@ -24,4 +24,4 @@ Normal and forbidden-operation labels are supplied in the frozen input and used 
 
 Use `--require POLICY` as a regression gate. Missing historical outcomes, baseline disagreement, or a failed registered budget cause a non-zero exit after writing the JSON report. The included script proves that a permissive access-scope regression fails the gate. Keep the pristine case, observed outcome labels, and SHA-256 of the report with the review record. The disposable SQLite copies are removed at the end of each invocation.
 
-此路径接受授权脱敏记录和合成操作。企业连接器、真实终端隔离、暂停续跑或恢复全天候业务现场需要后续验收。隔离分支的测量不作为生产控制生效的证据。
+此路径接受授权脱敏记录和合成操作。企业连接器、真实终端隔离、暂停续跑或恢复全天候业务现场需要后续验收。用生产控制端的授权回执与探测核实现场效果。

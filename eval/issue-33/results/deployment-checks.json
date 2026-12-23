@@ -1,0 +1,39 @@
+{
+  "compose": {
+    "tests": 5,
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "elapsed_seconds": 205.532,
+    "cases": [
+      "test_two_real_nodes_tls_ssh_evidence_outage_and_response",
+      "test_standalone_role_credentials_and_health",
+      "test_caddy_uses_one_certificate_policy_for_both_listeners[127.0.0.1-9083]",
+      "test_caddy_uses_one_certificate_policy_for_both_listeners[0.0.0.0-9084]",
+      "test_https_admin_authentication_isolation_limits_and_private_logs"
+    ]
+  },
+  "deployed_browser": {
+    "tests": 14,
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "elapsed_seconds": 72.015,
+    "cases": [
+      "test_public_discovery_outcomes_rotation_and_node_isolation",
+      "test_ssh_transport_capture_precedes_login_and_audits_evidence",
+      "test_policy_scope_ignores_delayed_response_and_disables_pending_writes",
+      "test_runtime_readiness_and_activity_grouping",
+      "test_investigation_node_list_report_and_logout",
+      "test_source_identity_whitelist_containment_and_delayed_response",
+      "test_session_switch_hides_actions_until_detail_is_loaded",
+      "test_login_waits_for_script_before_accepting_credentials",
+      "test_managed_decoy_creation_publication_results_and_mobile_layout",
+      "test_ssh_connection_evidence_clears_loaded_and_late_responses[hide]",
+      "test_ssh_connection_evidence_clears_loaded_and_late_responses[tab]",
+      "test_ssh_connection_evidence_clears_loaded_and_late_responses[collapse]",
+      "test_ssh_connection_evidence_clears_loaded_and_late_responses[visibility]",
+      "test_ssh_connection_evidence_clears_loaded_and_late_responses[logout]"
+    ]
+  }
+}
