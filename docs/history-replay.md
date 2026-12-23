@@ -19,6 +19,7 @@ Bounds are 128 sources, 4,096 watermarks and 32,768 supplied observations per fi
 Run the deterministic regression and bounded offline cost benchmark.
 
 ```sh
+sahara defense-lab history --input eval/defense-lab/history.json
 go test -race ./internal/defenselab
 go test -run '^$' -bench BenchmarkReplayHistoryMaximumFrozenObservations -benchtime=2s ./internal/defenselab
 ```

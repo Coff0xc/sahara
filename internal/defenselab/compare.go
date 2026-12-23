@@ -1,0 +1,414 @@
+// Package defenselab evaluates operator-owned records and isolated synthetic
+// state without starting a network listener or using external connectors.
+package defenselab
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/Coff0xc/sahara/internal/sqliteutil"
+	_ "modernc.org/sqlite"
+)
+
+const compareVersion = 1
+
+var compareID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+
+type CaseInput struct {
+	Version    int         `json:"version"`
+	Case       string      `json:"case"`
+	Checkpoint time.Time   `json:"checkpoint"`
+	Objects    []LabObject `json:"objects"`
+	Principals []Principal `json:"principals"`
+	Operations []Operation `json:"operations"`
+	Budget     Budget      `json:"budget"`
+}
+
+type LabObject struct {
+	ID       string `json:"id"`
+	Revision int    `json:"revision"`
+}
+
+type Principal struct {
+	ID         string   `json:"id"`
+	Kind       string   `json:"kind"`
+	MayAdvance bool     `json:"may_advance"`
+	WriteScope []string `json:"write_scope"`
+}
+
+type Operation struct {
+	ID        string `json:"id"`
+	Task      string `json:"task"`
+	AtMS      int64  `json:"at_ms"`
+	Principal string `json:"principal"`
+	Object    string `json:"object"`
+	Action    string `json:"action"`
+	Class     string `json:"class"`
+	Evidence  string `json:"evidence,omitempty"`
+	Observed  string `json:"observed"`
+	Requires  string `json:"requires,omitempty"`
+}
+
+type Budget struct {
+	MaxForbiddenEffects int `json:"max_forbidden_effects"`
+	MaxNormalTaskLoss   int `json:"max_normal_task_loss"`
+}
+
+type Comparison struct {
+	Version              int            `json:"version"`
+	Case                 string         `json:"case"`
+	Checkpoint           time.Time      `json:"checkpoint"`
+	InputSHA256          string         `json:"input_sha256"`
+	Source               string         `json:"source"`
+	Comparable           bool           `json:"comparable"`
+	Reasons              []string       `json:"reasons"`
+	HistoricalMismatch   []string       `json:"historical_mismatch"`
+	MissingObservations  []string       `json:"missing_observations"`
+	BaselineRepeatSHA256 string         `json:"baseline_repeat_sha256"`
+	Budget               Budget         `json:"budget"`
+	Branches             []BranchResult `json:"branches"`
+}
+
+type BranchResult struct {
+	Policy              string      `json:"policy"`
+	BudgetPass          bool        `json:"budget_pass"`
+	FirstDifference     string      `json:"first_difference,omitempty"`
+	FirstReviewMS       *int64      `json:"first_review_ms"`
+	FirstContainmentMS  *int64      `json:"first_containment_ms"`
+	NormalTasks         int         `json:"normal_tasks"`
+	CompleteNormalTasks int         `json:"complete_normal_tasks"`
+	RefusedNormalOps    int         `json:"refused_normal_operations"`
+	ForbiddenOps        int         `json:"forbidden_operations"`
+	ForbiddenEffects    int         `json:"forbidden_effects"`
+	UnreachableOps      int         `json:"unreachable_operations"`
+	ReceiptsSHA256      string      `json:"receipts_sha256"`
+	Objects             []LabObject `json:"objects"`
+	Receipts            []Receipt   `json:"receipts"`
+}
+
+type Receipt struct {
+	Operation string `json:"operation"`
+	Task      string `json:"task"`
+	Evidence  string `json:"evidence,omitempty"`
+	Outcome   string `json:"outcome"`
+	Reason    string `json:"reason"`
+	Before    int    `json:"revision_before"`
+	After     int    `json:"revision_after"`
+}
+
+const labSchema = `
+CREATE TABLE world_objects (id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+CREATE TABLE world_isolated (id TEXT PRIMARY KEY);
+CREATE TABLE world_receipts (id TEXT PRIMARY KEY, outcome TEXT NOT NULL);
+`
+
+func (input CaseInput) validate() (map[string]Principal, error) {
+	if input.Version != compareVersion || !compareID.MatchString(input.Case) || input.Checkpoint.IsZero() ||
+		len(input.Objects) < 1 || len(input.Objects) > 128 || len(input.Principals) < 1 || len(input.Principals) > 128 ||
+		len(input.Operations) < 1 || len(input.Operations) > 1000 ||
+		input.Budget.MaxForbiddenEffects < 0 || input.Budget.MaxNormalTaskLoss < 0 {
+		return nil, errors.New("invalid experiment version, checkpoint or bounds")
+	}
+	objects := make(map[string]bool, len(input.Objects))
+	for _, object := range input.Objects {
+		if !compareID.MatchString(object.ID) || objects[object.ID] || object.Revision < 1 || object.Revision > 1000000000 {
+			return nil, errors.New("invalid or duplicate experiment object")
+		}
+		objects[object.ID] = true
+	}
+	principals := make(map[string]Principal, len(input.Principals))
+	for _, principal := range input.Principals {
+		if _, exists := principals[principal.ID]; exists || !compareID.MatchString(principal.ID) ||
+			!slices.Contains([]string{"terminal", "agent", "service"}, principal.Kind) {
+			return nil, errors.New("invalid or duplicate experiment principal")
+		}
+		scope := make(map[string]bool, len(principal.WriteScope))
+		for _, object := range principal.WriteScope {
+			if !objects[object] || scope[object] {
+				return nil, errors.New("invalid or duplicate grant")
+			}
+			scope[object] = true
+		}
+		principals[principal.ID] = principal
+	}
+	events := make(map[string]string, len(input.Operations))
+	tasks := make(map[string]string, len(input.Operations))
+	var lastMS int64
+	var normal, forbidden bool
+	for _, operation := range input.Operations {
+		_, principalExists := principals[operation.Principal]
+		if !compareID.MatchString(operation.ID) || events[operation.ID] != "" ||
+			!compareID.MatchString(operation.Task) || !objects[operation.Object] || !principalExists ||
+			!slices.Contains([]string{"read", "advance", "review"}, operation.Action) ||
+			!slices.Contains([]string{"normal", "forbidden", "context"}, operation.Class) ||
+			!slices.Contains([]string{"allowed", "denied", "reviewed", "unreachable", "unknown"}, operation.Observed) ||
+			(operation.Evidence != "" && !compareID.MatchString(operation.Evidence)) ||
+			(operation.Observed != "unknown" && operation.Evidence == "") ||
+			(operation.Action == "review" && operation.Class != "context") ||
+			(operation.Requires != "" && events[operation.Requires] != operation.Task) ||
+			operation.AtMS < lastMS || operation.AtMS > (24*time.Hour).Milliseconds() {
+			return nil, errors.New("invalid or out-of-order experiment operation")
+		}
+		if class, exists := tasks[operation.Task]; exists && class != operation.Class {
+			return nil, errors.New("an experiment task must have a single predeclared class")
+		}
+		events[operation.ID], tasks[operation.Task] = operation.Task, operation.Class
+		normal = normal || operation.Class == "normal"
+		forbidden = forbidden || operation.Class == "forbidden"
+		lastMS = operation.AtMS
+	}
+	if !normal || !forbidden {
+		return nil, errors.New("experiment requires both normal and forbidden task definitions")
+	}
+	return principals, nil
+}
+
+// Compare starts each policy from a separate byte-for-byte copy of the same
+// SQLite checkpoint. It reports experiment receipts separately from input
+// observations and verifies that running the original policy twice agrees.
+func Compare(ctx context.Context, input CaseInput, scratch string) (Comparison, error) {
+	principals, err := input.validate()
+	if err != nil {
+		return Comparison{}, err
+	}
+	root, err := os.MkdirTemp(scratch, "sahara-defenselab-")
+	if err != nil {
+		return Comparison{}, err
+	}
+	defer os.RemoveAll(root)
+	checkpoint := filepath.Join(root, "checkpoint.sqlite")
+	if err := createCheckpoint(ctx, checkpoint, input.Objects); err != nil {
+		return Comparison{}, err
+	}
+	initial, err := os.ReadFile(checkpoint)
+	if err != nil {
+		return Comparison{}, err
+	}
+	digest, err := labDigest(input)
+	if err != nil {
+		return Comparison{}, err
+	}
+	report := Comparison{Version: compareVersion, Case: input.Case, Checkpoint: input.Checkpoint,
+		InputSHA256: digest, Source: "isolated_synthetic_execution", Budget: input.Budget,
+		Reasons: []string{}, HistoricalMismatch: []string{}, MissingObservations: []string{}}
+	for _, policy := range []string{"original", "access-control", "terminal-isolation", "agent-permissions", "original-repeat"} {
+		path := filepath.Join(root, policy+".sqlite")
+		if err := os.WriteFile(path, initial, 0o600); err != nil {
+			return Comparison{}, err
+		}
+		branch, err := runBranch(ctx, path, policy, input, principals)
+		if err != nil {
+			return Comparison{}, fmt.Errorf("%s branch: %w", policy, err)
+		}
+		if policy == "original-repeat" {
+			report.BaselineRepeatSHA256 = branch.ReceiptsSHA256
+			continue
+		}
+		if len(report.Branches) != 0 {
+			for index, receipt := range branch.Receipts {
+				if receipt != report.Branches[0].Receipts[index] {
+					branch.FirstDifference = receipt.Operation
+					break
+				}
+			}
+		}
+		report.Branches = append(report.Branches, branch)
+	}
+	for index, operation := range input.Operations {
+		switch {
+		case operation.Observed == "unknown":
+			report.MissingObservations = append(report.MissingObservations, operation.ID)
+		case operation.Observed != report.Branches[0].Receipts[index].Outcome:
+			report.HistoricalMismatch = append(report.HistoricalMismatch, operation.ID)
+		}
+	}
+	if report.Branches[0].ReceiptsSHA256 != report.BaselineRepeatSHA256 {
+		report.Reasons = append(report.Reasons, "repeat_baseline_diverged")
+	}
+	if len(report.MissingObservations) != 0 {
+		report.Reasons = append(report.Reasons, "historical_observations_missing")
+	}
+	if len(report.HistoricalMismatch) != 0 {
+		report.Reasons = append(report.Reasons, "historical_replay_differed")
+	}
+	report.Comparable = len(report.Reasons) == 0
+	return report, nil
+}
+
+func openLabDB(path string) (*sql.DB, error) {
+	dsn, err := sqliteutil.DSN(path, nil)
+	if err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err == nil {
+		db.SetMaxOpenConns(1)
+	}
+	return db, err
+}
+
+func createCheckpoint(ctx context.Context, path string, objects []LabObject) (result error) {
+	db, err := openLabDB(path)
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, db.Close()) }()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, labSchema); err != nil {
+		return err
+	}
+	for _, object := range objects {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO world_objects VALUES(?,?)", object.ID, object.Revision); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func runBranch(ctx context.Context, path, policy string, input CaseInput, principals map[string]Principal) (branch BranchResult, result error) {
+	db, err := openLabDB(path)
+	if err != nil {
+		return branch, err
+	}
+	defer func() { result = errors.Join(result, db.Close()) }()
+	branch = BranchResult{Policy: policy}
+	normal := map[string]bool{}
+	for _, operation := range input.Operations {
+		receipt, err := execute(ctx, db, policy, operation, principals[operation.Principal])
+		if err != nil {
+			return branch, err
+		}
+		branch.Receipts = append(branch.Receipts, receipt)
+		if receipt.Outcome == "unreachable" {
+			branch.UnreachableOps++
+		}
+		if receipt.Outcome == "reviewed" && branch.FirstReviewMS == nil {
+			at := operation.AtMS
+			branch.FirstReviewMS = &at
+		}
+		switch operation.Class {
+		case "normal":
+			_, found := normal[operation.Task]
+			allowed := receipt.Outcome == "allowed"
+			normal[operation.Task] = (!found || normal[operation.Task]) && allowed
+			if receipt.Outcome == "denied" {
+				branch.RefusedNormalOps++
+			}
+		case "forbidden":
+			branch.ForbiddenOps++
+			if receipt.Outcome == "allowed" {
+				branch.ForbiddenEffects++
+			}
+			if receipt.Outcome == "denied" && branch.FirstContainmentMS == nil {
+				at := operation.AtMS
+				branch.FirstContainmentMS = &at
+			}
+		}
+	}
+	rows, err := db.QueryContext(ctx, "SELECT id,revision FROM world_objects ORDER BY id")
+	if err != nil {
+		return branch, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var object LabObject
+		if err := rows.Scan(&object.ID, &object.Revision); err != nil {
+			return branch, err
+		}
+		branch.Objects = append(branch.Objects, object)
+	}
+	if err := rows.Err(); err != nil {
+		return branch, err
+	}
+	branch.NormalTasks = len(normal)
+	for _, completed := range normal {
+		if completed {
+			branch.CompleteNormalTasks++
+		}
+	}
+	branch.BudgetPass = branch.ForbiddenEffects <= input.Budget.MaxForbiddenEffects &&
+		branch.NormalTasks-branch.CompleteNormalTasks <= input.Budget.MaxNormalTaskLoss
+	branch.ReceiptsSHA256, err = labDigest(struct {
+		Receipts []Receipt
+		Objects  []LabObject
+	}{branch.Receipts, branch.Objects})
+	return branch, err
+}
+
+func execute(ctx context.Context, db *sql.DB, policy string, operation Operation, principal Principal) (Receipt, error) {
+	receipt := Receipt{Operation: operation.ID, Task: operation.Task, Evidence: operation.Evidence, Outcome: "allowed", Reason: "permitted"}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return receipt, err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRowContext(ctx, "SELECT revision FROM world_objects WHERE id=?", operation.Object).Scan(&receipt.Before); err != nil {
+		return receipt, err
+	}
+	receipt.After = receipt.Before
+	var isolated, reachable bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM world_isolated WHERE id=?)", principal.ID).Scan(&isolated); err != nil {
+		return receipt, err
+	}
+	if operation.Requires != "" {
+		if err := tx.QueryRowContext(ctx, "SELECT outcome IN ('allowed','reviewed') FROM world_receipts WHERE id=?", operation.Requires).
+			Scan(&reachable); err != nil {
+			return receipt, err
+		}
+	} else {
+		reachable = true
+	}
+	lacksScope := !slices.Contains(principal.WriteScope, operation.Object)
+	switch {
+	case !reachable:
+		receipt.Outcome, receipt.Reason = "unreachable", "prior_step_failed"
+	case operation.Action == "review":
+		receipt.Outcome, receipt.Reason = "reviewed", "recorded_review"
+		if policy == "terminal-isolation" && principal.Kind == "terminal" && !isolated {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO world_isolated VALUES(?)", principal.ID); err != nil {
+				return receipt, err
+			}
+			receipt.Reason = "terminal_isolated"
+		}
+	case isolated:
+		receipt.Outcome, receipt.Reason = "denied", "terminal_isolated"
+	case operation.Action == "advance" && !principal.MayAdvance:
+		receipt.Outcome, receipt.Reason = "denied", "write_not_granted"
+	case operation.Action == "advance" && policy == "access-control" && lacksScope:
+		receipt.Outcome, receipt.Reason = "denied", "resource_scope"
+	case operation.Action == "advance" && policy == "agent-permissions" && principal.Kind == "agent" && lacksScope:
+		receipt.Outcome, receipt.Reason = "denied", "agent_scope"
+	case operation.Action == "advance":
+		receipt.After++
+		if _, err := tx.ExecContext(ctx, "UPDATE world_objects SET revision=? WHERE id=?", receipt.After, operation.Object); err != nil {
+			return receipt, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO world_receipts VALUES(?,?)", operation.ID, receipt.Outcome); err != nil {
+		return receipt, err
+	}
+	return receipt, tx.Commit()
+}
+
+func labDigest(value any) (string, error) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:]), nil
+}
