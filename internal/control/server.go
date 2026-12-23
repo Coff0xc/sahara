@@ -27,7 +27,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
-const Version = "2.13.0-dev"
+const Version = "2.14.0-dev"
 
 var ErrAlreadyServed = errors.New("control server has already been served")
 
@@ -55,6 +55,8 @@ type Server struct {
 	requests          atomic.Uint64
 	throttled         atomic.Uint64
 	lifecycleCapacity atomic.Uint64
+	eventCapacity     atomic.Uint64
+	queues            map[string]queueSample
 	terminals         map[string]terminalSample
 	workflows         map[string]workflowSample
 	ScenarioProject   string

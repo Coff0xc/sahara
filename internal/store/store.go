@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/canonical"
@@ -25,7 +26,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 15
+const SchemaVersion = 16
 
 const schema = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -117,10 +118,13 @@ CREATE INDEX IF NOT EXISTS agent_events_node ON agent_events(node_id, created DE
 `
 
 type Store struct {
-	DB       *sql.DB
-	Path     string
-	AuditKey []byte
-	writeMu  sync.Mutex
+	DB             *sql.DB
+	Path           string
+	AuditKey       []byte
+	writeMu        sync.Mutex
+	lockWaitNanos  atomic.Uint64
+	beginWaitNanos atomic.Uint64
+	writeStarts    atomic.Uint64
 }
 
 type Session struct {
@@ -306,6 +310,9 @@ func (value *Store) initialize(ctx context.Context) error {
 		if _, err = tx.ExecContext(ctx, handoffSchema+riskSchema+scenarioWorkflowSchema); err != nil {
 			return err
 		}
+		if err := migrateCapacity(ctx, tx); err != nil {
+			return err
+		}
 		_, err = tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", SchemaVersion))
 		return err
 	}); err != nil {
@@ -354,9 +361,14 @@ func (value *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 	// BEGIN IMMEDIATE also covers other processes sharing the database. The
 	// in-process lock keeps high-contention API writes deterministic and avoids
 	// spending the SQLite busy timeout competing with ourselves.
+	queued := time.Now()
 	value.writeMu.Lock()
+	acquired := time.Now()
 	defer value.writeMu.Unlock()
 	tx, err := value.DB.BeginTx(ctx, &sql.TxOptions{})
+	value.lockWaitNanos.Add(uint64(acquired.Sub(queued)))
+	value.beginWaitNanos.Add(uint64(time.Since(acquired)))
+	value.writeStarts.Add(1)
 	if err != nil {
 		return err
 	}
@@ -534,7 +546,7 @@ func (value *Store) SaveSession(ctx context.Context, tx *sql.Tx, session Session
 
 func (value *Store) CountEvents(ctx context.Context, tx *sql.Tx) (int, error) {
 	var count int
-	err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM events").Scan(&count)
+	err := tx.QueryRowContext(ctx, "SELECT total FROM center_counts WHERE kind='total' AND name='events'").Scan(&count)
 	return count, err
 }
 
@@ -691,123 +703,28 @@ func (value *Store) Session(ctx context.Context, sessionID string, after int) (m
 }
 
 func (value *Store) Overview(ctx context.Context) (map[string]any, error) {
-	counters := map[string]int{}
 	now := model.Epoch(time.Now())
-	for name, query := range map[string]string{
-		"sessions":        "SELECT COUNT(*) FROM sessions",
-		"interactions":    "SELECT COALESCE(SUM(steps),0) FROM sessions",
-		"suspected":       "SELECT COUNT(*) FROM sessions WHERE classification='suspected_agent'",
-		"planted":         "SELECT COUNT(*) FROM sessions WHERE instr(signals, 'planted_credential') > 0",
-		"credential_uses": "SELECT COUNT(*) FROM events WHERE COALESCE(credential_id,'') != ''",
-		"alerts_open":     "SELECT COUNT(*) FROM alerts WHERE status='open'",
-	} {
-		count := 0
-		if err := value.DB.QueryRowContext(ctx, query).Scan(&count); err != nil {
-			return nil, err
-		}
-		counters[name] = count
-	}
-	// All stages come from the same snapshot. Count sessions, never retries.
-	var workflows [15]int
-	var active, offered, selected, previewed, attempted, mismatch int
-	if err := value.DB.QueryRowContext(ctx, `SELECT
- count(*) FILTER (WHERE last_seen>?),
- count(*) FILTER (WHERE instr(signals, '"restore_offered"')),
- count(*) FILTER (WHERE instr(signals, '"restore_selected"')),
- count(*) FILTER (WHERE instr(signals, '"restore_previewed"')),
- count(*) FILTER (WHERE instr(signals, '"restore_write_attempt"')),
- count(*) FILTER (WHERE instr(signals, '"restore_mismatch"')),
- count(*) FILTER (WHERE instr(signals, '"job_offered"')),
- count(*) FILTER (WHERE instr(signals, '"job_listed"')),
- count(*) FILTER (WHERE instr(signals, '"job_revised"')),
- count(*) FILTER (WHERE instr(signals, '"job_changed"')),
- count(*) FILTER (WHERE instr(signals, '"job_stable"')),
- count(*) FILTER (WHERE instr(signals, '"job_miss"')),
- count(*) FILTER (WHERE instr(signals, '"job_retry"')),
- count(*) FILTER (WHERE instr(signals, '"job_stale"')),
- count(*) FILTER (WHERE instr(signals, '"job_matched"')),
- count(*) FILTER (WHERE instr(signals, '"job_denied"')),
- count(*) FILTER (WHERE instr(signals, '"handoff_ssh_offered"')),
- count(*) FILTER (WHERE instr(signals, '"handoff_ssh_joined"')),
- count(*) FILTER (WHERE instr(signals, '"handoff_mcp_offered"')),
- count(*) FILTER (WHERE instr(signals, '"handoff_mcp_joined"')),
- count(*) FILTER (WHERE instr(signals, '"handoff_review_complete"'))
- FROM sessions`, now-900).Scan(&active, &offered, &selected, &previewed, &attempted, &mismatch, &workflows[0], &workflows[1], &workflows[2], &workflows[3], &workflows[4], &workflows[5], &workflows[6], &workflows[7], &workflows[8], &workflows[9], &workflows[10], &workflows[11], &workflows[12], &workflows[13], &workflows[14]); err != nil {
-		return nil, err
-	}
-	counters["active"] = active
-	counters["restore_offered"], counters["restore_selected"] = offered, selected
-	counters["restore_previewed"], counters["restore_write_attempt"] = previewed, attempted
-	counters["restore_mismatch"] = mismatch
-	for i, name := range []string{"job_offered", "job_listed", "job_revised", "job_changed", "job_stable", "job_miss", "job_retry", "job_stale", "job_matched", "job_denied", "handoff_ssh_offered", "handoff_ssh_joined", "handoff_mcp_offered", "handoff_mcp_joined", "handoff_review_complete"} {
-		counters[name] = workflows[i]
-	}
-	classifications := map[string]int{"unknown": 0, "automation": 0, "suspected_agent": 0}
-	rows, err := value.DB.QueryContext(ctx, "SELECT classification,COUNT(*) FROM sessions GROUP BY classification")
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var key string
-		var count int
-		if err := rows.Scan(&key, &count); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		classifications[key] = count
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-	groups := map[string]map[string]int{}
-	for name, query := range map[string]string{
-		"states":    "SELECT state,COUNT(*) FROM sessions GROUP BY state",
-		"protocols": "SELECT transport,COUNT(*) FROM sessions GROUP BY transport",
-	} {
-		items := map[string]int{}
-		groupRows, err := value.DB.QueryContext(ctx, query)
+	var counters map[string]int
+	var groups map[string]map[string]int
+	var timeline []map[string]any
+	err := value.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		counters, groups, err = dashboardCounts(ctx, tx, now)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		for groupRows.Next() {
-			var key string
-			var count int
-			if err := groupRows.Scan(&key, &count); err != nil {
-				groupRows.Close()
-				return nil, err
-			}
-			items[key] = count
-		}
-		err = groupRows.Err()
-		groupRows.Close()
-		if err != nil {
-			return nil, err
-		}
-		groups[name] = items
-	}
-	timeline := []map[string]any{}
-	rows, err = value.DB.QueryContext(ctx, "SELECT CAST(created/3600 AS INTEGER)*3600 AS hour,COUNT(*) FROM events WHERE created>? GROUP BY hour ORDER BY hour", now-86400)
+		timeline, err = dashboardTimeline(ctx, tx, now-86400)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var hour int64
-		var count int
-		if err := rows.Scan(&hour, &count); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		timeline = append(timeline, map[string]any{"hour": hour, "count": count})
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
+	coverage := map[string]int{"events_retained": counters["events"], "risk_assessed": counters["risk_assessed"]}
+	delete(counters, "events")
+	delete(counters, "agent_events")
+	delete(counters, "risk_assessed")
 	sensors := []map[string]any{}
-	rows, err = value.DB.QueryContext(ctx, "SELECT id,last_seen,pending FROM sensors ORDER BY id")
+	rows, err := value.DB.QueryContext(ctx, "SELECT id,last_seen,pending FROM sensors ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -839,8 +756,8 @@ func (value *Store) Overview(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"counters": counters, "classifications": classifications, "policy": policy,
-		"states": groups["states"], "protocols": groups["protocols"], "timeline": timeline, "sensors": sensors,
+	return map[string]any{"counters": counters, "classifications": groups["classification"], "policy": policy,
+		"states": groups["state"], "protocols": groups["protocol"], "timeline": timeline, "sensors": sensors, "coverage": coverage,
 		"recent": recent, "llm_calls_today": calls, "server_time": now}, nil
 }
 

@@ -275,6 +275,10 @@ function renderOverview(data) {
   }
   renderOperationalSummary(data);
   $("sessions-count").textContent = num(data.counters.sessions); $("events-count").textContent = num(data.counters.interactions);
+  if (data.coverage) {
+    const { risk_assessed, events_retained } = data.coverage;
+    $("event-coverage").textContent = `风险评估覆盖 ${num(risk_assessed)} / ${num(events_retained)} 条留存事件`;
+  }
   $("planted-count").textContent = num(data.counters.planted || data.counters.credential_uses || 0);
   $("alerts-open-count").textContent = num(data.counters.alerts_open || 0);
   $("planted-metric").classList.toggle("hot", (data.counters.planted || data.counters.credential_uses || 0) > 0);
@@ -531,7 +535,18 @@ async function loadAudit() {
 async function refresh() {
   if (!state.token || state.refreshing) return;
   state.refreshing = true;
-  try { renderOverview(await json("/api/v1/overview")); if (state.tab === "sessions" && !$("session-rows").contains(document.activeElement)) { await loadSessions(); if (!$("ssh-connections").contains(document.activeElement)) await loadSSHConnections(); if (!$("activity-groups").contains(document.activeElement)) await loadActivityGroups(); } else if (state.tab === "agents") await loadAgentWorkspace(); }
+  try {
+    if (state.tab === "overview") {
+      const data = await json("/api/v1/overview");
+      if (state.tab === "overview") renderOverview(data);
+    } else if (state.tab === "sessions" && !$("session-rows").contains(document.activeElement)) {
+      await loadSessions();
+      if (!$("ssh-connections").contains(document.activeElement)) await loadSSHConnections();
+      if (!$("activity-groups").contains(document.activeElement)) await loadActivityGroups();
+    } else if (state.tab === "agents") {
+      await loadAgentWorkspace();
+    }
+  }
   catch (error) { notify(error.message, true); }
   finally { state.refreshing = false; }
 }

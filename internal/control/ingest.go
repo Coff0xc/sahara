@@ -23,6 +23,7 @@ type heartbeatInput struct {
 	Pending  int                         `json:"pending"`
 	Terminal *TerminalMetrics            `json:"terminal"`
 	Workflow *model.WorkflowCapabilities `json:"workflow"`
+	Queue    *model.QueueUsage           `json:"queue,omitempty"`
 }
 
 func (value *Server) interact(writer http.ResponseWriter, request *http.Request) {
@@ -120,6 +121,7 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 	if err != nil {
 		switch {
 		case errors.Is(err, engine.ErrCapacity):
+			value.eventCapacity.Add(1)
 			writer.Header().Set("Retry-After", "60")
 			api.Error(writer, http.StatusServiceUnavailable, "capacity_reached")
 		case errors.Is(err, engine.ErrConflict), errors.Is(err, engine.ErrDuplicateContent):
@@ -180,6 +182,7 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 	}
 	if !validSensorID(input.SensorID) || input.Pending < 0 || input.Pending > 200000 ||
 		(input.Terminal != nil && !input.Terminal.valid()) ||
+		(input.Queue != nil && !validQueueUsage(*input.Queue, input.Pending, time.Now())) ||
 		(input.Workflow != nil && !validWorkflowCapabilities(input.SensorID, *input.Workflow)) {
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
@@ -203,7 +206,7 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 			return
 		}
 	}
-	if input.Workflow != nil && !registered {
+	if (input.Workflow != nil || input.Queue != nil) && !registered {
 		api.Error(writer, http.StatusForbidden, "node_identity_mismatch")
 		return
 	}
@@ -222,6 +225,7 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 	}
 	if registered {
 		value.terminalMu.Lock()
+		value.recordQueueUsage(input.SensorID, input.Queue, time.Now())
 		if input.Workflow != nil {
 			value.workflows[input.SensorID] = workflowSample{WorkflowCapabilities: *input.Workflow, Seen: time.Now()}
 		} else {

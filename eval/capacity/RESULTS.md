@@ -1,0 +1,64 @@
+# v2.14.0 容量与恢复验证 / Capacity and recovery
+
+2026-12-23 UTC · 全合成数据 · loopback only · schema 15 → 16
+
+## 复现 / Reproduce
+
+```bash
+bash eval/capacity/compare.sh /tmp/sahara-capacity-results
+go run ./eval/capacity -recovery 1000
+```
+
+本次基线为 `d383c0e`。两版在同一 Cloud Linux x86-64 环境顺序运行，共享 AMD EPYC 9V74、4 vCPU 配额、32 GiB 内存上限及本地 overlayfs，Go 1.27.5，`GOMAXPROCS=4`。两版使用同一时间锚点、同一 SQLite WAL/FULL 持久化配置和相同夹具。每会话一个留存事件，约 0.5% 带工作流入口，约 0.5% 带扫描器标记，时间戳从同一锚点按固定间隔向过去分布。各轮先预热，再分别进行 25 次不并发写入的总览和指标请求。随后由 4 个并行客户端写入 1,200 个注册节点 HTTP 观测，另有客户端每 100 ms 尝试依序请求同两个读接口。各请求均经真实控制 HTTP handler，使用回环连接和新建本地数据库。CI 跑较小的回归夹具。
+
+Each latency cell is p50/p95/p99 in milliseconds. Read latency includes HTTP response transfer. Write latency includes arrival at the hub, SQLite commit and acknowledgement. Throughput counts acknowledged writes. Memory reports sampled Go heap during the mixed phase. SQLite pages, RSS, remote TLS, encrypted evidence, denser workflows and multiple hubs require separate measurement.
+
+## 空闲读接口 / Idle read endpoints
+
+| 预置会话 | 构建 | 总览 p50/p95/p99 | 指标 p50/p95/p99 |
+|---:|---|---:|---:|
+| 1,000 | baseline | 6.79/10.94/15.31 | 6.24/12.76/12.92 |
+| 1,000 | current | 2.63/4.04/4.13 | 1.68/3.40/3.64 |
+| 10,000 | baseline | 41.94/59.25/133.32 | 44.07/68.07/86.18 |
+| 10,000 | current | 8.19/9.31/10.19 | 6.70/8.38/8.92 |
+| 50,000 | baseline | 215.55/300.56/301.85 | 217.79/264.07/264.22 |
+| 50,000 | current | 33.63/36.62/72.84 | 31.29/35.41/47.22 |
+| 100,000 | baseline | 469.63/512.64/553.46 | 473.00/545.80/576.48 |
+| 100,000 | current | 63.16/79.99/83.73 | 62.70/67.80/70.82 |
+
+## 并发读写 / Mixed HTTP load
+
+| 预置会话 | 构建 | 写入 p50/p95/p99 ms | 总览 p50/p95/p99 ms (n) | 指标 p50/p95/p99 ms (n) | 写入/s | Mutex / BEGIN 均值 ms | Go heap MiB | DB MiB |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | baseline | 4.36/8.82/13.94 | 18.23/28.92/28.92 (14) | 15.24/21.29/21.29 (14) | 894.6 | 1.455 / 0.017 | 3.88 | 2.41 |
+| 1,000 | current | 6.12/9.76/13.93 | 10.38/19.05/19.05 (18) | 6.74/12.23/12.23 (18) | 674.3 | 1.990 / 0.019 | 4.00 | 2.44 |
+| 10,000 | baseline | 5.05/9.67/23.69 | 66.14/148.10/148.10 (13) | 62.96/81.57/81.57 (13) | 732.8 | 1.765 / 0.030 | 4.16 | 7.05 |
+| 10,000 | current | 5.06/8.23/12.47 | 15.47/48.20/48.20 (16) | 10.33/50.40/50.40 (16) | 793.8 | 1.650 / 0.019 | 3.99 | 7.09 |
+| 50,000 | baseline | 5.93/11.03/15.49 | 227.88/319.13/319.13 (6) | 296.14/321.81/321.81 (6) | 651.3 | 2.050 / 0.020 | 4.31 | 27.89 |
+| 50,000 | current | 5.63/9.99/13.27 | 46.88/70.56/70.56 (17) | 43.32/87.49/87.49 (17) | 693.1 | 1.915 / 0.025 | 4.55 | 27.95 |
+| 100,000 | baseline | 6.80/13.30/18.56 | 507.63/643.92/643.92 (5) | 471.82/678.92/678.92 (5) | 559.6 | 2.411 / 0.022 | 5.27 | 54.15 |
+| 100,000 | current | 6.10/10.52/14.47 | 91.93/106.48/106.48 (11) | 89.14/103.58/103.58 (11) | 663.0 | 1.997 / 0.020 | 5.15 | 54.22 |
+
+混合读的样本数由持续写入时长决定。n 较小的 p95/p99 接近实测最大值，适合作为回归记录。Mutex 是库内写互斥等待，BEGIN 包括从连接池取得连接和 SQLite 取得事务。迁移后小规模写入增加了同步维护计数的成本，100,000 会话下写吞吐和尾延迟都改善。指标保留原有工作流口径，重建耗时随相关证据数量变化。
+
+## 断连与恢复 / Outage and recovery
+
+- 真实回环连接被断开时入队 1,000 条，达到上限后拒绝新的记录并允许已留存 ID 重试。关闭并重开采集器后仍有 1,000 条。
+- 重连后，积压在 2.72 秒排空，约 368.1 条/秒，同时确认 588 条持续写入。预先在中心确认一条仍在队列中的事件模拟 ACK 丢失，按事件 ID 核对后缺失 0、重复 0。
+- 独立容量测试中，中心满额时已接纳事件可重放，新事件返回 503 和 `Retry-After`。按留存期清理 99 条后，原被拒事件使用相同 ID 提交成功。另有测试逐字段核对增量及原始查询，覆盖 schema 15 回填、乱序、重复、事务回滚、级联删除、清理和重启。
+
+The outage test verifies the durable collector queue and real control endpoint. It uses ordinary synthetic records, a single hub, one HTTP collector and concurrent live traffic. The existing Compose acceptance suite exercises two-node TLS and outage behavior. Capacity for mixed SSH/MCP evidence workloads, cross-region failover and concurrent backups remains deployment-specific.
+
+## 初始部署范围 / Starting deployment envelope
+
+| 项目 | 初始范围 |
+|---|---|
+| 中心与存储 | 单中心、SQLite WAL 与本地持久卷。升级前保留 schema 15 备份，先升级控制面，再升级采集器。 |
+| 留存预算 | 在当前 100,000 事件默认上限下，按 80,000 条留存预警并核对高峰期实际留存。平均接纳速率 × 留存秒数应低于预警容量，预留空间给突发与补传。 |
+| 入口压测 | 将 50–100 条/秒作为同等资源和同类夹具的首轮压测负载。正常速率依留存和磁盘预算确定。 |
+| 补传假设 | 先提供至少 1,000 条普通 lane 的可用空间，按峰值 × 目标断线时长计算生产上限，同时核对独立 SSH 生命周期 lane。 |
+| 运维信号 | 监控剩余容量、预计耗尽时间、最老待发年龄、拒收和补传失败。剩余容量低或年龄持续上升时，根据留存策略清理并保留必要的审计与证据。 |
+
+The deployment figures set initial test targets. Validate peak and sustained throughput, node-local queue storage, clock synchronization and retention with the organization’s own event shape and recovery objective. With 80,000 events and seven-day retention, one hub can average about 0.13 accepted events/s across that period before exceeding the 80% budget. Isolate independent deployments where region-specific retention or residency demands it.
+
+指标字段见 [指标字典](../../docs/metrics.md)。

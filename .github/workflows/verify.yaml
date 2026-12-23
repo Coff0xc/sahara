@@ -24,6 +24,10 @@ jobs:
           go test ./...
           go test -race ./...
           go vet ./...
+      - name: Capacity and disconnected replay smoke
+        run: |
+          go run ./eval/capacity -sizes 1000 -reads 3 -writes 40
+          go run ./eval/capacity -recovery 50
       - name: Coverage
         run: go test -coverprofile=coverage.out ./...
       - name: Staticcheck
@@ -108,7 +112,7 @@ jobs:
       - name: Container build and Compose validation
         run: |
           # Legacy acceptance tests name 2.0.0 explicitly; all tags refer to this build.
-          docker build -t sahara:2.13.0-dev -t sahara:2.10.1 -t sahara:2.5.0 -t sahara:2.0.0 .
+          docker build -t sahara:2.14.0-dev -t sahara:2.10.1 -t sahara:2.5.0 -t sahara:2.0.0 .
           cp /dev/null .env
           fixture_env="$RUNNER_TEMP/sahara-v24/compose.env"
           docker compose --env-file "$fixture_env" config --quiet

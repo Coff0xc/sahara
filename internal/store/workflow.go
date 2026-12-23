@@ -21,6 +21,15 @@ connections(origin,destination) AS (
  FROM connections JOIN neighborhood n ON origin=n.id OR destination=n.id
 ) `
 
+// Keep this exact predicate shared with the partial index. It selects a
+// superset of workflow evidence before checking scanner/trace session context.
+const workflowTargetCandidates = "target IN ('" + job.Open + "','" + job.List + "','" +
+	job.Preview + "','" + job.Submit + "','" + job.Receipt + "')"
+
+const workflowEvidenceCandidates = workflowTargetCandidates + `
+ OR instr(signals,'"workflow_entry_display"') OR instr(signals,'"workflow_entry_not_sampled"')
+ OR instr(signals,'"scanner"') OR instr(signals,'"agent_trace"')`
+
 func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflow.Task, error) {
 	rows, err := tx.QueryContext(ctx, workflowReach+`
  SELECT e.id,e.session_id,s.transport,e.seq,e.created,e.target,e.signals,e.response,
@@ -29,10 +38,14 @@ func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflo
         s.sensor_id,COALESCE(v.node_id,''),COALESCE(r.decision,'')
  FROM events e JOIN sessions s ON s.id=e.session_id
  LEFT JOIN event_evidence v ON v.event_id=e.id LEFT JOIN event_risk r ON r.event_id=e.id
- WHERE (e.target IN (?2,?3,?4,?5,?6) OR instr(e.signals,'"workflow_entry_display"') OR instr(e.signals,'"workflow_entry_not_sampled"') OR (
-  (instr(e.signals,'"scanner"') OR instr(e.signals,'"agent_trace"')) AND EXISTS (
-   SELECT 1 FROM events w WHERE w.session_id=e.session_id AND w.target IN (?2,?3,?4,?5,?6))))
- AND (?1='' OR e.session_id IN (SELECT id FROM neighborhood))
+ WHERE e.id IN (
+  SELECT id FROM events WHERE (`+workflowEvidenceCandidates+`)
+   AND (?1='' OR session_id IN (SELECT id FROM neighborhood))
+   AND ((`+workflowTargetCandidates+`) OR instr(signals,'"workflow_entry_display"') OR
+    instr(signals,'"workflow_entry_not_sampled"') OR EXISTS (
+     SELECT 1 FROM events w WHERE w.session_id=events.session_id AND w.target IN (?2,?3,?4,?5,?6)
+    ))
+ )
  ORDER BY e.created,e.session_id,e.seq`, session, job.Open, job.List, job.Preview, job.Submit, job.Receipt)
 	if err != nil {
 		return nil, err

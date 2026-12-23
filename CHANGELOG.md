@@ -7,6 +7,12 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ## [Unreleased]
 
+### v2.14.0 development
+
+- Preregister independent protocol comparisons and add signed outcome scoring plus bilingual analyst trial materials.
+- Split metrics from the overview and maintain normal event and dashboard counts transactionally in schema 16.
+- Publish collector queue and capacity telemetry and add reproducible synthetic load and recovery checks.
+
 ### v2.13.0 development
 
 - Compile versioned read-only workflows with synthetic templates, offline preview, per-node canaries and audited rollback.

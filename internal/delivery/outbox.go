@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/model"
@@ -54,10 +55,11 @@ func (value *StoredRecordError) Error() string { return "invalid stored observat
 func (value *StoredRecordError) Unwrap() error { return value.Err }
 
 type Outbox struct {
-	DB    *sql.DB
-	Path  string
-	Limit int
-	mu    sync.Mutex
+	DB      *sql.DB
+	Path    string
+	Limit   int
+	mu      sync.Mutex
+	refused atomic.Uint64
 }
 
 func OpenOutbox(ctx context.Context, path string, limit int) (*Outbox, error) {
@@ -200,6 +202,7 @@ func (value *Outbox) Put(ctx context.Context, observation model.Observation) err
 			return err
 		}
 		if existing == 0 {
+			value.refused.Add(1)
 			return ErrQueueFull
 		}
 	}
@@ -254,6 +257,18 @@ func (value *Outbox) Pending(ctx context.Context) (int, error) {
 	var count int
 	err := value.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM outbox").Scan(&count)
 	return count, err
+}
+
+// Usage reads both lanes from a single snapshot, independent of payload size.
+func (value *Outbox) Usage(ctx context.Context) (model.QueueUsage, error) {
+	result := model.QueueUsage{Capacity: value.Limit, Refused: value.refused.Load()}
+	err := value.DB.QueryRowContext(ctx, `
+ SELECT (SELECT COUNT(*) FROM outbox WHERE lane='ordinary'),
+ (SELECT COALESCE(CAST(MIN(created) AS INTEGER),0) FROM outbox WHERE lane='ordinary'),
+ (SELECT COUNT(*) FROM outbox WHERE lane='lifecycle'),
+ (SELECT COALESCE(CAST(MIN(created) AS INTEGER),0) FROM outbox WHERE lane='lifecycle')`).
+		Scan(&result.Ordinary.Depth, &result.Ordinary.Oldest, &result.Lifecycle.Depth, &result.Lifecycle.Oldest)
+	return result, err
 }
 
 func (value *Outbox) Stats(ctx context.Context) (QueueStats, error) {

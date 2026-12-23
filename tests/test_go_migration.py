@@ -178,7 +178,7 @@ def test_python_schema2_data_credentials_evidence_audit_and_rollback(
     run(go_binary, tmp_path, env, "verify-audit")
     with sqlite3.connect(settings.state_dir / "control.db") as db:
         # Go migrates to its current schema; tracks internal/store.SchemaVersion.
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 15
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 16
     port = free_port()
     with (
         service(go_binary, tmp_path, env, "control", port),
@@ -205,7 +205,7 @@ def test_python_schema2_data_credentials_evidence_audit_and_rollback(
             "credential_uses", "alerts_open", "active",
         }
         assert overview["counters"] == old_overview["counters"] | expected_new
-        assert overview["build"] == {"version": "2.13.0-dev", "database_schema": 15}
+        assert overview["build"] == {"version": "2.14.0-dev", "database_schema": 16}
         for field in ("states", "protocols", "timeline", "sensors"):
             assert overview[field] == old_overview[field]
         replay = current.post(

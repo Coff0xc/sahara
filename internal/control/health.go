@@ -51,19 +51,14 @@ func (value *Server) ready(writer http.ResponseWriter, request *http.Request) {
 }
 
 func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) {
-	overview, err := value.Store.Overview(request.Context())
+	now := time.Now()
+	usage, err := value.Store.CenterUsage(request.Context(), now)
 	if err != nil {
 		value.storageError(writer, err)
 		return
 	}
 	registered, err := value.Registry.List(request.Context())
 	if err != nil {
-		value.storageError(writer, err)
-		return
-	}
-	counters := overview["counters"].(map[string]int)
-	var agentEvents int
-	if err := value.Store.DB.QueryRowContext(request.Context(), "SELECT COUNT(*) FROM agent_events").Scan(&agentEvents); err != nil {
 		value.storageError(writer, err)
 		return
 	}
@@ -99,12 +94,12 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 	lines := []string{
 		"# HELP sahara_interactions_retained Retained session interaction count.",
 		"# TYPE sahara_interactions_retained gauge",
-		"sahara_interactions_retained " + strconv.Itoa(counters["interactions"]),
+		"sahara_interactions_retained " + strconv.Itoa(usage.Interactions),
 		"# TYPE sahara_sessions_retained gauge",
-		"sahara_sessions_retained " + strconv.Itoa(counters["sessions"]),
+		"sahara_sessions_retained " + strconv.Itoa(usage.Sessions),
 		"# HELP sahara_agent_events_retained Retained internal Agent event count.",
 		"# TYPE sahara_agent_events_retained gauge",
-		"sahara_agent_events_retained " + strconv.Itoa(agentEvents),
+		"sahara_agent_events_retained " + strconv.Itoa(usage.AgentEvents),
 		"# TYPE sahara_auth_failures_total counter",
 		"sahara_auth_failures_total " + strconv.FormatUint(value.authFailed.Load(), 10),
 		"# TYPE sahara_storage_failures_total counter",
@@ -127,7 +122,7 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 		"# HELP sahara_node_ssh_lifecycle_remaining Available stage events limited by both the node and global capacities.",
 		"# TYPE sahara_node_ssh_lifecycle_remaining gauge",
 		"# TYPE sahara_llm_calls_today gauge",
-		"sahara_llm_calls_today " + strconv.Itoa(overview["llm_calls_today"].(int)),
+		"sahara_llm_calls_today " + strconv.Itoa(usage.CallsToday),
 		"# TYPE sahara_nodes_registered gauge",
 		"sahara_nodes_registered " + strconv.Itoa(len(registered)),
 		"# TYPE sahara_node_online gauge",
@@ -142,7 +137,7 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 	for _, status := range []string{"pending", "sending", "delivered", "dead_letter", "canceled", "replay_approval", "retraction_pending", "retracted", "retraction_failed"} {
 		lines = append(lines, fmt.Sprintf("sahara_notification_deliveries{status=%q} %d", status, notificationCounts[status]))
 	}
-	now := time.Now()
+	lines = append(lines, value.capacityMetricLines(usage, registered, now)...)
 	for _, item := range registered {
 		nodeID, _ := item["id"].(string)
 		online, _ := item["online"].(bool)

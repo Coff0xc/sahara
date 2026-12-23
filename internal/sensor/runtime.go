@@ -66,6 +66,7 @@ type heartbeatInput struct {
 	Pending  int                         `json:"pending"`
 	Terminal *Metrics                    `json:"terminal,omitempty"`
 	Workflow *model.WorkflowCapabilities `json:"workflow,omitempty"`
+	Queue    *model.QueueUsage           `json:"queue,omitempty"`
 }
 
 // ScenarioRoute is a declared downstream target. Virtual clients may only
@@ -87,6 +88,7 @@ type Runtime struct {
 	Limiter                    *delivery.RateLimiter
 	Metrics                    Metrics
 	Failures                   atomic.Uint64
+	replayFailures             atomic.Uint64
 	BlockedCount               atomic.Uint64
 	Inflight                   atomic.Int64
 	LastError                  atomic.Value `json:"-"`
@@ -394,17 +396,22 @@ func (value *Runtime) Synchronize(ctx context.Context) error {
 		return err
 	}
 	defer value.releaseOperation()
-	pending, err := value.Outbox.Pending(ctx)
+	usage, err := value.Outbox.Usage(ctx)
 	if err != nil {
 		return err
 	}
+	pending := usage.Ordinary.Depth + usage.Lifecycle.Depth
 	var terminal *Metrics
 	if strings.HasSuffix(value.Config.SensorID, "-ssh") {
 		snapshot := value.MetricsSnapshot()
 		terminal = &snapshot
 	}
-	writeHeartbeat := func(pending int) error {
-		input := heartbeatInput{SensorID: value.Config.SensorID, Pending: pending, Terminal: terminal}
+	writeHeartbeat := func(usage model.QueueUsage) error {
+		input := heartbeatInput{SensorID: value.Config.SensorID, Pending: usage.Ordinary.Depth + usage.Lifecycle.Depth, Terminal: terminal}
+		if value.Config.NodeID != "" {
+			usage.ReplayFailure = value.replayFailures.Load()
+			input.Queue = &usage
+		}
 		if value.WorkflowBuild != "" && value.Config.NodeID != "" && (terminal != nil || strings.HasSuffix(value.Config.SensorID, "-http")) {
 			enabled := value.Config.HTTPJobEnabled
 			if terminal != nil {
@@ -421,7 +428,7 @@ func (value *Runtime) Synchronize(ctx context.Context) error {
 		_, err = value.controlRequest(ctx, http.MethodPost, "/internal/v1/heartbeat", heartbeat)
 		return err
 	}
-	if err := writeHeartbeat(pending); err != nil {
+	if err := writeHeartbeat(usage); err != nil {
 		return err
 	}
 	policyBody, err := value.controlRequest(ctx, http.MethodGet, "/internal/v1/policy", nil)
@@ -481,13 +488,14 @@ func (value *Runtime) Synchronize(ctx context.Context) error {
 	value.controlRefreshes.Add(1)
 	// Updating policy before replay lets a throttled evidence endpoint recover a paused node.
 	flushErr := value.flushLocked(ctx)
-	remaining, err := value.Outbox.Pending(ctx)
+	current, err := value.Outbox.Usage(ctx)
 	if err != nil {
 		return errors.Join(flushErr, err)
 	}
+	remaining := current.Ordinary.Depth + current.Lifecycle.Depth
 	var heartbeatErr error
-	if remaining != pending {
-		heartbeatErr = writeHeartbeat(remaining)
+	if remaining != pending || (flushErr != nil && value.Config.NodeID != "") {
+		heartbeatErr = writeHeartbeat(current)
 	}
 	if terminal != nil {
 		terminalErr := value.writeTerminalHealth(ctx, remaining)
@@ -694,6 +702,7 @@ func (value *Runtime) replayLocked(ctx context.Context, target uuid.UUID) (model
 				return model.Reply{}, false, errors.Join(replayErr, err)
 			}
 			attempts++
+			value.replayFailures.Add(1)
 			if deferErr := value.deferPayload(ctx, stored.ID, 0); deferErr != nil {
 				return model.Reply{}, false, errors.Join(replayErr, err, deferErr)
 			}
@@ -707,6 +716,7 @@ func (value *Runtime) replayLocked(ctx context.Context, target uuid.UUID) (model
 		attempts++
 		reply, err := value.exchange(ctx, observation)
 		if err != nil {
+			value.replayFailures.Add(1)
 			replayErr = errors.Join(replayErr, err)
 			var status *controlclient.StatusError
 			var stored *delivery.StoredRecordError
