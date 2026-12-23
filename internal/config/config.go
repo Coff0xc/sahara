@@ -57,6 +57,7 @@ type Config struct {
 	SSHLifecycleMaxEventsPerNode int
 	SpoolLimit                   int
 	RequestsPerMinute            int
+	NotificationPerMinute        int
 	MCPEnabled                   bool
 	MCPRestoreEnabled            bool
 	HTTPJobEnabled               bool
@@ -105,6 +106,7 @@ func Defaults() Config {
 		SSHLifecycleMaxEventsPerNode: 100000,
 		SpoolLimit:                   10000,
 		RequestsPerMinute:            120,
+		NotificationPerMinute:        30,
 		SSHConnections:               64,
 		SSHIdleSeconds:               300,
 		SSHSessionSeconds:            1800,
@@ -203,6 +205,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_MAX_EVENTS": &value.MaxEvents, "TRAP_SPOOL_LIMIT": &value.SpoolLimit,
 		"TRAP_SSH_LIFECYCLE_MAX_EVENTS":          &value.SSHLifecycleMaxEvents,
 		"TRAP_SSH_LIFECYCLE_MAX_EVENTS_PER_NODE": &value.SSHLifecycleMaxEventsPerNode,
+		"TRAP_NOTIFICATION_PER_MINUTE":           &value.NotificationPerMinute,
 		"TRAP_REQUESTS_PER_MINUTE":               &value.RequestsPerMinute,
 		"TRAP_SSH_CONNECTIONS":                   &value.SSHConnections, "TRAP_SSH_IDLE_SECONDS": &value.SSHIdleSeconds,
 		"TRAP_SSH_SESSION_SECONDS": &value.SSHSessionSeconds, "TRAP_SSH_PORT": &value.SSHPort,
@@ -280,7 +283,8 @@ func (value Config) Validate() error {
 	if value.RetentionDays < 1 || value.RetentionDays > 365 ||
 		value.MaxEvents < 100 || value.MaxEvents > 10000000 ||
 		value.SpoolLimit < 10 || value.SpoolLimit > 100000 ||
-		value.RequestsPerMinute < 1 || value.RequestsPerMinute > 10000 {
+		value.RequestsPerMinute < 1 || value.RequestsPerMinute > 10000 ||
+		value.NotificationPerMinute < 1 || value.NotificationPerMinute > 600 {
 		return errors.New("configured capacity or rate limit is outside its supported range")
 	}
 	if value.SSHPort < 1 || value.SSHPort > 65535 || value.HTTPPort < 1 || value.HTTPPort > 65535 ||

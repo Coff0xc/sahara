@@ -40,3 +40,21 @@ python3 eval/siem/receiver.py --database /tmp/sahara-local-siem.db < /tmp/sahara
 示例接收器用 `(stream_id,event.id)` 去重，可接受乱序分页。第二次导入报告重复。生产接收端应独立保存游标和处理缺口。普通巡检在端到端回归中保留低风险口径，有效权限拒绝保留 `validated_write_denied`、`permission-risk-v1` 与 `rejected_unchanged`。在 ECS 平台建立 `sahara.*` 模板后，将 `events[]` 中各条对象入库。
 
 版本 1 允许添加可选字段，接收端应忽略未知字段。改名、移除字段、修改枚举语义或改变游标解释时使用新的 schema 版本并并行提供迁移期。保留原事件 ID 与旧导出兼容。
+
+## 通知策略与处置 / Notification policy and response
+
+- 同连接器版本、同节点、同一诱饵及发布代次的命中在 30 秒 UTC 窗口聚合。首个通知保留原投递 ID，窗口结束后尝试发送。多条命中时，原 v1 通知信封增加可选 `aggregation.event_count`、`window_start` 和 `window_end`。一旦开始投递，聚合内容冻结。权限告警、Agent 评估和撤回不参加此聚合。
+- 每个连接器每 UTC 分钟默认最多 30 次尝试，`TRAP_NOTIFICATION_PER_MINUTE` 可调。暂缓工作仍在原队列中，连接器之间独立计额。后台每秒最多发起一次投递，应按全中心速率配置目标。限频、先前失败及窗口结束时间都可能使发出顺序与事件顺序不同。
+- 重试保持相同投递 ID、事件 ID 和正文。每次传输仍计算现有请求签名。网络故障、HTTP 408／429／5xx 按退避重试，采用有效的 `Retry-After`，上限一小时。永久错误或耗尽八次尝试进入死信。审批后的重放仍沿用原 ID。接收端应幂等，也应兼容可选聚合字段。
+- 中心最多保留 100,000 条尚未结算的通知工作，包括死信。满额时新增投递可能省略，`sahara_notification_omitted_total{reason="capacity"}` 记录被省略的连接器投递数。底层事件、风险、调查证据和脱敏导出独立保留。省略项可通过事件流补齐到接收端，无法直接按通知投递 ID 重放。
+- 处理异常时先看失败积压、限频暂缓、最老失败年龄和送达延迟。核对目标可用性、证书和密钥，恢复后等待自动重试，再审批仍需要重放的死信。按入口峰值与断线时长安排队列预算。若平台需要长时断线后完整补齐，保留独立事件流游标及接收确认点。
+
+The controlled TLS receiver test persists a delivery, responds with HTTP 503, accepts a newer delivery first, then deduplicates the original retry. It checks identical signed bodies, rate-budget persistence, failed backlog and latency metrics. SQLite tests separately exercise grouping and capacity omissions while preserving the underlying evidence. The local receiver command above exercises out-of-order ECS pages and duplicates. Production webhooks retain the existing DNS, destination and approval controls.
+
+回归命令 / Regression commands
+
+```sh
+go test ./internal/control ./internal/engine ./internal/store
+go test -v ./internal/notify -run TestRateLimitedReceiverAcceptsOutOfOrderAndRetriesFrozenAggregation
+python -m pytest tests/test_siem_receiver.py
+```

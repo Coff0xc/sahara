@@ -1104,6 +1104,7 @@ async function loadOperations(){
  row.append(body,actions);$("connector-list").append(row);}
  $("delivery-counts").textContent=Object.entries(deliveries.counts).map(([key,count])=>(operationLabels[key]||key)+" "+count).join(" · ")||"暂无外送事件。连接器获批后，新告警会自动进入队列。";
  $("delivery-rows").replaceChildren();for(const item of deliveries.items){const row=node("tr"),identity=node("td"),actions=node("td");identity.append(node("code",item.event_id),node("small",item.connector_id));
+ if(item.event_count>1)identity.append(node("small",`聚合 ${num(item.event_count)} 条事件`));
  if(item.status==="dead_letter")actions.append(actionButton("申请重放",async()=>{await json("/api/v1/deliveries/"+encodeURIComponent(item.id)+"/replay",{method:"POST"});await loadOperations();}));
  if(item.status==="replay_approval"){for(const [label,action] of [["批准重放","replay"],["驳回重放","reject"]])actions.append(actionButton(label,async()=>{await approvalRequest("/api/v1/approvals/deliveries/"+encodeURIComponent(item.id)+"/"+action,{});await loadOperations();}));}
  if(!item.retraction_of&&!["canceled","retraction_pending","retracted","retraction_failed"].includes(item.status))actions.append(actionButton(item.status==="delivered"?"发送撤回通知":"撤销投递",async()=>{await json("/api/v1/deliveries/"+encodeURIComponent(item.id)+"/cancel",{method:"POST"});await loadOperations();}));

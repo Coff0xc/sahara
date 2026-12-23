@@ -126,12 +126,12 @@ curl --fail-with-body -X PUT 'https://control.example/api/v1/policy' \
 | GET /api/v1/decoys/{id}/hits、PUT /api/v1/decoy-hits/{id} | 管理员 | 查询命中，并将 disposition 标记为 benign、malicious 或 unknown。 |
 | PUT /api/v1/decoys/{id}/publication | 管理员 | body 含 discoverable 布尔值和 expected_version。 |
 | GET /api/v1/connectors、PUT /api/v1/connectors/{id}、POST /api/v1/connectors/{id}/revoke | 管理员 | 查看/保存/撤销通知连接器；受输入校验与允许 CIDR 策略限制。 |
-| GET /api/v1/deliveries、POST /api/v1/deliveries/{id}/{action}（action=replay 或 cancel） | 管理员 | 查看队列和统计、重放或取消。写调用成功不表示目标系统已经接收。 |
+| GET /api/v1/deliveries、POST /api/v1/deliveries/{id}/{action}（action=replay 或 cancel） | 管理员 | 查看队列、聚合事件数 `event_count`、统计、重放或取消。写调用成功不表示目标系统已经接收。 |
 | GET /api/v1/approvals、POST /api/v1/approvals/connectors/{id}/{action}（action=approve 或 reject） | 审批 token | 查询待审批并批准/拒绝连接器操作。 |
 | POST /api/v1/approvals/deliveries/{id}/{action}（action=replay 或 reject） | 审批 token | 批准/拒绝通知重放。 |
 | GET /api/v1/audit | 管理员 | 校验 HMAC 审计链并返回审计条目；属于敏感元数据读取。 |
 
-decoys、connectors、deliveries 当前没有统一 limit/offset 参数，不能假定支持分页。运营容量错误可能为 503 operation_capacity，状态冲突为 409 operation_conflict。连接器保存时要求 HTTPS URL 和 32–256 字符 secret；连接器目标受 DNS/IP allow policy 限制，保存后进入待审批状态。通知相关能力边界见 [产品能力说明](product-capabilities.md)。
+decoys、connectors、deliveries 当前没有统一 limit/offset 参数，不能假定支持分页。运营容量错误可能为 503 operation_capacity，状态冲突为 409 operation_conflict。连接器保存时要求 HTTPS URL 和 32–256 字符 secret；连接器目标受 DNS/IP allow policy 限制，保存后进入待审批状态。通知相关能力边界见 [产品能力说明](product-capabilities.md)。告警通知的容量、去重及失败恢复见 [SIEM 与通知运维](siem-export.md)。
 
 ## 节点内部 API
 
@@ -177,4 +177,4 @@ v2.12.0 开发版在会话分析、调查包、事件导出和告警列表中提
 
 `GET /api/v1/sessions/{id}/analysis` provides retained task events, event and session identifiers, sensor identity, permission-risk rule version and scenario version where available. A verified edge requires retained issuance and redemption records. A shared-source session appears as a weak association and never supplies an upstream event. The signed investigation report preserves this provenance and rule version. The workspace downloads the original signed response only while the originating view remains active. Verify the report with `sahara verify-report` and the original center audit configuration.
 
-The v2.14 development build advances the database to schema 16 and reports retained risk-assessment coverage under `overview.coverage`. Use a schema 15 backup to roll back that database upgrade. The v2.13 development build advances the database to schema 15 for immutable workflow releases. Use the matching version to open an upgraded database. Scenario rollback changes the assigned revision and is separate from database restore.
+The current development branch uses schema 18. Schema 17 introduces the retained ECS sequence and schema 18 adds notification grouping, rate accounting and delivery measurements. Restore a pre-upgrade backup when returning to an older build. The v2.14 milestone introduced schema 16 and retained risk-assessment coverage under `overview.coverage`. The v2.13 development build advances the database to schema 15 for immutable workflow releases. Use the matching version to open an upgraded database. Scenario rollback changes the assigned revision and is separate from database restore.

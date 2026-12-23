@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/persona"
 	"github.com/Coff0xc/sahara/internal/restore"
 	"github.com/Coff0xc/sahara/internal/risk"
 	"github.com/Coff0xc/sahara/internal/siem"
@@ -24,7 +25,7 @@ func TestRestoreAuthorityReplayAndPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	e := Engine{Store: db, MaxEvents: 100}
+	e := Engine{Store: db, MaxEvents: 100, Persona: persona.FromSeed(strings.Repeat("a", 64), 2222, 8080)}
 	obs := model.Observation{SensorID: "lab-http", PeerRef: strings.Repeat("1", 24), SessionKey: strings.Repeat("2", 64), Transport: "http", Method: "POST", Respond: true, Signals: []model.Signal{model.SignalAgentTrace}}
 	version := 1
 	set := func(mode string, enabled bool, sample int) {
@@ -108,6 +109,11 @@ func TestRestoreAuthorityReplayAndPolicy(t *testing.T) {
 	if err := json.Unmarshal([]byte(notification), &sent); err != nil || sent.Data.Decision != *decision || sent.Data.Operator.Type != "unknown" {
 		t.Fatalf("notification decision mismatch: %+v %v", sent, err)
 	}
+	ordinary := model.Observation{EventID: uuid.New(), SensorID: "lab-http", PeerRef: strings.Repeat("1", 24),
+		SessionKey: strings.Repeat("3", 64), Transport: "http", Target: "root", Method: "GET", Respond: true}
+	if result, err := e.Interact(ctx, ordinary, ""); err != nil || result.Status != 200 {
+		t.Fatalf("ordinary read: %d %v", result.Status, err)
+	}
 	feed, err := db.SIEMPage(ctx, "", 0, 50)
 	if err != nil || !slices.ContainsFunc(feed.Events, func(event siem.Event) bool {
 		return event.Event.ID == decision.EventID && event.Network.Protocol == "mcp" &&
@@ -116,6 +122,14 @@ func TestRestoreAuthorityReplayAndPolicy(t *testing.T) {
 			event.Sahara.Risk != nil && event.Sahara.Risk.Reason == decision.Reason && event.Sahara.Risk.Version == risk.Version
 	}) {
 		t.Fatalf("validated denial did not reach the SIEM feed: %v", err)
+	}
+
+	if !slices.ContainsFunc(feed.Events, func(event siem.Event) bool {
+		return event.Event.ID == ordinary.EventID.String() && event.Network.Protocol == "http" &&
+			event.Event.Action == "root" && event.Sahara.Task == nil && !slices.Contains(event.Event.Type, "denied") &&
+			event.Sahara.Risk != nil && event.Sahara.Risk.Level == "low" && event.Sahara.Risk.Reason == "no_validated_permission_violation"
+	}) {
+		t.Fatal("ordinary read was classified as a denied operation or lost its provenance")
 	}
 
 	exports, err := db.ExportRows(ctx, 50)

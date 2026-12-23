@@ -36,6 +36,8 @@ func TestCapacityMetricsReflectFreshRegisteredQueueReports(t *testing.T) {
 		`sahara_collector_queue_refusals_total{node="edge-01",protocol="http"} 1`,
 		`sahara_collector_replay_failures_total{node="edge-01",protocol="http"} 2`,
 		"sahara_collector_queue_reporting 1\n",
+		"sahara_notification_failed_backlog 0\n",
+		"sahara_notification_delivery_delay_seconds_count 0\n",
 	} {
 		if scrape.Code != http.StatusOK || !strings.Contains(scrape.Body.String(), needle) {
 			t.Fatalf("missing %q in %d: %s", needle, scrape.Code, scrape.Body.String())

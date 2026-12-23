@@ -105,6 +105,9 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		database.Close()
 		return nil, err
 	}
+	if cfg.NotificationPerMinute > 0 {
+		notifications.PerMinute = cfg.NotificationPerMinute
+	}
 	value := &Server{Notifications: notifications,
 		Config: cfg, Store: database, Registry: registry,
 		ScenarioProject: project,

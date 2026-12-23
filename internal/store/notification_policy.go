@@ -1,0 +1,175 @@
+package store
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"time"
+)
+
+const (
+	NotificationBacklogLimit       = 100000
+	NotificationGroupWindowSeconds = 30
+)
+
+const notificationPolicySchema = `
+CREATE TABLE IF NOT EXISTS notification_groups (
+ connector_id TEXT NOT NULL REFERENCES connectors(id), connector_version INTEGER NOT NULL,
+ group_key TEXT NOT NULL, window INTEGER NOT NULL,
+ delivery_id TEXT NOT NULL UNIQUE REFERENCES notification_deliveries(id) ON DELETE CASCADE,
+ event_count INTEGER NOT NULL DEFAULT 1, closed INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(connector_id,connector_version,group_key,window)
+);
+CREATE TABLE IF NOT EXISTS notification_rate (
+ connector_id TEXT PRIMARY KEY REFERENCES connectors(id), minute INTEGER NOT NULL, used INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notification_counters (
+ name TEXT PRIMARY KEY, total INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS notification_latency (
+ id INTEGER PRIMARY KEY CHECK(id=1), samples INTEGER NOT NULL DEFAULT 0, total REAL NOT NULL DEFAULT 0,
+ le1 INTEGER NOT NULL DEFAULT 0,le5 INTEGER NOT NULL DEFAULT 0,le30 INTEGER NOT NULL DEFAULT 0,
+ le120 INTEGER NOT NULL DEFAULT 0,le600 INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO notification_latency(id) VALUES(1);
+INSERT INTO notification_counters(name,total)
+ SELECT 'backlog',(SELECT COUNT(*) FROM notification_deliveries WHERE status NOT IN ('delivered','canceled','retracted'))
+ WHERE NOT EXISTS(SELECT 1 FROM notification_counters WHERE name='backlog');
+CREATE TRIGGER IF NOT EXISTS notification_backlog_added AFTER INSERT ON notification_deliveries
+ WHEN NEW.status NOT IN ('delivered','canceled','retracted') BEGIN
+ UPDATE notification_counters SET total=total+1 WHERE name='backlog'; END;
+CREATE TRIGGER IF NOT EXISTS notification_backlog_removed AFTER DELETE ON notification_deliveries
+ WHEN OLD.status NOT IN ('delivered','canceled','retracted') BEGIN
+ UPDATE notification_counters SET total=total-1 WHERE name='backlog'; END;
+CREATE TRIGGER IF NOT EXISTS notification_backlog_changed AFTER UPDATE OF status ON notification_deliveries
+ WHEN (NEW.status NOT IN ('delivered','canceled','retracted'))<>(OLD.status NOT IN ('delivered','canceled','retracted')) BEGIN
+ UPDATE notification_counters SET total=total+(NEW.status NOT IN ('delivered','canceled','retracted'))-
+  (OLD.status NOT IN ('delivered','canceled','retracted')) WHERE name='backlog'; END;
+`
+
+type notificationTarget struct {
+	id      string
+	version int
+}
+
+func notificationTargets(ctx context.Context, tx *sql.Tx) ([]notificationTarget, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT id,version FROM connectors WHERE status='active' ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var targets []notificationTarget
+	for rows.Next() {
+		var target notificationTarget
+		if err := rows.Scan(&target.id, &target.version); err != nil {
+			return nil, err
+		}
+		targets = append(targets, target)
+	}
+	return targets, rows.Err()
+}
+
+func notificationGroup(kind string, detail map[string]any) string {
+	if kind != "decoy.hit" {
+		return ""
+	}
+	node, _ := detail["node_id"].(string)
+	decoy, _ := detail["decoy_id"].(string)
+	generation, _ := detail["generation"].(int)
+	if node == "" || decoy == "" || generation < 1 {
+		return ""
+	}
+	// Bound the key and keep it independent of any visitor-supplied fields.
+	body, _ := json.Marshal([]any{node, decoy, generation})
+	return fmt.Sprintf("%x", sha256.Sum256(body))
+}
+
+func enqueueNotificationTx(ctx context.Context, tx *sql.Tx, id, kind string, detail map[string]any, now time.Time, capacity int) error {
+	created := float64(now.UnixNano()) / 1e9
+	payload, err := json.Marshal(map[string]any{"schema_version": 1, "id": id, "type": kind, "created": created, "data": detail})
+	if err != nil {
+		return err
+	}
+	// Keep the immutable notification event even if no connector can accept
+	// it. Duplicate ingress cannot fan out to connectors approved later.
+	result, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO notification_events(id,kind,payload,created) VALUES(?,?,?,?)", id, kind, string(payload), created)
+	if err != nil {
+		return err
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil || inserted == 0 {
+		return err
+	}
+	targets, err := notificationTargets(ctx, tx)
+	if err != nil || len(targets) == 0 {
+		return err
+	}
+	backlog, err := NotificationBacklog(ctx, tx)
+	if err != nil {
+		return err
+	}
+	key := notificationGroup(kind, detail)
+	window := now.Unix() / NotificationGroupWindowSeconds
+	scheduled := created
+	if key != "" {
+		scheduled = float64((window + 1) * NotificationGroupWindowSeconds)
+	}
+	aggregated, omitted := 0, 0
+	for _, target := range targets {
+		if key != "" {
+			result, err := tx.ExecContext(ctx, `
+ UPDATE notification_groups SET event_count=event_count+1
+ WHERE connector_id=? AND connector_version=? AND group_key=? AND window=? AND closed=0
+  AND EXISTS(SELECT 1 FROM notification_deliveries d WHERE d.id=delivery_id AND d.status='pending' AND d.attempts=0)`,
+				target.id, target.version, key, window)
+			if err != nil {
+				return err
+			}
+			changed, err := result.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if changed == 1 {
+				aggregated++
+				continue
+			}
+		}
+		if backlog >= capacity {
+			omitted++
+			continue
+		}
+		deliveryID := target.id + ":" + id
+		if _, err := tx.ExecContext(ctx, `INSERT INTO notification_deliveries(id,connector_id,event_id,status,next_attempt,created,updated,connector_version)
+ VALUES(?,?,?,'pending',?,?,?,?)`, deliveryID, target.id, id, scheduled, created, created, target.version); err != nil {
+			return err
+		}
+		backlog++
+		if key != "" {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO notification_groups
+ (connector_id,connector_version,group_key,window,delivery_id) VALUES(?,?,?,?,?)`, target.id, target.version, key, window, deliveryID); err != nil {
+				return err
+			}
+		}
+	}
+	if err := IncrementNotificationCounter(ctx, tx, "aggregated", aggregated); err != nil {
+		return err
+	}
+	return IncrementNotificationCounter(ctx, tx, "omitted_capacity", omitted)
+}
+
+func NotificationBacklog(ctx context.Context, tx *sql.Tx) (int, error) {
+	var count int
+	err := tx.QueryRowContext(ctx, "SELECT total FROM notification_counters WHERE name='backlog'").Scan(&count)
+	return count, err
+}
+
+func IncrementNotificationCounter(ctx context.Context, tx *sql.Tx, name string, count int) error {
+	if count == 0 {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO notification_counters(name,total) VALUES(?,?)
+ ON CONFLICT(name) DO UPDATE SET total=total+excluded.total`, name, count)
+	return err
+}

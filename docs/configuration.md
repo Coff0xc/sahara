@@ -38,6 +38,7 @@ Config.RequireSecrets 还会按角色要求 control 具备互不相同的 sensor
 | TRAP_CONTROL_CA | 空 | CA 文件路径 | 节点 HTTP 客户端附加信任的 CA；空值使用系统信任库。 |
 | TRAP_CONTROL_ALLOW_HTTP | false | bool | 显式允许远端明文控制连接。只适用于受隔离网络；loopback 可用 HTTP。 |
 | TRAP_CONTROL_TLS_CERT、TRAP_CONTROL_TLS_KEY | 都为空 | 证书/私钥文件路径；必须成对设置 | control 服务 TLS；私钥应限制读取权限。 |
+| TRAP_NOTIFICATION_PER_MINUTE | 30 | 整数 1–600 | 中心每连接器每 UTC 分钟最多发起的通知尝试。跨进程重启保留配额状态。 |
 | TRAP_WEBHOOK_ALLOWED_CIDRS | 空 | 逗号分隔 CIDR 清单 | 通知目标地址允许策略。公共地址按默认规则处理；私有/特殊网络地址需要显式 CIDR 放行。解析后的地址会在连接时校验。 |
 
 ## 监听、诱饵及运行开关

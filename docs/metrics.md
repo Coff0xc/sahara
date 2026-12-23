@@ -105,3 +105,19 @@ Agent gateway 是另一个 loopback-only listener，`GET /_sensor/healthz` 返�
 | `sahara_collector_queue_reporting` | 90 秒内上报容量数据的采集器数。旧版与暂时离线的采集器没有细分队列样本，已有心跳待发计数保持原语义。 Number of fresh queue reporters. Prior builds and stale collectors lack the detailed lane samples. |
 
 新队列指标仅使用已注册节点 ID、`http`/`ssh` 和 `ordinary`/`lifecycle` 标签，不使用会话、事件、来源或用户输入。按 20 个注册节点计算，单项分 lane 指标最多 80 条活动时间序列。指标使用管理员凭据。先升级控制面再滚动升级采集器。详见 [容量复现与证据](../eval/capacity/RESULTS.md)。
+
+## 8. 通知投递与恢复 / Notification delivery and recovery
+
+| 指标 | 口径 |
+|---|---|
+| `sahara_notification_delivered_total` | 自 schema 18 版本启用起确认成功的投递次数，包括已确认的撤回通知。 |
+| `sahara_notification_delivery_delay_seconds` | 从首次入队到首次得到成功确认的秒数分布，包括聚合窗口、限频等待和重试。 |
+| `sahara_notification_retries_scheduled_total` | 返回队列等待重试的尝试次数。 |
+| `sahara_notification_aggregated_total` | 合入其他通知的连接器事件数。底层事件仍单独留存。 |
+| `sahara_notification_omitted_total{reason="capacity"}` | 因全中心通知积压上限省略的新增连接器投递数。 |
+| `sahara_notification_dead_letters_total{reason=...}` | 进入死信的次数，原因仅使用有限类别。 |
+| `sahara_notification_backlog` | 占用全中心通知容量的待处理或失败工作数。 |
+| `sahara_notification_failed_backlog`, `sahara_notification_oldest_failed_seconds` | 正在退避的失败投递、待审批重放、死信及失败撤回的积压数和最老年龄。 |
+| `sahara_notification_rate_delayed` | 已到期、当前连接器分钟配额耗尽的工作数。 |
+
+新增累计指标随中心数据库保留。升级前的历史投递继续用现有状态指标查询。指标标签无连接器、来源或告警 ID。容量与异常处置见 [SIEM 与通知运维](siem-export.md)。

@@ -137,6 +137,12 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 	for _, status := range []string{"pending", "sending", "delivered", "dead_letter", "canceled", "replay_approval", "retraction_pending", "retracted", "retraction_failed"} {
 		lines = append(lines, fmt.Sprintf("sahara_notification_deliveries{status=%q} %d", status, notificationCounts[status]))
 	}
+	operations, err := value.Notifications.MetricLines(request.Context())
+	if err != nil {
+		value.storageError(writer, err)
+		return
+	}
+	lines = append(lines, operations...)
 	lines = append(lines, value.capacityMetricLines(usage, registered, now)...)
 	for _, item := range registered {
 		nodeID, _ := item["id"].(string)

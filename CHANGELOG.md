@@ -9,6 +9,9 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ### v3.0.0 development
 
+- Export a versioned redacted ECS feed with durable cursors, task provenance and retention gaps.
+- Aggregate repeated decoy notifications, limit delivery attempts by connector and retain evidence when notification capacity is exhausted. Expose durable delivery and failure metrics.
+
 - Verify restored control audit, historical evidence and retained task handoffs offline. Record collector capacity refusals and unavailable live responses across restarts.
 - Rehearse dual-node recovery and schema rollback with measured checkpoint loss, and document role-specific backup and key pairing.
 
