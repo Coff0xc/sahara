@@ -19,6 +19,7 @@ func (value *Server) caseRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/case-shadow", value.admin(http.HandlerFunc(value.shadowCases)))
 	mux.Handle("GET /api/v1/cases/{id}/advisories", value.admin(http.HandlerFunc(value.listCaseAdvisories)))
 	mux.Handle("POST /api/v1/cases/{id}/advisories", value.admin(http.HandlerFunc(value.observeCaseAdvisory)))
+	value.caseAdvisoryReviewRoutes(mux)
 	mux.Handle("POST /api/v1/case-advisories", value.admin(http.HandlerFunc(value.matchCaseAdvisories)))
 }
 

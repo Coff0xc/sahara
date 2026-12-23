@@ -78,6 +78,9 @@ func (value *Store) storeCaseAdvisory(ctx context.Context, tx *sql.Tx, id, event
 	if _, err := tx.ExecContext(ctx, `INSERT INTO investigation_case_advisory_events(case_id,sample_id,event_id) VALUES(?,?,?)`, id, sample.ID, event); err != nil {
 		return err
 	}
+	if err := rememberAdvisoryEvidence(ctx, tx, id, sample.ID); err != nil {
+		return err
+	}
 	return value.Audit(ctx, tx, "case_advisory_observed", map[string]any{"case_id": id, "event_id": event, "sample_id": sample.ID,
 		"catalog_sha256": sample.Result.Digest, "classification": sample.Result.Classification})
 }

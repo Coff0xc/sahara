@@ -24,7 +24,7 @@ from sahara.models import Observation
 from sahara.store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
-GO_INTEGRATION_SCHEMA = 20
+GO_INTEGRATION_SCHEMA = 21
 
 
 @pytest.fixture(scope="module")
@@ -186,6 +186,8 @@ def test_python_schema2_data_credentials_evidence_audit_and_rollback(
             "investigation_case_reviews",
             "investigation_case_advisories",
             "investigation_case_advisory_events",
+            "investigation_case_advisory_evidence",
+            "investigation_case_advisory_reviews",
         } <= tables
     port = free_port()
     with (

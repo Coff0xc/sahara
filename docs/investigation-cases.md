@@ -73,9 +73,43 @@ Advisory comparison accepts a catalog version, normalized product and version id
 
 To save a comparison, send the above object as `inventory` and a retained case fact ID as `event_id` to the case advisory route. The grouping key includes the normalized facts, matcher version, catalog version and catalog digest. Repeated event IDs preserve the original first and last timestamps and are returned as duplicates. Distinct events extend the group. An updated catalog or corrected inventory makes a new result while retaining the earlier group. The case API bounds advisory groups and evidence references to 128 of each per case and group respectively. Retain the curated list out of band alongside its digest when documenting a comparison. Signed case exports cover normalized investigation evidence and the built-in case shadow finding. Case advisory entries remain in the management API and audit trail.
 
+## Reevaluate or retract an advisory finding
+
+Use `GET /api/v1/cases/{case_id}/advisories/{sample_id}/history` to retrieve the original grouped result, its latest conclusion, and the complete review history. `current` gives a finding ID and classification. The original list endpoint still returns the original group so existing consumers keep their historical classification. Use the history endpoint when deciding whether a candidate is current or retracted.
+
+Submit reviews to `POST /api/v1/cases/{case_id}/advisories/{sample_id}/reviews`. The initial review revision is zero. Both actions require a fresh UUID `operation_id` and the current `expected_revision`. Retry an unconfirmed request with the same UUID and body to recover its receipt. A stale revision, a changed request under the same UUID, or an already evaluated identical advisory feed revision returns 409. Each group permits 32 review revisions. Reviews and their digests are recorded in the site's audit chain.
+
+A reevaluation takes the original typed inventory and a new operator-curated catalog. Provide a catalog source (`vendor`, `cve`, `ghsa`, or `kev`), a stable local `source_ref`, the catalog version, and its declared publication time in RFC 3339 UTC or with an explicit offset. The service verifies the input format and computes a digest over the normalized advisory list. Each receipt records the catalog source, version, publication date, digest, matching result, and evidence availability. The service consumes only an approved local catalog submitted by an operator. Source assertions and source authenticity require independent verification.
+
+```json
+{
+  "operation_id": "11111111-1111-4111-8111-111111111111",
+  "expected_revision": 0,
+  "action": "reevaluate",
+  "catalog": {
+    "source": "vendor",
+    "source_ref": "example-vendor:approved-feed",
+    "catalog_version": "example-2",
+    "published_at": "2025-02-03T10:00:00Z",
+    "advisories": [
+      {
+        "advisory_id": "CVE-2099-4242",
+        "product": "synthetic/catalog",
+        "affected_versions": ["1.0"],
+        "behavior": "permission_denied"
+      }
+    ]
+  }
+}
+```
+
+To withdraw a candidate, set `action` to `retract`, `target_id` to the review's `operation_id` or to the original `sample_id`, and use `advisory_withdrawn`, `analyst_correction`, or `insufficient_evidence` as `reason`. A retraction of the current candidate marks it retracted and preserves the original and later receipts. It never restores an earlier candidate. An explicit later reevaluation can produce a new finding. This review path does not activate production rules or alerts.
+
+Receipt evidence and `current_evidence` let analysts distinguish what was retained at review time from what can still be inspected. `derived_only` indicates the original event is no longer retained, although the inventory fact and event identifier were preserved. `retained_sealed` indicates that the encrypted excerpt exists, subject to a separate permission and key check. A missing source event previously imported under schema 20 may lack its observation time. In that case the API leaves it unknown and never substitutes time of first grouping. Publication comparison uses available center observation timestamps at millisecond precision, and distinguishes evidence before publication, evidence at or after publication, and unknown. A timestamp before publication remains a contextual fact and does not establish a new vulnerability.
+
 ## Backup and rollback
 
-Case tables are added transactionally in schema 20. Upgrades preserve source evidence and the existing audit chain. Test an upgrade on a copy, then save a matching binary and a verified pre-upgrade backup. Follow the existing backup and recovery procedure. A binary supporting an earlier SQLite schema must open a compatible restored copy. A reverse migration by changing `user_version` alone is unsafe. To pause signed exports while leaving investigation operational, remove the signing file setting and restart the control process. Signed bundles already distributed remain verifiable with the retained public keys.
+Case tables were added transactionally in schema 20. Schema 21 adds advisory review receipts and bounded observation provenance. Upgrades preserve source evidence and the existing audit chain. Test an upgrade on a copy, then save a matching binary and a verified pre-upgrade backup. Follow the existing backup and recovery procedure. A binary supporting an earlier SQLite schema must open a compatible restored copy. A reverse migration by changing `user_version` alone is unsafe. To pause signed exports while leaving investigation operational, remove the signing file setting and restart the control process. Signed bundles already distributed remain verifiable with the retained public keys.
 
 Focused checks run the real authenticated control and ingestion handlers and then the offline verifier using isolated synthetic data.
 
