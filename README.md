@@ -17,7 +17,7 @@ It is designed to capture tool use, prompt-override attempts, and planted-creden
 
 The [v2.10.1 release tag](https://github.com/Coff0xc/sahara/releases/tag/v2.10.1) uses schema 11. The later main build `0c0a41d` also reports 2.10.1 and uses schema 12. Check both the build and the database version before upgrading. The runtime uses a Go binary in a distroless image. The Python tree under `src/` is a 1.2 compatibility oracle.
 
-**Unreleased Issue #33 integration candidate (2.14.0-dev)** upgrades the control database to schema 20 on open, including when workflows are disabled. Back up and verify the upgrade on an isolated copy. Rollback requires the earlier binary and its matching pre-upgrade backup. [Candidate delivery and verification](docs/issue-33-delivery.md) · [HTTP, SSH and MCP handoffs](docs/protocol-chain.zh-CN.md) · [Reports and synthetic experiments](docs/agent-pilot/README.md)
+**Unreleased Issue #33 integration candidate (2.14.0-dev)** upgrades the control database to schema 21 on open, including when workflows are disabled. Back up and verify the upgrade on an isolated copy. Rollback requires the earlier binary and its matching pre-upgrade backup. [Candidate delivery and verification](docs/issue-33-delivery.md) · [HTTP, SSH and MCP handoffs](docs/protocol-chain.zh-CN.md) · [Reports and synthetic experiments](docs/agent-pilot/README.md)
 
 > Use it only on hosts you own or have **written** authorization to instrument. [LEGAL.md](LEGAL.md) · [SECURITY.md](SECURITY.md)
 

@@ -15,7 +15,7 @@ Sahara 是面向 AI Agent 安全的**开源诱捕与防御验证平台**。安�
 
 它面向授权环境中的工具调用、提示词覆盖尝试和种植凭据复用等行为，帮助安全人员保留调查线索。Sahara **不会断言访问者一定是 AI**：人和脚本也可能复现相同信号，`suspected_agent` 等标签只能作为调查线索，不能直接当作结论。
 
-**Issue #33 集成候选版本 2.14.0-dev，尚未发布。** 打开控制库即迁移至 schema 20，关闭任务开关时也会迁移。先备份，再用隔离副本验证升级。回退需要旧程序和升级前的配套备份。[候选交付与验证](docs/issue-33-delivery.md) · [部署与测试](docs/protocol-chain.zh-CN.md) · [报告、截图与复验材料](docs/agent-pilot/README.md)
+**Issue #33 集成候选版本 2.14.0-dev，尚未发布。** 打开控制库即迁移至 schema 21，关闭任务开关时也会迁移。先备份，再用隔离副本验证升级。回退需要旧程序和升级前的配套备份。[候选交付与验证](docs/issue-33-delivery.md) · [部署与测试](docs/protocol-chain.zh-CN.md) · [报告、截图与复验材料](docs/agent-pilot/README.md)
 
 **本分支试点**　[HTTP 与 SSH 多阶段蜜罐实施方案](docs/agent-implementation.zh-CN.md) · [模型与普通脚本的对照实验](eval/agent-lab/README.md)。执行 `go run ./eval/agent-lab -workbench` 在回环地址查看八个脚本会话的阶段与证据。两个业务开关默认关闭。
 

@@ -76,3 +76,8 @@ loopback requests. The upgraded database retains all three. Restoring the
 earlier checkpoint intentionally exposes the two subsequent acknowledgements
 as missing, so the last command exits 1. The optional capture writes backups
 after the timed phases of the existing rehearsal.
+
+`bash eval/recovery/reconcile-drill.sh PREVIOUS_BINARY CURRENT_BINARY OUTPUT_DIR`
+runs the upgrade, loss and missing-snapshot controls together. It verifies their
+exit codes and counts on the same ledger, retains the JSON summaries, and removes
+the temporary synthetic databases.

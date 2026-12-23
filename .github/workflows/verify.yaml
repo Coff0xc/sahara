@@ -71,6 +71,8 @@ jobs:
           set -euo pipefail
           bash eval/defense-lab/check.sh dist/sahara-linux-amd64 "$RUNNER_TEMP/defense-lab"
           bash eval/defense-lab/workspace-check.sh dist/sahara-linux-amd64 "$RUNNER_TEMP/defense-lab/workspace"
+          python eval/issue-33/world-inventory.py --binary dist/sahara-linux-amd64 \
+            --output "$RUNNER_TEMP/world-inventory" --source-revision "$GITHUB_SHA"
           cases=eval/issue-33/results
           for bundle in case.json case-after-retention.json; do
             dist/sahara-linux-amd64 case-verify --public "$cases/case.pub" "$cases/$bundle"
@@ -79,7 +81,9 @@ jobs:
         if: always()
         with:
           name: defense-lab-results
-          path: ${{ runner.temp }}/defense-lab/
+          path: |
+            ${{ runner.temp }}/defense-lab/
+            ${{ runner.temp }}/world-inventory/
           if-no-files-found: ignore
       - name: Backup, restore and cross-schema rollback drill
         run: |
@@ -91,7 +95,8 @@ jobs:
           git worktree add --detach "$previous" "$baseline"
           trap 'git worktree remove --force "$previous"' EXIT
           go -C "$previous" build -o "$RUNNER_TEMP/sahara-schema-15" ./cmd/sahara
-          python eval/recovery/rollback.py --previous "$RUNNER_TEMP/sahara-schema-15" --current dist/sahara-linux-amd64 | tee "$RUNNER_TEMP/rollback-result.json"
+          bash eval/recovery/reconcile-drill.sh "$RUNNER_TEMP/sahara-schema-15" dist/sahara-linux-amd64 "$RUNNER_TEMP/recovery-reconciliation"
+          cp "$RUNNER_TEMP/recovery-reconciliation/rollback.json" "$RUNNER_TEMP/rollback-result.json"
           SAHARA_RECOVERY_DRILL_REPORT="$RUNNER_TEMP/restore-result.json" go test -count=1 -v ./internal/app -run '^TestTwoNodeRestoreAndReplayDrill$' | tee "$RUNNER_TEMP/recovery-drill.txt"
       - name: Check the production cutover criteria against lab evidence
         run: |
@@ -112,7 +117,7 @@ jobs:
         with:
           name: recovery-drill
           path: |
-            ${{ runner.temp }}/rollback-result.json
+            ${{ runner.temp }}/recovery-reconciliation/
             ${{ runner.temp }}/pressure-result.json
             ${{ runner.temp }}/recovery-drill.txt
             ${{ runner.temp }}/cutover-result.json
