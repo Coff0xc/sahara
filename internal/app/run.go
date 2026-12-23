@@ -74,6 +74,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runAIVerify(ctx, args[1:], stdout, stderr)
 	case "outbox-verify":
 		return runOutboxVerify(ctx, args[1:], stdout, stderr)
+	case "control-recovery-verify":
+		return runControlRecoveryVerify(ctx, args[1:], stdout, stderr)
 	case "scenario-verify":
 		return runScenarioVerify(args[1:], stdout, stderr)
 	case "serve":
@@ -126,6 +128,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara backup DESTINATION\n"+
 		"  sahara restore SOURCE [--state-dir DIR]\n"+
 		"  sahara verify-audit\n"+
+		"  sahara control-recovery-verify --database DB\n"+
 		"  sahara verify-report REPORT.json\n"+
 		"  sahara terminal-health [--check-banner] [--host 127.0.0.1] [--port PORT]\n"+
 		"  sahara health --url URL\n"+

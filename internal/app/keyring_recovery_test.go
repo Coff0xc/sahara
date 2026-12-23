@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -140,5 +141,13 @@ func TestRestoredKeyringVerifiesOldCiphertextAndNonemptyOutbox(t *testing.T) {
 	stdout.Reset()
 	if err := Run(ctx, args, &stdout, &stderr); err != nil {
 		t.Fatal("retained node key should remain paired", err)
+	}
+	stdout.Reset()
+	if err := Run(ctx, []string{"control-recovery-verify", "--database", restoredPath}, &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	var recovery controlRecovery
+	if err := json.Unmarshal(stdout.Bytes(), &recovery); err != nil || recovery.AgentEvidence != 1 {
+		t.Fatalf("retired-key Agent evidence did not verify: %+v %v", recovery, err)
 	}
 }

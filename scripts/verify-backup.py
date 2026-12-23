@@ -132,6 +132,15 @@ def verify(args) -> dict:
         application(image, destination, hub, ["restore", "--state-dir", "/restore/control", "/restore/inputs/control.db"], args.timeout)
         application(image, destination, hub, ["verify-audit", "--state-dir", "/restore/control"], args.timeout)
         result["checks"].append("official_control_restore_and_audit_chain")
+        usage = application(image, destination, hub, ["help"], args.timeout)
+        if re.search(r"(?m)^  sahara control-recovery-verify ", usage):
+            result["control_recovery"] = json.loads(application(
+                image, destination, hub,
+                ["control-recovery-verify", "--database", "/restore/control/control.db"], args.timeout,
+            ))
+            result["checks"].append("restored_historical_evidence_and_workflow_bindings")
+        else:
+            result["control_recovery"] = {"status": "unavailable_in_saved_image"}
         (destination / "aidecoy").mkdir(mode=0o700)
         application(image, destination, ai, ["ai-backup", "--database", "/restore/inputs/aidecoy.db", "--output", "/restore/aidecoy/ai-events.db"], args.timeout)
         application(image, destination, ai, ["ai-verify", "--database", "/restore/aidecoy/ai-events.db"], args.timeout)

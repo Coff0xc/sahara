@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import json
+import os
 import re
 import sqlite3
 import subprocess
@@ -143,6 +144,42 @@ def modify(state, *, mcp=True, sample=100):
             require(cursor.rowcount == 1, "synthetic node policy missing")
 
 
+def check_restored_workflow(binaries, state, work):
+    control = state / "control"
+    snapshot = work / "workflow-checkpoint.db"
+    restored = work / "restored-control"
+    binary = binaries / "sahara"
+
+    def run(*args, environment=None):
+        return subprocess.run([binary, *args], cwd=control, env=environment,
+                              capture_output=True, text=True, timeout=20)
+
+    require(run("backup", "--state-dir", control / "data", snapshot).returncode == 0, "task backup failed")
+    require(run("restore", "--state-dir", restored, snapshot).returncode == 0, "task restore failed")
+    key = next(line.split("=", 1)[1] for line in (control / ".env").read_text().splitlines()
+               if line.startswith("TRAP_AUDIT_KEY="))
+    args = ("control-recovery-verify", "--database", restored / "control.db")
+    outcome = run(*args, environment={**os.environ, "TRAP_AUDIT_KEY": key})
+    require(outcome.returncode == 0, f"restored workflow did not verify: {outcome.stderr.strip()}")
+    coverage = json.loads(outcome.stdout)
+    with sqlite3.connect(snapshot) as source:
+        retained = source.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+        expected = source.execute("SELECT COUNT(*) FROM workflow_handoffs h JOIN events e ON e.id=h.redeemed_event").fetchone()[0]
+    require(coverage["retained_events"] == retained and coverage["verified_handoffs"] == expected and expected >= 4,
+            "restored workflow edge denominator changed")
+    require(coverage["handoffs_missing_retained_destination"] == 0 and coverage["ssh_lifecycle_evidence"] > 0
+            and coverage["encrypted_evidence"] > 0 and coverage["audit_entries"] > 0, "restored evidence coverage incomplete")
+    wrong = run(*args, environment={**os.environ, "TRAP_AUDIT_KEY": "synthetic-wrong-key" * 3})
+    require(wrong.returncode != 0 and not wrong.stdout, "wrong audit key produced a recovery report")
+    with sqlite3.connect(restored / "control.db") as staged:
+        changed = staged.execute("UPDATE workflow_handoffs SET redeemed_event=origin_event WHERE redeemed_event<>''").rowcount
+    require(changed > 0, "mismatch fixture had no completed handoffs")
+    broken = run(*args, environment={**os.environ, "TRAP_AUDIT_KEY": key})
+    require(broken.returncode != 0 and not broken.stdout and "handoff bindings" in broken.stderr,
+            "mismatched edge passed offline verification")
+    return coverage
+
+
 def live(binaries, results):
     with tempfile.TemporaryDirectory(prefix="sahara-chain-ci-") as scratch:
         base = Path(scratch)
@@ -188,6 +225,7 @@ def live(binaries, results):
                             break
                         time.sleep(0.1)
                     require(stopped >= 2, "explicit PTY exits were not recorded")
+                    results["restored_workflow"] = check_restored_workflow(binaries, state, work)
                 elif mode == "no_mcp":
                     for entry in ("http", "ssh"):
                         run = trial(db, key, "script", None, entry, "after", 1)

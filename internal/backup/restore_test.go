@@ -141,3 +141,63 @@ func TestRestoreMigratesSchema3BackupToCurrent(t *testing.T) {
 		t.Fatalf("audit verification after migration: valid=%v err=%v", valid, err)
 	}
 }
+
+func TestConcurrentRestorePublishesOnlyOneBackup(t *testing.T) {
+	ctx := context.Background()
+	key := strings.Repeat("a", 48)
+	source, err := store.Open(ctx, filepath.Join(t.TempDir(), "control.db"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	sources := make([]string, 2)
+	for i := range sources {
+		err := source.Write(ctx, func(tx *sql.Tx) error {
+			return source.Audit(ctx, tx, "synthetic", map[string]any{"checkpoint": i})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources[i] = filepath.Join(t.TempDir(), "backup.db")
+		if err := source.Backup(ctx, sources[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	destination := t.TempDir()
+	start := make(chan struct{})
+	type attempt struct {
+		checkpoint int
+		err        error
+	}
+	done := make(chan attempt, len(sources))
+	for i, input := range sources {
+		go func() {
+			<-start
+			_, err := Restore(ctx, input, destination, key)
+			done <- attempt{i + 1, err}
+		}()
+	}
+	close(start)
+	winner := 0
+	for range sources {
+		result := <-done
+		if result.err == nil {
+			if winner != 0 {
+				t.Fatal("two concurrent restores reported success")
+			}
+			winner = result.checkpoint
+		}
+	}
+	if winner == 0 {
+		t.Fatal("no concurrent restore published a backup")
+	}
+	restored, err := store.Open(ctx, filepath.Join(destination, "control.db"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	entries, err := restored.AuditEntries(ctx)
+	if err != nil || len(entries) != winner {
+		t.Fatalf("published a different backup than the winner: %d %v", len(entries), err)
+	}
+}
