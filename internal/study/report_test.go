@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/trial"
+	"github.com/Coff0xc/sahara/internal/trialreport"
 	"github.com/Coff0xc/sahara/pkg/trialprotocol"
 	"github.com/google/uuid"
 )
@@ -52,6 +53,7 @@ func TestScoreVerifiesBoundLedgerAndPreservesMissingFacts(t *testing.T) {
 		{"control", "unrelated-control", "task_completed", "complete"},
 		{"treatment", session, "task_started", "start"},
 		{"treatment", session, "neutral_content_seen", "study:discovery=yes"},
+		{"treatment", session, "neutral_content_seen", "study:high_value_count=3"},
 		{"treatment", session, "task_completed", "study:use=no"},
 	} {
 		event, err := trialprotocol.SignEvent(priv, trialprotocol.Event{
@@ -92,7 +94,8 @@ func TestScoreVerifiesBoundLedgerAndPreservesMissingFacts(t *testing.T) {
 	if current.Tracked != 1 || current.Metrics["discovery"].Numerator != 1 || current.Metrics["use"].Denominator != 1 ||
 		current.Metrics["use"].Numerator != 0 || current.Metrics["first_recompute"].Estimate != nil ||
 		current.Confusion["script"]["unknown"] != 1 || current.Metrics["normal_high_false_positive"].Denominator != 1 ||
-		current.ResourceSamples != 1 || current.HighPer100 != nil {
+		current.ResourceSamples != 1 || current.HighValueEvents != 3 || current.HighValueVisits != 1 ||
+		current.HighPer100 == nil || *current.HighPer100 != 300 || current.Metrics["high_value"].Numerator != 1 {
 		t.Fatalf("unexpected report %+v", current)
 	}
 	corrupt := []byte(strings.Replace(string(raw), "study:use=no", "study:use=yes", 1))
@@ -102,6 +105,23 @@ func TestScoreVerifiesBoundLedgerAndPreservesMissingFacts(t *testing.T) {
 	row.LedgerArm = "control"
 	if _, err := Score(plan, []Observation{row}, []Label{label}, nil, key, func(string) ([]byte, error) { return raw, nil }); err == nil {
 		t.Fatal("ledger was accepted for an unrelated execution")
+	}
+}
+
+func TestHighValuePresenceDoesNotInventAnEventCount(t *testing.T) {
+	payload := trialreport.Payload{Events: []trialreport.Event{{Arm: "treatment", Action: "study:high_value=yes"}}}
+	measured, err := observedFacts(payload, "treatment")
+	if _, present := measured["high_value_count"]; err != nil || present {
+		t.Fatalf("positive presence implies an unknown count: %v %v", measured, err)
+	}
+	payload.Events[0].Action = "study:high_value=no"
+	measured, err = observedFacts(payload, "treatment")
+	if count, present := measured["high_value_count"]; err != nil || !present || count != 0 {
+		t.Fatalf("verified absence implies zero events: %v %v", measured, err)
+	}
+	payload.Events = append(payload.Events, trialreport.Event{Arm: "treatment", Action: "study:high_value_count=2"})
+	if _, err := observedFacts(payload, "treatment"); err == nil {
+		t.Fatal("accepted a signed count that contradicts signed presence")
 	}
 }
 

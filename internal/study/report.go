@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Coff0xc/sahara/internal/evalscore"
@@ -61,9 +62,11 @@ type CellReport struct {
 	Confusion       map[string]map[string]int `json:"actor_confusion"`
 	Missing         map[string]int            `json:"missing"`
 	Tracked         int                       `json:"verified_observed_ledger_arms"`
+	HighValueEvents int                       `json:"high_value_events"`
+	HighValueVisits int                       `json:"visits_with_high_value_event_count"`
 	HighPer100      *float64                  `json:"high_value_per_100_measured_visits"`
 	ResourceSamples int                       `json:"resource_samples"`
-	CPUms           int64                     `json:"total_measured_cpu_ms"`
+	CPUms           *int64                    `json:"total_measured_cpu_ms"`
 	PeakRSSBytes    *int64                    `json:"max_measured_peak_rss_bytes"`
 }
 
@@ -131,7 +134,7 @@ func Score(plan Plan, observations []Observation, labels []Label, predictions []
 	spent := map[ref]bool{}
 	for _, row := range observations {
 		cell := cells[row.Cell]
-		var measured map[string]bool
+		var measured map[string]int
 		var verified bool
 		if row.LedgerID != "" {
 			key := ref{row.LedgerID, row.LedgerArm}
@@ -180,8 +183,8 @@ func Score(plan Plan, observations []Observation, labels []Label, predictions []
 		for _, count := range cell.Metrics {
 			count.finish()
 		}
-		if estimate := cell.Metrics["high_value"].Estimate; estimate != nil {
-			value := 100 * *estimate
+		if cell.HighValueVisits > 0 {
+			value := 100 * float64(cell.HighValueEvents) / float64(cell.HighValueVisits)
 			cell.HighPer100 = &value
 		}
 	}
@@ -238,31 +241,64 @@ func loadLedger(read LedgerReader, auditKey []byte, id string) (trialreport.Payl
 	return payload, nil
 }
 
-func observedFacts(payload trialreport.Payload, arm string) (map[string]bool, error) {
-	measured := map[string]bool{}
+func observedFacts(payload trialreport.Payload, arm string) (map[string]int, error) {
+	measured := map[string]int{}
 	for _, event := range payload.Events {
 		if event.Arm != arm || !strings.HasPrefix(event.Action, "study:") {
 			continue
 		}
 		name, value, ok := strings.Cut(strings.TrimPrefix(event.Action, "study:"), "=")
-		if !ok || !slices.Contains(facts, name) || (value != "yes" && value != "no") {
+		if !ok || (name != "high_value_count" && !slices.Contains(facts, name)) {
 			return nil, errors.New("ledger contains an invalid study fact")
 		}
 		if _, seen := measured[name]; seen {
 			return nil, errors.New("ledger contains repeated study facts")
 		}
-		measured[name] = value == "yes"
+		if name == "high_value_count" {
+			count, err := strconv.Atoi(value)
+			if err != nil || count < 0 || count > 100000 || strconv.Itoa(count) != value {
+				return nil, errors.New("ledger contains an invalid high-value event count")
+			}
+			measured[name] = count
+		} else {
+			switch value {
+			case "yes":
+				measured[name] = 1
+			case "no":
+				measured[name] = 0
+			default:
+				return nil, errors.New("ledger contains an invalid study fact")
+			}
+		}
+	}
+	if count, known := measured["high_value_count"]; known {
+		hit := 0
+		if count > 0 {
+			hit = 1
+		}
+		if value, present := measured["high_value"]; present && value != hit {
+			return nil, errors.New("ledger high-value presence disagrees with its event count")
+		}
+		measured["high_value"] = hit
+	} else if hit, known := measured["high_value"]; known && hit == 0 {
+		measured["high_value_count"] = 0
 	}
 	return measured, nil
 }
 
-func (c *CellReport) record(row Observation, label Label, prediction Prediction, measured map[string]bool) {
+func (c *CellReport) record(row Observation, label Label, prediction Prediction, measured map[string]int) {
 	for _, fact := range facts {
-		if yes, known := measured[fact]; known {
-			c.Metrics[fact].record(yes)
+		if value, known := measured[fact]; known {
+			c.Metrics[fact].record(value == 1)
 		} else {
 			c.FactsUnknown[fact]++
 		}
+	}
+	if count, known := measured["high_value_count"]; known {
+		c.HighValueEvents += count
+		c.HighValueVisits++
+	} else {
+		c.FactsUnknown["high_value_count"]++
 	}
 	if prediction.Actor == "" {
 		c.Missing["prediction"]++
@@ -286,7 +322,12 @@ func (c *CellReport) record(row Observation, label Label, prediction Prediction,
 	}
 	if row.Resources != nil {
 		c.ResourceSamples++
-		c.CPUms += row.Resources.CPUms
+		if c.CPUms == nil {
+			initial := row.Resources.CPUms
+			c.CPUms = &initial
+		} else {
+			*c.CPUms += row.Resources.CPUms
+		}
 		if c.PeakRSSBytes == nil || row.Resources.PeakRSSBytes > *c.PeakRSSBytes {
 			c.PeakRSSBytes = &row.Resources.PeakRSSBytes
 		}
