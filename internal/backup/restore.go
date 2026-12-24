@@ -104,7 +104,7 @@ func Restore(ctx context.Context, source, stateDir, auditKey string) (string, er
 	}
 	valid, verifyErr := staged.VerifyAudit(ctx)
 	if verifyErr == nil && valid {
-		verifyErr = staged.RenewSIEMStream(ctx)
+		verifyErr = staged.ResetRestoredIdentity(ctx)
 	}
 	closeErr := staged.Close()
 	if verifyErr != nil {

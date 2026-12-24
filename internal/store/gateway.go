@@ -133,10 +133,12 @@ type DecisionRecord struct {
 }
 
 func (value *Store) RecordGatewayDecision(ctx context.Context, record DecisionRecord) error {
-	_, err := value.DB.ExecContext(ctx, `INSERT INTO gateway_decisions(id,sticky_key,action,cluster,reason,sni,host,path,method,port,created)
+	return value.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO gateway_decisions(id,sticky_key,action,cluster,reason,sni,host,path,method,port,created)
  VALUES(?,?,?,?,?,?,?,?,?,?,?)`, record.ID, record.StickyKey, string(record.Action), record.Cluster, record.Reason,
-		record.SNI, record.Host, record.Path, record.Method, record.Port, record.Created)
-	return err
+			record.SNI, record.Host, record.Path, record.Method, record.Port, record.Created)
+		return err
+	})
 }
 
 // SourceUsedPlantedCredential reports whether a source has already used a

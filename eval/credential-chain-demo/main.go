@@ -105,7 +105,7 @@ func appendUse(ctx context.Context, database *store.Store, nodeID, sensorID, tra
 		}
 		return database.InsertEvent(ctx, tx, store.Event{ID: event, SessionID: session.ID, Seq: 1, Created: at,
 			Target: "ssh_login", Method: "SSH", Signals: []string{}, State: "observed",
-			CredentialID: credentialID, PlacementID: placementID}, uuid.NewString(), nodeID, "synthetic-sealed-evidence", "")
+			CredentialID: credentialID, PlacementID: placementID, CorrelationKey: correlation, KeyScheme: scheme}, uuid.NewString(), nodeID, "synthetic-sealed-evidence", "")
 	})
 	return event, err
 }

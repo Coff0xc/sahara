@@ -26,6 +26,7 @@ var (
 
 type Config struct {
 	StateDir            string
+	RecoveryReplica     string
 	ApproverToken       string
 	WebhookAllowedCIDRs string
 	AdminToken          string
@@ -161,7 +162,8 @@ func Load(stateDirOverride string) (Config, error) {
 
 func applyEnvironment(value *Config, environment map[string]string) error {
 	stringsMap := map[string]*string{
-		"TRAP_STATE_DIR": &value.StateDir, "TRAP_ADMIN_TOKEN": &value.AdminToken, "TRAP_APPROVER_TOKEN": &value.ApproverToken, "TRAP_WEBHOOK_ALLOWED_CIDRS": &value.WebhookAllowedCIDRs,
+		"TRAP_RECOVERY_REPLICA": &value.RecoveryReplica,
+		"TRAP_STATE_DIR":        &value.StateDir, "TRAP_ADMIN_TOKEN": &value.AdminToken, "TRAP_APPROVER_TOKEN": &value.ApproverToken, "TRAP_WEBHOOK_ALLOWED_CIDRS": &value.WebhookAllowedCIDRs,
 		"TRAP_SENSOR_TOKEN": &value.SensorToken, "TRAP_PRIVACY_KEY": &value.PrivacyKey,
 		"TRAP_CORRELATION_KEY": &value.CorrelationKey,
 		"TRAP_AUDIT_KEY":       &value.AuditKey, "TRAP_SENSOR_ID": &value.SensorID,

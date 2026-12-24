@@ -75,7 +75,7 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return nil, err
 	}
-	database, err := store.Open(ctx, filepath.Join(cfg.StateDir, "control.db"), cfg.AuditKey)
+	database, err := store.OpenWriter(ctx, filepath.Join(cfg.StateDir, "control.db"), cfg.AuditKey, cfg.RecoveryReplica)
 	if err != nil {
 		return nil, err
 	}

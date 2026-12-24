@@ -209,16 +209,3 @@ func workflowFailure(reply model.Reply) string {
 	}
 	return ""
 }
-
-func (value *Store) WorkflowSummary(ctx context.Context) (workflow.Summary, error) {
-	tx, err := value.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return workflow.Summary{}, err
-	}
-	defer tx.Rollback()
-	tasks, err := WorkflowTasksTx(ctx, tx, "")
-	if err != nil {
-		return workflow.Summary{}, err
-	}
-	return workflow.Summarize(tasks), tx.Commit()
-}

@@ -26,7 +26,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 18
+const SchemaVersion = 19
 
 const schema = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS events (
  UNIQUE(session_id, seq)
 );
 CREATE INDEX IF NOT EXISTS events_created ON events(created);
-CREATE INDEX IF NOT EXISTS events_session ON events(session_id, seq);
+
 CREATE TABLE IF NOT EXISTS scenario_deployments(
  scenario_id TEXT NOT NULL,node_id TEXT NOT NULL,stage TEXT NOT NULL,revision INTEGER NOT NULL,
  updated REAL NOT NULL,PRIMARY KEY(scenario_id,node_id,stage));
@@ -121,6 +121,10 @@ type Store struct {
 	DB             *sql.DB
 	Path           string
 	AuditKey       []byte
+	paired         bool
+	replica        *replica
+	ingest         ingestQueue
+	summary        summaryCache
 	writeMu        sync.Mutex
 	lockWaitNanos  atomic.Uint64
 	beginWaitNanos atomic.Uint64
@@ -129,8 +133,7 @@ type Store struct {
 
 type Session struct {
 	ID, SensorID, SessionKey, PeerRef, Transport string
-	// CorrelationKey is the primary cross-request link: a planted credential
-	// or propagated token. PeerRef and the time bucket stay auxiliary signals.
+	// Legacy first-key hint. Never use it to attribute an individual event.
 	CorrelationKey      string
 	KeyScheme           string
 	FirstSeen, LastSeen float64
@@ -148,6 +151,8 @@ type Event struct {
 	CommandRef                           string
 	// CredentialID and PlacementID attribute a planted-credential use.
 	CredentialID, PlacementID string
+	CorrelationKey, KeyScheme string
+	Disclosures               []model.Disclosure
 	Seq, Score                int
 	Created                   float64
 	Signals                   []string
@@ -210,7 +215,15 @@ func (value *Store) initialize(ctx context.Context) error {
 	if version < 0 || version > SchemaVersion {
 		return fmt.Errorf("unsupported database schema %d (maximum %d); use the matching release or restore a pre-upgrade backup", version, SchemaVersion)
 	}
-	if _, err := value.DB.ExecContext(ctx, schema); err != nil {
+	if version == SchemaVersion {
+		if err := value.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM recovery_pair)").Scan(&value.paired); err != nil {
+			return err
+		}
+		if value.paired {
+			return nil
+		}
+	}
+	if _, err := value.DB.ExecContext(ctx, schema+pairSchema); err != nil {
 		return err
 	}
 	for _, column := range []string{"credential_id", "placement_id"} {
@@ -307,10 +320,17 @@ func (value *Store) initialize(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, handoffSchema+riskSchema+scenarioWorkflowSchema+notificationPolicySchema); err != nil {
+		if _, err = tx.ExecContext(ctx, handoffSchema+riskSchema+scenarioWorkflowSchema+notificationPolicySchema+credentialSchema); err != nil {
+			return err
+		}
+		// UNIQUE(session_id,seq) already provides an identical ordered index.
+		if _, err = tx.ExecContext(ctx, "DROP INDEX IF EXISTS events_session"); err != nil {
 			return err
 		}
 		if err := migrateCapacity(ctx, tx); err != nil {
+			return err
+		}
+		if err := migrateWorkflowSummary(ctx, tx); err != nil {
 			return err
 		}
 		if err := migrateSIEM(ctx, tx); err != nil {
@@ -349,7 +369,16 @@ func tableHasColumn(ctx context.Context, db *sql.DB, table, column string) (bool
 	return false, rows.Err()
 }
 
-func (value *Store) Close() error { return value.DB.Close() }
+func (value *Store) Close() error {
+	value.writeMu.Lock()
+	defer value.writeMu.Unlock()
+	if value.replica != nil {
+		if err := value.replica.writer.Close(); err != nil && !errors.Is(err, sql.ErrConnDone) {
+			return errors.Join(err, value.DB.Close())
+		}
+	}
+	return value.DB.Close()
+}
 
 func (value *Store) Read(ctx context.Context, fn func(*sql.Tx) error) error {
 	tx, err := value.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -368,7 +397,14 @@ func (value *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 	value.writeMu.Lock()
 	acquired := time.Now()
 	defer value.writeMu.Unlock()
-	tx, err := value.DB.BeginTx(ctx, &sql.TxOptions{})
+	if !value.ReplicaReady() {
+		return ErrReplica
+	}
+	begin := value.DB.BeginTx
+	if value.replica != nil {
+		begin = value.replica.writer.BeginTx
+	}
+	tx, err := begin(ctx, &sql.TxOptions{})
 	value.lockWaitNanos.Add(uint64(acquired.Sub(queued)))
 	value.beginWaitNanos.Add(uint64(time.Since(acquired)))
 	value.writeStarts.Add(1)
@@ -376,10 +412,51 @@ func (value *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 		return err
 	}
 	defer tx.Rollback()
+	var before int64
+	if value.replica != nil {
+		if err = tx.QueryRowContext(ctx, `UPDATE main.recovery_pair SET writing=1 WHERE id=1 AND writing=0 AND
+            commit_id=(SELECT commit_id FROM recovery.manifest WHERE id=1) RETURNING total_changes()`).Scan(&before); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				value.replica.failed.Store(true)
+				return ErrReplica
+			}
+			return err
+		}
+	}
 	if err := fn(tx); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if value.replica == nil {
+		return tx.Commit()
+	}
+	// The RETURNING expression ran before SQLite counted the guard update.
+	// Pure policy reads and exact retries do not need a new durable commit.
+	var after int64
+	if err = tx.QueryRowContext(ctx, "SELECT total_changes()").Scan(&after); err != nil {
+		return err
+	}
+	if after == before+1 {
+		if !value.ReplicaReady() {
+			return ErrReplica
+		}
+		return tx.Rollback()
+	}
+	if err = value.advanceReplica(ctx, tx); err != nil {
+		if errors.Is(err, ErrReplica) && ctx.Err() == nil {
+			value.replica.failed.Store(true)
+		}
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			value.replica.failed.Store(true)
+		}
+		return err
+	}
+	if !value.ReplicaReady() {
+		return ErrReplica
+	}
+	return nil
 }
 func (value *Store) Audit(ctx context.Context, tx *sql.Tx, action string, detail map[string]any) error {
 	body, err := canonical.Marshal(detail)
@@ -577,6 +654,9 @@ func (value *Store) InsertEvent(ctx context.Context, tx *sql.Tx, event Event, fi
 	if _, err := tx.ExecContext(ctx, "INSERT INTO requests(event_id,fingerprint) VALUES(?,?)", event.ID, fingerprint); err != nil {
 		return err
 	}
+	if err := insertCredentialLinks(ctx, tx, event); err != nil {
+		return err
+	}
 	if envelope != "" && nodeID != "" {
 		_, err = tx.ExecContext(ctx, "INSERT INTO event_evidence(event_id,node_id,sealed,source_ref) VALUES(?,?,?,?)",
 			event.ID, nodeID, envelope, sourceRef)
@@ -638,10 +718,12 @@ func (value *Store) Heartbeat(ctx context.Context, sensorID string, pending int)
 	if sensorID == "" || pending < 0 || pending > 200000 {
 		return errors.New("invalid heartbeat")
 	}
-	_, err := value.DB.ExecContext(ctx, `INSERT INTO sensors(id,last_seen,pending) VALUES(?,?,?)
+	return value.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO sensors(id,last_seen,pending) VALUES(?,?,?)
       ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen,pending=excluded.pending`,
-		sensorID, model.Epoch(time.Now()), pending)
-	return err
+			sensorID, model.Epoch(time.Now()), pending)
+		return err
+	})
 }
 
 func (value *Store) Session(ctx context.Context, sessionID string, after int) (map[string]any, bool, error) {

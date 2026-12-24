@@ -8,7 +8,9 @@ import (
 	"flag"
 	"io"
 	"os"
+	"path/filepath"
 
+	"github.com/Coff0xc/sahara/internal/backup"
 	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
@@ -198,4 +200,57 @@ func verifyRestoredEvidence(ctx context.Context, db *sql.DB, keys map[string][]s
 		return failure
 	}
 	return nil
+}
+
+func restoreReplica(ctx context.Context, source, dir, key string) (string, error) {
+	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
+		return "", err
+	}
+	stage, err := os.MkdirTemp(filepath.Dir(dir), ".replica-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(stage)
+	path := filepath.Join(stage, "control.db")
+	if err = store.MaterializeReplica(ctx, source, path, key); err != nil {
+		return "", err
+	}
+	db, err := openVerificationDatabase(path)
+	if err != nil {
+		return "", err
+	}
+	_, err = verifyRestoredControl(ctx, db, key)
+	if err = errors.Join(err, db.Close()); err != nil {
+		return "", err
+	}
+	return backup.Restore(ctx, path, dir, key)
+}
+
+func runRollbackExport(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("rollback-export", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	baseline := flags.String("baseline", "", "verified pre-upgrade schema 15 checkpoint")
+	snapshot := flags.String("snapshot", "", "final quiesced current backup to retain")
+	output := flags.String("output", "", "new schema 15 backup file")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("unexpected rollback-export arguments")
+	}
+	verify := func(ctx context.Context, db *sql.DB, key string) error {
+		report, err := verifyRestoredControl(ctx, db, key)
+		if err != nil {
+			return err
+		}
+		if !report.AuditKeyExercised {
+			return errors.New("no authenticated state to project")
+		}
+		return nil
+	}
+	if err := backup.ExportSchema15(ctx, *baseline, *snapshot, *output, os.Getenv("TRAP_AUDIT_KEY"), verify); err != nil {
+		return err
+	}
+	_, err := io.WriteString(stdout, "Verified schema 15 export. Retain the complete current snapshot and keys. Keep newer collectors paused until compatibility is verified.\n")
+	return err
 }

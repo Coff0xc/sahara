@@ -83,7 +83,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	database, err := store.Open(context.Background(), controlDBPath(loaded.StateDir), string(loaded.AuditKey))
+	database, err := store.OpenWriter(context.Background(), controlDBPath(loaded.StateDir), loaded.AuditKey, loaded.RecoveryReplica)
 	if err != nil {
 		return err
 	}

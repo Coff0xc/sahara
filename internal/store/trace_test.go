@@ -33,8 +33,7 @@ func seedCredentials(t *testing.T) *Store {
 	return value
 }
 
-// appendUse records one session and event for a token, exactly as ingestion
-// would: the session carries the correlation key, the event the credential ids.
+// appendUse binds the correlation to the event independently of the session hint.
 func appendUse(t *testing.T, value *Store, nodeID, sensorID, transport, correlation, credentialID, placementID string, at float64) string {
 	t.Helper()
 	event := uuid.NewString()
@@ -47,7 +46,7 @@ func appendUse(t *testing.T, value *Store, nodeID, sensorID, transport, correlat
 		}
 		return value.InsertEvent(context.Background(), tx, Event{ID: event, SessionID: session.ID, Seq: 1, Created: at,
 			Target: "ssh_login", Method: "SSH", Signals: []string{}, State: "observed",
-			CredentialID: credentialID, PlacementID: placementID}, uuid.NewString(), nodeID, "", "")
+			CredentialID: credentialID, PlacementID: placementID, CorrelationKey: correlation, KeyScheme: model.KeySchemeDerived}, uuid.NewString(), nodeID, "", "")
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -152,4 +151,62 @@ func TestConcurrentCredentialUsesStayOneChain(t *testing.T) {
 		t.Fatalf("a second credential joined the first chain: %d events", len(second.Events))
 	}
 	_ = fmt.Sprint(second.Events)
+}
+
+func TestDisclosureSelectorAndCoverage(t *testing.T) {
+	ctx := context.Background()
+	value := seedCredentials(t)
+	key := strings.Repeat("a", 32)
+	root := appendUse(t, value, "edge-01", "edge-01-http", "http", key, "alpha", "pa", 1)
+	b := appendUse(t, value, "edge-02", "edge-02-ssh", "ssh", key, "bravo", "pb", 2)
+	err := value.Write(ctx, func(tx *sql.Tx) error {
+		return insertCredentialLinks(ctx, tx, Event{ID: root, Disclosures: []model.Disclosure{
+			{CredentialID: "alpha", PlacementID: "pa", CorrelationKey: key, KeyScheme: model.KeySchemeDerived},
+			{CredentialID: "bravo", PlacementID: "pb", CorrelationKey: key, KeyScheme: model.KeySchemeDerived},
+		}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain, err := value.TraceByEvent(ctx, root)
+	if err != nil || len(chain.Bindings) != 3 || len(chain.Events) != 1 || chain.Events[0].Relation != "presented_and_generated" {
+		t.Fatal(chain, err)
+	}
+	chain, err = value.TraceCredential(ctx, root, "bravo")
+	if err != nil || len(chain.Events) != 2 || chain.Events[0].Relation != "generated" || chain.Events[1].EventID != b {
+		t.Fatal(chain, err)
+	}
+	rotated := appendUse(t, value, "edge-01", "edge-01-http", "http", strings.Repeat("c", 32), "bravo", "pb", 3)
+	chain, err = value.TraceByEvent(ctx, rotated)
+	if err != nil || len(chain.Events) != 1 || chain.Complete || chain.Warning != "different_binding" {
+		t.Fatal(chain, err)
+	}
+	if _, err = value.DB.Exec("UPDATE credential_links SET scheme='per_node_fallback' WHERE credential_id='bravo'"); err != nil {
+		t.Fatal(err)
+	}
+	chain, err = value.TraceByEvent(ctx, b)
+	if err != nil || len(chain.Events) != 1 || chain.Complete || !strings.Contains(chain.Warning, "per_node_fallback") {
+		t.Fatal(chain, err)
+	}
+}
+
+func TestSchema18LegacySessionHintIsNeverBackfilled(t *testing.T) {
+	ctx := context.Background()
+	value := seedCredentials(t)
+	id := appendUse(t, value, "edge-01", "edge-01-http", "http", strings.Repeat("b", 32), "bravo", "pb", 2)
+	if _, err := value.DB.Exec("DROP TABLE credential_links; DROP TABLE credential_gaps; DROP TABLE recovery_pair; PRAGMA user_version=18"); err != nil {
+		t.Fatal(err)
+	}
+	if err := value.Close(); err != nil {
+		t.Fatal(err)
+	}
+	next, err := Open(ctx, value.Path, string(value.AuditKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	chain, err := next.TraceByEvent(ctx, id)
+	if err != nil || chain.Complete || chain.Correlation != "" || chain.Warning != "event_binding_unavailable" || len(chain.Events) != 1 {
+		t.Fatal(chain, err)
+	}
 }

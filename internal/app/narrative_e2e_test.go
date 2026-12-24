@@ -224,13 +224,16 @@ func TestNarrativeToPublicAICrossProtocolCorrelationChain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if chain.Correlation == "" || len(chain.Events) < 4 {
+	if chain.Correlation == "" || len(chain.Events) != 3 {
 		t.Fatalf("expected correlated multi-node chain on direct second hop, got %+v", chain)
 	}
 	sawWeb, sawAI := false, false
 	for _, ev := range chain.Events {
 		if ev.SensorID == "web-01-http" {
 			sawWeb = true
+			if ev.Relation != "generated" {
+				t.Fatalf("web event not classified as generated: %+v", ev)
+			}
 			if strings.Contains(ev.Signals, string(model.SignalPlantedCredential)) {
 				t.Fatalf("web disclosure event must not emit planted_credential signal: %+v", ev)
 			}

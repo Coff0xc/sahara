@@ -28,7 +28,7 @@ Use monotonic elapsed time for the RTO and synchronized UTC for checkpoints acro
 
 对单机和拆分部署分别登记验收。拆分拓扑逐节点覆盖，使用目标站点的存储、网络、凭据代次和告警接收端。记录断线时长、各队列的起始与最终深度、拒收、实时退化及持续写入负荷。30 对真人配对和站点恢复数据均需由实际流程取得。隔离 CI 演练只标为 `lab`。
 
-For each site, use the budget for its own `single` or `split` topology. Exercise every enabled role in that topology. The laboratory reports cover a single collector's durable replay, two-node hub restore and cross-schema rollback. The hub and rollback fixtures intentionally acknowledge observations after the checkpoint so a zero-loss target can be shown to fail. Use a coordinated write freeze and verified final checkpoint when a site requires zero acknowledged loss during a planned rollback. An unplanned hub restore with this target requires an independently recoverable acknowledgement history or replay source.
+For each site, use the budget for its own `single` or `split` topology. Exercise every enabled role in that topology. The laboratory reports cover a single collector's durable replay, two-node hub restore and cross-schema rollback. A checkpoint-only control demonstrates the post-checkpoint gap. The protected hub drill recovers from the second volume. The schema 15 drill restores a projection of the verified final snapshot. Each drill reconciles previously acknowledged IDs and rejects any missing or duplicate rows. The results apply to the tested failure boundaries only. A deployment needs its own exercise with independent storage, a coordinated freeze for planned rollback and separate acceptance for optional services.
 
 ## 执行 / Run the check
 

@@ -37,6 +37,11 @@ func TestOutboxPersistsBatchesAndDeduplicates(t *testing.T) {
 	if err := outbox.Put(ctx, first); err != nil {
 		t.Fatalf("duplicate event was not idempotent: %v", err)
 	}
+	changed := first
+	changed.Method = "HEAD"
+	if err := outbox.PutVerified(ctx, changed); !errors.Is(err, ErrQueueConflict) {
+		t.Fatal("conflicting input marked durable", err)
+	}
 	for index := 0; index < 74; index++ {
 		if err := outbox.Put(ctx, testObservation(index)); err != nil {
 			t.Fatal(err)

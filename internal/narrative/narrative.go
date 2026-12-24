@@ -67,18 +67,19 @@ type Config struct {
 
 // Match holds a deterministic HTTP response and bounded telemetry metadata.
 type Match struct {
-	Status                int
-	ContentType           string
-	CacheControl          string
-	Body                  string
-	Target                model.Target
-	Signals               []model.Signal
-	Stage                 string
-	Role                  string
-	Audience              string
-	DisclosedPlacement    string
-	DisclosedCredentialID string
-	RedactBody            bool
+	Status                        int
+	ContentType                   string
+	CacheControl                  string
+	Body                          string
+	Target                        model.Target
+	Signals                       []model.Signal
+	Stage                         string
+	Role                          string
+	Audience                      string
+	DisclosedPlacement            string
+	SSHPlacement, SSHCredentialID string
+	DisclosedCredentialID         string
+	RedactBody                    bool
 }
 
 type disclosedCred struct {
@@ -110,6 +111,7 @@ type Pack struct {
 	runbooksBody  string
 	primaryCred   disclosedCred
 	secondaryCred disclosedCred
+	sshCred       disclosedCred
 }
 
 type announcement struct {
@@ -222,6 +224,7 @@ func New(cfg Config) (*Pack, error) {
 		runbooksBody:  runbooksBody,
 		primaryCred:   primary,
 		secondaryCred: secondary,
+		sshCred:       sshCred,
 	}, nil
 }
 
@@ -423,6 +426,8 @@ func (p *Pack) handleOpsRunbooks(method string, headers http.Header) Match {
 		Role:                  role,
 		DisclosedPlacement:    p.secondaryCred.PlacementID,
 		DisclosedCredentialID: p.secondaryCred.CredentialID,
+		SSHPlacement:          p.sshCred.PlacementID,
+		SSHCredentialID:       p.sshCred.CredentialID,
 	}
 }
 

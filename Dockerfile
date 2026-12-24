@@ -23,6 +23,7 @@ LABEL org.opencontainers.image.version=$SAHARA_VERSION \
 COPY --from=distribution --chown=10001:10001 /out/sahara /sahara
 COPY --from=distribution --chown=10001:10001 /out/data /data
 COPY --from=distribution --chown=10001:10001 /out/data /ai-data
+COPY --from=distribution --chown=10001:10001 /out/data /recovery
 COPY third_party /usr/share/sahara/third_party
 ENV TRAP_STATE_DIR=/data     HOME=/tmp     SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 USER 10001:10001

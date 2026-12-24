@@ -71,8 +71,8 @@ jobs:
           jq -e '.status == "pilot" and .recovery_source == "lab" and
             all(.normal_risk[]; .status == "missing_evidence" and .normal_high_alerts.estimate == null) and
             all(.analysts[]; .status == "no_samples" and .pairs == 0) and
-            [.recovery[].status] == ["passed", "over_budget", "over_budget"] and
-            [.recovery[].reading.lost_acknowledged] == [0, 1, 2]' "$RUNNER_TEMP/cutover-result.json"
+            [.recovery[].status] == ["passed", "passed", "passed"] and
+            [.recovery[].reading.lost_acknowledged] == [0, 0, 0]' "$RUNNER_TEMP/cutover-result.json"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -101,7 +101,16 @@ def violations(topology, config, active, private_admin):
                 and mount["type"] == "volume" and not mount.get("read_only")]
         if data != ([expected] if expected else []):
             issues.append(f"{name}:state_volume")
-        if any(not mount.get("read_only") and mount.get("target") != "/data" for mount in mounts):
+        replica = [mount for mount in mounts if mount.get("source") == "control-recovery"]
+        if name == "control":
+            if (len(replica) != 1 or replica[0].get("target") != "/recovery"
+                    or replica[0].get("type") != "volume" or replica[0].get("read_only")
+                    or env.get("TRAP_RECOVERY_REPLICA") != "/recovery/control-replica.db"):
+                issues.append("control:recovery_volume")
+        elif replica:
+            issues.append(f"{name}:recovery_volume_exposed")
+        if any(not mount.get("read_only") and mount.get("target") != "/data"
+               and mount not in replica for mount in mounts):
             issues.append(f"{name}:unexpected_writable_mount")
     if topology == "standalone" and not any(
         m["target"] == "/ai-data" and m.get("read_only") and m.get("source") == "ai-data"

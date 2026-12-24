@@ -1,5 +1,7 @@
 # v2.14.0 容量与恢复验证 / Capacity and recovery
 
+最新的 schema 19 写入、工作流查询及双卷开销见[专项复验](schema19.md)。以下为早期 schema 15 → 16 的历史对照。
+
 2026-12-23 UTC · 全合成数据 · loopback only · schema 15 → 16
 
 ## 复现 / Reproduce

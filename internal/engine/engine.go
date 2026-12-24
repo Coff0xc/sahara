@@ -58,7 +58,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		nodeID = obs.SensorID
 	}
 	var reply model.Reply
-	err = value.Store.Write(ctx, func(tx *sql.Tx) error {
+	err = value.Store.Ingest(ctx, func(tx *sql.Tx) error {
 		isJob := job.Target(string(obs.Target))
 		isReceipt := obs.Target == job.Receipt
 		var deployment store.WorkflowDeployment
@@ -417,7 +417,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		event := store.Event{ID: obs.EventID.String(), SessionID: session.ID, Seq: session.Steps,
 			Created: now, Target: string(obs.Target), Method: string(obs.Method), Signals: eventSignalNames,
 			State: session.State, Score: session.Score, Response: replyJSON, CommandRef: obs.CommandRef,
-			CredentialID: obs.CredentialID, PlacementID: obs.PlacementID}
+			CredentialID: obs.CredentialID, PlacementID: obs.PlacementID, CorrelationKey: obs.CorrelationKey, KeyScheme: obs.KeyScheme, Disclosures: obs.Disclosures}
 		if err := value.Store.InsertEvent(ctx, tx, event, fingerprint, nodeID, obs.Evidence, sourceRef); err != nil {
 			return err
 		}

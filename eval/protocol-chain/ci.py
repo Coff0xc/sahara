@@ -130,7 +130,10 @@ def check_ssh_channels(db, key, state):
                 for e in entries), "command text was retained with recording disabled")
 
 
-def modify(state, *, mcp=True, sample=100):
+def modify(state, *, mcp=True, sample=100, protected=False):
+    if protected:
+        with (state / "control/.env").open("a") as stream:
+            stream.write(f"\nTRAP_RECOVERY_REPLICA={state / 'secondary.db'}\n")
     env = state / "sensor/.env"
     original = "TRAP_MCP_ENABLED=false" if mcp else "TRAP_MCP_ENABLED=true"
     desired = "TRAP_MCP_ENABLED=true" if mcp else "TRAP_MCP_ENABLED=false"
@@ -142,6 +145,30 @@ def modify(state, *, mcp=True, sample=100):
                 (sample,),
             )
             require(cursor.rowcount == 1, "synthetic node policy missing")
+
+
+def check_replica_recovery(binaries, state, work):
+    """The writers have exited. Compare committed rows without replaying requests."""
+    control = state / "control"
+    rebuilt = work / "from-replica"
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("TRAP_")}
+    result = subprocess.run(
+        [binaries / "sahara", "restore", "--from-replica", "--state-dir", rebuilt, state / "secondary.db"],
+        cwd=control, env=env, timeout=30, capture_output=True, text=True,
+    )
+    require(result.returncode == 0, f"replica recovery failed: {result.stderr.strip()}")
+    with contextlib.closing(sqlite3.connect(control / "data/control.db")) as source:
+        source.execute("ATTACH DATABASE ? AS restored", (str(rebuilt / "control.db"),))
+        tables = source.execute(
+            "SELECT name FROM main.sqlite_schema WHERE type='table' AND name NOT IN ('recovery_pair','siem_stream')"
+        ).fetchall()
+        for (name,) in tables:
+            require(re.fullmatch("[a-z_0-9]+", name), "unexpected control table name")
+            a, b = f'SELECT * FROM main."{name}"', f'SELECT * FROM restored."{name}"'
+            different = source.execute(f"SELECT EXISTS({a} EXCEPT {b}) OR EXISTS({b} EXCEPT {a})").fetchone()[0]
+            require(not different, f"replica disagrees with the committed {name} rows")
+        same = source.execute("SELECT uuid FROM main.siem_stream INTERSECT SELECT uuid FROM restored.siem_stream")
+        require(same.fetchone() is None, "replica retained an old consumer cursor")
 
 
 def check_restored_workflow(binaries, state, work):
@@ -190,7 +217,7 @@ def live(binaries, results):
             work.mkdir()
             state = work / "after"
             with deployment(binaries, "after", work, lambda state: modify(
-                state, mcp=mode != "no_mcp", sample={"sample_20": 20, "sample_0": 0}.get(mode, 100),
+                state, protected=mode == "healthy", mcp=mode != "no_mcp", sample={"sample_20": 20, "sample_0": 0}.get(mode, 100),
             )) as (db, key):
                 wait_capabilities(state, mode != "no_mcp")
                 if mode == "healthy":
@@ -255,6 +282,8 @@ def live(binaries, results):
                                     status = {0: 200, 127: 404}.get(status, status)
                                 require(status == (200 if menu else 404), f"{entry}: exposure disagrees with admission")
                                 require(mode != "sample_0" or not menu, "zero-percent policy exposed an entry")
+            if mode == "healthy":
+                check_replica_recovery(binaries, state, work)
             results["passed"].append(mode)
             if mode == "no_mcp":
                 results["stage"] = "mcp_restored"

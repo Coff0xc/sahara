@@ -43,7 +43,7 @@ sahara trial restore --input "$TRIAL_BACKUP" --state-dir "$TRIAL_RESTORE_DIR"
 
 - 核对备份上记录的 schema 与二进制。离线校验器要求数据库已通过当前二进制的正常迁移。任何版本、审计、密钥、外键或证据绑定错误都阻断切换。结果中 `audit_key_exercised=false`、空密文或无交接记录表示对应检查缺少证据。已兑换但目的事件超出留存的交接另列，不能按完整链计。
 - 检查最后能与外部核对的审计检查点。历史签名报告和证据使用原密钥及密钥代次。抽查可追溯的 HTTP → SSH → MCP 正常链和未完成链。独立 Agent gateway 若启用，先在隔离中心确认恢复的工作区、待发及死信，再将其接回。
-- 回退时先停止新写入，保留升级后的库与各节点队列。使用旧版二进制恢复升级前的备份到新目录。验证审计、节点鉴权和一次新确认后再恢复流量。若恢复点早于轮换，重新核对密钥和节点身份，禁止直接把新数据库交给不支持该 schema 的旧二进制。
+- 回退时停止所有写入并封存节点队列。回到 schema 15 时遵循下文的终态导出步骤。其他版本缺少已验证的逆向转换，优先保留现库并向前修复。
 - 上线前由值班负责人记录可接受的 RPO 和 RTO。正常断线恢复目标为已持久入队的记录无丢失。备份回退的 RPO 上界受最近可用备份、快照间隔、异地保留和已从队列确认删除的事件共同约束。用独立传感器或入口清单量化检查点后的缺口。需要零丢失切换时先停接并核对最终一致检查点。
 - 将缺失的检查点、已确认事件与快照不一致、证据无法验证、旧版拒绝、中心无法接受原节点或无法确定丢失窗口列为人工介入条件。保留原数据和审计记录，使用新目录重试。
 
@@ -58,3 +58,33 @@ A failed schema, key, integrity or evidence-binding check blocks cutover. Keep b
 - [ ] 原库、节点队列和配对密钥可用。已记录回退触发条件、负责人与交接记录。
 
 可复验命令、范围与审计结果见 [演练记录](../eval/recovery/RESULTS.md)。
+
+## 5. 主卷丢失与副本恢复
+
+`compose.yaml`、`deploy/compose.hub.yaml` 和 `deploy/compose.standalone.yaml` 挂载独立的 `control-recovery` 卷。裸进程须显式设置 `TRAP_RECOVERY_REPLICA`。未配置的未配对中心只有普通快照保护。同一宿主机上的两个 Docker 命名卷仍可能共用同一物理磁盘。要求主卷损坏后无确认损失的站点，需将副本放在独立、支持本机 SQLite WAL 和可靠同步写入的块存储，单独监控空间并验证断盘恢复。不要使用不支持 WAL 锁的网络文件系统。整机、双卷同时损坏、误删除和恶意篡改需另行备份与演练。
+
+1. 停止所有旧写进程，包括网关，确认没有未完成的投递。保存控制库、配置和密钥，核对审计。准备仅服务用户能访问的目录，容器 UID 为 10001。首次使用不存在的绝对文件路径。不要复用旧副本或手工创建空文件。
+2. 控制中心与所有共库写进程配置相同路径。首次配对建立全量副本。以后启动会核对提交标识、审计和表内容，按库大小安排启动窗口。每次成功确认前在两个 SQLite WAL 提交最终行状态，覆盖原请求指纹、回复、证据、策略、交接、告警、通知和审计。外部 webhook 仍需按投递 ID 去重。该机制不覆盖独立的 AI 日志、Agent 工作区或试验账本。
+3. 监控 `sahara_control_replica_configured`、`sahara_control_replica_ready`、`/readyz` 和存储失败。副本丢失时暂停接入，保留节点队列。SQLite 的多个 WAL 在掉电时可能在最后一次未确认提交上分叉。提交标识不匹配时保持停写，封存两侧及 WAL、SHM，按确认清单和审计头判定可恢复的一侧。禁止删除配对信息、覆盖副本或同时启动两套中心。
+4. 主卷不可用时停止全部写进程，保留副本文件及同目录 WAL、SHM，对一致副本执行下列命令。新状态目录必须为空且父目录可写。预留重建库、中间副本和临时排序空间。使用与备份匹配的原始审计密钥与部署环境。
+
+```sh
+sahara restore --from-replica --state-dir "$RESTORE_DIR" "$RECOVERY_COPY"
+sahara control-recovery-verify --database "$RESTORE_DIR/control.db"
+```
+
+5. 校验后用新的独立副本路径重新配对。原副本保留到核对结束。若仅副本故障且主库经核对完整，停写后在主库执行 `backup`，按第 3 节用该终态快照恢复到空目录，再配对。恢复会更换 SIEM 流 ID，重新建立游标并按事件 ID 去重。逐节点核对退避、积压、拒收和已确认事件清单。此处没有自动主备切换。
+
+## 6. 计划回退到 schema 15
+
+适用范围为源 schema 19 和已演练的 schema 15 旧版。升级前保留真实的旧库检查点。回退前关闭外部接入，停止任务调度与网关，等待通知完结，核对每个节点的积压、死信、确认 ID 和密钥。排空或隔离新版队列，尤其是旧版无法解析的 `disclosures`。停止中心进程后取得终态快照。在受限目录执行，原 `TRAP_AUDIT_KEY` 通过环境注入。
+
+```sh
+sahara backup --state-dir "$QUIESCED_STATE" "$FINAL_NATIVE"
+sahara control-recovery-verify --database "$FINAL_NATIVE"
+sahara rollback-export --baseline "$PRE_UPGRADE_V15" --snapshot "$FINAL_NATIVE" --output "$FINAL_V15"
+"$OLD_SAHARA" restore --state-dir "$EMPTY_V15_DIR" "$FINAL_V15"
+"$OLD_SAHARA" verify-audit --state-dir "$EMPTY_V15_DIR"
+```
+
+导出仅以旧快照提供表结构和历史校验点。工具验证审计前缀、旧请求指纹、列定义、共同表的双向内容、外键及完整性。有未终结通知、已丢失历史请求、不兼容结构、错误密钥或输出已存在时中止。新版专属关联、计量、SIEM 与配对信息仍保存在 `FINAL_NATIVE`，须按现场保留策略保护。旧版没有事件级追踪和同步副本能力。继续调查时使用隔离的原生归档。旧版恢复服务前复核内容、鉴权、访问限制与实测损失，限制使用旧版凭据调查结果。其他 schema 暂不提供此投影。

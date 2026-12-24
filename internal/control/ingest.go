@@ -133,6 +133,12 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		}
 		return
 	}
+	// Interact already evaluated the policy in the event transaction. Only
+	// a live adaptive narrative needs another decision after that commit.
+	if !observation.Respond || observation.Target != "unknown" {
+		api.JSON(writer, http.StatusOK, reply)
+		return
+	}
 	nodeID := ""
 	if registered {
 		nodeID = identity.ID
@@ -142,7 +148,7 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		value.storageError(writer, err)
 		return
 	}
-	shouldGenerate := observation.Respond && observation.Target == "unknown" && policy.Mode == "adaptive" &&
+	shouldGenerate := policy.Mode == "adaptive" &&
 		samplePercent(observation.SessionKey) < policy.SamplePercent
 	if shouldGenerate {
 		if cached, found, cacheErr := value.Store.CachedReply(request.Context(), observation.EventID.String()); cacheErr != nil {

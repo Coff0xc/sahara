@@ -36,6 +36,7 @@ type latency struct {
 }
 
 type scaleResult struct {
+	Replica            bool    `json:"replica"`
 	Sessions           int     `json:"sessions"`
 	Overview           latency `json:"overview_idle"`
 	Metrics            latency `json:"metrics_idle"`
@@ -61,6 +62,8 @@ func summary(input []time.Duration) latency {
 	return result
 }
 
+var protected = flag.Bool("replica", false, "include a synchronous control replica in the temporary lab")
+
 type lab struct {
 	config      config.Config
 	center      *control.Server
@@ -71,6 +74,12 @@ type lab struct {
 
 func openLab(ctx context.Context, dir string, cap int, wrap func(http.Handler) http.Handler) (*lab, error) {
 	cfg := config.Defaults()
+	if *protected {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return nil, err
+		}
+		cfg.RecoveryReplica = filepath.Join(dir, "replica.db")
+	}
 	cfg.StateDir, cfg.MaxEvents, cfg.RequestsPerMinute = filepath.Join(dir, "center"), cap, 10000
 	cfg.AdminToken, cfg.SensorToken, cfg.PrivacyKey, cfg.AuditKey =
 		strings.Repeat("a", 48), strings.Repeat("s", 48), strings.Repeat("p", 48), strings.Repeat("u", 48)
@@ -288,6 +297,7 @@ func scale(ctx context.Context, dir string, sessions, writes, repeats int, ancho
 	result.PeakHeapBytes = <-peak
 	result.Write = summary(writesByIndex)
 	result.OverviewConcurrent, result.MetricsConcurrent = summary(concurrentOverview), summary(concurrentMetrics)
+	result.Replica = *protected
 	result.WritePerSecond = float64(writes) / elapsed.Seconds()
 	if n := float64(after.Starts - before.Starts); n > 0 {
 		result.MeanMutexWaitMS = float64(after.MutexNanos-before.MutexNanos) / n / 1e6

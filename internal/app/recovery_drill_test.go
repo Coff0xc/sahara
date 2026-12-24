@@ -39,6 +39,7 @@ func TestTwoNodeRestoreAndReplayDrill(t *testing.T) {
 	t.Setenv("TRAP_AIDECOY_GATEWAY", "")
 	hubConfig := config.Defaults()
 	hubConfig.StateDir = filepath.Join(root, "control")
+	hubConfig.RecoveryReplica = filepath.Join(root, "protected.db")
 	hubConfig.AdminToken, hubConfig.SensorToken, hubConfig.PrivacyKey, hubConfig.AuditKey =
 		drillSecret(), drillSecret(), drillSecret(), drillSecret()
 	hub, err := control.New(ctx, hubConfig)
@@ -180,8 +181,26 @@ func TestTwoNodeRestoreAndReplayDrill(t *testing.T) {
 
 	restoredConfig := hubConfig
 	restoredConfig.StateDir = filepath.Join(root, "restored")
+	// The snapshot alone necessarily misses the later acknowledgement.
+	snapshotDir := filepath.Join(root, "snapshot-only")
+	snapshot, err := backup.Restore(ctx, checkpoint, snapshotDir, hubConfig.AuditKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := store.Open(ctx, snapshot, hubConfig.AuditKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drillEventCount(t, ctx, old, postCheckpoint.EventID, 0)
+	if err = old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.RemoveAll(hubConfig.StateDir); err != nil {
+		t.Fatal(err)
+	}
+	restoredConfig.RecoveryReplica = filepath.Join(root, "new-replica.db")
 	restoring := time.Now()
-	if _, err := backup.Restore(ctx, checkpoint, restoredConfig.StateDir, hubConfig.AuditKey); err != nil {
+	if _, err := restoreReplica(ctx, hubConfig.RecoveryReplica, restoredConfig.StateDir, hubConfig.AuditKey); err != nil {
 		t.Fatal(err)
 	}
 	restored, err := control.New(ctx, restoredConfig)
@@ -192,9 +211,34 @@ func TestTwoNodeRestoreAndReplayDrill(t *testing.T) {
 	upstream.Store(restored)
 	defer upstream.Store(nil)
 	restoreMS := time.Since(restoring).Milliseconds()
-	for i, collector := range collectors {
-		if err := collector.Synchronize(ctx); err != nil {
+	lostAck, lostDurable, duplicates := 0, 0, 0
+	reconcile := func(id uuid.UUID, acked bool) {
+		var count int
+		if err := restored.Store.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM events WHERE id=?", id.String()).Scan(&count); err != nil {
 			t.Fatal(err)
+		}
+		if count == 0 {
+			if acked {
+				lostAck++
+			} else {
+				lostDurable++
+			}
+		} else {
+			duplicates += count - 1
+		}
+	}
+	for i, collector := range collectors {
+		// A replay round is time-bounded. Require progress each round and
+		// reconcile by ID before allowing the drill to report success.
+		for remaining := drillLaneCapacity; remaining > 0; {
+			if err := collector.Synchronize(ctx); err != nil {
+				t.Fatal(err)
+			}
+			pending, err := collector.Outbox.Pending(ctx)
+			if err != nil || pending >= remaining {
+				t.Fatalf("collector %d stalled: %d -> %d: %v", i, remaining, pending, err)
+			}
+			remaining = pending
 		}
 		code, health, err := queryDrillHealth(ctx, collector)
 		if err != nil || code != http.StatusOK || health.Pending != 0 || !health.ControlFresh ||
@@ -202,15 +246,19 @@ func TestTwoNodeRestoreAndReplayDrill(t *testing.T) {
 			health.Queue.Recovery.LastLiveResponseUnavailable <= health.Queue.Recovery.TrackedSince {
 			t.Fatalf("node %d failed to recover: %d %+v %v", i, code, health, err)
 		}
-		for _, item := range append(expect[i], before[i]) {
-			drillEventCount(t, ctx, restored.Store, item.EventID, 1)
+		reconcile(before[i].EventID, true)
+		for _, item := range expect[i] {
+			reconcile(item.EventID, false)
 		}
 		drillEventCount(t, ctx, restored.Store, overflow[i].EventID, 0)
 	}
-	drillEventCount(t, ctx, restored.Store, postCheckpoint.EventID, 0)
+	reconcile(postCheckpoint.EventID, true)
+	if lostAck+lostDurable+duplicates != 0 {
+		t.Fatalf("reconciliation failed: acknowledged lost %d queued lost %d duplicates %d", lostAck, lostDurable, duplicates)
+	}
 	reconcileAt := time.Now()
 	usage, err := restored.Store.CenterUsage(ctx, reconcileAt)
-	if err != nil || usage.Events != len(collectors)*drillLaneCapacity {
+	if err != nil || usage.Events != len(collectors)*drillLaneCapacity+1 {
 		t.Fatalf("unexpected restored event count: %+v %v", usage, err)
 	}
 
@@ -248,14 +296,14 @@ func TestTwoNodeRestoreAndReplayDrill(t *testing.T) {
 		}
 		reading := map[string]any{"acceptance": map[string]any{
 			"rto_ms": rto, "checkpoint_age_ms": interruption.Sub(checkpointAt).Milliseconds(),
-			"lost_acknowledged": 1, "lost_durable": 0, "duplicate_rows": 0, "verified": true,
+			"lost_acknowledged": lostAck, "lost_durable": lostDurable, "duplicate_rows": duplicates, "verified": true,
 		}}
 		if err := errors.Join(json.NewEncoder(file).Encode(reading), file.Close()); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	t.Logf("recovery nodes=%d backlog_after_restart=%d replayed_new=%d duplicate_replays=2 unqueued_overflow=2 realtime_fallbacks=2 acknowledged_after_checkpoint_missing=1 snapshot_window_ms=%d restore_ready_ms=%d interruption_to_reconciled_ms=%d",
+	t.Logf("recovery nodes=%d backlog_after_restart=%d replayed_new=%d duplicate_replays=2 unqueued_overflow=2 realtime_fallbacks=2 acknowledged_after_checkpoint_missing=0 snapshot_window_ms=%d restore_ready_ms=%d interruption_to_reconciled_ms=%d",
 		len(collectors), len(collectors)*drillLaneCapacity, len(expect[0])+len(expect[1]), interruption.Sub(checkpointAt).Milliseconds(),
 		restoreMS, reconcileAt.Sub(interruption).Milliseconds())
 }

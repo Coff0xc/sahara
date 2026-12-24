@@ -177,4 +177,20 @@ v2.12.0 开发版在会话分析、调查包、事件导出和告警列表中提
 
 `GET /api/v1/sessions/{id}/analysis` provides retained task events, event and session identifiers, sensor identity, permission-risk rule version and scenario version where available. A verified edge requires retained issuance and redemption records. A shared-source session appears as a weak association and never supplies an upstream event. The signed investigation report preserves this provenance and rule version. The workspace downloads the original signed response only while the originating view remains active. Verify the report with `sahara verify-report` and the original center audit configuration.
 
-The current development branch uses schema 18. Schema 17 introduces the retained ECS sequence and schema 18 adds notification grouping, rate accounting and delivery measurements. Restore a pre-upgrade backup when returning to an older build. The v2.14 milestone introduced schema 16 and retained risk-assessment coverage under `overview.coverage`. The v2.13 development build advances the database to schema 15 for immutable workflow releases. Use the matching version to open an upgraded database. Scenario rollback changes the assigned revision and is separate from database restore.
+The current development branch uses schema 19 for event-level credential links, workflow summary revisions and optional control replica pairing. Schema 17 introduces the retained ECS sequence and schema 18 adds notification grouping, rate accounting and delivery measurements. For the tested return to schema 15, use the [verified terminal export](recovery-operations.md) after quiescing all writers. The v2.14 milestone introduced schema 16 and retained risk-assessment coverage under `overview.coverage`. The v2.13 development build advances the database to schema 15 for immutable workflow releases. Use the matching version to open an upgraded database. Scenario rollback changes the assigned revision and is separate from database restore.
+
+## 凭据调查与记录状态
+
+管理员使用 `GET /api/v1/events/{event_id}/chain`。默认选取该事件实际提交的凭据，其次按凭据 ID 选择生成的材料。`root_bindings` 列出根事件关联的凭据、投放点、角色和密钥方案。用 `?credential_id=...` 查询同一根事件的其他材料。选择未绑定的凭据返回 404。事件列表只包含直接证据，同会话背景通过原会话接口单独查阅。
+
+| 字段 | 判读 |
+|---|---|
+| `events[].relation` | `presented` 为提交凭据，`generated` 为生成材料，`presented_and_generated` 同时发生，`unbound` 缺乏事件级关联。生成不证明网络写出、访客读取或验证通过。 |
+| `gaps` | `event_binding_unavailable` 表示缺事件级证据，`different_binding` 表示存在不同的键、投放点或方案，`per_node_fallback` 限制到已注册节点或未注册探针，`retention_gap` 表示同一凭据有记录被清理。 |
+| `complete` | 表示所选关联未发现已知缺口。不能推断用户身份或全部采集成功。密钥轮换造成的异键关联保持分离。 |
+
+升级中心后再启用发送 `disclosures` 的节点。历史会话首键仅供兼容，不用于追溯。没有事件键的旧事件只返回自身。清理事件时一并删除其关系，最后一条关系清除后删除缺口标记。
+
+`publicai` 成功返回模型列表、聊天、Responses 或 SSE 前，必须已持久入队。容量耗尽返回 503 和 `recording_capacity_reached`，封装或存储失败返回 503 和 `recording_unavailable`，两者都带 `Retry-After`。此时退回推理日配额，保留每分钟限流。鉴权、格式或配额错误仍按原 4xx 语义拒绝，记录失败计入相应统计。断连与中心 429/503 下已持久入队的请求可以继续成功，后续按原 ID 补传。
+
+回环 `GET /_publicai/recording` 仅返回当前进程在响应时的累计分类。`queued` 记录当时仅本地确认的次数，`confirmed` 记录已收到中心确认的次数，`capacity_refused` 和 `recording_failed` 记录未持久化的两类失败。补传不回写历史分类。队列深度单独查询。反向代理应显式禁止外部访问该路径。

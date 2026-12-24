@@ -43,13 +43,14 @@ def request(root, path, token=None, body=None):
 
 
 @contextlib.contextmanager
-def center(binary, lab, state):
+def center(binary, lab, state, *, replica=None):
     with socket.socket() as endpoint:
         endpoint.bind(("127.0.0.1", 0))
         port = endpoint.getsockname()[1]
     root = f"http://127.0.0.1:{port}"
     args = [binary, "serve", "control", "--host", "127.0.0.1", "--port", str(port), "--state-dir", state]
-    with subprocess.Popen(args, cwd=lab, env=LAB_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+    env = LAB_ENV if replica is None else {**LAB_ENV, "TRAP_RECOVERY_REPLICA": str(replica)}
+    with subprocess.Popen(args, cwd=lab, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
         try:
             deadline = time.monotonic() + 10
             while True:
@@ -118,7 +119,7 @@ def rehearse(previous, current, lab):
     invoke(current, lab, "restore", "--state-dir", upgraded, upgrade_input)
     new_version, migrated_events = inventory(upgraded / "control.db")
     require(new_version > old_version and migrated_events == {before, after_snapshot}, "cross-schema migration lost source records")
-    with center(current, lab, upgraded) as origin:
+    with center(current, lab, upgraded, replica=lab / 'secondary.db') as origin:
         after_upgrade = record(origin, token, 3)
         upgrade_ready_ms = round((time.monotonic() - upgrade_started) * 1000)
         cutover_started = time.monotonic()
@@ -138,14 +139,26 @@ def rehearse(previous, current, lab):
     require(not (wrong / "control.db").exists(), "wrong-key restore installed a database")
 
     rollback_start = time.monotonic()
-    invoke(previous, lab, "restore", "--state-dir", rollback, checkpoint)
+    native, exported = lab / "final-native.db", lab / "terminal-v15.db"
+    invoke(current, lab, "backup", "--state-dir", upgraded, native)
+    export = ("rollback-export", "--baseline", checkpoint, "--snapshot", native, "--output", exported)
+    invoke(current, lab, *export, good=False, environment={**LAB_ENV, "TRAP_AUDIT_KEY": "incorrect" * 5})
+    require(not exported.exists(), "wrong key produced an export")
+    invoke(current, lab, *export, environment={**LAB_ENV, "TRAP_AUDIT_KEY": audit})
+    invoke(current, lab, *export, good=False, environment={**LAB_ENV, "TRAP_AUDIT_KEY": audit})
+    require(inventory(native) == (new_version, before_rollback), "native archive changed")
+    require(inventory(exported) == (old_version, before_rollback), "rollback export did not reconcile")
+    invoke(previous, lab, "restore", "--state-dir", rollback, exported)
     invoke(previous, lab, "verify-audit", "--state-dir", rollback)
     version, restored_events = inventory(rollback / "control.db")
-    require(version == old_version and restored_events == {before}, "rollback did not restore the selected checkpoint")
+    require(version == old_version and restored_events == before_rollback, "rollback lost acknowledgements")
     with center(previous, lab, rollback) as origin:
         require(request(origin, "/api/v1/audit", admin)["valid"], "restored audit did not verify")
+        require(record(origin, token, 2) == after_snapshot and record(origin, token, 3) == after_upgrade,
+                "restored requests did not preserve idempotent replies")
+        require(inventory(rollback / "control.db")[1] == before_rollback, "retries changed retained events")
         resumed = record(origin, token, 4)
-        require(inventory(rollback / "control.db")[1] == {before, resumed}, "restored center did not accept the original node")
+        require(inventory(rollback / "control.db")[1] == before_rollback | {resumed}, "restored center did not accept the original node")
         rollback_ready_ms = round((time.monotonic() - rollback_start) * 1000)
         cutover_rto_ms = round((time.monotonic() - cutover_started) * 1000)
     return {
@@ -153,7 +166,9 @@ def rehearse(previous, current, lab):
         "current_build": invoke(current, lab, "version").stdout.strip(),
         "schema_from": old_version,
         "schema_to": new_version,
-        "retained_at_checkpoint": len(restored_events),
+        "retained_at_checkpoint": len(old_events),
+        "retained_at_rollback": len(restored_events),
+        "lost_if_using_old_snapshot_only": len(before_rollback - old_events),
         "acknowledged_absent_after_rollback": len(before_rollback - restored_events),
         "checkpoint_to_rollback_ms": round((rollback_start - checkpoint_at) * 1000),
         "upgrade_and_ack_ms": upgrade_ready_ms,
@@ -164,7 +179,7 @@ def rehearse(previous, current, lab):
             "rto_ms": cutover_rto_ms,
             "checkpoint_age_ms": round((cutover_started - checkpoint_at) * 1000),
             "lost_acknowledged": len(before_rollback - restored_events),
-            "lost_durable": len(old_events - restored_events),
+            "lost_durable": len(before_rollback - restored_events),
             "duplicate_rows": 0,
             "verified": True,
         },

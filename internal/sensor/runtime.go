@@ -618,7 +618,22 @@ func (value *Runtime) flushLocked(ctx context.Context) error {
 	return err
 }
 
-func (value *Runtime) Deliver(ctx context.Context, observation model.Observation) (_ model.Reply, deliveryErr error) {
+func (value *Runtime) Deliver(ctx context.Context, observation model.Observation) (model.Reply, error) {
+	reply, _, err := value.deliver(ctx, observation)
+	return reply, err
+}
+
+// Recording reports the strongest durability boundary confirmed to this caller.
+// A concurrent flusher may have delivered a locally accepted event by now.
+type Recording int
+
+const (
+	NotRecorded Recording = iota
+	RecordedLocally
+	RecordedAtCenter
+)
+
+func (value *Runtime) deliver(ctx context.Context, observation model.Observation) (_ model.Reply, _ Recording, deliveryErr error) {
 	if observation.Respond {
 		defer func() {
 			if deliveryErr == nil {
@@ -637,7 +652,7 @@ func (value *Runtime) Deliver(ctx context.Context, observation model.Observation
 	value.waitingMu.Lock()
 	if _, exists := value.waiting[observation.EventID]; exists {
 		value.waitingMu.Unlock()
-		return model.FallbackReply(), errors.New("observation already has a waiting caller")
+		return model.FallbackReply(), NotRecorded, errors.New("observation already has a waiting caller")
 	}
 	value.waiting[observation.EventID] = completed
 	value.waitingMu.Unlock()
@@ -646,28 +661,28 @@ func (value *Runtime) Deliver(ctx context.Context, observation model.Observation
 		delete(value.waiting, observation.EventID)
 		value.waitingMu.Unlock()
 	}()
-	if err := value.Outbox.Put(ctx, observation); err != nil {
-		return model.Reply{}, err
+	if err := value.Outbox.PutVerified(ctx, observation); err != nil {
+		return model.Reply{}, NotRecorded, err
 	}
 	if err := value.acquireOperation(ctx); err != nil {
 		select {
 		case reply := <-completed:
-			return reply, nil
+			return reply, RecordedAtCenter, nil
 		default:
 		}
-		return model.FallbackReply(), err
+		return model.FallbackReply(), RecordedLocally, err
 	}
 	defer value.releaseOperation()
 	select {
 	case reply := <-completed:
-		return reply, nil
+		return reply, RecordedAtCenter, nil
 	default:
 	}
 	reply, delivered, err := value.replayLocked(ctx, observation.EventID)
 	if delivered {
-		return reply, nil
+		return reply, RecordedAtCenter, nil
 	}
-	return model.FallbackReply(), errors.Join(err, errors.New("observation remains queued"))
+	return model.FallbackReply(), RecordedLocally, errors.Join(err, errors.New("observation remains queued"))
 }
 
 func (value *Runtime) acquireOperation(ctx context.Context) error {
@@ -793,14 +808,18 @@ func (value *Runtime) Observation(peer, sessionKey, transport string, target mod
 }
 
 func (value *Runtime) Record(ctx context.Context, peer string, observation model.Observation, summary, raw string, terminal *model.TerminalCapture) error {
-	sealed, err := evidence.Capture(value.Config.EvidenceKey, peer, observation.Transport,
-		summary, raw, observation.EventID, observation.SensorID, terminal)
+	_, err := value.RecordWithStatus(ctx, peer, observation, summary, raw, terminal)
+	return err
+}
+
+func (value *Runtime) RecordWithStatus(ctx context.Context, peer string, observation model.Observation, summary, raw string, terminal *model.TerminalCapture) (Recording, error) {
+	sealed, err := evidence.Capture(value.Config.EvidenceKey, peer, observation.Transport, summary, raw, observation.EventID, observation.SensorID, terminal)
 	if err != nil {
-		return err
+		return NotRecorded, err
 	}
 	observation.Evidence = sealed
-	_, err = value.Deliver(ctx, observation)
-	return err
+	_, status, err := value.deliver(ctx, observation)
+	return status, err
 }
 
 // correlationRef links one planted credential across nodes and protocols. The

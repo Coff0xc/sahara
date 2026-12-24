@@ -14,6 +14,7 @@ sahara serve control、sensor、terminal、agent、publicai、gateway、trial �
 
 | 变量 | 默认 | 格式/校验 | 使用范围和说明 |
 |---|---|---|---|
+| TRAP_RECOVERY_REPLICA | 直接启动默认关闭，生产 Compose 指向 /recovery/control-replica.db | 绝对文件路径，父目录需提前挂载，属主可写 | 控制中心和共库网关的同步副本。首次启用前停写并备份，配对后丢卷、错配或移除配置会拒绝写入。按[手册](recovery-operations.md)隔离故障域。 |
 | TRAP_STATE_DIR | data | 目录路径；--state-dir 可覆盖 | SQLite、outbox 等持久状态目录；使用受限持久卷。 |
 | TRAP_ADMIN_TOKEN | 空，control 必须提供 | control 角色要求至少 32 字符，且与同角色其他密钥不同 | 管理 API Bearer，只给管理员。 |
 | TRAP_APPROVER_TOKEN | 空，可选 | 设置时至少 32 字符，且不同于 admin/sensor token | 独立通知审批认证。 |

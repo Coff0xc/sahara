@@ -26,12 +26,12 @@ git worktree remove "$old/checkout"
 | 场景 / Scenario | 脱敏证据 / Observations |
 |---|---|
 | 双节点、短时中断与回放 / Two-node replay | 两节点各自配置 TLS CA 与唯一节点 token。跨节点提交被拒绝。中心失联后每节点恢复 10 条队列记录。按原 ID 共确认 18 条新记录及 2 次原 ID 重放，重复新增 0 条。两个溢出事件在入队前被拒。两次实时降级留在节点计数中，恢复补传后该计数仍可查询。 |
-| 备份检查点损失 / Checkpoint loss | 两节点演练中，中心备份后已确认且已离队的 1 条记录不在恢复库中。中心只保存检查点时已提交的记录。继续部署前须按入口台账核对这一窗口。 |
-| 历史证据和工作流 / Restored evidence | 回环 HTTP → SSH → MCP 夹具中核验 110 条加密互动证据、36 条 SSH 生命周期证据、8 条已完成交接及 6 条审计记录。错误密钥和错误绑定中止离线验收。 |
+| 主卷丢失 / Control volume loss | 旧检查点缺少备份后已确认并离队的 1 条事件。删除主库目录，从同步副本恢复，按 ID 核对已确认和补传的记录，最终 21 条事件及其加密证据全部可验证。另有进程直接退出、配对错误、失去副本、独立事务回滚和删除后高水位测试。 |
+| 历史证据和工作流 / Restored evidence | 回环 HTTP → SSH → MCP 夹具中核验 110 条加密互动证据、36 条 SSH 生命周期证据、8 条已完成交接及 6 条审计记录。副本重建后，除流标识和主副库配对信息外，逐表双向对账。错误密钥和错误绑定中止离线验收。 |
 | 独立存储 / Independent stores | 独立 AI 日志完成 1,001 条加密记录的全量快照验证，CLI 拒绝错误密钥。试验账本恢复封存状态与签名报告，拒绝错误密钥及损坏文件。Agent 中心证据使用已轮换的历史密钥验证，本地可选 Agent gateway 的工作区恢复需按部署另验。 |
-| schema 15 → 16 及回退 / Cross-schema rollback | 使用真实 schema 15 旧版 `71b61f5` 与当前二进制。升级保留 2 条旧记录，切换后再确认 1 条。旧二进制拒绝打开升级库。旧版恢复原检查点保留 1 条旧记录，验证审计及原节点可重新确认。 |
+| schema 15 → 19 → 15 | 真实旧版 `71b61f5` 的早期检查点有 1 条，升级时已有 2 条，新版再确认 1 条。按终态导出后旧版能读取全部 3 条，审计和新请求验证通过。仅用早期检查点会缺 2 条。错误密钥及重复输出路径均被拒绝。 |
 
-单次双节点演练从断线到队列核对约 **0.14 秒**，恢复至中心可重新接入约 **0.02 秒**。较旧版回退演练从检查点到开始回退约 **0.23 秒**，恢复到旧版接受原节点的首条确认约 **0.13 秒**，检查点之外 **2 条**已确认记录缺失。时间取本机单轮演练的单调时钟，尚无生产 RTO/RPO 样本。业务负责人必须明确该窗口可接受的最大已确认记录数与持续时间。
+三项实验室恢复验收的已确认丢失、持久排队丢失、重复行均为 0。CI 继续要求试点状态，现场恢复时间、误报和分析员样本需独立验证。对账结果不包含入队前被拒的请求、旧版无法表达的新增表、已按保留策略删除的事件或独立服务数据。
 
 The outage runs exercise real TLS clients and the production handler on loopback. Staged snapshots model a hub rebuild. Containers exercise Compose independently. WAN delay, large restore media, optional Agent gateway state and multi-region failover need deployment-specific acceptance. See the [operations runbook](../../docs/recovery-operations.md).
 

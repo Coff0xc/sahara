@@ -20,6 +20,8 @@ git -C "$repo" worktree add --detach "$tmp/baseline" "$baseline"
 mkdir -p "$tmp/baseline/eval/capacity"
 cp "$repo"/eval/capacity/*.go "$tmp/baseline/eval/capacity/"
 cp "$repo/internal/store/write_wait.go" "$tmp/baseline/internal/store/"
+# The historical binary only exercises the unprotected baseline.
+sed -i.bak '/cfg.RecoveryReplica =/d' "$tmp/baseline/eval/capacity/main.go"
 # Apply the same measuring instrumentation without changing the old queries.
 python3 - "$tmp/baseline/internal/store/store.go" <<'PY'
 from pathlib import Path

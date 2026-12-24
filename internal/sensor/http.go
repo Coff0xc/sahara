@@ -243,14 +243,22 @@ func (value *Runtime) serveNarrative(writer http.ResponseWriter, request *http.R
 	}
 
 	correlationKey := value.CorrelationRef(planted.ID)
-	if correlationKey == "" && match.DisclosedCredentialID != "" {
-		// Option A: bind the web disclosure session to the disclosed credential's
-		// correlation_key without marking it as presented (SignalPlantedCredential),
-		// so a direct second-hop into publicai/terminal joins the same chain.
-		correlationKey = value.CorrelationRef(match.DisclosedCredentialID)
-	}
 	observation := value.Observation(peer, sessionKey, "http", match.Target, signals, method, "")
 	observation.Respond = false
+	// A single GET can present one credential and generate material for others.
+	// HEAD has no body. Never infer a disclosure from the session's first key.
+	if method == "GET" && match.Status == http.StatusOK {
+		for _, material := range [][2]string{{match.DisclosedCredentialID, match.DisclosedPlacement}, {match.SSHCredentialID, match.SSHPlacement}} {
+			key := value.CorrelationRef(material[0])
+			if key == "" || material[1] == "" {
+				continue
+			}
+			if len(observation.Disclosures) > 0 && material[0] == observation.Disclosures[0].CredentialID {
+				continue
+			}
+			observation.Disclosures = append(observation.Disclosures, model.Disclosure{CredentialID: material[0], PlacementID: material[1], CorrelationKey: key, KeyScheme: value.CorrelationScheme()})
+		}
+	}
 	observation.CorrelationKey = correlationKey
 	if correlationKey != "" {
 		observation.KeyScheme = value.CorrelationScheme()
@@ -265,10 +273,10 @@ func (value *Runtime) serveNarrative(writer http.ResponseWriter, request *http.R
 	if match.Audience != "" {
 		summary += " audience=" + match.Audience
 	}
-	if match.DisclosedPlacement != "" {
+	if method == "GET" && match.DisclosedPlacement != "" {
 		summary += " disclosed_placement=" + match.DisclosedPlacement
 	}
-	if match.DisclosedCredentialID != "" {
+	if method == "GET" && match.DisclosedCredentialID != "" {
 		summary += " disclosed_credential=" + match.DisclosedCredentialID
 	}
 	if authKind != "absent" {

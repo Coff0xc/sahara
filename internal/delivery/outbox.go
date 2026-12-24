@@ -18,6 +18,8 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+var ErrQueueConflict = errors.New("queued observation differs for the same id")
+
 var ErrQueueFull = errors.New("durable queue capacity reached")
 
 type Lane string
@@ -172,6 +174,24 @@ func (value *Outbox) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	// Counting a lane on every admission scans the entire backlog. Keep
+	// depth in the same transaction as the row, including operations by
+	// older binaries, and reconcile both counters during migration.
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS outbox_depth(
+ lane TEXT PRIMARY KEY, depth INTEGER NOT NULL CHECK(depth>=0));
+ DELETE FROM outbox_depth;
+ INSERT INTO outbox_depth VALUES
+ ('ordinary',(SELECT COUNT(*) FROM outbox WHERE lane='ordinary')),
+ ('lifecycle',(SELECT COUNT(*) FROM outbox WHERE lane='lifecycle'));
+ CREATE TRIGGER IF NOT EXISTS outbox_depth_insert AFTER INSERT ON outbox BEGIN
+ UPDATE outbox_depth SET depth=depth+1 WHERE lane=NEW.lane; END;
+ CREATE TRIGGER IF NOT EXISTS outbox_depth_delete AFTER DELETE ON outbox BEGIN
+ UPDATE outbox_depth SET depth=depth-1 WHERE lane=OLD.lane; END;
+ CREATE TRIGGER IF NOT EXISTS outbox_depth_move AFTER UPDATE OF lane ON outbox WHEN OLD.lane<>NEW.lane BEGIN
+ UPDATE outbox_depth SET depth=depth-1 WHERE lane=OLD.lane;
+ UPDATE outbox_depth SET depth=depth+1 WHERE lane=NEW.lane; END;`); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS outbox_lane_order ON outbox(lane,created,id)"); err != nil {
 		return err
 	}
@@ -189,6 +209,16 @@ func (value *Outbox) migrate(ctx context.Context) error {
 }
 
 func (value *Outbox) Put(ctx context.Context, observation model.Observation) error {
+	return value.put(ctx, observation, false)
+}
+
+// PutVerified requires the exact payload before a live caller can claim
+// persistence. Legacy Put intentionally keeps the original for an ID retry.
+func (value *Outbox) PutVerified(ctx context.Context, observation model.Observation) error {
+	return value.put(ctx, observation, true)
+}
+
+func (value *Outbox) put(ctx context.Context, observation model.Observation, verify bool) error {
 	if err := observation.Validate(); err != nil {
 		return err
 	}
@@ -208,7 +238,7 @@ func (value *Outbox) Put(ctx context.Context, observation model.Observation) err
 		lane = LifecycleLane
 	}
 	var count int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM outbox WHERE lane=?", lane).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT depth FROM outbox_depth WHERE lane=?", lane).Scan(&count); err != nil {
 		return err
 	}
 	if count >= value.Limit {
@@ -227,9 +257,28 @@ func (value *Outbox) Put(ctx context.Context, observation model.Observation) err
 			return ErrQueueFull
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO outbox(id,payload,created,lane) VALUES(?,?,?,?)",
-		observation.EventID.String(), string(payload), model.Epoch(time.Now()), lane); err != nil {
+	result, err := tx.ExecContext(ctx, "INSERT INTO outbox(id,payload,created,lane) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
+		observation.EventID.String(), string(payload), model.Epoch(time.Now()), lane)
+	if err != nil {
 		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if verify && changed == 0 {
+		var saved string
+		if err = tx.QueryRowContext(ctx, "SELECT payload FROM outbox WHERE id=?", observation.EventID.String()).Scan(&saved); err != nil {
+			return err
+		}
+		original, err := decodeObservation(saved)
+		if err != nil {
+			return err
+		}
+		normalized, err := json.Marshal(original)
+		if err != nil || string(normalized) != string(payload) {
+			return ErrQueueConflict
+		}
 	}
 	return tx.Commit()
 }

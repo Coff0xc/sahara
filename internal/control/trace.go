@@ -16,7 +16,11 @@ func (value *Server) credentialChain(writer http.ResponseWriter, request *http.R
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
-	chain, err := value.Store.TraceByEvent(request.Context(), eventID)
+	chain, err := value.Store.TraceCredential(request.Context(), eventID, request.URL.Query().Get("credential_id"))
+	if errors.Is(err, store.ErrBindingMissing) {
+		api.Error(writer, http.StatusNotFound, "credential_binding_not_found")
+		return
+	}
 	if errors.Is(err, store.ErrTraceMissing) {
 		api.Error(writer, http.StatusNotFound, "event_not_found")
 		return

@@ -1,7 +1,7 @@
 name: sahara
 
 x-service: &service
-  image: ${SAHARA_IMAGE:-sahara:2.10.1}
+  image: ${SAHARA_IMAGE:-sahara:2.14.0-dev}
   restart: unless-stopped
   read_only: true
   cap_drop: [ALL]
@@ -21,10 +21,11 @@ services:
     env_file: [.env]
     environment:
       TRAP_STATE_DIR: /data
+      TRAP_RECOVERY_REPLICA: /recovery/control-replica.db
       TRAP_ALLOW_LEGACY_SENSORS: "false"
     ports: ["127.0.0.1:${TRAP_ADMIN_PORT:-9000}:9000"]
     networks: [telemetry, model-egress]
-    volumes: [control-data:/data]
+    volumes: [control-data:/data, control-recovery:/recovery]
     mem_limit: 512m
     cpus: 1.0
     healthcheck:
@@ -136,6 +137,7 @@ networks:
 
 volumes:
   control-data: {}
+  control-recovery: {}
   sensor-data: {}
   terminal-data: {}
   agent-data: {}

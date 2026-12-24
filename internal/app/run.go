@@ -82,6 +82,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runServe(ctx, args[1:], stderr)
 	case "backup":
 		return runBackup(ctx, args[1:], stdout, stderr)
+	case "rollback-export":
+		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
 		return runRestore(ctx, args[1:], stdout, stderr)
 	case "verify-audit":
@@ -126,7 +128,8 @@ func writeUsage(writer io.Writer) {
 		"  sahara outbox-verify --database FILE\n"+
 		"  sahara scenario-verify --bundle FILE --gateway FILE\n"+
 		"  sahara backup DESTINATION\n"+
-		"  sahara restore SOURCE [--state-dir DIR]\n"+
+		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
+		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit\n"+
 		"  sahara control-recovery-verify --database DB\n"+
 		"  sahara verify-report REPORT.json\n"+
@@ -469,7 +472,7 @@ func servePublicAI(ctx context.Context, cfg config.Config, address string) error
 // serveGateway runs the Envoy external_processor decision endpoint. It shares
 // the control store so rules edited in the workbench apply immediately.
 func serveGateway(ctx context.Context, cfg config.Config, address string) error {
-	database, err := store.Open(ctx, filepath.Join(cfg.StateDir, "control.db"), cfg.AuditKey)
+	database, err := store.OpenWriter(ctx, filepath.Join(cfg.StateDir, "control.db"), cfg.AuditKey, cfg.RecoveryReplica)
 	if err != nil {
 		return err
 	}
@@ -617,6 +620,7 @@ func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer) err
 
 func runRestore(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("restore", flag.ContinueOnError)
+	fromReplica := flags.Bool("from-replica", false, "recover from a stopped independent control replica")
 	flags.SetOutput(stderr)
 	stateDir := flags.String("state-dir", "", "empty destination state directory")
 	if err := flags.Parse(args); err != nil {
@@ -632,7 +636,11 @@ func runRestore(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	if err := cfg.RequireSecrets("control"); err != nil {
 		return err
 	}
-	target, err := backup.Restore(ctx, flags.Arg(0), cfg.StateDir, cfg.AuditKey)
+	restore := backup.Restore
+	if *fromReplica {
+		restore = restoreReplica
+	}
+	target, err := restore(ctx, flags.Arg(0), cfg.StateDir, cfg.AuditKey)
 	if err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +34,10 @@ func (value *Server) health(writer http.ResponseWriter, _ *http.Request) {
 func (value *Server) ready(writer http.ResponseWriter, request *http.Request) {
 	ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
 	defer cancel()
+	if !value.Store.ReplicaReady() {
+		api.Error(writer, http.StatusServiceUnavailable, "replica_unavailable")
+		return
+	}
 	var one int
 	if err := value.Store.DB.QueryRowContext(ctx, "SELECT 1").Scan(&one); err != nil || one != 1 {
 		api.Error(writer, http.StatusServiceUnavailable, "storage_unavailable")
@@ -42,6 +47,14 @@ func (value *Server) ready(writer http.ResponseWriter, request *http.Request) {
 	if err != nil {
 		api.Error(writer, http.StatusServiceUnavailable, "storage_unavailable")
 		return
+	}
+	if value.Config.RecoveryReplica != "" {
+		replicaFree, err := diskFreeBytes(filepath.Dir(value.Config.RecoveryReplica))
+		if err != nil {
+			api.Error(writer, http.StatusServiceUnavailable, "replica_unavailable")
+			return
+		}
+		free = min(free, replicaFree)
 	}
 	if free < int64(value.Config.MinimumDiskMB)*1024*1024 {
 		api.Error(writer, http.StatusServiceUnavailable, "disk_pressure")
@@ -102,6 +115,10 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 		"sahara_agent_events_retained " + strconv.Itoa(usage.AgentEvents),
 		"# TYPE sahara_auth_failures_total counter",
 		"sahara_auth_failures_total " + strconv.FormatUint(value.authFailed.Load(), 10),
+		"# TYPE sahara_control_replica_configured gauge",
+		"sahara_control_replica_configured " + strconv.Itoa(boolMetric(value.Config.RecoveryReplica != "")),
+		"# TYPE sahara_control_replica_ready gauge",
+		"sahara_control_replica_ready " + strconv.Itoa(boolMetric(value.Config.RecoveryReplica != "" && value.Store.ReplicaReady())),
 		"# TYPE sahara_storage_failures_total counter",
 		"sahara_storage_failures_total " + strconv.FormatUint(value.ingestFail.Load(), 10),
 		"# TYPE sahara_requests_total counter",

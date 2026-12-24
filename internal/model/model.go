@@ -84,7 +84,16 @@ func LureTransport(value string) bool {
 	}
 }
 
+// Disclosure describes a credential included in generated material, not a login.
+type Disclosure struct {
+	CredentialID   string `json:"credential_id"`
+	PlacementID    string `json:"placement_id"`
+	CorrelationKey string `json:"correlation_key"`
+	KeyScheme      string `json:"key_scheme"`
+}
+
 type Observation struct {
+	Disclosures      []Disclosure   `json:"disclosures,omitempty"`
 	WorkflowEntry    string         `json:"workflow_entry,omitempty"`
 	HandoffProof     string         `json:"handoff_proof,omitempty"`
 	WorkflowBundle   string         `json:"workflow_bundle,omitempty"`
@@ -171,6 +180,22 @@ func (value Observation) Validate() error {
 	if (value.CredentialID == "") != (value.PlacementID == "") ||
 		(value.CredentialID != "" && (!bindingPattern.MatchString(value.CredentialID) || !bindingPattern.MatchString(value.PlacementID))) {
 		return errors.New("invalid planted credential binding")
+	}
+	if len(value.Disclosures) > 0 {
+		if len(value.Disclosures) > 8 || value.Transport != "http" || value.Method != "GET" || value.Respond || value.Passive || value.Target != "config" || value.WorkflowEntry != "" || value.Evidence == "" {
+			return errors.New("invalid disclosure context")
+		}
+		seen := map[string]bool{}
+		for _, d := range value.Disclosures {
+			if d.CredentialID == value.CredentialID && (d.PlacementID != value.PlacementID || d.CorrelationKey != value.CorrelationKey || d.KeyScheme != value.KeyScheme) {
+				return errors.New("conflicting disclosure binding")
+			}
+			if seen[d.CredentialID] || !bindingPattern.MatchString(d.CredentialID) || !bindingPattern.MatchString(d.PlacementID) ||
+				!correlationPattern.MatchString(d.CorrelationKey) || (d.KeyScheme != KeySchemeDerived && d.KeyScheme != KeySchemeFallback) {
+				return errors.New("invalid disclosure binding")
+			}
+			seen[d.CredentialID] = true
+		}
 	}
 	if LureTransport(value.Transport) && (value.Respond || value.Passive || value.Method != "OTHER" || value.Target != "login") {
 		return errors.New("invalid lure observation")

@@ -2,7 +2,7 @@ name: sahara-hub
 
 services:
   control:
-    image: ${SAHARA_IMAGE:-sahara:2.10.1}
+    image: ${SAHARA_IMAGE:-sahara:2.14.0-dev}
     user: "10001:10001"
     build: {context: .., dockerfile: Dockerfile}
     command: ["serve", "control", "--host", "0.0.0.0", "--port", "9000"]
@@ -10,8 +10,9 @@ services:
     environment:
       TRAP_STATE_DIR: /data
       TRAP_ALLOW_LEGACY_SENSORS: "false"
+      TRAP_RECOVERY_REPLICA: /recovery/control-replica.db
     ports: ["127.0.0.1:${TRAP_ADMIN_PORT:-9000}:9000"]
-    volumes: [hub-data:/data]
+    volumes: [hub-data:/data, control-recovery:/recovery]
     networks: [ingestion, model-egress]
     dns: [127.0.0.1]
     dns_search: ["."]
@@ -71,4 +72,5 @@ networks:
       com.docker.network.bridge.name: ${TRAP_HUB_EGRESS_BRIDGE:-br-sah-model}
 
 volumes:
+  control-recovery: {}
   hub-data: {}
