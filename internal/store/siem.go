@@ -94,7 +94,7 @@ func (value *Store) SIEMPage(ctx context.Context, stream string, after int64, li
 			if err != nil {
 				return err
 			}
-			tasks, err := workflowTasks(ctx, tx, string(selection))
+			tasks, err := workflowTasks(ctx, tx, string(selection), true)
 			if err != nil {
 				return err
 			}

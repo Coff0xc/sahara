@@ -7,6 +7,7 @@ import (
 	"maps"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Coff0xc/sahara/internal/workflow"
 )
@@ -39,7 +40,7 @@ func migrateWorkflowSummary(ctx context.Context, tx *sql.Tx) error {
 			if op == "DELETE" {
 				prefix = "OLD."
 			}
-			when = "WHEN " + strings.NewReplacer("target IN", prefix+"target IN", "instr(signals,", "instr("+prefix+"signals,").Replace(workflowEvidenceCandidates)
+			when = "WHEN " + qualifiedWorkflowPredicate(workflowEvidenceCandidates, prefix)
 		}
 		if err := bump("events", op, when); err != nil {
 			return err
@@ -49,12 +50,16 @@ func migrateWorkflowSummary(ctx context.Context, tx *sql.Tx) error {
 }
 
 type summaryCache struct {
-	sync.Mutex
+	init    sync.Once
+	refresh chan struct{}
+	current atomic.Pointer[summarySnapshot]
+}
+type summarySnapshot struct {
 	generation int64
 	value      workflow.Summary
 }
 
-func (cached *summaryCache) clone() workflow.Summary {
+func (cached *summarySnapshot) clone() workflow.Summary {
 	result := cached.value
 	result.Entries = maps.Clone(result.Entries)
 	result.ObservedStages = maps.Clone(result.ObservedStages)
@@ -65,30 +70,43 @@ func (cached *summaryCache) clone() workflow.Summary {
 }
 
 func (s *Store) WorkflowSummary(ctx context.Context) (workflow.Summary, error) {
-	cached := &s.summary
-	cached.Lock()
-	defer cached.Unlock()
+	const revision = "SELECT generation FROM workflow_revision WHERE id=1"
+	cache := &s.summary
 	var generation int64
-	var summary workflow.Summary
+	if err := s.DB.QueryRowContext(ctx, revision).Scan(&generation); err != nil {
+		return workflow.Summary{}, err
+	}
+	if cached := cache.current.Load(); cached != nil && cached.generation == generation {
+		return cached.clone(), nil
+	}
+
+	cache.init.Do(func() { cache.refresh = make(chan struct{}, 1) })
+	select {
+	case cache.refresh <- struct{}{}:
+		defer func() { <-cache.refresh }()
+	case <-ctx.Done():
+		return workflow.Summary{}, ctx.Err()
+	}
+
+	var selected *summarySnapshot
 	err := s.Read(ctx, func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, "SELECT generation FROM workflow_revision WHERE id=1").Scan(&generation); err != nil {
+		if err := tx.QueryRowContext(ctx, revision).Scan(&generation); err != nil {
 			return err
 		}
-		if cached.generation == generation && cached.value.Entries != nil {
+		if cached := cache.current.Load(); cached != nil && cached.generation == generation {
+			selected = cached
 			return nil
 		}
-		tasks, err := WorkflowTasksTx(ctx, tx, "")
+		tasks, err := workflowTasks(ctx, tx, "", false)
 		if err != nil {
 			return err
 		}
-		summary = workflow.Summarize(tasks)
+		selected = &summarySnapshot{generation: generation, value: workflow.Summarize(tasks)}
 		return nil
 	})
 	if err != nil {
 		return workflow.Summary{}, err
 	}
-	if summary.Entries != nil {
-		cached.generation, cached.value = generation, summary
-	}
-	return cached.clone(), nil
+	cache.current.Store(selected)
+	return selected.clone(), nil
 }

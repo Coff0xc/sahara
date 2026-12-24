@@ -213,3 +213,14 @@ func TestTrialPortMustBeDistinctFromOtherListenerPorts(t *testing.T) {
 		t.Fatal("trial listener reused the sensor HTTP port")
 	}
 }
+
+func TestModelDeadlineRejectsUnboundedValues(t *testing.T) {
+	for _, raw := range []string{"0", "-1", "NaN", "+Inf", "20.001", "0.0009"} {
+		t.Run(raw, func(t *testing.T) {
+			t.Setenv("TRAP_LLM_TIMEOUT", raw)
+			if _, err := Load(t.TempDir()); err == nil {
+				t.Fatal("accepted invalid deadline")
+			}
+		})
+	}
+}

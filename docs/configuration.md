@@ -105,7 +105,7 @@ Trial 使用审计密钥保护账本/报告；独立协议和运维流程见 [Tr
 | TRAP_LLM_ALLOW_HTTP | false | bool | 明确允许 HTTP 模型 endpoint；只用于隔离测试。 |
 | TRAP_LLM_DAILY_CALLS | 200 | 整数；当前无 Validate 范围 | 中心日预算。 |
 | TRAP_LLM_SESSION_CALLS | 3 | 整数；当前无 Validate 范围 | 每会话预算。 |
-| TRAP_LLM_TIMEOUT | 3 秒 | 数字秒，可为小数；只检查能否解析浮点数 | HTTP 请求 timeout。当前无正数/上界校验，建议使用有限正数。 |
+| TRAP_LLM_TIMEOUT | 3 秒 | 0.001–20 秒 | 判定模型调用的最大耗时。达到上限后保存规则回应。中心为回应落盘另留最多 2 秒。 |
 
 模型只用于受限合成诊断文本，不会变成攻击者驱动的真实代理。见 [公开 AI 适配器](public-ai-adapter.md)。
 

@@ -43,6 +43,10 @@ def certificates(directory):
     hub, node = directory / "hub-certs", directory / "node-certs"
     hub.mkdir()
     node.mkdir()
+    # Only these synthetic certificate mounts need to be traversable by
+    # container UIDs. The fixture directory containing credentials stays private.
+    hub.chmod(0o755)
+    node.chmod(0o755)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Disposable Compose test")])
     certificate = (
@@ -77,6 +81,8 @@ def certificates(directory):
     (hub / "server.key").chmod(0o644)  # Disposable test key, readable by nginx UID 101.
     (hub / "server.crt").write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
     (node / "ca.crt").write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
+    (hub / "server.crt").chmod(0o644)
+    (node / "ca.crt").chmod(0o644)
     return hub, node
 
 
@@ -744,6 +750,14 @@ async def test_standalone_role_credentials_and_health():
         f"  sensor:\n    ports: !override ['127.0.0.1:{http_port}:8080']\n"
         f"  terminal:\n    ports: !override ['127.0.0.1:{ssh_port}:2222']\n"
         f"  aidecoy:\n    ports: !override ['127.0.0.1:{ai_port}:9083']\n"
+        "    environment: {TRAP_AIDECOY_TRUSTED_PROXY: ''}\n"
+        # Docker assigns free subnets to this isolated test deployment. The
+        # production layout keeps its fixed bridge names and proxy address.
+        "networks:\n"
+        f"  isolated:\n    driver_opts: {{com.docker.network.bridge.name: br-it-{project[-8:]}}}\n"
+        "    ipam: !reset {}\n"
+        f"  aidecoy:\n    driver_opts: {{com.docker.network.bridge.name: br-ai-{project[-8:]}}}\n"
+        "    ipam: !reset {}\n"
     )
     admin_token = next(line.partition("=")[2] for line in hub.read_text().splitlines()
                        if line.startswith("TRAP_ADMIN_TOKEN="))

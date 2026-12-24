@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
@@ -117,7 +116,7 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		selected = &engine.Engine{Store: value.Store, MaxEvents: value.Config.MaxEvents, NodeID: identity.ID, HandoffFailure: value.workflowHandoffFailure,
 			Persona: persona.FromSeed(identity.PersonaSeed, value.Config.SSHPort, value.Config.HTTPPort).WithProject(value.ScenarioProject)}
 	}
-	reply, err := selected.Interact(request.Context(), observation, sourceRef)
+	reply, narrate, err := selected.InteractWithNarrative(request.Context(), observation, sourceRef, value.Config.LLMURL != "")
 	if err != nil {
 		switch {
 		case errors.Is(err, engine.ErrCapacity):
@@ -133,47 +132,9 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		}
 		return
 	}
-	// Interact already evaluated the policy in the event transaction. Only
-	// a live adaptive narrative needs another decision after that commit.
-	if !observation.Respond || observation.Target != "unknown" {
-		api.JSON(writer, http.StatusOK, reply)
-		return
-	}
-	nodeID := ""
-	if registered {
-		nodeID = identity.ID
-	}
-	policy, err := value.Store.Policy(request.Context(), nodeID)
-	if err != nil {
-		value.storageError(writer, err)
-		return
-	}
-	shouldGenerate := policy.Mode == "adaptive" &&
-		samplePercent(observation.SessionKey) < policy.SamplePercent
-	if shouldGenerate {
-		if cached, found, cacheErr := value.Store.CachedReply(request.Context(), observation.EventID.String()); cacheErr != nil {
-			value.storageError(writer, cacheErr)
-			return
-		} else if found {
-			api.JSON(writer, http.StatusOK, cached)
-			return
-		}
-		value.llmMu.Lock()
-		defer value.llmMu.Unlock()
-		if cached, found, cacheErr := value.Store.CachedReply(request.Context(), observation.EventID.String()); cacheErr != nil {
-			value.storageError(writer, cacheErr)
-			return
-		} else if found {
-			api.JSON(writer, http.StatusOK, cached)
-			return
-		}
-		message, modelErr := value.Broker.Narrative(request.Context(), reply.SessionID, observation.Transport)
-		if modelErr != nil {
-			value.ingestFail.Add(1)
-		} else if message != "" {
-			reply.Body, reply.Source = message, "llm"
-		}
-		if err := value.Store.UpdateEventReply(request.Context(), observation.EventID.String(), reply); err != nil {
+	if narrate {
+		reply, err = value.resolveNarrative(request.Context(), observation.EventID.String(), observation.Transport, reply)
+		if err != nil {
 			value.storageError(writer, err)
 			return
 		}
@@ -278,15 +239,4 @@ func validSensorID(raw string) bool {
 		}
 	}
 	return true
-}
-
-func samplePercent(sessionKey string) int {
-	if len(sessionKey) < 8 {
-		return 100
-	}
-	value, err := strconv.ParseUint(sessionKey[:8], 16, 32)
-	if err != nil {
-		return 100
-	}
-	return int(value % 100)
 }

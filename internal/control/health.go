@@ -104,6 +104,7 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 	lifecycleRemaining := max(0, value.Config.SSHLifecycleMaxEvents-lifecycleTotal)
+	wal := value.Store.ReplicaCheckpoint()
 	lines := []string{
 		"# HELP sahara_interactions_retained Retained session interaction count.",
 		"# TYPE sahara_interactions_retained gauge",
@@ -117,6 +118,11 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 		"sahara_auth_failures_total " + strconv.FormatUint(value.authFailed.Load(), 10),
 		"# TYPE sahara_control_replica_configured gauge",
 		"sahara_control_replica_configured " + strconv.Itoa(boolMetric(value.Config.RecoveryReplica != "")),
+		"# TYPE sahara_control_checkpoint_pending_frames gauge",
+		fmt.Sprintf("sahara_control_checkpoint_pending_frames{volume=%q} %d", "primary", wal.PrimaryPending),
+		fmt.Sprintf("sahara_control_checkpoint_pending_frames{volume=%q} %d", "replica", wal.ReplicaPending),
+		"# TYPE sahara_control_checkpoint_errors_total counter",
+		"sahara_control_checkpoint_errors_total " + strconv.FormatUint(wal.Errors, 10),
 		"# TYPE sahara_control_replica_ready gauge",
 		"sahara_control_replica_ready " + strconv.Itoa(boolMetric(value.Config.RecoveryReplica != "" && value.Store.ReplicaReady())),
 		"# TYPE sahara_storage_failures_total counter",

@@ -162,6 +162,7 @@ type Event struct {
 type Existing struct {
 	SensorID, SessionKey, Fingerprint string
 	Response                          []byte
+	NarrativeDone                     bool
 }
 
 func Open(ctx context.Context, path, auditKey string) (*Store, error) {
@@ -370,6 +371,9 @@ func tableHasColumn(ctx context.Context, db *sql.DB, table, column string) (bool
 }
 
 func (value *Store) Close() error {
+	if value.replica != nil && value.replica.checkpoint != nil {
+		value.replica.checkpoint.stop()
+	}
 	value.writeMu.Lock()
 	defer value.writeMu.Unlock()
 	if value.replica != nil {
@@ -485,7 +489,7 @@ func (value *Store) Audit(ctx context.Context, tx *sql.Tx, action string, detail
 	return err
 }
 
-func (value *Store) PolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (model.Policy, error) {
+func readPolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (model.Policy, bool, error) {
 	scoped := nodeID != ""
 	var raw string
 	var err error
@@ -494,17 +498,25 @@ func (value *Store) PolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (mo
 		if errors.Is(err, sql.ErrNoRows) {
 			scoped = false
 		} else if err != nil {
-			return model.Policy{}, err
+			return model.Policy{}, false, err
 		}
 	}
 	if !scoped {
 		err = tx.QueryRowContext(ctx, "SELECT value FROM policy WHERE id=1").Scan(&raw)
 	}
 	if err != nil {
-		return model.Policy{}, err
+		return model.Policy{}, false, err
 	}
 	var result model.Policy
 	if err := json.Unmarshal([]byte(raw), &result); err != nil {
+		return model.Policy{}, false, err
+	}
+	return result, scoped, nil
+}
+
+func (value *Store) PolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (model.Policy, error) {
+	result, scoped, err := readPolicyTx(ctx, tx, nodeID)
+	if err != nil {
 		return model.Policy{}, err
 	}
 	if result.ExpiresAt != nil && *result.ExpiresAt <= model.Epoch(time.Now()) {
@@ -529,8 +541,21 @@ func (value *Store) PolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (mo
 }
 
 func (value *Store) Policy(ctx context.Context, nodeID string) (model.Policy, error) {
+	if !value.ReplicaReady() {
+		return model.Policy{}, ErrReplica
+	}
 	var result model.Policy
-	err := value.Write(ctx, func(tx *sql.Tx) error {
+	err := value.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		result, _, err = readPolicyTx(ctx, tx, nodeID)
+		return err
+	})
+	if err != nil || result.ExpiresAt == nil || *result.ExpiresAt > model.Epoch(time.Now()) {
+		return result, err
+	}
+	// Recheck after acquiring the write transaction. A policy may have been
+	// replaced since our read, and expiration must be committed and audited once.
+	err = value.Write(ctx, func(tx *sql.Tx) error {
 		var err error
 		result, err = value.PolicyTx(ctx, tx, nodeID)
 		return err
@@ -633,9 +658,9 @@ func (value *Store) CountEvents(ctx context.Context, tx *sql.Tx) (int, error) {
 func (value *Store) ExistingEvent(ctx context.Context, tx *sql.Tx, eventID string) (Existing, bool, error) {
 	var result Existing
 	var response string
-	err := tx.QueryRowContext(ctx, `SELECT e.response,s.sensor_id,s.session_key,COALESCE(r.fingerprint,'')
+	err := tx.QueryRowContext(ctx, `SELECT e.response,s.sensor_id,s.session_key,COALESCE(r.fingerprint,''),e.llm_done
       FROM events e JOIN sessions s ON s.id=e.session_id LEFT JOIN requests r ON r.event_id=e.id WHERE e.id=?`, eventID).Scan(
-		&response, &result.SensorID, &result.SessionKey, &result.Fingerprint)
+		&response, &result.SensorID, &result.SessionKey, &result.Fingerprint, &result.NarrativeDone)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Existing{}, false, nil
 	}
@@ -690,28 +715,32 @@ func (value *Store) CachedReply(ctx context.Context, eventID string) (model.Repl
 	return reply, true, nil
 }
 
-func (value *Store) UpdateEventReply(ctx context.Context, eventID string, reply model.Reply) error {
+// FinalizeEventReply chooses one authoritative reply even when multiple
+// processes have handled the same observation. Exact retries read that result.
+func (value *Store) FinalizeEventReply(ctx context.Context, eventID string, reply model.Reply) (model.Reply, error) {
 	if err := reply.Validate(); err != nil {
-		return err
+		return model.Reply{}, err
 	}
 	encoded, err := json.Marshal(reply)
 	if err != nil {
-		return err
+		return model.Reply{}, err
 	}
-	return value.Write(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, "UPDATE events SET response=?,llm_done=1 WHERE id=?", string(encoded), eventID)
+	err = value.Ingest(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, "UPDATE events SET response=?,llm_done=1 WHERE id=? AND llm_done=0", string(encoded), eventID)
 		if err != nil {
 			return err
 		}
 		changed, err := result.RowsAffected()
-		if err != nil {
+		if err != nil || changed == 1 {
 			return err
 		}
-		if changed != 1 {
-			return sql.ErrNoRows
+		var saved string
+		if err := tx.QueryRowContext(ctx, "SELECT response FROM events WHERE id=?", eventID).Scan(&saved); err != nil {
+			return err
 		}
-		return nil
+		return json.Unmarshal([]byte(saved), &reply)
 	})
+	return reply, err
 }
 
 func (value *Store) Heartbeat(ctx context.Context, sensorID string, pending int) error {

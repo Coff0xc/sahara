@@ -49,7 +49,7 @@ type Server struct {
 	gate              *api.Gate
 	limiter           *delivery.RateLimiter
 	ingressLimiter    *delivery.RateLimiter
-	llmMu             sync.Mutex
+	narratives        narrativeFlights
 	authFailed        atomic.Uint64
 	ingestFail        atomic.Uint64
 	requests          atomic.Uint64

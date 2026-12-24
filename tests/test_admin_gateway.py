@@ -99,6 +99,7 @@ async def test_https_admin_authentication_isolation_limits_and_private_logs():
         configuration,
         encoding="utf-8",
     )
+    local_config.chmod(0o644)
     override = directory / "compose.test.json"
     override.write_text(
         json.dumps(

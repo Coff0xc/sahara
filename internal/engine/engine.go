@@ -43,13 +43,20 @@ type Engine struct {
 }
 
 func (value *Engine) Interact(ctx context.Context, obs model.Observation, sourceRef string) (model.Reply, error) {
+	reply, _, err := value.InteractWithNarrative(ctx, obs, sourceRef, false)
+	return reply, err
+}
+
+// InteractWithNarrative returns eligibility from the policy that was read in
+// the ingest transaction. Provider work starts only after that commit.
+func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observation, sourceRef string, enabled bool) (reply model.Reply, narrate bool, err error) {
 	if err := obs.Validate(); err != nil {
-		return model.Reply{}, err
+		return model.Reply{}, false, err
 	}
 	passiveHTTP := obs.Passive
 	fingerprintJSON, err := canonical.Marshal(obs)
 	if err != nil {
-		return model.Reply{}, err
+		return model.Reply{}, false, err
 	}
 	fingerprintHash := sha256.Sum256(fingerprintJSON)
 	fingerprint := hex.EncodeToString(fingerprintHash[:])
@@ -57,7 +64,10 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 	if nodeID == "" {
 		nodeID = obs.SensorID
 	}
-	var reply model.Reply
+	eligible := enabled && obs.Respond && obs.Target == "unknown"
+	shouldNarrate := func(policy model.Policy) bool {
+		return eligible && policy.Mode == "adaptive" && job.SampleBucket(obs.SessionKey) < policy.SamplePercent
+	}
 	err = value.Store.Ingest(ctx, func(tx *sql.Tx) error {
 		isJob := job.Target(string(obs.Target))
 		isReceipt := obs.Target == job.Receipt
@@ -149,6 +159,13 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 					return nil
 				}
 			}
+			if eligible && !existing.NarrativeDone {
+				policy, err := value.Store.PolicyTx(ctx, tx, value.NodeID)
+				if err != nil {
+					return err
+				}
+				narrate = shouldNarrate(policy)
+			}
 			if obs.Target == "managed_decoy" {
 				decoy, generation, lookupErr := value.Store.ResolveLocatorTx(ctx, tx, value.NodeID, decoyTransport(obs), obs.DecoyLocator)
 				if lookupErr != nil && !errors.Is(lookupErr, store.ErrOperationMissing) {
@@ -175,6 +192,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		if err != nil {
 			return err
 		}
+		narrate = shouldNarrate(policy)
 		now := model.Epoch(time.Now())
 		session, exists, err := value.Store.SessionTx(ctx, tx, obs.SensorID, obs.SessionKey)
 		if err != nil {
@@ -475,7 +493,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		}
 		return nil
 	})
-	return reply, err
+	return reply, narrate, err
 }
 
 func responseFor(obs model.Observation, session store.Session, adaptive, challenge bool, scene persona.Persona) model.Reply {

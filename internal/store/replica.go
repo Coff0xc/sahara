@@ -29,10 +29,11 @@ const pairSchema = `CREATE TABLE IF NOT EXISTS recovery_pair (
 var ErrReplica = errors.New("control replica unavailable or inconsistent")
 
 type replica struct {
-	writer *sql.Conn
-	path   string
-	info   os.FileInfo
-	failed atomic.Bool
+	writer     *sql.Conn
+	path       string
+	info       os.FileInfo
+	failed     atomic.Bool
+	checkpoint *checkpointWorker
 }
 
 func (r *replica) available() bool {
@@ -47,7 +48,7 @@ func (s *Store) ReplicaReady() bool {
 	return s.replica == nil && !s.paired || s.replica != nil && s.replica.available()
 }
 
-type mirrorTable struct{ name, cols, values, predicate, pk, assign string }
+type mirrorTable struct{ name, cols, values, predicate, pk, assign, changed string }
 
 func ident(v string) string { return `"` + strings.ReplaceAll(v, `"`, `""`) + `"` }
 
@@ -76,11 +77,13 @@ func mirrorTables(ctx context.Context, tx *sql.Tx) ([]mirrorTable, error) {
 			t.cols += ","
 			t.values += ","
 			t.assign += ","
+			t.changed += " OR "
 		}
 		c := ident(col)
 		t.cols += c
 		t.values += "NEW." + c
 		t.assign += c + "=NEW." + c
+		t.changed += "OLD." + c + " IS NOT NEW." + c
 		if pk > 0 {
 			if t.pk != "" {
 				t.pk += ","
@@ -138,8 +141,14 @@ func (t mirrorTable) install(ctx context.Context, tx *sql.Tx, initial bool) erro
 				return err
 			}
 		}
-		stmt := fmt.Sprintf(`CREATE TEMP TRIGGER %s AFTER %s ON main.%s BEGIN %s;
- SELECT RAISE(ABORT,'replica row mismatch') WHERE changes()<>1; END`, ident("replicate_"+op.action+"_"+t.name), op.action, table, op.sql)
+		// Account for triggers that update a counter by zero and unchanged
+		// fields in UPSERTs. They do not change the recoverable row image.
+		when := ""
+		if op.action == "UPDATE" {
+			when = "WHEN " + t.changed
+		}
+		stmt := fmt.Sprintf(`CREATE TEMP TRIGGER %s AFTER %s ON main.%s %s BEGIN %s;
+ SELECT RAISE(ABORT,'replica row mismatch') WHERE changes()<>1; END`, ident("replicate_"+op.action+"_"+t.name), op.action, table, when, op.sql)
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return err
 		}
@@ -166,6 +175,10 @@ func OpenWriter(ctx context.Context, path, key, secondary string) (*Store, error
 		return nil, errors.New("cannot pair an invalid control audit chain")
 	}
 	if err = s.attach(ctx, secondary); err != nil {
+		s.Close()
+		return nil, fmt.Errorf("%w: %w", ErrReplica, err)
+	}
+	if err = s.startCheckpoints(); err != nil {
 		s.Close()
 		return nil, fmt.Errorf("%w: %w", ErrReplica, err)
 	}
@@ -206,7 +219,7 @@ func (s *Store) attach(ctx context.Context, path string) error {
 	if err = conn.QueryRowContext(ctx, "PRAGMA recovery.journal_mode=WAL").Scan(&mode); err != nil || mode != "wal" {
 		return errors.New("replica requires WAL support")
 	}
-	if _, err = conn.ExecContext(ctx, "PRAGMA recovery.synchronous=FULL"); err != nil {
+	if _, err = conn.ExecContext(ctx, "PRAGMA recovery.synchronous=FULL; PRAGMA wal_autocheckpoint=0"); err != nil {
 		return err
 	}
 	tx, err := conn.BeginTx(ctx, nil)

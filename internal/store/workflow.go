@@ -4,22 +4,32 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/workflow"
 )
 
-const workflowReach = `WITH RECURSIVE
-connections(origin,destination) AS (
- SELECT source.session_id, target.session_id FROM workflow_handoffs h
- JOIN events source ON source.id=h.origin_event JOIN events target ON target.id=h.redeemed_event
-), neighborhood(id) AS (
- SELECT value FROM json_each(NULLIF(?1,''))
- UNION SELECT CASE WHEN origin=n.id THEN destination ELSE origin END
- FROM connections JOIN neighborhood n ON origin=n.id OR destination=n.id
-) `
+// Walk from the selected sessions in both directions using the session,
+// origin and redemption indexes. UNION visits each session once, including
+// historical data with cycles. Missing endpoints are not graph edges.
+const workflowReach = `WITH RECURSIVE neighborhood(id) AS (
+ SELECT value FROM json_each(?1)
+ UNION
+ SELECT destination.session_id FROM neighborhood n
+ JOIN events source ON source.session_id=n.id
+ JOIN workflow_handoffs h ON h.origin_event=source.id
+ JOIN events destination ON destination.id=h.redeemed_event
+ UNION
+ SELECT source.session_id FROM neighborhood n
+ JOIN events destination ON destination.session_id=n.id
+ JOIN workflow_handoffs h ON h.redeemed_event=destination.id
+ JOIN events source ON source.id=h.origin_event
+)
+SELECT json_group_array(id) FROM neighborhood`
 
 // Keep this exact predicate shared with the partial index. It selects a
 // superset of workflow evidence before checking scanner/trace session context.
@@ -32,32 +42,47 @@ const workflowEvidenceCandidates = workflowTargetCandidates + `
 
 func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflow.Task, error) {
 	if session == "" {
-		return workflowTasks(ctx, tx, "")
+		return workflowTasks(ctx, tx, "", true)
 	}
 	encoded, err := json.Marshal([]string{session})
 	if err != nil {
 		return nil, err
 	}
-	return workflowTasks(ctx, tx, string(encoded))
+	return workflowTasks(ctx, tx, string(encoded), true)
 }
 
-func workflowTasks(ctx context.Context, tx *sql.Tx, session string) ([]workflow.Task, error) {
-	rows, err := tx.QueryContext(ctx, workflowReach+`
- SELECT e.id,e.session_id,s.transport,e.seq,e.created,e.target,e.signals,e.response,
-        s.steps,(SELECT count(*) FROM events r WHERE r.session_id=s.id),
+func workflowTasks(ctx context.Context, tx *sql.Tx, session string, detail bool) ([]workflow.Task, error) {
+	// The result is ordered by creation time. Without the partial index
+	// SQLite can prefer walking the complete chronological event index.
+	from := "FROM events e INDEXED BY events_workflow_candidates"
+	edgeFilter := ""
+	var args []any
+	if session != "" {
+		var neighborhood string
+		if err := tx.QueryRowContext(ctx, workflowReach, session).Scan(&neighborhood); err != nil {
+			return nil, err
+		}
+		args = []any{neighborhood}
+		from = "FROM json_each(?1) scope CROSS JOIN events e INDEXED BY events_workflow_candidates ON e.session_id=scope.value"
+		edgeFilter = "WHERE source.session_id IN (SELECT value FROM json_each(?1))"
+	}
+	enrichment := `0,0`
+	detailFields := `'',''`
+	joins := ""
+	if detail {
+		enrichment = `s.steps,(SELECT count(*) FROM events r WHERE r.session_id=s.id)`
+		detailFields = `COALESCE(v.node_id,''),COALESCE(r.decision,'')`
+		joins = " LEFT JOIN event_evidence v ON v.event_id=e.id LEFT JOIN event_risk r ON r.event_id=e.id "
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT e.id,e.session_id,s.transport,e.seq,e.created,e.target,e.signals,e.response,`+enrichment+`,
         COALESCE((SELECT json_group_array(a.id) FROM alerts a WHERE a.session_id=s.id AND a.created=e.created),'[]'),
-        s.sensor_id,COALESCE(v.node_id,''),COALESCE(r.decision,'')
- FROM events e JOIN sessions s ON s.id=e.session_id
- LEFT JOIN event_evidence v ON v.event_id=e.id LEFT JOIN event_risk r ON r.event_id=e.id
- WHERE e.id IN (
-  SELECT id FROM events WHERE (`+workflowEvidenceCandidates+`)
-   AND (?1='' OR session_id IN (SELECT id FROM neighborhood))
-   AND ((`+workflowTargetCandidates+`) OR instr(signals,'"workflow_entry_display"') OR
-    instr(signals,'"workflow_entry_not_sampled"') OR EXISTS (
-     SELECT 1 FROM events w WHERE w.session_id=events.session_id AND w.target IN (?2,?3,?4,?5,?6)
-    ))
- )
- ORDER BY e.created,e.session_id,e.seq`, session, job.Open, job.List, job.Preview, job.Submit, job.Receipt)
+        s.sensor_id,`+detailFields+" "+from+` JOIN sessions s ON s.id=e.session_id `+joins+`
+ WHERE (`+qualifiedWorkflowPredicate(workflowEvidenceCandidates, "e.")+`)
+ AND ((`+qualifiedWorkflowPredicate(workflowTargetCandidates, "e.")+`) OR instr(e.signals,'"workflow_entry_display"') OR
+    instr(e.signals,'"workflow_entry_not_sampled"') OR EXISTS (
+     SELECT 1 FROM events w WHERE w.session_id=e.session_id AND (`+qualifiedWorkflowPredicate(workflowTargetCandidates, "w.")+`)
+ ))
+ ORDER BY e.created,e.session_id,e.seq`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -113,12 +138,19 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string) ([]workflow.
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	closed, err := tx.QueryContext(ctx, workflowReach+`
- SELECT l.id,s.id,l.created,json_extract(l.metadata,'$.reason'),c.sensor_id,c.node_id
- FROM ssh_lifecycle l JOIN ssh_connections c ON c.id=l.connection_id
- JOIN sessions s ON s.sensor_id=c.sensor_id AND s.session_key=c.session_key
- WHERE l.stage='closed' AND (?1='' OR s.id IN (SELECT id FROM neighborhood))
- ORDER BY l.created,l.id`, session)
+	if len(events) == 0 {
+		return workflow.Build(nil, nil, nil), nil
+	}
+	candidateSessions, err := json.Marshal(slices.Collect(maps.Keys(missing)))
+	if err != nil {
+		return nil, err
+	}
+	closed, err := tx.QueryContext(ctx, `SELECT l.id,s.id,l.created,json_extract(l.metadata,'$.reason'),c.sensor_id,c.node_id
+ FROM json_each(?) active
+ CROSS JOIN sessions s ON s.id=active.value
+ CROSS JOIN ssh_connections c ON c.sensor_id=s.sensor_id AND c.session_key=s.session_key
+ JOIN ssh_lifecycle l ON l.connection_id=c.id AND l.stage='closed'
+ ORDER BY l.created,l.id`, string(candidateSessions))
 	if err != nil {
 		return nil, err
 	}
@@ -148,13 +180,12 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string) ([]workflow.
 	if err := closed.Close(); err != nil {
 		return nil, err
 	}
-	links, err := tx.QueryContext(ctx, workflowReach+`
+	links, err := tx.QueryContext(ctx, `
  SELECT h.origin_event,h.redeemed_event,source.session_id,COALESCE(target.session_id,''),
         h.destination,h.policy_scope,h.expires_at
  FROM workflow_handoffs h JOIN events source ON source.id=h.origin_event
  LEFT JOIN events target ON target.id=h.redeemed_event
- WHERE ?1='' OR source.session_id IN (SELECT id FROM neighborhood)
- ORDER BY source.created,source.id`, session)
+`+edgeFilter+" ORDER BY source.created,source.id", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -180,6 +211,10 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string) ([]workflow.
 		return nil, err
 	}
 	return workflow.Build(events, edges, missing), nil
+}
+
+func qualifiedWorkflowPredicate(predicate, alias string) string {
+	return strings.NewReplacer("target IN", alias+"target IN", "instr(signals,", "instr("+alias+"signals,").Replace(predicate)
 }
 
 func workflowFailure(reply model.Reply) string {

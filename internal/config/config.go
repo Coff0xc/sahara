@@ -230,8 +230,8 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 	}
 	if raw, ok := environment["TRAP_LLM_TIMEOUT"]; ok {
 		seconds, err := strconv.ParseFloat(raw, 64)
-		if err != nil {
-			return errors.New("TRAP_LLM_TIMEOUT must be numeric")
+		if err != nil || !(seconds >= 0.001 && seconds <= 20) {
+			return errors.New("TRAP_LLM_TIMEOUT must be between 0.001 and 20 seconds")
 		}
 		value.LLMTimeout = time.Duration(seconds * float64(time.Second))
 	}

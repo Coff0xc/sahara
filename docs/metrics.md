@@ -121,3 +121,15 @@ Agent gateway 是另一个 loopback-only listener，`GET /_sensor/healthz` 返�
 | `sahara_notification_rate_delayed` | 已到期、当前连接器分钟配额耗尽的工作数。 |
 
 新增累计指标随中心数据库保留。升级前的历史投递继续用现有状态指标查询。指标标签无连接器、来源或告警 ID。容量与异常处置见 [SIEM 与通知运维](siem-export.md)。
+
+## 同步副本 WAL
+
+启用控制副本时，后台每 750 毫秒尝试在两个卷执行被动检查点。两侧仍使用 SQLite WAL 和 FULL 同步。写入成功继续等待两侧提交完成。检查点将已提交的 WAL 页面写回数据库文件。
+
+| 指标 | 含义 |
+|---|---|
+| `sahara_control_checkpoint_pending_frames{volume="primary"}` | 上次有效检查点后主卷待写回的页数。 |
+| `sahara_control_checkpoint_pending_frames{volume="replica"}` | 上次有效检查点后副本卷待写回的页数。 |
+| `sahara_control_checkpoint_errors_total` | 控制进程启动后的检查点错误次数。 |
+
+长时间打开的读事务会限制检查点进度。发现待写回页数持续增加时，同时检查卷空间、读取请求的持续时间和 I/O 延迟。恢复或复制期间须保留可用 WAL。
