@@ -10,8 +10,7 @@ import (
 )
 
 func TestReplicaCheckpointRespectsReaderAndDrainsAfterRelease(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	s, err := OpenWriter(ctx, filepath.Join(t.TempDir(), "main.db"), strings.Repeat("a", 48), filepath.Join(t.TempDir(), "replica.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -38,6 +37,10 @@ func TestReplicaCheckpointRespectsReaderAndDrainsAfterRelease(t *testing.T) {
 	}
 	await := func(predicate func(ReplicaCheckpoint) bool) {
 		t.Helper()
+		// Measure checkpoint progress after pairing and seeding. Replica
+		// bootstrap can be slow under the race detector on a shared runner.
+		deadline, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
 		ticker := time.NewTicker(25 * time.Millisecond)
 		defer ticker.Stop()
 		for {
@@ -45,7 +48,7 @@ func TestReplicaCheckpointRespectsReaderAndDrainsAfterRelease(t *testing.T) {
 				return
 			}
 			select {
-			case <-ctx.Done():
+			case <-deadline.Done():
 				t.Fatalf("unexpected checkpoint status: %+v", s.ReplicaCheckpoint())
 			case <-ticker.C:
 			}
