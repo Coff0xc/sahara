@@ -23,6 +23,7 @@
         <button type="button" data-tab="aidecoy" class="nav-button" aria-controls="aidecoy-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z M8 9h8 M8 13h5"/></svg><span>诱饵命中</span></button>
         <p class="sidebar-caption nav-section">配置</p>
         <button type="button" data-tab="nodes" class="nav-button" aria-controls="nodes-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3z M3 14h18v6H3z M6 7h.01 M6 17h.01"/></svg><span>节点</span></button>
+        <button type="button" data-tab="scenarios" class="nav-button" aria-controls="scenarios-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4z M14 4h6v6h-6z M9 7h5 M7 10v5h10v-5 M4 15h6v6H4z M14 15h6v6h-6z"/></svg><span>场景部署</span></button>
         <button type="button" data-tab="operations" class="nav-button" aria-controls="operations-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5z M3 8v9l9 5 9-5V8 M12 13v9"/></svg><span>诱饵</span></button>
         <button type="button" data-tab="policy" class="nav-button" aria-controls="policy-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16 M4 17h16 M8 4v6 M16 14v6"/></svg><span>策略</span></button>
         <button type="button" data-tab="sources" class="nav-button" aria-controls="sources-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7v5c0 5 9 9 9 9s9-4 9-9V7l-9-4z M8 12l3 3 5-6"/></svg><span>忽略来源</span></button>
@@ -188,6 +189,15 @@
         <div id="node-action" class="node-action" hidden><p id="node-action-description"></p><button id="confirm-node-action">确认操作</button><button id="cancel-node-action">取消</button></div>
         <div id="provisioning" class="node-action" hidden><p id="provisioning-description"></p><button id="download-provisioning" class="primary">下载专用配置</button><button id="clear-provisioning">清除临时配置</button></div>
         <form id="node-form" class="node-form"><h3>注册 Linux 节点</h3><div class="form-grid"><label>节点标识<input id="new-node-id" pattern="[a-z0-9][a-z0-9-]{0,31}" maxlength="32" required placeholder="shanghai-01"><small>小写字母、数字和连字符，创建后保持不变。</small></label><label>节点名称<input id="new-node-label" maxlength="64" required placeholder="上海诱捕节点"></label><label>中心接入地址<input id="new-node-url" type="url" required placeholder="https://ingest.example.com:9443"><small>填写中心 HTTPS 接入地址；本机验证可使用回环 HTTP 地址。</small></label></div><button type="submit" class="primary">注册并生成配置</button><p class="muted">配置包含独立密钥，只在本次页面内存中提供。下载为 node.env，权限设为 600，配合 deploy/compose.node.yaml 使用。</p></form></section>
+      </section>
+      <section id="scenarios-panel" class="tab-panel" hidden>
+        <section class="panel">
+          <div class="section-heading"><div><h2>场景版本分配</h2><p>按场景和节点查看期望版本与节点自报告。</p></div><span id="scenario-verification-state" class="badge">等待读取</span></div>
+          <p class="notice">“已应用”只表示已认证节点自报告的 revision 和摘要与期望值匹配，不是远程证明。撤销 assignment 不会删除节点文件、停止 listener 或撤销已投放凭据；清理状态也来自节点报告。</p>
+          <div class="table-scroll"><table><thead><tr><th>场景 / 节点</th><th>期望 revision</th><th>节点报告</th><th>应用状态</th><th>生命周期</th></tr></thead><tbody id="scenario-rows"></tbody></table></div>
+          <div id="scenario-empty" class="empty" hidden><h3>尚无场景分配</h3><p>管理员 API 可为已登记节点分配场景 bundle。文件仍需由操作员按部署流程分发。</p></div>
+          <p id="scenario-load-state" class="muted" aria-live="polite"></p>
+        </section>
       </section>
       <section id="alerts-panel" class="tab-panel" hidden><section class="panel"><div class="section-heading"><div><h2>需要人工处理的告警</h2><p>先打开访问记录核查证据，再接手或关闭告警。高优先级不等于已确认攻击成功。</p></div><label>状态<select id="alert-filter"><option value="">全部状态</option><option value="open">待调查</option><option value="acknowledged">已确认接手</option><option value="closed">已关闭</option></select></label><label class="filter-label">白名单显示<select id="alert-source-filter"><option value="exclude">隐藏白名单来源</option><option value="all">显示全部来源</option><option value="only">只看白名单来源</option></select></label></div><div class="table-scroll"><table><thead><tr><th>时间 / 节点</th><th>优先级</th><th>分类 / 状态</th><th>操作</th></tr></thead><tbody id="alert-rows"></tbody></table></div><p id="alert-empty" class="muted" hidden>暂无符合条件的告警。命中调查规则后会自动显示。</p><div class="pagination"><button id="alerts-previous">上一页</button><span id="alerts-page">第 1 页</span><button id="alerts-next">下一页</button></div></section></section>
       <section id="agents-panel" class="tab-panel" hidden>

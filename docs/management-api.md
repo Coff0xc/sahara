@@ -2,7 +2,7 @@
 
 本文依据当前 Go 路由与 handler 整理控制端接口，版本基线为 internal/control.Version（2.10.1）。路由注册见 internal/control/server.go；额外路由实现在 source_rules.go、ssh_lifecycle.go、operations.go、aidecoy.go、scenario_deployments.go。请求字段和响应语义以当前源码为准，不构成长期兼容承诺。
 
-Schema 12 增加了场景期望部署与节点加载报告表。当前是 API-first 的部分闭环：管理员可以按已登记节点分配版本/摘要并查看报告；管理台尚未接线，`verified` 仍不可用。
+Schema 12 增加了场景期望部署与节点加载报告表。管理员可以通过 API 按已登记节点分配版本/摘要；管理台“场景部署”页提供只读 desired/reported/applied/lifecycle 状态和刷新。UI 不提供分配、撤销或清理写操作，`verified` 仍不可用。
 
 本文仅涵盖控制端的 /api/v1、/internal/v1、健康检查和指标接口。Agent boundary trial 使用独立服务，见 [试验协议 v1](trial-protocol-v1.md)；原生 MCP 是探针端 /mcp，见 [MCP 文档](mcp.md)；OpenAI-compatible AI decoy 是探针端业务 API，见 [AI 诱饵说明](ai-decoy-v2.4.md)。这些接口不属于本页管理 API。
 
@@ -73,11 +73,14 @@ curl --fail --silent --show-error \
 | DELETE /api/v1/nodes/{node_id}/credentials?expected_version=N | 版本匹配时撤销节点凭据。 |
 | POST /api/v1/nodes/{node_id}/evidence-key | JSON body 带 expected_version 轮换节点证据密钥。历史 key 保留有界，满额返回 409 evidence_key_history_full。 |
 | GET /api/v1/nodes/{node_id}/policy、PUT /api/v1/nodes/{node_id}/policy、DELETE /api/v1/nodes/{node_id}/policy?expected_version=N | 读取、覆盖或重置节点策略。PUT 使用与全局策略相同结构及版本 CAS；DELETE 恢复继承并需要版本。 |
-| PUT /api/v1/scenarios/{scenario_id}/nodes/{node_id}/deployment | 管理员指定期望场景 revision 与完整 bundle SHA-256，body 为 `revision`、`sha256`、`expected_version`。首次创建版本为 0；更新需提交当前 assignment version 且场景 revision 必须严格增加。更新会清除旧的 applied 报告；冲突返回 409。hash 可从 `sahara scenario-verify --bundle BUNDLE --gateway GATEWAY` 的 `bundle_sha256` 字段取得。 |
+| PUT /api/v1/scenarios/{scenario_id}/nodes/{node_id}/deployment | 管理员指定期望场景 revision 与完整 bundle SHA-256，body 为 `revision`、`sha256`、`expected_version`。首次创建版本为 0；更新需提交当前 assignment version 且场景 revision 默认严格增加。已发布的工作流可传 `rollback:true` 显式切回更早的已发布版本。更新会清除旧的 applied 报告；冲突返回 409。hash 可从 `sahara scenario-verify --bundle BUNDLE --gateway GATEWAY` 的 `bundle_sha256` 字段取得。 |
+| POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/revoke | 管理员以 `expected_version` CAS 撤回当前 assignment。成功后清除中心的 applied 报告并拒绝该 assignment 的后续加载报告；这只是中心 assignment 状态变更，不会在节点上禁用凭据、撤销 key、停止 listener 或删除文件。 |
+| POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/cleanup | 管理员以当前 version 请求清理，只有 revoked 状态可进入 `cleanup_requested`。节点在操作员本地移除对应场景后，以 Bearer 身份调用 `/internal/v1/scenario/cleanup-report`，提交 `scenario_id`、精确 revision 和 `removed:true`；这是节点自报告，不是文件系统证明。 |
 | GET /api/v1/scenario-deployments?scenario_id=... | 管理员读取全部 assignment，或按场景筛选。返回 desired、latest reported、applied revision/hash/time 与 assignment version。`applied=true` 表示已登记节点持有的 Bearer 凭据提交了与当前 desired 完全相同的 revision/hash；这是节点认证的自报告，不是远程证明。响应固定给出 `verification_available=false`，当前不报告 `health` 或 `verified`。 |
-| POST /internal/v1/scenario/report | 节点定期提交 `scenario_id`、`revision`、`sha256`。服务端从该请求已认证的 Bearer token 取得 node ID；请求体不能提供 node ID。没有该场景 assignment 时返回 `assigned=false`，不影响普通策略和 outbox 同步。较低 revision 或同 revision、与已记录摘要冲突的延迟消息返回 409，不能回退已 applied 状态；先前记录为 mismatch 时，后续报告期望摘要可以纠正它。 |
+| POST /internal/v1/scenario/report | 节点定期提交 `scenario_id`、`revision`、`sha256`。已发布工作流还须匹配 `workflow_sha256`。已撤销或清理的版本拒绝加载报告。服务端从该请求已认证的 Bearer token 取得 node ID；请求体不能提供 node ID。没有该场景 assignment 时返回 `assigned=false`，不影响普通策略和 outbox 同步。较低 revision 或同 revision、与已记录摘要冲突的延迟消息返回 409，不能回退已 applied 状态；先前记录为 mismatch 时，后续报告期望摘要可以纠正它。 |
+| POST /internal/v1/scenario/cleanup-report | 只接受已认证节点；仅在管理员先发 cleanup 请求后、revision 与 desired 完全一致且 body 明确带 `removed:true` 时确认清理。重复、错版本、`removed:false` 或未请求的清理报告返回 409。 |
 
-该切片只跟踪节点已经本地加载的完整 bundle；管理员仍需按现有部署方式将配置文件分发到 HTTP/SSH/public-AI 对应节点。它不自动下发文件、不做回滚、不检查节点 listener health，也不完成 SSH→Web→AI 路径测试。`verified` 必须等路径产生的事件 ID 与 assignment/revision 绑定后才能实现；当前所有返回对象中 `verified=false`。`aidecoy` 单独进程只持 gateway hash 配置，没有这个节点 bundle 报告。
+该切片只跟踪节点已经本地加载的完整 bundle；管理员仍需按现有部署方式将配置文件分发到 HTTP/SSH/public-AI 对应节点。撤回只改变中心 assignment 状态，不会撤销节点凭据、禁用 key、停止 listener 或自动删除配置。清理要求由管理员显式发起，再由节点在操作员移除文件后自报告 `removed:true`。清理完成后，管理员可分配新的工作流。系统不自动执行失败回滚、不检查节点 listener health，也不完成 SSH→Web→AI 路径测试。`verified` 必须等路径产生的事件 ID 与 assignment/revision 绑定后才能实现；当前所有返回对象中 `verified=false`。`aidecoy` 单独进程只持 gateway hash 配置，没有这个节点 bundle 报告。
 
 策略更新的 body 字段示例，expected_version 必须替换为刚读出的版本：
 

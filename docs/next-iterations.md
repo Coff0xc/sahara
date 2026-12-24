@@ -1,14 +1,18 @@
 # 后续三轮交付与验收
 
-2.5 已完成其中的 HTTP 被动离线留证、有界历史证据密钥、基本 PTY 交互与凭据状态展示，见 [本轮评估](research-v2.5/assessment.md)。以下较大闭环仍待实施：完整离线交互、归档联动、场景发布状态和对照评测；不得把已完成切片视为整轮验收通过。
+本文保留原有三轮目标和验收口径。跨版本安排、当前试点进展和新增能力的交付条件见[未来 12 个月的产品与工程规划](roadmap.zh-CN.md)。
 
-场景发布现在有一个生产 API 切片：schema 12 的 `scenario_assignments` 可由管理员按节点 CAS 指定期望 revision 和完整 bundle 摘要；注册节点的常规同步会自报告当前加载 revision/hash，中心只在二者匹配时显示 `applied`。这不是远程证明。管理 API 已接通，但管理界面尚未接线；配置仍由操作员分发；生产 `health` 和带事件 ID 的端到端 `verified`、失败回滚、部署清理尚未实现。旧 `scenario_deployments` 中的 health/verified/cleanup 仍仅用于存储/合成验收，不能作生产证据。见[场景编译器与验收](scenario-compiler.md)。因此第二轮仍未完成。
+2.5 的历史实现与审查见 [本轮评估](research-v2.5/assessment.md)。后续三轮目前都有可运行切片，但整轮都未验收完成：节点 outbox 有离线加密归档与恢复，仍缺中心/AI/Agent 数据归档及 30 分钟完整断网和 10,000 条端到端实验；场景发布有 assignment、撤销和节点自报告清理 API，仍缺自动分发/回滚、listener health 与证据路径关联；离线评测有盲测切分和计分器，当前仍没有真实、独立审核的 human/script/Agent 队列。下文保留每轮缺口与正式验收门槛；不得把局部切片当整轮验收通过。
+
+场景发布现在已有生产 API 切片：schema 12 的 `scenario_assignments` 可由管理员按节点 CAS 指定期望 revision 和完整 bundle 摘要，注册节点自报告当前加载 revision/hash；管理员可撤销 assignment、请求清理，节点可在操作员本地移除文件后确认。管理台已显示只读状态，但不提供写操作。所有阶段都是认证节点自报告，不是远程证明；配置仍由操作员分发。生产 listener `health`、带事件 ID 的端到端 `verified`、失败自动回滚、远程凭据轮换及可证明的部署清理尚未实现。旧 `scenario_deployments` 的合成 health/verified 不可作为生产证据。见[场景编译器与验收](scenario-compiler.md)。因此第二轮仍未完成。
 
 以下是后续计划，不扩展本轮发布范围，也不代表已完成实验或获得识别准确率。先补可靠采集，再完善场景运营，最后开展对照评测；每轮沿用当前禁出站、合成内容、受控证据访问与恢复验收。服务响应保持确定性仿真，不接实时LLM执行攻击者输入，不反打。
 
 已落地的窄修复包括：AI journal 满载可由独立 503 code 区分，已满库可经验证复制到更大容量新库；Agent outbox 的 malformed / ID mismatch 行按原字节隔离并让同批健康项继续；公开 AI stream usage 末帧补齐 chunk metadata 并由 SDK/逐帧测试复核。这些切片没有完成下表所要求的 30 分钟断网、万条全链路容量、归档/恢复、死信运营和对照评测门槛。
 
 另已实现节点 last-known-good 策略安全缓存：HMAC 绑定 NodeID、SensorID 和已验证本地场景摘要，最大保留五分钟并受策略自身 TTL 限制；非暂停策略离线时降为 observe，关闭 challenge 与 narrative，不恢复来源处置指令，健康状态明确标为 control stale / cache degraded。它只避免重启后丢失经验证的安全策略状态，当前离线 HTTP 仍仅被动留证并返回 503，SSH 仍暂停；不代表协议已脱离中心，也不满足 30 分钟或 10,000 条验收。
+
+本轮又补上节点 outbox 的离线容量归档切片：`archive-outbox` 将一致快照写为有界加密段、清单和归档目录外 checkpoint；`verify-archive` 全量校验后，`prune-archived-outbox` 才能按 ID/payload 精确且事务性删除未变化的源行；`restore-archived-outbox` 先验完整档，再按 lane 容量原子幂等恢复。这个流程尚未接中心/AI journal/Agent ledger，也没有留存策略、外部 checkpoint 运营或自动调度。离线 HTTP/SSH 仍明确不开放，因此第一轮 30 分钟全协议断网与 10,000 条端到端验收仍未通过。见[节点 outbox 归档](outbox-archive.md)。
 
 | 迭代 | 可交付内容 | 进入下一轮前的验收 |
 |---|---|---|

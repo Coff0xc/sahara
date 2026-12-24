@@ -18,14 +18,18 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+var ErrAgentEventConflict = errors.New("agent event ID is already bound to different payload bytes")
+var ErrDeadLetterFull = errors.New("agent dead-letter capacity reached")
+
 // AgentOutbox keeps internal-agent observations on the node until the control
 // plane accepts them. Permanently rejected records are retained separately for
 // operator diagnosis instead of silently disappearing.
 type AgentOutbox struct {
-	DB    *sql.DB
-	Path  string
-	Limit int
-	mu    sync.Mutex
+	DB              *sql.DB
+	Path            string
+	Limit           int
+	DeadLetterLimit int
+	mu              sync.Mutex
 }
 
 func OpenAgentOutbox(ctx context.Context, path string, limit int) (*AgentOutbox, error) {
@@ -47,7 +51,7 @@ func OpenAgentOutbox(ctx context.Context, path string, limit int) (*AgentOutbox,
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	value := &AgentOutbox{DB: db, Path: path, Limit: limit}
+	value := &AgentOutbox{DB: db, Path: path, Limit: limit, DeadLetterLimit: limit}
 	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS agent_outbox(
 		id TEXT PRIMARY KEY,payload TEXT NOT NULL,created REAL NOT NULL);
 		CREATE TABLE IF NOT EXISTS agent_deadletter(
@@ -79,20 +83,32 @@ func (value *AgentOutbox) Put(ctx context.Context, action insider.Action) error 
 		return err
 	}
 	defer tx.Rollback()
+	var queued, deadletter string
+	queuedErr := tx.QueryRowContext(ctx, "SELECT payload FROM agent_outbox WHERE id=?", action.EventID).Scan(&queued)
+	deadletterErr := tx.QueryRowContext(ctx, "SELECT payload FROM agent_deadletter WHERE id=?", action.EventID).Scan(&deadletter)
+	if queuedErr != nil && !errors.Is(queuedErr, sql.ErrNoRows) {
+		return queuedErr
+	}
+	if deadletterErr != nil && !errors.Is(deadletterErr, sql.ErrNoRows) {
+		return deadletterErr
+	}
+	if queuedErr == nil && queued != string(payload) {
+		return ErrAgentEventConflict
+	}
+	if deadletterErr == nil && deadletter != string(payload) {
+		return ErrAgentEventConflict
+	}
+	if queuedErr == nil || deadletterErr == nil {
+		return tx.Commit()
+	}
 	var count int
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM agent_outbox").Scan(&count); err != nil {
 		return err
 	}
 	if count >= value.Limit {
-		var existing int
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM agent_outbox WHERE id=?", action.EventID).Scan(&existing); err != nil {
-			return err
-		}
-		if existing == 0 {
-			return ErrQueueFull
-		}
+		return ErrQueueFull
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO agent_outbox(id,payload,created) VALUES(?,?,?)",
+	if _, err := tx.ExecContext(ctx, "INSERT INTO agent_outbox(id,payload,created) VALUES(?,?,?)",
 		action.EventID, string(payload), model.Epoch(time.Now())); err != nil {
 		return err
 	}
@@ -172,14 +188,74 @@ func (value *AgentOutbox) Reject(ctx context.Context, action insider.Action, rea
 	}
 	defer tx.Rollback()
 	now := model.Epoch(time.Now())
-	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO agent_deadletter(id,payload,reason,created,failed)
-		VALUES(?,?,?,?,?)`, action.EventID, string(payload), reason, now, now); err != nil {
+	if err := value.checkDeadLetterCapacity(ctx, tx, action.EventID, string(payload)); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM agent_outbox WHERE id=?", action.EventID); err != nil {
+	var existing string
+	err = tx.QueryRowContext(ctx, "SELECT payload FROM agent_deadletter WHERE id=?", action.EventID).Scan(&existing)
+	if err == nil && existing != string(payload) {
+		return ErrAgentEventConflict
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
+	}
+	var source string
+	var created float64
+	err = tx.QueryRowContext(ctx, "SELECT payload,created FROM agent_outbox WHERE id=?", action.EventID).Scan(&source, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		if existing == string(payload) {
+			return tx.Commit()
+		}
+		return ErrAgentEventConflict
+	}
+	if err != nil {
+		return err
+	}
+	if source != string(payload) {
+		return ErrAgentEventConflict
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO agent_deadletter(id,payload,reason,created,failed)
+		VALUES(?,?,?,?,?)`, action.EventID, string(payload), reason, created, now); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM agent_outbox WHERE id=? AND payload=?", action.EventID, string(payload))
+	if err != nil {
+		return err
+	}
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if deleted != 1 {
+		return ErrAgentEventConflict
 	}
 	return tx.Commit()
+}
+
+func (value *AgentOutbox) checkDeadLetterCapacity(ctx context.Context, tx *sql.Tx, eventID, payload string) error {
+	var existing string
+	err := tx.QueryRowContext(ctx, "SELECT payload FROM agent_deadletter WHERE id=?", eventID).Scan(&existing)
+	if err == nil {
+		if existing != payload {
+			return ErrAgentEventConflict
+		}
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	limit := value.DeadLetterLimit
+	if limit < 1 {
+		limit = value.Limit
+	}
+	var count int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM agent_deadletter").Scan(&count); err != nil {
+		return err
+	}
+	if count >= limit {
+		return ErrDeadLetterFull
+	}
+	return nil
 }
 
 // QuarantineStored moves the exact stored bytes to the dead-letter table before
@@ -205,6 +281,9 @@ func (value *AgentOutbox) QuarantineStored(ctx context.Context, eventID, reason 
 		return err
 	}
 	now := model.Epoch(time.Now())
+	if err := value.checkDeadLetterCapacity(ctx, tx, eventID, payload); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_deadletter(id,payload,reason,created,failed)
 		VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, eventID, payload, reason, created, now); err != nil {
 		return err
@@ -214,10 +293,18 @@ func (value *AgentOutbox) QuarantineStored(ctx context.Context, eventID, reason 
 		return err
 	}
 	if retained != payload {
-		return errors.New("dead-letter event ID is already bound to different payload bytes")
+		return ErrAgentEventConflict
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM agent_outbox WHERE id=?", eventID); err != nil {
+	result, err := tx.ExecContext(ctx, "DELETE FROM agent_outbox WHERE id=? AND payload=?", eventID, payload)
+	if err != nil {
 		return err
+	}
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if deleted != 1 {
+		return ErrAgentEventConflict
 	}
 	return tx.Commit()
 }

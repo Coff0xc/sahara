@@ -6,7 +6,7 @@
 
 ## 启用与回退
 
-在已注册节点的 `node.env` 中将 `TRAP_MCP_ENABLED=false` 改为 `true`，然后重建该节点的 HTTP 探针：
+在已注册节点的 `node.env` 中将 `TRAP_MCP_ENABLED=false` 改为 `true`，然后重建该节点的 HTTP 探针。先按[节点出口隔离说明](../deploy/node-egress.md)在 Compose 环境中设置 `TRAP_HUB_HOST` 和 `TRAP_HUB_IP`，并核对中心证书和宿主机策略。
 
 ```bash
 docker compose --env-file node.env -f deploy/compose.node.yaml up -d --wait sensor

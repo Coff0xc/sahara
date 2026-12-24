@@ -239,7 +239,7 @@ docker compose -f deploy/compose.hub.yaml up -d
 
 ### 节点开关
 
-管理台创建注册节点，接收地址使用 HTTPS。仅将导出的 node.env 安全交给对应节点，权限 0600。更新其中的配置项，不要追加重复键。私有 CA 放在 deploy/node-certs，设置容器内 TRAP_CONTROL_CA 路径。节点主机须预先取得同一构建的镜像。
+管理台创建注册节点，接收地址使用 HTTPS。仅将导出的 node.env 安全交给对应节点，权限 0600。更新其中的配置项，不要追加重复键。私有 CA 放在 deploy/node-certs，设置容器内 TRAP_CONTROL_CA 路径。节点主机须预先取得同一构建的镜像。按[节点出口隔离说明](../deploy/node-egress.md)在 Compose 环境中设置 `TRAP_HUB_HOST`、`TRAP_HUB_IP` 并核对宿主机策略。
 
 ~~~bash
 TRAP_HTTP_JOB_ENABLED=true

@@ -123,3 +123,42 @@ func TestScenarioDeploymentDesiredAndAuthenticatedAppliedReport(t *testing.T) {
 		t.Fatalf("delayed digest at current revision changed applied state: %d %s", response.Code, response.Body.String())
 	}
 }
+
+func TestScenarioDeploymentRevokeAndCleanupLifecycle(t *testing.T) {
+	f := newControlFixture(t)
+	base := "/api/v1/scenarios/atlas/nodes/edge-01"
+	digest := strings.Repeat("a", 64)
+	created := f.request(t, http.MethodPut, base+"/deployment", f.admin, map[string]any{"revision": 1, "sha256": digest, "expected_version": 0})
+	if created.Code != http.StatusOK || !strings.Contains(created.Body.String(), `"state":"active"`) {
+		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+	}
+	revoked := f.request(t, http.MethodPost, base+"/revoke", f.admin, map[string]any{"expected_version": 1})
+	if revoked.Code != http.StatusOK || !strings.Contains(revoked.Body.String(), `"state":"revoked"`) {
+		t.Fatalf("revoke: %d %s", revoked.Code, revoked.Body.String())
+	}
+	report := map[string]any{"scenario_id": "atlas", "revision": 1, "sha256": digest}
+	blocked := f.request(t, http.MethodPost, "/internal/v1/scenario/report", f.node, report)
+	if blocked.Code != http.StatusConflict || !strings.Contains(blocked.Body.String(), "scenario_assignment_revoked") {
+		t.Fatalf("revoked report: %d %s", blocked.Code, blocked.Body.String())
+	}
+	requested := f.request(t, http.MethodPost, base+"/cleanup", f.admin, map[string]any{"expected_version": 2})
+	if requested.Code != http.StatusOK || !strings.Contains(requested.Body.String(), `"state":"cleanup_requested"`) {
+		t.Fatalf("cleanup request: %d %s", requested.Code, requested.Body.String())
+	}
+	falseCleanup := f.request(t, http.MethodPost, "/internal/v1/scenario/cleanup-report", f.node, map[string]any{"scenario_id": "atlas", "revision": 1, "removed": false})
+	if falseCleanup.Code != http.StatusConflict {
+		t.Fatalf("false cleanup report: %d %s", falseCleanup.Code, falseCleanup.Body.String())
+	}
+	confirmed := f.request(t, http.MethodPost, "/internal/v1/scenario/cleanup-report", f.node, map[string]any{"scenario_id": "atlas", "revision": 1, "removed": true})
+	if confirmed.Code != http.StatusOK || !strings.Contains(confirmed.Body.String(), `"state":"cleaned"`) || !strings.Contains(confirmed.Body.String(), `"cleanup":true`) {
+		t.Fatalf("cleanup report: %d %s", confirmed.Code, confirmed.Body.String())
+	}
+	listing := f.request(t, http.MethodGet, "/api/v1/scenario-deployments?scenario_id=atlas", f.admin, nil)
+	if listing.Code != http.StatusOK || !strings.Contains(listing.Body.String(), `"state":"cleaned"`) {
+		t.Fatalf("cleaned listing: %d %s", listing.Code, listing.Body.String())
+	}
+	updated := f.request(t, http.MethodPut, base+"/deployment", f.admin, map[string]any{"revision": 2, "sha256": strings.Repeat("b", 64), "expected_version": 4})
+	if updated.Code != http.StatusOK || !strings.Contains(updated.Body.String(), `"state":"active"`) {
+		t.Fatalf("reassign after cleanup: %d %s", updated.Code, updated.Body.String())
+	}
+}

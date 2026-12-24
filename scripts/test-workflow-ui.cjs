@@ -64,6 +64,9 @@ function fixture() {
         hooks.overviewThrottle--;
         send({detail: {code: 'rate_limited'}}, 429);
       } else send(overview);
+    } else if (url.pathname === '/api/v1/scenario-deployments') {
+      send({items: [{scenario_id: 'artifact-search', node_id: 'pilot', desired_revision: 2,
+        desired_sha256: 'a'.repeat(64), state: 'cleanup_requested'}], verification_available: false});
     } else if (url.pathname === '/api/v1/workflow-timeline') {
       const versions = ['artifact-search@1', 'data-catalog@2'];
       const filters = url.searchParams;
@@ -122,7 +125,7 @@ async function setup(browser, url, options, omitTimeline = false) {
   await page.locator('#login-form button').click();
   await waitFor(page, '.nav-button[data-tab="workflow"]');
   assert.deepEqual(await page.locator('.nav-button').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
-    ['overview', 'alerts', 'sessions', 'workflow', 'aidecoy', 'nodes', 'operations', 'policy', 'sources', 'agents', 'audit']);
+    ['overview', 'alerts', 'sessions', 'workflow', 'aidecoy', 'nodes', 'scenarios', 'operations', 'policy', 'sources', 'agents', 'audit']);
   return page;
 }
 
@@ -381,6 +384,16 @@ async function main() {
       assert.equal(hooks.overviewRequests, 2, 'a transient gateway limit should retry once');
       assert.equal(await login.locator('#login-error').innerText(), '');
       assert.equal(await login.locator('#token').inputValue(), '');
+      await login.locator('[data-tab=scenarios]').click();
+      await waitFor(login, '#scenario-rows tr');
+      const assignment = await login.locator('#scenario-rows').innerText();
+      assert.match(assignment, /等待节点清理报告/);
+      assert.ok(!assignment.includes('a'.repeat(64)));
+      await login.locator('[data-tab=workflow]').click();
+      await waitFor(login, '#workflow-index article');
+      await login.locator('#logout').click();
+      assert.equal(await login.locator('#scenario-rows').textContent(), '');
+      assert.equal(await login.locator('#workflow-index').textContent(), '');
     } finally {
       await login.close();
     }

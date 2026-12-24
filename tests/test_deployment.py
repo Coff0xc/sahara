@@ -114,6 +114,17 @@ def compose(project, env_file, compose_file, *args, override=None, check=True):
     return result
 
 
+def docker_inspect(container_id, format_expression):
+    docker = shutil.which("docker")
+    if docker is None:
+        raise RuntimeError("Docker CLI is unavailable")
+    result = subprocess.run(  # noqa: S603, S607 - Docker is resolved from PATH; ID comes from Compose.
+        [docker, "inspect", "--format", format_expression, container_id],
+        capture_output=True, text=True, check=True, timeout=15,
+    )
+    return result.stdout
+
+
 def scenario_dir(directory):
     """Resolve a compiled scenario directory for node Compose files.
 
@@ -289,12 +300,25 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                 assert (await public.get(origin + "/api/v1/nodes")).status_code == 404
                 assert (await public.get(origin + "/internal/v1/policy")).status_code == 401
                 scenario_report = origin + "/internal/v1/scenario/report"
-                for credentials in ({}, admin):
-                    report = await public.post(scenario_report, headers=credentials, json={})
-                    assert report.status_code == 401
+                cleanup_report = origin + "/internal/v1/scenario/cleanup-report"
+                for route in (scenario_report, cleanup_report):
+                    for credentials in ({}, admin):
+                        report = await public.post(route, headers=credentials, json={})
+                        assert report.status_code == 401
             node_envs = []
             scenario = scenario_dir(directory)
             node_tokens = {}
+            ingress_id = compose(
+                hub_project, hub_env, "compose.hub.yaml", "ps", "-q", "ingress"
+            ).stdout.strip()
+            assert ingress_id, "hub ingress container is missing"
+            ingress_networks = json.loads(
+                await asyncio.to_thread(
+                    docker_inspect, ingress_id, "{{json .NetworkSettings.Networks}}"
+                )
+            )
+            pinned_hub_ip = ingress_networks[hub_project + "_edge"]["IPAddress"]
+            assert pinned_hub_ip
             for node_id in ("lab-a", "lab-b"):
                 created = await control.post(
                     "/api/v1/nodes",
@@ -325,6 +349,12 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                     )
                     assert report.status_code == 200
                     assert report.json() == {"assigned": False, "applied": False, "verified": False}
+                    cleanup = await public.post(
+                        cleanup_report, headers=node_auth,
+                        json={"scenario_id": "ci-scenario", "revision": 1, "removed": True},
+                    )
+                    assert cleanup.status_code == 404
+                    assert cleanup.json()["detail"]["code"] == "scenario_assignment_not_found"
                     delivery = origin + "/internal/v1/delivery"
                     assert (await public.post(delivery, headers=admin, json={})).status_code == 401
                     response = await public.post(delivery, headers=node_auth, json={})
@@ -338,7 +368,11 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                     f"SAHARA_IMAGE={IMAGE}\n"
                     f"TRAP_NODE_EGRESS_BRIDGE=br-sah-node{node_id[-1]}{run_id[:3]}\n"
                     f"TRAP_CONTROL_CA=/certs/ca.crt\nTRAP_NODE_CA_DIR={node_certs.as_posix()}\n"
-                    f"TRAP_SCENARIO_DIR={scenario}\n"
+                    f"TRAP_SCENARIO_DIR={scenario}\nTRAP_HUB_HOST=ingress\n"
+                    f"TRAP_HUB_IP={pinned_hub_ip}\n"
+                    f"TRAP_NODE_EGRESS_NETWORK=sahara-test-{run_id}-{node_id}\n"
+                    f"TRAP_AGENT_EGRESS_NETWORK=sahara-test-agent-{run_id}-{node_id}\n"
+                    f"TRAP_AGENT_EGRESS_BRIDGE=br-sah-agent{node_id[-1]}{run_id[:2]}\n"
                 )
                 node_env.chmod(0o600)
                 project = "sahara-it-" + run_id + "-" + node_id

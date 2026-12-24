@@ -94,11 +94,14 @@ func WorkflowDeploymentTx(ctx context.Context, tx *sql.Tx, node string) (Workflo
 	var deployment WorkflowDeployment
 	var scenarioID, raw string
 	var revision int
+	// A cleaned assignment stays as a tombstone until a replacement is
+	// published. Never fall back to the default workflow after withdrawal.
 	err := tx.QueryRowContext(ctx, `SELECT a.scenario_id,a.desired_revision,a.version,
 	  r.bundle_sha256,(a.applied_revision=a.desired_revision AND a.applied_sha256=r.bundle_sha256),r.definition
 	  FROM scenario_assignments a JOIN scenario_workflow_releases r
 	  ON r.scenario_id=a.scenario_id AND r.revision=a.desired_revision AND r.bundle_sha256=a.desired_sha256
-	  WHERE a.node_id=?`, node).Scan(&scenarioID, &revision, &deployment.Generation, &deployment.Bundle, &deployment.Loaded, &raw)
+	  LEFT JOIN scenario_deployments c ON c.scenario_id=a.scenario_id AND c.node_id=a.node_id AND c.stage='cleanup'
+      WHERE a.node_id=? ORDER BY (c.updated IS NULL) DESC,a.updated DESC,a.scenario_id LIMIT 1`, node).Scan(&scenarioID, &revision, &deployment.Generation, &deployment.Bundle, &deployment.Loaded, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkflowDeployment{Definition: job.ReviewDefinition(), Version: "job-v1", Loaded: true}, nil
 	}

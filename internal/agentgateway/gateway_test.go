@@ -93,6 +93,23 @@ func TestRemoteClientsCannotReachHealthOrDecoys(t *testing.T) {
 	}
 }
 
+func TestDedicatedBridgeAllowsOnlyConfiguredHostGateway(t *testing.T) {
+	gateway, _ := testGateway(t)
+	gateway.Config.AgentTrustedPeer = "172.30.82.1"
+	localGateway := request(gateway, http.MethodGet, "/workspace/catalog", "172.30.82.1:43120", map[string]string{
+		"X-Agent-Id": "review-agent", "X-Principal-Id": "ci-bot",
+		"X-Execution-Id": "6386e369-9e8d-452a-87ed-b29d450b155d",
+	})
+	otherPeer := request(gateway, http.MethodGet, "/workspace/catalog", "172.30.82.2:43120", nil)
+	if localGateway.Code != http.StatusOK || otherPeer.Code != http.StatusNotFound {
+		t.Fatalf("bridge peer scope widened: gateway=%d other=%d", localGateway.Code, otherPeer.Code)
+	}
+	pending, err := gateway.Outbox.Pending(context.Background())
+	if err != nil || pending != 1 {
+		t.Fatalf("unexpected bridge peer queueing: pending=%d err=%v", pending, err)
+	}
+}
+
 func TestDecoyResponsesAreStableAcrossSessionsAndQueuesSurviveControlFailure(t *testing.T) {
 	gateway, cfg := testGateway(t)
 	headers := map[string]string{

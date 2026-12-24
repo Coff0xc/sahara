@@ -114,6 +114,32 @@ func TestWorkflowCanaryLoadAndRollbackEndsOldTasks(t *testing.T) {
 	}
 	interact("pilot", "2", a.BundleSHA256, job.List, document.Ticket, 409, "scenario_changed")
 	interact("pilot", "4", a.BundleSHA256, job.Open, "", 200, "find build artifact")
+	revoked, err := db.RevokeScenarioAssignment(ctx, a.ScenarioID, "pilot", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ReportScenarioWorkflowLoaded(ctx, a.ScenarioID, "pilot", a.Revision, a.BundleSHA256, a.WorkflowSHA256); err != store.ErrScenarioAssignmentRevoked {
+		t.Fatalf("withdrawn workflow accepted delayed report: %v", err)
+	}
+	interact("pilot", "5", a.BundleSHA256, job.Open, "", 409, "scenario_not_loaded")
+	if _, err := db.RequestScenarioCleanup(ctx, a.ScenarioID, "pilot", revoked.Version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ReportScenarioCleanup(ctx, a.ScenarioID, "pilot", a.Revision, true); err != nil {
+		t.Fatal(err)
+	}
+	interact("pilot", "6", "", job.Open, "", 409, "scenario_not_loaded")
+	spec.ID = "replacement"
+	next, err := db.PublishWorkflow(ctx, spec, strings.Repeat("c", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assign(next, 0, false)
+	load(next)
+	interact("pilot", "7", next.BundleSHA256, job.Open, "", 200, "find archived build")
+	if _, err := db.AssignScenarioRelease(ctx, b.ScenarioID, "pilot", b.Revision, b.BundleSHA256, 6, false); err != store.ErrScenarioAssignmentConflict {
+		t.Fatalf("superseded workflow replaced an active assignment: %v", err)
+	}
 }
 
 func TestEnterpriseGrayReleaseKeepsSitesIsolated(t *testing.T) {

@@ -78,6 +78,7 @@ type Config struct {
 	SSHPort                      int
 	HTTPPort                     int
 	AgentPort                    int
+	AgentTrustedPeer             string
 	RedisPort                    int
 	FTPPort                      int
 	MySQLPort                    int
@@ -170,6 +171,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_CASE_SIGNING_KEY_FILE": &value.CaseSigningKeyFile,
 		"TRAP_AUDIT_KEY":             &value.AuditKey, "TRAP_SENSOR_ID": &value.SensorID,
 		"TRAP_NODE_ID": &value.NodeID, "TRAP_PERSONA_SEED": &value.PersonaSeed,
+		"TRAP_AGENT_TRUSTED_PEER":   &value.AgentTrustedPeer,
 		"TRAP_NARRATIVE_PROFILE":    &value.NarrativeProfile,
 		"TRAP_WORKFLOW_SSH_ADDRESS": &value.WorkflowSSHAddress, "TRAP_WORKFLOW_MCP_URL": &value.WorkflowMCPURL,
 		"TRAP_SCENARIO_BUNDLE": &value.ScenarioBundle, "TRAP_SCENARIO_ROLE": &value.ScenarioRole,
@@ -337,6 +339,12 @@ func (value Config) Validate() error {
 	}
 	if value.MCPRestoreEnabled && value.NodeID == "" {
 		return errors.New("TRAP_MCP_RESTORE_ENABLED requires a registered node")
+	}
+	if value.AgentTrustedPeer != "" {
+		peer := net.ParseIP(value.AgentTrustedPeer)
+		if peer == nil || !peer.IsPrivate() || peer.IsLoopback() {
+			return errors.New("TRAP_AGENT_TRUSTED_PEER must be a private unicast IP address")
+		}
 	}
 	if value.NodeID != "" && !nodePattern.MatchString(value.NodeID) {
 		return errors.New("TRAP_NODE_ID is invalid")

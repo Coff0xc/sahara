@@ -4,6 +4,10 @@ x-node: &node
   image: ${SAHARA_IMAGE:-sahara:2.14.0-dev}
   user: "10001:10001"
   env_file: ["${TRAP_NODE_ENV_FILE:-../node.env}"]
+  dns: [127.0.0.1]
+  dns_search: ["."]
+  extra_hosts:
+    - "${TRAP_HUB_HOST:?Set the exact hostname from TRAP_CONTROL_URL}=${TRAP_HUB_IP:?Set the pinned hub IP}"
   restart: unless-stopped
   read_only: true
   cap_drop: [ALL]
@@ -21,8 +25,6 @@ services:
     <<: *node
     command: ["serve", "sensor", "--host", "0.0.0.0", "--port", "8080"]
     networks: [node-egress]
-    dns: [127.0.0.1]
-    dns_search: ["."]
     environment:
       TRAP_STATE_DIR: /data
       TRAP_SENSOR_ID: ${TRAP_NODE_ID:?}-http
@@ -41,17 +43,20 @@ services:
   agent:
     <<: *node
     profiles: [internal-agent]
-    command: ["serve", "agent", "--host", "127.0.0.1", "--port", "${TRAP_AGENT_PORT:-9090}"]
-    network_mode: host
+    command: ["serve", "agent", "--host", "0.0.0.0", "--port", "9090"]
+    networks: [agent-egress]
+    ports: ["127.0.0.1:${TRAP_AGENT_PORT:-9090}:9090"]
     environment:
       TRAP_STATE_DIR: /data
       TRAP_SENSOR_ID: ${TRAP_NODE_ID:?}-agent
+      TRAP_AGENT_PORT: "9090"
+      TRAP_AGENT_TRUSTED_PEER: ${TRAP_AGENT_GATEWAY:-172.30.82.1}
     volumes:
       - agent-data:/data
       - ${TRAP_NODE_CA_DIR:-./node-certs}:/certs:ro
     mem_limit: 256m
     healthcheck:
-      test: [CMD, /sahara, health, --url, "http://127.0.0.1:${TRAP_AGENT_PORT:-9090}/_sensor/healthz"]
+      test: [CMD, /sahara, health, --url, "http://127.0.0.1:9090/_sensor/healthz"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -61,8 +66,6 @@ services:
     <<: *node
     command: ["serve", "terminal", "--host", "0.0.0.0", "--port", "2222"]
     networks: [node-egress]
-    dns: [127.0.0.1]
-    dns_search: ["."]
     environment:
       TRAP_STATE_DIR: /data
       TRAP_SENSOR_ID: ${TRAP_NODE_ID:?}-ssh
@@ -84,8 +87,6 @@ services:
     profiles: [public-ai]
     command: ["serve", "publicai", "--host", "0.0.0.0", "--port", "9084"]
     networks: [node-egress]
-    dns: [127.0.0.1]
-    dns_search: ["."]
     environment:
       TRAP_STATE_DIR: /data
       TRAP_SENSOR_ID: ${TRAP_NODE_ID:?}-http
@@ -108,8 +109,17 @@ services:
 
 networks:
   node-egress:
+    name: ${TRAP_NODE_EGRESS_NETWORK:-sahara-node-egress}
     driver_opts:
       com.docker.network.bridge.name: ${TRAP_NODE_EGRESS_BRIDGE:-br-sah-node}
+  agent-egress:
+    name: ${TRAP_AGENT_EGRESS_NETWORK:-sahara-agent-egress}
+    driver_opts:
+      com.docker.network.bridge.name: ${TRAP_AGENT_EGRESS_BRIDGE:-br-sah-agent}
+    ipam:
+      config:
+        - subnet: ${TRAP_AGENT_SUBNET:-172.30.82.0/24}
+          gateway: ${TRAP_AGENT_GATEWAY:-172.30.82.1}
 
 volumes:
   public-ai-data: {}

@@ -1,7 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const state = { token: "", tab: "overview", policy: null, selected: null, offset: 0, nextSeq: 0, refreshing: false, nodes: [], alertOffset: 0, nodeAction: null, provisioning: null, evidenceSeq: 0, reportSeq: 0, reportThrough: null, recordings: [], replayIndex: 0, replayTimer: null, evidenceGeneration: 0, agentOffset: 0, agentEvents: [], agentBaselines: [], agentEditRef: "", detailRequest: 0, sessionRules: [], sourceIdentities: [], identityRequest: 0, sourceRuleOffset: 0, sourceRuleRequest: 0, sessionListRequest: 0, alertListRequest: 0 };
-const workspaceTitles = { overview: "总览", sessions: "会话", workflow: "任务时间线", agents: "内部代理", policy: "策略", audit: "审计", nodes: "节点", alerts: "告警", operations: "诱饵", sources: "忽略来源" };
+const state = { token: "", tab: "overview", policy: null, selected: null, offset: 0, nextSeq: 0, refreshing: false, nodes: [], alertOffset: 0, nodeAction: null, provisioning: null, evidenceSeq: 0, reportSeq: 0, reportThrough: null, recordings: [], replayIndex: 0, replayTimer: null, evidenceGeneration: 0, agentOffset: 0, agentEvents: [], agentBaselines: [], agentEditRef: "", detailRequest: 0, sessionRules: [], sourceIdentities: [], identityRequest: 0, sourceRuleOffset: 0, sourceRuleRequest: 0, sessionListRequest: 0, alertListRequest: 0, scenarioRequest: 0 };
+const workspaceTitles = { overview: "总览", sessions: "会话", workflow: "任务时间线", agents: "内部代理", policy: "策略", audit: "审计", nodes: "节点", scenarios: "场景部署", alerts: "告警", operations: "诱饵", sources: "忽略来源" };
 Object.assign(state, { sshOffset: 0, sshListRequest: 0, sshEvidenceRequest: 0, policyRequest: 0, policyScope: null, policyToken: "", policyLoading: false, policySaving: false, policyMutation: 0, activityRequest: 0, activityOffset: 0 });
 const workspaceDescriptions = {
   overview: "最近活动、节点状态与诱饵命中。",
@@ -11,6 +11,7 @@ const workspaceDescriptions = {
   policy: "观察、交互验证或暂停。仅作用于蜜罐入口。",
   audit: "策略变更、证据读取与导出。",
   nodes: "探针心跳、待发送队列与接入凭据。",
+  scenarios: "场景期望版本、节点自报告和撤销/清理状态。",
   alerts: "需接手或关闭的事项。",
   operations: "诱饵生命周期与外发通知。",
   sources: "已核实来源可从列表隐藏；采集与证据不停。"
@@ -108,7 +109,7 @@ async function api(path, options = {}) {
   } finally { clearTimeout(timeout); }
 }
 async function json(path, options) { const token = state.token; const data = await (await api(path, options)).json(); if (!token || token !== state.token) throw new Error("会话已退出，请重新连接。"); return data; }
-function signOut() { $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); document.dispatchEvent(new Event("sahara:clear-workflow")); }
+function signOut() { $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.scenarioRequest++; $("scenario-rows").replaceChildren(); $("scenario-empty").hidden = true; $("scenario-load-state").textContent = ""; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); document.dispatchEvent(new Event("sahara:clear-workflow")); }
 async function loginOverview() {
   const delays = [400, 800, 1600];
   for (const delay of delays) {
@@ -157,7 +158,7 @@ async function openTab(tab, {workflowSession = "", overview} = {}) {
   $("page-title").textContent = title; $("crumb").textContent = title; $("notice").hidden = true;
   $("page-description").textContent = workspaceDescriptions[tab];
   document.title = `Sahara · ${title}`;
-  try { if (tab === "workflow") { await openWorkflowTimeline(workflowSession); return; } if (tab === "sources") { await loadSourceRules(); return; } if (["policy", "sessions", "nodes", "agents", "operations"].includes(tab)) await loadNodes(); if (tab === "operations") {await loadOperations();return;} if (tab === "nodes") return; if (tab === "agents") { await loadAgentWorkspace(); return; } if (tab === "alerts") { await loadAlerts(); return; } if (tab === "policy") await loadPolicy(); else if (tab === "audit") await loadAudit(); else if (tab === "overview" && overview) renderOverview(overview); else await refresh(); }
+  try { if (tab === "workflow") { await openWorkflowTimeline(workflowSession); return; } if (tab === "scenarios") { await loadScenarioAssignments(); return; } if (tab === "sources") { await loadSourceRules(); return; } if (["policy", "sessions", "nodes", "agents", "operations"].includes(tab)) await loadNodes(); if (tab === "operations") {await loadOperations();return;} if (tab === "nodes") return; if (tab === "agents") { await loadAgentWorkspace(); return; } if (tab === "alerts") { await loadAlerts(); return; } if (tab === "policy") await loadPolicy(); else if (tab === "audit") await loadAudit(); else if (tab === "overview" && overview) renderOverview(overview); else await refresh(); }
   catch (error) { notify(error.message, true); }
 }
 document.querySelectorAll(".nav-button").forEach((el) => el.addEventListener("click", () => openTab(el.dataset.tab)));
@@ -550,13 +551,13 @@ async function refresh() {
   catch (error) { notify(error.message, true); }
   finally { state.refreshing = false; }
 }
-$("refresh").addEventListener("click", async () => { if (state.tab === "workflow") await refreshWorkflowTimeline(); else if (state.tab === "sources") await loadSourceRules().catch((e)=>notify(e.message,true)); else if (state.tab === "operations") await loadOperations().catch((e)=>notify(e.message,true)); else if (state.tab === "nodes") await loadNodes().catch((e) => notify(e.message, true)); else if (state.tab === "alerts") await loadAlerts().catch((e) => notify(e.message, true)); else if (state.tab === "policy") await loadPolicy().catch((e) => notify(e.message, true)); else if (state.tab === "audit") await loadAudit().catch((e) => notify(e.message, true)); else if (state.tab === "agents") await loadAgentWorkspace().catch((e) => notify(e.message, true)); else await refresh(); });
+$("refresh").addEventListener("click", async () => { if (state.tab === "workflow") await refreshWorkflowTimeline(); else if (state.tab === "scenarios") await loadScenarioAssignments().catch((e)=>notify(e.message,true)); else if (state.tab === "sources") await loadSourceRules().catch((e)=>notify(e.message,true)); else if (state.tab === "operations") await loadOperations().catch((e)=>notify(e.message,true)); else if (state.tab === "nodes") await loadNodes().catch((e) => notify(e.message, true)); else if (state.tab === "alerts") await loadAlerts().catch((e) => notify(e.message, true)); else if (state.tab === "policy") await loadPolicy().catch((e) => notify(e.message, true)); else if (state.tab === "audit") await loadAudit().catch((e) => notify(e.message, true)); else if (state.tab === "agents") await loadAgentWorkspace().catch((e) => notify(e.message, true)); else await refresh(); });
 $("export").addEventListener("click", async () => {
   const button = $("export"); button.disabled = true;
   try { const response = await api("/api/v1/events/export?limit=10000"); const url = URL.createObjectURL(await response.blob()); const link = node("a"); link.href = url; link.download = "sahara-events.jsonl"; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); notify("已导出最多 10,000 条最新脱敏事件。"); }
   catch (error) { notify(error.message, true); } finally { button.disabled = false; }
 });
-setInterval(() => { if (state.token && !document.hidden && ["overview", "sessions", "agents"].includes(state.tab)) refresh(); }, 5000);
+setInterval(() => { if (state.token && !document.hidden && state.tab === "scenarios") loadScenarioAssignments().catch((error) => notify(error.message, true)); else if (state.token && !document.hidden && ["overview", "sessions", "agents"].includes(state.tab)) refresh(); }, 5000);
 
 Object.assign(labels, { node_created: "节点注册", node_rotated: "节点凭据轮换", node_revoked: "节点凭据吊销", node_policy_reset: "节点恢复默认策略", evidence_accessed: "取证数据解密", source_contained: "来源限时封禁", source_released: "来源解除封禁", investigation_exported: "调查包导出", agent_trace: "工具调用格式线索", instruction_override: "提示覆盖语句", alert_changed: "告警状态修改", open: "待调查", acknowledged: "已接手", closed: "已关闭", high: "高", medium: "中" });
 Object.assign(labels, { source_identity_accessed: "查看来源地址", source_rule_created: "添加降噪白名单", source_rule_updated: "更新降噪白名单", source_rule_revoked: "撤销降噪白名单" });
@@ -586,6 +587,45 @@ async function loadNodes() {
     row.append(identity, health, node("td", `${item.pending} 待发送 / ${item.sessions} 会话`), policy, operations); $("node-rows").append(row);
   }
   syncNodeSelect("node-filter", "全部节点"); syncNodeSelect("policy-node", "中心默认策略"); syncNodeSelect("agent-baseline-node", "选择节点"); syncNodeSelect("agent-node-filter", "全部节点");
+}
+function scenarioLifecycleLabel(item) {
+  if (item.state === "revoked") return "已撤销（中心 assignment）";
+  if (item.state === "cleanup_requested") return "等待节点清理报告";
+  if (item.state === "cleaned") return "节点自报告已移除";
+  return item.applied ? "活动 · 自报告与期望匹配" : "活动 · 等待版本确认";
+}
+function renderScenarioAssignments(items, verificationAvailable) {
+  const rows = $("scenario-rows");
+  rows.replaceChildren();
+  const assignments = Array.isArray(items) ? items : [];
+  $("scenario-empty").hidden = assignments.length !== 0;
+  $("scenario-verification-state").textContent = verificationAvailable ? "路径验证可用" : "端到端验证不可用";
+  $("scenario-verification-state").className = `badge ${verificationAvailable ? "good" : "warn"}`;
+  for (const item of assignments) {
+    const row = node("tr"), identity = node("td"), desired = node("td"), reported = node("td"), applied = node("td"), lifecycle = node("td");
+    identity.append(node("strong", item.scenario_id || "未知场景"), node("small", item.node_id || "未知节点"));
+    desired.append(node("span", `#${num(item.desired_revision || 0)}`));
+    const reportedRevision = Number(item.reported_revision || 0);
+    if (reportedRevision > 0) {
+      const hashMatches = Boolean(item.reported_sha256) && item.reported_sha256 === item.desired_sha256;
+      const revisionMatches = reportedRevision === Number(item.desired_revision);
+      reported.append(node("span", `#${num(reportedRevision)}`), node("small", revisionMatches && hashMatches ? "摘要匹配" : "与期望不匹配"));
+    } else reported.textContent = "尚无节点报告";
+    applied.append(node("span", item.applied ? "已报告匹配" : "未确认", `badge${item.applied ? " good" : " warn"}`));
+    lifecycle.append(node("span", scenarioLifecycleLabel(item)));
+    row.append(identity, desired, reported, applied, lifecycle);
+    rows.append(row);
+  }
+  $("scenario-load-state").textContent = assignments.length ? `读取 ${num(assignments.length)} 个场景 / 节点分配；节点报告不代表远程证明。` : "没有已登记的场景 / 节点分配。";
+}
+async function loadScenarioAssignments() {
+  if (!state.token || state.tab !== "scenarios") return;
+  const request = ++state.scenarioRequest, token = state.token;
+  const current = () => request === state.scenarioRequest && token === state.token && state.tab === "scenarios";
+  $("scenario-load-state").textContent = "正在读取场景部署状态…";
+  const data = await json("/api/v1/scenario-deployments");
+  if (!current()) return;
+  renderScenarioAssignments(data.items, data.verification_available === true);
 }
 function reviewNodeAction(item, action) {
   state.nodeAction = { id: item.id, version: item.version, action };

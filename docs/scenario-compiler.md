@@ -22,7 +22,9 @@
 
 schema 12 新增 `scenario_assignments`，通过管理员 API 为一个 scenario/node 记录单调递增的期望 revision、bundle SHA-256 和 CAS 版本。受管节点在常规同步时报告已加载 bundle 的 ID/revision/digest；中心从节点 bearer 身份而非请求体推断 node ID。只有报告摘要与期望 revision/hash 同时匹配时才记录 `applied`。这是一份已认证节点自报告，不是远程证明。
 
-管理端可以用 `scenario-verify` 输出的 `bundle_sha256` 创建或更新 assignment，并用 `GET /api/v1/scenario-deployments` 查看 desired/reported/applied 差异。当前仍需操作员按部署方式分发 scenario bundle，接口不推送/回滚文件；管理台也尚未接线。assignment 本身不能证明探针已启动或端到端路径有效。
+管理员可以用 `scenario-verify` 输出的 `bundle_sha256` 创建或更新 assignment，并用 API 查看 desired/reported/applied 差异。管理台现有“场景部署”页提供只读状态浏览与刷新；它不创建、撤销或清理 assignment。场景 bundle 仍需操作员按部署方式分发，接口不推送/回滚文件。assignment 本身不能证明探针已启动或端到端路径有效。
+
+Assignment lifecycle 现在支持管理员 CAS 撤回和清理确认：`POST .../revoke` 会清空中心 applied 报告并让后续加载报告返回冲突；它不会撤销节点凭据、禁用 key、停止 listener 或删除文件。`POST .../cleanup` 只允许已撤回的 assignment 进入 `cleanup_requested`。操作员本地移除场景后，节点用自己的 Bearer token 将精确 revision 和 `removed:true` 提交到 `/internal/v1/scenario/cleanup-report`，中心记录 `cleaned`。提交更高 desired revision 会重新进入 active 并清除旧生命周期标记。所有阶段均写入审计链。节点报告仍是自报告，不能证明文件已在磁盘消失。
 
 ## 存储层部署状态
 

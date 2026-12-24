@@ -26,8 +26,12 @@
 
 - 目录名即版本（`v1`）；结构变化开 `v2`，不原地改历史。
 - `manifest.json` 记录 schema、创建时间、各标签计数、provenance、`samples_sha256`。
-- 哈希由 `go run ./eval/corpus-hash` 计算；`Load` 会校验计数与哈希。
+- 哈希由 `go run ./eval/corpus-hash` 计算；更新 samples 后即使 manifest 中的旧 hash/计数暂时失配，该命令仍可校验样本自身并重新计算 digest。同步更新 counts（以及受控切分时的 splits）后，`Load` 才会通过完整校验；hash 命令本身不替样本标注独立来源，也不判定分区是否安全。
 - 追加样本后必须重算哈希并更新计数，否则加载失败。
+
+## 受控切分
+
+需要做可计分的对照实验时，在 `manifest.json` 增加 `split_policy`：`method` 固定为 `deterministic-hash-v1`，填写稳定的 `seed`、正整数 `weights` 和 `group_keys`（固定为 `operator_ref`、`tool_ref`、`scenario`），并用 `splits` 记录实际分区数量。每条样本填写 `split=train|validation|blind-test`、`operator_ref` 和 `tool_ref`。`AssignSplits` 会按任何共享的操作者、工具/框架或场景值，把样本传递式合并为连通组；对 seed 和各维度的排序唯一值做带长度前缀的规范编码并求 SHA-256，取前 64 位按 policy weights 映射。连通组整体进入一个分区，因此任何操作者、工具或场景都不会跨 train、validation、blind-test。若所有样本共享一个场景，它们会合并为一个组；这揭示该语料无法验证跨场景泛化，不应通过拆分同场景样本规避。实际 `splits` 计数只校验结果，不参与分配。加载器校验组分配、计数和元数据。计分器发现该策略后只使用 `blind-test` 计算估计，训练/验证行仍可出现在全语料描述矩阵中，但不能进入 eligible 分母；split 排除计数覆盖所有非 blind-test 行，包括 synthetic 和 unknown 标签行。这个功能提供可复现分区算法和校验，不会替实验室创建或访问控制盲测集。
 
 ## 公网采集 schema（先定，未灌）
 

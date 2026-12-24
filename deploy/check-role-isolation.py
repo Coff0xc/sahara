@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parent
@@ -29,8 +30,8 @@ REQUIRED_KEYS = {
     **dict.fromkeys(("sensor", "terminal", "agent", "public-ai"), {"TRAP_SENSOR_TOKEN", "TRAP_EVIDENCE_KEY"}),
 }
 PROFILES = {"agent": "internal-agent", "public-ai": "public-ai"}
-HOST_ROLES = {"agent", "access", "gateway", "https"}
-LOOPBACK_PORTS = {"control": 9000, "aidecoy": 9083, "public-ai": 9084}
+HOST_ROLES = {"access", "gateway", "https"}
+LOOPBACK_PORTS = {"agent": 9090, "control": 9000, "aidecoy": 9083, "public-ai": 9084}
 PERSISTENCE = {
     "hub": {"control": "hub-data"},
     "node": {"sensor": "web-data", "terminal": "ssh-data", "agent": "agent-data", "public-ai": "public-ai-data"},
@@ -40,17 +41,47 @@ PERSISTENCE = {
 }
 BRIDGES = {
     "hub": {"edge": "br-sah-edge", "model-egress": "br-sah-model"},
-    "node": {"node-egress": "br-sah-node"},
+    "node": {"node-egress": "br-sah-node", "agent-egress": "br-sah-agent"},
     "standalone": {"isolated": "br-sah-public", "aidecoy": "br-sah-ai"},
     "admin": {},
 }
 ATTACHMENTS = {
     "hub": {"control": {"ingestion", "model-egress"}, "ingress": {"ingestion", "edge"}},
-    "node": {"sensor": {"node-egress"}, "terminal": {"node-egress"}, "public-ai": {"node-egress"}},
+    "node": {"agent": {"agent-egress"}, "sensor": {"node-egress"}, "terminal": {"node-egress"}, "public-ai": {"node-egress"}},
     "standalone": {name: {"aidecoy" if name == "aidecoy" else "isolated"}
                    for name in SERVICES["standalone"]},
     "admin": {},
 }
+
+
+def agent_peer_matches_gateway(network, peer):
+    blocks = network.get("ipam", {}).get("config", [])
+    if len(blocks) != 1 or not peer or peer != blocks[0].get("gateway"):
+        return False
+    try:
+        gateway = ipaddress.ip_address(peer)
+        subnet = ipaddress.ip_network(blocks[0].get("subnet", ""))
+    except ValueError:
+        return False
+    return (gateway in subnet and gateway not in (subnet.network_address, subnet.broadcast_address)
+            and any(gateway in ipaddress.ip_network(cidr)
+                    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")))
+
+
+def pinned_hub(service, control_url):
+    try:
+        hostname = urlsplit(control_url).hostname
+        hosts = service.get("extra_hosts", [])
+        if not hostname or len(hosts) != 1:
+            return None
+        host, _, address = re.split(r"([=:])", hosts[0], maxsplit=1)
+        ip = ipaddress.ip_address(address.strip("[]"))
+        if (host.lower() != hostname or ip.is_loopback or ip.is_unspecified
+                or ip.is_multicast or ip.is_link_local or "%" in address):
+            return None
+        return ip
+    except (ValueError, TypeError):
+        return None
 
 
 def violations(topology, config, active, private_admin):
@@ -58,8 +89,6 @@ def violations(topology, config, active, private_admin):
     if services.keys() != SERVICES[topology]:
         return ["unexpected_service_layout"]
     issues = []
-    if "agent" in active:
-        issues.append("host_network_agent_requires_separate_review")
     networks = config.get("networks", {})
     if topology == "hub" and networks.get("ingestion", {}).get("internal") is not True:
         issues.append("hub_ingestion_network_not_internal")
@@ -68,6 +97,7 @@ def violations(topology, config, active, private_admin):
         expected = prefix if topology == "standalone" else prefix + r"[a-z0-9]*"
         if not re.fullmatch(expected, interface) or len(interface) > 15:
             issues.append(f"{name}:unmanaged_bridge")
+    pins = set()
     for name, service in sorted(services.items()):
         env = service.get("environment", {})
         identity = "101:101" if name in {"ingress", "gateway"} else "10001:10001"
@@ -91,6 +121,12 @@ def violations(topology, config, active, private_admin):
         if topology == "node" and (env.get("TRAP_CONTROL_ALLOW_HTTP", "false") != "false"
                                    or not (env.get("TRAP_CONTROL_URL") or "").startswith("https://")):
             issues.append(f"{name}:split_node_requires_tls")
+        if topology == "node":
+            pins.add(pinned_hub(service, env.get("TRAP_CONTROL_URL") or ""))
+            if name == "agent" and not agent_peer_matches_gateway(
+                networks.get("agent-egress", {}), env.get("TRAP_AGENT_TRUSTED_PEER")
+            ):
+                issues.append("agent:untrusted_bridge_gateway")
         if name in LOOPBACK_PORTS:
             ports = [(port.get("host_ip"), port.get("target")) for port in service.get("ports", [])]
             if ports != [("127.0.0.1", LOOPBACK_PORTS[name])]:
@@ -112,6 +148,8 @@ def violations(topology, config, active, private_admin):
         if any(not mount.get("read_only") and mount.get("target") != "/data"
                and mount not in replica for mount in mounts):
             issues.append(f"{name}:unexpected_writable_mount")
+    if topology == "node" and (None in pins or len(pins) != 1):
+        issues.append("node:invalid_hub_pin")
     if topology == "standalone" and not any(
         m["target"] == "/ai-data" and m.get("read_only") and m.get("source") == "ai-data"
         for m in services["control"].get("volumes", [])

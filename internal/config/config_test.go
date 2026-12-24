@@ -57,6 +57,23 @@ func TestTrialTLSConfigurationRequiresCertificateAndKeyTogether(t *testing.T) {
 	}
 }
 
+func TestAgentTrustedPeerMustBePrivateIPAddress(t *testing.T) {
+	for _, peer := range []string{"172.30.82.1", "fd00::1"} {
+		cfg := Defaults()
+		cfg.AgentTrustedPeer = peer
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("private peer %q rejected: %v", peer, err)
+		}
+	}
+	for _, peer := range []string{"agent-gateway", "127.0.0.1", "0.0.0.0", "8.8.8.8"} {
+		cfg := Defaults()
+		cfg.AgentTrustedPeer = peer
+		if err := cfg.Validate(); err == nil {
+			t.Fatalf("unsafe peer %q accepted", peer)
+		}
+	}
+}
+
 func TestRepeatedLoadsDoNotInheritDotenvValues(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("TRAP_SENSOR_ID", "")

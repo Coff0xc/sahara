@@ -13,7 +13,7 @@ POLICIES = {
     "host": ("sahara_host", "host-firewall.nft"),
     "split": ("sahara_split", None),
 }
-SPLIT_BRIDGES = {"node": "br-sah-node*", "hub": "br-sah-model*", "ingress": "br-sah-edge*"}
+SPLIT_BRIDGES = {"node": "br-sah-node*", "agent": "br-sah-agent*", "hub": "br-sah-model*", "ingress": "br-sah-edge*"}
 
 
 def split_policy(policy):
@@ -34,8 +34,9 @@ def split_policy(policy):
             if ip.is_unspecified or ip.is_multicast or ip.is_loopback or ip.is_link_local:
                 raise ValueError("invalid split TCP destination")
             family = "ip" if ip.version == 4 else "ip6"
-            allowed.append(f'iifname "{SPLIT_BRIDGES[role]}" meta l4proto tcp '
-                           f'ct original {family} daddr {ip} ct original proto-dst {port} accept')
+            for bridge in (("node", "agent") if role == "node" else ("hub",)):
+                allowed.append(f'iifname "{SPLIT_BRIDGES[bridge]}" meta l4proto tcp '
+                               f'ct original {family} daddr {ip} ct original proto-dst {port} accept')
     bridges = [f'iifname "{bridge}"' for bridge in SPLIT_BRIDGES.values()]
     chains = []
     for hook in ("input", "forward"):
