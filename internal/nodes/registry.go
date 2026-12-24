@@ -358,6 +358,16 @@ func boolInt(value bool) int {
 }
 
 func (value *Registry) List(ctx context.Context) ([]map[string]any, error) {
+	return value.list(ctx, true)
+}
+
+// ListHealth provides the node health fields required by metrics. It can
+// read the primary snapshot while protected mutations are unavailable.
+func (value *Registry) ListHealth(ctx context.Context) ([]map[string]any, error) {
+	return value.list(ctx, false)
+}
+
+func (value *Registry) list(ctx context.Context, includePolicy bool) ([]map[string]any, error) {
 	rows, err := value.Store.DB.QueryContext(ctx, "SELECT id,label,version,created,revoked,evidence_key!='' FROM nodes ORDER BY id")
 	if err != nil {
 		return nil, err
@@ -414,26 +424,22 @@ func (value *Registry) List(ctx context.Context) ([]map[string]any, error) {
 			live[sensor["id"].(string)] = now-sensor["last_seen"].(float64) < 90
 		}
 		online = online && live[id+"-http"] && live[id+"-ssh"]
-		var sessions, override int
+		item["sensors"], item["online"], item["pending"] = sensors, online, pending
+		if !includePolicy {
+			continue
+		}
+		var sessions int
 		if err := value.Store.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions WHERE sensor_id IN (?,?)", id+"-http", id+"-ssh").Scan(&sessions); err != nil {
 			return nil, err
 		}
-		var policy model.Policy
-		if err := value.Store.Write(ctx, func(tx *sql.Tx) error {
-			if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM node_policies WHERE node_id=?", id).Scan(&override); err != nil {
-				return err
-			}
-			var err error
-			policy, err = value.Store.PolicyTx(ctx, tx, id)
-			return err
-		}); err != nil {
+		policy, override, err := value.Store.PolicyWithOverride(ctx, id)
+		if err != nil {
 			return nil, err
 		}
-		item["sensors"], item["online"] = sensors, online
-		item["pending"], item["sessions"] = pending, sessions
-		item["policy_override"], item["effective_policy"] = override > 0, policy
+		item["sessions"] = sessions
+		item["policy_override"], item["effective_policy"] = override, policy
 		item["policy_source"] = "global"
-		if override > 0 {
+		if override {
 			item["policy_source"] = "override"
 		}
 	}

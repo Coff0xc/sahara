@@ -131,5 +131,6 @@ Agent gateway 是另一个 loopback-only listener，`GET /_sensor/healthz` 返�
 | `sahara_control_checkpoint_pending_frames{volume="primary"}` | 上次有效检查点后主卷待写回的页数。 |
 | `sahara_control_checkpoint_pending_frames{volume="replica"}` | 上次有效检查点后副本卷待写回的页数。 |
 | `sahara_control_checkpoint_errors_total` | 控制进程启动后的检查点错误次数。 |
+| `sahara_control_replica_refusals_total` | 当前进程因副本不可用或配对不一致而拒绝的请求。 |
 
 长时间打开的读事务会限制检查点进度。发现待写回页数持续增加时，同时检查卷空间、读取请求的持续时间和 I/O 延迟。恢复或复制期间须保留可用 WAL。

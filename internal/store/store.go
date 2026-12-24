@@ -515,15 +515,25 @@ func readPolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (model.Policy,
 }
 
 func (value *Store) PolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (model.Policy, error) {
+	policy, _, err := value.policyTx(ctx, tx, nodeID)
+	return policy, err
+}
+
+func (value *Store) Policy(ctx context.Context, nodeID string) (model.Policy, error) {
+	policy, _, err := value.PolicyWithOverride(ctx, nodeID)
+	return policy, err
+}
+
+func (value *Store) policyTx(ctx context.Context, tx *sql.Tx, nodeID string) (model.Policy, bool, error) {
 	result, scoped, err := readPolicyTx(ctx, tx, nodeID)
 	if err != nil {
-		return model.Policy{}, err
+		return model.Policy{}, false, err
 	}
 	if result.ExpiresAt != nil && *result.ExpiresAt <= model.Epoch(time.Now()) {
 		result = model.Policy{Version: result.Version + 1, Mode: "observe", SamplePercent: result.SamplePercent}
 		encoded, err := canonical.Marshal(result)
 		if err != nil {
-			return model.Policy{}, err
+			return model.Policy{}, false, err
 		}
 		if scoped {
 			_, err = tx.ExecContext(ctx, "UPDATE node_policies SET value=? WHERE node_id=?", string(encoded), nodeID)
@@ -531,36 +541,39 @@ func (value *Store) PolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (mo
 			_, err = tx.ExecContext(ctx, "UPDATE policy SET value=? WHERE id=1", string(encoded))
 		}
 		if err != nil {
-			return model.Policy{}, err
+			return model.Policy{}, false, err
 		}
 		if err := value.Audit(ctx, tx, "policy_expired", map[string]any{"version": result.Version, "node_id": nodeID}); err != nil {
-			return model.Policy{}, err
+			return model.Policy{}, false, err
 		}
 	}
-	return result, nil
+	return result, scoped, nil
 }
 
-func (value *Store) Policy(ctx context.Context, nodeID string) (model.Policy, error) {
+// PolicyWithOverride reads the effective policy and its source in one
+// snapshot. An expired policy still uses the audited write path.
+func (value *Store) PolicyWithOverride(ctx context.Context, nodeID string) (model.Policy, bool, error) {
 	if !value.ReplicaReady() {
-		return model.Policy{}, ErrReplica
+		return model.Policy{}, false, ErrReplica
 	}
 	var result model.Policy
+	var scoped bool
 	err := value.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		result, _, err = readPolicyTx(ctx, tx, nodeID)
+		result, scoped, err = readPolicyTx(ctx, tx, nodeID)
 		return err
 	})
 	if err != nil || result.ExpiresAt == nil || *result.ExpiresAt > model.Epoch(time.Now()) {
-		return result, err
+		return result, scoped, err
 	}
 	// Recheck after acquiring the write transaction. A policy may have been
 	// replaced since our read, and expiration must be committed and audited once.
 	err = value.Write(ctx, func(tx *sql.Tx) error {
 		var err error
-		result, err = value.PolicyTx(ctx, tx, nodeID)
+		result, scoped, err = value.policyTx(ctx, tx, nodeID)
 		return err
 	})
-	return result, err
+	return result, scoped, err
 }
 
 func (value *Store) ChangePolicy(ctx context.Context, change model.PolicyChange, nodeID string) (model.Policy, bool, error) {

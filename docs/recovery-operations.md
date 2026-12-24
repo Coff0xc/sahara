@@ -65,7 +65,7 @@ A failed schema, key, integrity or evidence-binding check blocks cutover. Keep b
 
 1. 停止所有旧写进程，包括网关，确认没有未完成的投递。保存控制库、配置和密钥，核对审计。准备仅服务用户能访问的目录，容器 UID 为 10001。首次使用不存在的绝对文件路径。不要复用旧副本或手工创建空文件。
 2. 控制中心与所有共库写进程配置相同路径。首次配对建立全量副本。以后启动会核对提交标识、审计和表内容，按库大小安排启动窗口。每次成功确认前在两个 SQLite WAL 提交最终行状态，覆盖原请求指纹、回复、证据、策略、交接、告警、通知和审计。外部 webhook 仍需按投递 ID 去重。该机制不覆盖独立的 AI 日志、Agent 工作区或试验账本。
-3. 监控 `sahara_control_replica_configured`、`sahara_control_replica_ready`、`/readyz` 和存储失败。副本丢失时暂停接入，保留节点队列。SQLite 的多个 WAL 在掉电时可能在最后一次未确认提交上分叉。提交标识不匹配时保持停写，封存两侧及 WAL、SHM，按确认清单和审计头判定可恢复的一侧。禁止删除配对信息、覆盖副本或同时启动两套中心。
+3. 监控 `sahara_control_replica_configured`、`sahara_control_replica_ready`、`/readyz` 和存储失败。副本丢失时暂停接入，保留节点队列。控制端返回 503、`replica_unavailable` 和 `Retry-After: 5`，并累积 `sahara_control_replica_refusals_total`。SQLite 的多个 WAL 在掉电时可能在最后一次未确认提交上分叉。提交标识不匹配时保持停写，封存两侧及 WAL、SHM，按确认清单和审计头判定可恢复的一侧。禁止删除配对信息、覆盖副本或同时启动两套中心。
 4. 主卷不可用时停止全部写进程，保留副本文件及同目录 WAL、SHM，对一致副本执行下列命令。新状态目录必须为空且父目录可写。预留重建库、中间副本和临时排序空间。使用与备份匹配的原始审计密钥与部署环境。
 
 ```sh

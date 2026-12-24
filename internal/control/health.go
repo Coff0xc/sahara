@@ -35,7 +35,7 @@ func (value *Server) ready(writer http.ResponseWriter, request *http.Request) {
 	ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
 	defer cancel()
 	if !value.Store.ReplicaReady() {
-		api.Error(writer, http.StatusServiceUnavailable, "replica_unavailable")
+		writeReplicaUnavailable(writer)
 		return
 	}
 	var one int
@@ -51,7 +51,7 @@ func (value *Server) ready(writer http.ResponseWriter, request *http.Request) {
 	if value.Config.RecoveryReplica != "" {
 		replicaFree, err := diskFreeBytes(filepath.Dir(value.Config.RecoveryReplica))
 		if err != nil {
-			api.Error(writer, http.StatusServiceUnavailable, "replica_unavailable")
+			writeReplicaUnavailable(writer)
 			return
 		}
 		free = min(free, replicaFree)
@@ -63,6 +63,11 @@ func (value *Server) ready(writer http.ResponseWriter, request *http.Request) {
 	api.JSON(writer, http.StatusOK, map[string]string{"status": "ready"})
 }
 
+func writeReplicaUnavailable(writer http.ResponseWriter) {
+	writer.Header().Set("Retry-After", "5")
+	api.Error(writer, http.StatusServiceUnavailable, "replica_unavailable")
+}
+
 func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) {
 	now := time.Now()
 	usage, err := value.Store.CenterUsage(request.Context(), now)
@@ -70,7 +75,7 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 		value.storageError(writer, err)
 		return
 	}
-	registered, err := value.Registry.List(request.Context())
+	registered, err := value.Registry.ListHealth(request.Context())
 	if err != nil {
 		value.storageError(writer, err)
 		return
@@ -125,6 +130,8 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 		"sahara_control_checkpoint_errors_total " + strconv.FormatUint(wal.Errors, 10),
 		"# TYPE sahara_control_replica_ready gauge",
 		"sahara_control_replica_ready " + strconv.Itoa(boolMetric(value.Config.RecoveryReplica != "" && value.Store.ReplicaReady())),
+		"# TYPE sahara_control_replica_refusals_total counter",
+		"sahara_control_replica_refusals_total " + strconv.FormatUint(value.replicaRefusals.Load(), 10),
 		"# TYPE sahara_storage_failures_total counter",
 		"sahara_storage_failures_total " + strconv.FormatUint(value.ingestFail.Load(), 10),
 		"# TYPE sahara_requests_total counter",

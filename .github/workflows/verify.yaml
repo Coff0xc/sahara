@@ -50,6 +50,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
+      - name: Protected TLS mixed load and replica recovery smoke
+        run: |
+          set -euo pipefail
+          go run ./eval/capacity -production-binary "$PWD/dist/sahara-linux-amd64" \
+            -production-sessions 50 -steady-eps 10 -burst-eps 20 -production-phase 3s \
+            -production-backlog 20 -production-outage 0s | tee "$RUNNER_TEMP/protected-load.json"
       - name: Backup, restore and cross-schema rollback drill
         run: |
           set -euo pipefail
@@ -79,6 +85,7 @@ jobs:
         with:
           name: recovery-drill
           path: |
+            ${{ runner.temp }}/protected-load.json
             ${{ runner.temp }}/rollback-result.json
             ${{ runner.temp }}/recovery-drill.txt
             ${{ runner.temp }}/cutover-result.json

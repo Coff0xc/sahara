@@ -1,0 +1,62 @@
+package control
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Coff0xc/sahara/internal/config"
+	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/google/uuid"
+)
+
+func TestReplicaLossAdvisesRetryAndCountsRefusals(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "replica.db")
+	f := newControlFixtureWithConfig(t, func(cfg *config.Config) { cfg.RecoveryReplica = path })
+	o := model.Observation{EventID: uuid.New(), SensorID: "edge-01-http", SessionKey: strings.Repeat("b", 64),
+		PeerRef: strings.Repeat("e", 24), Transport: "http", Target: "root", Method: "GET", Respond: true}
+	before := f.server.Store.WriteWait().Starts
+	for _, route := range []string{"/metrics", "/api/v1/overview"} {
+		if res := f.request(t, http.MethodGet, route, f.admin, nil); res.Code != 200 {
+			t.Fatalf("%s failed: %d", route, res.Code)
+		}
+	}
+	if f.server.Store.WriteWait().Starts != before {
+		t.Fatal("steady-state monitoring started a write")
+	}
+
+	if err := os.Rename(path, path+".offline"); err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range []struct {
+		method, path string
+		body         any
+	}{
+		{http.MethodGet, "/readyz", nil},
+		{http.MethodPost, "/internal/v1/interact", o},
+	} {
+		res := f.request(t, req.method, req.path, f.node, req.body)
+		if res.Code != 503 || res.Header().Get("Retry-After") != "5" || !strings.Contains(res.Body.String(), "replica_unavailable") {
+			t.Fatalf("replica refusal %s: status %d response %s", req.path, res.Code, res.Body.String())
+		}
+	}
+	var count int
+	if err := f.server.Store.DB.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM events WHERE id=?", o.EventID.String()).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("unavailable replica committed event: count=%d err=%v", count, err)
+	}
+	metrics := f.request(t, http.MethodGet, "/metrics", f.admin, nil)
+	if metrics.Code != 200 || !strings.Contains(metrics.Body.String(), "sahara_control_replica_refusals_total 1\n") ||
+		!strings.Contains(metrics.Body.String(), "sahara_control_replica_ready 0\n") {
+		t.Fatal("metrics did not expose the reason for refused writes")
+	}
+	if err := os.Rename(path+".offline", path); err != nil {
+		t.Fatal(err)
+	}
+	restored := f.request(t, http.MethodPost, "/internal/v1/interact", f.node, o)
+	if restored.Code != 200 {
+		t.Fatalf("retry after replica path restored: %d %s", restored.Code, restored.Body.String())
+	}
+}

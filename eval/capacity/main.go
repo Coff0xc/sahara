@@ -319,7 +319,23 @@ func main() {
 	repeats := flag.Int("reads", 25, "single read samples per endpoint per scale")
 	anchor := flag.Int64("anchor", time.Now().Unix(), "identical fixture reference time for comparable runs")
 	recoverCount := flag.Int("recovery", 0, "use only the outage test with this many queued records (minimum 10)")
+	production := productionFlags()
 	flag.Parse()
+	if production.LoadOnly && production.Binary == "" {
+		fmt.Fprintln(os.Stderr, "-production-load-only requires -production-binary")
+		os.Exit(2)
+	}
+	if production.Binary != "" {
+		report, err := runProduction(*production)
+		if outputErr := jsonResult(report); outputErr != nil {
+			fmt.Fprintln(os.Stderr, outputErr)
+			os.Exit(1)
+		}
+		if err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(*sizes, *writes, *repeats, *anchor, *recoverCount); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

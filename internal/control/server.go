@@ -52,6 +52,7 @@ type Server struct {
 	narratives        narrativeFlights
 	authFailed        atomic.Uint64
 	ingestFail        atomic.Uint64
+	replicaRefusals   atomic.Uint64
 	requests          atomic.Uint64
 	throttled         atomic.Uint64
 	lifecycleCapacity atomic.Uint64
@@ -363,8 +364,16 @@ func (value *Server) maintenance(ctx context.Context) {
 	}
 }
 
-func (value *Server) storageError(writer http.ResponseWriter, _ error) {
+func (value *Server) storageError(writer http.ResponseWriter, err error) {
 	value.ingestFail.Add(1)
+	if errors.Is(err, store.ErrReplica) {
+		count := value.replicaRefusals.Add(1)
+		if count&(count-1) == 0 {
+			slog.Warn("control_replica_unavailable", "component", "control", "refusals", count)
+		}
+		writeReplicaUnavailable(writer)
+		return
+	}
 	slog.Error("storage_unavailable", "component", "control")
 	api.Error(writer, http.StatusServiceUnavailable, "storage_unavailable")
 }
