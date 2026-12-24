@@ -224,6 +224,7 @@ func (s *Store) attach(ctx context.Context, path string) error {
 	// require FULL synchronization before acknowledging any observation.
 	if _, err = conn.ExecContext(ctx, `PRAGMA temp_store=MEMORY;
  PRAGMA recovery.synchronous=FULL; PRAGMA wal_autocheckpoint=0;
+ PRAGMA main.journal_size_limit=33554432; PRAGMA recovery.journal_size_limit=33554432;
  PRAGMA main.cache_size=-32768; PRAGMA recovery.cache_size=-32768`); err != nil {
 		return err
 	}

@@ -236,6 +236,8 @@ func waitUntil(ctx context.Context, until time.Time) bool {
 
 // Checkpoint gauges are sampled by the same management scrape as the load.
 type checkpointSample struct {
+	PrimaryLog    uint64 `json:"primary_wal_frames"`
+	ReplicaLog    uint64 `json:"replica_wal_frames"`
 	PrimaryFrames uint64 `json:"primary_pending_frames"`
 	ReplicaFrames uint64 `json:"replica_pending_frames"`
 	Errors        uint64 `json:"checkpoint_errors_total"`
@@ -252,6 +254,10 @@ func (s *checkpointSample) record(raw []byte) {
 			continue
 		}
 		switch name {
+		case `sahara_control_wal_frames{volume="primary"}`:
+			s.PrimaryLog = max(s.PrimaryLog, n)
+		case `sahara_control_wal_frames{volume="replica"}`:
+			s.ReplicaLog = max(s.ReplicaLog, n)
 		case `sahara_control_checkpoint_pending_frames{volume="primary"}`:
 			s.PrimaryFrames = max(s.PrimaryFrames, n)
 		case `sahara_control_checkpoint_pending_frames{volume="replica"}`:

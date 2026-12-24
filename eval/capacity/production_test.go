@@ -20,6 +20,13 @@ func TestCheckpointSamplesReportPeaks(t *testing.T) {
 	sample := checkpointSample{}
 	sample.record([]byte("sahara_control_checkpoint_pending_frames{volume=\"primary\"} 5\nsahara_control_checkpoint_pending_frames{volume=\"replica\"} 8\nsahara_control_checkpoint_errors_total 1\n"))
 	sample.record([]byte("sahara_control_checkpoint_pending_frames{volume=\"primary\"} 1\nsahara_control_checkpoint_pending_frames{volume=\"replica\"} 2\n"))
+	sample.record([]byte(`sahara_control_wal_frames{volume="primary"} 4000
+sahara_control_wal_frames{volume="replica"} 4300
+sahara_control_wal_frames{volume="primary"} 13
+`))
+	if sample.PrimaryLog != 4000 || sample.ReplicaLog != 4300 {
+		t.Fatal(sample)
+	}
 	if sample.PrimaryFrames != 5 || sample.ReplicaFrames != 8 || sample.Errors != 1 {
 		t.Fatal(sample)
 	}
