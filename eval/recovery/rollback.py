@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -173,6 +174,8 @@ def rehearse(previous, current, lab, capture=None):
         rollback_ready_ms = round((time.monotonic() - rollback_start) * 1000)
         cutover_rto_ms = round((time.monotonic() - cutover_started) * 1000)
     if capture is not None:
+        capture_receipts(capture / "checkpoint", receipts)
+        shutil.copyfile(checkpoint, capture / "checkpoint" / "control.db")
         for name, binary, state in (("upgrade", current, upgraded), ("rollback", previous, rollback)):
             destination = capture / name
             capture_receipts(destination, receipts)

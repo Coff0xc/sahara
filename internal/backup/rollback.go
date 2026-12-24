@@ -125,16 +125,15 @@ func projectSharedTables(ctx context.Context, db *sql.DB) error {
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM main.audit)
  AND NOT EXISTS(SELECT id,hash FROM main.audit EXCEPT SELECT id,hash FROM latest.audit)
  AND NOT EXISTS(SELECT event_id,fingerprint FROM main.requests EXCEPT SELECT event_id,fingerprint FROM latest.requests)
- AND NOT EXISTS(SELECT 1 FROM latest.notification_deliveries WHERE status NOT IN ('delivered','canceled','retracted'))
- AND NOT EXISTS(SELECT name FROM latest.sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'
- AND name NOT IN ('center_counts','center_event_hours','center_overview_signals','siem_stream','siem_offsets',
- 'notification_groups','notification_rate','notification_counters','notification_latency','credential_links','credential_gaps','recovery_pair','workflow_revision')
- EXCEPT SELECT name FROM main.sqlite_schema WHERE type='table')`).Scan(&safe)
+ AND NOT EXISTS(SELECT 1 FROM latest.notification_deliveries WHERE status NOT IN ('delivered','canceled','retracted'))`).Scan(&safe)
 	if err != nil {
 		return err
 	}
 	if !safe {
 		return errors.New("rollback blocked: history mismatch, missing requests, outstanding deliveries or incompatible schema")
+	}
+	if err := checkRollbackTables(ctx, tx); err != nil {
+		return err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT name FROM main.sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name`)
 	if err != nil {
@@ -174,4 +173,49 @@ func projectSharedTables(ctx context.Context, db *sql.DB) error {
 		return errors.New("rollback foreign key check failed")
 	}
 	return tx.Commit()
+}
+
+// Only derived counters and supplemental records protected by the native
+// archive may be omitted. Schema 15 cannot enforce handoff revocations or
+// preserve an investigation's review chain. Never silently discard either.
+func checkRollbackTables(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `SELECT name FROM latest.sqlite_schema
+ WHERE type='table' AND name NOT GLOB 'sqlite_*'
+ EXCEPT SELECT name FROM main.sqlite_schema WHERE type='table'`)
+	if err != nil {
+		return err
+	}
+	var requireEmpty []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			return err
+		}
+		switch name {
+		case "center_counts", "center_event_hours", "center_overview_signals", "siem_stream", "siem_offsets",
+			"notification_groups", "notification_rate", "notification_counters", "notification_latency",
+			"credential_links", "credential_gaps", "recovery_pair", "workflow_revision":
+		case "workflow_handoff_revocations", "investigation_cases", "investigation_case_reviews",
+			"investigation_case_advisories", "investigation_case_advisory_events",
+			"investigation_case_advisory_evidence", "investigation_case_advisory_reviews":
+			requireEmpty = append(requireEmpty, name)
+		default:
+			rows.Close()
+			return fmt.Errorf("rollback blocked: unrecognized source table %q", name)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, name := range requireEmpty {
+		var present bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM latest."+name+")").Scan(&present); err != nil {
+			return err
+		}
+		if present {
+			return fmt.Errorf("rollback blocked: schema 15 cannot preserve records from %s", name)
+		}
+	}
+	return nil
 }

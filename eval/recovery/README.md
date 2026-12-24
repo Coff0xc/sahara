@@ -56,7 +56,7 @@ applies to the three admission states.
 ## Real rollback rehearsal / 实际回退演练
 
 Use the two version-matched executables from the [recovery run](RESULTS.md).
-The capture directory must be new. Keep both synthetic databases local to the
+The capture directory must be new. Keep the three synthetic databases local to the
 rehearsal.
 
 ```sh
@@ -72,9 +72,10 @@ python3 eval/recovery/reconcile.py \
 ```
 
 The software-level controls use the same three IDs acknowledged by real
-loopback requests. The upgraded database retains all three. Restoring the
-earlier checkpoint intentionally exposes the two subsequent acknowledgements
-as missing, so the last command exits 1. The optional capture writes backups
+loopback requests. Both the upgraded database and the schema 15 projection
+retain all three, so both reconciliation commands exit 0. To check the loss
+control, repeat the last command with the same ledger and the snapshot at
+`checkpoint/control.db`. It predates two acknowledgements and must exit 1. The optional capture writes backups
 after the timed phases of the existing rehearsal.
 
 `bash eval/recovery/reconcile-drill.sh PREVIOUS_BINARY CURRENT_BINARY OUTPUT_DIR`
