@@ -25,7 +25,11 @@ type ingestRequest struct {
 }
 
 const maxIngestBatch = 16
-const replicaBatchWindow = 750 * time.Microsecond
+
+// Coalesce small groups on a busy paired writer. Once there is enough
+// work to amortize a commit, drain immediately instead of adding latency.
+const replicaBatchWindow = 3 * time.Millisecond
+const replicaMinGroup = 4
 
 func (s *Store) Ingest(ctx context.Context, apply func(*sql.Tx) error) error {
 	if err := ctx.Err(); err != nil {
@@ -43,7 +47,7 @@ func (s *Store) Ingest(ctx context.Context, apply func(*sql.Tx) error) error {
 			return item.err
 		}
 		q.mu.Lock()
-		if s.replica != nil && len(q.pending) < maxIngestBatch {
+		if s.replica != nil && len(q.pending) < replicaMinGroup {
 			// Only a writer already handing off a backlog can gather another
 			// request. An idle writer never waits for a batch.
 			q.mu.Unlock()

@@ -85,11 +85,11 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 				return err
 			}
 		}
-		var lifecycleID int
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM ssh_lifecycle WHERE id=?", obs.EventID.String()).Scan(&lifecycleID); err != nil {
+		lifecycle, err := value.Store.HasLifecycleTx(ctx, tx, obs.EventID.String())
+		if err != nil {
 			return err
 		}
-		if lifecycleID != 0 {
+		if lifecycle {
 			return ErrConflict
 		}
 		existing, found, err := value.Store.ExistingEvent(ctx, tx, obs.EventID.String())

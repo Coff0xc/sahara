@@ -517,22 +517,10 @@ func (value *Store) Audit(ctx context.Context, tx *sql.Tx, action string, detail
 	return err
 }
 
-func readPolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (model.Policy, bool, error) {
-	scoped := nodeID != ""
+func (value *Store) readPolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (model.Policy, bool, error) {
 	var raw string
-	var err error
-	if scoped {
-		err = tx.QueryRowContext(ctx, "SELECT value FROM node_policies WHERE node_id=?", nodeID).Scan(&raw)
-		if errors.Is(err, sql.ErrNoRows) {
-			scoped = false
-		} else if err != nil {
-			return model.Policy{}, false, err
-		}
-	}
-	if !scoped {
-		err = tx.QueryRowContext(ctx, "SELECT value FROM policy WHERE id=1").Scan(&raw)
-	}
-	if err != nil {
+	var scoped bool
+	if err := tx.StmtContext(ctx, value.observations.policy).QueryRowContext(ctx, nodeID).Scan(&raw, &scoped); err != nil {
 		return model.Policy{}, false, err
 	}
 	var result model.Policy
@@ -553,7 +541,7 @@ func (value *Store) Policy(ctx context.Context, nodeID string) (model.Policy, er
 }
 
 func (value *Store) policyTx(ctx context.Context, tx *sql.Tx, nodeID string) (model.Policy, bool, error) {
-	result, scoped, err := readPolicyTx(ctx, tx, nodeID)
+	result, scoped, err := value.readPolicyTx(ctx, tx, nodeID)
 	if err != nil {
 		return model.Policy{}, false, err
 	}
@@ -588,7 +576,7 @@ func (value *Store) PolicyWithOverride(ctx context.Context, nodeID string) (mode
 	var scoped bool
 	err := value.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		result, scoped, err = readPolicyTx(ctx, tx, nodeID)
+		result, scoped, err = value.readPolicyTx(ctx, tx, nodeID)
 		return err
 	})
 	if err != nil || result.ExpiresAt == nil || *result.ExpiresAt > model.Epoch(time.Now()) {

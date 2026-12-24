@@ -48,3 +48,17 @@ func TestBurstBudgetIncludesSchedulingLossAndConcurrentReads(t *testing.T) {
 		}
 	}
 }
+
+func TestDispatchReportsPeaksPerScheduledSecond(t *testing.T) {
+	jobs := make(chan scheduledObservation, 2)
+	stats := dispatchStats{peaks: make([]int, 3)}
+	for range 3 {
+		stats.offer(jobs, scheduledObservation{}, 0)
+	}
+	<-jobs
+	<-jobs
+	stats.offer(jobs, scheduledObservation{}, 2)
+	if stats.missed != 1 || stats.peaks[0] != 2 || stats.peaks[1] != 0 || stats.peaks[2] != 1 {
+		t.Fatalf("incorrect schedule: %+v", stats)
+	}
+}

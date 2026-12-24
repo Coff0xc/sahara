@@ -13,7 +13,7 @@ GOMAXPROCS=4 go run ./eval/capacity \
   -production-backlog 10000 -production-outage 60s -max-burst-p99 500ms > protected-load.json
 ```
 
-上例把突发 P99 预算设为 500 毫秒。设置 `-max-burst-p99` 后，任一未确认到达、缺失的确认延迟样本、管理端读取失败或无样本都会阻断通过。关闭此选项时突发仅用于测量容量。`scheduled_to_worker` 只统计进入工作线程的请求，丢弃数单独核算。`drain_ms` 为从流量窗口结束到收到最后一个结果的额外时间。确认吞吐的分母包含这段时间。
+上例把突发 P99 预算设为 500 毫秒。设置 `-max-burst-p99` 后，任一未确认到达、缺失的确认延迟样本、管理端读取失败或无样本都会阻断通过。关闭此选项时突发仅用于测量容量。`scheduled_to_worker` 只统计进入工作线程的请求，丢弃数单独核算。`client_queue_peak_by_second` 按预定到达秒分桶，记录投递后的等候数峰值。工作线程的并发领取可能使采样值偏低，实际队满由投递失败单独计数。`drain_ms` 为从流量窗口结束到收到最后一个结果的额外时间。确认吞吐的分母包含这段时间。
 
 同口径比较两个二进制时可添加 `-production-load-only`。该模式仍做接纳记录对账，省去故障演练。
 

@@ -46,3 +46,28 @@ func TestPolicyReadsUseWriterOnlyForExpiry(t *testing.T) {
 		t.Fatalf("expiry writes or audit duplicated: %d %v", audit, err)
 	}
 }
+
+func TestPreparedIngestPolicyStaysScopedAcrossReuse(t *testing.T) {
+	ctx := t.Context()
+	s := seedCredentials(t)
+	change := model.PolicyChange{ExpectedVersion: 1, Mode: "adaptive", SamplePercent: 100, TTLSeconds: 300}
+	if _, ok, err := s.ChangePolicy(ctx, change, "edge-01"); err != nil || !ok {
+		t.Fatal("policy setup", err)
+	}
+	for _, node := range []string{"edge-01", "", "edge-02", "edge-01"} {
+		wantScoped := node == "edge-01"
+		policy, scoped, err := s.PolicyWithOverride(ctx, node)
+		if err != nil || scoped != wantScoped || (policy.Mode == "adaptive") != wantScoped {
+			t.Fatalf("node %q: scoped=%v policy=%+v err=%v", node, scoped, policy, err)
+		}
+		if err := s.Ingest(ctx, func(tx *sql.Tx) error {
+			got, err := s.PolicyTx(ctx, tx, node)
+			if err == nil && (got.Mode != policy.Mode || got.Version != policy.Version) {
+				t.Errorf("ingest read crossed scopes for %q: %+v", node, got)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

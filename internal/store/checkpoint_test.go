@@ -16,6 +16,16 @@ func TestReplicaCheckpointRespectsReaderAndDrainsAfterRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	for query, want := range map[string]int{
+		"PRAGMA main.synchronous":     2,
+		"PRAGMA recovery.synchronous": 2,
+		"PRAGMA temp_store":           2,
+	} {
+		var got int
+		if err := s.replica.writer.QueryRowContext(ctx, query).Scan(&got); err != nil || got != want {
+			t.Fatalf("%s got %d, want %d: %v", query, got, want, err)
+		}
+	}
 	var automatic int
 	if err = s.replica.writer.QueryRowContext(ctx, "PRAGMA wal_autocheckpoint").Scan(&automatic); err != nil || automatic != 0 {
 		t.Fatalf("writer auto-checkpoint=%d: %v", automatic, err)

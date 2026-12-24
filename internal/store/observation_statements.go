@@ -8,6 +8,8 @@ import (
 // Prepare on the DB so Tx.StmtContext can keep a compiled program on each
 // writer connection. The paired writer has its own TEMP replication triggers.
 type observationStatements struct {
+	policy      *sql.Stmt
+	lifecycle   *sql.Stmt
 	session     *sql.Stmt
 	saveSession *sql.Stmt
 	count       *sql.Stmt
@@ -24,6 +26,9 @@ func (value *Store) prepareObservations(ctx context.Context) error {
 		destination **sql.Stmt
 		query       string
 	}{
+		{&statements.policy, `SELECT COALESCE(n.value,p.value),n.value IS NOT NULL
+ FROM policy p LEFT JOIN node_policies n ON n.node_id=? AND n.node_id<>'' WHERE p.id=1`},
+		{&statements.lifecycle, "SELECT EXISTS(SELECT 1 FROM ssh_lifecycle WHERE id=?)"},
 		{&statements.session, `SELECT id,sensor_id,session_key,peer_ref,transport,first_seen,last_seen,
       steps,state,score,classification,signals,cwd,canary,targets,correlation_key,key_scheme FROM sessions
       WHERE sensor_id=? AND session_key=?`},
@@ -54,9 +59,16 @@ func (value *Store) prepareObservations(ctx context.Context) error {
 }
 
 func (s *observationStatements) close() {
-	for _, stmt := range []*sql.Stmt{s.session, s.saveSession, s.count, s.existing, s.event, s.request, s.evidence, s.risk} {
+	for _, stmt := range []*sql.Stmt{s.policy, s.lifecycle, s.session, s.saveSession, s.count, s.existing, s.event, s.request, s.evidence, s.risk} {
 		if stmt != nil {
 			stmt.Close()
 		}
 	}
+}
+
+// Lifecycle events and ordinary observations share one event ID namespace.
+func (s *Store) HasLifecycleTx(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
+	var found bool
+	err := tx.StmtContext(ctx, s.observations.lifecycle).QueryRowContext(ctx, id).Scan(&found)
+	return found, err
 }

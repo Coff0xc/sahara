@@ -8,6 +8,7 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/engine"
+	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/nodes"
@@ -64,7 +65,12 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 			api.Error(writer, http.StatusBadRequest, "registered_evidence_required")
 			return
 		}
-		opened, err := value.Registry.OpenEvidence(request.Context(), identity.ID, observation.Evidence)
+		// Authentication has already verified this request's node and unwrapped
+		// its current key. Only queued samples from a rotation need the keyring.
+		opened, err := evidence.Open(identity.EvidenceKey, observation.Evidence)
+		if err != nil {
+			opened, err = value.Registry.OpenEvidence(request.Context(), identity.ID, observation.Evidence)
+		}
 		if err != nil && !errors.Is(err, nodes.ErrInvalidEvidence) {
 			value.storageError(writer, err)
 			return

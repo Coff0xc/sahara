@@ -219,7 +219,11 @@ func (s *Store) attach(ctx context.Context, path string) error {
 	if err = conn.QueryRowContext(ctx, "PRAGMA recovery.journal_mode=WAL").Scan(&mode); err != nil || mode != "wal" {
 		return errors.New("replica requires WAL support")
 	}
-	if _, err = conn.ExecContext(ctx, `PRAGMA recovery.synchronous=FULL; PRAGMA wal_autocheckpoint=0;
+	// Keep the writer's temporary statement and savepoint journals in memory.
+	// A process restart discards uncommitted groups. Both durable WALs still
+	// require FULL synchronization before acknowledging any observation.
+	if _, err = conn.ExecContext(ctx, `PRAGMA temp_store=MEMORY;
+ PRAGMA recovery.synchronous=FULL; PRAGMA wal_autocheckpoint=0;
  PRAGMA main.cache_size=-32768; PRAGMA recovery.cache_size=-32768`); err != nil {
 		return err
 	}

@@ -20,6 +20,8 @@ type productionPhase struct {
 	Retryable     int                        `json:"retryable_rejections"`
 	Failed        int                        `json:"other_failures"`
 	Throughput    float64                    `json:"confirmed_per_second"`
+	QueueCapacity int                        `json:"client_queue_capacity"`
+	QueuePeaks    []int                      `json:"client_queue_peak_by_second"`
 	QueueWait     tailLatency                `json:"scheduled_to_worker"`
 	DrainMS       float64                    `json:"drain_ms"`
 	EndToEnd      tailLatency                `json:"scheduled_to_ack"`
@@ -46,6 +48,25 @@ type ingestionResult struct {
 	err                    error
 }
 
+// Count jobs waiting for a worker, excluding in-flight requests. One
+// producer samples immediately after dispatch. A concurrent dequeue can
+// lower a sample, but a failed nonblocking send proves capacity was reached.
+type dispatchStats struct {
+	peaks  []int
+	missed int
+}
+
+func (d *dispatchStats) offer(jobs chan<- scheduledObservation, job scheduledObservation, second int) {
+	depth := cap(jobs)
+	select {
+	case jobs <- job:
+		depth = len(jobs)
+	default:
+		d.missed++
+	}
+	d.peaks[second] = max(d.peaks[second], depth)
+}
+
 func (r *productionRig) load(ctx context.Context, name string, rate int) (productionPhase, error) {
 	p := productionPhase{Name: name, Rate: rate, Offered: int(r.options.Phase * time.Duration(rate) / time.Second), Reads: map[string]productionReads{}}
 	jobs := make(chan scheduledObservation, r.options.Workers*4)
@@ -56,23 +77,19 @@ func (r *productionRig) load(ctx context.Context, name string, rate int) (produc
 	start := time.Now()
 	initialID := r.sequence
 	r.sequence += p.Offered
-	drop := make(chan int, 1)
+	dispatch := make(chan dispatchStats, 1)
 	go func() {
 		defer close(jobs)
-		missed := 0
+		stats := dispatchStats{peaks: make([]int, (p.Offered+rate-1)/rate)}
 		for i := 0; i < p.Offered; i++ {
 			job := scheduledObservation{initialID + i, start.Add(time.Duration(i) * time.Second / time.Duration(rate))}
 			if !waitUntil(ctx, job.at) {
-				missed += p.Offered - i
+				stats.missed += p.Offered - i
 				break
 			}
-			select {
-			case jobs <- job:
-			default:
-				missed++
-			}
+			stats.offer(jobs, job, i/rate)
 		}
-		drop <- missed
+		dispatch <- stats
 	}()
 	var workers sync.WaitGroup
 	for range r.options.Workers {
@@ -123,7 +140,9 @@ func (r *productionRig) load(ctx context.Context, name string, rate int) (produc
 			}
 		}
 	}
-	p.ClientDropped = <-drop
+	stats := <-dispatch
+	p.ClientDropped = stats.missed
+	p.QueueCapacity, p.QueuePeaks = cap(jobs), stats.peaks
 	elapsed := max(time.Since(start), r.options.Phase)
 	stopReads()
 	p.Reads = <-readerResults
