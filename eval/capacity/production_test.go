@@ -24,3 +24,27 @@ func TestCheckpointSamplesReportPeaks(t *testing.T) {
 		t.Fatal(sample)
 	}
 }
+
+func TestBurstBudgetIncludesSchedulingLossAndConcurrentReads(t *testing.T) {
+	read := productionReads{Latency: latency{N: 1}}
+	phase := productionPhase{Name: "burst", Offered: 5250, Confirmed: 5250,
+		Reads:    map[string]productionReads{"metrics": read, "overview": read, "workflow": read},
+		EndToEnd: tailLatency{N: 5250, P99: 500}, OnWire: tailLatency{N: 5250, P99: 100}}
+	const budget = 500 * time.Millisecond
+	if err := phase.checkBudget(0, budget); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []func(*productionPhase){
+		func(p *productionPhase) { p.EndToEnd.P99++ },
+		func(p *productionPhase) { p.Confirmed--; p.ClientDropped++ },
+		func(p *productionPhase) { p.Confirmed--; p.Retryable++ },
+		func(p *productionPhase) { p.EndToEnd.N-- },
+		func(p *productionPhase) { p.Reads = nil },
+	} {
+		bad := phase
+		change(&bad)
+		if bad.checkBudget(0, budget) == nil {
+			t.Fatalf("accepted incomplete or slow traffic: %+v", bad)
+		}
+	}
+}

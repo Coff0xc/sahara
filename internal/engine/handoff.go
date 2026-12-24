@@ -6,43 +6,58 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/world"
 )
 
-func handoffScope(policy model.Policy, deployment store.WorkflowDeployment) string {
-	scope := strconv.Itoa(policy.Version)
-	if policy.ExpiresAt != nil {
-		scope += ":" + strconv.FormatFloat(*policy.ExpiresAt, 'f', -1, 64)
+func workflowAccessFailure(access *world.WorkflowState, destination string) string {
+	if access == nil {
+		return ""
 	}
-	return scope + deployment.Scope()
+	if destination == "ssh" && !access.SnapshotAvailable {
+		return job.BusinessSnapshotUnavailable
+	}
+	if destination == "mcp" && (!access.ReadMetadata || !access.ReviewReceipt) {
+		return job.ReviewPermissionUnavailable
+	}
+	return ""
 }
 
 func handoffError() model.Reply {
 	return model.Reply{Status: 409, MediaType: "application/json", Source: "rules", Body: `{"error":"review_reference_unavailable"}`}
 }
 
-func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observation, policy model.Policy, session store.Session, now float64, deployment store.WorkflowDeployment) (bool, bool, error) {
+func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observation, policy model.Policy, session store.Session, now float64, deployment store.WorkflowDeployment) (bool, bool, string, error) {
 	if e.NodeID == "" || (obs.JobPolicyVersion > 0 && obs.JobPolicyVersion != policy.Version) || !jobAllowed(policy, obs.SessionKey, true) {
-		return false, false, nil
+		return false, false, "", nil
 	}
 	destination := "ssh"
 	if obs.Target == job.Receipt {
 		destination = "mcp"
 		if contains(session.Signals, job.MCPJoined) {
-			return false, false, nil
+			return false, false, "", nil
 		}
 	} else if contains(session.Signals, job.Offered) {
-		return false, false, nil
+		return false, false, "", nil
+	}
+	if enterprise := deployment.Definition.Enterprise; enterprise != nil &&
+		workflowAccessFailure(enterprise.Inventory.WorkflowState(), destination) != "" {
+		return false, false, "", nil
 	}
 	if e.HandoffFailure != nil && e.HandoffFailure(e.NodeID, destination) != "" {
-		return false, false, nil
+		return false, false, "", nil
 	}
-	return store.RedeemHandoff(ctx, tx, obs.HandoffProof, e.NodeID, destination, handoffScope(policy, deployment), obs.EventID.String(), now)
+	scope := store.HandoffScope(policy, deployment)
+	redeemed, fromHTTP, err := store.RedeemHandoff(ctx, tx, obs.HandoffProof, e.NodeID, destination, scope, obs.EventID.String(), now)
+	if err != nil || redeemed {
+		return redeemed, fromHTTP, "", err
+	}
+	failure, err := store.HandoffFailureTx(ctx, tx, obs.HandoffProof, e.NodeID, destination, scope, now)
+	return false, false, failure, err
 }
 
 func (e *Engine) offerHandoff(obs model.Observation, session store.Session, policy model.Policy, now float64, reply *model.Reply, signals []string, deployment store.WorkflowDeployment, object job.Object) (*store.Handoff, []string, error) {
@@ -63,7 +78,10 @@ func (e *Engine) offerHandoff(obs model.Observation, session store.Session, poli
 		failure = "object_unavailable"
 	case !deployment.Definition.Allows(obs.Transport, destination):
 		failure = "capability_missing"
-	case e.HandoffFailure != nil:
+	case object.Business != nil:
+		failure = workflowAccessFailure(object.Business.InventoryAccess, destination)
+	}
+	if failure == "" && e.HandoffFailure != nil {
 		failure = e.HandoffFailure(e.NodeID, destination)
 	}
 	if failure != "" {
@@ -90,5 +108,5 @@ func (e *Engine) offerHandoff(obs model.Observation, session store.Session, poli
 		return nil, nil, err
 	}
 	reply.Body = string(encoded)
-	return &store.Handoff{Proof: proof, NodeID: e.NodeID, Destination: destination, Scope: handoffScope(policy, deployment), Origin: obs.EventID.String(), Expires: expires, FromHTTP: obs.Transport == "http" || contains(session.Signals, job.SSHJoined)}, append(signals, signal), nil
+	return &store.Handoff{Proof: proof, NodeID: e.NodeID, Destination: destination, Scope: store.HandoffScope(policy, deployment), Origin: obs.EventID.String(), Expires: expires, FromHTTP: obs.Transport == "http" || contains(session.Signals, job.SSHJoined)}, append(signals, signal), nil
 }

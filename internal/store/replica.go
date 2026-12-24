@@ -219,7 +219,8 @@ func (s *Store) attach(ctx context.Context, path string) error {
 	if err = conn.QueryRowContext(ctx, "PRAGMA recovery.journal_mode=WAL").Scan(&mode); err != nil || mode != "wal" {
 		return errors.New("replica requires WAL support")
 	}
-	if _, err = conn.ExecContext(ctx, "PRAGMA recovery.synchronous=FULL; PRAGMA wal_autocheckpoint=0"); err != nil {
+	if _, err = conn.ExecContext(ctx, `PRAGMA recovery.synchronous=FULL; PRAGMA wal_autocheckpoint=0;
+ PRAGMA main.cache_size=-32768; PRAGMA recovery.cache_size=-32768`); err != nil {
 		return err
 	}
 	tx, err := conn.BeginTx(ctx, nil)

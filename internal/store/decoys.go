@@ -147,50 +147,54 @@ func (value *Store) ListDecoys(ctx context.Context, nodeID string) ([]Decoy, err
 	return items, rows.Err()
 }
 func (value *Store) ChangeDecoy(ctx context.Context, id, action string, expected int) error {
+	return value.Write(ctx, func(tx *sql.Tx) error {
+		return value.changeDecoyTx(ctx, tx, id, action, expected)
+	})
+}
+
+func (value *Store) changeDecoyTx(ctx context.Context, tx *sql.Tx, id, action string, expected int) error {
 	if action != "rotate" && action != "revoke" && action != "delete" {
 		return errors.New("invalid decoy transition")
 	}
-	return value.Write(ctx, func(tx *sql.Tx) error {
-		var version int
-		var state, locator string
-		err := tx.QueryRowContext(ctx, "SELECT version,status,locator FROM decoys WHERE id=?", id).Scan(&version, &state, &locator)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrOperationMissing
+	var version int
+	var state, locator string
+	err := tx.QueryRowContext(ctx, "SELECT version,status,locator FROM decoys WHERE id=?", id).Scan(&version, &state, &locator)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrOperationMissing
+	}
+	if err != nil {
+		return err
+	}
+	if (action == "delete" && state == "deleted") || (action == "revoke" && state == "revoked") {
+		if expected == version || expected == version-1 {
+			return nil
 		}
-		if err != nil {
+	}
+	if version != expected || state == "deleted" {
+		return ErrStateConflict
+	}
+	next := "revoked"
+	if action == "delete" {
+		next = "deleted"
+	}
+	if action == "rotate" {
+		next = "active"
+		locator = "/lures/" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE decoys SET status=?,locator=?,version=version+1,updated=?,body=CASE WHEN ?='deleted' THEN '' ELSE body END WHERE id=?", next, locator, float64(time.Now().UnixNano())/1e9, next, id); err != nil {
+		return err
+	}
+	if action == "rotate" {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO decoy_locators(locator,decoy_id,generation) VALUES(?,?,?)", locator, id, version+1); err != nil {
 			return err
 		}
-		if (action == "delete" && state == "deleted") || (action == "revoke" && state == "revoked") {
-			if expected == version || expected == version-1 {
-				return nil
-			}
-		}
-		if version != expected || state == "deleted" {
-			return ErrStateConflict
-		}
-		next := "revoked"
-		if action == "delete" {
-			next = "deleted"
-		}
-		if action == "rotate" {
-			next = "active"
-			locator = "/lures/" + strings.ReplaceAll(uuid.NewString(), "-", "")
-		}
-		if _, err := tx.ExecContext(ctx, "UPDATE decoys SET status=?,locator=?,version=version+1,updated=?,body=CASE WHEN ?='deleted' THEN '' ELSE body END WHERE id=?", next, locator, float64(time.Now().UnixNano())/1e9, next, id); err != nil {
+	}
+	if action == "revoke" || action == "delete" {
+		if _, err := tx.ExecContext(ctx, "UPDATE decoy_publications SET discoverable=0,version=version+1,updated=? WHERE decoy_id=? AND discoverable=1", float64(time.Now().UnixNano())/1e9, id); err != nil {
 			return err
 		}
-		if action == "rotate" {
-			if _, err := tx.ExecContext(ctx, "INSERT INTO decoy_locators(locator,decoy_id,generation) VALUES(?,?,?)", locator, id, version+1); err != nil {
-				return err
-			}
-		}
-		if action == "revoke" || action == "delete" {
-			if _, err := tx.ExecContext(ctx, "UPDATE decoy_publications SET discoverable=0,version=version+1,updated=? WHERE decoy_id=? AND discoverable=1", float64(time.Now().UnixNano())/1e9, id); err != nil {
-				return err
-			}
-		}
-		return value.Audit(ctx, tx, "decoy_"+action, map[string]any{"decoy_id": id, "version": version + 1})
-	})
+	}
+	return value.Audit(ctx, tx, "decoy_"+action, map[string]any{"decoy_id": id, "version": version + 1})
 }
 func (value *Store) RecordDecoyHitTx(ctx context.Context, tx *sql.Tx, id, event string, generation int) error {
 	_, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO decoy_hits(event_id,decoy_id,generation,created) VALUES(?,?,?,?)", event, id, generation, float64(time.Now().UnixNano())/1e9)

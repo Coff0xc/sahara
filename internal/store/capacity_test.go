@@ -82,6 +82,10 @@ VALUES ('a','synthetic','a','anon','http',?1-900000,?1,3,'observed',0,'unknown',
 			if err != nil {
 				return err
 			}
+			var mismatch int
+			if err := tx.QueryRowContext(ctx, "WITH actual AS (SELECT sensor_id name,COUNT(*) total FROM sessions GROUP BY sensor_id), stored AS (SELECT name,total FROM center_counts WHERE kind='sensor') SELECT COUNT(*) FROM actual FULL JOIN stored USING(name) WHERE actual.total IS NOT stored.total").Scan(&mismatch); err != nil || mismatch != 0 {
+				t.Fatalf("sensor aggregates differ on %d rows: %v", mismatch, err)
+			}
 			raw := map[string]string{
 				"sessions": "SELECT COUNT(*) FROM sessions", "interactions": "SELECT COALESCE(SUM(steps),0) FROM sessions",
 				"active": "SELECT COUNT(*) FROM sessions WHERE last_seen>?", "events": "SELECT COUNT(*) FROM events",
@@ -163,7 +167,7 @@ VALUES ('a','synthetic','a','anon','http',?1-900000,?1,3,'observed',0,'unknown',
 	exec(addEvent, "out-of-order", "a", 4, anchor-86399.5, "")
 	exec(addEvent, "left-boundary", "a", 5, anchor-86400, "")
 	exec("UPDATE events SET created=?,credential_id='' WHERE id='live'", anchor-8200)
-	exec(`UPDATE sessions SET steps=5,state='engaged',classification='automation',transport='mcp',signals='["job_matched"]' WHERE id='a'`)
+	exec(`UPDATE sessions SET sensor_id='moved',steps=5,state='engaged',classification='automation',transport='mcp',signals='["job_matched"]' WHERE id='a'`)
 	exec("UPDATE alerts SET status='closed' WHERE id='alert'")
 	rollback := errors.New("fixture rollback")
 	err = db.Write(ctx, func(tx *sql.Tx) error {

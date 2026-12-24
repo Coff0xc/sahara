@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Sahara · 控制台</title>
-  <link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script><script src="/assets/aidecoy.js" defer></script><script src="/assets/workflow-timeline.js" defer></script>
+  <link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script><script src="/assets/aidecoy.js" defer></script><script src="/assets/workflow-timeline.js" defer></script><script src="/assets/cases.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">跳到主要内容</a>
@@ -173,6 +173,11 @@
           <section id="workflow-detail" aria-labelledby="workflow-detail-heading" hidden>
             <h2 id="workflow-detail-heading" tabindex="-1">任务时间线</h2>
             <div id="workflow-trace"></div>
+            <section id="case-panel" class="workflow-card" aria-labelledby="case-heading" hidden>
+              <h3 id="case-heading" tabindex="-1"></h3>
+              <p id="case-status" class="muted" role="status"></p>
+              <div id="case-content"></div>
+            </section>
           </section>
         </section>
       </section>

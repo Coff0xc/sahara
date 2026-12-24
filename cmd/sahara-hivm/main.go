@@ -16,7 +16,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: sahara-hivm generate|scatter|ingest")
+		fmt.Fprintln(os.Stderr, "usage: sahara-hivm generate|scatter|ingest|pool")
 		os.Exit(2)
 	}
 	var err error
@@ -27,6 +27,8 @@ func main() {
 		err = scatter(os.Args[2:])
 	case "ingest":
 		err = ingest(os.Args[2:])
+	case "pool":
+		err = pool(os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}

@@ -13,9 +13,11 @@ import time
 import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from compare import Client, EXPORT, deployment, stop_deployment, trial
 from compat import check_matrix
+from inventory_wire import check_inventory_wire
 from report import report
 
 
@@ -381,6 +383,80 @@ def versioned_workflow(binaries):
 
 
 
+def enterprise_workflow(binaries):
+    templates = Path(__file__).resolve().parents[2] / "docs" / "scenarios"
+    tested = {}
+    rolling_result = {}
+    with tempfile.TemporaryDirectory(prefix="sahara-enterprise-wire-") as scratch:
+        for name, hour in (("artifact-search", 13), ("data-catalog", 15)):
+            work = Path(scratch) / name
+            work.mkdir()
+            source = json.loads((templates / ("enterprise-" + name + ".json")).read_bytes())
+            # Use two real local working hours independent of the runner's launch time.
+            # The freezing, withdrawal and lag boundaries are checked separately with a controlled clock.
+            now = datetime.now(UTC)
+            offset = (hour - now.hour + 12) % 24 - 12
+            zone = f"Etc/GMT{-offset:+}" if offset else "UTC"
+            start = now.astimezone(ZoneInfo(zone)).date()
+            if name == "artifact-search":
+                start -= timedelta(days=20)
+                source["rolling"] = True
+            source.update(time_zone=zone, start_date=start.isoformat(), schedule_days=1,
+                          business_days=["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+                          placement_until=(now + timedelta(days=4)).isoformat())
+            input_path, spec_path = work / "input.json", work / "spec.json"
+            input_path.write_text(json.dumps(source))
+            with spec_path.open("wb") as spec_stream:
+                subprocess.run([binaries / "sahara", "scenario", "synthesize", "--input", input_path,
+                                "--revision", "1"], stdout=spec_stream, check=True)
+            spec = json.loads(spec_path.read_bytes())
+            output = work / "bundle"
+            subprocess.run([binaries / "sahara", "scenario", "generate", "--spec", spec_path, "--output", output],
+                           check=True, stdout=subprocess.DEVNULL)
+            checked = subprocess.check_output([binaries / "sahara", "scenario-verify", "--bundle", output / "bundle.json",
+                                               "--gateway", output / "gateway.json"], text=True)
+            digest = re.search(r"bundle_sha256=([0-9a-f]{64})", checked)
+            require(digest, "enterprise bundle could not be verified")
+
+            def configure(state):
+                for service, role in (("sensor", "web"), ("terminal", "terminal")):
+                    env = state / service / ".env"
+                    with env.open("a") as handle:
+                        handle.write(f"TRAP_SCENARIO_BUNDLE={output / 'bundle.json'}\nTRAP_SCENARIO_ROLE={role}\n")
+
+            state = work / "after"
+            with deployment(binaries, "after", work, configure) as (_, key):
+                wait_capabilities(state, True)
+                published = management(state, "/api/v1/scenario-workflow-releases", "POST",
+                                       {"spec": spec, "bundle_sha256": digest[1]})
+                require(published["revision"] == 1, "enterprise release did not freeze the requested revision")
+                result = management(state, f"/api/v1/scenarios/{spec['id']}/nodes/pilot/deployment", "PUT",
+                                    {"revision": 1, "sha256": digest[1], "expected_version": 0})
+                require(result["version"] == 1 and not result["applied"], "assignment was treated as a node load")
+                for _ in range(100):
+                    items = management(state, f"/api/v1/scenario-deployments?scenario_id={spec['id']}")["items"]
+                    if len(items) == 1 and items[0].get("applied_sha256") == digest[1] and items[0]["applied"]:
+                        break
+                    time.sleep(0.2)
+                else:
+                    raise AssertionError("enterprise node did not acknowledge the verified bundle")
+                tested[name] = check_matrix(key, scenario=f"{spec['id']}@1", enterprise=True)
+                if source.get("rolling"):
+                    with contextlib.closing(Client(key)) as client:
+                        status, _, body = client.request(EXPORT)
+                        require(status == 200, "the rolling release did not serve a fresh HTTP session")
+                        served = json.loads(body)["object"]
+                        business = served["business"]
+                        require(business["edition"] == 62 and served["revision"] == 83 and
+                                served["deployment_generation"] == 1 and business["status"] == "reapproved",
+                                "the clients did not reach the expected post-prefix revision")
+                        rolling_result = {"day_offset": 20, "generation": served["deployment_generation"],
+                                          "revision": served["revision"], "edition": business["edition"],
+                                          "status": business["status"], "source_event": business["source_event"],
+                                          "client_matrix": tested[name]}
+    return tested, rolling_result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binaries", type=Path, required=True)
@@ -398,6 +474,12 @@ def main():
         results["stage"] = "published_scenario"
         versioned_workflow(binaries)
         results["passed"].append("published_scenario")
+        results["stage"] = "enterprise_scenarios"
+        results["enterprise_client_matrix"], results["rolling_calendar"] = enterprise_workflow(binaries)
+        results["passed"].append("enterprise_scenarios")
+        results["stage"] = "inventory_rollout"
+        results["inventory_rollout"] = check_inventory_wire(binaries, management, wait_capabilities)
+        results["passed"].append("inventory_rollout")
         results["stage"] = "complete"
     except Exception as exc:
         if args.debug:

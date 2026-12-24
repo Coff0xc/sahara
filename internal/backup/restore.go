@@ -98,7 +98,7 @@ func Restore(ctx context.Context, source, stateDir, auditKey string) (string, er
 	if err := os.Chmod(temporaryPath, 0o600); err != nil {
 		return "", err
 	}
-	staged, err := store.Open(ctx, temporaryPath, auditKey)
+	staged, err := store.OpenStagedBackup(ctx, temporaryPath, auditKey)
 	if err != nil {
 		return "", fmt.Errorf("validate restored database: %w", err)
 	}

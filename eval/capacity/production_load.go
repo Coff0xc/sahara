@@ -20,6 +20,8 @@ type productionPhase struct {
 	Retryable     int                        `json:"retryable_rejections"`
 	Failed        int                        `json:"other_failures"`
 	Throughput    float64                    `json:"confirmed_per_second"`
+	QueueWait     tailLatency                `json:"scheduled_to_worker"`
+	DrainMS       float64                    `json:"drain_ms"`
 	EndToEnd      tailLatency                `json:"scheduled_to_ack"`
 	OnWire        tailLatency                `json:"request_to_ack"`
 	Rejected      tailLatency                `json:"scheduled_to_rejection"`
@@ -37,11 +39,11 @@ type scheduledObservation struct {
 	at time.Time
 }
 type ingestionResult struct {
-	id, status       int
-	eventID          string
-	ledger           ledgerEntry
-	service, elapsed time.Duration
-	err              error
+	id, status             int
+	eventID                string
+	ledger                 ledgerEntry
+	wait, service, elapsed time.Duration
+	err                    error
 }
 
 func (r *productionRig) load(ctx context.Context, name string, rate int) (productionPhase, error) {
@@ -76,6 +78,7 @@ func (r *productionRig) load(ctx context.Context, name string, rate int) (produc
 	for range r.options.Workers {
 		workers.Go(func() {
 			for job := range jobs {
+				result := ingestionResult{id: job.id, wait: time.Since(job.at)}
 				protocol := "http"
 				switch job.id % 10 {
 				case 7, 8:
@@ -84,7 +87,6 @@ func (r *productionRig) load(ctx context.Context, name string, rate int) (produc
 					protocol = "redis"
 				}
 				identity := r.identities[(job.id/10)%len(r.identities)]
-				result := ingestionResult{id: job.id}
 				o, err := r.loadObservation(job.id, identity, protocol)
 				if err == nil {
 					sent := time.Now()
@@ -101,9 +103,10 @@ func (r *productionRig) load(ctx context.Context, name string, rate int) (produc
 		})
 	}
 	go func() { workers.Wait(); close(results) }()
-	var endToEnd, onWire, rejected []time.Duration
+	var waits, endToEnd, onWire, rejected []time.Duration
 	var firstErr error
 	for result := range results {
+		waits = append(waits, result.wait)
 		switch {
 		case result.err == nil && result.status == http.StatusOK:
 			p.Confirmed++
@@ -124,6 +127,8 @@ func (r *productionRig) load(ctx context.Context, name string, rate int) (produc
 	elapsed := max(time.Since(start), r.options.Phase)
 	stopReads()
 	p.Reads = <-readerResults
+	p.QueueWait = tailSummary(waits)
+	p.DrainMS = float64(elapsed-r.options.Phase) / float64(time.Millisecond)
 	p.Throughput = float64(p.Confirmed) / elapsed.Seconds()
 	p.EndToEnd, p.OnWire, p.Rejected = tailSummary(endToEnd), tailSummary(onWire), tailSummary(rejected)
 	return p, errors.Join(firstErr, ctx.Err())

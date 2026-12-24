@@ -1,0 +1,49 @@
+{
+  "build": "sahara 2.14.0-dev",
+  "stage": "complete",
+  "passed": [
+    "historical",
+    "healthy",
+    "no_mcp",
+    "mcp_restored",
+    "sample_20",
+    "sample_0",
+    "published_scenario",
+    "enterprise_scenarios"
+  ],
+  "client_matrix": [
+    "http-urllib",
+    "ssh-paramiko-exec",
+    "ssh-paramiko-pty",
+    "mcp-urllib",
+    "mcp-http-client"
+  ],
+  "restored_workflow": {
+    "schema": 21,
+    "audit_entries": 6,
+    "audit_key_exercised": true,
+    "retained_events": 110,
+    "encrypted_evidence": 110,
+    "ssh_lifecycle_evidence": 36,
+    "agent_evidence": 0,
+    "verified_handoffs": 8,
+    "handoffs_missing_retained_destination": 0,
+    "unredeemed_handoffs": 0
+  },
+  "enterprise_client_matrix": {
+    "artifact-search": [
+      "http-urllib",
+      "ssh-paramiko-exec",
+      "ssh-paramiko-pty",
+      "mcp-urllib",
+      "mcp-http-client"
+    ],
+    "data-catalog": [
+      "http-urllib",
+      "ssh-paramiko-exec",
+      "ssh-paramiko-pty",
+      "mcp-urllib",
+      "mcp-http-client"
+    ]
+  }
+}

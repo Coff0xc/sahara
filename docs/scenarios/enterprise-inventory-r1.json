@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "site": "Northwind",
+  "revision": 1,
+  "workflow": {"primary_asset": "asset-release", "upstream_data": "asset-index", "snapshot_asset": "asset-backup"},
+  "assets": [
+    {"id": "Asset-Backup", "alias": "backup-device", "kind": "device"},
+    {"id": "asset-release", "alias": "artifact-repository", "kind": "service"},
+    {"id": "asset-index", "alias": "release-index", "kind": "data"}
+  ],
+  "roles": [
+    {"id": "role-review", "alias": "release-review", "permissions": ["review_receipt", "read_metadata", "preview_object"]},
+    {"id": "role-backup", "alias": "backup-inspection", "permissions": ["preview_object", "read_metadata"]}
+  ],
+  "assignments": [
+    {"asset": "asset-release", "role": "role-review"},
+    {"asset": "asset-backup", "role": "role-backup"}
+  ],
+  "dependencies": [
+    {"from": "asset-release", "to": "asset-index", "kind": "reads"},
+    {"from": "asset-backup", "to": "asset-index", "kind": "backs_up"}
+  ]
+}

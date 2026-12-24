@@ -16,6 +16,8 @@ clean() {
 }
 trap clean EXIT
 read -r baseline < "$repo/scripts/schema-15.commit"
+[[ "$baseline" =~ ^[a-f0-9]{40}$ ]]
+git -C "$repo" merge-base --is-ancestor "$baseline" HEAD
 git -C "$repo" worktree add --detach "$tmp/baseline" "$baseline"
 mkdir -p "$tmp/baseline/eval/capacity"
 cp "$repo"/eval/capacity/*.go "$tmp/baseline/eval/capacity/"

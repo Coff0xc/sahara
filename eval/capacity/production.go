@@ -21,11 +21,11 @@ import (
 )
 
 type productionOptions struct {
-	Binary, PrimaryRoot, ReplicaRoot                string
-	Sessions, SteadyEPS, BurstEPS, Workers, Backlog int
-	Phase, Outage, MaxRTO, MaxSteadyP99             time.Duration
-	MinSteadyEPS                                    float64
-	LoadOnly                                        bool
+	Binary, PrimaryRoot, ReplicaRoot                 string
+	Sessions, SteadyEPS, BurstEPS, Workers, Backlog  int
+	Phase, Outage, MaxRTO, MaxSteadyP99, MaxBurstP99 time.Duration
+	MinSteadyEPS                                     float64
+	LoadOnly                                         bool
 }
 
 func productionFlags() *productionOptions {
@@ -42,6 +42,7 @@ func productionFlags() *productionOptions {
 	flag.DurationVar(&o.Phase, "production-phase", 30*time.Second, "duration of each steady and burst phase")
 	flag.DurationVar(&o.Outage, "production-outage", 30*time.Second, "minimum time before recovery after replica path loss")
 	flag.DurationVar(&o.MaxRTO, "max-recovery-time", 0, "optional maximum outage-to-reconciled time")
+	flag.DurationVar(&o.MaxBurstP99, "max-burst-p99", 0, "require every burst arrival and bound scheduled-to-confirmed p99")
 	flag.DurationVar(&o.MaxSteadyP99, "max-steady-p99", 0, "optional maximum scheduled-to-confirmed p99 in either steady phase")
 	flag.Float64Var(&o.MinSteadyEPS, "min-steady-eps", 0, "optional minimum confirmed throughput in either steady phase")
 	return o
@@ -50,7 +51,7 @@ func productionFlags() *productionOptions {
 func (o *productionOptions) validate() error {
 	if o.Sessions < 10 || o.Sessions > 200000 || o.Workers < 1 || o.Workers > 128 || o.Backlog < 20 || o.Backlog > 100000 ||
 		o.SteadyEPS < 1 || o.BurstEPS < o.SteadyEPS || o.BurstEPS > 2000 || o.Phase < time.Second || o.Phase > 5*time.Minute ||
-		o.Outage < 0 || o.Outage > time.Hour || o.MaxRTO < 0 || (o.LoadOnly && o.MaxRTO != 0) || o.MaxSteadyP99 < 0 || !(o.MinSteadyEPS >= 0 && o.MinSteadyEPS <= float64(o.SteadyEPS)) {
+		o.Outage < 0 || o.Outage > time.Hour || o.MaxRTO < 0 || (o.LoadOnly && o.MaxRTO != 0) || o.MaxBurstP99 < 0 || o.MaxSteadyP99 < 0 || !(o.MinSteadyEPS >= 0 && o.MinSteadyEPS <= float64(o.SteadyEPS)) {
 		return errors.New("invalid production fixture settings")
 	}
 	return nil
@@ -161,19 +162,15 @@ func runProduction(o productionOptions) (r productionReport, err error) {
 	// Integrity gates always apply. Site-specific capacity and time budgets
 	// are opt-in so the raw readings can also be used for capacity planning.
 	for _, phase := range r.Phases {
+		budget, minimum := o.MaxSteadyP99, o.MinSteadyEPS
 		if phase.Name == "burst" {
-			continue
-		}
-		for endpoint, reading := range phase.Reads {
-			if reading.Errors > 0 || reading.Latency.N == 0 {
-				return r, fmt.Errorf("%s phase had failed or missing %s reads", phase.Name, endpoint)
+			if o.MaxBurstP99 == 0 {
+				continue
 			}
+			budget, minimum = o.MaxBurstP99, 0
 		}
-		if phase.Confirmed != phase.Offered {
-			return r, fmt.Errorf("%s phase did not confirm every arrival", phase.Name)
-		}
-		if phase.Throughput < o.MinSteadyEPS || (o.MaxSteadyP99 > 0 && phase.EndToEnd.P99 > float64(o.MaxSteadyP99)/float64(time.Millisecond)) {
-			return r, fmt.Errorf("%s phase missed its configured service budget", phase.Name)
+		if err := phase.checkBudget(minimum, budget); err != nil {
+			return r, err
 		}
 	}
 	if r.Recovery != nil && o.MaxRTO > 0 && r.Recovery.RTOMS > o.MaxRTO.Milliseconds() {
@@ -220,4 +217,21 @@ func reserveLoopback() (string, error) {
 	}
 	address := listener.Addr().String()
 	return address, listener.Close()
+}
+
+func (phase productionPhase) checkBudget(minimum float64, budget time.Duration) error {
+	for _, endpoint := range []string{"metrics", "overview", "workflow"} {
+		reading := phase.Reads[endpoint]
+		if reading.Errors > 0 || reading.Latency.N == 0 {
+			return fmt.Errorf("%s phase had failed or missing %s reads", phase.Name, endpoint)
+		}
+	}
+	if phase.Offered < 1 || phase.Confirmed != phase.Offered || phase.EndToEnd.N != phase.Confirmed ||
+		phase.ClientDropped+phase.Retryable+phase.Failed != 0 {
+		return fmt.Errorf("%s phase did not confirm every arrival", phase.Name)
+	}
+	if phase.Throughput < minimum || (budget > 0 && phase.EndToEnd.P99 > float64(budget)/float64(time.Millisecond)) {
+		return fmt.Errorf("%s phase missed its configured service budget", phase.Name)
+	}
+	return nil
 }

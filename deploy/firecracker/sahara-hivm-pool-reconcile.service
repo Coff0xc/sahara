@@ -1,0 +1,9 @@
+[Unit]
+Description=Reconcile Sahara's isolated microVM leases
+ConditionPathExists=/var/lib/sahara-hivm/ledger.json
+ConditionPathExists=/etc/sahara-hivm/pool.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/sahara-hivm pool reconcile
+UMask=0077

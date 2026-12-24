@@ -1,0 +1,7 @@
+{
+  "site": "northwind",
+  "protocol": "http",
+  "digest": "6ed6bafe58be480e106cff54af7b911896dc51858c87d066955c9dbf57cb36ee",
+  "unapproved_rejected": true,
+  "wrong_site_rejected": true
+}

@@ -18,9 +18,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-var ErrQueueConflict = errors.New("queued observation differs for the same id")
-
+var ErrQueueConflict = ErrObservationConflict
 var ErrQueueFull = errors.New("durable queue capacity reached")
+var ErrObservationConflict = errors.New("queued observation content differs for this event ID")
 
 type Lane string
 
@@ -209,16 +209,6 @@ func (value *Outbox) migrate(ctx context.Context) error {
 }
 
 func (value *Outbox) Put(ctx context.Context, observation model.Observation) error {
-	return value.put(ctx, observation, false)
-}
-
-// PutVerified requires the exact payload before a live caller can claim
-// persistence. Legacy Put intentionally keeps the original for an ID retry.
-func (value *Outbox) PutVerified(ctx context.Context, observation model.Observation) error {
-	return value.put(ctx, observation, true)
-}
-
-func (value *Outbox) put(ctx context.Context, observation model.Observation, verify bool) error {
 	if err := observation.Validate(); err != nil {
 		return err
 	}
@@ -233,6 +223,31 @@ func (value *Outbox) put(ctx context.Context, observation model.Observation, ver
 		return err
 	}
 	defer tx.Rollback()
+	id := observation.EventID.String()
+	var retained string
+	err = tx.QueryRowContext(ctx, "SELECT payload FROM outbox WHERE id=?", id).Scan(&retained)
+	switch {
+	case err == nil:
+		if retained == string(payload) {
+			return nil
+		}
+		// Legacy Python nodes may have written the same document with a
+		// different property order or indentation.
+		old, err := decodeObservation(retained)
+		if err != nil {
+			return &StoredRecordError{ID: id, Err: err}
+		}
+		normalized, err := json.Marshal(old)
+		if err != nil {
+			return err
+		}
+		if string(normalized) != string(payload) {
+			return ErrObservationConflict
+		}
+		return nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
 	lane := OrdinaryLane
 	if observation.Lifecycle != nil {
 		lane = LifecycleLane
@@ -242,45 +257,25 @@ func (value *Outbox) put(ctx context.Context, observation model.Observation, ver
 		return err
 	}
 	if count >= value.Limit {
-		var existing int
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM outbox WHERE id=?", observation.EventID.String()).Scan(&existing); err != nil {
-			return err
+		value.refused.Add(1)
+		if _, err := tx.ExecContext(ctx, "UPDATE outbox_recovery SET capacity_refusals=capacity_refusals+1 WHERE id=1"); err != nil {
+			return errors.Join(ErrQueueFull, err)
 		}
-		if existing == 0 {
-			value.refused.Add(1)
-			if _, err := tx.ExecContext(ctx, "UPDATE outbox_recovery SET capacity_refusals=capacity_refusals+1 WHERE id=1"); err != nil {
-				return errors.Join(ErrQueueFull, err)
-			}
-			if err := tx.Commit(); err != nil {
-				return errors.Join(ErrQueueFull, err)
-			}
-			return ErrQueueFull
+		if err := tx.Commit(); err != nil {
+			return errors.Join(ErrQueueFull, err)
 		}
+		return ErrQueueFull
 	}
-	result, err := tx.ExecContext(ctx, "INSERT INTO outbox(id,payload,created,lane) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
-		observation.EventID.String(), string(payload), model.Epoch(time.Now()), lane)
-	if err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO outbox(id,payload,created,lane) VALUES(?,?,?,?)",
+		id, string(payload), model.Epoch(time.Now()), lane); err != nil {
 		return err
-	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if verify && changed == 0 {
-		var saved string
-		if err = tx.QueryRowContext(ctx, "SELECT payload FROM outbox WHERE id=?", observation.EventID.String()).Scan(&saved); err != nil {
-			return err
-		}
-		original, err := decodeObservation(saved)
-		if err != nil {
-			return err
-		}
-		normalized, err := json.Marshal(original)
-		if err != nil || string(normalized) != string(payload) {
-			return ErrQueueConflict
-		}
 	}
 	return tx.Commit()
+}
+
+// PutVerified retains the live-ingest API. All deliveries now validate retries.
+func (value *Outbox) PutVerified(ctx context.Context, observation model.Observation) error {
+	return value.Put(ctx, observation)
 }
 
 func (value *Outbox) Remove(ctx context.Context, eventID string) error {

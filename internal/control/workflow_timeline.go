@@ -23,6 +23,19 @@ type timelineItem struct {
 	Gaps    int     `json:"gap_count"`
 }
 
+type timelineFilter struct {
+	stage, severity, version, gap string
+	offset                        int
+}
+
+type timelinePage struct {
+	filter     timelineFilter
+	generation int64
+	Items      []timelineItem `json:"items"`
+	Versions   []string       `json:"versions"`
+	More       bool           `json:"has_more"`
+}
+
 func (value *Server) workflowTimeline(writer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	stage, severity, version, gap := query.Get("stage"), query.Get("risk"), query.Get("version"), query.Get("gap")
@@ -35,8 +48,18 @@ func (value *Server) workflowTimeline(writer http.ResponseWriter, request *http.
 		return
 	}
 	ctx := request.Context()
+	filter := timelineFilter{stage, severity, version, gap, offset}
+	var page *timelinePage
+	var generation int64
 	var tasks []workflow.Task
 	err = value.Store.Read(ctx, func(tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, "SELECT generation FROM workflow_revision WHERE id=1").Scan(&generation); err != nil {
+			return err
+		}
+		if cached := value.timeline.Load(); cached != nil && cached.filter == filter && cached.generation == generation {
+			page = cached
+			return nil
+		}
 		var err error
 		tasks, err = store.WorkflowTasksTx(ctx, tx, "")
 		return err
@@ -45,6 +68,16 @@ func (value *Server) workflowTimeline(writer http.ResponseWriter, request *http.
 		value.storageError(writer, err)
 		return
 	}
+	if page == nil {
+		page = filter.page(tasks, generation)
+		value.timeline.Store(page)
+	}
+	writer.Header().Set("Cache-Control", "no-store")
+	api.JSON(writer, http.StatusOK, page)
+}
+
+func (f timelineFilter) page(tasks []workflow.Task, generation int64) *timelinePage {
+	stage, severity, version, gap := f.stage, f.severity, f.version, f.gap
 	items := []timelineItem{}
 	versions := []string{}
 	for _, task := range tasks {
@@ -72,10 +105,10 @@ func (value *Server) workflowTimeline(writer http.ResponseWriter, request *http.
 			return strings.Compare(a.Session, b.Session)
 		}
 	})
-	start := min(offset, len(items))
+	start := min(f.offset, len(items))
 	end := min(start+20, len(items))
-	writer.Header().Set("Cache-Control", "no-store")
-	api.JSON(writer, http.StatusOK, map[string]any{"items": items[start:end], "versions": versions, "has_more": end < len(items)})
+	// Copy only one bounded page so a large result cannot pin all tasks.
+	return &timelinePage{filter: f, generation: generation, Items: slices.Clone(items[start:end]), Versions: versions, More: end < len(items)}
 }
 
 func matchesTimelineGap(filter string, gaps []string) bool {

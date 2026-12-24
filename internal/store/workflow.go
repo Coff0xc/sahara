@@ -119,11 +119,18 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string, detail bool)
 		if json.Unmarshal([]byte(response), &reply) == nil {
 			event.Failure = workflowFailure(reply)
 			event.ScenarioVersion = reply.ScenarioVersion
+			if object, found := job.ReadObject(reply.Body); found && object.Business != nil {
+				event.Business = &workflow.BusinessFact{Revision: object.Revision, View: *object.Business}
+			}
 			if event.ScenarioVersion == "" && (job.Target(event.Action) || event.Action == job.Receipt) {
 				event.ScenarioVersion = "job-v1"
 			}
 		}
 		switch {
+		case slices.Contains(event.Signals, "handoff_revoked"):
+			event.Failure = "handoff_revoked"
+		case slices.Contains(event.Signals, "handoff_expired"):
+			event.Failure = "handoff_expired"
 		case slices.Contains(event.Signals, job.EntryDisplay):
 			event.Action, event.EvidenceSource = "entry_display", "probe_entry"
 		case slices.Contains(event.Signals, job.EntryUnsampled):
@@ -182,9 +189,10 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string, detail bool)
 	}
 	links, err := tx.QueryContext(ctx, `
  SELECT h.origin_event,h.redeemed_event,source.session_id,COALESCE(target.session_id,''),
-        h.destination,h.policy_scope,h.expires_at
+        h.destination,h.policy_scope,h.expires_at,r.revoked_at
  FROM workflow_handoffs h JOIN events source ON source.id=h.origin_event
  LEFT JOIN events target ON target.id=h.redeemed_event
+ LEFT JOIN workflow_handoff_revocations r USING(origin_event)
 `+edgeFilter+" ORDER BY source.created,source.id", args...)
 	if err != nil {
 		return nil, err
@@ -194,7 +202,7 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string, detail bool)
 	for links.Next() {
 		var edge workflow.Edge
 		if err := links.Scan(&edge.OriginEvent, &edge.DestinationEvent, &edge.OriginSession, &edge.DestinationSession,
-			&edge.Destination, &edge.PolicyWindow, &edge.Expires); err != nil {
+			&edge.Destination, &edge.PolicyWindow, &edge.Expires, &edge.RevokedAt); err != nil {
 			return nil, err
 		}
 		edge.Association = "verified_reference"
@@ -228,12 +236,12 @@ func workflowFailure(reply model.Reply) string {
 	}
 	_ = json.Unmarshal([]byte(reply.Body), &body)
 	switch body.Error {
-	case "policy_changed", "window_expired", "review_reference_unavailable", "not_sampled", "scenario_changed", "scenario_not_loaded":
+	case "policy_changed", "window_expired", "business_revision_changed", "business_object_unavailable", job.BusinessPermissionUnavailable, job.BusinessSnapshotUnavailable, "review_reference_unavailable", "not_sampled", "scenario_changed", "scenario_not_loaded":
 		return body.Error
 	}
 	if body.HandoffUnavailable {
 		switch body.HandoffFailure {
-		case "capability_missing", "service_unavailable", "object_unavailable":
+		case "capability_missing", "service_unavailable", "object_unavailable", job.BusinessSnapshotUnavailable, job.ReviewPermissionUnavailable:
 			return body.HandoffFailure
 		default:
 			return "downstream_unavailable"

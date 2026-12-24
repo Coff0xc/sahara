@@ -40,3 +40,9 @@ func workflowObject(ctx context.Context, tx *sql.Tx, query string, key string) (
 	object, found := job.ReadObject(reply.Body)
 	return object, found, nil
 }
+
+func WorkflowListedObject(ctx context.Context, tx *sql.Tx, session string) (job.Object, bool, error) {
+	return workflowObject(ctx, tx, `SELECT response FROM events
+	  WHERE session_id=? AND target='job_list' AND response ->> '$.status'=200
+	  ORDER BY seq DESC LIMIT 1`, session)
+}

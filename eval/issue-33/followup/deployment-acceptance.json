@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "source": "authorized_local_synthetic_execution",
+  "source_revision": "dbe47a28d68094fd17cd11c6ae06e3573d2e18b7",
+  "image_configuration_digest": "sha256:a0f4fec494fc45fcd27e9a9b6639f4e6ca33784e6116d0050893585cd5bd61dc",
+  "binary_sha256": "f93a191081c89fb0882aa0e3bf84e2fe7b3b6146bc3149310db616329bec70a1",
+  "binary_matches_image": true,
+  "docker_rootless": true,
+  "compose_configurations": {
+    "default": "passed",
+    "hub": "passed",
+    "node": "passed",
+    "standalone": "passed",
+    "admin": "passed"
+  },
+  "role_isolation": {
+    "hub": "passed",
+    "node": "passed",
+    "standalone": "passed",
+    "admin": "passed"
+  },
+  "live_compose": {
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "seconds": 148.325,
+    "selected": 5,
+    "passed": 5,
+    "test_cases": [
+      "test_two_real_nodes_tls_ssh_evidence_outage_and_response",
+      "test_standalone_role_credentials_and_health",
+      "test_caddy_uses_one_certificate_policy_for_both_listeners[127.0.0.1-9083]",
+      "test_caddy_uses_one_certificate_policy_for_both_listeners[0.0.0.0-9084]",
+      "test_https_admin_authentication_isolation_limits_and_private_logs"
+    ],
+    "deployed_nodes": 2,
+    "gateway_burst_status_counts": {
+      "401": 22,
+      "429": 58
+    },
+    "gateway_post_logout_navigation_status_counts": {
+      "200": 1
+    }
+  },
+  "live_browser": {
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "seconds": 52.837,
+    "selected": 13,
+    "passed": 13,
+    "test_cases": [
+      "test_public_discovery_outcomes_rotation_and_node_isolation",
+      "test_ssh_transport_capture_precedes_login_and_audits_evidence",
+      "test_policy_scope_ignores_delayed_response_and_disables_pending_writes",
+      "test_runtime_readiness_and_activity_grouping",
+      "test_source_identity_whitelist_containment_and_delayed_response",
+      "test_session_switch_hides_actions_until_detail_is_loaded",
+      "test_login_waits_for_script_before_accepting_credentials",
+      "test_managed_decoy_creation_publication_results_and_mobile_layout",
+      "test_ssh_connection_evidence_clears_loaded_and_late_responses[hide]",
+      "test_ssh_connection_evidence_clears_loaded_and_late_responses[tab]",
+      "test_ssh_connection_evidence_clears_loaded_and_late_responses[collapse]",
+      "test_ssh_connection_evidence_clears_loaded_and_late_responses[visibility]",
+      "test_ssh_connection_evidence_clears_loaded_and_late_responses[logout]"
+    ],
+    "deselected": 1,
+    "deselected_test": "test_investigation_node_list_report_and_logout",
+    "selection_note": "The selected cases omit the active cross-site scripting sentinel fixture.",
+    "chromium": "156.0.8078.79",
+    "chromium_distribution": "local_system",
+    "python_playwright": "1.66.0",
+    "playwright_binary_download_status": 403
+  },
+  "management_ui": {
+    "tests": 5,
+    "pass": 5,
+    "fail": 0,
+    "skipped": 0
+  },
+  "timeline_ui": {
+    "chromium": "156.0.8078.79",
+    "scenarios": [
+      "desktop English",
+      "narrow Chinese",
+      "keyboard English"
+    ],
+    "privacy": "passed",
+    "cases": "passed"
+  },
+  "observed_bindings": {
+    "checked_containers": 6,
+    "published_bindings": 6,
+    "loopback_only": true
+  },
+  "fixture_environment": {
+    "configuration_mount_mode": "0644",
+    "fixture_umask": "0022",
+    "initial_failure": "NGINX read-only configuration mount was unreadable with the cloud checkout mode 0600",
+    "kernel_egress_check": "outside this local acceptance selection"
+  },
+  "remaining_lab_containers": 0
+}

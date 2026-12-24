@@ -5,15 +5,23 @@ import (
 	"regexp"
 )
 
+const (
+	BusinessPermissionUnavailable = "business_permission_unavailable"
+	BusinessSnapshotUnavailable   = "business_snapshot_unavailable"
+	ReviewPermissionUnavailable   = "review_permission_unavailable"
+)
+
 // Object is the task's synthetic business state. A protocol's decision board
 // can change independently after a verified handoff, while this view stays shared.
 type Object struct {
-	ID       string  `json:"id"`
-	Kind     string  `json:"kind"`
-	Name     string  `json:"name"`
-	Revision int     `json:"revision"`
-	Scenario string  `json:"scenario_version"`
-	Expires  float64 `json:"expires_at"`
+	ID         string        `json:"id"`
+	Kind       string        `json:"kind"`
+	Name       string        `json:"name"`
+	Revision   int           `json:"revision"`
+	Scenario   string        `json:"scenario_version"`
+	Generation int           `json:"deployment_generation,omitempty"`
+	Expires    float64       `json:"expires_at"`
+	Business   *BusinessView `json:"business,omitempty"`
 }
 
 func ReadObject(body string) (Object, bool) {

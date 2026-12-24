@@ -64,8 +64,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runInit(args[1:], stdout, stderr)
 	case "scenario":
 		return runScenario(args[1:], stdout, stderr)
+	case "world":
+		return runWorld(args[1:], stdout, stderr)
 	case "trial":
 		return runTrial(ctx, args[1:], stdout, stderr)
+	case "defense-lab":
+		return runDefenseLab(ctx, args[1:], stdout, stderr)
+	case "advise":
+		return runAdvice(ctx, args[1:], stdout, stderr)
 	case "ai-backup":
 		return runAIBackup(ctx, args[1:], stdout, stderr)
 	case "ai-migrate":
@@ -88,6 +94,12 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runRestore(ctx, args[1:], stdout, stderr)
 	case "verify-audit":
 		return runVerifyAudit(ctx, args[1:], stdout, stderr)
+	case "case-key":
+		return runCaseKey(args[1:], stderr)
+	case "defense-review":
+		return runDefenseReview(ctx, args[1:], stdout, stderr)
+	case "case-verify":
+		return runCaseVerify(args[1:], stdout, stderr)
 	case "verify-report":
 		return runVerifyReport(ctx, args[1:], stdout, stderr)
 	case "terminal-health":
@@ -110,6 +122,9 @@ func writeUsage(writer io.Writer) {
 		"  sahara serve access [--host 127.0.0.1] [--port 9082]\n"+
 		"  sahara serve aidecoy --gateway FILE --state-dir DIR [--host HOST] [--port PORT]\n"+
 		"  sahara serve trial [--host 127.0.0.1] [--port 9085]\n"+
+		"  sahara scenario synthesize --input FILE [--revision NUMBER]\n"+
+		"  sahara world preview|import --site SITE --spec FILE --input FILE [--approve-sha256 DIGEST]\n"+
+		"  sahara world diff --site SITE --before FILE --after FILE\n"+
 		"  sahara scenario generate --spec FILE --output DIRECTORY\n"+
 		"  sahara scenario preview --spec FILE | diff --spec FILE --against FILE\n"+
 		"  sahara trial create --harness ID --source SOURCE --boundary TEXT --provision FILE\n"+
@@ -122,6 +137,10 @@ func writeUsage(writer io.Writer) {
 		"  sahara trial abort --reason TEXT TRIAL_ID\n"+
 		"  sahara trial run --mode selftest --output REPORT.json\n"+
 		"  sahara trial verify REPORT.json\n"+
+		"  sahara defense-lab compare --input FILE [--history FILE] [--require POLICY]\n"+
+		"  sahara defense-lab history --input FILE\n"+
+		"  sahara defense-lab workspace --help\n"+
+		"  sahara advise --input FILE [--endpoint LOOPBACK_URL --model NAME]\n"+
 		"  sahara ai-backup --database FILE --output FILE\n"+
 		"  sahara ai-migrate --database FILE --output NEW_FILE --max-events N\n"+
 		"  sahara ai-verify --database FILE\n"+
@@ -133,6 +152,9 @@ func writeUsage(writer io.Writer) {
 		"  sahara verify-audit\n"+
 		"  sahara control-recovery-verify --database DB\n"+
 		"  sahara verify-report REPORT.json\n"+
+		"  sahara case-key --private FILE --public FILE\n"+
+		"  sahara case-verify --public FILE CASE.json\n"+
+		"  sahara defense-review plan|audit|verify|queue\n"+
 		"  sahara terminal-health [--check-banner] [--host 127.0.0.1] [--port PORT]\n"+
 		"  sahara health --url URL\n"+
 		"  sahara version\n")

@@ -22,14 +22,30 @@ jobs:
           go mod tidy -diff
       - name: Unit, race, and vet
         run: |
-          go test ./...
-          go test -race ./...
+          set -euo pipefail
+          run_suite() {
+            local suite=$1 report="$RUNNER_TEMP/go-$1.jsonl"
+            shift
+            if go test -json "$@" ./... > "$report"; then
+              jq -r 'select(.Action == "pass" and has("Package") and (has("Test") | not)) | .Package' "$report"
+              return 0
+            fi
+            printf 'Go %s suite failed\n' "$suite"
+            jq -r 'select(.Output != null) | .Output' "$report" | tail -220
+            jq -r --arg suite "$suite" 'select(.Action == "fail" and has("Package")) |
+              (.Test // "package") as $test | "::error title=Go " + $suite + " failure::" + .Package + " " +
+              ($test | gsub("[\r\n]"; " "))' "$report"
+            return 1
+          }
+          run_suite unit
+          run_suite race -race
           go vet ./...
       - name: Capacity and disconnected replay smoke
         run: |
           set -euo pipefail
           go run ./eval/capacity -sizes 1000 -reads 3 -writes 40
           go run ./eval/capacity -recovery 1000 | tee "$RUNNER_TEMP/replay-result.json"
+          go run ./eval/capacity -pressure 10000 | tee "$RUNNER_TEMP/pressure-result.json"
       - name: Coverage
         run: go test -coverprofile=coverage.out ./...
       - name: Staticcheck
@@ -55,16 +71,39 @@ jobs:
           set -euo pipefail
           go run ./eval/capacity -production-binary "$PWD/dist/sahara-linux-amd64" \
             -production-sessions 50 -steady-eps 10 -burst-eps 20 -production-phase 3s \
-            -production-backlog 20 -production-outage 0s | tee "$RUNNER_TEMP/protected-load.json"
+            -production-backlog 20 -production-outage 0s -max-burst-p99 3s | tee "$RUNNER_TEMP/protected-load.json"
+      - name: Replay offline history, policies, and signed case evidence
+        run: |
+          set -euo pipefail
+          bash eval/defense-lab/check.sh dist/sahara-linux-amd64 "$RUNNER_TEMP/defense-lab"
+          bash eval/defense-lab/workspace-check.sh dist/sahara-linux-amd64 "$RUNNER_TEMP/defense-lab/workspace"
+          python eval/issue-33/world-inventory.py --binary dist/sahara-linux-amd64 \
+            --output "$RUNNER_TEMP/world-inventory" --source-revision "$GITHUB_SHA"
+          ( cd eval/issue-33/followup && sha256sum -c SHA256SUMS )
+          cases=eval/issue-33/results
+          for bundle in case.json case-after-retention.json; do
+            dist/sahara-linux-amd64 case-verify --public "$cases/case.pub" "$cases/$bundle"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: defense-lab-results
+          path: |
+            ${{ runner.temp }}/defense-lab/
+            ${{ runner.temp }}/world-inventory/
+          if-no-files-found: ignore
       - name: Backup, restore and cross-schema rollback drill
         run: |
           set -euo pipefail
+          baseline=$(cat scripts/schema-15.commit)
+          [[ "$baseline" =~ ^[a-f0-9]{40}$ ]]
+          git merge-base --is-ancestor "$baseline" HEAD
           previous="$RUNNER_TEMP/recovery-schema-15"
-          trap 'git worktree remove --force "$previous"' EXIT
-          read -r baseline < scripts/schema-15.commit
           git worktree add --detach "$previous" "$baseline"
+          trap 'git worktree remove --force "$previous"' EXIT
           go -C "$previous" build -o "$RUNNER_TEMP/sahara-schema-15" ./cmd/sahara
-          python eval/recovery/rollback.py --previous "$RUNNER_TEMP/sahara-schema-15" --current dist/sahara-linux-amd64 | tee "$RUNNER_TEMP/rollback-result.json"
+          bash eval/recovery/reconcile-drill.sh "$RUNNER_TEMP/sahara-schema-15" dist/sahara-linux-amd64 "$RUNNER_TEMP/recovery-reconciliation"
+          cp "$RUNNER_TEMP/recovery-reconciliation/rollback.json" "$RUNNER_TEMP/rollback-result.json"
           SAHARA_RECOVERY_DRILL_REPORT="$RUNNER_TEMP/restore-result.json" go test -count=1 -v ./internal/app -run '^TestTwoNodeRestoreAndReplayDrill$' | tee "$RUNNER_TEMP/recovery-drill.txt"
       - name: Check the production cutover criteria against lab evidence
         run: |
@@ -87,6 +126,8 @@ jobs:
           path: |
             ${{ runner.temp }}/protected-load.json
             ${{ runner.temp }}/rollback-result.json
+            ${{ runner.temp }}/recovery-reconciliation/
+            ${{ runner.temp }}/pressure-result.json
             ${{ runner.temp }}/recovery-drill.txt
             ${{ runner.temp }}/cutover-result.json
           if-no-files-found: ignore
@@ -108,6 +149,7 @@ jobs:
           cp dist/sahara-linux-amd64 "$RUNNER_TEMP/protocol-bin/sahara"
           cp deploy/start-local.sh "$RUNNER_TEMP/protocol-bin/"
           go build -o "$RUNNER_TEMP/protocol-bin/workflow-init" ./deploy/workflow-init
+          go build -o "$RUNNER_TEMP/protocol-bin/sahara-hivm" ./cmd/sahara-hivm
           "$protocol_python" eval/protocol-chain/ci.py --binaries "$RUNNER_TEMP/protocol-bin" --output "$RUNNER_TEMP/protocol-result.json"
       - uses: actions/upload-artifact@v7
         if: always()
@@ -220,6 +262,20 @@ jobs:
           path: coverage.out
           if-no-files-found: error
 
+  windows-defense-lab:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test offline defense replay and audit on Windows
+        run: go test ./internal/defenselab ./internal/defensereview ./internal/hivm ./internal/sqliteutil -count=1
+
   release-rehearsal:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -245,3 +301,10 @@ jobs:
             dist/sahara.sbom.cdx.json
             dist/SHA256SUMS
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'pull_request'
+        with:
+          name: review-candidate
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

@@ -9,6 +9,7 @@ const assets = {
   '/': ['index.html', 'text/html'],
   '/assets/app.js': ['app.js', 'text/javascript'],
   '/assets/aidecoy.js': ['aidecoy.js', 'text/javascript'],
+  '/assets/cases.js': ['cases.js', 'text/javascript'],
   '/assets/workflow-timeline.js': ['workflow-timeline.js', 'text/javascript'],
   '/assets/style.css': ['style.css', 'text/css'],
 };
@@ -289,6 +290,82 @@ async function privacy(browser, url, hooks) {
   }
 }
 
+async function investigationCasePrivacy(browser, url) {
+  const page = await setup(browser, url, settings[1]);
+  const anchor = '11111111-1111-4111-8111-111111111111';
+  const caseID = '22222222-2222-4222-8222-222222222222';
+  const pendingCase = gate();
+  try {
+    await page.route('**/api/v1/sessions/receipt/analysis', route => route.fulfill({json: {
+      session_id: 'receipt', related_sessions: [], workflow_tasks: [{
+        ...scenarios.receipt, events: [{...mcpEvent, event_id: anchor}], edges: [],
+        scenario_version: 'artifact-search@1', definition_version: 'workflow-evidence-v2', risk_level: 'low',
+      }],
+    }}));
+    await page.route('**/api/v1/cases', route => {
+      assert.deepEqual(route.request().postDataJSON(), {event_id: anchor});
+      return route.fulfill({json: {case_id: caseID}});
+    });
+    await page.route(`**/api/v1/cases/${caseID}`, async route => {
+      await pendingCase.promise;
+      return route.fulfill({json: {
+        case: {case_id: caseID, revision: 1},
+        facts: [{event_id: anchor, protocol: 'mcp', stages: ['receipt']}], reviews: [],
+        verified_handoffs: [], gaps: [{code: 'handoff_origin_missing', event_id: anchor}],
+        reviewed_related_facts: [], shadow_findings: [{result: 'insufficient_evidence', version: 'case-shadow-v1'}],
+      }});
+    });
+    await page.locator('[data-tab=workflow]').click();
+    await page.locator('#workflow-index article').first().getByRole('button').click();
+    await waitFor(page, `[data-workflow-event="${anchor}"]`);
+    const toggle = page.locator(`[data-workflow-event="${anchor}"] summary`);
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    const investigation = page.getByRole('button', {name: '打开调查案件'});
+    await investigation.focus();
+    await page.keyboard.press('Enter');
+    const panel = page.locator('#case-panel');
+    await waitFor(page, '#case-panel');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'case-heading');
+    const loaded = page.waitForResponse(`**/api/v1/cases/${caseID}`);
+    pendingCase.release();
+    await loaded;
+    await page.getByText('案件修订 1').waitFor();
+    await panel.getByText('证据缺口 · 1').click();
+    await panel.getByText('交接起点不可用', {exact: false}).waitFor();
+    assert.equal(await panel.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+    await page.locator('#workflow-language').selectOption('en');
+    await panel.getByRole('heading', {name: 'Investigation case'}).waitFor();
+    await panel.getByRole('button', {name: 'Close case'}).click();
+    assert.equal(await panel.isVisible(), false);
+    assert.equal(await panel.locator('#case-content').textContent(), '');
+
+    const pendingExport = gate();
+    await page.route(`**/api/v1/cases/${caseID}/export`, async route => {
+      await pendingExport.promise;
+      return route.fulfill({json: {format: 'sahara-case-v1'}});
+    });
+    await page.locator(`[data-workflow-event="${anchor}"] summary`).click();
+    await page.getByRole('button', {name: 'Open investigation case'}).click();
+    await page.getByText('Case revision 1').waitFor();
+    let downloaded = false;
+    page.on('download', () => { downloaded = true; });
+    const request = page.waitForRequest(`**/api/v1/cases/${caseID}/export`);
+    await panel.getByRole('button', {name: 'Download signed case'}).click();
+    await request;
+    await page.locator('#logout').click();
+    const responded = page.waitForResponse(`**/api/v1/cases/${caseID}/export`);
+    pendingExport.release();
+    await responded;
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
+    assert.equal(await panel.locator('#case-content').textContent(), '');
+    assert.equal(downloaded, false, 'logged-out UI downloaded a late signed case');
+  } finally {
+    pendingCase.release();
+    await page.close();
+  }
+}
+
 async function main() {
   const {server, hooks} = fixture();
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -318,7 +395,8 @@ async function main() {
     }
     for (const setting of settings) results.push(await assess(browser, url, setting));
     await privacy(browser, url, hooks);
-    const output = {browser: browser.version(), scripted: true, results, privacy: 'passed'};
+    await investigationCasePrivacy(browser, url);
+    const output = {browser: browser.version(), scripted: true, results, privacy: 'passed', caseWorkflow: 'passed'};
     process.stdout.write(JSON.stringify(output, null, 2) + '\n');
     if (process.env.WORKFLOW_UI_RESULT) fs.writeFileSync(process.env.WORKFLOW_UI_RESULT, JSON.stringify(output, null, 2) + '\n');
   } finally {

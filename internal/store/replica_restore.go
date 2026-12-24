@@ -130,29 +130,36 @@ func (s *Store) ResetRestoredIdentity(ctx context.Context) error {
 		return ErrReplica
 	}
 	if s.paired {
-		tx, err := s.DB.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback()
-		tables, err := mirrorTables(ctx, tx)
-		if err != nil {
-			return err
-		}
-		for _, t := range tables {
-			for _, op := range []string{"INSERT", "UPDATE", "DELETE"} {
-				if _, err = tx.ExecContext(ctx, "DROP TRIGGER IF EXISTS "+ident("protect_"+op+"_"+t.name)); err != nil {
-					return err
-				}
-			}
-		}
-		if _, err = tx.ExecContext(ctx, "DELETE FROM recovery_pair"); err != nil {
-			return err
-		}
-		if err = tx.Commit(); err != nil {
+		if err := s.detachRestoredPair(ctx); err != nil {
 			return err
 		}
 	}
-	s.paired = false
 	return s.RenewSIEMStream(ctx)
+}
+
+func (s *Store) detachRestoredPair(ctx context.Context) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	tables, err := mirrorTables(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for _, t := range tables {
+		for _, op := range []string{"INSERT", "UPDATE", "DELETE"} {
+			if _, err = tx.ExecContext(ctx, "DROP TRIGGER IF EXISTS "+ident("protect_"+op+"_"+t.name)); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM recovery_pair"); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.paired = false
+	return nil
 }

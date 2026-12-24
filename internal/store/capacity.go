@@ -33,6 +33,9 @@ func migrateCapacity(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, capacitySchema+"CREATE INDEX IF NOT EXISTS events_workflow_candidates ON events(session_id,id) WHERE "+workflowEvidenceCandidates); err != nil {
 		return err
 	}
+	if err := migrateSensorCounts(ctx, tx); err != nil {
+		return err
+	}
 	var initialized bool
 	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM center_counts WHERE kind='total' AND name='events')").Scan(&initialized); err != nil || initialized {
 		return err
@@ -69,6 +72,25 @@ INSERT INTO center_event_hours
 		}
 	}
 	return nil
+}
+
+// The overview used to count every retained session for each registered
+// node on every scrape. Maintain the same sensor membership on the writer.
+func migrateSensorCounts(ctx context.Context, tx *sql.Tx) error {
+	var installed bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='center_sensor_insert')").Scan(&installed); err != nil || installed {
+		return err
+	}
+	const add = `INSERT INTO center_counts VALUES('sensor', NEW.sensor_id,1)
+ ON CONFLICT(kind,name) DO UPDATE SET total=total+1;`
+	const remove = `UPDATE center_counts SET total=total-1 WHERE kind='sensor' AND name=OLD.sensor_id;
+ DELETE FROM center_counts WHERE kind='sensor' AND name=OLD.sensor_id AND total=0;`
+	_, err := tx.ExecContext(ctx, `INSERT INTO center_counts SELECT 'sensor',sensor_id,COUNT(*) FROM sessions GROUP BY sensor_id;
+ CREATE TRIGGER center_sensor_insert AFTER INSERT ON sessions BEGIN `+add+` END;
+ CREATE TRIGGER center_sensor_delete AFTER DELETE ON sessions BEGIN `+remove+` END;
+ CREATE TRIGGER center_sensor_change AFTER UPDATE OF sensor_id ON sessions
+ WHEN OLD.sensor_id IS NOT NEW.sensor_id BEGIN `+remove+add+` END;`)
+	return err
 }
 
 func capacityTriggers() []string {
@@ -165,7 +187,7 @@ func dashboardCounts(ctx context.Context, tx *sql.Tx, now float64) (map[string]i
 		return nil, nil, err
 	}
 	counters["active"] = active
-	rows, err := tx.QueryContext(ctx, "SELECT kind,name,total FROM center_counts")
+	rows, err := tx.QueryContext(ctx, "SELECT kind,name,total FROM center_counts WHERE kind<>'sensor'")
 	if err != nil {
 		return nil, nil, err
 	}

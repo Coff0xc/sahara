@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
@@ -113,4 +114,125 @@ func TestWorkflowCanaryLoadAndRollbackEndsOldTasks(t *testing.T) {
 	}
 	interact("pilot", "2", a.BundleSHA256, job.List, document.Ticket, 409, "scenario_changed")
 	interact("pilot", "4", a.BundleSHA256, job.Open, "", 200, "find build artifact")
+}
+
+func TestEnterpriseGrayReleaseKeepsSitesIsolated(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "control.db"), strings.Repeat("k", 48))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	registry, err := nodes.New(db, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, nodeID := range []string{"stable", "pilot"} {
+		if _, err := registry.Create(ctx, nodes.CreateInput{ID: nodeID, Label: nodeID, ControlURL: "http://127.0.0.1:9000"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, changed, err := db.ChangePolicy(ctx, model.PolicyChange{
+			ExpectedVersion: 1, Mode: "adaptive", ChallengeEnabled: true, SamplePercent: 100, TTLSeconds: 600,
+		}, nodeID); err != nil || !changed {
+			t.Fatalf("policy: changed=%v err=%v", changed, err)
+		}
+	}
+	stamp := time.Now().UTC().AddDate(0, 0, -1)
+	clock := time.Date(stamp.Year(), stamp.Month(), stamp.Day(), 12, 0, 0, 0, time.UTC)
+	publish := func(site string, revision int) store.WorkflowRelease {
+		t.Helper()
+		spec, err := scenario.SynthesizeEnterprise(job.EnterpriseInput{
+			Version: job.EnterpriseVersion, Site: site, Organization: "Synthetic Deployment",
+			Template: "artifact-search", Industry: "software", Size: "medium", Region: "test", Language: "en",
+			Seed: uint64(revision), StartDate: clock.Format(time.DateOnly), TimeZone: "UTC",
+			BusinessDays: []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}, ScheduleDays: 1,
+			SnapshotMins: 6, MaxEvents: 10, PlacementUntil: clock.Add(48 * time.Hour),
+		}, revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bundle, err := scenario.Generate(spec, clock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest, err := scenario.BundleDigest(bundle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release, err := db.PublishWorkflow(ctx, spec, digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return release
+	}
+	assign := func(nodeID string, release store.WorkflowRelease, expected int, rollback bool) {
+		t.Helper()
+		assignment, err := db.AssignScenarioRelease(ctx, release.ScenarioID, nodeID, release.Revision, release.BundleSHA256, expected, rollback)
+		if err != nil || assignment.Applied || assignment.Version != expected+1 {
+			t.Fatalf("assignment: %+v %v", assignment, err)
+		}
+	}
+	load := func(nodeID string, release store.WorkflowRelease) {
+		t.Helper()
+		assignment, err := db.ReportScenarioWorkflowLoaded(ctx, release.ScenarioID, nodeID, release.Revision, release.BundleSHA256, release.WorkflowSHA256)
+		if err != nil || !assignment.Applied || assignment.Verified {
+			t.Fatalf("load: %+v %v", assignment, err)
+		}
+	}
+	type opened struct {
+		Ticket string
+		Object job.Object
+	}
+	open := func(nodeID, bundle, key string, want int) opened {
+		t.Helper()
+		engine := Engine{Store: db, NodeID: nodeID, MaxEvents: 200, clock: func() time.Time { return clock }}
+		result, err := engine.Interact(ctx, model.Observation{EventID: uuid.New(), SensorID: nodeID + "-http", Transport: "http",
+			SessionKey: strings.Repeat(key, 64), PeerRef: strings.Repeat("e", 24), Target: job.Open, Method: "GET",
+			Respond: true, WorkflowBundle: bundle}, "synthetic")
+		if err != nil || result.Status != want {
+			t.Fatalf("%s got %d want %d: %s (%v)", nodeID, result.Status, want, result.Body, err)
+		}
+		var value opened
+		if err := json.Unmarshal([]byte(result.Body), &value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+
+	stable := publish("stable-site", 1)
+	pilot := publish("pilot-site", 1)
+	next := publish("pilot-site", 2)
+	assign("stable", stable, 0, false)
+	load("stable", stable)
+	assign("pilot", pilot, 0, false)
+	load("pilot", pilot)
+	stableBefore := open("stable", stable.BundleSHA256, "a", 200)
+	pilotBefore := open("pilot", pilot.BundleSHA256, "a", 200)
+	if stableBefore.Object.ID == pilotBefore.Object.ID ||
+		stableBefore.Object.Business.ContentSHA256 == pilotBefore.Object.Business.ContentSHA256 {
+		t.Fatalf("two site assignments returned the same synthetic identity: %+v %+v", stableBefore, pilotBefore)
+	}
+	assign("pilot", next, 1, false)
+	if leaked := open("pilot", stable.BundleSHA256, "b", 409); leaked.Object.ID != "" || leaked.Ticket != "" {
+		t.Fatal("another site's bundle was admitted before the intended release loaded")
+	}
+	load("pilot", next)
+	pilotAfter := open("pilot", next.BundleSHA256, "c", 200)
+	if pilotAfter.Object.ID != pilotBefore.Object.ID || pilotAfter.Object.Generation != 2 ||
+		pilotAfter.Object.Business.ContentSHA256 == pilotBefore.Object.Business.ContentSHA256 {
+		t.Fatalf("pilot release did not change history in its own generation: %+v", pilotAfter)
+	}
+	if stillStable := open("stable", stable.BundleSHA256, "c", 200); stillStable.Object.Generation != 1 ||
+		stillStable.Object.Business.ContentSHA256 != stableBefore.Object.Business.ContentSHA256 {
+		t.Fatal("pilot release affected the stable site")
+	}
+	assign("pilot", pilot, 2, true)
+	load("pilot", pilot)
+	if rolledBack := open("pilot", pilot.BundleSHA256, "d", 200); rolledBack.Object.Generation != 3 ||
+		rolledBack.Object.Business.ContentSHA256 != pilotBefore.Object.Business.ContentSHA256 {
+		t.Fatal("rollback did not restore the old frozen facts in a fresh generation")
+	}
+	if old := open("pilot", pilot.BundleSHA256, "a", 409); old.Ticket != "" {
+		t.Fatal("rollback incorrectly reactivated an old task")
+	}
 }

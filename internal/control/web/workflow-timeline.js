@@ -20,6 +20,15 @@ const timelineLabels = {
     downstream_unavailable: "Downstream unavailable", object_unavailable: "Shared object unavailable",
     policy_changed: "Policy changed", scenario_changed: "Scenario changed", scenario_not_loaded: "Scenario not loaded",
     window_expired: "Task expired", user_stopped: "User stopped", not_sampled: "Outside sample",
+    businessRevision: "Business revision", snapshotAt: "Snapshot at", effectiveAt: "Effective at",
+    approved: "Approved", reapproved: "Approved again", withdrawn: "Withdrawn", expired: "Expired",
+    pending: "Pending", unavailable: "Unavailable", backup_snapshot: "Backup snapshot", live: "Live view",
+    business_revision_changed: "Business revision changed. List the available records again.",
+    business_object_unavailable: "Business object unavailable for preview.",
+    business_permission_unavailable: "The current inventory restricts this operation.",
+    business_snapshot_unavailable: "The current inventory has no available SSH snapshot.",
+    review_permission_unavailable: "The current inventory has no review receipt grant.",
+    handoff_revoked: "Handoff revoked", handoff_expired: "Handoff expired",
     review_reference_unavailable: "Reference unavailable", eligibility_unknown: "Eligibility unknown", showSession: "View task timeline",
   },
   zh: {
@@ -41,6 +50,15 @@ const timelineLabels = {
     downstream_unavailable: "下游不可用", object_unavailable: "共享对象不可用",
     policy_changed: "策略已变更", scenario_changed: "场景已变更", scenario_not_loaded: "场景未加载",
     window_expired: "任务已过期", user_stopped: "用户主动停止", not_sampled: "不在采样范围",
+    businessRevision: "业务修订", snapshotAt: "快照时间", effectiveAt: "生效时间",
+    approved: "已批准", reapproved: "重新批准", withdrawn: "已撤回", expired: "已过期",
+    pending: "等待发布", unavailable: "不可用", backup_snapshot: "备份快照", live: "实时视图",
+    business_revision_changed: "业务修订已变更，请重新列出可用记录。",
+    business_object_unavailable: "业务对象无法预览。",
+    business_permission_unavailable: "当前资产清单限制了这项操作。",
+    business_snapshot_unavailable: "当前资产清单没有可用的 SSH 快照。",
+    review_permission_unavailable: "当前资产清单没有评审回执权限。",
+    handoff_revoked: "交接已撤销", handoff_expired: "交接已过期",
     review_reference_unavailable: "引用不可用", eligibility_unknown: "资格未知", showSession: "查看任务时间线",
   },
 };
@@ -84,7 +102,10 @@ function workflowLocale(render = true) {
   workflowOptions($("workflow-stage"), [["", "all"], ...timelineStages.map(stage => [stage, stage])]);
   workflowOptions($("workflow-risk"), [["", "all"], ...["low", "medium", "high", "unknown"].map(risk => [risk, risk])]);
   workflowOptions($("workflow-gap"), [["", "all"], ...["any", "none", "retention_gap", "origin_unavailable", "retained_destination_missing"].map(gap => [gap, gap])]);
-  if (render) renderWorkflowTimeline();
+  if (render) {
+    renderWorkflowTimeline();
+    if (typeof renderCaseWorkspace === "function") renderCaseWorkspace();
+  }
 }
 
 function clearWorkflowTimeline() {
@@ -101,6 +122,7 @@ function clearWorkflowTimeline() {
 
 async function openWorkflowTimeline(session = "") {
   if (!state.token || state.tab !== "workflow" || document.hidden) return;
+  document.dispatchEvent(new Event("sahara:clear-case"));
   workflowLocale(false);
   timeline.session = session;
   timeline.index = null;
@@ -237,12 +259,26 @@ function renderWorkflowTrace(analysis) {
       metadata.append(workflowTimestamp(event.received_at));
       if (event.scenario_version && event.scenario_version !== task.scenario_version) metadata.append(node("small", event.scenario_version));
       if (event.failure) metadata.append(node("small", workflowText(event.failure)));
+      if (event.business) {
+        const { revision, view } = event.business;
+        metadata.append(node("small", `${workflowText("businessRevision")} ${revision} · ${workflowText(view.status)}`));
+        if (view.source === "backup_snapshot") {
+          metadata.append(node("small", `${workflowText("snapshotAt")} ${workflowTime(Date.parse(view.snapshot_at) / 1000)}`));
+        }
+        if (view.effective_at) {
+          metadata.append(node("small", `${workflowText("effectiveAt")} ${workflowTime(Date.parse(view.effective_at) / 1000)}`));
+        }
+      }
       card.append(heading, metadata);
       const actions = node("div", undefined, "workflow-event-actions");
       if (event.evidence_source === "behavior_marker") actions.append(workflowBadge("weakMarker", "weak"));
       for (const edge of outgoing.get(event.event_id) || []) {
         const verified = byRedemption.has(edge.destination_event_id);
-        actions.append(workflowBadge(verified ? "verified_reference" : edge.association === "issued_only" ? "issued_only" : "destination_missing", verified ? "verified" : "missing"));
+        if (edge.revoked_at) {
+          actions.append(workflowBadge("handoff_revoked", "missing"), workflowTimestamp(edge.revoked_at));
+        } else {
+          actions.append(workflowBadge(verified ? "verified_reference" : edge.association === "issued_only" ? "issued_only" : "destination_missing", verified ? "verified" : "missing"));
+        }
       }
       const upstream = byRedemption.get(event.event_id) || (event.stages.includes("issuance") && byReceiver.get(event.session_id));
       if (upstream) {
@@ -260,6 +296,9 @@ function renderWorkflowTrace(analysis) {
       const provenance = node("details", undefined, "workflow-provenance");
       provenance.append(node("summary", workflowText("provenance")),
         node("small", [event.evidence_source, event.node_id, event.sensor_id, event.event_id, event.scenario_version, event.risk_rule_version].filter(Boolean).join(" · ")));
+      if (typeof openInvestigationCase === "function" && validCaseID(event.event_id)) {
+        provenance.append(actionButton(caseText("open"), () => openInvestigationCase(event.event_id)));
+      }
       card.append(provenance);
       sequence.append(card);
     }

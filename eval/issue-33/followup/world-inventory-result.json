@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "source": "isolated_synthetic_execution",
+  "source_revision": "ac615546fc2812c652a882382280021aeb506ccb",
+  "binary_version": "sahara 2.14.0-dev",
+  "binary_sha256": "97c7ecc1589f71c6637bf37e53bc0b9d4d20f91248d67b61c520cd9ae1dd178b",
+  "scenario_id": "artifact-search-2ba890b93d0c",
+  "approvals": [
+    {
+      "scenario_revision": 2,
+      "inventory_revision": 1,
+      "sha256": "788386db8050e75ee193d71d46d29cd6ea057f7a1c10f9cf583ff908881b690e"
+    },
+    {
+      "scenario_revision": 3,
+      "inventory_revision": 2,
+      "sha256": "4dc1a0225c9ebab3edf58328f3e46b2cddb773844cead48a2b895076e1b4cb93"
+    }
+  ],
+  "changes": [
+    {
+      "kind": "asset_renamed",
+      "id": "asset-release",
+      "before": "artifact-repository",
+      "after": "build-repository"
+    },
+    {
+      "kind": "role_revoked",
+      "id": "role-backup",
+      "before": "backup-inspection"
+    },
+    {
+      "kind": "role_renamed",
+      "id": "role-review",
+      "before": "release-review",
+      "after": "artifact-review"
+    },
+    {
+      "kind": "permission_revoked",
+      "id": "role-review",
+      "before": "review_receipt"
+    },
+    {
+      "kind": "assignment_revoked",
+      "id": "asset-backup",
+      "related": "role-backup"
+    },
+    {
+      "kind": "dependency_removed",
+      "id": "asset-backup",
+      "related": "asset-index",
+      "before": "backs_up"
+    }
+  ],
+  "bundle_sha256": "1fa6e4592aa9e6f14aa1fcf6ba8155eb61ba6333ddc557beb2e7bd1eed96a0ac",
+  "checks": [
+    "deterministic_preview",
+    "approved_parent_chain",
+    "wrong_approval_rejected",
+    "two_frozen_imports",
+    "exact_inventory_diff",
+    "cross_site_refused",
+    "scenario_bundle_verified"
+  ]
+}

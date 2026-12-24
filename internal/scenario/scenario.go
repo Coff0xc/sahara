@@ -28,6 +28,7 @@ import (
 )
 
 const SchemaVersion = 1
+const MaxSpecBytes = 64 << 10
 
 var (
 	idPattern        = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
@@ -114,6 +115,11 @@ func (s Spec) Validate() error {
 	if s.Workflow != nil {
 		if err := s.Workflow.Validate(); err != nil {
 			return err
+		}
+		if enterprise := s.Workflow.Enterprise; enterprise != nil && enterprise.Inventory != nil {
+			if enterprise.Inventory.ScenarioID != s.ID || enterprise.Inventory.ScenarioRevision != s.Revision {
+				return errors.New("frozen inventory belongs to a different scenario revision")
+			}
 		}
 	}
 	if s.SchemaVersion != SchemaVersion || !ValidID(s.ID) || s.Revision < 1 || s.Revision > 1_000_000 {
@@ -404,7 +410,7 @@ func RenderBackup(b Bundle) ([]byte, error) {
 // DecodeSpec applies a bounded, strict schema to user-authored scenario JSON.
 func DecodeSpec(data []byte) (Spec, error) {
 	var s Spec
-	if len(data) > 32<<10 {
+	if len(data) > MaxSpecBytes {
 		return s, errors.New("scenario file is too large")
 	}
 	if err := CheckJSON(data); err != nil {

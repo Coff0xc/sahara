@@ -96,7 +96,15 @@ def inventory(database):
         return version, set(events)
 
 
-def rehearse(previous, current, lab):
+def capture_receipts(directory, receipts):
+    directory.mkdir(mode=0o700)
+    (directory / "receipts.json").write_text(json.dumps({
+        "version": 1, "scope": "lab", "pending_sources": [],
+        "receipts": [{"event_id": event, "state": state} for event, state in receipts],
+    }, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def rehearse(previous, current, lab, capture=None):
     original, upgraded, rollback = (lab / path for path in ("original", "upgraded", "rollback"))
     checkpoint, upgrade_input = lab / "checkpoint.db", lab / "upgrade-input.db"
     invoke(previous, lab, "init", "--output", lab / ".env")
@@ -138,6 +146,9 @@ def rehearse(previous, current, lab):
            environment={**LAB_ENV, "TRAP_AUDIT_KEY": "synthetic-wrong-key" * 3})
     require(not (wrong / "control.db").exists(), "wrong-key restore installed a database")
 
+    receipts = [
+        (before, "checkpointed"), (after_snapshot, "acknowledged"), (after_upgrade, "acknowledged"),
+    ]
     rollback_start = time.monotonic()
     native, exported = lab / "final-native.db", lab / "terminal-v15.db"
     invoke(current, lab, "backup", "--state-dir", upgraded, native)
@@ -161,6 +172,11 @@ def rehearse(previous, current, lab):
         require(inventory(rollback / "control.db")[1] == before_rollback | {resumed}, "restored center did not accept the original node")
         rollback_ready_ms = round((time.monotonic() - rollback_start) * 1000)
         cutover_rto_ms = round((time.monotonic() - cutover_started) * 1000)
+    if capture is not None:
+        for name, binary, state in (("upgrade", current, upgraded), ("rollback", previous, rollback)):
+            destination = capture / name
+            capture_receipts(destination, receipts)
+            invoke(binary, lab, "backup", "--state-dir", state, destination / "control.db")
     return {
         "previous_build": invoke(previous, lab, "version").stdout.strip(),
         "current_build": invoke(current, lab, "version").stdout.strip(),
@@ -190,10 +206,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--previous", required=True, type=Path)
     parser.add_argument("--current", required=True, type=Path)
+    parser.add_argument(
+        "--capture-receipts", type=Path, help="new private directory for offline acceptance evidence"
+    )
     args = parser.parse_args()
     previous, current = args.previous.resolve(), args.current.resolve()
+    capture = args.capture_receipts
+    if capture is not None:
+        capture = capture.resolve()
+        capture.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(prefix="sahara-rollback-") as path:
-        print(json.dumps(rehearse(previous, current, Path(path)), sort_keys=True))
+        print(json.dumps(rehearse(previous, current, Path(path), capture), sort_keys=True))
 
 
 if __name__ == "__main__":

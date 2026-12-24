@@ -1,0 +1,5 @@
+=== RUN   TestQueueReclaimsExpiredRoleLeaseAndFencesOldWorker
+    queue_test.go:90: expired lease reclaimed, stale completion fenced, independent clearance survived reopen, altered verdict rejected
+--- PASS: TestQueueReclaimsExpiredRoleLeaseAndFencesOldWorker (0.35s)
+=== RUN   TestSignedBusinessCheckpointDoesNotHideSubsequentGaps
+--- PASS: TestSignedBusinessCheckpointDoesNotHideSubsequentGaps (0.06s)

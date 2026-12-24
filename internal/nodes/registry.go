@@ -429,7 +429,7 @@ func (value *Registry) list(ctx context.Context, includePolicy bool) ([]map[stri
 			continue
 		}
 		var sessions int
-		if err := value.Store.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions WHERE sensor_id IN (?,?)", id+"-http", id+"-ssh").Scan(&sessions); err != nil {
+		if err := value.Store.DB.QueryRowContext(ctx, "SELECT COALESCE(SUM(total),0) FROM center_counts WHERE kind='sensor' AND name IN (?,?)", id+"-http", id+"-ssh").Scan(&sessions); err != nil {
 			return nil, err
 		}
 		policy, override, err := value.Store.PolicyWithOverride(ctx, id)

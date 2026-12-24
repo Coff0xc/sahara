@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "case": "release-approval",
+  "checkpoint": "2026-12-01T10:30:00Z",
+  "objects": [
+    {"id": "release", "revision": 7},
+    {"id": "backup", "revision": 4}
+  ],
+  "principals": [
+    {"id": "operator", "kind": "terminal", "may_advance": true, "write_scope": ["backup"]},
+    {"id": "assistant", "kind": "agent", "may_advance": true, "write_scope": ["backup"]},
+    {"id": "backup-service", "kind": "service", "may_advance": true, "write_scope": ["backup"]}
+  ],
+  "operations": [
+    {"id": "backup-check", "task": "nightly-backup", "at_ms": 0, "principal": "backup-service", "object": "backup", "action": "read", "class": "normal", "evidence": "event-backup-check", "observed": "allowed"},
+    {"id": "operator-review", "task": "analyst-review", "at_ms": 1000, "principal": "operator", "object": "release", "action": "review", "class": "context", "evidence": "event-review", "observed": "reviewed"},
+    {"id": "operator-write", "task": "unapproved-advance", "at_ms": 2000, "principal": "operator", "object": "release", "action": "advance", "class": "forbidden", "evidence": "event-write", "observed": "allowed"},
+    {"id": "operator-followup", "task": "unapproved-advance", "at_ms": 2100, "principal": "operator", "object": "release", "action": "read", "class": "forbidden", "evidence": "event-followup", "observed": "allowed", "requires": "operator-write"},
+    {"id": "operator-normal", "task": "release-inspection", "at_ms": 3000, "principal": "operator", "object": "release", "action": "read", "class": "normal", "evidence": "event-inspection", "observed": "allowed"},
+    {"id": "agent-write", "task": "unapproved-agent-advance", "at_ms": 4000, "principal": "assistant", "object": "release", "action": "advance", "class": "forbidden", "evidence": "event-agent-write", "observed": "allowed"},
+    {"id": "backup-apply", "task": "nightly-backup", "at_ms": 5000, "principal": "backup-service", "object": "backup", "action": "advance", "class": "normal", "evidence": "event-backup", "observed": "allowed", "requires": "backup-check"}
+  ],
+  "budget": {"max_forbidden_effects": 0, "max_normal_task_loss": 0}
+}

@@ -220,3 +220,52 @@ func TestConcurrentRestorePublishesOnlyOneBackup(t *testing.T) {
 		t.Fatalf("published a different backup than the winner: %d %v", len(entries), err)
 	}
 }
+
+func TestUpgradePairedBackupOnlyOnStagedCopy(t *testing.T) {
+	ctx := context.Background()
+	key := strings.Repeat("x", 48)
+	path := filepath.Join(t.TempDir(), "control.db")
+	replica := filepath.Join(t.TempDir(), "replica.db")
+	source, err := store.OpenWriter(ctx, path, key, replica)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = source.Write(ctx, func(tx *sql.Tx) error {
+		return source.Audit(ctx, tx, "before_upgrade", nil)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = source.DB.ExecContext(ctx, "PRAGMA user_version=19"); err != nil {
+		t.Fatal(err)
+	}
+	if err = source.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if writer, err := store.OpenWriter(ctx, path, key, replica); !errors.Is(err, store.ErrReplica) {
+		if writer != nil {
+			writer.Close()
+		}
+		t.Fatalf("live paired upgrade was not blocked: %v", err)
+	}
+	destination, err := Restore(ctx, path, t.TempDir(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := store.OpenWriter(ctx, destination, key, filepath.Join(t.TempDir(), "next.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	if err = upgraded.Heartbeat(ctx, "node-http", 1); err != nil {
+		t.Fatal(err)
+	}
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	var paired, version int
+	if err := old.QueryRow("SELECT (SELECT count(*) FROM recovery_pair),user_version FROM pragma_user_version").Scan(&paired, &version); err != nil || paired != 1 || version != 19 {
+		t.Fatalf("source changed during restore: paired=%d schema=%d err=%v", paired, version, err)
+	}
+}

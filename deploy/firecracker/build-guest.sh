@@ -105,6 +105,7 @@ passwd -l ubuntu
 echo 'deploy ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/deploy
 chmod 440 /etc/sudoers.d/deploy
 systemctl enable ssh nginx rsyslog orchard-app orchard-cms sahara-guest postgresql || true
+systemctl enable sahara-guest-case.service
 systemctl disable serial-getty@ttyS0 || true
 INNER
 }

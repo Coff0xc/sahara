@@ -47,7 +47,7 @@ sahara trial restore --input "$TRIAL_BACKUP" --state-dir "$TRIAL_RESTORE_DIR"
 - 上线前由值班负责人记录可接受的 RPO 和 RTO。正常断线恢复目标为已持久入队的记录无丢失。备份回退的 RPO 上界受最近可用备份、快照间隔、异地保留和已从队列确认删除的事件共同约束。用独立传感器或入口清单量化检查点后的缺口。需要零丢失切换时先停接并核对最终一致检查点。
 - 将缺失的检查点、已确认事件与快照不一致、证据无法验证、旧版拒绝、中心无法接受原节点或无法确定丢失窗口列为人工介入条件。保留原数据和审计记录，使用新目录重试。
 
-A failed schema, key, integrity or evidence-binding check blocks cutover. Keep both recovery and original state available for human review. Measure RTO until the restored system accepts traffic and its queues reconcile. Measure RPO from the verified checkpoint and account for acknowledged events absent after rollback. A short lab result does not establish a production service objective.
+A failed schema, key, integrity or evidence-binding check blocks cutover. Keep both recovery and original state available for human review. Measure RTO until the restored system accepts traffic and its queues reconcile. Measure RPO from the verified checkpoint and account for acknowledged events absent after rollback. A short lab result does not establish a production service objective. For an independently captured event cohort, check the restored backup against the [offline receipt ledger](../eval/recovery/README.md).
 
 ## 4. 值班验收清单 / Cutover checklist
 
@@ -75,9 +75,13 @@ sahara control-recovery-verify --database "$RESTORE_DIR/control.db"
 
 5. 校验后用新的独立副本路径重新配对。原副本保留到核对结束。若仅副本故障且主库经核对完整，停写后在主库执行 `backup`，按第 3 节用该终态快照恢复到空目录，再配对。恢复会更换 SIEM 流 ID，重新建立游标并按事件 ID 去重。逐节点核对退避、积压、拒收和已确认事件清单。此处没有自动主备切换。
 
+## 合并分支后升级至 schema 22
+
+两条开发线曾复用 schema 19。凭据归属、签名案件和工作流索引需按实际表结构补齐。先停写，记录节点积压并用原版备份。旧版已配对的主库会拒绝直接升级。使用新版 `restore` 把经过验证的主库备份恢复到空目录，旧配对保护仅在私有还原副本上解除。仅有旧版同步副本时，先用配套旧版还原并校验，再生成主库备份。保留原始两卷和匹配的旧二进制。确认审计、证据、会话与确认清单一致，再为新主库指定全新副本目录，检查就绪状态，最后恢复节点补传。禁止让旧写入进程连接新库。
+
 ## 6. 计划回退到 schema 15
 
-适用范围为源 schema 19 和已演练的 schema 15 旧版。升级前保留真实的旧库检查点。回退前关闭外部接入，停止任务调度与网关，等待通知完结，核对每个节点的积压、死信、确认 ID 和密钥。排空或隔离新版队列，尤其是旧版无法解析的 `disclosures`。停止中心进程后取得终态快照。在受限目录执行，原 `TRAP_AUDIT_KEY` 通过环境注入。
+适用范围为源 schema 22 和已演练的 schema 15 旧版。升级前保留真实的旧库检查点。回退前关闭外部接入，停止任务调度与网关，等待通知完结，核对每个节点的积压、死信、确认 ID 和密钥。排空或隔离新版队列，尤其是旧版无法解析的 `disclosures`。停止中心进程后取得终态快照。在受限目录执行，原 `TRAP_AUDIT_KEY` 通过环境注入。
 
 ```sh
 sahara backup --state-dir "$QUIESCED_STATE" "$FINAL_NATIVE"

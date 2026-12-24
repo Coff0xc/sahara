@@ -1,0 +1,29 @@
+{
+  "build": "sahara 2.14.0-dev",
+  "passed": [
+    "historical",
+    "healthy",
+    "no_mcp",
+    "mcp_restored",
+    "sample_20",
+    "sample_0",
+    "published_scenario",
+    "enterprise_scenarios",
+    "inventory_rollout"
+  ],
+  "rolling_calendar": {
+    "day_offset": 20,
+    "generation": 1,
+    "revision": 83,
+    "edition": 62,
+    "status": "reapproved",
+    "source_event": "080e8bcb240b1ccfe1af3d0ccaed9dcc6c413901ed2e7852fe8a08e17b452ae9",
+    "client_matrix": [
+      "http-urllib",
+      "ssh-paramiko-exec",
+      "ssh-paramiko-pty",
+      "mcp-urllib",
+      "mcp-http-client"
+    ]
+  }
+}

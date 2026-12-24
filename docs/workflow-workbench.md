@@ -27,3 +27,5 @@ A check is a navigation, filter selection or reverse-link activation. Timing beg
 | Enterprise acceptance still needed | Named investigator and export roles with identity-provider integration, tenant-level evidence isolation, tested residency and retention policies, measured load and recovery objectives, and an end-to-end accessibility assessment |
 
 The timeline requires center administrator access across its workspace. Organizations that need identity-aware or tenant-scoped access should include those controls in deployment acceptance before broad access is granted. Use the existing [management API](management-api.md) and [scenario compiler](scenario-compiler.md) documentation for access and recovery procedures.
+
+Expand an event's provenance to [open an investigation case](investigation-cases.md), review evidence associations and download a signed, redacted snapshot. The case view follows the selected timeline language.

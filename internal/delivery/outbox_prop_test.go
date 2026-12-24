@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -22,8 +23,8 @@ func TestPropertyPutIsIdempotentAndRespectsCapacity(t *testing.T) {
 	}
 	duplicate := first
 	duplicate.Evidence = "mutated-payload"
-	if err := outbox.Put(ctx, duplicate); err != nil {
-		t.Fatal(err)
+	if err := outbox.Put(ctx, duplicate); !errors.Is(err, ErrObservationConflict) {
+		t.Fatalf("conflicting retry must be rejected: %v", err)
 	}
 	got, found, err := outbox.Next(ctx, OrdinaryLane, time.Now())
 	if err != nil || !found || got.Evidence != "original-payload" {

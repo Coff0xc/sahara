@@ -26,7 +26,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 19
+const SchemaVersion = 22
 
 const schema = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -124,6 +124,7 @@ type Store struct {
 	paired         bool
 	replica        *replica
 	ingest         ingestQueue
+	observations   observationStatements
 	summary        summaryCache
 	writeMu        sync.Mutex
 	lockWaitNanos  atomic.Uint64
@@ -166,6 +167,16 @@ type Existing struct {
 }
 
 func Open(ctx context.Context, path, auditKey string) (*Store, error) {
+	return openStore(ctx, path, auditKey, false)
+}
+
+// OpenStagedBackup upgrades a private restore copy. A live paired primary
+// must keep its original guards and manifest until cutover.
+func OpenStagedBackup(ctx context.Context, path, auditKey string) (*Store, error) {
+	return openStore(ctx, path, auditKey, true)
+}
+
+func openStore(ctx context.Context, path, auditKey string, staged bool) (*Store, error) {
 	if strings.TrimSpace(path) == "" || auditKey == "" {
 		return nil, errors.New("database path and audit key are required")
 	}
@@ -190,14 +201,18 @@ func Open(ctx context.Context, path, auditKey string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(8)
-	db.SetMaxIdleConns(4)
+	db.SetMaxIdleConns(8)
 	db.SetConnMaxLifetime(time.Hour)
 	if err := db.PingContext(ctx); err != nil {
 		db.Close()
 		return nil, err
 	}
 	value := &Store{DB: db, Path: path, AuditKey: []byte(auditKey)}
-	if err := value.initialize(ctx); err != nil {
+	if err := value.initialize(ctx, staged); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := value.prepareObservations(ctx); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -208,7 +223,7 @@ func Open(ctx context.Context, path, auditKey string) (*Store, error) {
 	return value, nil
 }
 
-func (value *Store) initialize(ctx context.Context) error {
+func (value *Store) initialize(ctx context.Context, staged bool) error {
 	var version int
 	if err := value.DB.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
@@ -216,12 +231,24 @@ func (value *Store) initialize(ctx context.Context) error {
 	if version < 0 || version > SchemaVersion {
 		return fmt.Errorf("unsupported database schema %d (maximum %d); use the matching release or restore a pre-upgrade backup", version, SchemaVersion)
 	}
-	if version == SchemaVersion {
+	var hasPairTable bool
+	if err := value.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='recovery_pair')").Scan(&hasPairTable); err != nil {
+		return err
+	}
+	if hasPairTable || version == SchemaVersion {
 		if err := value.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM recovery_pair)").Scan(&value.paired); err != nil {
 			return err
 		}
-		if value.paired {
+	}
+	if value.paired {
+		if version == SchemaVersion {
 			return nil
+		}
+		if !staged {
+			return fmt.Errorf("%w: restore a verified schema %d backup into an empty directory before upgrading the paired store", ErrReplica, version)
+		}
+		if err := value.detachRestoredPair(ctx); err != nil {
+			return err
 		}
 	}
 	if _, err := value.DB.ExecContext(ctx, schema+pairSchema); err != nil {
@@ -321,7 +348,7 @@ func (value *Store) initialize(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, handoffSchema+riskSchema+scenarioWorkflowSchema+notificationPolicySchema+credentialSchema); err != nil {
+		if _, err = tx.ExecContext(ctx, handoffSchema+riskSchema+scenarioWorkflowSchema+notificationPolicySchema+credentialSchema+handoffRevocationSchema+caseSchema+caseAdvisoryReviewSchema); err != nil {
 			return err
 		}
 		// UNIQUE(session_id,seq) already provides an identical ordered index.
@@ -376,6 +403,7 @@ func (value *Store) Close() error {
 	}
 	value.writeMu.Lock()
 	defer value.writeMu.Unlock()
+	value.observations.close()
 	if value.replica != nil {
 		if err := value.replica.writer.Close(); err != nil && !errors.Is(err, sql.ErrConnDone) {
 			return errors.Join(err, value.DB.Close())
@@ -619,9 +647,7 @@ func (value *Store) ChangePolicy(ctx context.Context, change model.PolicyChange,
 func (value *Store) SessionTx(ctx context.Context, tx *sql.Tx, sensorID, sessionKey string) (Session, bool, error) {
 	var result Session
 	var signals, targets string
-	err := tx.QueryRowContext(ctx, `SELECT id,sensor_id,session_key,peer_ref,transport,first_seen,last_seen,
-      steps,state,score,classification,signals,cwd,canary,targets,correlation_key,key_scheme FROM sessions
-      WHERE sensor_id=? AND session_key=?`, sensorID, sessionKey).Scan(
+	err := tx.StmtContext(ctx, value.observations.session).QueryRowContext(ctx, sensorID, sessionKey).Scan(
 		&result.ID, &result.SensorID, &result.SessionKey, &result.PeerRef, &result.Transport,
 		&result.FirstSeen, &result.LastSeen, &result.Steps, &result.State, &result.Score,
 		&result.Classification, &signals, &result.CWD, &result.Canary, &targets, &result.CorrelationKey, &result.KeyScheme)
@@ -649,13 +675,7 @@ func (value *Store) SaveSession(ctx context.Context, tx *sql.Tx, session Session
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO sessions(id,sensor_id,session_key,peer_ref,transport,
-      first_seen,last_seen,steps,state,score,classification,signals,cwd,canary,targets,correlation_key,key_scheme)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-      last_seen=excluded.last_seen,steps=excluded.steps,state=excluded.state,score=excluded.score,
-      classification=excluded.classification,signals=excluded.signals,cwd=excluded.cwd,targets=excluded.targets,
-      correlation_key=CASE WHEN sessions.correlation_key='' THEN excluded.correlation_key ELSE sessions.correlation_key END,
-      key_scheme=CASE WHEN sessions.key_scheme='' THEN excluded.key_scheme ELSE sessions.key_scheme END`,
+	_, err = tx.StmtContext(ctx, value.observations.saveSession).ExecContext(ctx,
 		session.ID, session.SensorID, session.SessionKey, session.PeerRef, session.Transport,
 		session.FirstSeen, session.LastSeen, session.Steps, session.State, session.Score,
 		session.Classification, string(signals), session.CWD, session.Canary, string(targets), session.CorrelationKey, session.KeyScheme)
@@ -664,15 +684,14 @@ func (value *Store) SaveSession(ctx context.Context, tx *sql.Tx, session Session
 
 func (value *Store) CountEvents(ctx context.Context, tx *sql.Tx) (int, error) {
 	var count int
-	err := tx.QueryRowContext(ctx, "SELECT total FROM center_counts WHERE kind='total' AND name='events'").Scan(&count)
+	err := tx.StmtContext(ctx, value.observations.count).QueryRowContext(ctx).Scan(&count)
 	return count, err
 }
 
 func (value *Store) ExistingEvent(ctx context.Context, tx *sql.Tx, eventID string) (Existing, bool, error) {
 	var result Existing
 	var response string
-	err := tx.QueryRowContext(ctx, `SELECT e.response,s.sensor_id,s.session_key,COALESCE(r.fingerprint,''),e.llm_done
-      FROM events e JOIN sessions s ON s.id=e.session_id LEFT JOIN requests r ON r.event_id=e.id WHERE e.id=?`, eventID).Scan(
+	err := tx.StmtContext(ctx, value.observations.existing).QueryRowContext(ctx, eventID).Scan(
 		&response, &result.SensorID, &result.SessionKey, &result.Fingerprint, &result.NarrativeDone)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Existing{}, false, nil
@@ -683,20 +702,19 @@ func (value *Store) ExistingEvent(ctx context.Context, tx *sql.Tx, eventID strin
 
 func (value *Store) InsertEvent(ctx context.Context, tx *sql.Tx, event Event, fingerprint, nodeID, envelope, sourceRef string) error {
 	signals, _ := json.Marshal(event.Signals)
-	_, err := tx.ExecContext(ctx, `INSERT INTO events(id,session_id,seq,created,target,method,signals,state,score,response,llm_done,credential_id,placement_id)
-      VALUES(?,?,?,?,?,?,?,?,?,?,0,?,?)`, event.ID, event.SessionID, event.Seq, event.Created,
+	_, err := tx.StmtContext(ctx, value.observations.event).ExecContext(ctx, event.ID, event.SessionID, event.Seq, event.Created,
 		event.Target, event.Method, string(signals), event.State, event.Score, string(event.Response), event.CredentialID, event.PlacementID)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO requests(event_id,fingerprint) VALUES(?,?)", event.ID, fingerprint); err != nil {
+	if _, err := tx.StmtContext(ctx, value.observations.request).ExecContext(ctx, event.ID, fingerprint); err != nil {
 		return err
 	}
 	if err := insertCredentialLinks(ctx, tx, event); err != nil {
 		return err
 	}
 	if envelope != "" && nodeID != "" {
-		_, err = tx.ExecContext(ctx, "INSERT INTO event_evidence(event_id,node_id,sealed,source_ref) VALUES(?,?,?,?)",
+		_, err = tx.StmtContext(ctx, value.observations.evidence).ExecContext(ctx,
 			event.ID, nodeID, envelope, sourceRef)
 	}
 	if err == nil && event.CommandRef != "" {

@@ -1,0 +1,35 @@
+{
+  "stages": [
+    "historical",
+    "healthy",
+    "no_mcp",
+    "mcp_restored",
+    "sample_20",
+    "sample_0",
+    "published_scenario",
+    "enterprise_scenarios",
+    "inventory_rollout"
+  ],
+  "role_queue": {
+    "roles": [
+      "architect",
+      "observer",
+      "investigator",
+      "intelligence",
+      "defender",
+      "auditor"
+    ],
+    "processes": 6,
+    "case_sha256": "1a9d1d76095eb453f88d1f2ff297b99c2a738d2f315294ddb11b4ffc538284fe",
+    "auditor_unavailable_state": "pending",
+    "result": "vetoed",
+    "reasons": [
+      "single_business_source"
+    ],
+    "persisted_proposal_sha256": "c303b61c03ba357c982b29beefc8136409ae25fc56a4ff0b8c93f157e9ab50b9"
+  },
+  "durable_regression": {
+    "checkpoint_sha256": "d56f671601eb57aea1532fd019afe45320647a6c9d6d303009aa94412fa376f7",
+    "branches_replayed_twice": 4
+  }
+}

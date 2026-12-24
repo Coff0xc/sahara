@@ -14,8 +14,8 @@ import (
 
 // The revision is transactional, so rollbacks, maintenance and other writers
 // cannot leave readers with a newer result than their SQLite read snapshot.
-// Only Summary is cached. Retention gaps, identities, risk and full task
-// details are always reconstructed from the requested snapshot.
+// The summary and the last requested timeline page share this revision.
+// Full task details are always reconstructed from the requested snapshot.
 func migrateWorkflowSummary(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS workflow_revision(
  id INTEGER PRIMARY KEY CHECK(id=1), generation INTEGER NOT NULL);
@@ -28,25 +28,43 @@ func migrateWorkflowSummary(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, stmt)
 		return err
 	}
+	// Replace the old event triggers when migrating databases that only
+	// cached summary counts. Even an ordinary event can change a gap.
+	if _, err := tx.ExecContext(ctx, `DROP TRIGGER IF EXISTS refresh_events_INSERT;
+ DROP TRIGGER IF EXISTS refresh_events_DELETE;`); err != nil {
+		return err
+	}
+	inTimeline := func(session string) string {
+		return "EXISTS(SELECT 1 FROM events INDEXED BY events_workflow_candidates WHERE session_id=" + session + " AND (" + workflowEvidenceCandidates + "))"
+	}
 	for _, op := range []string{"INSERT", "UPDATE", "DELETE"} {
-		for _, table := range []string{"alerts", "workflow_handoffs", "ssh_lifecycle", "ssh_connections"} {
+		for _, table := range []string{"alerts", "workflow_handoffs", "workflow_handoff_revocations", "ssh_lifecycle", "ssh_connections"} {
 			if err := bump(table, op, ""); err != nil {
 				return err
 			}
 		}
-		when := ""
+		when, riskWhen := "", ""
 		if op != "UPDATE" {
 			prefix := "NEW."
 			if op == "DELETE" {
 				prefix = "OLD."
 			}
-			when = "WHEN " + qualifiedWorkflowPredicate(workflowEvidenceCandidates, prefix)
+			when = "WHEN " + qualifiedWorkflowPredicate(workflowEvidenceCandidates, prefix) + " OR " + inTimeline(prefix+"session_id")
+			riskWhen = "WHEN EXISTS(SELECT 1 FROM events WHERE id=" + prefix + "event_id AND (" + workflowEvidenceCandidates + "))"
+		}
+		if err := bump("event_risk", op, riskWhen); err != nil {
+			return err
 		}
 		if err := bump("events", op, when); err != nil {
 			return err
 		}
 	}
-	return bump("sessions", "UPDATE OF transport,sensor_id,session_key,id", "")
+	if err := bump("sessions", "UPDATE OF transport,sensor_id,session_key,id", ""); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "CREATE TRIGGER IF NOT EXISTS refresh_timeline_steps AFTER UPDATE OF steps ON sessions WHEN NEW.steps<>OLD.steps AND "+inTimeline("NEW.id")+
+		" BEGIN UPDATE workflow_revision SET generation=generation+1 WHERE id=1; END")
+	return err
 }
 
 type summaryCache struct {

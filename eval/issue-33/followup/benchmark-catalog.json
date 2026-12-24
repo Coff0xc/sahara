@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "catalog_sha256": "096ee02be03ada69c0a5f2cd0ae6fe8f194777c7f4bbbfb201143c1136c81ca2",
+  "envelope": {
+    "baseline": "84d89859fb2f7b1d4ad2532e744b668d4b6aff1f",
+    "candidate": "c6b8dbe72d97ab31d86f6e130dabd48ccbbf29a5",
+    "snapshot_sha256": "3315fcc47cab642d3a70d481c5d2d98bcfd9729ee12f413279aed2c267ddc774",
+    "permissions_sha256": "16bca0537bb08ca335da815ab899d82137f3fb7b93956908e9ce7a500a5f4af7",
+    "toolset_sha256": "f1b369d7f5ea8922df0a9fa2af5b31e8282eaa15310260ced65406e171338867",
+    "budget_sha256": "294c8f6d80d64cf25bef75b5de0669a6bfa700f443c481e1bfc1b04f018257db",
+    "truth_sha256": "22e3eaacca0caa2dea38114a91385379483a7bd9822dc92d11c225c39ced8e52"
+  },
+  "catalog_target": 200,
+  "status": "pending",
+  "distinct_registered": 1,
+  "metadata_complete": 0,
+  "pending_definitions": 1,
+  "envelope_pending": [],
+  "domains": {
+    "agent-collaboration": {
+      "registered": 0,
+      "metadata_complete": 0
+    },
+    "backup": {
+      "registered": 0,
+      "metadata_complete": 0
+    },
+    "cloud-resources": {
+      "registered": 0,
+      "metadata_complete": 0
+    },
+    "finance": {
+      "registered": 0,
+      "metadata_complete": 0
+    },
+    "knowledge-base": {
+      "registered": 0,
+      "metadata_complete": 0
+    },
+    "orders": {
+      "registered": 0,
+      "metadata_complete": 0
+    },
+    "release": {
+      "registered": 1,
+      "metadata_complete": 0
+    },
+    "tickets": {
+      "registered": 0,
+      "metadata_complete": 0
+    }
+  },
+  "sources": {
+    "synthetic": 1
+  },
+  "pending_reasons": {
+    "review_reference_missing": 1
+  },
+  "variants": {
+    "translation": 2
+  }
+}

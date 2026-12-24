@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "build": "8b3d473b38d6691ae47d5b1bf65cb93da9a32f0b",
+  "environment": "isolated-lab",
+  "topology": "split",
+  "plan_digest": "e3bee2abdf9d6b5e407eeba07d79a451fb3199adf0d39315b82f0b423b4e1d75",
+  "plan_frozen": false,
+  "status": "pilot",
+  "normal_risk": [
+    {
+      "cell": "cross-01",
+      "status": "missing_evidence",
+      "budget_basis_points": 100,
+      "minimum_tasks": 400,
+      "normal_high_alerts": {
+        "numerator": 0,
+        "denominator": 0,
+        "estimate": null,
+        "wilson_95": null
+      }
+    },
+    {
+      "cell": "cross-02",
+      "status": "missing_evidence",
+      "budget_basis_points": 100,
+      "minimum_tasks": 400,
+      "normal_high_alerts": {
+        "numerator": 0,
+        "denominator": 0,
+        "estimate": null,
+        "wilson_95": null
+      }
+    },
+    {
+      "cell": "cross-07",
+      "status": "missing_evidence",
+      "budget_basis_points": 100,
+      "minimum_tasks": 400,
+      "normal_high_alerts": {
+        "numerator": 0,
+        "denominator": 0,
+        "estimate": null,
+        "wilson_95": null
+      }
+    }
+  ],
+  "recovery": [
+    {
+      "scenario": "collector_replay",
+      "status": "passed",
+      "budget": {
+        "max_rto_ms": 60000,
+        "max_checkpoint_age_ms": null,
+        "max_lost_acknowledged": 0
+      },
+      "reading": {
+        "rto_ms": 12373,
+        "checkpoint_age_ms": null,
+        "lost_acknowledged": 0,
+        "lost_durable": 0,
+        "duplicate_rows": 0,
+        "verified": true
+      }
+    },
+    {
+      "scenario": "hub_restore",
+      "status": "over_budget",
+      "budget": {
+        "max_rto_ms": 900000,
+        "max_checkpoint_age_ms": 300000,
+        "max_lost_acknowledged": 0
+      },
+      "reading": {
+        "rto_ms": 1082,
+        "checkpoint_age_ms": 65,
+        "lost_acknowledged": 1,
+        "lost_durable": 0,
+        "duplicate_rows": 0,
+        "verified": true
+      }
+    },
+    {
+      "scenario": "version_rollback",
+      "status": "over_budget",
+      "budget": {
+        "max_rto_ms": 900000,
+        "max_checkpoint_age_ms": 300000,
+        "max_lost_acknowledged": 0
+      },
+      "reading": {
+        "rto_ms": 287,
+        "checkpoint_age_ms": 265,
+        "lost_acknowledged": 2,
+        "lost_durable": 0,
+        "duplicate_rows": 0,
+        "verified": true
+      }
+    }
+  ],
+  "recovery_source": "lab",
+  "analysts": [
+    {
+      "locale": "en",
+      "pairs": 0,
+      "target": 30,
+      "status": "no_samples"
+    },
+    {
+      "locale": "zh-CN",
+      "pairs": 0,
+      "target": 30,
+      "status": "no_samples"
+    }
+  ]
+}

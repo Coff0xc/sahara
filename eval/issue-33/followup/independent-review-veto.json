@@ -1,0 +1,18 @@
+{
+  "roles": [
+    "architect",
+    "observer",
+    "investigator",
+    "intelligence",
+    "defender",
+    "auditor"
+  ],
+  "observed_independent_business_sources": 1,
+  "result": "vetoed",
+  "reasons": [
+    "single_business_source"
+  ],
+  "proposal_sha256": "ea6545ce67e636e10f32c72e8c2608b25ec19b0496c7bdccbba3dc5ae77b85ea",
+  "same_signer_rejected": true,
+  "altered_audit_rejected": true
+}

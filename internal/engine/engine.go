@@ -40,6 +40,7 @@ type Engine struct {
 	Persona        persona.Persona
 	NodeID         string
 	HandoffFailure func(node, protocol string) string
+	clock          func() time.Time
 }
 
 func (value *Engine) Interact(ctx context.Context, obs model.Observation, sourceRef string) (model.Reply, error) {
@@ -69,6 +70,12 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 		return eligible && policy.Mode == "adaptive" && job.SampleBucket(obs.SessionKey) < policy.SamplePercent
 	}
 	err = value.Store.Ingest(ctx, func(tx *sql.Tx) error {
+		clock := value.clock
+		if clock == nil {
+			clock = time.Now
+		}
+		at := clock()
+		now := model.Epoch(at)
 		isJob := job.Target(string(obs.Target))
 		isReceipt := obs.Target == job.Receipt
 		var deployment store.WorkflowDeployment
@@ -124,7 +131,7 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 					if err != nil {
 						return err
 					}
-					if object, found := job.ReadObject(reply.Body); found && object.Expires <= model.Epoch(time.Now()) {
+					if object, found := job.ReadObject(reply.Body); found && object.Expires <= now {
 						id := reply.SessionID
 						reply = workflowError("window_expired")
 						reply.SessionID = id
@@ -141,7 +148,7 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 					return nil
 				}
 				if isReceipt {
-					valid, err := store.RetainedHandoff(ctx, tx, obs.EventID.String(), value.NodeID, handoffScope(policy, deployment), model.Epoch(time.Now()))
+					valid, err := store.RetainedHandoff(ctx, tx, obs.EventID.String(), value.NodeID, store.HandoffScope(policy, deployment), now)
 					if err != nil {
 						return err
 					}
@@ -193,7 +200,6 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 			return err
 		}
 		narrate = shouldNarrate(policy)
-		now := model.Epoch(time.Now())
 		session, exists, err := value.Store.SessionTx(ctx, tx, obs.SensorID, obs.SessionKey)
 		if err != nil {
 			return err
@@ -234,11 +240,14 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 			reply = workflowError(code)
 		}
 		if reply.Status == 0 && (isReceipt || obs.HandoffProof != "") {
-			redeemed, fromHTTP, err := value.redeemHandoff(ctx, tx, obs, policy, session, now, deployment)
+			redeemed, fromHTTP, failure, err := value.redeemHandoff(ctx, tx, obs, policy, session, now, deployment)
 			if err != nil {
 				return err
 			}
 			if !redeemed {
+				if failure != "" {
+					incoming = append(incoming, failure)
+				}
 				id := session.ID
 				reply = handoffError()
 				reply.SessionID = id
@@ -260,6 +269,7 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 				reply = model.Reply{Status: 200, Body: string(receipt), MediaType: "application/json", Source: "rules"}
 				incoming = append(incoming, job.MCPJoined)
 				if hasObject {
+					object = projectWorkflowObject(object, deployment, "mcp", at)
 					if err := attachWorkflowObject(&reply, object); err != nil {
 						return err
 					}
@@ -283,7 +293,7 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 			local := !contains(session.Signals, job.SSHJoined)
 			if !hasObject && local {
 				object, hasObject = own, true
-				if contains(session.Signals, job.Revised) {
+				if deployment.Definition.Enterprise == nil && contains(session.Signals, job.Revised) {
 					object.Revision = 2
 				}
 			}
@@ -294,8 +304,18 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 				reply, derived, window = workflowError("window_expired"), nil, ""
 			}
 			if hasObject && workflowObjectVisible(reply, derived) {
-				if object.ID == own.ID && contains(derived, job.Revised) {
+				object = projectWorkflowObject(object, deployment, obs.Transport, at)
+				if object.Business == nil && object.ID == own.ID && contains(derived, job.Revised) {
 					object.Revision = 2
+				}
+				if object.Business != nil {
+					reply, derived, err = enterpriseDecision(ctx, tx, obs, session.ID, reply, derived, object)
+					if err != nil {
+						return err
+					}
+					if !workflowObjectVisible(reply, derived) {
+						window = ""
+					}
 				}
 				if err := attachWorkflowObject(&reply, object); err != nil {
 					return err
@@ -451,7 +471,7 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 			_ = json.Unmarshal([]byte(reply.Body), &replyOutcome)
 		}
 		decision := risk.Assess(event.ID, reply.Status, replyOutcome.Status, eventSignalNames)
-		if err := store.StoreEventRiskTx(ctx, tx, event.ID, decision); err != nil {
+		if err := value.Store.StoreEventRiskTx(ctx, tx, event.ID, decision); err != nil {
 			return err
 		}
 		if handoff != nil {

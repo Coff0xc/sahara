@@ -1,0 +1,26 @@
+{
+  "browser": "156.0.8078.79",
+  "scripted": true,
+  "results": [
+    {
+      "mode": "desktop English",
+      "outcome": "verified MCP → SSH → HTTP",
+      "checks": 7,
+      "milliseconds": 592
+    },
+    {
+      "mode": "narrow Chinese",
+      "outcome": "verified MCP → SSH → HTTP",
+      "checks": 7,
+      "milliseconds": 382
+    },
+    {
+      "mode": "keyboard English",
+      "outcome": "verified MCP → SSH → HTTP",
+      "checks": 7,
+      "milliseconds": 432
+    }
+  ],
+  "privacy": "passed",
+  "caseWorkflow": "passed"
+}

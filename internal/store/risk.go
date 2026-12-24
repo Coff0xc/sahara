@@ -18,12 +18,12 @@ CREATE TABLE IF NOT EXISTS alert_risk (
  decision TEXT NOT NULL
 );`
 
-func StoreEventRiskTx(ctx context.Context, tx *sql.Tx, eventID string, decision risk.Decision) error {
+func (value *Store) StoreEventRiskTx(ctx context.Context, tx *sql.Tx, eventID string, decision risk.Decision) error {
 	raw, err := json.Marshal(decision)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO event_risk(event_id,decision) VALUES(?,?)", eventID, string(raw))
+	_, err = tx.StmtContext(ctx, value.observations.risk).ExecContext(ctx, eventID, string(raw))
 	return err
 }
 
