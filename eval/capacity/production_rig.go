@@ -246,7 +246,7 @@ func (r *productionRig) stop() error {
 		return nil
 	}
 	killErr := r.command.Process.Kill()
-	_ = <-r.exit
+	<-r.exit
 	r.command, r.exit = nil, nil
 	r.client.CloseIdleConnections()
 	if errors.Is(killErr, os.ErrProcessDone) {
