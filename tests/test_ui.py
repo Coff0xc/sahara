@@ -16,6 +16,23 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+WORKSPACE_TABS = (
+    "overview", "alerts", "sessions", "workflow", "aidecoy", "nodes",
+    "scenarios", "operations", "policy", "sources", "agents", "audit",
+)
+
+
+async def assert_workspace_navigation(page):
+    buttons = page.locator(".nav-button")
+    await expect(buttons).to_have_count(len(WORKSPACE_TABS))
+    actual = await buttons.evaluate_all(
+        """items => items.map(button => [
+            button.dataset.tab, button.getAttribute('aria-controls')
+        ])"""
+    )
+    assert actual == [[tab, f"{tab}-panel"] for tab in WORKSPACE_TABS]
+
+
 def delayed_response(started, release, finished):
     async def handler(route):
         response = await route.fetch(timeout=10000)
@@ -389,21 +406,13 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
             await page.locator("#token").fill(env["TRAP_ADMIN_TOKEN"])
             await page.locator("#login-form button").click()
             await expect(page.locator("#workspace")).to_be_visible()
-            await expect(page.locator(".nav-button")).to_have_count(11)
+            await assert_workspace_navigation(page)
             await expect(page.locator("#capability-list")).to_contain_text("限时封禁来源")
             await page.screenshot(path=str(result_file.parent / "overview-desktop.png"))
-            for tab in (
-                "alerts",
-                "workflow",
-                "agents",
-                "aidecoy",
-                "sources",
-                "policy",
-                "nodes",
-                "scenarios",
-                "operations",
-                "audit",
-            ):
+            # Overview and sessions have dedicated interaction checks below.
+            for tab in WORKSPACE_TABS:
+                if tab in ("overview", "sessions"):
+                    continue
                 await page.locator(f'[data-tab="{tab}"]').click()
                 await expect(page.locator(f"#{tab}-panel")).to_be_visible()
                 await expect(page.locator(f'[data-tab="{tab}"]')).to_have_attribute(
