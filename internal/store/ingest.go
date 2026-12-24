@@ -25,6 +25,7 @@ type ingestRequest struct {
 }
 
 const maxIngestBatch = 16
+const replicaBatchWindow = 750 * time.Microsecond
 
 func (s *Store) Ingest(ctx context.Context, apply func(*sql.Tx) error) error {
 	if err := ctx.Err(); err != nil {
@@ -42,6 +43,18 @@ func (s *Store) Ingest(ctx context.Context, apply func(*sql.Tx) error) error {
 			return item.err
 		}
 		q.mu.Lock()
+		if s.replica != nil && len(q.pending) < maxIngestBatch {
+			// Only a writer already handing off a backlog can gather another
+			// request. An idle writer never waits for a batch.
+			q.mu.Unlock()
+			timer := time.NewTimer(replicaBatchWindow)
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+			}
+			timer.Stop()
+			q.mu.Lock()
+		}
 	} else {
 		q.active = true
 	}
