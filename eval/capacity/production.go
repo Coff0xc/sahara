@@ -25,13 +25,14 @@ type productionOptions struct {
 	Sessions, SteadyEPS, BurstEPS, Workers, Backlog  int
 	Phase, Outage, MaxRTO, MaxSteadyP99, MaxBurstP99 time.Duration
 	MinSteadyEPS                                     float64
-	LoadOnly                                         bool
+	LoadOnly, RequireDevices                         bool
 }
 
 func productionFlags() *productionOptions {
 	o := &productionOptions{}
 	flag.StringVar(&o.Binary, "production-binary", "", "use this built Sahara CLI in the protected TLS load and recovery drill")
 	flag.BoolVar(&o.LoadOnly, "production-load-only", false, "measure traffic without injecting outages")
+	flag.BoolVar(&o.RequireDevices, "require-distinct-devices", false, "require disjoint Linux backing block devices for the two volume roots")
 	flag.StringVar(&o.PrimaryRoot, "primary-root", "", "existing directory for the temporary primary and collector fixture")
 	flag.StringVar(&o.ReplicaRoot, "replica-root", "", "existing directory for temporary replicas (use an independent volume for site acceptance)")
 	flag.IntVar(&o.Sessions, "production-sessions", 100000, "seed sessions with authenticated encrypted evidence before load")
@@ -49,6 +50,9 @@ func productionFlags() *productionOptions {
 }
 
 func (o *productionOptions) validate() error {
+	if o.RequireDevices && (o.PrimaryRoot == "" || o.ReplicaRoot == "") {
+		return errors.New("device verification requires explicit primary and replica roots")
+	}
 	if o.Sessions < 10 || o.Sessions > 200000 || o.Workers < 1 || o.Workers > 128 || o.Backlog < 20 || o.Backlog > 100000 ||
 		o.SteadyEPS < 1 || o.BurstEPS < o.SteadyEPS || o.BurstEPS > 2000 || o.Phase < time.Second || o.Phase > 5*time.Minute ||
 		o.Outage < 0 || o.Outage > time.Hour || o.MaxRTO < 0 || (o.LoadOnly && o.MaxRTO != 0) || o.MaxBurstP99 < 0 || o.MaxSteadyP99 < 0 || !(o.MinSteadyEPS >= 0 && o.MinSteadyEPS <= float64(o.SteadyEPS)) {
@@ -58,18 +62,19 @@ func (o *productionOptions) validate() error {
 }
 
 type productionReport struct {
-	Binary        string              `json:"binary"`
-	BinarySHA256  string              `json:"binary_sha256"`
-	GoVersion     string              `json:"go_version"`
-	GoMaxProcs    int                 `json:"gomaxprocs"`
-	SeparateRoots bool                `json:"separate_root_directories"`
-	SeedSessions  int                 `json:"seed_sessions"`
-	SeedEvidence  int                 `json:"seed_encrypted_evidence"`
-	StartupMS     int64               `json:"startup_ms"`
-	Phases        []productionPhase   `json:"phases"`
-	Recovery      *productionRecovery `json:"recovery,omitempty"`
-	Passed        bool                `json:"passed"`
-	Failure       string              `json:"failure,omitempty"`
+	Binary          string              `json:"binary"`
+	BinarySHA256    string              `json:"binary_sha256"`
+	GoVersion       string              `json:"go_version"`
+	GoMaxProcs      int                 `json:"gomaxprocs"`
+	SeparateRoots   bool                `json:"separate_root_directories"`
+	VerifiedDevices bool                `json:"disjoint_block_devices_verified"`
+	SeedSessions    int                 `json:"seed_sessions"`
+	SeedEvidence    int                 `json:"seed_encrypted_evidence"`
+	StartupMS       int64               `json:"startup_ms"`
+	Phases          []productionPhase   `json:"phases"`
+	Recovery        *productionRecovery `json:"recovery,omitempty"`
+	Passed          bool                `json:"passed"`
+	Failure         string              `json:"failure,omitempty"`
 }
 
 func runProduction(o productionOptions) (r productionReport, err error) {
@@ -123,6 +128,12 @@ func runProduction(o productionOptions) (r productionReport, err error) {
 		return r, err
 	}
 	r.SeparateRoots = !os.SameFile(primaryParent, replicaParent)
+	if o.RequireDevices {
+		if err = requireSeparateDevices(primary, replica); err != nil {
+			return r, err
+		}
+		r.VerifiedDevices = true
+	}
 	rig, err := makeProductionRig(ctx, o, primary, replica)
 	if err != nil {
 		return r, fmt.Errorf("initialize load fixture: %w", err)

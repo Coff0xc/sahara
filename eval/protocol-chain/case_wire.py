@@ -101,6 +101,10 @@ def review_case(binary, work, case_path, public):
     roles = [item["role"] for item in proposal["steps"]]
     require(roles == ["architect", "observer", "investigator", "intelligence", "defender"] and
             len(proposal["steps"][3]["source_event_ids"]) == 1, "role handoff inflated common evidence")
+    require(proposal["version"] == 2 and proposal["steps"][0]["scope"]["sessions"] and
+            proposal["steps"][2]["ordered_event_ids"] and
+            proposal["steps"][4]["decision"] == "request_missing_evidence",
+            "discovery, timeline or follow-up missing")
     audit_cmd = [binary, "defense-review", "audit", *scope, "--proposal", proposal_path]
     same_signer = subprocess.run([*audit_cmd, "--audit-private", work / "case.seed"], capture_output=True, check=False)
     require(same_signer.returncode != 0 and b"different trusted identity" in same_signer.stderr,
@@ -109,6 +113,8 @@ def review_case(binary, work, case_path, public):
     audit = json.loads(audit_path.read_bytes())
     require(audit["role"] == "auditor" and audit["result"] == "vetoed" and
             "single_business_source" in audit["reasons"], "auditor did not veto shared lineage")
+    require(audit["challenges"]["attribution"] == "shared_egress_cannot_identify_actor",
+            "auditor did not bound attribution")
     verify = [binary, "defense-review", "verify", *scope, "--proposal", proposal_path,
               "--audit", audit_path, "--audit-public", auditor_key]
     result = subprocess.run(verify, capture_output=True, check=False)
@@ -158,8 +164,13 @@ def resident_review(binary, work, case_path, public, seed, audit_key, roles, pro
             stack.callback(stop, worker)
             return worker
 
-        workers = [start(role) for role in roles]
-        job = queue("enqueue", "--case", case_path)
+        inbox = work / "inbox"
+        inbox.mkdir(mode=0o700)
+        (inbox / "review.json").write_bytes(case_path.read_bytes())
+        first = queue("worker", "--role", "architect", "--inbox", inbox, "--once")
+        require(first["processed"] and len(first["intake"]["admitted_task_ids"]) == 1, "automatic admission failed")
+        job = queue("status", "--id", first["intake"]["admitted_task_ids"][0])
+        workers = [start("architect", "--inbox", inbox), *(start(role) for role in roles[1:])]
         require(queue("enqueue", "--case", case_path)["id"] == job["id"], "queue accepted a duplicate task")
         pending = await_state(job["id"], lambda item: item.get("next_role") == "auditor")
         require(pending["state"] == "pending" and "audit" not in pending and pending["proposal"] == proposal,

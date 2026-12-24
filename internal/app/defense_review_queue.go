@@ -26,7 +26,7 @@ func runReviewQueue(ctx context.Context, args []string, stdout, stderr io.Writer
 	site := flags.String("site", "", "expected queue site")
 	casePath := flags.String("case-public", "", "trusted site case public key")
 	auditPath := flags.String("audit-public", "", "separately trusted auditor public key")
-	var input, event, id, role, seed string
+	var input, event, id, role, seed, inboxPath string
 	var once bool
 	switch action {
 	case "init":
@@ -38,6 +38,7 @@ func runReviewQueue(ctx context.Context, args []string, stdout, stderr io.Writer
 	case "worker":
 		flags.StringVar(&role, "role", "", "one role from architect through auditor")
 		flags.StringVar(&seed, "audit-private", "", "independent auditor seed, restricted to the auditor role")
+		flags.StringVar(&inboxPath, "inbox", "", "architect only: private directory of signed JSON cases")
 		flags.BoolVar(&once, "once", false, "attempt a single job and exit")
 	default:
 		return errors.New(usage)
@@ -104,9 +105,43 @@ func runReviewQueue(ctx context.Context, args []string, stdout, stderr io.Writer
 		}
 		signer = ed25519.NewKeyFromSeed(key)
 	}
+	var inbox *defensereview.Inbox
+	if inboxPath != "" {
+		if role != "architect" || signer != nil {
+			return errors.New("only an architect without a signing key may watch an inbox")
+		}
+		inbox, err = defensereview.OpenInbox(inboxPath)
+		if err != nil {
+			return err
+		}
+		defer inbox.Close()
+	}
+	var nextScan time.Time
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
+		var intake *defensereview.Intake
+		if inbox != nil && !time.Now().Before(nextScan) {
+			result, scanErr := inbox.Scan(ctx, queue)
+			if ctx.Err() != nil {
+				return nil
+			}
+			if scanErr != nil {
+				if once {
+					return scanErr
+				}
+				if err := json.NewEncoder(stderr).Encode(map[string]string{"inbox_error": scanErr.Error()}); err != nil {
+					return err
+				}
+			}
+			intake = &result
+			if !once && (len(result.Tasks) > 0 || result.Rejected > 0) {
+				if err := output.Encode(result); err != nil {
+					return err
+				}
+			}
+			nextScan = time.Now().Add(5 * time.Second)
+		}
 		processed, err := queue.WorkOnce(ctx, role, signer)
 		if ctx.Err() != nil {
 			return nil
@@ -118,6 +153,9 @@ func runReviewQueue(ctx context.Context, args []string, stdout, stderr io.Writer
 			return err
 		}
 		if once {
+			if intake != nil {
+				return output.Encode(map[string]any{"processed": processed, "intake": intake})
+			}
 			return output.Encode(map[string]bool{"processed": processed})
 		}
 		if !processed {

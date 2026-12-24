@@ -62,6 +62,8 @@ type claimedReview struct {
 	stage                    int
 }
 
+var ErrQueueCapacity = errors.New("review queue is at capacity")
+
 var ErrExpiredReviewLease = errors.New("review lease expired or changed")
 
 // OpenQueue binds a dedicated database to one site and a pair of independently
@@ -151,11 +153,10 @@ func (q *Queue) Enqueue(ctx context.Context, raw []byte, event string) (QueueSta
 	if err != nil {
 		return QueueStatus{}, err
 	}
-	evidence, err := inspectReview(bundle, event)
+	_, p, err := startInvestigation(bundle, event)
 	if err != nil {
 		return QueueStatus{}, err
 	}
-	p := evidence.proposal
 	if p.Site != q.site {
 		return QueueStatus{}, errors.New("case is outside the queue site")
 	}
@@ -173,7 +174,7 @@ func (q *Queue) Enqueue(ctx context.Context, raw []byte, event string) (QueueSta
 	}
 	status, err := q.Status(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = errors.New("review queue is at capacity")
+		err = ErrQueueCapacity
 	}
 	return status, err
 }
@@ -248,22 +249,22 @@ func (q *Queue) WorkOnce(ctx context.Context, role string, signer ed25519.Privat
 	if err != nil {
 		return true, q.complete(ctx, item, nil, nil, "evidence_rejected")
 	}
+	encoded, err := json.Marshal(proposal)
+	if err != nil {
+		return true, err
+	}
+	var audit []byte
 	if role == "auditor" {
 		record, err := MakeAudit(bundle, proposal, signer, false)
 		if err != nil {
 			return true, q.complete(ctx, item, nil, nil, "evidence_rejected")
 		}
-		encoded, err := json.Marshal(record)
+		audit, err = json.Marshal(record)
 		if err != nil {
 			return true, err
 		}
-		return true, q.complete(ctx, item, item.plan, encoded, "")
 	}
-	encoded, err := json.Marshal(proposal)
-	if err != nil {
-		return true, err
-	}
-	return true, q.complete(ctx, item, encoded, nil, "")
+	return true, q.complete(ctx, item, encoded, audit, "")
 }
 
 func (q *Queue) claim(ctx context.Context, stage int) (claimedReview, error) {
@@ -295,25 +296,37 @@ func (q *Queue) evaluate(item claimedReview) (Proposal, casework.Bundle, error) 
 	if err != nil {
 		return Proposal{}, bundle, err
 	}
-	e, err := inspectReview(bundle, item.event)
+	i, p, err := startInvestigation(bundle, item.event)
 	if err != nil {
 		return Proposal{}, bundle, err
 	}
-	p := e.proposal
 	if p.Site != q.site || p.Case != item.digest || queueID(p.Case, p.Event) != item.id {
 		return Proposal{}, bundle, errors.New("case differs from its registered queue scope")
 	}
-	for _, role := range roles[:item.stage] {
-		if err := appendStep(&p, e.step(role)); err != nil {
+	for len(p.Steps) < item.stage {
+		if err := i.advance(&p); err != nil {
 			return Proposal{}, bundle, err
 		}
 	}
-	expected, err := json.Marshal(p)
+	prior := p
+	var version struct {
+		Version int `json:"version"`
+	}
+	if err := json.Unmarshal(item.plan, &version); err != nil {
+		return Proposal{}, bundle, err
+	}
+	if version.Version == 1 {
+		prior, err = legacyProposal(bundle, item.event, item.stage)
+		if err != nil {
+			return Proposal{}, bundle, err
+		}
+	}
+	expected, err := json.Marshal(prior)
 	if err != nil || !bytes.Equal(expected, item.plan) {
 		return Proposal{}, bundle, errors.New("stored role handoff disagrees with retained evidence")
 	}
 	if item.stage < len(roles)-1 {
-		err = appendStep(&p, e.step(roles[item.stage]))
+		err = i.advance(&p)
 	}
 	return p, bundle, err
 }

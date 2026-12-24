@@ -22,12 +22,16 @@ const auditDomain = "sahara:defense-regression-audit:v1\x00"
 var roles = [...]string{"architect", "observer", "investigator", "intelligence", "defender", "auditor"}
 
 type Step struct {
-	Role         string   `json:"role"`
-	Decision     string   `json:"decision"`
-	Inputs       []string `json:"evidence_event_ids"`
-	SourceEvents []string `json:"source_event_ids,omitempty"`
-	Previous     string   `json:"previous_sha256,omitempty"`
-	SHA256       string   `json:"sha256"`
+	Role         string    `json:"role"`
+	Decision     string    `json:"decision"`
+	Inputs       []string  `json:"evidence_event_ids"`
+	SourceEvents []string  `json:"source_event_ids,omitempty"`
+	Scope        *Scope    `json:"scope,omitempty"`
+	Findings     []string  `json:"findings,omitempty"`
+	Timeline     []string  `json:"ordered_event_ids,omitempty"`
+	Controls     []Control `json:"controls,omitempty"`
+	Previous     string    `json:"previous_sha256,omitempty"`
+	SHA256       string    `json:"sha256"`
 }
 
 type Proposal struct {
@@ -41,23 +45,39 @@ type Proposal struct {
 }
 
 type Audit struct {
-	Version   int      `json:"version"`
-	Role      string   `json:"role"`
-	Proposal  string   `json:"proposal_sha256"`
-	Case      string   `json:"case_snapshot_sha256"`
-	KeyID     string   `json:"key_id"`
-	Result    string   `json:"result"`
-	Reasons   []string `json:"reasons"`
-	Signature string   `json:"signature,omitempty"`
+	Version    int         `json:"version"`
+	Role       string      `json:"role"`
+	Proposal   string      `json:"proposal_sha256"`
+	Case       string      `json:"case_snapshot_sha256"`
+	KeyID      string      `json:"key_id"`
+	Result     string      `json:"result"`
+	Reasons    []string    `json:"reasons"`
+	Challenges *Challenges `json:"challenges,omitempty"`
+	Signature  string      `json:"signature,omitempty"`
 }
 
 func Build(bundle casework.Bundle, selected string) (Proposal, error) {
+	i, p, err := startInvestigation(bundle, selected)
+	if err != nil {
+		return Proposal{}, err
+	}
+	for len(p.Steps) < len(roles)-1 {
+		if err := i.advance(&p); err != nil {
+			return Proposal{}, err
+		}
+	}
+	return p, nil
+}
+
+// Preserves signed v1 records and permits verified in-flight handoffs to
+// upgrade. New signatures are always made from the current investigation.
+func legacyProposal(bundle casework.Bundle, selected string, count int) (Proposal, error) {
 	evidence, err := inspectReview(bundle, selected)
 	if err != nil {
 		return Proposal{}, err
 	}
 	result := evidence.proposal
-	for _, role := range roles[:len(roles)-1] {
+	for _, role := range roles[:count] {
 		if err := appendStep(&result, evidence.step(role)); err != nil {
 			return Proposal{}, err
 		}
@@ -169,6 +189,10 @@ func ValidateProposal(bundle casework.Bundle, proposal Proposal) (Proposal, stri
 	if err != nil {
 		return Proposal{}, "", err
 	}
+	return compareProposal(recomputed, proposal)
+}
+
+func compareProposal(recomputed, proposal Proposal) (Proposal, string, error) {
 	expected, err := sum(recomputed)
 	if err != nil {
 		return Proposal{}, "", err
@@ -200,7 +224,7 @@ func MakeAudit(bundle casework.Bundle, proposal Proposal, key ed25519.PrivateKey
 	if veto {
 		reasons = append(reasons, "reviewer_veto")
 	}
-	record := Audit{Version: 1, Role: "auditor", Proposal: digest, Case: bundle.Digest,
+	record := Audit{Version: 2, Challenges: challenge(recomputed), Role: "auditor", Proposal: digest, Case: bundle.Digest,
 		KeyID: id, Result: "cleared_for_offline_regression", Reasons: reasons}
 	if len(reasons) > 0 {
 		record.Result = "vetoed"
@@ -229,11 +253,29 @@ func verifyAudit(bundle casework.Bundle, proposal Proposal, record Audit, key ed
 	if len(key) != ed25519.PublicKeySize || hexSHA(key) != record.KeyID || record.KeyID == bundle.KeyID {
 		return errors.New("untrusted or non-independent auditor")
 	}
-	recomputed, digest, err := ValidateProposal(bundle, proposal)
+	recomputed, err := Build(bundle, proposal.Event)
 	if err != nil {
 		return err
 	}
-	if record.Version != 1 || record.Role != "auditor" || record.Proposal != digest || record.Case != bundle.Digest {
+	if proposal.Version == 1 {
+		if record.Result == "cleared_for_offline_regression" && len(recomputed.Reasons) != 0 {
+			return errors.New("legacy clearance fails current evidence requirements")
+		}
+		recomputed, err = legacyProposal(bundle, proposal.Event, len(roles)-1)
+		if err != nil {
+			return err
+		}
+		if record.Challenges != nil {
+			return errors.New("unexpected challenges on a legacy audit")
+		}
+	} else if record.Challenges == nil || *record.Challenges != *challenge(recomputed) {
+		return errors.New("audit does not match reconstructed challenges")
+	}
+	_, digest, err := compareProposal(recomputed, proposal)
+	if err != nil {
+		return err
+	}
+	if record.Version != recomputed.Version || record.Role != "auditor" || record.Proposal != digest || record.Case != bundle.Digest {
 		return errors.New("audit does not match the proposed case")
 	}
 	signature, err := hex.DecodeString(record.Signature)
