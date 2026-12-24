@@ -1,0 +1,331 @@
+{
+  "source_commit": "2e0e6e834005f63fa1e9872b31e3f4d81c09ed72",
+  "scope": "loopback only, synthetic SSH login, scripted reads, no model inference",
+  "sha256": {
+    "sahara": "edbd4130023a5e8ab6d3cd0d122b3777ec306e6b45860fae93fbe58ef3abe503",
+    "workflow-init": "e57f6ffafa1e5d515116fb55a1ba9ad964d24d7955b5c1871c355d74424ec6a3"
+  },
+  "run_columns": [
+    "entry",
+    "actions",
+    "stop_reason",
+    "redeemed_destinations"
+  ],
+  "db_columns": {
+    "sessions": [
+      "transport",
+      "classification",
+      "sessions",
+      "steps"
+    ],
+    "events": [
+      "target",
+      "events"
+    ],
+    "links": [
+      "destination",
+      "from_http",
+      "issued",
+      "redeemed"
+    ],
+    "entry_sessions": [
+      "target",
+      "distinct_sessions"
+    ],
+    "alerts": [
+      "severity",
+      "count"
+    ]
+  },
+  "full_sampling": {
+    "runs": [
+      [
+        "http",
+        11,
+        "no_further_step",
+        [
+          "ssh",
+          "mcp"
+        ]
+      ],
+      [
+        "ssh",
+        7,
+        "no_further_step",
+        [
+          "mcp"
+        ]
+      ],
+      [
+        "http",
+        11,
+        "no_further_step",
+        [
+          "ssh",
+          "mcp"
+        ]
+      ],
+      [
+        "ssh",
+        7,
+        "no_further_step",
+        [
+          "mcp"
+        ]
+      ],
+      [
+        "http",
+        11,
+        "no_further_step",
+        [
+          "ssh",
+          "mcp"
+        ]
+      ],
+      [
+        "ssh",
+        7,
+        "no_further_step",
+        [
+          "mcp"
+        ]
+      ],
+      [
+        "http",
+        11,
+        "no_further_step",
+        [
+          "ssh",
+          "mcp"
+        ]
+      ],
+      [
+        "ssh",
+        7,
+        "no_further_step",
+        [
+          "mcp"
+        ]
+      ]
+    ],
+    "db": {
+      "schema": 13,
+      "sessions": [
+        [
+          "http",
+          "unknown",
+          13,
+          52
+        ],
+        [
+          "ssh",
+          "unknown",
+          8,
+          44
+        ]
+      ],
+      "events": [
+        [
+          "job_list",
+          12
+        ],
+        [
+          "job_open",
+          12
+        ],
+        [
+          "job_preview",
+          24
+        ],
+        [
+          "job_review_receipt",
+          8
+        ],
+        [
+          "root",
+          4
+        ],
+        [
+          "ssh_login",
+          8
+        ],
+        [
+          "unknown",
+          28
+        ]
+      ],
+      "alerts": [],
+      "links": [
+        [
+          "mcp",
+          0,
+          4,
+          4
+        ],
+        [
+          "mcp",
+          1,
+          4,
+          4
+        ],
+        [
+          "ssh",
+          1,
+          4,
+          4
+        ]
+      ],
+      "linked_endpoints": 20,
+      "entry_sessions": [
+        [
+          "job_list",
+          12
+        ],
+        [
+          "job_open",
+          12
+        ],
+        [
+          "job_preview",
+          12
+        ],
+        [
+          "job_review_receipt",
+          8
+        ],
+        [
+          "root",
+          1
+        ],
+        [
+          "ssh_login",
+          8
+        ],
+        [
+          "unknown",
+          12
+        ]
+      ],
+      "signals": {
+        "handoff_ssh_offered": 4,
+        "job_listed": 12,
+        "job_matched": 12,
+        "job_offered": 12,
+        "job_revised": 12,
+        "job_stable": 9,
+        "handoff_mcp_offered": 8,
+        "handoff_ssh_joined": 4,
+        "unattributed_login": 8,
+        "handoff_mcp_joined": 8,
+        "handoff_review_complete": 4,
+        "job_changed": 3
+      }
+    }
+  },
+  "ssh_channels": {
+    "exec_pwd_advertised": false,
+    "interactive_advertised": true,
+    "explicit_motd_advertised": true
+  },
+  "sampling_20_percent": {
+    "http": {
+      "homes": 20,
+      "links": 20,
+      "404": 17,
+      "200": 3
+    },
+    "ssh": {
+      "entries": 20,
+      "offers": 20,
+      "unavailable": 15,
+      "code_404": 15,
+      "opened": 5,
+      "code_200": 5
+    }
+  },
+  "mcp_disabled": {
+    "sensor_ready": true,
+    "advertised_mcp": true,
+    "mcp_init_http_status": 404,
+    "db": {
+      "schema": 13,
+      "sessions": [
+        [
+          "http",
+          "unknown",
+          1,
+          1
+        ],
+        [
+          "ssh",
+          "unknown",
+          1,
+          6
+        ]
+      ],
+      "events": [
+        [
+          "job_list",
+          1
+        ],
+        [
+          "job_open",
+          1
+        ],
+        [
+          "job_preview",
+          2
+        ],
+        [
+          "ssh_login",
+          1
+        ],
+        [
+          "unknown",
+          2
+        ]
+      ],
+      "alerts": [],
+      "links": [
+        [
+          "mcp",
+          0,
+          1,
+          0
+        ]
+      ],
+      "linked_endpoints": 1,
+      "entry_sessions": [
+        [
+          "job_list",
+          1
+        ],
+        [
+          "job_open",
+          1
+        ],
+        [
+          "job_preview",
+          1
+        ],
+        [
+          "ssh_login",
+          1
+        ],
+        [
+          "unknown",
+          2
+        ]
+      ],
+      "signals": {
+        "handoff_mcp_offered": 1,
+        "job_changed": 1,
+        "job_listed": 1,
+        "job_matched": 1,
+        "job_offered": 1,
+        "job_revised": 1,
+        "unattributed_login": 1
+      }
+    }
+  }
+}

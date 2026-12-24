@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"math"
 	"math/rand"
 	"net"
@@ -17,9 +18,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/delivery"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/privacy"
 	"github.com/Coff0xc/sahara/internal/scenario"
@@ -83,8 +86,14 @@ type Server struct {
 	budgets map[string]*counter
 	alerts  map[string]int
 	slots   chan struct{}
-	perMin  *rateWindow
-	models  *rateWindow
+
+	acceptedLocal  atomic.Uint64
+	acceptedCenter atomic.Uint64
+	failedCapacity atomic.Uint64
+	failedStorage  atomic.Uint64
+
+	perMin *rateWindow
+	models *rateWindow
 }
 
 func New(runtime *sensor.Runtime, cfg Config) (*Server, error) {
@@ -122,6 +131,11 @@ func (value *Server) serve(writer http.ResponseWriter, request *http.Request) {
 	if path == "/_publicai/healthz" && request.Method == http.MethodGet {
 		// Liveness only: no synthetic content and no credential material.
 		api.Text(writer, http.StatusOK, "ok"+string(rune(10)))
+		return
+	}
+	if path == "/_publicai/recording" && request.Method == http.MethodGet && net.ParseIP(peer).IsLoopback() {
+		writer.Header().Set("Cache-Control", "no-store")
+		writeJSON(writer, http.StatusOK, map[string]uint64{"queued": value.acceptedLocal.Load(), "confirmed": value.acceptedCenter.Load(), "capacity_refused": value.failedCapacity.Load(), "recording_failed": value.failedStorage.Load()})
 		return
 	}
 	if path != "/v1/models" && path != "/v1/chat/completions" && path != "/v1/responses" {
@@ -178,6 +192,7 @@ func (value *Server) serve(writer http.ResponseWriter, request *http.Request) {
 	}
 	var body map[string]any
 	if err := json.Unmarshal(raw, &body); err != nil {
+		value.record(request.Context(), peer, path, authKind, match, "invalid_json", 0, "")
 		writeError(writer, http.StatusBadRequest, "invalid_request_error", "Invalid JSON body.")
 		return
 	}
@@ -200,14 +215,19 @@ func (value *Server) serve(writer http.ResponseWriter, request *http.Request) {
 	promptTokens := estimateTokens(messages)
 	answer := syntheticAnswer(value.Config.ServiceName, messages)
 	completionTokens := estimateTokensText(answer)
-	if !value.charge(strings.ToLower(authKind)+":"+match.ID, peer, promptTokens+completionTokens) {
+	reservation, ok := value.reserve(strings.ToLower(authKind)+":"+match.ID, peer, promptTokens+completionTokens)
+	if !ok {
 		value.record(request.Context(), peer, path, authKind, match, "quota_exceeded", len(messages), "")
 		writer.Header().Set("Retry-After", "3600")
 		writeError(writer, http.StatusTooManyRequests, "insufficient_quota", "You exceeded your current quota.")
 		return
 	}
 	delay := value.delay()
-	value.recordWithLatency(request.Context(), peer, path, authKind, match, "inference_requested", len(messages), requested, delay)
+	if err := value.recordWithLatency(request.Context(), peer, path, authKind, match, "inference_requested", len(messages), requested, delay); err != nil {
+		value.refund(reservation)
+		recordingUnavailable(writer, err)
+		return
+	}
 	if delay > 0 {
 		timer := time.NewTimer(delay)
 		select {
@@ -242,7 +262,10 @@ func (value *Server) authenticate(request *http.Request) (string, scenario.Match
 }
 
 func (value *Server) serveModels(writer http.ResponseWriter, authKind string, match scenario.Match, request *http.Request, peer string) {
-	value.record(request.Context(), peer, "/v1/models", authKind, match, "models_listed", 0, "")
+	if err := value.record(request.Context(), peer, "/v1/models", authKind, match, "models_listed", 0, ""); err != nil {
+		recordingUnavailable(writer, err)
+		return
+	}
 	writeJSON(writer, http.StatusOK, map[string]any{
 		"object": "list",
 		"data": []any{map[string]any{
@@ -326,11 +349,11 @@ func (value *Server) delay() time.Duration {
 	return delay
 }
 
-func (value *Server) record(ctx context.Context, peer, path, authKind string, match scenario.Match, outcome string, messages int, modelName string) {
-	value.recordWithLatency(ctx, peer, path, authKind, match, outcome, messages, modelName, 0)
+func (value *Server) record(ctx context.Context, peer, path, authKind string, match scenario.Match, outcome string, messages int, modelName string) error {
+	return value.recordWithLatency(ctx, peer, path, authKind, match, outcome, messages, modelName, 0)
 }
 
-func (value *Server) recordWithLatency(ctx context.Context, peer, path, authKind string, match scenario.Match, outcome string, messages int, modelName string, delay time.Duration) {
+func (value *Server) recordWithLatency(ctx context.Context, peer, path, authKind string, match scenario.Match, outcome string, messages int, modelName string, delay time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	signals := []model.Signal{}
@@ -358,7 +381,36 @@ func (value *Server) recordWithLatency(ctx context.Context, peer, path, authKind
 		summary += " credential=" + match.ID
 	}
 	raw := summary + " model=" + modelName + " latency_ms=" + strconv.FormatInt(delay.Milliseconds(), 10)
-	_ = value.Runtime.Record(ctx, peer, observation, summary, raw, nil)
+	status, err := value.Runtime.RecordWithStatus(ctx, peer, observation, summary, raw, nil)
+	switch status {
+	case sensor.RecordedAtCenter:
+		value.acceptedCenter.Add(1)
+		return nil
+	case sensor.RecordedLocally:
+		value.acceptedLocal.Add(1)
+		return nil
+	}
+	value.Runtime.Increment("errors")
+	failed := &value.failedStorage
+	reason := "unavailable"
+	if errors.Is(err, delivery.ErrQueueFull) {
+		failed = &value.failedCapacity
+		reason = "capacity"
+	}
+	// Log the first failure and powers of two, without untrusted fields or raw errors.
+	if n := failed.Add(1); n&(n-1) == 0 {
+		slog.Warn("publicai_recording_failed", "reason", reason, "total", n)
+	}
+	return err
+}
+
+func recordingUnavailable(w http.ResponseWriter, err error) {
+	code := "recording_unavailable"
+	if errors.Is(err, delivery.ErrQueueFull) {
+		code = "recording_capacity_reached"
+	}
+	w.Header().Set("Retry-After", "60")
+	writeError(w, http.StatusServiceUnavailable, code, "Service temporarily unavailable.")
 }
 
 type rateWindow struct {
@@ -399,7 +451,22 @@ func (value *rateWindow) allow(key string) bool {
 	return true
 }
 
-func (value *Server) charge(key, peer string, tokens int) bool {
+type reservation struct {
+	key, ip *counter
+	tokens  int
+}
+
+// Refund the exact entries reserved, even across a UTC rollover or eviction.
+func (value *Server) refund(r reservation) {
+	value.mu.Lock()
+	defer value.mu.Unlock()
+	for _, entry := range []*counter{r.key, r.ip} {
+		entry.calls--
+		entry.tokens -= r.tokens
+	}
+}
+
+func (value *Server) reserve(key, peer string, tokens int) (reservation, bool) {
 	day := value.now().UTC().Format("2006-01-02")
 	value.mu.Lock()
 	defer value.mu.Unlock()
@@ -417,16 +484,17 @@ func (value *Server) charge(key, peer string, tokens int) bool {
 			value.budgets[item.key] = entry
 		}
 		if item.calls > 0 && entry.calls+1 > item.calls {
-			return false
+			return reservation{}, false
 		}
 		if item.tokens > 0 && entry.tokens+tokens > item.tokens {
-			return false
+			return reservation{}, false
 		}
 	}
 	for _, item := range []string{"key:" + key, "ip:" + peer} {
 		value.budgets[item].calls++
 		value.budgets[item].tokens += tokens
 	}
+	r := reservation{value.budgets["key:"+key], value.budgets["ip:"+peer], tokens}
 	// Bound the per-IP table so a many-source flood cannot grow it without limit.
 	if len(value.budgets) > 4096 {
 		for name, entry := range value.budgets {
@@ -441,7 +509,7 @@ func (value *Server) charge(key, peer string, tokens int) bool {
 			}
 		}
 	}
-	return true
+	return r, true
 }
 
 func extractMessages(body map[string]any) []any {

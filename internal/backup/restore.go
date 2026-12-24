@@ -98,11 +98,14 @@ func Restore(ctx context.Context, source, stateDir, auditKey string) (string, er
 	if err := os.Chmod(temporaryPath, 0o600); err != nil {
 		return "", err
 	}
-	staged, err := store.Open(ctx, temporaryPath, auditKey)
+	staged, err := store.OpenStagedBackup(ctx, temporaryPath, auditKey)
 	if err != nil {
 		return "", fmt.Errorf("validate restored database: %w", err)
 	}
 	valid, verifyErr := staged.VerifyAudit(ctx)
+	if verifyErr == nil && valid {
+		verifyErr = staged.ResetRestoredIdentity(ctx)
+	}
 	closeErr := staged.Close()
 	if verifyErr != nil {
 		return "", verifyErr
@@ -113,7 +116,15 @@ func Restore(ctx context.Context, source, stateDir, auditKey string) (string, er
 	if !valid {
 		return "", errors.New("restored audit chain does not verify")
 	}
-	if err := os.Rename(temporaryPath, target); err != nil {
+	// The staged file and target share a directory. Link publishes the
+	// verified copy atomically and cannot overwrite a competing restore.
+	if err := os.Link(temporaryPath, target); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return "", errors.New("restored control database already exists")
+		}
+		return "", err
+	}
+	if err := os.Remove(temporaryPath); err != nil {
 		return "", err
 	}
 	if err := syncDirectory(stateDir); err != nil {

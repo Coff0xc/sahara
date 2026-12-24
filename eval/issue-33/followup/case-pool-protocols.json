@@ -1,0 +1,17 @@
+[
+  {
+    "protocol": "http",
+    "case_sha256": "b5e8b7562602f46d2e2530753e731161866e1aa47b86d2a156296d5087668d2d",
+    "before_sha256": "067f2288c300edff5eb21e661ae696a6581ffe350d2b939da5165327903215a9"
+  },
+  {
+    "protocol": "ssh",
+    "case_sha256": "323f92976207b674be89e99659dc952e5cc881cbb006fab44e76da612d5c126d",
+    "before_sha256": "69d513bec18dfe8128fc32bf15cdf87af21236646a028f380c0a4ff2026990db"
+  },
+  {
+    "protocol": "mcp",
+    "case_sha256": "521afcee6979afbd7d86cc19a5c2b76e8e5101f1463ff322c668c094fed0e5d6",
+    "before_sha256": "c5c9ed9dfc8a56ab6ab755ef3c420914c7b099ce8096bd24e3b256b51f547ea3"
+  }
+]

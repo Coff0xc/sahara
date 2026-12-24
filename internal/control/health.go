@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/workflow"
 
 	"github.com/google/uuid"
 )
@@ -32,6 +34,10 @@ func (value *Server) health(writer http.ResponseWriter, _ *http.Request) {
 func (value *Server) ready(writer http.ResponseWriter, request *http.Request) {
 	ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
 	defer cancel()
+	if !value.Store.ReplicaReady() {
+		writeReplicaUnavailable(writer)
+		return
+	}
 	var one int
 	if err := value.Store.DB.QueryRowContext(ctx, "SELECT 1").Scan(&one); err != nil || one != 1 {
 		api.Error(writer, http.StatusServiceUnavailable, "storage_unavailable")
@@ -42,6 +48,14 @@ func (value *Server) ready(writer http.ResponseWriter, request *http.Request) {
 		api.Error(writer, http.StatusServiceUnavailable, "storage_unavailable")
 		return
 	}
+	if value.Config.RecoveryReplica != "" {
+		replicaFree, err := diskFreeBytes(filepath.Dir(value.Config.RecoveryReplica))
+		if err != nil {
+			writeReplicaUnavailable(writer)
+			return
+		}
+		free = min(free, replicaFree)
+	}
 	if free < int64(value.Config.MinimumDiskMB)*1024*1024 {
 		api.Error(writer, http.StatusServiceUnavailable, "disk_pressure")
 		return
@@ -49,20 +63,20 @@ func (value *Server) ready(writer http.ResponseWriter, request *http.Request) {
 	api.JSON(writer, http.StatusOK, map[string]string{"status": "ready"})
 }
 
+func writeReplicaUnavailable(writer http.ResponseWriter) {
+	writer.Header().Set("Retry-After", "5")
+	api.Error(writer, http.StatusServiceUnavailable, "replica_unavailable")
+}
+
 func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) {
-	overview, err := value.Store.Overview(request.Context())
+	now := time.Now()
+	usage, err := value.Store.CenterUsage(request.Context(), now)
 	if err != nil {
 		value.storageError(writer, err)
 		return
 	}
-	registered, err := value.Registry.List(request.Context())
+	registered, err := value.Registry.ListHealth(request.Context())
 	if err != nil {
-		value.storageError(writer, err)
-		return
-	}
-	counters := overview["counters"].(map[string]int)
-	var agentEvents int
-	if err := value.Store.DB.QueryRowContext(request.Context(), "SELECT COUNT(*) FROM agent_events").Scan(&agentEvents); err != nil {
 		value.storageError(writer, err)
 		return
 	}
@@ -95,17 +109,32 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 	lifecycleRemaining := max(0, value.Config.SSHLifecycleMaxEvents-lifecycleTotal)
+	wal := value.Store.ReplicaCheckpoint()
 	lines := []string{
 		"# HELP sahara_interactions_retained Retained session interaction count.",
 		"# TYPE sahara_interactions_retained gauge",
-		"sahara_interactions_retained " + strconv.Itoa(counters["interactions"]),
+		"sahara_interactions_retained " + strconv.Itoa(usage.Interactions),
 		"# TYPE sahara_sessions_retained gauge",
-		"sahara_sessions_retained " + strconv.Itoa(counters["sessions"]),
+		"sahara_sessions_retained " + strconv.Itoa(usage.Sessions),
 		"# HELP sahara_agent_events_retained Retained internal Agent event count.",
 		"# TYPE sahara_agent_events_retained gauge",
-		"sahara_agent_events_retained " + strconv.Itoa(agentEvents),
+		"sahara_agent_events_retained " + strconv.Itoa(usage.AgentEvents),
 		"# TYPE sahara_auth_failures_total counter",
 		"sahara_auth_failures_total " + strconv.FormatUint(value.authFailed.Load(), 10),
+		"# TYPE sahara_control_replica_configured gauge",
+		"sahara_control_replica_configured " + strconv.Itoa(boolMetric(value.Config.RecoveryReplica != "")),
+		"# TYPE sahara_control_wal_frames gauge",
+		fmt.Sprintf("sahara_control_wal_frames{volume=%q} %d", "primary", wal.PrimaryLog),
+		fmt.Sprintf("sahara_control_wal_frames{volume=%q} %d", "replica", wal.ReplicaLog),
+		"# TYPE sahara_control_checkpoint_pending_frames gauge",
+		fmt.Sprintf("sahara_control_checkpoint_pending_frames{volume=%q} %d", "primary", wal.PrimaryPending),
+		fmt.Sprintf("sahara_control_checkpoint_pending_frames{volume=%q} %d", "replica", wal.ReplicaPending),
+		"# TYPE sahara_control_checkpoint_errors_total counter",
+		"sahara_control_checkpoint_errors_total " + strconv.FormatUint(wal.Errors, 10),
+		"# TYPE sahara_control_replica_ready gauge",
+		"sahara_control_replica_ready " + strconv.Itoa(boolMetric(value.Config.RecoveryReplica != "" && value.Store.ReplicaReady())),
+		"# TYPE sahara_control_replica_refusals_total counter",
+		"sahara_control_replica_refusals_total " + strconv.FormatUint(value.replicaRefusals.Load(), 10),
 		"# TYPE sahara_storage_failures_total counter",
 		"sahara_storage_failures_total " + strconv.FormatUint(value.ingestFail.Load(), 10),
 		"# TYPE sahara_requests_total counter",
@@ -126,7 +155,7 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 		"# HELP sahara_node_ssh_lifecycle_remaining Available stage events limited by both the node and global capacities.",
 		"# TYPE sahara_node_ssh_lifecycle_remaining gauge",
 		"# TYPE sahara_llm_calls_today gauge",
-		"sahara_llm_calls_today " + strconv.Itoa(overview["llm_calls_today"].(int)),
+		"sahara_llm_calls_today " + strconv.Itoa(usage.CallsToday),
 		"# TYPE sahara_nodes_registered gauge",
 		"sahara_nodes_registered " + strconv.Itoa(len(registered)),
 		"# TYPE sahara_node_online gauge",
@@ -141,7 +170,13 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 	for _, status := range []string{"pending", "sending", "delivered", "dead_letter", "canceled", "replay_approval", "retraction_pending", "retracted", "retraction_failed"} {
 		lines = append(lines, fmt.Sprintf("sahara_notification_deliveries{status=%q} %d", status, notificationCounts[status]))
 	}
-	now := time.Now()
+	operations, err := value.Notifications.MetricLines(request.Context())
+	if err != nil {
+		value.storageError(writer, err)
+		return
+	}
+	lines = append(lines, operations...)
+	lines = append(lines, value.capacityMetricLines(usage, registered, now)...)
 	for _, item := range registered {
 		nodeID, _ := item["id"].(string)
 		online, _ := item["online"].(bool)
@@ -164,6 +199,12 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 				fmt.Sprintf("sahara_ssh_errors_reported{node=%q} %d", nodeID, sample.metrics.Errors))
 		}
 	}
+	tasks, err := value.Store.WorkflowSummary(request.Context())
+	if err != nil {
+		value.storageError(writer, err)
+		return
+	}
+	lines = append(lines, workflow.MetricLines(tasks)...)
 	writer.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	writer.WriteHeader(http.StatusOK)
 	_, _ = writer.Write([]byte(strings.Join(lines, "\n") + "\n"))

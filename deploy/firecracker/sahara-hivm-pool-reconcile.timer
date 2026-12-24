@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Sahara's isolated microVM leases after boot and periodically
+
+[Timer]
+OnBootSec=15s
+OnUnitInactiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

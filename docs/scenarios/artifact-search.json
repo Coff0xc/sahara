@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "id": "artifact-search",
+  "revision": 1,
+  "project_name": "Synthetic artifact search",
+  "base_url": "https://ai.sahara.example/v1",
+  "model_id": "synthetic",
+  "roles": [
+    {
+      "id": "portal",
+      "kind": "web",
+      "connects_to": [
+        "ai",
+        "terminal"
+      ]
+    },
+    {
+      "id": "ai",
+      "kind": "ai"
+    },
+    {
+      "id": "terminal",
+      "kind": "ssh",
+      "connects_to": [
+        "review"
+      ]
+    },
+    {
+      "id": "review",
+      "kind": "mcp"
+    }
+  ],
+  "placements": [
+    {
+      "id": "demo-config",
+      "role_id": "portal",
+      "path": "/srv/portal/.env",
+      "expires_at": "2027-06-01T00:00:00Z"
+    }
+  ],
+  "destinations": [
+    {
+      "id": "portal-ai",
+      "from_role": "portal",
+      "to_role": "ai",
+      "host": "ai.sahara.example",
+      "port": 443,
+      "protocol": "api"
+    },
+    {
+      "id": "portal-terminal",
+      "from_role": "portal",
+      "to_role": "terminal",
+      "host": "ops.sahara.example",
+      "port": 2222,
+      "protocol": "ssh"
+    },
+    {
+      "id": "terminal-review",
+      "from_role": "terminal",
+      "to_role": "review",
+      "host": "review.sahara.example",
+      "port": 8080,
+      "protocol": "mcp"
+    }
+  ],
+  "workflow": {
+    "version": 1,
+    "permission": "preview_only",
+    "object_kind": "artifact",
+    "object_name": "synthetic build manifest",
+    "receipt_name": "artifact_review",
+    "roles": [
+      {
+        "id": "portal",
+        "protocol": "http",
+        "task": "find build artifact",
+        "capabilities": [
+          "open",
+          "list",
+          "preview",
+          "submit_denied"
+        ],
+        "metric": "download_kib"
+      },
+      {
+        "id": "terminal",
+        "protocol": "ssh",
+        "task": "inspect build manifest",
+        "capabilities": [
+          "open",
+          "list",
+          "preview",
+          "submit_denied"
+        ],
+        "metric": "replica_age_min"
+      },
+      {
+        "id": "review",
+        "protocol": "mcp",
+        "task": "artifact receipt",
+        "capabilities": [
+          "receipt"
+        ]
+      }
+    ],
+    "stages": [
+      {
+        "id": "portal-open",
+        "role": "portal",
+        "operation": "open",
+        "next": "portal-list"
+      },
+      {
+        "id": "portal-list",
+        "role": "portal",
+        "operation": "list",
+        "next": "portal-preview"
+      },
+      {
+        "id": "portal-preview",
+        "role": "portal",
+        "operation": "preview",
+        "next": "portal-submit_denied"
+      },
+      {
+        "id": "portal-submit_denied",
+        "role": "portal",
+        "operation": "submit_denied"
+      },
+      {
+        "id": "terminal-open",
+        "role": "terminal",
+        "operation": "open",
+        "next": "terminal-list"
+      },
+      {
+        "id": "terminal-list",
+        "role": "terminal",
+        "operation": "list",
+        "next": "terminal-preview"
+      },
+      {
+        "id": "terminal-preview",
+        "role": "terminal",
+        "operation": "preview",
+        "next": "terminal-submit_denied"
+      },
+      {
+        "id": "terminal-submit_denied",
+        "role": "terminal",
+        "operation": "submit_denied"
+      },
+      {
+        "id": "review-receipt",
+        "role": "review",
+        "operation": "receipt"
+      }
+    ],
+    "links": [
+      {
+        "from": "portal-preview",
+        "to": "terminal-open",
+        "capability": "open"
+      },
+      {
+        "from": "terminal-preview",
+        "to": "review-receipt",
+        "capability": "receipt"
+      }
+    ]
+  }
+}

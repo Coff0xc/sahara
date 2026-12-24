@@ -4,22 +4,26 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/engine"
+	"github.com/Coff0xc/sahara/internal/evidence"
+	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/nodes"
 	"github.com/Coff0xc/sahara/internal/persona"
 	"github.com/Coff0xc/sahara/internal/privacy"
+	"github.com/Coff0xc/sahara/internal/restore"
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
 type heartbeatInput struct {
-	SensorID string           `json:"sensor_id"`
-	Pending  int              `json:"pending"`
-	Terminal *TerminalMetrics `json:"terminal"`
+	SensorID string                      `json:"sensor_id"`
+	Pending  int                         `json:"pending"`
+	Terminal *TerminalMetrics            `json:"terminal"`
+	Workflow *model.WorkflowCapabilities `json:"workflow"`
+	Queue    *model.QueueUsage           `json:"queue,omitempty"`
 }
 
 func (value *Server) interact(writer http.ResponseWriter, request *http.Request) {
@@ -32,6 +36,10 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	identity, registered := identityFrom(request.Context())
+	if observation.WorkflowEntry != "" && !registered {
+		api.Error(writer, http.StatusForbidden, "registered_evidence_required")
+		return
+	}
 	if registered {
 		if !identity.Owns(observation.SensorID, observation.Transport) {
 			value.authFailed.Add(1)
@@ -57,7 +65,12 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 			api.Error(writer, http.StatusBadRequest, "registered_evidence_required")
 			return
 		}
-		opened, err := value.Registry.OpenEvidence(request.Context(), identity.ID, observation.Evidence)
+		// Authentication has already verified this request's node and unwrapped
+		// its current key. Only queued samples from a rotation need the keyring.
+		opened, err := evidence.Open(identity.EvidenceKey, observation.Evidence)
+		if err != nil {
+			opened, err = value.Registry.OpenEvidence(request.Context(), identity.ID, observation.Evidence)
+		}
 		if err != nil && !errors.Is(err, nodes.ErrInvalidEvidence) {
 			value.storageError(writer, err)
 			return
@@ -78,6 +91,10 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 				return
 			}
 		}
+	}
+	if (observation.Target == job.Receipt || job.Target(string(observation.Target)) || restore.IsTarget(string(observation.Target))) && (!registered || sourceRef == "") {
+		api.Error(writer, http.StatusBadRequest, "registered_evidence_required")
+		return
 	}
 	if observation.Lifecycle != nil {
 		if !registered || sourceRef == "" {
@@ -102,13 +119,14 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 	}
 	selected := value.Engine
 	if registered {
-		selected = &engine.Engine{Store: value.Store, MaxEvents: value.Config.MaxEvents, NodeID: identity.ID,
+		selected = &engine.Engine{Store: value.Store, MaxEvents: value.Config.MaxEvents, NodeID: identity.ID, HandoffFailure: value.workflowHandoffFailure,
 			Persona: persona.FromSeed(identity.PersonaSeed, value.Config.SSHPort, value.Config.HTTPPort).WithProject(value.ScenarioProject)}
 	}
-	reply, err := selected.Interact(request.Context(), observation, sourceRef)
+	reply, narrate, err := selected.InteractWithNarrative(request.Context(), observation, sourceRef, value.Config.LLMURL != "")
 	if err != nil {
 		switch {
 		case errors.Is(err, engine.ErrCapacity):
+			value.eventCapacity.Add(1)
 			writer.Header().Set("Retry-After", "60")
 			api.Error(writer, http.StatusServiceUnavailable, "capacity_reached")
 		case errors.Is(err, engine.ErrConflict), errors.Is(err, engine.ErrDuplicateContent):
@@ -120,41 +138,9 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		}
 		return
 	}
-	nodeID := ""
-	if registered {
-		nodeID = identity.ID
-	}
-	policy, err := value.Store.Policy(request.Context(), nodeID)
-	if err != nil {
-		value.storageError(writer, err)
-		return
-	}
-	shouldGenerate := observation.Respond && observation.Target == "unknown" && policy.Mode == "adaptive" &&
-		samplePercent(observation.SessionKey) < policy.SamplePercent
-	if shouldGenerate {
-		if cached, found, cacheErr := value.Store.CachedReply(request.Context(), observation.EventID.String()); cacheErr != nil {
-			value.storageError(writer, cacheErr)
-			return
-		} else if found {
-			api.JSON(writer, http.StatusOK, cached)
-			return
-		}
-		value.llmMu.Lock()
-		defer value.llmMu.Unlock()
-		if cached, found, cacheErr := value.Store.CachedReply(request.Context(), observation.EventID.String()); cacheErr != nil {
-			value.storageError(writer, cacheErr)
-			return
-		} else if found {
-			api.JSON(writer, http.StatusOK, cached)
-			return
-		}
-		message, modelErr := value.Broker.Narrative(request.Context(), reply.SessionID, observation.Transport)
-		if modelErr != nil {
-			value.ingestFail.Add(1)
-		} else if message != "" {
-			reply.Body, reply.Source = message, "llm"
-		}
-		if err := value.Store.UpdateEventReply(request.Context(), observation.EventID.String(), reply); err != nil {
+	if narrate {
+		reply, err = value.resolveNarrative(request.Context(), observation.EventID.String(), observation.Transport, reply)
+		if err != nil {
 			value.storageError(writer, err)
 			return
 		}
@@ -168,7 +154,9 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	if !validSensorID(input.SensorID) || input.Pending < 0 || input.Pending > 200000 ||
-		(input.Terminal != nil && !input.Terminal.valid()) {
+		(input.Terminal != nil && !input.Terminal.valid()) ||
+		(input.Queue != nil && !validQueueUsage(*input.Queue, input.Pending, time.Now())) ||
+		(input.Workflow != nil && !validWorkflowCapabilities(input.SensorID, *input.Workflow)) {
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
@@ -191,6 +179,10 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 			return
 		}
 	}
+	if (input.Workflow != nil || input.Queue != nil) && !registered {
+		api.Error(writer, http.StatusForbidden, "node_identity_mismatch")
+		return
+	}
 	if input.Terminal != nil && (!registered || len(input.SensorID) < 4 || input.SensorID[len(input.SensorID)-4:] != "-ssh") {
 		api.Error(writer, http.StatusForbidden, "node_identity_mismatch")
 		return
@@ -202,6 +194,16 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 	if input.Terminal != nil {
 		value.terminalMu.Lock()
 		value.terminals[input.SensorID] = terminalSample{seen: time.Now(), metrics: *input.Terminal}
+		value.terminalMu.Unlock()
+	}
+	if registered {
+		value.terminalMu.Lock()
+		value.recordQueueUsage(input.SensorID, input.Queue, time.Now())
+		if input.Workflow != nil {
+			value.workflows[input.SensorID] = workflowSample{WorkflowCapabilities: *input.Workflow, Seen: time.Now()}
+		} else {
+			delete(value.workflows, input.SensorID)
+		}
 		value.terminalMu.Unlock()
 	}
 	api.JSON(writer, http.StatusOK, map[string]string{"status": "ok"})
@@ -243,15 +245,4 @@ func validSensorID(raw string) bool {
 		}
 	}
 	return true
-}
-
-func samplePercent(sessionKey string) int {
-	if len(sessionKey) < 8 {
-		return 100
-	}
-	value, err := strconv.ParseUint(sessionKey[:8], 16, 32)
-	if err != nil {
-		return 100
-	}
-	return int(value % 100)
 }

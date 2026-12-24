@@ -17,6 +17,11 @@ SPEC = importlib.util.spec_from_file_location(
 )
 packager = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(packager)
+NOTICE_SPEC = importlib.util.spec_from_file_location(
+    "check_release_notices", Path(__file__).with_name("check-release-notices.py")
+)
+notices = importlib.util.module_from_spec(NOTICE_SPEC)
+NOTICE_SPEC.loader.exec_module(notices)
 GIT = shutil.which("git")
 
 
@@ -32,6 +37,8 @@ class PackageSourceTests(unittest.TestCase):
         self.git("init", "--quiet")
         for name in packager.ROOT_FILES:
             self.write(name, "synthetic release source\n")
+        self.write("pkg/trialprotocol/protocol.go", "package trialprotocol\n")
+        self.write("pkg/trialclient/client.go", "package trialclient\n")
         self.write("internal/example.go", "package example\n")
         self.write("deploy/bootstrap.sh", "#!/bin/sh\nexit 0\n")
         self.git("add", "--", ".")
@@ -66,6 +73,7 @@ class PackageSourceTests(unittest.TestCase):
             names = archive.getnames()
             self.assertEqual(set(names), set(packager.ROOT_FILES) | {
                 "internal/example.go", "deploy/bootstrap.sh",
+                "pkg/trialprotocol/protocol.go", "pkg/trialclient/client.go",
             })
             for member in archive.getmembers():
                 self.assertTrue(member.isfile())
@@ -149,11 +157,19 @@ class PackageSourceTests(unittest.TestCase):
             packager.package(Path(self.temporary.name), self.output)
         self.assertFalse(self.output.exists())
 
-    def test_absent_optional_project_license_does_not_prevent_packaging(self):
-        self.git("rm", "--cached", "--", "LICENSE")
-        packager.package(self.root, self.output)
-        with tarfile.open(self.output) as archive:
-            self.assertNotIn("LICENSE", archive.getnames())
+    def test_release_notice_check_reports_version_mismatch(self):
+        inventory = self.write("third_party/README.md", "| example.org/mod | v1.0.0 | [LICENSE](LICENSE) |\n")
+        self.write("third_party/LICENSE", "synthetic notice")
+        self.assertEqual(notices.check_notices(inventory.parent, "\tdep\texample.org/mod\tv1.0.0\th1:test"), [])
+        self.assertEqual(
+            notices.check_notices(inventory.parent, "\tdep\texample.org/mod\tv1.1.0\th1:test"),
+            ["example.org/mod: expected v1.1.0, inventory has v1.0.0"],
+        )
+
+    def test_missing_public_package_reports_path(self):
+        self.git("rm", "--cached", "--", "pkg/trialclient/client.go")
+        with self.assertRaisesRegex(packager.PackageError, "pkg/trialclient/client.go"):
+            packager.package(self.root, self.output)
 
 
 if __name__ == "__main__":

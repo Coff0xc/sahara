@@ -66,7 +66,7 @@ Trial reports attest to the signed observations and controller receipts represen
 | Historical v2.5 assessment | [Assessment](research-v2.5/assessment.md), [function coverage](research-v2.5/function-coverage.md), [vendor landscape](research-v2.5/vendor-landscape.md), [fingerprint review](research-v2.5/fingerprint-review.md) |
 | Design references | [Research-to-module mapping](reference-integration.md), [research overview](research.md), [dated research](research-2026-11-25.md) |
 | Offline evaluation | [Evaluator usage and limits](../eval/README.md#offline-scorer), [labeled corpus v1](../eval/corpus/README.md) |
-| Current upgrade | [2.10.1 upgrade and rollback](upgrade-2.10.1.md) |
+| Upgrades and rollback | [Current pilot and schema 18](protocol-chain.zh-CN.md) · [Historical schema 11 to 12 transition](upgrade-2.10.1.md) |
 | Planned delivery | [Next iterations](next-iterations.md) |
 | Earlier reliability and verification | [Reliability v2.4](reliability-v2.4.md), [deploy acceptance history](deploy-acceptance.md), [verification record](verification.md) |
 | v2.4 records | [Release](release-v2.4.md), [acceptance](acceptance-v2.4.md), [AI quality](quality-ai-v2.4-review.md), [production review](production-review-v2.4.md) |

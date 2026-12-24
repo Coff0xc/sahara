@@ -56,9 +56,15 @@ def main() -> None:
          "--output", str(root / "scenario")],
         check=True,
     )
+    scenario = root / "scenario"
+    scenario.chmod(0o755)
+    for artifact in scenario.iterdir():
+        artifact.chmod(0o644)
     # These are only used for Compose parsing, not for starting the services.
-    for filename in ("hub.env", "node.env", "access.env"):
-        save(root / filename, "# Synthetic configuration-only CI fixture.\n")
+    save(root / "hub.env", f"TRAP_ADMIN_TOKEN={secrets.token_hex(32)}\nTRAP_AUDIT_KEY={secrets.token_hex(32)}\n")
+    save(root / "access.env", f"TRAP_ACCESS_PASSWORD_HASH={secrets.token_hex(32)}\n")
+    save(root / "node.env", "TRAP_CONTROL_URL=https://hub.example.test:9443\n"
+         f"TRAP_SENSOR_TOKEN={secrets.token_hex(32)}\nTRAP_EVIDENCE_KEY={secrets.token_hex(32)}\n")
     save(
         root / "aidecoy.env",
         "TRAP_AIDECOY_EVIDENCE_KEY="
@@ -71,9 +77,10 @@ def main() -> None:
         "TRAP_NODE_ENV_FILE": (root / "node.env").as_posix(),
         "TRAP_AI_ENV_FILE": (root / "aidecoy.env").as_posix(),
         "TRAP_ACCESS_ENV_FILE": (root / "access.env").as_posix(),
-        "TRAP_SCENARIO_DIR": (root / "scenario").as_posix(),
+        "TRAP_SCENARIO_DIR": scenario.as_posix(),
         "TRAP_NODE_ID": "ci-node",
         "TRAP_ADMIN_HOST": "127.0.0.1",
+        "TRAP_ADMIN_BIND": "127.0.0.1",
     }
     save(root / "compose.env", "".join(f"{key}={value}\n" for key, value in compose_env.items()))
     print("Synthetic v2.4 Compose fixtures generated; no credentials printed.")

@@ -1,0 +1,63 @@
+[
+  {
+    "revision": 2,
+    "inventory_sha256": "38c79ee958bac17b9b937aed149b5de7b86af6604482653ec2818d17d70f3dc1",
+    "protocols_retained": [
+      "http",
+      "mcp",
+      "ssh"
+    ],
+    "access": {
+      "alias": "artifact-repository",
+      "asset_id": "asset-release",
+      "owner_group": "release-review",
+      "preview_object": true,
+      "read_metadata": true,
+      "review_receipt": true,
+      "snapshot_available": true,
+      "upstream_ready": true
+    },
+    "expected_failure": null,
+    "prior_mcp_reference_rejected": false
+  },
+  {
+    "revision": 3,
+    "inventory_sha256": "e3ea0c288ef564af33d9d7852386b4ccaa8d418007b735368d694de0af17beda",
+    "protocols_retained": [
+      "http",
+      "ssh"
+    ],
+    "access": {
+      "alias": "build-repository",
+      "asset_id": "asset-release",
+      "owner_group": "artifact-review",
+      "preview_object": true,
+      "read_metadata": true,
+      "review_receipt": false,
+      "snapshot_available": false,
+      "upstream_ready": true
+    },
+    "expected_failure": "business_snapshot_unavailable",
+    "prior_mcp_reference_rejected": true
+  },
+  {
+    "revision": 4,
+    "inventory_sha256": "73ef94c87841a4914e48d3cc0906203a6ab920922101e031bc2b9ac473f1352c",
+    "protocols_retained": [
+      "http",
+      "ssh"
+    ],
+    "access": {
+      "alias": "build-repository",
+      "asset_id": "asset-release",
+      "owner_group": "artifact-review",
+      "preview_object": true,
+      "read_metadata": true,
+      "review_receipt": false,
+      "snapshot_available": true,
+      "upstream_ready": true
+    },
+    "expected_failure": "review_permission_unavailable",
+    "prior_mcp_reference_rejected": true
+  }
+]

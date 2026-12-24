@@ -446,7 +446,7 @@ func TestContentIsDiscardedAndEvidenceRemainsBounded(t *testing.T) {
 func TestBudgetTableIsBounded(t *testing.T) {
 	server, _, _ := fixture(t, DefaultConfig(), "sk-sahara-"+strings.Repeat("aa", 32))
 	for i := 0; i < 5000; i++ {
-		server.charge("key-test", "198.51.100."+strconv.Itoa(i%250)+":"+strconv.Itoa(i), 10)
+		server.reserve("key-test", "198.51.100."+strconv.Itoa(i%250)+":"+strconv.Itoa(i), 10)
 	}
 	server.mu.Lock()
 	size := len(server.budgets)

@@ -1,0 +1,17 @@
+[Unit]
+Description=Sahara scoped case replay
+ConditionKernelCommandLine=sahara.case_replay=1
+After=systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=12s
+ExecStartPre=/usr/bin/udevadm settle --timeout=5
+ExecStart=/usr/local/sbin/sahara-guest replay-case
+NoNewPrivileges=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

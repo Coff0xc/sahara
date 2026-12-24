@@ -2,7 +2,9 @@ package control
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"net"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/casework"
 	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/delivery"
 	"github.com/Coff0xc/sahara/internal/engine"
@@ -27,7 +30,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
-const Version = "2.10.1"
+const Version = "2.14.0-dev"
 
 var ErrAlreadyServed = errors.New("control server has already been served")
 
@@ -46,16 +49,22 @@ type Server struct {
 	Broker        *llm.Broker
 	Handler       http.Handler
 
+	caseSigningKey    ed25519.PrivateKey
 	gate              *api.Gate
 	limiter           *delivery.RateLimiter
 	ingressLimiter    *delivery.RateLimiter
-	llmMu             sync.Mutex
+	narratives        narrativeFlights
+	timeline          atomic.Pointer[timelinePage]
 	authFailed        atomic.Uint64
 	ingestFail        atomic.Uint64
+	replicaRefusals   atomic.Uint64
 	requests          atomic.Uint64
 	throttled         atomic.Uint64
 	lifecycleCapacity atomic.Uint64
+	eventCapacity     atomic.Uint64
+	queues            map[string]queueSample
 	terminals         map[string]terminalSample
+	workflows         map[string]workflowSample
 	ScenarioProject   string
 	terminalMu        sync.Mutex
 
@@ -69,10 +78,18 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 	if err := cfg.RequireSecrets("control"); err != nil {
 		return nil, err
 	}
+	var signingKey ed25519.PrivateKey
+	if cfg.CaseSigningKeyFile != "" {
+		seed, err := casework.ReadKey(cfg.CaseSigningKeyFile, ed25519.SeedSize)
+		if err != nil {
+			return nil, fmt.Errorf("case signing seed: %w", err)
+		}
+		signingKey = ed25519.NewKeyFromSeed(seed)
+	}
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return nil, err
 	}
-	database, err := store.Open(ctx, filepath.Join(cfg.StateDir, "control.db"), cfg.AuditKey)
+	database, err := store.OpenWriter(ctx, filepath.Join(cfg.StateDir, "control.db"), cfg.AuditKey, cfg.RecoveryReplica)
 	if err != nil {
 		return nil, err
 	}
@@ -102,16 +119,21 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		database.Close()
 		return nil, err
 	}
+	if cfg.NotificationPerMinute > 0 {
+		notifications.PerMinute = cfg.NotificationPerMinute
+	}
 	value := &Server{Notifications: notifications,
 		Config: cfg, Store: database, Registry: registry,
 		ScenarioProject: project,
 		Investigation:   investigation.New(database, registry),
 		Engine:          &engine.Engine{Store: database, MaxEvents: cfg.MaxEvents, Persona: scene},
 		Broker:          broker,
+		caseSigningKey:  signingKey,
 		gate:            api.NewGate(128),
 		limiter:         delivery.NewRateLimiter(maxInt(cfg.RequestsPerMinute*4, 240)),
 		ingressLimiter:  delivery.NewRateLimiter(maxInt(cfg.RequestsPerMinute*4, 240) * maxInt(cfg.MaxNodes, 1)),
 		terminals:       map[string]terminalSample{},
+		workflows:       map[string]workflowSample{},
 	}
 	value.buildHandler()
 	return value, nil
@@ -216,6 +238,8 @@ func (value *Server) buildHandler() {
 	mux.Handle("POST /internal/v1/delivery", value.node(http.HandlerFunc(value.recordDelivery)))
 
 	mux.Handle("GET /api/v1/overview", value.admin(http.HandlerFunc(value.overview)))
+	value.caseRoutes(mux)
+	mux.Handle("GET /api/v1/workflow-timeline", value.admin(http.HandlerFunc(value.workflowTimeline)))
 	mux.Handle("GET /api/v1/sessions", value.admin(http.HandlerFunc(value.sessions)))
 	mux.Handle("GET /api/v1/sessions/{session_id}", value.admin(http.HandlerFunc(value.session)))
 	mux.Handle("GET /api/v1/events/{event_id}/chain", value.admin(http.HandlerFunc(value.credentialChain)))
@@ -242,6 +266,7 @@ func (value *Server) buildHandler() {
 	mux.Handle("PUT /api/v1/nodes/{node_id}/policy", value.admin(http.HandlerFunc(value.changeNodePolicy)))
 	mux.Handle("DELETE /api/v1/nodes/{node_id}/policy", value.admin(http.HandlerFunc(value.resetNodePolicy)))
 	mux.Handle("GET /api/v1/events/export", value.admin(http.HandlerFunc(value.exportEvents)))
+	mux.Handle("GET /api/v1/events/siem", value.admin(http.HandlerFunc(value.exportSIEM)))
 	mux.Handle("GET /api/v1/agent-baselines", value.admin(http.HandlerFunc(value.listAgentBaselines)))
 	mux.Handle("PUT /api/v1/agent-baselines/{agent_id}", value.admin(http.HandlerFunc(value.changeAgentBaseline)))
 	mux.Handle("PUT /api/v1/agent-baselines/refs/{agent_ref}", value.admin(http.HandlerFunc(value.changeAgentBaselineByRef)))
@@ -354,8 +379,16 @@ func (value *Server) maintenance(ctx context.Context) {
 	}
 }
 
-func (value *Server) storageError(writer http.ResponseWriter, _ error) {
+func (value *Server) storageError(writer http.ResponseWriter, err error) {
 	value.ingestFail.Add(1)
+	if errors.Is(err, store.ErrReplica) {
+		count := value.replicaRefusals.Add(1)
+		if count&(count-1) == 0 {
+			slog.Warn("control_replica_unavailable", "component", "control", "refusals", count)
+		}
+		writeReplicaUnavailable(writer)
+		return
+	}
 	slog.Error("storage_unavailable", "component", "control")
 	api.Error(writer, http.StatusServiceUnavailable, "storage_unavailable")
 }

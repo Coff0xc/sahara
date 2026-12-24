@@ -42,7 +42,7 @@ NETWORK = """{"driver":{{json .Driver}},"ipv6":{{json .EnableIPv6}},
 
 SERVICES = {"control", "sensor", "terminal", "aidecoy"}
 MOUNTS = {
-    "control": {"/data": ("volume", True), "/ai-data": ("volume", False), "/scenario": ("bind", False)},
+    "control": {"/data": ("volume", True), "/recovery": ("volume", True), "/ai-data": ("volume", False), "/scenario": ("bind", False)},
     "sensor": {"/data": ("volume", True)},
     "terminal": {"/data": ("volume", True), "/scenario": ("bind", False)},
     "aidecoy": {"/data": ("volume", True), "/scenario/gateway.json": ("bind", False)},
@@ -241,6 +241,9 @@ def mount_relationship_problems(services: dict) -> list[str]:
     data = [mounts[name].get("/data", {}).get("Name") for name in SERVICES]
     if any(not x for x in data) or len(set(data)) != 4:
         bad.append("the four writable data volumes must be distinct")
+    recovery = mounts["control"].get("/recovery", {}).get("Name")
+    if not recovery or recovery in data:
+        bad.append("control recovery requires a distinct volume")
     if mounts["control"].get("/ai-data", {}).get("Name") != mounts["aidecoy"].get("/data", {}).get("Name"):
         bad.append("control read-only journal must reference the AI data volume")
     control_path = mounts["control"].get("/scenario", {}).get("Source")
@@ -469,6 +472,7 @@ class GateTests(unittest.TestCase):
     def test_readonly_evidence_mount_required(self):
         c = self.base(); c["service"] = "control"
         c["mounts"] += [{"Type": "volume", "Destination": "/ai-data", "RW": False},
+                        {"Type": "volume", "Destination": "/recovery", "RW": True},
                         {"Type": "bind", "Destination": "/scenario", "RW": False}]
         self.assertEqual(runtime_problems(c), [])
         c["mounts"][1]["RW"] = True
@@ -489,9 +493,15 @@ class GateTests(unittest.TestCase):
                     m["Name"] = "ai-data" if service == "aidecoy" or destination == "/ai-data" else service + "-data"
                 else:
                     m["Source"] = os.path.join("/compiled", "gateway.json") if service == "aidecoy" else "/compiled"
+                if destination == "/recovery":
+                    m["Name"] = "control-recovery"
                 mounts.append(m)
             services[service] = {"mounts": mounts}
         self.assertEqual(mount_relationship_problems(services), [])
+        replica = next(m for m in services["control"]["mounts"] if m["Destination"] == "/recovery")
+        replica["Name"] = "control-data"
+        self.assertTrue(mount_relationship_problems(services))
+        replica["Name"] = "control-recovery"
         services["sensor"]["mounts"][0]["Name"] = "control-data"
         self.assertTrue(mount_relationship_problems(services))
 

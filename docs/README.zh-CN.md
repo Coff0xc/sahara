@@ -6,6 +6,9 @@
 
 | 目标 | 文档 | 适用范围 |
 | --- | --- | --- |
+| 查找版本路线与试点资料 | [GitHub 路线图](https://github.com/Coff0xc/sahara/issues/13) · [资料索引](agent-pilot/README.md) | 各批次里程碑、功能清单、PDF、合成截图与复验包 |
+| 判断专项蜜罐能否扩大部署 | [AI Agent 蜜罐能力评审](agent-capability-assessment.zh-CN.md) | 试点分支 2e0e6e8 的实测、代码质量、发布风险、11 个同类项目与验收建议 |
+| 复核跨协议入口的可用性 | [入口与观测复验](../eval/protocol-chain/review/README.zh-CN.md) | SSH 通道差异、灰度采样、错误配置和计数分母 |
 | 了解已经实现什么、哪些只是调查线索 | [产品能力与验收边界](product-capabilities.md) | 当前能力、证据限制、与成熟产品的功能对照 |
 | 理解运行结构与信任边界 | [架构说明](architecture.md) | 中心、节点、数据流与安全边界 |
 | 部署单机或分布式实例 | [单机部署](../deploy/standalone.md)、[中心 Compose](../deploy/compose.hub.yaml)、[节点 Compose](../deploy/compose.node.yaml) | 部署拓扑和宿主配置 |
@@ -20,6 +23,8 @@
 | [完整 CLI 参考](cli.md) | 全部命令、参数、密钥来源、输出与写入边界 |
 | [控制端 API 参考](management-api.md) | 管理 API、节点内部 API、分页和敏感操作 |
 | [指标字典](metrics.md) | Prometheus 指标与关联链字段 |
+| [MCP 恢复工单](agent-recovery.md) | 本地演示、工具、信号含义、部署与回退 |
+| [Agent 蜜罐评审](agent-honeypot-review.zh-CN.md) | 代码评审、六个同类项目对照及评估建议 |
 | [MCP 诱饵](mcp.md) | 探针侧可选 MCP 协议 |
 | [OpenAI 兼容诱饵](public-ai-adapter.md) | 合成 `/v1/chat/completions` 接口 |
 | [独立 AI 诱饵与证据库](ai-decoy-v2.4.md) | `serve aidecoy`、哈希凭据和持久化加密观测 |
@@ -66,7 +71,7 @@ Agent 边界试验使用独立可选服务与账本，不属于管理 API。其�
 | v2.5 历史评估 | [综合评估](research-v2.5/assessment.md)、[功能覆盖](research-v2.5/function-coverage.md)、[厂商与项目对照](research-v2.5/vendor-landscape.md)、[蜜罐指纹审查](research-v2.5/fingerprint-review.md) |
 | 设计参考 | [研究与模块对应](reference-integration.md)、[早期研究](research.md)、[日期化研究记录](research-2026-11-25.md) |
 | 离线行为评测 | [评测器用法与边界](../eval/README.md#offline-scorer)、[行为对照集 v1](../eval/corpus/README.md) |
-| 当前升级 | [2.10.1 升级与回滚](upgrade-2.10.1.md) |
+| 升级与回退 | [当前试点与 schema 18](protocol-chain.zh-CN.md) · [历史构建从 schema 11 到 12](upgrade-2.10.1.md) |
 | 后续计划 | [下一轮迭代](next-iterations.md) |
 | 较早可靠性和验收 | [可靠性 v2.4](reliability-v2.4.md)、[部署验收记录](deploy-acceptance.md)、[验证记录](verification.md) |
 | v2.4 记录 | [发布](release-v2.4.md)、[验收](acceptance-v2.4.md)、[AI 质量](quality-ai-v2.4-review.md)、[生产复核](production-review-v2.4.md) |

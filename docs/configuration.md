@@ -14,6 +14,7 @@ sahara serve control、sensor、terminal、agent、publicai、gateway、trial �
 
 | 变量 | 默认 | 格式/校验 | 使用范围和说明 |
 |---|---|---|---|
+| TRAP_RECOVERY_REPLICA | 直接启动默认关闭，生产 Compose 指向 /recovery/control-replica.db | 绝对文件路径，父目录需提前挂载，属主可写 | 控制中心和共库网关的同步副本。首次启用前停写并备份，配对后丢卷、错配或移除配置会拒绝写入。按[手册](recovery-operations.md)隔离故障域。 |
 | TRAP_STATE_DIR | data | 目录路径；--state-dir 可覆盖 | SQLite、outbox 等持久状态目录；使用受限持久卷。 |
 | TRAP_ADMIN_TOKEN | 空，control 必须提供 | control 角色要求至少 32 字符，且与同角色其他密钥不同 | 管理 API Bearer，只给管理员。 |
 | TRAP_APPROVER_TOKEN | 空，可选 | 设置时至少 32 字符，且不同于 admin/sensor token | 独立通知审批认证。 |
@@ -38,6 +39,7 @@ Config.RequireSecrets 还会按角色要求 control 具备互不相同的 sensor
 | TRAP_CONTROL_CA | 空 | CA 文件路径 | 节点 HTTP 客户端附加信任的 CA；空值使用系统信任库。 |
 | TRAP_CONTROL_ALLOW_HTTP | false | bool | 显式允许远端明文控制连接。只适用于受隔离网络；loopback 可用 HTTP。 |
 | TRAP_CONTROL_TLS_CERT、TRAP_CONTROL_TLS_KEY | 都为空 | 证书/私钥文件路径；必须成对设置 | control 服务 TLS；私钥应限制读取权限。 |
+| TRAP_NOTIFICATION_PER_MINUTE | 30 | 整数 1–600 | 中心每连接器每 UTC 分钟最多发起的通知尝试。跨进程重启保留配额状态。 |
 | TRAP_WEBHOOK_ALLOWED_CIDRS | 空 | 逗号分隔 CIDR 清单 | 通知目标地址允许策略。公共地址按默认规则处理；私有/特殊网络地址需要显式 CIDR 放行。解析后的地址会在连接时校验。 |
 
 ## 监听、诱饵及运行开关
@@ -48,6 +50,12 @@ Config.RequireSecrets 还会按角色要求 control 具备互不相同的 sensor
 | TRAP_SSH_PORT | 2222 | 整数 1–65535 | SSH terminal listener。 |
 | TRAP_AGENT_PORT | 9090 | 整数 1–65535 | Agent gateway listener。 |
 | TRAP_AGENT_ENABLED | true | bool | 是否启动/允许节点 Agent gateway。该 loopback 服务以单独 `agent_outbox` 重放；容量按 `TRAP_SPOOL_LIMIT`，死信详情没有管理 API。 |
+| TRAP_WORKFLOW_CHAIN_ENABLED | false | bool | 启用[跨协议交接](protocol-chain.zh-CN.md)。需注册节点、HTTP 与 SSH 工单、MCP 及交互验证。 |
+| TRAP_WORKFLOW_SSH_ADDRESS | 空 | host:port | 只读评审中展示的 SSH 地址。 |
+| TRAP_WORKFLOW_MCP_URL | 空 | HTTPS /mcp 或回环 HTTP /mcp | SSH 预览中展示的 MCP 回执地址。 |
+| TRAP_HTTP_JOB_ENABLED | false | bool | 在已注册节点启用报表导出只读工单，需中心允许交互验证、挑战和抽样。 |
+| TRAP_SSH_JOB_ENABLED | false | bool | 在已注册节点启用副本维护虚拟命令。有效提交只生成拒绝响应。详见[实施方案](agent-implementation.zh-CN.md)。 |
+| TRAP_MCP_RESTORE_ENABLED | false | bool | 已注册 HTTP 节点的[恢复工单](agent-recovery.md)。需同时启用 MCP、交互验证和诊断探针，并命中灰度。 |
 | TRAP_MCP_ENABLED | false | bool | 是否启用探针端 MCP 入口；详见 [MCP 说明](mcp.md)。 |
 | TRAP_SSH_RECORDING | true | bool | 是否记录 SSH 命令级取证。 |
 | TRAP_SSH_LIFECYCLE | true | bool | 是否新建 SSH 连接阶段观测。关闭不删除本地已排队阶段。 |
@@ -97,7 +105,7 @@ Trial 使用审计密钥保护账本/报告；独立协议和运维流程见 [Tr
 | TRAP_LLM_ALLOW_HTTP | false | bool | 明确允许 HTTP 模型 endpoint；只用于隔离测试。 |
 | TRAP_LLM_DAILY_CALLS | 200 | 整数；当前无 Validate 范围 | 中心日预算。 |
 | TRAP_LLM_SESSION_CALLS | 3 | 整数；当前无 Validate 范围 | 每会话预算。 |
-| TRAP_LLM_TIMEOUT | 3 秒 | 数字秒，可为小数；只检查能否解析浮点数 | HTTP 请求 timeout。当前无正数/上界校验，建议使用有限正数。 |
+| TRAP_LLM_TIMEOUT | 3 秒 | 0.001–20 秒 | 判定模型调用的最大耗时。达到上限后保存规则回应。中心为回应落盘另留最多 2 秒。 |
 
 模型只用于受限合成诊断文本，不会变成攻击者驱动的真实代理。见 [公开 AI 适配器](public-ai-adapter.md)。
 

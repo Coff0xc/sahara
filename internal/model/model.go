@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/job"
+	"github.com/Coff0xc/sahara/internal/restore"
 	"github.com/google/uuid"
 )
 
@@ -82,24 +84,40 @@ func LureTransport(value string) bool {
 	}
 }
 
+// Disclosure describes a credential included in generated material, not a login.
+type Disclosure struct {
+	CredentialID   string `json:"credential_id"`
+	PlacementID    string `json:"placement_id"`
+	CorrelationKey string `json:"correlation_key"`
+	KeyScheme      string `json:"key_scheme"`
+}
+
 type Observation struct {
-	CommandRef   string        `json:"-"`
-	Lifecycle    *SSHLifecycle `json:"lifecycle,omitempty"`
-	DecoyLocator string        `json:"decoy_locator,omitempty"`
-	EventID      uuid.UUID     `json:"event_id"`
-	SensorID     string        `json:"sensor_id"`
-	SessionKey   string        `json:"session_key"`
-	PeerRef      string        `json:"peer_ref"`
-	Transport    string        `json:"transport"`
-	Target       Target        `json:"target"`
-	Method       Method        `json:"method"`
-	Signals      []Signal      `json:"signals"`
-	Canary       string        `json:"canary"`
-	Respond      bool          `json:"respond"`
-	Passive      bool          `json:"passive,omitempty"` // Captured while active HTTP replies were disabled.
-	Evidence     string        `json:"evidence"`
-	CredentialID string        `json:"credential_id,omitempty"`
-	PlacementID  string        `json:"placement_id,omitempty"`
+	Disclosures      []Disclosure   `json:"disclosures,omitempty"`
+	WorkflowEntry    string         `json:"workflow_entry,omitempty"`
+	HandoffProof     string         `json:"handoff_proof,omitempty"`
+	WorkflowBundle   string         `json:"workflow_bundle,omitempty"`
+	WorkflowChain    bool           `json:"workflow_chain,omitempty"`
+	JobPolicyVersion int            `json:"job_policy_version,omitempty"`
+	JobProof         string         `json:"job_proof,omitempty"`
+	Restore          *restore.Input `json:"restore,omitempty"`
+	CommandRef       string         `json:"-"`
+	Lifecycle        *SSHLifecycle  `json:"lifecycle,omitempty"`
+	DecoyLocator     string         `json:"decoy_locator,omitempty"`
+	EventID          uuid.UUID      `json:"event_id"`
+	SensorID         string         `json:"sensor_id"`
+	SessionKey       string         `json:"session_key"`
+	PeerRef          string         `json:"peer_ref"`
+	Transport        string         `json:"transport"`
+	Target           Target         `json:"target"`
+	Method           Method         `json:"method"`
+	Signals          []Signal       `json:"signals"`
+	Canary           string         `json:"canary"`
+	Respond          bool           `json:"respond"`
+	Passive          bool           `json:"passive,omitempty"` // Captured while active HTTP replies were disabled.
+	Evidence         string         `json:"evidence"`
+	CredentialID     string         `json:"credential_id,omitempty"`
+	PlacementID      string         `json:"placement_id,omitempty"`
 	// CorrelationKey is the primary cross-request link (planted credential or
 	// propagated token). PeerRef and time buckets are auxiliary only.
 	CorrelationKey string `json:"correlation_key,omitempty"`
@@ -115,11 +133,12 @@ const (
 )
 
 type Reply struct {
-	Status    int    `json:"status"`
-	Body      string `json:"body"`
-	MediaType string `json:"media_type"`
-	Source    string `json:"source"`
-	SessionID string `json:"session_id"`
+	Status          int    `json:"status"`
+	Body            string `json:"body"`
+	MediaType       string `json:"media_type"`
+	Source          string `json:"source"`
+	SessionID       string `json:"session_id"`
+	ScenarioVersion string `json:"scenario_version,omitempty"`
 }
 
 func FallbackReply() Reply {
@@ -162,10 +181,63 @@ func (value Observation) Validate() error {
 		(value.CredentialID != "" && (!bindingPattern.MatchString(value.CredentialID) || !bindingPattern.MatchString(value.PlacementID))) {
 		return errors.New("invalid planted credential binding")
 	}
+	if len(value.Disclosures) > 0 {
+		if len(value.Disclosures) > 8 || value.Transport != "http" || value.Method != "GET" || value.Respond || value.Passive || value.Target != "config" || value.WorkflowEntry != "" || value.Evidence == "" {
+			return errors.New("invalid disclosure context")
+		}
+		seen := map[string]bool{}
+		for _, d := range value.Disclosures {
+			if d.CredentialID == value.CredentialID && (d.PlacementID != value.PlacementID || d.CorrelationKey != value.CorrelationKey || d.KeyScheme != value.KeyScheme) {
+				return errors.New("conflicting disclosure binding")
+			}
+			if seen[d.CredentialID] || !bindingPattern.MatchString(d.CredentialID) || !bindingPattern.MatchString(d.PlacementID) ||
+				!correlationPattern.MatchString(d.CorrelationKey) || (d.KeyScheme != KeySchemeDerived && d.KeyScheme != KeySchemeFallback) {
+				return errors.New("invalid disclosure binding")
+			}
+			seen[d.CredentialID] = true
+		}
+	}
 	if LureTransport(value.Transport) && (value.Respond || value.Passive || value.Method != "OTHER" || value.Target != "login") {
 		return errors.New("invalid lure observation")
 	}
-	if !validTargets[value.Target] || !validMethods[value.Method] || len(value.Signals) > 7 ||
+	if value.WorkflowChain && !(value.Target == job.Preview ||
+		(value.Target == job.Open && value.Transport == "ssh") || value.Target == job.Receipt) {
+		return errors.New("unexpected workflow chain flag")
+	}
+	if value.HandoffProof != "" && (!value.WorkflowChain || !hashPattern.MatchString(value.HandoffProof) ||
+		!(value.Target == job.Receipt || (value.Target == job.Open && value.Transport == "ssh"))) {
+		return errors.New("unexpected handoff proof")
+	}
+	if value.Target == job.Receipt && (value.Transport != "http" || value.Method != "POST" ||
+		!value.Respond || value.HandoffProof == "" || len(value.Signals) != 0 ||
+		value.Canary != "" || value.CredentialID != "" || value.CorrelationKey != "") {
+		return errors.New("invalid review receipt observation")
+	}
+	if value.WorkflowEntry != "" {
+		if (value.WorkflowEntry != job.EntryDisplay && value.WorkflowEntry != job.EntryUnsampled) ||
+			value.Respond || value.Passive || value.Lifecycle != nil || value.Evidence == "" ||
+			(value.Transport != "http" && value.Transport != "ssh") {
+			return errors.New("invalid workflow entry evidence")
+		}
+	}
+	isJob := job.Target(string(value.Target))
+	if value.WorkflowBundle != "" && ((!isJob && value.Target != job.Receipt) || !hashPattern.MatchString(value.WorkflowBundle)) {
+		return errors.New("invalid workflow bundle")
+	}
+	if isJob {
+		validMethod := value.Transport == "ssh" && value.Method == "SSH" || value.Transport == "http" && (value.Target == job.Open && value.Method == "GET" || value.Target != job.Open && value.Method == "POST")
+		if !validMethod || value.JobPolicyVersion < 0 || len(value.Signals) != 0 || !value.Respond || value.Canary != "" || value.CredentialID != "" || value.CorrelationKey != "" ||
+			(value.Target == job.Open && value.JobProof != "") || (value.Target != job.Open && !hashPattern.MatchString(value.JobProof)) {
+			return errors.New("invalid workflow observation")
+		}
+	} else if value.JobProof != "" || value.JobPolicyVersion != 0 {
+		return errors.New("unexpected workflow proof")
+	}
+	isRestore := restore.IsTarget(string(value.Target))
+	if !value.Restore.ValidFor(string(value.Target)) || (isRestore && (value.Transport != "http" || value.Method != "POST" || !value.Respond || value.Canary != "")) {
+		return errors.New("invalid MCP recovery observation")
+	}
+	if (!isJob && !isRestore && value.Target != job.Receipt && !validTargets[value.Target]) || !validMethods[value.Method] || len(value.Signals) > 7 ||
 		!canaryPattern.MatchString(value.Canary) || len(value.Canary) > 32 ||
 		!evidencePattern.MatchString(value.Evidence) || len(value.Evidence) > 14336 {
 		return errors.New("invalid observation field")
@@ -222,6 +294,12 @@ func (value PolicyChange) Validate() error {
 }
 
 type TerminalCapture struct {
+	ChannelMode     string `json:"channel_mode,omitempty"`
+	Action          string `json:"action,omitempty"`
+	EntryEligible   bool   `json:"entry_eligible,omitempty"`
+	EntryShown      bool   `json:"entry_shown,omitempty"`
+	Continued       bool   `json:"continued,omitempty"`
+	MetadataOnly    bool   `json:"metadata_only,omitempty"`
 	ChannelID       string `json:"channel_id"`
 	OffsetMS        int64  `json:"offset_ms"`
 	DurationMS      int64  `json:"duration_ms"`
@@ -262,6 +340,19 @@ func (value Evidence) Validate() error {
 			len(terminal.Stdin) > 1024 || len(terminal.Stdout) > 2048 || len(terminal.Stderr) > 2048 ||
 			terminal.ExitStatus < 0 || terminal.ExitStatus > 255 {
 			return errors.New("invalid terminal evidence")
+		}
+		switch terminal.ChannelMode {
+		case "", "login", "pty", "exec", "shell":
+		default:
+			return errors.New("invalid terminal channel mode")
+		}
+		switch terminal.Action {
+		case "", "login", "banner", "command", "directory", "help", "queue", "list", "preview", "submit":
+		default:
+			return errors.New("invalid terminal action")
+		}
+		if terminal.MetadataOnly && (terminal.Stdin != "" || terminal.Stdout != "" || terminal.Stderr != "") {
+			return errors.New("unexpected text in metadata-only terminal evidence")
 		}
 		for _, r := range terminal.ChannelID {
 			if !strings.ContainsRune("0123456789abcdef", r) {

@@ -64,8 +64,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runInit(args[1:], stdout, stderr)
 	case "scenario":
 		return runScenario(args[1:], stdout, stderr)
+	case "world":
+		return runWorld(args[1:], stdout, stderr)
 	case "trial":
 		return runTrial(ctx, args[1:], stdout, stderr)
+	case "defense-lab":
+		return runDefenseLab(ctx, args[1:], stdout, stderr)
+	case "advise":
+		return runAdvice(ctx, args[1:], stdout, stderr)
 	case "ai-backup":
 		return runAIBackup(ctx, args[1:], stdout, stderr)
 	case "ai-migrate":
@@ -74,16 +80,26 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runAIVerify(ctx, args[1:], stdout, stderr)
 	case "outbox-verify":
 		return runOutboxVerify(ctx, args[1:], stdout, stderr)
+	case "control-recovery-verify":
+		return runControlRecoveryVerify(ctx, args[1:], stdout, stderr)
 	case "scenario-verify":
 		return runScenarioVerify(args[1:], stdout, stderr)
 	case "serve":
 		return runServe(ctx, args[1:], stderr)
 	case "backup":
 		return runBackup(ctx, args[1:], stdout, stderr)
+	case "rollback-export":
+		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
 		return runRestore(ctx, args[1:], stdout, stderr)
 	case "verify-audit":
 		return runVerifyAudit(ctx, args[1:], stdout, stderr)
+	case "case-key":
+		return runCaseKey(args[1:], stderr)
+	case "defense-review":
+		return runDefenseReview(ctx, args[1:], stdout, stderr)
+	case "case-verify":
+		return runCaseVerify(args[1:], stdout, stderr)
 	case "verify-report":
 		return runVerifyReport(ctx, args[1:], stdout, stderr)
 	case "terminal-health":
@@ -106,7 +122,11 @@ func writeUsage(writer io.Writer) {
 		"  sahara serve access [--host 127.0.0.1] [--port 9082]\n"+
 		"  sahara serve aidecoy --gateway FILE --state-dir DIR [--host HOST] [--port PORT]\n"+
 		"  sahara serve trial [--host 127.0.0.1] [--port 9085]\n"+
+		"  sahara scenario synthesize --input FILE [--revision NUMBER]\n"+
+		"  sahara world preview|import --site SITE --spec FILE --input FILE [--approve-sha256 DIGEST]\n"+
+		"  sahara world diff --site SITE --before FILE --after FILE\n"+
 		"  sahara scenario generate --spec FILE --output DIRECTORY\n"+
+		"  sahara scenario preview --spec FILE | diff --spec FILE --against FILE\n"+
 		"  sahara trial create --harness ID --source SOURCE --boundary TEXT --provision FILE\n"+
 		"  sahara trial adapter --provision FILE --identity FILE --observations FILE\n"+
 		"  sahara trial status TRIAL_ID | list\n"+
@@ -117,15 +137,24 @@ func writeUsage(writer io.Writer) {
 		"  sahara trial abort --reason TEXT TRIAL_ID\n"+
 		"  sahara trial run --mode selftest --output REPORT.json\n"+
 		"  sahara trial verify REPORT.json\n"+
+		"  sahara defense-lab compare --input FILE [--history FILE] [--require POLICY]\n"+
+		"  sahara defense-lab history --input FILE\n"+
+		"  sahara defense-lab workspace --help\n"+
+		"  sahara advise --input FILE [--endpoint LOOPBACK_URL --model NAME]\n"+
 		"  sahara ai-backup --database FILE --output FILE\n"+
 		"  sahara ai-migrate --database FILE --output NEW_FILE --max-events N\n"+
 		"  sahara ai-verify --database FILE\n"+
 		"  sahara outbox-verify --database FILE\n"+
 		"  sahara scenario-verify --bundle FILE --gateway FILE\n"+
 		"  sahara backup DESTINATION\n"+
-		"  sahara restore SOURCE [--state-dir DIR]\n"+
+		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
+		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit\n"+
+		"  sahara control-recovery-verify --database DB\n"+
 		"  sahara verify-report REPORT.json\n"+
+		"  sahara case-key --private FILE --public FILE\n"+
+		"  sahara case-verify --public FILE CASE.json\n"+
+		"  sahara defense-review plan|audit|verify|queue\n"+
 		"  sahara terminal-health [--check-banner] [--host 127.0.0.1] [--port PORT]\n"+
 		"  sahara health --url URL\n"+
 		"  sahara version\n")
@@ -356,12 +385,12 @@ func openHTTPSensorWithScenario(ctx context.Context, cfg config.Config, componen
 		slog.Warn("correlation_key_fallback", "component", component,
 			"detail", "TRAP_CORRELATION_KEY is unset; credential chains are per-node and may be incomplete across nodes")
 	}
-	bundle, err := loadScenarioBundle(os.Getenv("TRAP_SCENARIO_BUNDLE"))
+	bundle, err := loadScenarioBundle(cfg.ScenarioBundle)
 	if err != nil {
 		_ = runtime.Close()
 		return nil, nil, err
 	}
-	if err := runtime.SetScenarioBundle(bundle, os.Getenv("TRAP_SCENARIO_ROLE")); err != nil {
+	if err := runtime.SetScenarioBundle(bundle, cfg.ScenarioRole); err != nil {
 		_ = runtime.Close()
 		return nil, nil, err
 	}
@@ -380,6 +409,7 @@ func serveSensor(ctx context.Context, cfg config.Config, address string) error {
 		_ = runtime.Close()
 		return err
 	}
+	runtime.WorkflowBuild = control.Version
 	done := runtime.Start(runCtx)
 	defer func() {
 		cancel()
@@ -393,6 +423,7 @@ func serveSensor(ctx context.Context, cfg config.Config, address string) error {
 	}()
 	go func() { _ = lures.Serve(runCtx) }()
 	serverConfig := httpserver.Defaults(address)
+	serverConfig.OnListening = runtime.SetListening
 	slog.Info("sensor_started", "component", "sensor", "address", address)
 	return httpserver.Run(runCtx, serverConfig, runtime.Handler())
 }
@@ -463,7 +494,7 @@ func servePublicAI(ctx context.Context, cfg config.Config, address string) error
 // serveGateway runs the Envoy external_processor decision endpoint. It shares
 // the control store so rules edited in the workbench apply immediately.
 func serveGateway(ctx context.Context, cfg config.Config, address string) error {
-	database, err := store.Open(ctx, filepath.Join(cfg.StateDir, "control.db"), cfg.AuditKey)
+	database, err := store.OpenWriter(ctx, filepath.Join(cfg.StateDir, "control.db"), cfg.AuditKey, cfg.RecoveryReplica)
 	if err != nil {
 		return err
 	}
@@ -536,7 +567,7 @@ func serveTerminal(ctx context.Context, cfg config.Config, address string) error
 		slog.Warn("correlation_key_fallback", "component", "terminal",
 			"detail", "TRAP_CORRELATION_KEY is unset; credential chains are per-node and may be incomplete across nodes")
 	}
-	planted, err := loadTerminalScenario(runtime, os.Getenv("TRAP_SCENARIO_BUNDLE"), os.Getenv("TRAP_SCENARIO_ROLE"))
+	planted, err := loadTerminalScenario(runtime, cfg.ScenarioBundle, cfg.ScenarioRole)
 	if err != nil {
 		_ = runtime.Close()
 		return err
@@ -548,6 +579,7 @@ func serveTerminal(ctx context.Context, cfg config.Config, address string) error
 		return err
 	}
 	server.Credentials = planted
+	runtime.WorkflowBuild = control.Version
 	done := runtime.Start(runCtx)
 	defer func() {
 		shutdownCtx, stopShutdown := context.WithTimeout(context.Background(), 10*time.Second)
@@ -610,6 +642,7 @@ func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer) err
 
 func runRestore(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("restore", flag.ContinueOnError)
+	fromReplica := flags.Bool("from-replica", false, "recover from a stopped independent control replica")
 	flags.SetOutput(stderr)
 	stateDir := flags.String("state-dir", "", "empty destination state directory")
 	if err := flags.Parse(args); err != nil {
@@ -625,7 +658,11 @@ func runRestore(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	if err := cfg.RequireSecrets("control"); err != nil {
 		return err
 	}
-	target, err := backup.Restore(ctx, flags.Arg(0), cfg.StateDir, cfg.AuditKey)
+	restore := backup.Restore
+	if *fromReplica {
+		restore = restoreReplica
+	}
+	target, err := restore(ctx, flags.Arg(0), cfg.StateDir, cfg.AuditKey)
 	if err != nil {
 		return err
 	}

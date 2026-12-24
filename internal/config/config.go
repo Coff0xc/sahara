@@ -26,6 +26,7 @@ var (
 
 type Config struct {
 	StateDir            string
+	RecoveryReplica     string
 	ApproverToken       string
 	WebhookAllowedCIDRs string
 	AdminToken          string
@@ -36,6 +37,7 @@ type Config struct {
 	// silently stand in for it on multi-node deployments.
 	CorrelationKey               string
 	AuditKey                     string
+	CaseSigningKeyFile           string
 	SensorID                     string
 	NodeID                       string
 	PersonaSeed                  string
@@ -57,7 +59,16 @@ type Config struct {
 	SSHLifecycleMaxEventsPerNode int
 	SpoolLimit                   int
 	RequestsPerMinute            int
+	NotificationPerMinute        int
 	MCPEnabled                   bool
+	MCPRestoreEnabled            bool
+	HTTPJobEnabled               bool
+	SSHJobEnabled                bool
+	WorkflowChainEnabled         bool
+	WorkflowSSHAddress           string
+	WorkflowMCPURL               string
+	ScenarioBundle               string
+	ScenarioRole                 string
 	NarrativeProfile             string
 	SSHConnections               int
 	SSHIdleSeconds               int
@@ -97,6 +108,7 @@ func Defaults() Config {
 		SSHLifecycleMaxEventsPerNode: 100000,
 		SpoolLimit:                   10000,
 		RequestsPerMinute:            120,
+		NotificationPerMinute:        30,
 		SSHConnections:               64,
 		SSHIdleSeconds:               300,
 		SSHSessionSeconds:            1800,
@@ -151,13 +163,17 @@ func Load(stateDirOverride string) (Config, error) {
 
 func applyEnvironment(value *Config, environment map[string]string) error {
 	stringsMap := map[string]*string{
-		"TRAP_STATE_DIR": &value.StateDir, "TRAP_ADMIN_TOKEN": &value.AdminToken, "TRAP_APPROVER_TOKEN": &value.ApproverToken, "TRAP_WEBHOOK_ALLOWED_CIDRS": &value.WebhookAllowedCIDRs,
+		"TRAP_RECOVERY_REPLICA": &value.RecoveryReplica,
+		"TRAP_STATE_DIR":        &value.StateDir, "TRAP_ADMIN_TOKEN": &value.AdminToken, "TRAP_APPROVER_TOKEN": &value.ApproverToken, "TRAP_WEBHOOK_ALLOWED_CIDRS": &value.WebhookAllowedCIDRs,
 		"TRAP_SENSOR_TOKEN": &value.SensorToken, "TRAP_PRIVACY_KEY": &value.PrivacyKey,
-		"TRAP_CORRELATION_KEY": &value.CorrelationKey,
-		"TRAP_AUDIT_KEY":       &value.AuditKey, "TRAP_SENSOR_ID": &value.SensorID,
+		"TRAP_CORRELATION_KEY":       &value.CorrelationKey,
+		"TRAP_CASE_SIGNING_KEY_FILE": &value.CaseSigningKeyFile,
+		"TRAP_AUDIT_KEY":             &value.AuditKey, "TRAP_SENSOR_ID": &value.SensorID,
 		"TRAP_NODE_ID": &value.NodeID, "TRAP_PERSONA_SEED": &value.PersonaSeed,
-		"TRAP_NARRATIVE_PROFILE": &value.NarrativeProfile,
-		"TRAP_EVIDENCE_KEY":      &value.EvidenceKey, "TRAP_CONTROL_URL": &value.ControlURL,
+		"TRAP_NARRATIVE_PROFILE":    &value.NarrativeProfile,
+		"TRAP_WORKFLOW_SSH_ADDRESS": &value.WorkflowSSHAddress, "TRAP_WORKFLOW_MCP_URL": &value.WorkflowMCPURL,
+		"TRAP_SCENARIO_BUNDLE": &value.ScenarioBundle, "TRAP_SCENARIO_ROLE": &value.ScenarioRole,
+		"TRAP_EVIDENCE_KEY": &value.EvidenceKey, "TRAP_CONTROL_URL": &value.ControlURL,
 		"TRAP_CONTROL_CA": &value.ControlCA, "TRAP_CONTROL_TLS_CERT": &value.ControlTLSCert,
 		"TRAP_CONTROL_TLS_KEY": &value.ControlTLSKey, "TRAP_LLM_URL": &value.LLMURL,
 		"TRAP_TRIAL_TLS_CERT": &value.TrialTLSCert, "TRAP_TRIAL_TLS_KEY": &value.TrialTLSKey,
@@ -169,9 +185,12 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		}
 	}
 	bools := map[string]*bool{
-		"TRAP_ALLOW_LEGACY_SENSORS": &value.AllowLegacy,
-		"TRAP_CONTROL_ALLOW_HTTP":   &value.ControlAllowHTTP,
-		"TRAP_MCP_ENABLED":          &value.MCPEnabled, "TRAP_SSH_RECORDING": &value.SSHRecording,
+		"TRAP_ALLOW_LEGACY_SENSORS":   &value.AllowLegacy,
+		"TRAP_CONTROL_ALLOW_HTTP":     &value.ControlAllowHTTP,
+		"TRAP_WORKFLOW_CHAIN_ENABLED": &value.WorkflowChainEnabled,
+		"TRAP_HTTP_JOB_ENABLED":       &value.HTTPJobEnabled, "TRAP_SSH_JOB_ENABLED": &value.SSHJobEnabled,
+		"TRAP_MCP_RESTORE_ENABLED": &value.MCPRestoreEnabled,
+		"TRAP_MCP_ENABLED":         &value.MCPEnabled, "TRAP_SSH_RECORDING": &value.SSHRecording,
 		"TRAP_SSH_LIFECYCLE": &value.SSHLifecycle,
 		"TRAP_AGENT_ENABLED": &value.AgentEnabled, "TRAP_LLM_ALLOW_HTTP": &value.LLMAllowHTTP,
 		"TRAP_TRIAL_ALLOW_HTTP": &value.TrialAllowHTTP,
@@ -190,6 +209,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_MAX_EVENTS": &value.MaxEvents, "TRAP_SPOOL_LIMIT": &value.SpoolLimit,
 		"TRAP_SSH_LIFECYCLE_MAX_EVENTS":          &value.SSHLifecycleMaxEvents,
 		"TRAP_SSH_LIFECYCLE_MAX_EVENTS_PER_NODE": &value.SSHLifecycleMaxEventsPerNode,
+		"TRAP_NOTIFICATION_PER_MINUTE":           &value.NotificationPerMinute,
 		"TRAP_REQUESTS_PER_MINUTE":               &value.RequestsPerMinute,
 		"TRAP_SSH_CONNECTIONS":                   &value.SSHConnections, "TRAP_SSH_IDLE_SECONDS": &value.SSHIdleSeconds,
 		"TRAP_SSH_SESSION_SECONDS": &value.SSHSessionSeconds, "TRAP_SSH_PORT": &value.SSHPort,
@@ -212,8 +232,8 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 	}
 	if raw, ok := environment["TRAP_LLM_TIMEOUT"]; ok {
 		seconds, err := strconv.ParseFloat(raw, 64)
-		if err != nil {
-			return errors.New("TRAP_LLM_TIMEOUT must be numeric")
+		if err != nil || !(seconds >= 0.001 && seconds <= 20) {
+			return errors.New("TRAP_LLM_TIMEOUT must be between 0.001 and 20 seconds")
 		}
 		value.LLMTimeout = time.Duration(seconds * float64(time.Second))
 	}
@@ -267,7 +287,8 @@ func (value Config) Validate() error {
 	if value.RetentionDays < 1 || value.RetentionDays > 365 ||
 		value.MaxEvents < 100 || value.MaxEvents > 10000000 ||
 		value.SpoolLimit < 10 || value.SpoolLimit > 100000 ||
-		value.RequestsPerMinute < 1 || value.RequestsPerMinute > 10000 {
+		value.RequestsPerMinute < 1 || value.RequestsPerMinute > 10000 ||
+		value.NotificationPerMinute < 1 || value.NotificationPerMinute > 600 {
 		return errors.New("configured capacity or rate limit is outside its supported range")
 	}
 	if value.SSHPort < 1 || value.SSHPort > 65535 || value.HTTPPort < 1 || value.HTTPPort > 65535 ||
@@ -295,6 +316,27 @@ func (value Config) Validate() error {
 	if value.SSHConnections < 1 || value.SSHConnections > 1024 ||
 		value.SSHIdleSeconds < 1 || value.SSHSessionSeconds < 1 {
 		return errors.New("invalid SSH resource limit")
+	}
+	if value.WorkflowChainEnabled {
+		if !value.HTTPJobEnabled && !value.SSHJobEnabled && !value.MCPEnabled {
+			return errors.New("workflow chain requires at least one enabled HTTP, SSH, or MCP workflow service")
+		}
+		host, port, sshErr := net.SplitHostPort(value.WorkflowSSHAddress)
+		portNumber, portErr := strconv.Atoi(port)
+		mcp, mcpErr := url.Parse(value.WorkflowMCPURL)
+		if value.NodeID == "" || sshErr != nil || host == "" || strings.ContainsAny(host, "/ @\t\r\n") ||
+			portErr != nil || portNumber < 1 || portNumber > 65535 ||
+			mcpErr != nil || mcp.Hostname() == "" || mcp.User != nil || mcp.RawQuery != "" || mcp.Fragment != "" ||
+			(mcp.Scheme != "https" && !(mcp.Scheme == "http" && isLoopbackHost(mcp.Hostname()))) ||
+			mcp.Path != "/mcp" || mcp.RawPath != "" || mcp.ForceQuery {
+			return errors.New("workflow chain requires a registered node, SSH host:port and HTTPS MCP URL ending in /mcp (HTTP loopback only)")
+		}
+	}
+	if (value.HTTPJobEnabled || value.SSHJobEnabled) && value.NodeID == "" {
+		return errors.New("business workflows require a registered node")
+	}
+	if value.MCPRestoreEnabled && value.NodeID == "" {
+		return errors.New("TRAP_MCP_RESTORE_ENABLED requires a registered node")
 	}
 	if value.NodeID != "" && !nodePattern.MatchString(value.NodeID) {
 		return errors.New("TRAP_NODE_ID is invalid")

@@ -11,6 +11,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -21,15 +22,38 @@ jobs:
           go mod tidy -diff
       - name: Unit, race, and vet
         run: |
-          go test ./...
-          go test -race ./...
+          set -euo pipefail
+          run_suite() {
+            local suite=$1 report="$RUNNER_TEMP/go-$1.jsonl"
+            shift
+            if go test -json "$@" ./... > "$report"; then
+              jq -r 'select(.Action == "pass" and has("Package") and (has("Test") | not)) | .Package' "$report"
+              return 0
+            fi
+            printf 'Go %s suite failed\n' "$suite"
+            jq -r 'select(.Output != null) | .Output' "$report" | tail -220
+            jq -r --arg suite "$suite" 'select(.Action == "fail" and has("Package")) |
+              (.Test // "package") as $test | "::error title=Go " + $suite + " failure::" + .Package + " " +
+              ($test | gsub("[\r\n]"; " "))' "$report"
+            return 1
+          }
+          run_suite unit
+          run_suite race -race
           go vet ./...
+      - name: Capacity and disconnected replay smoke
+        run: |
+          set -euo pipefail
+          go run ./eval/capacity -sizes 1000 -reads 3 -writes 40
+          go run ./eval/capacity -recovery 1000 | tee "$RUNNER_TEMP/replay-result.json"
+          go run ./eval/capacity -pressure 10000 | tee "$RUNNER_TEMP/pressure-result.json"
       - name: Coverage
         run: go test -coverprofile=coverage.out ./...
       - name: Staticcheck
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
       - name: Vulnerability scan
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Verify standalone source archive and release notices
+        run: bash scripts/check-release-source.sh
       - name: Cross-build Linux and macOS
         run: |
           set -eu
@@ -42,6 +66,71 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
+      - name: Protected TLS mixed load and replica recovery smoke
+        run: |
+          set -euo pipefail
+          go run ./eval/capacity -production-binary "$PWD/dist/sahara-linux-amd64" \
+            -production-sessions 50 -steady-eps 10 -burst-eps 20 -production-phase 3s \
+            -production-backlog 20 -production-outage 0s -max-burst-p99 3s | tee "$RUNNER_TEMP/protected-load.json"
+      - name: Replay offline history, policies, and signed case evidence
+        run: |
+          set -euo pipefail
+          bash eval/defense-lab/check.sh dist/sahara-linux-amd64 "$RUNNER_TEMP/defense-lab"
+          bash eval/defense-lab/workspace-check.sh dist/sahara-linux-amd64 "$RUNNER_TEMP/defense-lab/workspace"
+          python eval/issue-33/world-inventory.py --binary dist/sahara-linux-amd64 \
+            --output "$RUNNER_TEMP/world-inventory" --source-revision "$GITHUB_SHA"
+          ( cd eval/issue-33/followup && sha256sum -c SHA256SUMS )
+          cases=eval/issue-33/results
+          for bundle in case.json case-after-retention.json; do
+            dist/sahara-linux-amd64 case-verify --public "$cases/case.pub" "$cases/$bundle"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: defense-lab-results
+          path: |
+            ${{ runner.temp }}/defense-lab/
+            ${{ runner.temp }}/world-inventory/
+          if-no-files-found: ignore
+      - name: Backup, restore and cross-schema rollback drill
+        run: |
+          set -euo pipefail
+          baseline=$(cat scripts/schema-15.commit)
+          [[ "$baseline" =~ ^[a-f0-9]{40}$ ]]
+          git merge-base --is-ancestor "$baseline" HEAD
+          previous="$RUNNER_TEMP/recovery-schema-15"
+          git worktree add --detach "$previous" "$baseline"
+          trap 'git worktree remove --force "$previous"' EXIT
+          go -C "$previous" build -o "$RUNNER_TEMP/sahara-schema-15" ./cmd/sahara
+          bash eval/recovery/reconcile-drill.sh "$RUNNER_TEMP/sahara-schema-15" dist/sahara-linux-amd64 "$RUNNER_TEMP/recovery-reconciliation"
+          cp "$RUNNER_TEMP/recovery-reconciliation/rollback.json" "$RUNNER_TEMP/rollback-result.json"
+          SAHARA_RECOVERY_DRILL_REPORT="$RUNNER_TEMP/restore-result.json" go test -count=1 -v ./internal/app -run '^TestTwoNodeRestoreAndReplayDrill$' | tee "$RUNNER_TEMP/recovery-drill.txt"
+      - name: Check the production cutover criteria against lab evidence
+        run: |
+          set -euo pipefail
+          go run ./eval/study plan --build "$GITHUB_SHA" --scenario artifact-search --environment isolated-lab --seed 14 > "$RUNNER_TEMP/cutover-plan.json"
+          python eval/recovery/acceptance-evidence.py --plan "$RUNNER_TEMP/cutover-plan.json" \
+            --replay "$RUNNER_TEMP/replay-result.json" --restore "$RUNNER_TEMP/restore-result.json" \
+            --rollback "$RUNNER_TEMP/rollback-result.json" > "$RUNNER_TEMP/cutover-evidence.json"
+          go run ./eval/study cutover --plan "$RUNNER_TEMP/cutover-plan.json" --policy eval/study/cutover-policy.example.json \
+            --recovery "$RUNNER_TEMP/cutover-evidence.json" > "$RUNNER_TEMP/cutover-result.json"
+          jq -e '.status == "pilot" and .recovery_source == "lab" and
+            all(.normal_risk[]; .status == "missing_evidence" and .normal_high_alerts.estimate == null) and
+            all(.analysts[]; .status == "no_samples" and .pairs == 0) and
+            [.recovery[].status] == ["passed", "passed", "passed"] and
+            [.recovery[].reading.lost_acknowledged] == [0, 0, 0]' "$RUNNER_TEMP/cutover-result.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: recovery-drill
+          path: |
+            ${{ runner.temp }}/protected-load.json
+            ${{ runner.temp }}/rollback-result.json
+            ${{ runner.temp }}/recovery-reconciliation/
+            ${{ runner.temp }}/pressure-result.json
+            ${{ runner.temp }}/recovery-drill.txt
+            ${{ runner.temp }}/cutover-result.json
+          if-no-files-found: ignore
       - run: python -m pip install uv==0.12.5
       - run: uv sync --locked --extra dev
       - name: Python compatibility oracle and migration regression
@@ -50,6 +139,24 @@ jobs:
           uv run --locked --extra dev ruff check --select F scripts deploy .github/scripts
           uv run --locked --extra dev mypy src/sahara
           uv run --locked --extra dev pytest
+      - name: Rebuild the historical reports and exercise the loopback protocol chain
+        run: |
+          set -euo pipefail
+          uv venv --python python3.12 "$RUNNER_TEMP/protocol-venv"
+          protocol_python="$RUNNER_TEMP/protocol-venv/bin/python"
+          uv pip sync --python "$protocol_python" --require-hashes eval/protocol-chain/requirements.txt
+          mkdir -p "$RUNNER_TEMP/protocol-bin"
+          cp dist/sahara-linux-amd64 "$RUNNER_TEMP/protocol-bin/sahara"
+          cp deploy/start-local.sh "$RUNNER_TEMP/protocol-bin/"
+          go build -o "$RUNNER_TEMP/protocol-bin/workflow-init" ./deploy/workflow-init
+          go build -o "$RUNNER_TEMP/protocol-bin/sahara-hivm" ./cmd/sahara-hivm
+          "$protocol_python" eval/protocol-chain/ci.py --binaries "$RUNNER_TEMP/protocol-bin" --output "$RUNNER_TEMP/protocol-result.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: protocol-check-result
+          path: ${{ runner.temp }}/protocol-result.json
+          if-no-files-found: ignore
       - name: Offline scenario and deployment checks
         run: |
           # Backup tests assert the production invariant that backup files
@@ -68,13 +175,28 @@ jobs:
           node-version: '22'
       - name: Management UI privacy regression
         run: node --test scripts/test-aidecoy-ui.cjs
+      - name: Task timeline browser and export privacy regression
+        run: |
+          browser_dir="$RUNNER_TEMP/workflow-browser"
+          npm install --prefix "$browser_dir" --no-package-lock --no-audit --no-fund --ignore-scripts playwright@1.62.1
+          chrome=$(command -v google-chrome || command -v chromium || true)
+          if [ -z "$chrome" ]; then
+            "$browser_dir/node_modules/.bin/playwright" install chromium
+          fi
+          NODE_PATH="$browser_dir/node_modules" WORKFLOW_CHROMIUM="$chrome" WORKFLOW_UI_RESULT="$RUNNER_TEMP/workflow-ui-result.json" node scripts/test-workflow-ui.cjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: workflow-ui-result
+          path: ${{ runner.temp }}/workflow-ui-result.json
+          if-no-files-found: ignore
       - name: Generate synthetic v2.4 Compose fixtures
         run: |
           python .github/scripts/prepare-v24-ci.py --binary dist/sahara-linux-amd64 --output "$RUNNER_TEMP/sahara-v24"
       - name: Container build and Compose validation
         run: |
           # Legacy acceptance tests name 2.0.0 explicitly; all tags refer to this build.
-          docker build -t sahara:2.10.1 -t sahara:2.5.0 -t sahara:2.0.0 .
+          docker build -t sahara:2.14.0-dev -t sahara:2.10.1 -t sahara:2.5.0 -t sahara:2.0.0 .
           cp /dev/null .env
           fixture_env="$RUNNER_TEMP/sahara-v24/compose.env"
           docker compose --env-file "$fixture_env" config --quiet
@@ -82,9 +204,49 @@ jobs:
           docker compose --env-file "$fixture_env" -f deploy/compose.node.yaml config --quiet
           docker compose --env-file "$fixture_env" -f deploy/compose.standalone.yaml config --quiet
           docker compose --env-file "$fixture_env" -f deploy/compose.admin.yaml config --quiet
+          for layout in hub node standalone admin; do
+            python deploy/check-role-isolation.py "$layout" --env-file "$fixture_env" --private-admin
+          done
+      - name: Install and exercise egress rules in an isolated network namespace
+        run: |
+          if ! command -v nft >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends nftables
+          fi
+          sudo unshare --net --fork bash eval/deploy-acceptance/check-egress.sh
       - run: uv run --locked --extra dev playwright install --with-deps chromium
       - name: Two-node TLS, outage, and management gateway acceptance
-        run: uv run --locked --extra dev pytest tests/test_deployment.py tests/test_admin_gateway.py -s
+        run: |
+          results="$RUNNER_TEMP/compose-acceptance.xml"
+          if uv run --locked --extra dev pytest tests/test_deployment.py tests/test_admin_gateway.py -s --tb=short --junitxml="$results"; then
+            exit 0
+          fi
+          python - "$results" <<'PY'
+          import re
+          import sys
+          import xml.etree.ElementTree as ET
+
+          try:
+              root = ET.parse(sys.argv[1]).getroot()
+          except (OSError, ET.ParseError):
+              print("::error title=Compose acceptance::Pytest did not produce a readable test summary.")
+              sys.exit(0)
+          for case in root.iter("testcase"):
+              failure = case.find("failure")
+              if failure is None:
+                  failure = case.find("error")
+              if failure is None:
+                  continue
+              name = case.get("name", "")
+              if not re.fullmatch(r"test_[a-z0-9_]+", name):
+                  continue
+              trace = failure.text or ""
+              sites = re.findall(r"(?m)^(tests/test_(?:deployment|admin_gateway)\.py):(\d+):", trace)
+              for filename, line in dict.fromkeys(sites) or [("", "")]:
+                  location = f"file={filename},line={line}," if filename else ""
+                  print(f"::error {location}title=Compose acceptance::{name} failed.")
+          PY
+          exit 1
         env:
           RUN_CONTAINER_TESTS: '1'
           KEEP_CONTAINER_TESTS: '1'
@@ -92,9 +254,57 @@ jobs:
       - name: Browser acceptance
         run: |
           export BROWSER_DEPLOYMENT="$(find artifacts -name result.json -print -quit)"
+          test -s "$BROWSER_DEPLOYMENT"
           uv run --locked --extra dev pytest tests/test_capture_completion.py tests/test_ui.py -s
       - uses: actions/upload-artifact@v7
         with:
           name: coverage
           path: coverage.out
           if-no-files-found: error
+
+  windows-defense-lab:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test offline defense replay and audit on Windows
+        run: go test ./internal/defenselab ./internal/defensereview ./internal/hivm ./internal/sqliteutil -count=1
+
+  release-rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python scripts/build-release.py --output dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-verification
+          path: |
+            dist/release-notes.md
+            dist/release-provenance.json
+            dist/sahara.sbom.cdx.json
+            dist/SHA256SUMS
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'pull_request'
+        with:
+          name: review-candidate
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

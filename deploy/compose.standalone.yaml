@@ -1,7 +1,8 @@
 name: sahara-production
 
 x-runtime: &runtime
-  image: ${SAHARA_IMAGE:-sahara:2.10.1}
+  image: ${SAHARA_IMAGE:-sahara:2.14.0-dev}
+  user: "10001:10001"
   restart: unless-stopped
   read_only: true
   cap_drop: [ALL]
@@ -22,10 +23,12 @@ services:
     environment:
       TRAP_STATE_DIR: /data
       TRAP_ALLOW_LEGACY_SENSORS: "false"
+      TRAP_RECOVERY_REPLICA: /recovery/control-replica.db
       TRAP_AIDECOY_DATABASE: /ai-data/ai-events.db
       TRAP_AIDECOY_GATEWAY: /scenario/gateway.json
     volumes:
       - control-data:/data
+      - control-recovery:/recovery
       - ai-data:/ai-data:ro
       - ${TRAP_SCENARIO_DIR:?Set the compiled scenario directory}:/scenario:ro
     ports: ["127.0.0.1:${TRAP_ADMIN_PORT:-9000}:9000"]
@@ -159,6 +162,7 @@ networks:
       config: [{subnet: 172.30.81.0/24}]
 
 volumes:
+  control-recovery: {}
   control-data: {}
   sensor-data: {}
   terminal-data: {}

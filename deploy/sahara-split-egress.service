@@ -1,0 +1,12 @@
+[Unit]
+Description=Sahara split-topology bridge egress restriction
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 /opt/sahara/deploy/apply-network-policy.py split --policy /opt/sahara/split-egress.json
+ExecReload=/usr/bin/python3 /opt/sahara/deploy/apply-network-policy.py split --policy /opt/sahara/split-egress.json
+
+[Install]
+WantedBy=multi-user.target

@@ -4,10 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
+	"strings"
+
+	"github.com/Coff0xc/sahara/internal/model"
 )
 
 // TraceEvent is one recorded observation in a credential chain.
 type TraceEvent struct {
+	Relation     string  `json:"relation"`
 	EventID      string  `json:"event_id"`
 	SessionID    string  `json:"session_id"`
 	SensorID     string  `json:"sensor_id"`
@@ -26,17 +31,19 @@ type TraceEvent struct {
 // CredentialChain is the retrospective answer for one login event: which lure
 // was used, where it was planted, and every later use of the same token.
 type CredentialChain struct {
-	RootEventID  string       `json:"root_event_id"`
-	Correlation  string       `json:"correlation_key"`
-	CredentialID string       `json:"credential_id"`
-	PlacementID  string       `json:"placement_id"`
-	Protocols    []string     `json:"protocols"`
-	KeySchemes   []string     `json:"key_schemes"`
-	FirstSeen    float64      `json:"first_seen"`
-	LastSeen     float64      `json:"last_seen"`
-	Events       []TraceEvent `json:"events"`
-	Complete     bool         `json:"complete"`
-	Warning      string       `json:"warning,omitempty"`
+	Bindings     []CredentialBinding `json:"root_bindings"`
+	Gaps         []string            `json:"gaps"`
+	RootEventID  string              `json:"root_event_id"`
+	Correlation  string              `json:"correlation_key"`
+	CredentialID string              `json:"credential_id"`
+	PlacementID  string              `json:"placement_id"`
+	Protocols    []string            `json:"protocols"`
+	KeySchemes   []string            `json:"key_schemes"`
+	FirstSeen    float64             `json:"first_seen"`
+	LastSeen     float64             `json:"last_seen"`
+	Events       []TraceEvent        `json:"events"`
+	Complete     bool                `json:"complete"`
+	Warning      string              `json:"warning,omitempty"`
 	// Boundaries are facts the store cannot prove, kept next to the chain so a
 	// reader cannot mistake correlation for identity.
 	Boundaries []string `json:"boundaries"`
@@ -44,89 +51,167 @@ type CredentialChain struct {
 
 var ErrTraceMissing = errors.New("event not found for credential trace")
 
-// TraceByEvent walks one event to its session correlation key and returns every
-// event sharing that key, ordered by observation time. An event without a
-// correlation key yields a single-event chain and never borrows a peer's key.
+type CredentialBinding struct {
+	CredentialID   string `json:"credential_id"`
+	PlacementID    string `json:"placement_id"`
+	Relation       string `json:"relation"`
+	CorrelationKey string `json:"-"`
+	Scheme         string `json:"key_scheme"`
+}
+
+var ErrBindingMissing = errors.New("credential is not bound to the selected event")
+
+// Earlier schemas retained only the first key per session. Do not manufacture
+// provenance by copying that key to every event during a migration.
+const credentialSchema = `
+CREATE TABLE IF NOT EXISTS credential_links(
+ event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+ credential_id TEXT NOT NULL, placement_id TEXT NOT NULL, correlation_key TEXT NOT NULL,
+ scheme TEXT NOT NULL CHECK(scheme IN ('derived_v1','per_node_fallback')),
+ relation TEXT NOT NULL CHECK(relation IN ('presented','generated')),
+ PRIMARY KEY(event_id,credential_id,relation)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS events_credential ON events(credential_id) WHERE credential_id<>'';
+CREATE INDEX IF NOT EXISTS credential_lookup ON credential_links(credential_id,correlation_key,scheme,placement_id);
+CREATE TABLE IF NOT EXISTS credential_gaps(credential_id TEXT PRIMARY KEY) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS credential_removed AFTER DELETE ON credential_links BEGIN
+ INSERT OR IGNORE INTO credential_gaps SELECT OLD.credential_id WHERE EXISTS
+  (SELECT 1 FROM credential_links WHERE credential_id=OLD.credential_id);
+ DELETE FROM credential_gaps WHERE credential_id=OLD.credential_id AND NOT EXISTS
+  (SELECT 1 FROM credential_links WHERE credential_id=OLD.credential_id);
+END;`
+
+func insertCredentialLinks(ctx context.Context, tx *sql.Tx, event Event) error {
+	insert := func(id, placement, key, scheme, relation string) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO credential_links(event_id,credential_id,placement_id,correlation_key,scheme,relation)
+ VALUES(?,?,?,?,?,?)`, event.ID, id, placement, key, scheme, relation)
+		return err
+	}
+	if event.CredentialID != "" && event.CorrelationKey != "" {
+		if err := insert(event.CredentialID, event.PlacementID, event.CorrelationKey, event.KeyScheme, "presented"); err != nil {
+			return err
+		}
+	}
+	for _, d := range event.Disclosures {
+		if err := insert(d.CredentialID, d.PlacementID, d.CorrelationKey, d.KeyScheme, "generated"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (value *Store) TraceByEvent(ctx context.Context, eventID string) (CredentialChain, error) {
-	chain := CredentialChain{RootEventID: eventID, Events: []TraceEvent{}}
-	var sessionID string
-	err := value.DB.QueryRowContext(ctx, `SELECT s.id,COALESCE(s.correlation_key,'') FROM events e
-      JOIN sessions s ON s.id=e.session_id WHERE e.id=?`, eventID).Scan(&sessionID, &chain.Correlation)
-	if errors.Is(err, sql.ErrNoRows) {
-		return chain, ErrTraceMissing
-	}
-	if err != nil {
-		return chain, err
-	}
-	query := `SELECT e.id,e.session_id,s.sensor_id,COALESCE(e2.node_id,''),s.transport,e.target,e.method,e.signals,
-      COALESCE(e.credential_id,''),COALESCE(e.placement_id,''),COALESCE(e2.source_ref,''),e.created,COALESCE(s.key_scheme,'')
-      FROM events e JOIN sessions s ON s.id=e.session_id
-      LEFT JOIN event_evidence e2 ON e2.event_id=e.id
-      WHERE e.session_id=? ORDER BY e.created,e.id`
-	arguments := []any{sessionID}
-	if chain.Correlation != "" {
-		query = `SELECT e.id,e.session_id,s.sensor_id,COALESCE(e2.node_id,''),s.transport,e.target,e.method,e.signals,
-      COALESCE(e.credential_id,''),COALESCE(e.placement_id,''),COALESCE(e2.source_ref,''),e.created,COALESCE(s.key_scheme,'')
-      FROM events e JOIN sessions s ON s.id=e.session_id
-      LEFT JOIN event_evidence e2 ON e2.event_id=e.id
-      WHERE s.correlation_key=? ORDER BY e.created,e.id`
-		arguments = []any{chain.Correlation}
-	}
-	rows, err := value.DB.QueryContext(ctx, query, arguments...)
-	if err != nil {
-		return chain, err
-	}
-	defer rows.Close()
-	seenProtocol := map[string]bool{}
-	seenScheme := map[string]bool{}
-	for rows.Next() {
-		var item TraceEvent
-		if err := rows.Scan(&item.EventID, &item.SessionID, &item.SensorID, &item.NodeID, &item.Transport,
-			&item.Target, &item.Method, &item.Signals, &item.CredentialID, &item.PlacementID,
-			&item.SourceRef, &item.Created, &item.KeyScheme); err != nil {
-			return chain, err
+	return value.TraceCredential(ctx, eventID, "")
+}
+
+// TraceCredential reads the root and all its direct links in a single snapshot.
+// Other events in the same session remain accessible through the session API.
+func (value *Store) TraceCredential(ctx context.Context, eventID, credential string) (CredentialChain, error) {
+	c := CredentialChain{RootEventID: eventID, Events: []TraceEvent{}, Bindings: []CredentialBinding{}, Gaps: []string{},
+		Boundaries: []string{
+			"仅包含与所选凭据、投放点、关联键及方案一致的留存事件；会话上下文不代表使用了同一凭据。",
+			"generated 表示生成材料，不能证明客户端收到了内容。凭据关联不证明操作者身份。",
+			"complete 只描述当前留存范围内已知的关联缺口，不证明采集覆盖率。",
+		}}
+	err := value.Read(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT credential_id,placement_id,relation,correlation_key,scheme
+ FROM credential_links WHERE event_id=? ORDER BY relation='presented' DESC,credential_id`, eventID)
+		if err != nil {
+			return err
 		}
-		if item.EventID == eventID {
-			chain.CredentialID, chain.PlacementID = item.CredentialID, item.PlacementID
-		}
-		if !seenProtocol[item.Transport] {
-			seenProtocol[item.Transport] = true
-			chain.Protocols = append(chain.Protocols, item.Transport)
-		}
-		if item.KeyScheme != "" && !seenScheme[item.KeyScheme] {
-			seenScheme[item.KeyScheme] = true
-			chain.KeySchemes = append(chain.KeySchemes, item.KeyScheme)
-		}
-		chain.Events = append(chain.Events, item)
-	}
-	if err := rows.Err(); err != nil {
-		return chain, err
-	}
-	if len(chain.Events) > 0 {
-		chain.FirstSeen = chain.Events[0].Created
-		chain.LastSeen = chain.Events[len(chain.Events)-1].Created
-	}
-	if chain.CredentialID == "" {
-		// The root may be a later event; take the first bound credential.
-		for _, item := range chain.Events {
-			if item.CredentialID != "" {
-				chain.CredentialID, chain.PlacementID = item.CredentialID, item.PlacementID
-				break
+		for rows.Next() {
+			var b CredentialBinding
+			if err := rows.Scan(&b.CredentialID, &b.PlacementID, &b.Relation, &b.CorrelationKey, &b.Scheme); err != nil {
+				rows.Close()
+				return err
 			}
+			c.Bindings = append(c.Bindings, b)
 		}
-	}
-	chain.Complete = len(chain.KeySchemes) <= 1
-	if len(chain.KeySchemes) > 1 {
-		chain.Warning = "链上混有 derived_v1 与 per_node_fallback，跨节点部分可能不完整"
-	} else if len(chain.KeySchemes) == 1 && chain.KeySchemes[0] == "per_node_fallback" {
-		chain.Warning = "key_scheme=per_node_fallback：本链不保证跨节点完整"
-	}
-	chain.Boundaries = []string{
-		"链只覆盖同一 correlation_key 的事件；未使用该 token 的后续动作不在链内。",
-		"没有 token 的登录是 unattributed_login，不会被并入任何链。",
-		"NAT 后不同操作者共享 peer_ref 时，只靠 correlation_key 仍不能区分身份。",
-		"事件回执证明系统记录了交互，不证明客户端读取或理解了内容。",
-		"key_scheme=per_node_fallback 时，只有单节点链可信；跨节点链可能缺少事件。",
-	}
-	return chain, nil
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return err
+		}
+		const fields = `SELECT e.id,e.session_id,s.sensor_id,COALESCE(v.node_id,''),s.transport,e.target,e.method,e.signals,
+ COALESCE(v.source_ref,''),e.created,`
+		const sessions = ` JOIN sessions s ON s.id=e.session_id LEFT JOIN event_evidence v ON v.event_id=e.id `
+		query := fields + `e.credential_id,e.placement_id,'','unbound' FROM events e` + sessions + ` WHERE e.id=?`
+		args := []any{eventID}
+		if len(c.Bindings) > 0 {
+			b := c.Bindings[0]
+			if credential != "" {
+				index := slices.IndexFunc(c.Bindings, func(v CredentialBinding) bool { return v.CredentialID == credential })
+				if index < 0 {
+					return ErrBindingMissing
+				}
+				b = c.Bindings[index]
+			}
+			c.Correlation, c.CredentialID, c.PlacementID = b.CorrelationKey, b.CredentialID, b.PlacementID
+			var pruned, other, unbound bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM credential_gaps WHERE credential_id=?1),
+ EXISTS(SELECT 1 FROM credential_links WHERE credential_id=?1 AND
+ (correlation_key<>?2 OR scheme<>?3 OR placement_id<>?4)),
+ EXISTS(SELECT 1 FROM events e WHERE e.credential_id<>'' AND e.credential_id=?1 AND NOT EXISTS
+ (SELECT 1 FROM credential_links l WHERE l.event_id=e.id AND l.credential_id=?1 AND l.relation='presented'))`, b.CredentialID, b.CorrelationKey, b.Scheme, b.PlacementID).Scan(&pruned, &other, &unbound); err != nil {
+				return err
+			}
+			if unbound {
+				c.Gaps = append(c.Gaps, "event_binding_unavailable")
+			}
+			if pruned {
+				c.Gaps = append(c.Gaps, "retention_gap")
+			}
+			if other {
+				c.Gaps = append(c.Gaps, "different_binding")
+			}
+			if b.Scheme != model.KeySchemeDerived {
+				c.Gaps = append(c.Gaps, "per_node_fallback")
+			}
+			// If a single response both accepted and generated this credential,
+			// preserve both facts without double-counting the underlying event.
+			query = fields + `l.credential_id,l.placement_id,l.scheme,
+ CASE WHEN COUNT(*)=2 THEN 'presented_and_generated' ELSE MIN(l.relation) END
+ FROM credential_links l JOIN events e ON e.id=l.event_id` + sessions + `
+ WHERE l.credential_id=?1 AND l.correlation_key=?2 AND l.scheme=?3 AND l.placement_id=?4
+ AND (?3='derived_v1' OR COALESCE('node:'||v.node_id,'sensor:'||s.sensor_id)=
+ (SELECT COALESCE('node:'||evidence.node_id,'sensor:'||r.sensor_id) FROM events t
+ JOIN sessions r ON r.id=t.session_id LEFT JOIN event_evidence evidence ON evidence.event_id=t.id WHERE t.id=?5))
+ GROUP BY e.id ORDER BY e.created,e.id`
+			args = []any{b.CredentialID, b.CorrelationKey, b.Scheme, b.PlacementID, eventID}
+		}
+		rows, err = tx.QueryContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var item TraceEvent
+			if err := rows.Scan(&item.EventID, &item.SessionID, &item.SensorID, &item.NodeID, &item.Transport, &item.Target, &item.Method, &item.Signals, &item.SourceRef, &item.Created, &item.CredentialID, &item.PlacementID, &item.KeyScheme, &item.Relation); err != nil {
+				return err
+			}
+			if !slices.Contains(c.Protocols, item.Transport) {
+				c.Protocols = append(c.Protocols, item.Transport)
+			}
+			if item.KeyScheme != "" && !slices.Contains(c.KeySchemes, item.KeyScheme) {
+				c.KeySchemes = append(c.KeySchemes, item.KeyScheme)
+			}
+			c.Events = append(c.Events, item)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(c.Events) == 0 {
+			return ErrTraceMissing
+		}
+		if len(c.Bindings) == 0 {
+			if credential != "" {
+				return ErrBindingMissing
+			}
+			c.CredentialID, c.PlacementID = c.Events[0].CredentialID, c.Events[0].PlacementID
+			c.Gaps = append(c.Gaps, "event_binding_unavailable")
+		}
+		c.FirstSeen, c.LastSeen = c.Events[0].Created, c.Events[len(c.Events)-1].Created
+		c.Complete = len(c.Gaps) == 0
+		c.Warning = strings.Join(c.Gaps, ", ")
+		return nil
+	})
+	return c, err
 }

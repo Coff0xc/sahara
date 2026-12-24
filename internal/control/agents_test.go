@@ -93,6 +93,11 @@ func TestAgentCapacityPreservesRetryAndRecoversAfterPrune(t *testing.T) {
 
 func newControlFixture(t *testing.T) *controlFixture {
 	t.Helper()
+	return newControlFixtureWithConfig(t, nil)
+}
+
+func newControlFixtureWithConfig(t *testing.T, configure func(*config.Config)) *controlFixture {
+	t.Helper()
 	cfg := config.Defaults()
 	cfg.StateDir = filepath.Join(t.TempDir(), "state")
 	cfg.AdminToken = strings.Repeat("a", 48)
@@ -100,6 +105,9 @@ func newControlFixture(t *testing.T) *controlFixture {
 	cfg.PrivacyKey = strings.Repeat("p", 48)
 	cfg.AuditKey = strings.Repeat("u", 48)
 	cfg.AllowLegacy = false
+	if configure != nil {
+		configure(&cfg)
+	}
 	server, err := New(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)

@@ -45,11 +45,12 @@ type Input struct {
 	ExpectedVersion int    `json:"expected_version"`
 }
 type Manager struct {
-	Store    *store.Store
-	Client   *http.Client
-	wrapping string
-	mu       sync.Mutex
-	now      func() time.Time
+	Store     *store.Store
+	Client    *http.Client
+	PerMinute int
+	wrapping  string
+	mu        sync.Mutex
+	now       func() time.Time
 }
 
 func New(database *store.Store, allowedCIDRs string) (*Manager, error) {
@@ -90,7 +91,7 @@ func New(database *store.Store, allowedCIDRs string) (*Manager, error) {
 			// Dial the validated address directly so DNS cannot change between check and connect.
 			return dialer.DialContext(ctx, network, net.JoinHostPort(addresses[0].String(), port))
 		}}
-	return &Manager{Store: database, wrapping: wrapping, now: time.Now, Client: &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &Manager{Store: database, wrapping: wrapping, now: time.Now, PerMinute: 30, Client: &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 func AllowedAddress(ip netip.Addr, allowed []netip.Prefix) bool {
 	ip = ip.Unmap()
@@ -273,6 +274,7 @@ type Delivery struct {
 	Updated          float64 `json:"updated"`
 	ConnectorVersion int     `json:"connector_version"`
 	RetractionOf     string  `json:"retraction_of,omitempty"`
+	EventCount       int     `json:"event_count"`
 }
 
 func (value *Manager) Deliveries(ctx context.Context, statusFilter ...string) ([]Delivery, error) {
@@ -280,7 +282,9 @@ func (value *Manager) Deliveries(ctx context.Context, statusFilter ...string) ([
 	if len(statusFilter) > 0 {
 		filter = statusFilter[0]
 	}
-	rows, err := value.Store.DB.QueryContext(ctx, "SELECT id,connector_id,event_id,status,attempts,error_class,next_attempt,updated,connector_version,retraction_of FROM notification_deliveries WHERE (?='' OR status=?) ORDER BY updated DESC,id LIMIT 200", filter, filter)
+	rows, err := value.Store.DB.QueryContext(ctx, `SELECT d.id,d.connector_id,d.event_id,d.status,d.attempts,d.error_class,d.next_attempt,d.updated,d.connector_version,
+ d.retraction_of,COALESCE(g.event_count,1) FROM notification_deliveries d LEFT JOIN notification_groups g ON g.delivery_id=d.id
+ WHERE (?='' OR d.status=?) ORDER BY d.updated DESC,d.id LIMIT 200`, filter, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +292,7 @@ func (value *Manager) Deliveries(ctx context.Context, statusFilter ...string) ([
 	items := []Delivery{}
 	for rows.Next() {
 		var item Delivery
-		if err := rows.Scan(&item.ID, &item.ConnectorID, &item.EventID, &item.Status, &item.Attempts, &item.ErrorClass, &item.NextAttempt, &item.Updated, &item.ConnectorVersion, &item.RetractionOf); err != nil {
+		if err := rows.Scan(&item.ID, &item.ConnectorID, &item.EventID, &item.Status, &item.Attempts, &item.ErrorClass, &item.NextAttempt, &item.Updated, &item.ConnectorVersion, &item.RetractionOf, &item.EventCount); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -304,11 +308,22 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 		}
 		var id, connector, event, payload, endpoint, sealed, retractionOf string
 		leaseToken := uuid.NewString()
-		var attempts int
+		var attempts, eventCount int
+		var created float64
+		var window int64
 		now := epoch(value.now())
+		minute := int64(now) / 60
 		err := value.Store.Write(ctx, func(tx *sql.Tx) error {
-			err := tx.QueryRowContext(ctx, `SELECT d.id,d.connector_id,d.event_id,e.payload,c.url,c.secret,d.attempts,d.retraction_of FROM notification_deliveries d JOIN connectors c ON c.id=d.connector_id JOIN notification_events e ON e.id=d.event_id
- WHERE c.status='active' AND c.version=d.connector_version AND ((d.status='pending' AND d.next_attempt<=?) OR (d.status='sending' AND d.lease_until<=?)) ORDER BY d.next_attempt LIMIT 1`, now, now).Scan(&id, &connector, &event, &payload, &endpoint, &sealed, &attempts, &retractionOf)
+			err := tx.QueryRowContext(ctx, `SELECT d.id,d.connector_id,d.event_id,e.payload,c.url,c.secret,d.attempts,d.retraction_of,
+ d.created,COALESCE(g.event_count,1),COALESCE(g.window,0)
+ FROM notification_deliveries d JOIN connectors c ON c.id=d.connector_id JOIN notification_events e ON e.id=d.event_id
+ LEFT JOIN notification_groups g ON g.delivery_id=d.id
+ LEFT JOIN notification_rate rate ON rate.connector_id=c.id AND rate.minute=?3
+ WHERE c.status='active' AND c.version=d.connector_version AND ((d.status='pending' AND d.next_attempt<=?1) OR
+ (d.status='sending' AND d.lease_until<=?2)) AND COALESCE(rate.used,0)<?4
+ ORDER BY CASE d.status WHEN 'sending' THEN d.lease_until ELSE d.next_attempt END,d.id LIMIT 1`,
+				now, now, minute, value.PerMinute).Scan(&id, &connector, &event, &payload, &endpoint, &sealed, &attempts,
+				&retractionOf, &created, &eventCount, &window)
 			if err != nil {
 				return err
 			}
@@ -317,6 +332,16 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 				if err == nil && retractionOf != "" {
 					_, err = tx.ExecContext(ctx, "UPDATE notification_deliveries SET status='retraction_failed',updated=? WHERE id=?", now, retractionOf)
 				}
+				if err != nil {
+					return err
+				}
+				return store.IncrementNotificationCounter(ctx, tx, "dead_letter_lease_expired", 1)
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO notification_rate(connector_id,minute,used) VALUES(?,?,1)
+ ON CONFLICT(connector_id) DO UPDATE SET used=CASE WHEN minute=excluded.minute THEN used+1 ELSE 1 END,minute=excluded.minute`, connector, minute); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE notification_groups SET closed=1 WHERE delivery_id=?", id); err != nil {
 				return err
 			}
 			_, err = tx.ExecContext(ctx, "UPDATE notification_deliveries SET status='sending',attempts=attempts+1,lease_until=?,lease_token=?,updated=? WHERE id=?", now+30, leaseToken, now, id)
@@ -335,12 +360,16 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		key, err := vault.Decrypt(sealed)
+		key, keyErr := vault.Decrypt(sealed)
+		body, bodyErr := aggregatePayload(payload, eventCount, window)
 		code := 0
 		errorClass := "key_unavailable"
 		retryAfter := 0
-		if err == nil {
-			request, requestErr := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewBufferString(payload))
+		switch {
+		case bodyErr != nil:
+			errorClass = "payload_invalid"
+		case keyErr == nil:
+			request, requestErr := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(body))
 			if requestErr != nil {
 				return requestErr
 			}
@@ -349,7 +378,7 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 			request.Header.Set("Idempotency-Key", id)
 			request.Header.Set("X-Sahara-Event-ID", event)
 			request.Header.Set("X-Sahara-Timestamp", timestamp)
-			request.Header.Set("X-Sahara-Signature", "sha256="+Signature(key, timestamp, id, []byte(payload)))
+			request.Header.Set("X-Sahara-Signature", "sha256="+Signature(key, timestamp, id, body))
 			response, sendErr := value.Client.Do(request)
 			errorClass = "transport"
 			if sendErr == nil {
@@ -381,7 +410,7 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 		if code >= 200 && code < 300 {
 			status = "delivered"
 			errorClass = ""
-		} else if attempts+1 >= 8 || (code >= 300 && code < 500 && code != 408 && code != 429) {
+		} else if bodyErr != nil || attempts+1 >= 8 || (code >= 300 && code < 500 && code != 408 && code != 429) {
 			status = "dead_letter"
 		}
 		err = value.Store.Write(ctx, func(tx *sql.Tx) error {
@@ -404,6 +433,9 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 				if _, err := tx.ExecContext(ctx, "UPDATE notification_deliveries SET status=?,updated=? WHERE id=?", originalStatus, epoch(value.now()), retractionOf); err != nil {
 					return err
 				}
+			}
+			if err := recordDeliveryOutcome(ctx, tx, status, errorClass, code, epoch(value.now())-created); err != nil {
+				return err
 			}
 			return value.Store.Audit(ctx, tx, "notification_attempt", map[string]any{"delivery_id": id, "status": status, "attempt": attempts + 1, "error_class": errorClass})
 		})
@@ -489,11 +521,11 @@ func (value *Manager) ChangeDelivery(ctx context.Context, id, action string, app
 				if err != nil {
 					return err
 				}
-				var count int
-				if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM notification_deliveries WHERE status NOT IN ('delivered','canceled','retracted')").Scan(&count); err != nil {
+				count, err := store.NotificationBacklog(ctx, tx)
+				if err != nil {
 					return err
 				}
-				if count >= 100000 {
+				if count >= store.NotificationBacklogLimit {
 					return store.ErrOperationCapacity
 				}
 				if _, err := tx.ExecContext(ctx, "INSERT INTO notification_events(id,kind,payload,created) VALUES(?,'event.retracted',?,?)", retractionID, string(payload), now); err != nil {

@@ -22,9 +22,14 @@ Schema 12 增加了场景期望部署与节点加载报告表。当前是 API-fi
 | GET /healthz | 无 | 进程活性，返回 status=ok。 |
 | GET /readyz | 无 | 检查数据库和磁盘余量；失败为 503 storage_unavailable 或 503 disk_pressure。 |
 | GET /、GET /assets/... | 静态文件 | 内嵌管理台 HTML/资源，不是数据 API。公网场景可再加外层 HTTPS 门禁。 |
+| GET /api/v1/events/siem | 管理员 | 带版本的 ECS 事件增量页。支持稳定游标、脱敏字段及留存缺口。见 [SIEM 导出](siem-export.md)。 |
 | GET /metrics | 管理员 | Prometheus 文本指标：留存计数、认证/限流/存储失败、节点在线/待发、SSH 生命周期容量与通知队列等。不是持久审计导出。 |
 
 ## 会话、调查与导出
+
+[恢复工单](agent-recovery.md)在 `GET /api/v1/overview` 的 `counters` 中新增 `restore_offered`、`restore_selected`、`restore_previewed`、`restore_write_attempt` 和 `restore_mismatch`。这些键也可用作 `GET /api/v1/sessions` 的 `restore_stage` 参数值，空值表示全部，未知阶段返回 422。按会话计数，允许阶段重叠。筛选与来源、分类和节点条件共同作用于分页之前。包含工单投放的会话在分析中使用规则标识 `behavior-v2+restore-v1`。
+
+内部 `POST /internal/v1/interact` 增加 `restore_tools`、`restore_points`、`restore_preview` 和 `restore_apply` 目标，仅接受已注册节点的 HTTP POST 交互及绑定的密封证据。预览和提交通过可选 `restore` 对象传递 `reference_sha256`，预览还需 `replay_sha256`。阶段结果由中心计算，禁止节点直接指定。
 
 | 方法与路径 | 用途、主要参数与边界 |
 |---|---|
@@ -121,12 +126,12 @@ curl --fail-with-body -X PUT 'https://control.example/api/v1/policy' \
 | GET /api/v1/decoys/{id}/hits、PUT /api/v1/decoy-hits/{id} | 管理员 | 查询命中，并将 disposition 标记为 benign、malicious 或 unknown。 |
 | PUT /api/v1/decoys/{id}/publication | 管理员 | body 含 discoverable 布尔值和 expected_version。 |
 | GET /api/v1/connectors、PUT /api/v1/connectors/{id}、POST /api/v1/connectors/{id}/revoke | 管理员 | 查看/保存/撤销通知连接器；受输入校验与允许 CIDR 策略限制。 |
-| GET /api/v1/deliveries、POST /api/v1/deliveries/{id}/{action}（action=replay 或 cancel） | 管理员 | 查看队列和统计、重放或取消。写调用成功不表示目标系统已经接收。 |
+| GET /api/v1/deliveries、POST /api/v1/deliveries/{id}/{action}（action=replay 或 cancel） | 管理员 | 查看队列、聚合事件数 `event_count`、统计、重放或取消。写调用成功不表示目标系统已经接收。 |
 | GET /api/v1/approvals、POST /api/v1/approvals/connectors/{id}/{action}（action=approve 或 reject） | 审批 token | 查询待审批并批准/拒绝连接器操作。 |
 | POST /api/v1/approvals/deliveries/{id}/{action}（action=replay 或 reject） | 审批 token | 批准/拒绝通知重放。 |
 | GET /api/v1/audit | 管理员 | 校验 HMAC 审计链并返回审计条目；属于敏感元数据读取。 |
 
-decoys、connectors、deliveries 当前没有统一 limit/offset 参数，不能假定支持分页。运营容量错误可能为 503 operation_capacity，状态冲突为 409 operation_conflict。连接器保存时要求 HTTPS URL 和 32–256 字符 secret；连接器目标受 DNS/IP allow policy 限制，保存后进入待审批状态。通知相关能力边界见 [产品能力说明](product-capabilities.md)。
+decoys、connectors、deliveries 当前没有统一 limit/offset 参数，不能假定支持分页。运营容量错误可能为 503 operation_capacity，状态冲突为 409 operation_conflict。连接器保存时要求 HTTPS URL 和 32–256 字符 secret；连接器目标受 DNS/IP allow policy 限制，保存后进入待审批状态。通知相关能力边界见 [产品能力说明](product-capabilities.md)。告警通知的容量、去重及失败恢复见 [SIEM 与通知运维](siem-export.md)。
 
 ## 节点内部 API
 
@@ -159,3 +164,33 @@ CAS 字段因资源而异：策略、节点凭据/密钥、诱饵、Agent baseli
 - 导出文件即使不含 IP，也可能含攻击者输入摘要、时间、资源引用或 IOC；按调查材料授权访问并设定保留期。
 
 进一步语义见 [架构边界](architecture.md)、[来源调查](source-investigation.md)、[SSH 连接记录](capture-completion.md)、[产品能力边界](product-capabilities.md) 和 [Agent 边界试验](agent-boundary-trials.md)。
+
+### 权限风险
+
+v2.12.0 开发版在会话分析、调查包、事件导出和告警列表中提供 `permission_risk`。新告警通知附带同一判定。版本 `permission-risk-v1` 记录等级、处置优先级、原因、证据事件及可核实的操作结果。只有中心确认的越权写入拒绝且业务状态未改变才进入高优先级。诊断回执和只读完成保留行为证据，匿名操作者保持未知。旧字段 `classification` 和告警 `severity` 继续用于兼容查询，缺少新版判定的旧告警显示历史来源。
+
+数据库升级到 schema 14，增加事件与告警判定表。升级前应备份数据和保留审计配置，回退须恢复升级前备份。
+
+### Workflow investigation workspace
+
+`GET /api/v1/workflow-timeline` requires the center administrator token. The response contains up to 20 task summaries, the retained scenario versions and `has_more`. The optional `offset`, `stage`, `risk`, `version` and `gap` filters run before pagination. Stages include `selection`, `revision`, `issuance`, `redemption`, `receipt` and `denial`. Risk levels are `low`, `medium`, `high` and `unknown`. The gap filter accepts `any`, `none`, `retention_gap`, `origin_unavailable` and `retained_destination_missing`.
+
+`GET /api/v1/sessions/{id}/analysis` provides retained task events, event and session identifiers, sensor identity, permission-risk rule version and scenario version where available. A verified edge requires retained issuance and redemption records. A shared-source session appears as a weak association and never supplies an upstream event. The signed investigation report preserves this provenance and rule version. The workspace downloads the original signed response only while the originating view remains active. Verify the report with `sahara verify-report` and the original center audit configuration.
+
+The current development branch uses schema 19 for event-level credential links, workflow summary revisions and optional control replica pairing. Schema 17 introduces the retained ECS sequence and schema 18 adds notification grouping, rate accounting and delivery measurements. For the tested return to schema 15, use the [verified terminal export](recovery-operations.md) after quiescing all writers. The v2.14 milestone introduced schema 16 and retained risk-assessment coverage under `overview.coverage`. The v2.13 development build advances the database to schema 15 for immutable workflow releases. Use the matching version to open an upgraded database. Scenario rollback changes the assigned revision and is separate from database restore.
+
+## 凭据调查与记录状态
+
+管理员使用 `GET /api/v1/events/{event_id}/chain`。默认选取该事件实际提交的凭据，其次按凭据 ID 选择生成的材料。`root_bindings` 列出根事件关联的凭据、投放点、角色和密钥方案。用 `?credential_id=...` 查询同一根事件的其他材料。选择未绑定的凭据返回 404。事件列表只包含直接证据，同会话背景通过原会话接口单独查阅。
+
+| 字段 | 判读 |
+|---|---|
+| `events[].relation` | `presented` 为提交凭据，`generated` 为生成材料，`presented_and_generated` 同时发生，`unbound` 缺乏事件级关联。生成不证明网络写出、访客读取或验证通过。 |
+| `gaps` | `event_binding_unavailable` 表示缺事件级证据，`different_binding` 表示存在不同的键、投放点或方案，`per_node_fallback` 限制到已注册节点或未注册探针，`retention_gap` 表示同一凭据有记录被清理。 |
+| `complete` | 表示所选关联未发现已知缺口。不能推断用户身份或全部采集成功。密钥轮换造成的异键关联保持分离。 |
+
+升级中心后再启用发送 `disclosures` 的节点。历史会话首键仅供兼容，不用于追溯。没有事件键的旧事件只返回自身。清理事件时一并删除其关系，最后一条关系清除后删除缺口标记。
+
+`publicai` 成功返回模型列表、聊天、Responses 或 SSE 前，必须已持久入队。容量耗尽返回 503 和 `recording_capacity_reached`，封装或存储失败返回 503 和 `recording_unavailable`，两者都带 `Retry-After`。此时退回推理日配额，保留每分钟限流。鉴权、格式或配额错误仍按原 4xx 语义拒绝，记录失败计入相应统计。断连与中心 429/503 下已持久入队的请求可以继续成功，后续按原 ID 补传。
+
+回环 `GET /_publicai/recording` 仅返回当前进程在响应时的累计分类。`queued` 记录当时仅本地确认的次数，`confirmed` 记录已收到中心确认的次数，`capacity_refused` 和 `recording_failed` 记录未持久化的两类失败。补传不回写历史分类。队列深度单独查询。反向代理应显式禁止外部访问该路径。

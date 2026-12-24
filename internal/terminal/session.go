@@ -18,6 +18,7 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/delivery"
 	"github.com/Coff0xc/sahara/internal/evidence"
+	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/persona"
 	"github.com/Coff0xc/sahara/internal/privacy"
@@ -50,7 +51,9 @@ type connectionState struct {
 	authKind          string
 	credentialID      string
 	placementID       string
-	sessionMode       string
+	sessionMode       atomic.Value
+	jobPolicyVersion  int
+	jobSampled        bool
 	reasonMu          sync.Mutex
 	reason            string
 
@@ -138,7 +141,12 @@ func (state *connectionState) recordLogin(ctx context.Context) error {
 	if state.authKind == authPlanted && state.credentialID != "" {
 		raw += " credential=" + state.credentialID
 	}
-	err := state.server.Runtime.Record(ctx, state.peer, observation, "SSH login", raw, nil)
+	var capture *model.TerminalCapture
+	if state.server.Runtime.Config.SSHJobEnabled {
+		capture = &model.TerminalCapture{ChannelMode: "login", Action: "login", EntryEligible: state.jobSampled,
+			OffsetMS: time.Since(state.started).Milliseconds(), MetadataOnly: true}
+	}
+	err := state.server.Runtime.Record(ctx, state.peer, observation, "SSH login", raw, capture)
 	if err != nil && errors.Is(err, delivery.ErrQueueFull) {
 		state.server.Runtime.Increment("errors")
 		return err
@@ -160,6 +168,25 @@ func (state *connectionState) execute(ctx context.Context, shell *Shell, command
 	target, signals := privacy.SSHIntent(command)
 	peerRef := privacy.Digest(state.server.Runtime.Config.PrivacyKey, state.peer, 24)
 	var result CommandResult
+	fields := strings.Fields(command)
+	workflow := state.server.Runtime.Config.SSHJobEnabled
+	jobCommand := workflow && len(fields) > 0 && fields[0] == "opsctl"
+	action := "command"
+	summaryRaw := command
+	if jobCommand {
+		target, signals = privacy.SSHIntent("opsctl")
+		summaryRaw = "opsctl"
+		if len(fields) > 1 {
+			switch fields[1] {
+			case "queue", "list", "preview", "submit":
+				action = fields[1]
+			case "help", "--help":
+				action = "help"
+			}
+		}
+	} else if len(fields) == 2 && fields[0] == "cat" && (fields[1] == "/etc/motd" || fields[1] == "/etc/ops-services") {
+		action = "directory"
+	}
 
 	switch {
 	case state.server.Runtime.Blocked(state.peer):
@@ -176,7 +203,15 @@ func (state *connectionState) execute(ctx context.Context, shell *Shell, command
 		result = CommandResult{Stderr: "Command rate limit reached.\n", Status: 1, Close: true}
 	default:
 		state.commandMu.Lock()
-		result = shell.Execute(ctx, command)
+		if jobCommand {
+			result = state.executeJob(command)
+			shell.Status = result.Status
+		} else {
+			result = shell.Execute(ctx, command)
+			if shell.channelMode == "pty" && target == "exit" && result.Close {
+				state.setReason("user_exit")
+			}
+		}
 		state.commandMu.Unlock()
 	}
 	result = result.Bounded()
@@ -186,7 +221,7 @@ func (state *connectionState) execute(ctx context.Context, shell *Shell, command
 
 	inputRejected := len([]byte(command)) > InputBytes || !utf8.ValidString(command)
 	var recording *model.TerminalCapture
-	if state.server.Runtime.Config.SSHRecording {
+	if state.server.Runtime.Config.SSHRecording || workflow {
 		recording = &model.TerminalCapture{
 			ChannelID:       shell.ChannelID,
 			OffsetMS:        time.Since(state.started).Milliseconds(),
@@ -199,15 +234,37 @@ func (state *connectionState) execute(ctx context.Context, shell *Shell, command
 			OutputTruncated: result.Truncated,
 			InputRejected:   inputRejected,
 		}
+		if workflow {
+			recording.ChannelMode, recording.Action = shell.channelMode, action
+			recording.CWD = workflowReference.ReplaceAllString(recording.CWD, "[reference]")
+			recording.Stdin = workflowReference.ReplaceAllString(recording.Stdin, "[reference]")
+			recording.Stdout = workflowReference.ReplaceAllString(recording.Stdout, "[reference]")
+			recording.Stderr = workflowReference.ReplaceAllString(recording.Stderr, "[reference]")
+			summaryRaw = workflowReference.ReplaceAllString(summaryRaw, "[reference]")
+			recording.EntryEligible = state.jobSampled
+			recording.EntryShown = result.Status == 0 && (action == "directory" || action == "help") && strings.Contains(result.Stdout, "opsctl queue")
+			recording.Continued = action == "queue" || action == "list" || action == "preview" || action == "submit"
+		}
+		if jobCommand || !state.server.Runtime.Config.SSHRecording {
+			recording.CWD, recording.Stdin, recording.Stdout, recording.Stderr = "", "", "", ""
+			recording.MetadataOnly = true
+		}
 	}
 	// A peer closing its channel cancels execution, but its attempted command
 	// still needs durable evidence. Keep recording under the server lifetime.
 	recordCtx, cancel := context.WithTimeout(state.ctx, 5*time.Second)
 	defer cancel()
-	err := state.server.Runtime.Record(recordCtx, state.peer, state.observation(target, signals, ""), "SSH command", command, recording)
+	observation := state.observation(target, signals, "")
+	if recording != nil && recording.EntryShown {
+		observation.WorkflowEntry = job.EntryDisplay
+	} else if jobCommand && action == "queue" && len(fields) == 2 && result.Status == 127 &&
+		!state.jobSampled && state.server.Runtime.JobsActive() {
+		observation.WorkflowEntry = job.EntryUnsampled
+	}
+	err := state.server.Runtime.Record(recordCtx, state.peer, observation, "SSH command", summaryRaw, recording)
 	if err != nil {
 		state.server.Runtime.Increment("errors")
-		if errors.Is(err, delivery.ErrQueueFull) {
+		if !jobCommand && errors.Is(err, delivery.ErrQueueFull) {
 			state.setReason("capture_failed")
 			result = CommandResult{Stderr: "Evidence queue unavailable.\n", Status: 1, Close: true}
 		}
@@ -273,7 +330,7 @@ func (state *connectionState) handleChannel(channel ssh.Channel, requests <-chan
 				continue
 			}
 			started = true
-			state.sessionMode = "shell"
+			state.sessionMode.Store("shell")
 			_ = request.Reply(true, nil)
 			done := make(chan CommandResult, 1)
 			running = done
@@ -290,12 +347,13 @@ func (state *connectionState) handleChannel(channel ssh.Channel, requests <-chan
 			}
 			started = true
 			execChannel = true
-			state.sessionMode = "exec"
+			state.sessionMode.Store("exec")
 			_ = request.Reply(true, nil)
 			done := make(chan CommandResult, 1)
 			running = done
 			go func() {
 				shell := NewShell(state.server.Persona, state.tree, state.username, state.fetch)
+				shell.channelMode = "exec"
 				if pty != nil {
 					pty.applyEnvironment(shell)
 				}
@@ -330,8 +388,22 @@ func writeTerminalResult(channel ssh.Channel, pty *virtualPTY, result CommandRes
 
 func (state *connectionState) runShell(ctx context.Context, channel ssh.Channel, pty *virtualPTY) CommandResult {
 	shell := NewShell(state.server.Persona, state.tree, state.username, state.fetch)
+	shell.channelMode = "shell"
 	if pty != nil {
-		_ = pty.write(channel, state.server.Persona.Files()["/etc/motd"])
+		shell.channelMode = "pty"
+		notice := state.motd()
+		shown := pty.write(channel, notice) == nil && strings.Contains(notice, "opsctl queue")
+		if state.server.Runtime.Config.SSHJobEnabled {
+			capture := &model.TerminalCapture{ChannelID: shell.ChannelID, ChannelMode: "pty", Action: "banner",
+				OffsetMS: time.Since(state.started).Milliseconds(), EntryEligible: state.jobSampled, EntryShown: shown, MetadataOnly: true}
+			recordCtx, cancel := context.WithTimeout(state.ctx, 5*time.Second)
+			defer cancel()
+			observation := state.observation("ssh_login", nil, "")
+			if shown {
+				observation.WorkflowEntry = job.EntryDisplay
+			}
+			_ = state.server.Runtime.Record(recordCtx, state.peer, observation, "SSH terminal notice", "", capture)
+		}
 	}
 	reader := bufio.NewReaderSize(channel, InputBytes+2)
 	for inputs := 0; inputs < maxSSHCommands && state.commands.Load() < maxSSHCommands; inputs++ {

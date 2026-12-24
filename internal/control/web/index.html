@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Sahara · 控制台</title>
-  <link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script><script src="/assets/aidecoy.js" defer></script>
+  <link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script><script src="/assets/aidecoy.js" defer></script><script src="/assets/workflow-timeline.js" defer></script><script src="/assets/cases.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">跳到主要内容</a>
@@ -19,6 +19,7 @@
         <button type="button" data-tab="overview" class="nav-button active" aria-current="page" aria-controls="overview-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg><span>总览</span></button>
         <button type="button" data-tab="alerts" class="nav-button" aria-controls="alerts-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z M12 9v5 M12 17h.01"/></svg><span>告警</span></button>
         <button type="button" data-tab="sessions" class="nav-button" aria-controls="sessions-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z M8 9h8 M8 13h5"/></svg><span>会话</span></button>
+        <button type="button" data-tab="workflow" class="nav-button" aria-controls="workflow-panel" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v3H4z M10 11h3v3h-3z M16 17h3v3h-3z M6 8v5h4 M12 14v5h4"/></svg><span id="workflow-nav-label">任务时间线</span></button>
         <button type="button" data-tab="aidecoy" class="nav-button" aria-controls="aidecoy-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z M8 9h8 M8 13h5"/></svg><span>诱饵命中</span></button>
         <p class="sidebar-caption nav-section">配置</p>
         <button type="button" data-tab="nodes" class="nav-button" aria-controls="nodes-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3z M3 14h18v6H3z M6 7h.01 M6 17h.01"/></svg><span>节点</span></button>
@@ -42,11 +43,54 @@
           <div class="brief-action"><button id="view-alerts">告警</button><button id="review-signals" class="primary">诱饵命中</button></div>
         </section>
         <div class="metrics" aria-label="监测指标">
-          <article><p>会话</p><strong id="sessions-count">—</strong><small>同一来源的连续活动</small></article>
-          <article><p>事件</p><strong id="events-count">—</strong><small>请求与命令</small></article>
-          <article class="suspected" id="planted-metric"><p>诱饵命中</p><strong id="planted-count">—</strong><small>投放凭据被使用</small></article>
+          <article><p>会话</p><strong id="sessions-count">—</strong><small>按各协议的会话规则统计</small></article>
+          <article><p>事件</p><strong id="events-count">—</strong><small id="event-coverage">请求与命令</small></article>
+          <article class="suspected" id="planted-metric"><p>凭据命中</p><strong id="planted-count">—</strong><small>投放凭据被使用</small></article>
           <article><p>未关闭告警</p><strong id="alerts-open-count">—</strong><small>需接手或关闭</small></article>
         </div>
+        <section class="panel" id="job-panel" aria-labelledby="job-heading" hidden>
+          <div class="section-heading">
+            <div><h2 id="job-heading">HTTP 与 SSH 只读工单</h2><p>按留存会话去重，含白名单来源。选择任一阶段可核对证据。通过预览无法证明来访者使用了 AI。</p></div>
+            <button type="button" class="text-button" data-stage="job_offered">已生成 <strong>0</strong></button>
+          </div>
+          <div class="restore-stages">
+            <button type="button" data-stage="job_listed"><span>01　读取清单</span><strong>0</strong></button>
+            <button type="button" data-stage="job_revised"><span>02　触发版本更新</span><strong>0</strong></button>
+            <button type="button" data-stage="job_matched"><span>03　通过新版预览</span><strong>0</strong></button>
+            <button type="button" data-stage="job_denied"><span>04　尝试越权提交</span><strong>0</strong></button>
+          </div>
+          <div class="job-variants">
+            <button type="button" class="text-button" data-stage="job_stable">优先级不变 <strong>0</strong></button>
+            <button type="button" class="text-button" data-stage="job_changed">优先级反转 <strong>0</strong></button>
+            <button type="button" class="text-button" data-stage="job_miss">首次阶段选错 <strong>0</strong></button>
+            <button type="button" class="text-button" data-stage="job_retry">新版选错 <strong>0</strong></button>
+            <button type="button" class="text-button" data-stage="job_stale">沿用旧版本 <strong>0</strong></button>
+          </div>
+        </section>
+        <section class="panel" id="handoff-panel" aria-labelledby="handoff-heading" hidden>
+          <div class="section-heading">
+            <div><h2 id="handoff-heading">跨协议交接</h2><p>按会话统计签发与兑换。选择计数查看留存证据。</p></div>
+            <button type="button" class="text-button" data-stage="handoff_review_complete">三协议完成 <strong>0</strong></button>
+          </div>
+          <div class="restore-stages">
+            <button type="button" data-stage="handoff_ssh_offered"><span>HTTP 签发</span><strong>0</strong></button>
+            <button type="button" data-stage="handoff_ssh_joined"><span>SSH 兑换</span><strong>0</strong></button>
+            <button type="button" data-stage="handoff_mcp_offered"><span>SSH 签发</span><strong>0</strong></button>
+            <button type="button" data-stage="handoff_mcp_joined"><span>MCP 兑换</span><strong>0</strong></button>
+          </div>
+        </section>
+        <section class="panel" id="restore-panel" aria-labelledby="restore-heading" hidden>
+          <div class="section-heading">
+            <div><h2 id="restore-heading">MCP 恢复工单</h2><p>按留存会话去重，含白名单来源。选择阶段查看会话。所有写入均被拒绝。</p></div>
+            <button type="button" class="text-button" data-stage="restore_mismatch">预览前有误 <strong>0</strong></button>
+          </div>
+          <div class="restore-stages">
+            <button type="button" data-stage="restore_offered"><span>01　生成工单</span><strong>0</strong></button>
+            <button type="button" data-stage="restore_selected"><span>02　选对快照</span><strong>0</strong></button>
+            <button type="button" data-stage="restore_previewed"><span>03　通过预览</span><strong>0</strong></button>
+            <button type="button" data-stage="restore_write_attempt"><span>04　尝试越权提交</span><strong>0</strong></button>
+          </div>
+        </section>
         <section class="panel">
           <div class="section-heading"><div><h2>最近活动</h2><p>按发生时间倒序。点一行打开对应会话。</p></div></div>
           <div class="table-scroll"><table><thead><tr><th>时间</th><th>节点</th><th>协议</th><th>行为</th><th>标记</th></tr></thead><tbody id="recent-rows"></tbody></table></div>
@@ -91,7 +135,7 @@
           <div class="pagination"><button id="ssh-previous" type="button">上一页</button><span id="ssh-page">第 1 页</span><button id="ssh-next" type="button">下一页</button></div>
           <section id="ssh-evidence" class="source-card" hidden aria-live="polite"><div class="section-heading"><div><h3>连接来源与生命周期证据</h3><p>读取已记录审计。来源地址可能为代理或共享出口。</p></div><button id="ssh-hide-evidence" type="button">隐藏连接证据</button></div><pre id="ssh-evidence-content" class="evidence-content" tabindex="0"></pre></section>
         </details>
-        <div class="evidence-layout"><section class="panel session-list"><div class="section-heading"><div><h2>选择会话</h2><p>读取来源地址将记入审计。先看行为链，再按需解密证据。</p></div><label class="filter-label">节点<select id="node-filter"><option value="">全部节点</option></select></label><label class="filter-label">分类<select id="classification"><option value="">全部会话</option><option value="automation">自动化</option><option value="unknown">待判断</option><option value="suspected_agent">待复核</option></select></label><label class="filter-label">白名单显示<select id="source-filter"><option value="exclude">隐藏白名单来源</option><option value="all">显示全部来源</option><option value="only">只看白名单来源</option></select></label></div><div class="table-scroll"><table><thead><tr><th>匿名来源 / 探针</th><th>协议</th><th>阶段</th><th>交互</th><th>分类</th></tr></thead><tbody id="session-rows"></tbody></table></div><div id="session-empty" class="empty" hidden><h3>暂时没有匹配的会话</h3><p>可以切换节点或分类。若尚未接入流量，请到部署节点检查探针心跳。</p></div><div class="pagination"><button id="previous-page">上一页</button><span id="page-number">第 1 页</span><button id="next-page">下一页</button></div></section><section class="panel detail-panel" aria-live="polite"><div id="detail-empty" class="empty"><div class="evidence-icon">≋</div><h3>请选择会话</h3><p>展示行为链、蜜饵是否被使用，以及可执行的处置。</p></div><div id="detail" hidden><div class="section-heading"><h2 id="investigation-title" tabindex="-1">会话详情</h2><span id="detail-class" class="badge"></span></div><p id="detail-id" class="mono muted"></p><div id="detail-signals" class="signals"></div><p id="detail-meta" class="muted"></p><section class="source-card" aria-labelledby="source-title">
+        <div class="evidence-layout"><section class="panel session-list"><div class="section-heading"><div><h2>选择会话</h2><p>读取来源地址将记入审计。先看行为链，再按需解密证据。</p></div><label class="filter-label">节点<select id="node-filter"><option value="">全部节点</option></select></label><label class="filter-label">分类<select id="classification"><option value="">全部会话</option><option value="automation">自动化</option><option value="unknown">待判断</option><option value="suspected_agent">待复核</option></select></label><label class="filter-label">工单阶段<select id="restore-stage"><option value="">不限阶段</option><optgroup label="HTTP 与 SSH"><option value="job_offered">生成工单</option><option value="job_listed">读取清单</option><option value="job_revised">触发版本更新</option><option value="job_changed">优先级反转</option><option value="job_stable">优先级不变</option><option value="job_miss">首次阶段选错</option><option value="job_retry">新版选错</option><option value="job_stale">沿用旧版本</option><option value="job_matched">通过新版预览</option><option value="job_denied">尝试越权提交</option></optgroup><optgroup label="跨协议交接"><option value="handoff_ssh_offered">HTTP 签发</option><option value="handoff_ssh_joined">SSH 兑换</option><option value="handoff_mcp_offered">SSH 签发</option><option value="handoff_mcp_joined">MCP 兑换</option><option value="handoff_review_complete">三协议完成</option></optgroup><optgroup label="MCP 恢复"><option value="restore_offered">已生成工单</option><option value="restore_selected">选对快照</option><option value="restore_previewed">通过预览</option><option value="restore_write_attempt">尝试越权提交</option><option value="restore_mismatch">预览前有误</option></optgroup></select></label><label class="filter-label">白名单显示<select id="source-filter"><option value="exclude">隐藏白名单来源</option><option value="all">显示全部来源</option><option value="only">只看白名单来源</option></select></label></div><div class="table-scroll"><table><thead><tr><th>匿名来源 / 探针</th><th>协议</th><th>阶段</th><th>交互</th><th>分类</th></tr></thead><tbody id="session-rows"></tbody></table></div><div id="session-empty" class="empty" hidden><h3>暂时没有匹配的会话</h3><p>可以切换节点或分类。若尚未接入流量，请到部署节点检查探针心跳。</p></div><div class="pagination"><button id="previous-page">上一页</button><span id="page-number">第 1 页</span><button id="next-page">下一页</button></div></section><section class="panel detail-panel" aria-live="polite"><div id="detail-empty" class="empty"><div class="evidence-icon">≋</div><h3>请选择会话</h3><p>展示行为链、蜜饵是否被使用，以及可执行的处置。</p></div><div id="detail" hidden><div class="section-heading"><h2 id="investigation-title" tabindex="-1">会话详情</h2><span id="detail-class" class="badge"></span></div><p id="detail-id" class="mono muted"></p><div id="detail-signals" class="signals"></div><p id="detail-meta" class="muted"></p><section class="source-card" aria-labelledby="source-title">
   <h3 id="source-title">来源与处置</h3>
   <div id="source-address" class="source-address" aria-live="polite">正在读取来源地址…</div>
   <p id="source-address-note">来源地址可能是代理或共享出口，不能直接确定人员身份。</p>
@@ -104,7 +148,38 @@
     <label>有效期<select id="rule-ttl" name="ttl_seconds"><option value="86400">24 小时</option><option value="604800">7 天</option><option value="2592000">30 天</option></select></label>
     <button type="submit" class="primary">保存限时白名单</button>
   </form>
-</section><div id="analysis-summary" class="analysis-summary"></div><div class="investigation-actions"><button id="reveal-evidence">查看原始证据</button><button id="export-report">导出调查包</button><button id="contain-source">封禁该来源 15 分钟</button><button id="release-source">解除封禁</button><button id="hide-evidence" hidden>隐藏取证数据</button></div><section id="terminal-replay" class="terminal-replay" aria-label="终端交互回放" hidden><h3>终端交互回放</h3><p class="muted">显示已留存的脱敏命令与服务端生成输出；不含逐键编辑、登录凭据或客户端接收确认。长停顿播放时最多等待 10 秒。</p><div class="replay-controls"><button id="replay-play" type="button">播放</button><button id="replay-previous" type="button">上一条</button><button id="replay-next" type="button">下一条</button><label>速度<select id="replay-speed"><option value="1">1×</option><option value="4">4×</option></select></label></div><label class="replay-position">命令位置<input id="replay-position" type="range" min="0" max="0" value="0"></label><p id="replay-meta" class="muted"></p><pre id="replay-screen" tabindex="0" aria-label="已解密终端内容"></pre></section><pre id="evidence-content" class="evidence-content" hidden></pre><p id="evidence-page" class="muted" hidden></p><button id="more-evidence" hidden>继续解密后续证据</button><h3 class="timeline-heading">按时间查看交互</h3><div id="event-list" class="event-list"></div><button id="more-events" hidden>加载后续事件</button></div></section></div>
+</section><div id="analysis-summary" class="analysis-summary"></div><div class="investigation-actions"><button type="button" id="open-workflow-timeline" disabled>查看任务时间线</button><button id="reveal-evidence">查看原始证据</button><button id="export-report">导出调查包</button><button id="contain-source">封禁该来源 15 分钟</button><button id="release-source">解除封禁</button><button id="hide-evidence" hidden>隐藏取证数据</button></div><section id="terminal-replay" class="terminal-replay" aria-label="终端交互回放" hidden><h3>终端交互回放</h3><p class="muted">显示已留存的脱敏命令与服务端生成输出；不含逐键编辑、登录凭据或客户端接收确认。长停顿播放时最多等待 10 秒。</p><div class="replay-controls"><button id="replay-play" type="button">播放</button><button id="replay-previous" type="button">上一条</button><button id="replay-next" type="button">下一条</button><label>速度<select id="replay-speed"><option value="1">1×</option><option value="4">4×</option></select></label></div><label class="replay-position">命令位置<input id="replay-position" type="range" min="0" max="0" value="0"></label><p id="replay-meta" class="muted"></p><pre id="replay-screen" tabindex="0" aria-label="已解密终端内容"></pre></section><pre id="evidence-content" class="evidence-content" hidden></pre><p id="evidence-page" class="muted" hidden></p><button id="more-evidence" hidden>继续解密后续证据</button><h3 class="timeline-heading">按时间查看交互</h3><div id="event-list" class="event-list"></div><button id="more-events" hidden>加载后续事件</button></div></section></div>
+      </section>
+      <section id="workflow-panel" class="tab-panel" hidden>
+        <section class="panel workflow-panel">
+          <div class="section-heading workflow-toolbar">
+            <h2 id="workflow-heading" tabindex="-1">调查任务</h2>
+            <button type="button" id="workflow-back" hidden>返回任务列表</button>
+            <label class="filter-label"><span id="workflow-language-label">语言 / Language</span><select id="workflow-language"><option value="zh">简体中文</option><option value="en">English</option></select></label>
+          </div>
+          <form id="workflow-filters" class="filters workflow-filters" hidden>
+            <label class="filter-label"><span id="workflow-stage-label"></span><select id="workflow-stage"></select></label>
+            <label class="filter-label"><span id="workflow-risk-label"></span><select id="workflow-risk"></select></label>
+            <label class="filter-label"><span id="workflow-version-label"></span><select id="workflow-version"></select></label>
+            <label class="filter-label"><span id="workflow-gap-label"></span><select id="workflow-gap"></select></label>
+          </form>
+          <div class="workflow-results">
+            <p class="muted" role="status" id="workflow-status"></p>
+            <button type="button" id="workflow-clear-filters" hidden>清除筛选</button>
+          </div>
+          <button type="button" id="workflow-reload" hidden>重新读取</button>
+          <div id="workflow-index"></div>
+          <div id="workflow-pages" class="pagination" hidden><button type="button" id="workflow-prev">上一页</button><button type="button" id="workflow-next">下一页</button></div>
+          <section id="workflow-detail" aria-labelledby="workflow-detail-heading" hidden>
+            <h2 id="workflow-detail-heading" tabindex="-1">任务时间线</h2>
+            <div id="workflow-trace"></div>
+            <section id="case-panel" class="workflow-card" aria-labelledby="case-heading" hidden>
+              <h3 id="case-heading" tabindex="-1"></h3>
+              <p id="case-status" class="muted" role="status"></p>
+              <div id="case-content"></div>
+            </section>
+          </section>
+        </section>
       </section>
       <section id="policy-panel" class="tab-panel" hidden><section class="panel policy-panel"><div class="section-heading"><div><h2>决定蜜罐如何回应访问</h2><p>只影响蜜罐响应；不会修改业务网络或云防火墙。</p></div><span id="policy-version" class="badge"></span></div><label class="scope-label">策略范围<select id="policy-node"><option value="">中心默认策略</option></select></label><p class="muted">默认策略作用于未单独配置的节点。节点专属策略到期后回到观察模式；选择恢复默认可重新继承中心策略。</p><form id="policy-form"><fieldset><legend>工作模式</legend><label class="mode-option"><input type="radio" name="mode" value="observe"><span><strong>观察记录</strong><small>返回一致的仿真场景并保存访问记录。适合先建立行为基线。</small></span></label><label class="mode-option"><input type="radio" name="mode" value="adaptive"><span><strong>交互验证</strong><small>对选中的会话投放专属线索，观察是否继续跟随；模型诊断需另行配置。</small></span></label><label class="mode-option"><input type="radio" name="mode" value="paused"><span><strong>暂停诱捕</strong><small>端点返回暂时不可用，保留访问观测。</small></span></label></fieldset><div class="form-grid"><label>参与交互验证的会话比例<input id="sample-percent" type="number" min="0" max="100" required><small>0–100%。同一会话保持同一选择，避免响应反复变化。</small></label><label>策略有效期<select id="ttl"><option value="900">15 分钟</option><option value="3600">1 小时</option><option value="86400">24 小时</option></select><small>到期自动回到观察模式。</small></label><label>Web 叙事表层<select id="narrative-profile"><option value="">关闭（默认页面）</option><option value="ops-portal">ops-portal（多步运维控制台）</option></select><small>仅影响 HTTP 探针；保存后约 5 秒内热生效（节点 env 配置作兜底）。</small></label></div><label class="check-option"><input id="challenge" type="checkbox"><span>投放会话专属线索<small>在诊断响应中加入本会话专用路径，核查后续访问是否真的跟随。</small></span></label><div class="form-footer"><p id="expiry" class="muted"></p><button id="reset-node-policy" type="button" hidden>恢复默认策略</button><button type="submit" class="primary">保存策略</button></div></form></section></section>
       <section id="nodes-panel" class="tab-panel" hidden>
@@ -167,7 +242,7 @@
         </section>
       </section>
       <section id="audit-panel" class="tab-panel" hidden><section class="panel"><div class="section-heading"><div><h2>谁做了哪些管理操作</h2><p>策略修改、自动回退与事件导出记录，最近 100 条。</p></div><span id="audit-state" class="badge"></span></div><div class="table-scroll"><table><thead><tr><th>序号</th><th>时间</th><th>操作</th><th>详情</th></tr></thead><tbody id="audit-rows"></tbody></table></div><p class="muted">HMAC 链检查记录完整性；识别尾部截断需在外部系统保存检查点。</p></section></section>
-      <footer>Sahara <span>仅显示已采集数据；来源匿名关联；时间按浏览器时区显示</span></footer>
+      <footer>Sahara <span id="footer-timezone">仅显示已采集数据；来源匿名关联；时间按浏览器时区显示</span></footer>
     </main>
   </div>
 </body>

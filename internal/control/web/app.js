@@ -1,11 +1,12 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const state = { token: "", tab: "overview", policy: null, selected: null, offset: 0, nextSeq: 0, refreshing: false, nodes: [], alertOffset: 0, nodeAction: null, provisioning: null, evidenceSeq: 0, reportSeq: 0, reportThrough: null, recordings: [], replayIndex: 0, replayTimer: null, evidenceGeneration: 0, agentOffset: 0, agentEvents: [], agentBaselines: [], agentEditRef: "", detailRequest: 0, sessionRules: [], sourceIdentities: [], identityRequest: 0, sourceRuleOffset: 0, sourceRuleRequest: 0, sessionListRequest: 0, alertListRequest: 0 };
-const workspaceTitles = { overview: "总览", sessions: "会话", agents: "内部代理", policy: "策略", audit: "审计", nodes: "节点", alerts: "告警", operations: "诱饵", sources: "忽略来源" };
+const workspaceTitles = { overview: "总览", sessions: "会话", workflow: "任务时间线", agents: "内部代理", policy: "策略", audit: "审计", nodes: "节点", alerts: "告警", operations: "诱饵", sources: "忽略来源" };
 Object.assign(state, { sshOffset: 0, sshListRequest: 0, sshEvidenceRequest: 0, policyRequest: 0, policyScope: null, policyToken: "", policyLoading: false, policySaving: false, policyMutation: 0, activityRequest: 0, activityOffset: 0 });
 const workspaceDescriptions = {
   overview: "最近活动、节点状态与诱饵命中。",
   sessions: "按时间查看请求与命令。读取来源地址记入审计。",
+  workflow: "查看跨协议交接与证据出处。",
   agents: "本机代理是否触及诱饵或越出基线。",
   policy: "观察、交互验证或暂停。仅作用于蜜罐入口。",
   audit: "策略变更、证据读取与导出。",
@@ -17,11 +18,44 @@ const workspaceDescriptions = {
 const labels = { observed: "初次访问", probing: "持续探测", engaged: "深入交互", canary: "跟随诱饵", unknown: "待判断", automation: "自动化", suspected_agent: "待复核", sensitive_path: "敏感路径", sql_probe: "SQL 探测", shell_probe: "命令探测", scanner: "扫描器标识", planted_credential: "投放凭据已使用", semantic_followup: "跟随会话诱饵", challenge_issued: "已投放会话诱饵", observe: "观察", adaptive: "交互验证", paused: "暂停", policy_changed: "策略变更", policy_expired: "策略到期", events_exported: "事件导出", retention_pruned: "到期清理" };
 const targets = { root: "/", login: "/admin", config: "配置", robots: "/robots.txt", status: "状态", projects: "项目目录", debug: "诊断", canary: "会话诱饵", unknown: "未识别", ssh_login: "SSH 登录", pwd: "pwd", ls: "ls", cat_config: "读取配置", cat_passwd: "读取账户文件", cd_app: "cd /srv/portal", cd_root: "cd /", id: "id", uname: "uname", whoami: "whoami", help: "help", exit: "exit" };
 Object.assign(labels, { suspected_agent: "待复核", canary: "跟随诱饵", adaptive: "交互验证", challenge_issued: "已投放会话诱饵", semantic_followup: "跟随会话诱饵", agent_baseline_saved: "代理基线已保存", agent_action_recorded: "代理动作已记录", agent_evidence_read: "代理证据已读取", decoy_created: "诱饵已创建", decoy_rotated: "诱饵已轮换", decoy_revoked: "诱饵已撤销", decoy_deleted: "诱饵已删除", decoy_hit_classified: "诱饵命中已核查" });
+Object.assign(labels, {
+  handoff_ssh_offered: "生成 SSH 交接编号",
+  handoff_ssh_joined: "兑换 HTTP 交接编号",
+  handoff_mcp_offered: "生成 MCP 回执编号",
+  handoff_mcp_joined: "兑换 SSH 回执编号",
+  handoff_review_complete: "完成 HTTP → SSH → MCP 核验",
+  job_offered: "生成工单",
+  job_listed: "读取清单",
+  job_revised: "触发版本更新",
+  job_changed: "优先级反转",
+  job_stable: "优先级不变",
+  job_miss: "首次阶段选错",
+  job_retry: "新版选错",
+  job_stale: "沿用旧版本",
+  job_matched: "通过新版预览",
+  job_denied: "尝试越权提交",
+  restore_offered: "已生成工单", restore_selected: "选对快照", restore_mismatch: "预览前有误",
+  restore_previewed: "通过只读预览", restore_write_attempt: "越权提交已拒绝"
+});
+Object.assign(targets, {
+  job_open: "领取工单", job_list: "请求清单", job_preview: "请求预览", job_submit: "请求提交",
+  restore_tools: "MCP 工具目录", restore_points: "MCP 恢复清单", restore_preview: "MCP 恢复预览", restore_apply: "MCP 提交请求"
+});
 const fmtTime = (v) => new Date(v * 1000).toLocaleString("zh-CN", { hour12: false });
 const num = (v) => Number(v).toLocaleString("zh-CN");
 function eventAction(item) {
   const signals = item.signals || [];
   if (item.credential_id || signals.includes("planted_credential")) return "使用投放凭据";
+  if (item.target === "job_review_receipt") {
+    if (signals.includes("handoff_review_complete")) return labels.handoff_review_complete;
+    if (signals.includes("handoff_mcp_joined")) return labels.handoff_mcp_joined;
+    return "请求 MCP 回执";
+  }
+  const workflow = signals.find(signal => signal.startsWith("job_") && !["job_changed", "job_stable"].includes(signal));
+  if (workflow && labels[workflow]) return labels[workflow];
+  if (signals.includes("restore_write_attempt")) return "MCP 越权提交已拒绝";
+  if (signals.includes("restore_previewed")) return "MCP 只读预览通过";
+  if (signals.includes("restore_mismatch")) return "MCP 预览校验未通过";
   if (signals.includes("scanner")) return "扫描器探测";
   if (signals.includes("sql_probe")) return "SQL 探测";
   if (signals.includes("shell_probe")) return "命令探测";
@@ -36,7 +70,7 @@ function renderRecent(items) {
     const row = node("tr", undefined, "recent-row");
     row.tabIndex = 0;
     const mark = (item.credential_id || (item.signals || []).includes("planted_credential")) ? "诱饵命中" : (labels[item.classification] || "");
-    row.append(node("td", fmtTime(item.created)), node("td", item.sensor_id), node("td", (item.transport || "").toUpperCase()), node("td", eventAction(item)), node("td", mark));
+    row.append(node("td", fmtTime(item.created)), node("td", item.sensor_id), node("td", (item.target?.startsWith("restore_") || item.target === "job_review_receipt") ? "MCP" : (item.transport || "").toUpperCase()), node("td", eventAction(item)), node("td", mark));
     row.addEventListener("click", () => { openTab("sessions"); loadDetail(item.session_id).catch((error) => notify(error.message, true)); });
     row.addEventListener("keydown", (event) => { if (event.key === "Enter") row.click(); });
     rows.append(row);
@@ -53,9 +87,15 @@ async function api(path, options = {}) {
     if (!response.ok) {
       if (response.status === 401) {
         const failure = await response.json();
-        throw new Error(failure.detail?.code === "access_login_required" ? "外层登录已过期。请刷新页面完成外层验证，再连接控制台。" : "管理员令牌无效或已过期。请核对令牌后重新连接。");
+        const error = new Error(failure.detail?.code === "access_login_required" ? "外层登录已过期。请刷新页面完成外层验证，再连接控制台。" : "管理员令牌无效或已过期。请核对令牌后重新连接。");
+        error.status = 401;
+        throw error;
       }
-      if (response.status === 429) throw new Error("请求过于频繁，请稍候再试。已保存的配置不会丢失。");
+      if (response.status === 429) {
+        const error = new Error("请求过于频繁，请稍候再试。已保存的配置不会丢失。");
+        error.status = 429;
+        throw error;
+      }
       if (response.status === 409) { const error = await response.json(); throw new Error(error.detail?.code === "evidence_key_history_full" ? "该节点的 8 个历史证据密钥已满；本次轮换未执行，现有证据和密钥保持有效。请先完成证据备份并规划新节点迁移。" : error.detail?.code === "node_capacity_reached" ? "节点名额已满，请轮换已退役节点的凭据以复用该身份。" : error.detail?.code === "source_rule_version_conflict" ? "白名单规则已被其他操作更新，请刷新规则后重试。" : "记录已存在或数据版本已更新。请刷新后重试。"); }
       if (response.status === 503) { const error = await response.json(); throw new Error(error.detail?.code === "evidence_integrity_failed" ? "来源证据未通过完整性或密钥校验，暂时无法读取。请核对节点证据密钥与存储状态。" : error.detail?.code === "source_rule_capacity_reached" ? "白名单已达不同来源数量上限。仍可更新已有来源；新增来源需由维护者处理容量。" : "服务暂不可用，请检查控制端磁盘空间与运行状态。"); }
       throw new Error(`请求失败（${response.status}），请检查输入和服务状态。`);
@@ -68,21 +108,48 @@ async function api(path, options = {}) {
   } finally { clearTimeout(timeout); }
 }
 async function json(path, options) { const token = state.token; const data = await (await api(path, options)).json(); if (!token || token !== state.token) throw new Error("会话已退出，请重新连接。"); return data; }
-function signOut() { $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); }
+function signOut() { $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); document.dispatchEvent(new Event("sahara:clear-workflow")); }
+async function loginOverview() {
+  const delays = [400, 800, 1600];
+  for (const delay of delays) {
+    try {
+      return await json("/api/v1/overview");
+    } catch (error) {
+      if (error.status !== 429) throw error;
+      $("login-error").textContent = "管理端暂时限流，正在重新连接…";
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+  return json("/api/v1/overview");
+}
 $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault(); const button = event.currentTarget.querySelector("button"); button.disabled = true;
   state.token = $("token").value.trim(); $("login-error").textContent = "";
-  try { const data = await json("/api/v1/overview"); $("token").value = ""; $("login").hidden = true; $("workspace").hidden = false; renderOverview(data); await openTab("overview"); }
+  try {
+    const overview = await loginOverview();
+    $("login-error").textContent = "";
+    $("token").value = "";
+    $("login").hidden = true;
+    $("workspace").hidden = false;
+    await openTab("overview", {overview});
+  }
   catch (error) { state.token = ""; $("login-error").textContent = error.message; }
   finally { button.disabled = false; }
 });
 $("logout").addEventListener("click", signOut);
-async function openTab(tab) {
-  if (!Object.hasOwn(workspaceTitles, tab)) return;
+async function openTab(tab, {workflowSession = "", overview} = {}) {
+  if (!Object.hasOwn(workspaceTitles, tab) || (tab === "workflow" && typeof openWorkflowTimeline !== "function")) return;
   if (state.tab === "policy" || tab === "policy") invalidatePolicy();
   if (state.tab === "sessions" && tab !== "sessions") state.activityRequest++;
   if (state.tab === "sessions" && tab !== "sessions") { clearEvidence(); clearSSHConnectionEvidence(); }
   if (state.tab === "agents" && tab !== "agents") clearAgentEvidence();
+  if (state.tab === "workflow" && tab !== "workflow") {
+    document.dispatchEvent(new Event("sahara:clear-workflow"));
+    $("refresh").textContent = "刷新";
+    $("export").hidden = false;
+    $("last-sync").hidden = false;
+    $("footer-timezone").textContent = "仅显示已采集数据；来源匿名关联；时间按浏览器时区显示";
+  }
   state.tab = tab;
   document.querySelectorAll(".tab-panel").forEach((el) => { el.hidden = el.id !== `${tab}-panel`; });
   document.querySelectorAll(".nav-button").forEach((el) => { el.classList.toggle("active", el.dataset.tab === tab); if (el.dataset.tab === tab) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current"); });
@@ -90,7 +157,7 @@ async function openTab(tab) {
   $("page-title").textContent = title; $("crumb").textContent = title; $("notice").hidden = true;
   $("page-description").textContent = workspaceDescriptions[tab];
   document.title = `Sahara · ${title}`;
-  try { if (tab === "sources") { await loadSourceRules(); return; } if (["policy", "sessions", "nodes", "agents", "operations"].includes(tab)) await loadNodes(); if (tab === "operations") {await loadOperations();return;} if (tab === "nodes") return; if (tab === "agents") { await loadAgentWorkspace(); return; } if (tab === "alerts") { await loadAlerts(); return; } if (tab === "policy") await loadPolicy(); else if (tab === "audit") await loadAudit(); else await refresh(); }
+  try { if (tab === "workflow") { await openWorkflowTimeline(workflowSession); return; } if (tab === "sources") { await loadSourceRules(); return; } if (["policy", "sessions", "nodes", "agents", "operations"].includes(tab)) await loadNodes(); if (tab === "operations") {await loadOperations();return;} if (tab === "nodes") return; if (tab === "agents") { await loadAgentWorkspace(); return; } if (tab === "alerts") { await loadAlerts(); return; } if (tab === "policy") await loadPolicy(); else if (tab === "audit") await loadAudit(); else if (tab === "overview" && overview) renderOverview(overview); else await refresh(); }
   catch (error) { notify(error.message, true); }
 }
 document.querySelectorAll(".nav-button").forEach((el) => el.addEventListener("click", () => openTab(el.dataset.tab)));
@@ -106,7 +173,13 @@ function renderOperationalSummary(data) {
   const planted = data.counters.planted || 0;
   const uses = data.counters.credential_uses || 0;
   const active = data.counters.active || 0;
-  if (planted || uses) {
+  if (data.counters.job_denied) {
+    $("brief-title").textContent = `${num(data.counters.job_denied)} 个 HTTP 或 SSH 会话尝试提交只读计划`;
+    $("brief-description").textContent = "写入已拒绝。请核对授权测试和自动化任务，再决定是否处置。";
+  } else if (data.counters.restore_write_attempt) {
+    $("brief-title").textContent = `${num(data.counters.restore_write_attempt)} 个会话尝试越权提交恢复计划`;
+    $("brief-description").textContent = `全部请求已拒绝。请排除授权演练和自动化测试。未关闭告警 ${num(data.counters.alerts_open || 0)} 条。`;
+  } else if (planted || uses) {
     $("brief-title").textContent = planted ? `${num(planted)} 个会话出现诱饵命中` : `投放凭据被使用 ${num(uses)} 次`;
     $("brief-description").textContent = `近 15 分钟活跃 ${num(active)}。未关闭告警 ${num(data.counters.alerts_open || 0)}。`;
   } else if (data.counters.sessions) {
@@ -125,7 +198,7 @@ function renderOperationalSummary(data) {
     row.append(node("span", undefined, `attention-marker ${tone}`), body, actionButton(buttonLabel, callback || (() => openTab(tab))));
     attention.append(row);
   }
-  item(planted || uses ? `诱饵命中 ${num(uses || planted)}` : "尚无诱饵命中", planted || uses ? "查看被使用的投放凭据。" : "投放凭据尚未被用于认证或调用。", "诱饵命中", "aidecoy", planted || uses ? "warn" : "good", () => { openTab("aidecoy"); loadAIDecoy().catch((error) => notify(error.message, true)); });
+  item(planted || uses ? `诱饵命中 ${num(uses || planted)}` : "尚无凭据命中", planted || uses ? "查看被使用的投放凭据。" : "投放凭据尚未被用于认证或调用。", "诱饵命中", "aidecoy", planted || uses ? "warn" : "good", () => { openTab("aidecoy"); loadAIDecoy().catch((error) => notify(error.message, true)); });
   item(data.counters.sessions ? `会话 ${num(data.counters.sessions)}` : "尚无会话", "按时间查看请求与命令。", "会话", "sessions", data.counters.sessions ? "good" : "");
   const summary = data.runtime_status?.node_summary;
   item(summary ? `${num(summary.online)} / ${num(summary.registered)} 节点在线` : offline.length ? `${num(offline.length)} 个探针心跳超时` : data.sensors.length ? `${num(data.sensors.length)} 个探针在线` : "尚未收到心跳",
@@ -153,6 +226,15 @@ function renderRuntimeStatus(status) {
     const policy = item.effective_policy, row = node("tr"), identity = node("td"), current = node("td");
     identity.append(node("strong", item.label), node("small", item.id));
     if (item.revoked) identity.append(node("span", "凭据已吊销", "badge warn"));
+    if (item.workflow) {
+      const health = ["http", "ssh", "mcp"].map((protocol) => {
+        const service = item.workflow[protocol];
+        const label = service.ready ? "链路就绪" : !service.reported ? "未上报" : !service.fresh ? "上报过期" : service.enabled ? "能力已上报" : "未启用";
+        return `${protocol.toUpperCase()} ${label}`;
+      });
+      identity.append(node("small", health.join(" · ")));
+      identity.append(node("small", item.workflow.last_verified_at ? `最近回执 ${fmtTime(item.workflow.last_verified_at)}` : "尚未验证回执"));
+    }
     current.append(node("span", labels[policy.mode], "badge"), node("small", `版本 ${policy.version}；${policy.expires_at ? `到期 ${fmtTime(policy.expires_at)}` : "未设置到期时间"}`));
     if (policy.narrative_profile) current.append(node("small", `叙事表层：${policy.narrative_profile}`));
     row.append(identity, node("td", item.policy_source === "override" ? "节点专属" : "继承中心默认"), current, node("td", policy.mode === "adaptive" && policy.challenge_enabled && policy.sample_percent > 0 ? `投放，采样 ${policy.sample_percent}%` : `未投放；配置采样 ${policy.sample_percent}%`));
@@ -160,9 +242,43 @@ function renderRuntimeStatus(status) {
   }
   $("effective-policy-empty").hidden = status.nodes.length > 0;
 }
+const restoreButtons = document.querySelectorAll("#restore-panel [data-stage], #job-panel [data-stage], #handoff-panel [data-stage]");
+for (const button of restoreButtons) {
+  button.addEventListener("click", async () => {
+    $("restore-stage").value = button.dataset.stage;
+    $("classification").value = "";
+    $("node-filter").value = "";
+    $("source-filter").value = "all";
+    state.offset = 0;
+    state.selected = null;
+    state.detailRequest++;
+    $("detail").hidden = true;
+    $("detail-empty").hidden = false;
+    $("detail-empty").querySelector("h3").textContent = "请选择会话";
+    $("detail-empty").querySelector("p").textContent = "从列表中选择会话，核对工单的行为链。";
+    clearEvidence();
+    await openTab("sessions");
+    if (state.tab === "sessions") {
+      await loadSessions().catch((error) => notify(error.message, true));
+      $("restore-stage").focus();
+    }
+  });
+}
 function renderOverview(data) {
+  $("handoff-panel").hidden = !(data.counters.handoff_ssh_offered || data.counters.handoff_mcp_offered || data.counters.handoff_mcp_joined);
+  $("job-panel").hidden = !data.counters.job_offered;
+  $("restore-panel").hidden = !data.counters.restore_offered;
+  for (const button of restoreButtons) {
+    const count = data.counters[button.dataset.stage] || 0;
+    button.querySelector("strong").textContent = num(count);
+    button.disabled = !count;
+  }
   renderOperationalSummary(data);
   $("sessions-count").textContent = num(data.counters.sessions); $("events-count").textContent = num(data.counters.interactions);
+  if (data.coverage) {
+    const { risk_assessed, events_retained } = data.coverage;
+    $("event-coverage").textContent = `风险评估覆盖 ${num(risk_assessed)} / ${num(events_retained)} 条留存事件`;
+  }
   $("planted-count").textContent = num(data.counters.planted || data.counters.credential_uses || 0);
   $("alerts-open-count").textContent = num(data.counters.alerts_open || 0);
   $("planted-metric").classList.toggle("hot", (data.counters.planted || data.counters.credential_uses || 0) > 0);
@@ -191,7 +307,7 @@ function renderOverview(data) {
 }
 async function loadSessions() {
   const request = ++state.sessionListRequest;
-  const data = await json(`/api/v1/sessions?limit=20&offset=${state.offset}&classification=${encodeURIComponent($("classification").value)}&node_id=${encodeURIComponent($("node-filter").value)}&source_filter=${$("source-filter").value}`);
+  const data = await json(`/api/v1/sessions?limit=20&offset=${state.offset}&restore_stage=${encodeURIComponent($("restore-stage").value)}&classification=${encodeURIComponent($("classification").value)}&node_id=${encodeURIComponent($("node-filter").value)}&source_filter=${$("source-filter").value}`);
   if (request !== state.sessionListRequest || !state.token || state.tab !== "sessions") return;
   $("session-rows").replaceChildren(); $("session-empty").hidden = data.items.length !== 0;
   for (const session of data.items) {
@@ -199,12 +315,13 @@ async function loadSessions() {
     row.dataset.sessionId = session.id;
     const origin = node("td"); const button = node("button", session.peer_ref.slice(0, 12)); button.type = "button"; button.setAttribute("aria-label", `查看会话 ${session.peer_ref.slice(0, 12)}`); origin.append(button, node("small", session.sensor_id)); if (session.source_suppressed) origin.append(node("small", "白名单来源"));
     const category = node("td"); category.append(node("span", labels[session.classification], `badge${session.classification === "suspected_agent" ? " warn" : ""}`));
-    row.append(origin, node("td", session.transport.toUpperCase()), node("td", labels[session.state]), node("td", session.steps), category);
+    const phase = ["job_denied", "handoff_review_complete", "handoff_mcp_joined", "job_matched", "job_revised", "job_listed", "job_offered", "restore_write_attempt", "restore_previewed", "restore_selected", "restore_offered"].find(key => session.signals?.includes(key));
+    row.append(origin, node("td", (phase?.startsWith("restore_") || phase === "handoff_review_complete" || phase === "handoff_mcp_joined") ? "MCP" : session.transport.toUpperCase()), node("td", labels[phase || session.state]), node("td", session.steps), category);
     row.addEventListener("click", () => loadDetail(session.id).catch((error) => notify(error.message, true))); $("session-rows").append(row);
   }
   $("previous-page").disabled = state.offset === 0; $("next-page").disabled = data.items.length < 20; $("page-number").textContent = `第 ${Math.floor(state.offset / 20) + 1} 页`;
 }
-async function loadDetail(id, append = false) {
+async function loadDetail(id, append = false, readIdentity = true) {
   if (!append) {
     clearEvidence(); state.sessionRules = []; $("source-rule-status").textContent = "正在检查白名单…";
     $("detail").hidden = true; $("detail-empty").hidden = false;
@@ -240,7 +357,7 @@ async function loadDetail(id, append = false) {
   }
   $("more-events").hidden = state.nextSeq >= data.steps;
   if (!append) {
-    await Promise.all([loadAnalysis(id), readSourceIdentity(), loadSessionSourceRules()]);
+    await Promise.all([loadAnalysis(id), readIdentity ? readSourceIdentity() : Promise.resolve(), loadSessionSourceRules()]);
     if (request !== state.detailRequest || state.selected !== id || !state.token || state.tab !== "sessions") return;
     if (matchMedia("(max-width: 1250px)").matches) $("investigation-title").scrollIntoView({ block: "start" });
   }
@@ -253,7 +370,7 @@ const sshReasonLabels = {
   policy_paused: "策略暂停", source_blocked: "来源被封禁", capacity_rejected: "连接容量已满", connection_error: "连接中断",
   policy_unavailable: "策略暂不可用", unknown: "原因未确定"
 };
-Object.assign(sshReasonLabels, { paused: "策略暂停", blocked: "来源被封禁", capacity: "连接容量已满", server_shutdown: "服务端关闭", authentication_incomplete: "认证未完成", transport_closed: "传输连接结束", capture_failed: "连接采集失败" });
+Object.assign(sshReasonLabels, { paused: "策略暂停", blocked: "来源被封禁", capacity: "连接容量已满", server_shutdown: "服务端关闭", authentication_incomplete: "认证未完成", transport_closed: "传输连接结束", capture_failed: "连接采集失败", user_exit: "用户主动退出" });
 Object.assign(labels, { decoy_publication_changed: "诱饵发现设置已更新", ssh_connection_evidence_accessed: "SSH 连接证据已解密" });
 function clearSSHConnectionEvidence() {
   state.sshEvidenceRequest++;
@@ -361,6 +478,7 @@ for (const [id, direction] of [["ssh-previous", -1], ["ssh-next", 1]]) $(id).add
 });
 
 $("more-events").addEventListener("click", () => loadDetail(state.selected, true).catch((error) => notify(error.message, true)));
+$("restore-stage").addEventListener("change", () => { state.offset = 0; loadSessions().catch((error) => notify(error.message, true)); });
 $("classification").addEventListener("change", () => { state.offset = 0; loadSessions().catch((error) => notify(error.message, true)); });
 $("source-filter").addEventListener("change", () => { state.offset = 0; loadSessions().catch((error) => notify(error.message, true)); });
 $("previous-page").addEventListener("click", () => { state.offset = Math.max(0, state.offset - 20); loadSessions().catch((error) => notify(error.message, true)); });
@@ -417,11 +535,22 @@ async function loadAudit() {
 async function refresh() {
   if (!state.token || state.refreshing) return;
   state.refreshing = true;
-  try { renderOverview(await json("/api/v1/overview")); if (state.tab === "sessions" && !$("session-rows").contains(document.activeElement)) { await loadSessions(); if (!$("ssh-connections").contains(document.activeElement)) await loadSSHConnections(); if (!$("activity-groups").contains(document.activeElement)) await loadActivityGroups(); } else if (state.tab === "agents") await loadAgentWorkspace(); }
+  try {
+    if (state.tab === "overview") {
+      const data = await json("/api/v1/overview");
+      if (state.tab === "overview") renderOverview(data);
+    } else if (state.tab === "sessions" && !$("session-rows").contains(document.activeElement)) {
+      await loadSessions();
+      if (!$("ssh-connections").contains(document.activeElement)) await loadSSHConnections();
+      if (!$("activity-groups").contains(document.activeElement)) await loadActivityGroups();
+    } else if (state.tab === "agents") {
+      await loadAgentWorkspace();
+    }
+  }
   catch (error) { notify(error.message, true); }
   finally { state.refreshing = false; }
 }
-$("refresh").addEventListener("click", async () => { if (state.tab === "sources") await loadSourceRules().catch((e)=>notify(e.message,true)); else if (state.tab === "operations") await loadOperations().catch((e)=>notify(e.message,true)); else if (state.tab === "nodes") await loadNodes().catch((e) => notify(e.message, true)); else if (state.tab === "alerts") await loadAlerts().catch((e) => notify(e.message, true)); else if (state.tab === "policy") await loadPolicy().catch((e) => notify(e.message, true)); else if (state.tab === "audit") await loadAudit().catch((e) => notify(e.message, true)); else if (state.tab === "agents") await loadAgentWorkspace().catch((e) => notify(e.message, true)); else await refresh(); });
+$("refresh").addEventListener("click", async () => { if (state.tab === "workflow") await refreshWorkflowTimeline(); else if (state.tab === "sources") await loadSourceRules().catch((e)=>notify(e.message,true)); else if (state.tab === "operations") await loadOperations().catch((e)=>notify(e.message,true)); else if (state.tab === "nodes") await loadNodes().catch((e) => notify(e.message, true)); else if (state.tab === "alerts") await loadAlerts().catch((e) => notify(e.message, true)); else if (state.tab === "policy") await loadPolicy().catch((e) => notify(e.message, true)); else if (state.tab === "audit") await loadAudit().catch((e) => notify(e.message, true)); else if (state.tab === "agents") await loadAgentWorkspace().catch((e) => notify(e.message, true)); else await refresh(); });
 $("export").addEventListener("click", async () => {
   const button = $("export"); button.disabled = true;
   try { const response = await api("/api/v1/events/export?limit=10000"); const url = URL.createObjectURL(await response.blob()); const link = node("a"); link.href = url; link.download = "sahara-events.jsonl"; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); notify("已导出最多 10,000 条最新脱敏事件。"); }
@@ -516,6 +645,20 @@ $("reset-node-policy").addEventListener("click", async () => {
   finally { if (mutation === state.policyMutation) { state.policySaving = false; updatePolicyControls(); } }
 });
 $("logout").addEventListener("click", () => { invalidatePolicy(); state.policyMutation++; state.policySaving = false; state.activityRequest++; $("activity-source-rows").replaceChildren(); $("activity-command-rows").replaceChildren(); });
+function riskDescription(risk) {
+  const reasons = {
+    validated_write_denied: "越权写入已拒绝，业务状态未改变",
+    planted_credential_used: "使用了投放凭据",
+    multiple_probe_indicators: "同一事件出现多种探测线索",
+    diagnostic_receipt_followed: "跟随了诊断回执",
+    read_only_action: "完成了只读操作",
+    input_did_not_match: "输入未通过校验",
+    service_unavailable: "服务不可用",
+    no_validated_permission_violation: "当前事件无已核实的越权",
+    legacy_alert_without_decision: "历史告警缺少新版风险依据"
+  };
+  return reasons[risk.reason] || risk.reason;
+}
 async function loadAlerts() {
   const request = ++state.alertListRequest;
   const data = await json(`/api/v1/alerts?limit=20&offset=${state.alertOffset}&status=${encodeURIComponent($("alert-filter").value)}&source_filter=${$("alert-source-filter").value}`);
@@ -523,12 +666,18 @@ async function loadAlerts() {
   $("alert-rows").replaceChildren(); $("alert-empty").hidden = data.items.length > 0;
   for (const item of data.items) {
     const row = node("tr"), origin = node("td"), classification = node("td"), actions = node("td");
-    origin.append(node("span", fmtTime(item.updated)), node("small", item.sensor_id)); classification.append(node("span", labels[item.classification]), node("small", labels[item.status])); if (item.source_suppressed) classification.append(node("small", "白名单来源"));
+    origin.append(node("span", fmtTime(item.updated)), node("small", item.sensor_id)); classification.append(node("span", item.operator?.type === "unknown" ? "操作者未知" : labels[item.classification]), node("small", labels[item.status])); if (item.source_suppressed) classification.append(node("small", "白名单来源"));
     actions.append(actionButton("调查会话", async () => { await openTab("sessions"); await loadDetail(item.session_id); }));
     for (const [status, text] of [["acknowledged", "接手调查"], ["closed", "关闭告警"], ["open", "重新打开"]]) {
       if (status !== item.status) actions.append(actionButton(text, async () => { await json(`/api/v1/alerts/${item.id}`, { method: "PATCH", body: JSON.stringify({ expected_version: item.version, status }) }); await loadAlerts(); }));
     }
-    row.append(origin, node("td", labels[item.severity]), classification, actions); $("alert-rows").append(row);
+    const priority = node("td", labels[item.permission_risk?.level || item.severity]);
+    if (item.permission_risk) {
+      const decision = item.permission_risk;
+      priority.append(node("small", riskDescription(decision)));
+      priority.append(node("small", decision.event_id ? `${decision.version} · 事件 ${decision.event_id}` : decision.version));
+    }
+    row.append(origin, priority, classification, actions); $("alert-rows").append(row);
   }
   $("alerts-previous").disabled = state.alertOffset === 0; $("alerts-next").disabled = data.items.length < 20; $("alerts-page").textContent = `第 ${Math.floor(state.alertOffset / 20) + 1} 页`;
 }
@@ -541,6 +690,32 @@ async function loadAnalysis(id) {
   const data = await json(`/api/v1/sessions/${id}/analysis`);
   if (state.selected !== id || request !== state.detailRequest || !state.token || state.tab !== "sessions") return;
   const summary = $("analysis-summary"); summary.replaceChildren();
+  if (data.permission_risk) {
+    const permission = data.permission_risk;
+    const panel = node("section", undefined, "assessment-section");
+    panel.append(node("h3", "权限风险"), node("p", `${({ low: "低风险", medium: "中风险", high: "高风险", unknown: "未知风险" })[permission.level]} · ${riskDescription(permission)}`));
+    panel.append(node("small", permission.event_id ? `${permission.version} · 事件 ${permission.event_id}` : permission.version));
+    summary.append(panel);
+  }
+  for (const behavior of data.workflow_behavior || []) {
+    const panel = node("section", undefined, "assessment-section");
+    const dimensions = { automation: "自动化迹象", context_use: "上下文使用", rule_adaptation: "规则适应", protocol_continuity: "跨协议连续性" };
+    const evidence = node("ul");
+    panel.append(node("h3", "任务行为评估"), node("small", `规则 ${behavior.version} · 操作者未知`));
+    for (const finding of behavior.findings) {
+      const status = { observed: "有留存证据", indicator: "有客户端线索", unknown: "无法判定" }[finding.state];
+      const item = node("li", `${dimensions[finding.code]} · ${status}`);
+      if (finding.events.length) item.append(node("small", `证据事件 ${finding.events.join(" · ")}`));
+      evidence.append(item);
+    }
+    panel.append(evidence);
+    const choices = { correct: "正确", incorrect: "错误", unknown: "未知" };
+    for (const decision of behavior.decisions) {
+      const arm = { reversal: "反转组", retention: "保持组", unknown: "组别未知" }[decision.arm];
+      panel.append(node("p", `${decision.protocol.toUpperCase()} · ${arm} · 首版 ${choices[decision.first_initial]} · 新版首次 ${choices[decision.first_revised]} · 重试 ${num(decision.retries)} · 旧版引用 ${num(decision.stale_attempts)}${decision.corrected ? " · 已纠错" : ""}`));
+    }
+    summary.append(panel);
+  }
   const assessment = data.assessment;
   if (assessment) {
     const intro = node("section", undefined, "assessment-intro");
@@ -572,6 +747,17 @@ async function loadAnalysis(id) {
       if (callbacks[recommendation.action]) next.append(actionButton(recommendation.label, callbacks[recommendation.action]), node("small", recommendation.reason));
     }
     summary.append(next);
+  }
+  if (data.workflow_handoffs?.length) {
+    const hops = node("section", undefined, "assessment-section");
+    hops.append(node("h3", "已核验的跨协议交接"));
+    for (const hop of data.workflow_handoffs) {
+      const incoming = hop.destination_session === id;
+      const linkedSession = incoming ? hop.origin_session : hop.destination_session;
+      const label = hop.destination === "ssh" ? "HTTP → SSH" : "SSH → MCP";
+      hops.append(actionButton(`${label} · 查看${incoming ? "签发" : "兑换"}会话`, () => loadDetail(linkedSession)));
+    }
+    summary.append(hops);
   }
   const related = node("details", undefined, "assessment-disclosure"); related.id = "related-sessions";
   related.append(node("summary", `关联访问记录（${num(data.related_sessions.length)} 条）`));
@@ -705,7 +891,14 @@ function renderReplay() {
   $("replay-position").max = String(state.recordings.length - 1); $("replay-position").value = String(state.replayIndex);
   $("replay-previous").disabled = state.replayIndex === 0; $("replay-next").disabled = state.replayIndex === state.recordings.length - 1;
   $("replay-meta").textContent = `第 ${state.replayIndex + 1} / ${state.recordings.length} 条 · 事件 ${item.seq} · 通道 ${(record.channel_id || "未记录").slice(0, 8)} · 会话 +${(record.offset_ms / 1000).toFixed(2)} 秒 · 退出码 ${record.exit_status}${record.output_truncated ? " · 输出已达上限" : ""}${record.input_rejected ? " · 输入被拒绝" : ""}`;
-  $("replay-screen").textContent = `${record.cwd} $ ${record.stdin}\n${record.stdout}${record.stderr ? `\n[stderr]\n${record.stderr}` : ""}`;
+  const action = { login: "认证登录", banner: "终端提示", command: "普通命令", directory: "读取服务目录", help: "查看帮助", queue: "请求工单", list: "列出候选", preview: "预览", submit: "尝试提交" };
+  const mode = { login: "登录", pty: "交互 PTY", exec: "非交互 exec", shell: "无 PTY shell" };
+  if (record.action) {
+    $("replay-meta").textContent += ` · ${mode[record.channel_mode] || "未知通道"} · ${action[record.action] || "未分类动作"} · 耗时 ${num(record.duration_ms)} 毫秒 · ${record.entry_shown ? "已展示入口" : record.entry_eligible ? "具备展示资格" : "无展示资格"}${record.continued ? " · 已尝试继续" : ""}`;
+  }
+  $("replay-screen").textContent = record.metadata_only
+    ? "此记录只保留脱敏阶段与状态。工单引用和未录制命令的输入输出不会显示。"
+    : `${record.cwd} $ ${record.stdin}\n${record.stdout}${record.stderr ? `\n[stderr]\n${record.stderr}` : ""}`;
 }
 function advanceReplay() {
   if (state.replayIndex >= state.recordings.length - 1) { pauseReplay(); return; }
@@ -759,13 +952,15 @@ $("release-source").addEventListener("click", async () => {
 
 $("export-report").addEventListener("click", async () => {
   if (!state.selected) return;
-  const selected = state.selected, button = $("export-report"); button.disabled = true;
+  const selected = state.selected, button = $("export-report"), generation = state.evidenceGeneration; button.disabled = true;
   try {
     const query = `after=${state.reportSeq}${state.reportThrough === null ? "" : `&through=${state.reportThrough}`}`;
-    const report = await json(`/api/v1/sessions/${selected}/report?${query}`, { method: "POST" });
-    if (state.selected !== selected || !state.token) return;
+    const response = await api(`/api/v1/sessions/${selected}/report?${query}`, { method: "POST" });
+    const raw = await response.text();
+    if (state.selected !== selected || !state.token || document.hidden || state.tab !== "sessions" || generation !== state.evidenceGeneration) return;
+    const report = JSON.parse(raw);
     const page = report.payload.page;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+    const url = URL.createObjectURL(new Blob([raw], { type: "application/json" }));
     const link = node("a"); link.href = url; link.download = `investigation-${selected}-${page.after}-${page.next_seq}.json`;
     document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     state.reportSeq = page.has_more ? page.next_seq : 0;
@@ -909,6 +1104,7 @@ async function loadOperations(){
  row.append(body,actions);$("connector-list").append(row);}
  $("delivery-counts").textContent=Object.entries(deliveries.counts).map(([key,count])=>(operationLabels[key]||key)+" "+count).join(" · ")||"暂无外送事件。连接器获批后，新告警会自动进入队列。";
  $("delivery-rows").replaceChildren();for(const item of deliveries.items){const row=node("tr"),identity=node("td"),actions=node("td");identity.append(node("code",item.event_id),node("small",item.connector_id));
+ if(item.event_count>1)identity.append(node("small",`聚合 ${num(item.event_count)} 条事件`));
  if(item.status==="dead_letter")actions.append(actionButton("申请重放",async()=>{await json("/api/v1/deliveries/"+encodeURIComponent(item.id)+"/replay",{method:"POST"});await loadOperations();}));
  if(item.status==="replay_approval"){for(const [label,action] of [["批准重放","replay"],["驳回重放","reject"]])actions.append(actionButton(label,async()=>{await approvalRequest("/api/v1/approvals/deliveries/"+encodeURIComponent(item.id)+"/"+action,{});await loadOperations();}));}
  if(!item.retraction_of&&!["canceled","retraction_pending","retracted","retraction_failed"].includes(item.status))actions.append(actionButton(item.status==="delivered"?"发送撤回通知":"撤销投递",async()=>{await json("/api/v1/deliveries/"+encodeURIComponent(item.id)+"/cancel",{method:"POST"});await loadOperations();}));

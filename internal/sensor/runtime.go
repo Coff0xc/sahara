@@ -62,9 +62,11 @@ type Metrics struct {
 }
 
 type heartbeatInput struct {
-	SensorID string   `json:"sensor_id"`
-	Pending  int      `json:"pending"`
-	Terminal *Metrics `json:"terminal,omitempty"`
+	SensorID string                      `json:"sensor_id"`
+	Pending  int                         `json:"pending"`
+	Terminal *Metrics                    `json:"terminal,omitempty"`
+	Workflow *model.WorkflowCapabilities `json:"workflow,omitempty"`
+	Queue    *model.QueueUsage           `json:"queue,omitempty"`
 }
 
 // ScenarioRoute is a declared downstream target. Virtual clients may only
@@ -77,6 +79,7 @@ type ScenarioRoute struct {
 
 type Runtime struct {
 	Config                     config.Config
+	WorkflowBuild              string
 	ScenarioRoutes             map[string]ScenarioRoute
 	Outbox                     *delivery.Outbox
 	Persona                    persona.Persona
@@ -85,6 +88,7 @@ type Runtime struct {
 	Limiter                    *delivery.RateLimiter
 	Metrics                    Metrics
 	Failures                   atomic.Uint64
+	replayFailures             atomic.Uint64
 	BlockedCount               atomic.Uint64
 	Inflight                   atomic.Int64
 	LastError                  atomic.Value `json:"-"`
@@ -97,23 +101,24 @@ type Runtime struct {
 	listening                  atomic.Bool
 	controlRefreshes           atomic.Uint64
 
-	operation         chan struct{}
-	replaySlot        int
-	waitingMu         sync.Mutex
-	waiting           map[uuid.UUID]chan model.Reply
-	stateMu           sync.RWMutex
-	policy            model.Policy
-	seen              time.Time
-	policySource      string
-	scenarioSHA256    string
-	scenarioID        string
-	scenarioRevision  int
-	cachedPolicyValid bool
-	directives        map[string]Directive
-	narrativePack     *narrative.Pack
-	narrativeProfile  string
-	scenarioBundle    *scenario.Bundle
-	scenarioRoleID    string
+	operation              chan struct{}
+	replaySlot             int
+	waitingMu              sync.Mutex
+	waiting                map[uuid.UUID]chan model.Reply
+	stateMu                sync.RWMutex
+	policy                 model.Policy
+	seen                   time.Time
+	policySource           string
+	scenarioSHA256         string
+	scenarioWorkflowSHA256 string
+	scenarioID             string
+	scenarioRevision       int
+	cachedPolicyValid      bool
+	directives             map[string]Directive
+	narrativePack          *narrative.Pack
+	narrativeProfile       string
+	scenarioBundle         *scenario.Bundle
+	scenarioRoleID         string
 
 	metricsMu sync.Mutex
 	now       func() time.Time
@@ -222,6 +227,7 @@ func (value *Runtime) SetScenarioBundle(bundle *scenario.Bundle, roleID string) 
 	scenarioID := ""
 	scenarioRevision := 0
 	var credentials []scenario.Credential
+	workflowDigest := ""
 	if bundle != nil {
 		computed, err := scenario.BundleDigest(bundle)
 		if err != nil {
@@ -230,6 +236,7 @@ func (value *Runtime) SetScenarioBundle(bundle *scenario.Bundle, roleID string) 
 		digest = computed
 		scenarioID = bundle.Spec.ID
 		scenarioRevision = bundle.Spec.Revision
+		workflowDigest = scenario.WorkflowDigest(bundle.Spec.Workflow)
 		credentials = append([]scenario.Credential(nil), bundle.Credentials...)
 	}
 	value.stateMu.Lock()
@@ -242,6 +249,7 @@ func (value *Runtime) SetScenarioBundle(bundle *scenario.Bundle, roleID string) 
 	value.scenarioBundle = bundle
 	value.scenarioRoleID = roleID
 	value.scenarioSHA256 = digest
+	value.scenarioWorkflowSHA256 = workflowDigest
 	value.scenarioID = scenarioID
 	value.scenarioRevision = scenarioRevision
 	value.Credentials = credentials
@@ -289,6 +297,7 @@ func (value *Runtime) SetLoadedScenario(bundle *scenario.Bundle) error {
 	wasControlFresh := value.policySource == "control" && now.Sub(value.seen) >= 0 && now.Sub(value.seen) <= policyStaleAfter &&
 		(value.policy.ExpiresAt == nil || *value.policy.ExpiresAt > float64(now.Unix()))
 	value.scenarioSHA256 = digest
+	value.scenarioWorkflowSHA256 = scenario.WorkflowDigest(bundle.Spec.Workflow)
 	value.scenarioID = bundle.Spec.ID
 	value.scenarioRevision = bundle.Spec.Revision
 	value.cachedPolicyValid = false
@@ -314,12 +323,6 @@ func (value *Runtime) SetLoadedScenario(bundle *scenario.Bundle) error {
 		value.stateMu.Unlock()
 	}
 	return nil
-}
-
-func (value *Runtime) loadedScenarioIdentity() (string, int, string) {
-	value.stateMu.RLock()
-	defer value.stateMu.RUnlock()
-	return value.scenarioID, value.scenarioRevision, value.scenarioSHA256
 }
 
 func NewHTTP(ctx context.Context, cfg config.Config) (*Runtime, error) {
@@ -393,24 +396,39 @@ func (value *Runtime) Synchronize(ctx context.Context) error {
 		return err
 	}
 	defer value.releaseOperation()
-	pending, err := value.Outbox.Pending(ctx)
+	usage, err := value.Outbox.Usage(ctx)
 	if err != nil {
 		return err
 	}
+	pending := usage.Ordinary.Depth + usage.Lifecycle.Depth
 	var terminal *Metrics
 	if strings.HasSuffix(value.Config.SensorID, "-ssh") {
 		snapshot := value.MetricsSnapshot()
 		terminal = &snapshot
 	}
-	writeHeartbeat := func(pending int) error {
-		heartbeat, err := json.Marshal(heartbeatInput{SensorID: value.Config.SensorID, Pending: pending, Terminal: terminal})
+	writeHeartbeat := func(usage model.QueueUsage) error {
+		input := heartbeatInput{SensorID: value.Config.SensorID, Pending: usage.Ordinary.Depth + usage.Lifecycle.Depth, Terminal: terminal}
+		if value.Config.NodeID != "" {
+			usage.ReplayFailure = value.replayFailures.Load()
+			input.Queue = &usage
+		}
+		if value.WorkflowBuild != "" && value.Config.NodeID != "" && (terminal != nil || strings.HasSuffix(value.Config.SensorID, "-http")) {
+			enabled := value.Config.HTTPJobEnabled
+			if terminal != nil {
+				enabled = value.Config.SSHJobEnabled
+			}
+			input.Workflow = &model.WorkflowCapabilities{Version: value.WorkflowBuild,
+				Listening: value.listening.Load(), Workflow: enabled,
+				Chain: value.Config.WorkflowChainEnabled, MCP: terminal == nil && value.Config.MCPEnabled}
+		}
+		heartbeat, err := json.Marshal(input)
 		if err != nil {
 			return err
 		}
 		_, err = value.controlRequest(ctx, http.MethodPost, "/internal/v1/heartbeat", heartbeat)
 		return err
 	}
-	if err := writeHeartbeat(pending); err != nil {
+	if err := writeHeartbeat(usage); err != nil {
 		return err
 	}
 	policyBody, err := value.controlRequest(ctx, http.MethodGet, "/internal/v1/policy", nil)
@@ -470,13 +488,14 @@ func (value *Runtime) Synchronize(ctx context.Context) error {
 	value.controlRefreshes.Add(1)
 	// Updating policy before replay lets a throttled evidence endpoint recover a paused node.
 	flushErr := value.flushLocked(ctx)
-	remaining, err := value.Outbox.Pending(ctx)
+	current, err := value.Outbox.Usage(ctx)
 	if err != nil {
 		return errors.Join(flushErr, err)
 	}
+	remaining := current.Ordinary.Depth + current.Lifecycle.Depth
 	var heartbeatErr error
-	if remaining != pending {
-		heartbeatErr = writeHeartbeat(remaining)
+	if remaining != pending || (flushErr != nil && value.Config.NodeID != "") {
+		heartbeatErr = writeHeartbeat(current)
 	}
 	if terminal != nil {
 		terminalErr := value.writeTerminalHealth(ctx, remaining)
@@ -488,19 +507,23 @@ func (value *Runtime) Synchronize(ctx context.Context) error {
 }
 
 type scenarioLoadedReport struct {
-	ScenarioID string `json:"scenario_id"`
-	Revision   int    `json:"revision"`
-	SHA256     string `json:"sha256"`
+	ScenarioID     string `json:"scenario_id"`
+	Revision       int    `json:"revision"`
+	SHA256         string `json:"sha256"`
+	WorkflowSHA256 string `json:"workflow_sha256,omitempty"`
 }
 
 // reportLoadedScenario is best-effort and does not block policy refresh or
 // durable event delivery when no admin assignment exists.
 func (value *Runtime) reportLoadedScenario(ctx context.Context) {
-	scenarioID, revision, digest := value.loadedScenarioIdentity()
-	if scenarioID == "" {
+	value.stateMu.RLock()
+	report := scenarioLoadedReport{ScenarioID: value.scenarioID, Revision: value.scenarioRevision,
+		SHA256: value.scenarioSHA256, WorkflowSHA256: value.scenarioWorkflowSHA256}
+	value.stateMu.RUnlock()
+	if report.ScenarioID == "" {
 		return
 	}
-	body, err := json.Marshal(scenarioLoadedReport{ScenarioID: scenarioID, Revision: revision, SHA256: digest})
+	body, err := json.Marshal(report)
 	if err != nil {
 		slog.Warn("scenario_deployment_report_failed", "component", "sensor", "error_class", "encode")
 		return
@@ -596,11 +619,40 @@ func (value *Runtime) flushLocked(ctx context.Context) error {
 }
 
 func (value *Runtime) Deliver(ctx context.Context, observation model.Observation) (model.Reply, error) {
+	reply, _, err := value.deliver(ctx, observation)
+	return reply, err
+}
+
+// Recording reports the strongest durability boundary confirmed to this caller.
+// A concurrent flusher may have delivered a locally accepted event by now.
+type Recording int
+
+const (
+	NotRecorded Recording = iota
+	RecordedLocally
+	RecordedAtCenter
+)
+
+func (value *Runtime) deliver(ctx context.Context, observation model.Observation) (_ model.Reply, _ Recording, deliveryErr error) {
+	if observation.Respond {
+		defer func() {
+			if deliveryErr == nil {
+				return
+			}
+			// The request deadline may already have elapsed. Recording this
+			// local aggregate is best-effort and cannot change the reply.
+			logCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 250*time.Millisecond)
+			defer cancel()
+			if err := value.Outbox.RecordUnavailableResponse(logCtx); err != nil {
+				slog.Warn("collector_recovery_counter_unavailable", "component", "sensor")
+			}
+		}()
+	}
 	completed := make(chan model.Reply, 1)
 	value.waitingMu.Lock()
 	if _, exists := value.waiting[observation.EventID]; exists {
 		value.waitingMu.Unlock()
-		return model.FallbackReply(), errors.New("observation already has a waiting caller")
+		return model.FallbackReply(), NotRecorded, errors.New("observation already has a waiting caller")
 	}
 	value.waiting[observation.EventID] = completed
 	value.waitingMu.Unlock()
@@ -609,28 +661,28 @@ func (value *Runtime) Deliver(ctx context.Context, observation model.Observation
 		delete(value.waiting, observation.EventID)
 		value.waitingMu.Unlock()
 	}()
-	if err := value.Outbox.Put(ctx, observation); err != nil {
-		return model.Reply{}, err
+	if err := value.Outbox.PutVerified(ctx, observation); err != nil {
+		return model.Reply{}, NotRecorded, err
 	}
 	if err := value.acquireOperation(ctx); err != nil {
 		select {
 		case reply := <-completed:
-			return reply, nil
+			return reply, RecordedAtCenter, nil
 		default:
 		}
-		return model.FallbackReply(), err
+		return model.FallbackReply(), RecordedLocally, err
 	}
 	defer value.releaseOperation()
 	select {
 	case reply := <-completed:
-		return reply, nil
+		return reply, RecordedAtCenter, nil
 	default:
 	}
 	reply, delivered, err := value.replayLocked(ctx, observation.EventID)
 	if delivered {
-		return reply, nil
+		return reply, RecordedAtCenter, nil
 	}
-	return model.FallbackReply(), errors.Join(err, errors.New("observation remains queued"))
+	return model.FallbackReply(), RecordedLocally, errors.Join(err, errors.New("observation remains queued"))
 }
 
 func (value *Runtime) acquireOperation(ctx context.Context) error {
@@ -679,6 +731,7 @@ func (value *Runtime) replayLocked(ctx context.Context, target uuid.UUID) (model
 				return model.Reply{}, false, errors.Join(replayErr, err)
 			}
 			attempts++
+			value.replayFailures.Add(1)
 			if deferErr := value.deferPayload(ctx, stored.ID, 0); deferErr != nil {
 				return model.Reply{}, false, errors.Join(replayErr, err, deferErr)
 			}
@@ -692,6 +745,7 @@ func (value *Runtime) replayLocked(ctx context.Context, target uuid.UUID) (model
 		attempts++
 		reply, err := value.exchange(ctx, observation)
 		if err != nil {
+			value.replayFailures.Add(1)
 			replayErr = errors.Join(replayErr, err)
 			var status *controlclient.StatusError
 			var stored *delivery.StoredRecordError
@@ -754,14 +808,18 @@ func (value *Runtime) Observation(peer, sessionKey, transport string, target mod
 }
 
 func (value *Runtime) Record(ctx context.Context, peer string, observation model.Observation, summary, raw string, terminal *model.TerminalCapture) error {
-	sealed, err := evidence.Capture(value.Config.EvidenceKey, peer, observation.Transport,
-		summary, raw, observation.EventID, observation.SensorID, terminal)
+	_, err := value.RecordWithStatus(ctx, peer, observation, summary, raw, terminal)
+	return err
+}
+
+func (value *Runtime) RecordWithStatus(ctx context.Context, peer string, observation model.Observation, summary, raw string, terminal *model.TerminalCapture) (Recording, error) {
+	sealed, err := evidence.Capture(value.Config.EvidenceKey, peer, observation.Transport, summary, raw, observation.EventID, observation.SensorID, terminal)
 	if err != nil {
-		return err
+		return NotRecorded, err
 	}
 	observation.Evidence = sealed
-	_, err = value.Deliver(ctx, observation)
-	return err
+	_, status, err := value.deliver(ctx, observation)
+	return status, err
 }
 
 // correlationRef links one planted credential across nodes and protocols. The

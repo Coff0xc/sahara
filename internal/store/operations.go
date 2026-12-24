@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 )
@@ -49,40 +48,10 @@ var ErrStateConflict = errors.New("operation state changed")
 var ErrOperationMissing = errors.New("operation not found")
 var ErrOperationCapacity = errors.New("operation capacity reached")
 
-// EnqueueNotificationTx commits an immutable, sanitized event and all intended
-// deliveries in the originating event transaction, so a crash cannot lose an alert.
+// EnqueueNotificationTx preserves the originating evidence even when the
+// delivery backlog is full. Capacity omissions are recorded in the same transaction.
 func (value *Store) EnqueueNotificationTx(ctx context.Context, tx *sql.Tx, id, kind string, detail map[string]any) error {
-	now := float64(time.Now().UnixNano()) / 1e9
-	payload, err := json.Marshal(map[string]any{"schema_version": 1, "id": id, "type": kind, "created": now, "data": detail})
-	if err != nil {
-		return err
-	}
-	// Record the event even without active connectors: repeated ingress must
-	// never fan an old event out to destinations approved at a later time.
-	result, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO notification_events(id,kind,payload,created) VALUES(?,?,?,?)", id, kind, string(payload), now)
-	if err != nil {
-		return err
-	}
-	inserted, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if inserted == 0 {
-		return nil
-	}
-	var active, count int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM connectors WHERE status='active'").Scan(&active); err != nil {
-		return err
-	}
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM notification_deliveries WHERE status NOT IN ('delivered','canceled','retracted')").Scan(&count); err != nil {
-		return err
-	}
-	if count+active > 100000 {
-		return ErrOperationCapacity
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO notification_deliveries(id,connector_id,event_id,status,next_attempt,created,updated,connector_version)
- SELECT id||':'||?,id,?,'pending',?,?,?,version FROM connectors WHERE status='active'`, id, id, now, now, now)
-	return err
+	return enqueueNotificationTx(ctx, tx, id, kind, detail, time.Now(), NotificationBacklogLimit)
 }
 
 func (value *Store) EnqueueNotification(ctx context.Context, id, kind string, detail map[string]any) error {

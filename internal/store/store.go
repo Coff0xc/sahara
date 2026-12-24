@@ -8,22 +8,25 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/canonical"
+	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 12
+const SchemaVersion = 22
 
 const schema = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -44,7 +47,7 @@ CREATE TABLE IF NOT EXISTS events (
  UNIQUE(session_id, seq)
 );
 CREATE INDEX IF NOT EXISTS events_created ON events(created);
-CREATE INDEX IF NOT EXISTS events_session ON events(session_id, seq);
+
 CREATE TABLE IF NOT EXISTS scenario_deployments(
  scenario_id TEXT NOT NULL,node_id TEXT NOT NULL,stage TEXT NOT NULL,revision INTEGER NOT NULL,
  updated REAL NOT NULL,PRIMARY KEY(scenario_id,node_id,stage));
@@ -115,16 +118,23 @@ CREATE INDEX IF NOT EXISTS agent_events_node ON agent_events(node_id, created DE
 `
 
 type Store struct {
-	DB       *sql.DB
-	Path     string
-	AuditKey []byte
-	writeMu  sync.Mutex
+	DB             *sql.DB
+	Path           string
+	AuditKey       []byte
+	paired         bool
+	replica        *replica
+	ingest         ingestQueue
+	observations   observationStatements
+	summary        summaryCache
+	writeMu        sync.Mutex
+	lockWaitNanos  atomic.Uint64
+	beginWaitNanos atomic.Uint64
+	writeStarts    atomic.Uint64
 }
 
 type Session struct {
 	ID, SensorID, SessionKey, PeerRef, Transport string
-	// CorrelationKey is the primary cross-request link: a planted credential
-	// or propagated token. PeerRef and the time bucket stay auxiliary signals.
+	// Legacy first-key hint. Never use it to attribute an individual event.
 	CorrelationKey      string
 	KeyScheme           string
 	FirstSeen, LastSeen float64
@@ -142,6 +152,8 @@ type Event struct {
 	CommandRef                           string
 	// CredentialID and PlacementID attribute a planted-credential use.
 	CredentialID, PlacementID string
+	CorrelationKey, KeyScheme string
+	Disclosures               []model.Disclosure
 	Seq, Score                int
 	Created                   float64
 	Signals                   []string
@@ -151,9 +163,20 @@ type Event struct {
 type Existing struct {
 	SensorID, SessionKey, Fingerprint string
 	Response                          []byte
+	NarrativeDone                     bool
 }
 
 func Open(ctx context.Context, path, auditKey string) (*Store, error) {
+	return openStore(ctx, path, auditKey, false)
+}
+
+// OpenStagedBackup upgrades a private restore copy. A live paired primary
+// must keep its original guards and manifest until cutover.
+func OpenStagedBackup(ctx context.Context, path, auditKey string) (*Store, error) {
+	return openStore(ctx, path, auditKey, true)
+}
+
+func openStore(ctx context.Context, path, auditKey string, staged bool) (*Store, error) {
 	if strings.TrimSpace(path) == "" || auditKey == "" {
 		return nil, errors.New("database path and audit key are required")
 	}
@@ -178,14 +201,18 @@ func Open(ctx context.Context, path, auditKey string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(8)
-	db.SetMaxIdleConns(4)
+	db.SetMaxIdleConns(8)
 	db.SetConnMaxLifetime(time.Hour)
 	if err := db.PingContext(ctx); err != nil {
 		db.Close()
 		return nil, err
 	}
 	value := &Store{DB: db, Path: path, AuditKey: []byte(auditKey)}
-	if err := value.initialize(ctx); err != nil {
+	if err := value.initialize(ctx, staged); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := value.prepareObservations(ctx); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -196,15 +223,35 @@ func Open(ctx context.Context, path, auditKey string) (*Store, error) {
 	return value, nil
 }
 
-func (value *Store) initialize(ctx context.Context) error {
+func (value *Store) initialize(ctx context.Context, staged bool) error {
 	var version int
 	if err := value.DB.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
 	if version < 0 || version > SchemaVersion {
-		return errors.New("unsupported database schema; use the matching release")
+		return fmt.Errorf("unsupported database schema %d (maximum %d); use the matching release or restore a pre-upgrade backup", version, SchemaVersion)
 	}
-	if _, err := value.DB.ExecContext(ctx, schema); err != nil {
+	var hasPairTable bool
+	if err := value.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='recovery_pair')").Scan(&hasPairTable); err != nil {
+		return err
+	}
+	if hasPairTable || version == SchemaVersion {
+		if err := value.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM recovery_pair)").Scan(&value.paired); err != nil {
+			return err
+		}
+	}
+	if value.paired {
+		if version == SchemaVersion {
+			return nil
+		}
+		if !staged {
+			return fmt.Errorf("%w: restore a verified schema %d backup into an empty directory before upgrading the paired store", ErrReplica, version)
+		}
+		if err := value.detachRestoredPair(ctx); err != nil {
+			return err
+		}
+	}
+	if _, err := value.DB.ExecContext(ctx, schema+pairSchema); err != nil {
 		return err
 	}
 	for _, column := range []string{"credential_id", "placement_id"} {
@@ -297,8 +344,27 @@ func (value *Store) initialize(ctx context.Context) error {
  retired_version INTEGER NOT NULL CHECK(retired_version>0),
  wrapped_key TEXT NOT NULL CHECK(length(wrapped_key)>0), retired_at REAL NOT NULL,
  PRIMARY KEY(node_id,retired_version)
-);
-PRAGMA user_version=12;`)
+);`)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, handoffSchema+riskSchema+scenarioWorkflowSchema+notificationPolicySchema+credentialSchema+handoffRevocationSchema+caseSchema+caseAdvisoryReviewSchema); err != nil {
+			return err
+		}
+		// UNIQUE(session_id,seq) already provides an identical ordered index.
+		if _, err = tx.ExecContext(ctx, "DROP INDEX IF EXISTS events_session"); err != nil {
+			return err
+		}
+		if err := migrateCapacity(ctx, tx); err != nil {
+			return err
+		}
+		if err := migrateWorkflowSummary(ctx, tx); err != nil {
+			return err
+		}
+		if err := migrateSIEM(ctx, tx); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", SchemaVersion))
 		return err
 	}); err != nil {
 		return err
@@ -331,7 +397,20 @@ func tableHasColumn(ctx context.Context, db *sql.DB, table, column string) (bool
 	return false, rows.Err()
 }
 
-func (value *Store) Close() error { return value.DB.Close() }
+func (value *Store) Close() error {
+	if value.replica != nil && value.replica.checkpoint != nil {
+		value.replica.checkpoint.stop()
+	}
+	value.writeMu.Lock()
+	defer value.writeMu.Unlock()
+	value.observations.close()
+	if value.replica != nil {
+		if err := value.replica.writer.Close(); err != nil && !errors.Is(err, sql.ErrConnDone) {
+			return errors.Join(err, value.DB.Close())
+		}
+	}
+	return value.DB.Close()
+}
 
 func (value *Store) Read(ctx context.Context, fn func(*sql.Tx) error) error {
 	tx, err := value.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -346,17 +425,70 @@ func (value *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 	// BEGIN IMMEDIATE also covers other processes sharing the database. The
 	// in-process lock keeps high-contention API writes deterministic and avoids
 	// spending the SQLite busy timeout competing with ourselves.
+	queued := time.Now()
 	value.writeMu.Lock()
+	acquired := time.Now()
 	defer value.writeMu.Unlock()
-	tx, err := value.DB.BeginTx(ctx, &sql.TxOptions{})
+	if !value.ReplicaReady() {
+		return ErrReplica
+	}
+	begin := value.DB.BeginTx
+	if value.replica != nil {
+		begin = value.replica.writer.BeginTx
+	}
+	tx, err := begin(ctx, &sql.TxOptions{})
+	value.lockWaitNanos.Add(uint64(acquired.Sub(queued)))
+	value.beginWaitNanos.Add(uint64(time.Since(acquired)))
+	value.writeStarts.Add(1)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	var before int64
+	if value.replica != nil {
+		if err = tx.QueryRowContext(ctx, `UPDATE main.recovery_pair SET writing=1 WHERE id=1 AND writing=0 AND
+            commit_id=(SELECT commit_id FROM recovery.manifest WHERE id=1) RETURNING total_changes()`).Scan(&before); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				value.replica.failed.Store(true)
+				return ErrReplica
+			}
+			return err
+		}
+	}
 	if err := fn(tx); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if value.replica == nil {
+		return tx.Commit()
+	}
+	// The RETURNING expression ran before SQLite counted the guard update.
+	// Pure policy reads and exact retries do not need a new durable commit.
+	var after int64
+	if err = tx.QueryRowContext(ctx, "SELECT total_changes()").Scan(&after); err != nil {
+		return err
+	}
+	if after == before+1 {
+		if !value.ReplicaReady() {
+			return ErrReplica
+		}
+		return tx.Rollback()
+	}
+	if err = value.advanceReplica(ctx, tx); err != nil {
+		if errors.Is(err, ErrReplica) && ctx.Err() == nil {
+			value.replica.failed.Store(true)
+		}
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			value.replica.failed.Store(true)
+		}
+		return err
+	}
+	if !value.ReplicaReady() {
+		return ErrReplica
+	}
+	return nil
 }
 func (value *Store) Audit(ctx context.Context, tx *sql.Tx, action string, detail map[string]any) error {
 	body, err := canonical.Marshal(detail)
@@ -385,33 +517,39 @@ func (value *Store) Audit(ctx context.Context, tx *sql.Tx, action string, detail
 	return err
 }
 
-func (value *Store) PolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (model.Policy, error) {
-	scoped := nodeID != ""
+func (value *Store) readPolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (model.Policy, bool, error) {
 	var raw string
-	var err error
-	if scoped {
-		err = tx.QueryRowContext(ctx, "SELECT value FROM node_policies WHERE node_id=?", nodeID).Scan(&raw)
-		if errors.Is(err, sql.ErrNoRows) {
-			scoped = false
-		} else if err != nil {
-			return model.Policy{}, err
-		}
-	}
-	if !scoped {
-		err = tx.QueryRowContext(ctx, "SELECT value FROM policy WHERE id=1").Scan(&raw)
-	}
-	if err != nil {
-		return model.Policy{}, err
+	var scoped bool
+	if err := tx.StmtContext(ctx, value.observations.policy).QueryRowContext(ctx, nodeID).Scan(&raw, &scoped); err != nil {
+		return model.Policy{}, false, err
 	}
 	var result model.Policy
 	if err := json.Unmarshal([]byte(raw), &result); err != nil {
-		return model.Policy{}, err
+		return model.Policy{}, false, err
+	}
+	return result, scoped, nil
+}
+
+func (value *Store) PolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (model.Policy, error) {
+	policy, _, err := value.policyTx(ctx, tx, nodeID)
+	return policy, err
+}
+
+func (value *Store) Policy(ctx context.Context, nodeID string) (model.Policy, error) {
+	policy, _, err := value.PolicyWithOverride(ctx, nodeID)
+	return policy, err
+}
+
+func (value *Store) policyTx(ctx context.Context, tx *sql.Tx, nodeID string) (model.Policy, bool, error) {
+	result, scoped, err := value.readPolicyTx(ctx, tx, nodeID)
+	if err != nil {
+		return model.Policy{}, false, err
 	}
 	if result.ExpiresAt != nil && *result.ExpiresAt <= model.Epoch(time.Now()) {
 		result = model.Policy{Version: result.Version + 1, Mode: "observe", SamplePercent: result.SamplePercent}
 		encoded, err := canonical.Marshal(result)
 		if err != nil {
-			return model.Policy{}, err
+			return model.Policy{}, false, err
 		}
 		if scoped {
 			_, err = tx.ExecContext(ctx, "UPDATE node_policies SET value=? WHERE node_id=?", string(encoded), nodeID)
@@ -419,23 +557,39 @@ func (value *Store) PolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (mo
 			_, err = tx.ExecContext(ctx, "UPDATE policy SET value=? WHERE id=1", string(encoded))
 		}
 		if err != nil {
-			return model.Policy{}, err
+			return model.Policy{}, false, err
 		}
 		if err := value.Audit(ctx, tx, "policy_expired", map[string]any{"version": result.Version, "node_id": nodeID}); err != nil {
-			return model.Policy{}, err
+			return model.Policy{}, false, err
 		}
 	}
-	return result, nil
+	return result, scoped, nil
 }
 
-func (value *Store) Policy(ctx context.Context, nodeID string) (model.Policy, error) {
+// PolicyWithOverride reads the effective policy and its source in one
+// snapshot. An expired policy still uses the audited write path.
+func (value *Store) PolicyWithOverride(ctx context.Context, nodeID string) (model.Policy, bool, error) {
+	if !value.ReplicaReady() {
+		return model.Policy{}, false, ErrReplica
+	}
 	var result model.Policy
-	err := value.Write(ctx, func(tx *sql.Tx) error {
+	var scoped bool
+	err := value.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		result, err = value.PolicyTx(ctx, tx, nodeID)
+		result, scoped, err = value.readPolicyTx(ctx, tx, nodeID)
 		return err
 	})
-	return result, err
+	if err != nil || result.ExpiresAt == nil || *result.ExpiresAt > model.Epoch(time.Now()) {
+		return result, scoped, err
+	}
+	// Recheck after acquiring the write transaction. A policy may have been
+	// replaced since our read, and expiration must be committed and audited once.
+	err = value.Write(ctx, func(tx *sql.Tx) error {
+		var err error
+		result, scoped, err = value.policyTx(ctx, tx, nodeID)
+		return err
+	})
+	return result, scoped, err
 }
 
 func (value *Store) ChangePolicy(ctx context.Context, change model.PolicyChange, nodeID string) (model.Policy, bool, error) {
@@ -481,9 +635,7 @@ func (value *Store) ChangePolicy(ctx context.Context, change model.PolicyChange,
 func (value *Store) SessionTx(ctx context.Context, tx *sql.Tx, sensorID, sessionKey string) (Session, bool, error) {
 	var result Session
 	var signals, targets string
-	err := tx.QueryRowContext(ctx, `SELECT id,sensor_id,session_key,peer_ref,transport,first_seen,last_seen,
-      steps,state,score,classification,signals,cwd,canary,targets,correlation_key,key_scheme FROM sessions
-      WHERE sensor_id=? AND session_key=?`, sensorID, sessionKey).Scan(
+	err := tx.StmtContext(ctx, value.observations.session).QueryRowContext(ctx, sensorID, sessionKey).Scan(
 		&result.ID, &result.SensorID, &result.SessionKey, &result.PeerRef, &result.Transport,
 		&result.FirstSeen, &result.LastSeen, &result.Steps, &result.State, &result.Score,
 		&result.Classification, &signals, &result.CWD, &result.Canary, &targets, &result.CorrelationKey, &result.KeyScheme)
@@ -511,13 +663,7 @@ func (value *Store) SaveSession(ctx context.Context, tx *sql.Tx, session Session
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO sessions(id,sensor_id,session_key,peer_ref,transport,
-      first_seen,last_seen,steps,state,score,classification,signals,cwd,canary,targets,correlation_key,key_scheme)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-      last_seen=excluded.last_seen,steps=excluded.steps,state=excluded.state,score=excluded.score,
-      classification=excluded.classification,signals=excluded.signals,cwd=excluded.cwd,targets=excluded.targets,
-      correlation_key=CASE WHEN sessions.correlation_key='' THEN excluded.correlation_key ELSE sessions.correlation_key END,
-      key_scheme=CASE WHEN sessions.key_scheme='' THEN excluded.key_scheme ELSE sessions.key_scheme END`,
+	_, err = tx.StmtContext(ctx, value.observations.saveSession).ExecContext(ctx,
 		session.ID, session.SensorID, session.SessionKey, session.PeerRef, session.Transport,
 		session.FirstSeen, session.LastSeen, session.Steps, session.State, session.Score,
 		session.Classification, string(signals), session.CWD, session.Canary, string(targets), session.CorrelationKey, session.KeyScheme)
@@ -526,16 +672,15 @@ func (value *Store) SaveSession(ctx context.Context, tx *sql.Tx, session Session
 
 func (value *Store) CountEvents(ctx context.Context, tx *sql.Tx) (int, error) {
 	var count int
-	err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM events").Scan(&count)
+	err := tx.StmtContext(ctx, value.observations.count).QueryRowContext(ctx).Scan(&count)
 	return count, err
 }
 
 func (value *Store) ExistingEvent(ctx context.Context, tx *sql.Tx, eventID string) (Existing, bool, error) {
 	var result Existing
 	var response string
-	err := tx.QueryRowContext(ctx, `SELECT e.response,s.sensor_id,s.session_key,COALESCE(r.fingerprint,'')
-      FROM events e JOIN sessions s ON s.id=e.session_id LEFT JOIN requests r ON r.event_id=e.id WHERE e.id=?`, eventID).Scan(
-		&response, &result.SensorID, &result.SessionKey, &result.Fingerprint)
+	err := tx.StmtContext(ctx, value.observations.existing).QueryRowContext(ctx, eventID).Scan(
+		&response, &result.SensorID, &result.SessionKey, &result.Fingerprint, &result.NarrativeDone)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Existing{}, false, nil
 	}
@@ -545,17 +690,19 @@ func (value *Store) ExistingEvent(ctx context.Context, tx *sql.Tx, eventID strin
 
 func (value *Store) InsertEvent(ctx context.Context, tx *sql.Tx, event Event, fingerprint, nodeID, envelope, sourceRef string) error {
 	signals, _ := json.Marshal(event.Signals)
-	_, err := tx.ExecContext(ctx, `INSERT INTO events(id,session_id,seq,created,target,method,signals,state,score,response,llm_done,credential_id,placement_id)
-      VALUES(?,?,?,?,?,?,?,?,?,?,0,?,?)`, event.ID, event.SessionID, event.Seq, event.Created,
+	_, err := tx.StmtContext(ctx, value.observations.event).ExecContext(ctx, event.ID, event.SessionID, event.Seq, event.Created,
 		event.Target, event.Method, string(signals), event.State, event.Score, string(event.Response), event.CredentialID, event.PlacementID)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO requests(event_id,fingerprint) VALUES(?,?)", event.ID, fingerprint); err != nil {
+	if _, err := tx.StmtContext(ctx, value.observations.request).ExecContext(ctx, event.ID, fingerprint); err != nil {
+		return err
+	}
+	if err := insertCredentialLinks(ctx, tx, event); err != nil {
 		return err
 	}
 	if envelope != "" && nodeID != "" {
-		_, err = tx.ExecContext(ctx, "INSERT INTO event_evidence(event_id,node_id,sealed,source_ref) VALUES(?,?,?,?)",
+		_, err = tx.StmtContext(ctx, value.observations.evidence).ExecContext(ctx,
 			event.ID, nodeID, envelope, sourceRef)
 	}
 	if err == nil && event.CommandRef != "" {
@@ -587,38 +734,44 @@ func (value *Store) CachedReply(ctx context.Context, eventID string) (model.Repl
 	return reply, true, nil
 }
 
-func (value *Store) UpdateEventReply(ctx context.Context, eventID string, reply model.Reply) error {
+// FinalizeEventReply chooses one authoritative reply even when multiple
+// processes have handled the same observation. Exact retries read that result.
+func (value *Store) FinalizeEventReply(ctx context.Context, eventID string, reply model.Reply) (model.Reply, error) {
 	if err := reply.Validate(); err != nil {
-		return err
+		return model.Reply{}, err
 	}
 	encoded, err := json.Marshal(reply)
 	if err != nil {
-		return err
+		return model.Reply{}, err
 	}
-	return value.Write(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, "UPDATE events SET response=?,llm_done=1 WHERE id=?", string(encoded), eventID)
+	err = value.Ingest(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, "UPDATE events SET response=?,llm_done=1 WHERE id=? AND llm_done=0", string(encoded), eventID)
 		if err != nil {
 			return err
 		}
 		changed, err := result.RowsAffected()
-		if err != nil {
+		if err != nil || changed == 1 {
 			return err
 		}
-		if changed != 1 {
-			return sql.ErrNoRows
+		var saved string
+		if err := tx.QueryRowContext(ctx, "SELECT response FROM events WHERE id=?", eventID).Scan(&saved); err != nil {
+			return err
 		}
-		return nil
+		return json.Unmarshal([]byte(saved), &reply)
 	})
+	return reply, err
 }
 
 func (value *Store) Heartbeat(ctx context.Context, sensorID string, pending int) error {
 	if sensorID == "" || pending < 0 || pending > 200000 {
 		return errors.New("invalid heartbeat")
 	}
-	_, err := value.DB.ExecContext(ctx, `INSERT INTO sensors(id,last_seen,pending) VALUES(?,?,?)
+	return value.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO sensors(id,last_seen,pending) VALUES(?,?,?)
       ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen,pending=excluded.pending`,
-		sensorID, model.Epoch(time.Now()), pending)
-	return err
+			sensorID, model.Epoch(time.Now()), pending)
+		return err
+	})
 }
 
 func (value *Store) Session(ctx context.Context, sessionID string, after int) (map[string]any, bool, error) {
@@ -663,6 +816,11 @@ func (value *Store) Session(ctx context.Context, sessionID string, after int) (m
 			if json.Unmarshal([]byte(signalsText), &eventSignals) != nil || json.Unmarshal([]byte(response), &reply) != nil {
 				return errors.New("corrupt event JSON")
 			}
+			if job.Target(target) || target == job.Receipt {
+				if body, ok := reply["body"].(string); ok {
+					reply["body"] = job.RedactReferences(body)
+				}
+			}
 			events = append(events, map[string]any{"id": eventID, "seq": seq, "created": created,
 				"target": target, "method": method, "signals": eventSignals, "state": eventState,
 				"score": eventScore, "response": reply})
@@ -678,93 +836,28 @@ func (value *Store) Session(ctx context.Context, sessionID string, after int) (m
 }
 
 func (value *Store) Overview(ctx context.Context) (map[string]any, error) {
-	counters := map[string]int{}
 	now := model.Epoch(time.Now())
-	for name, query := range map[string]string{
-		"sessions":        "SELECT COUNT(*) FROM sessions",
-		"interactions":    "SELECT COALESCE(SUM(steps),0) FROM sessions",
-		"suspected":       "SELECT COUNT(*) FROM sessions WHERE classification='suspected_agent'",
-		"planted":         "SELECT COUNT(*) FROM sessions WHERE instr(signals, 'planted_credential') > 0",
-		"credential_uses": "SELECT COUNT(*) FROM events WHERE COALESCE(credential_id,'') != ''",
-		"alerts_open":     "SELECT COUNT(*) FROM alerts WHERE status='open'",
-	} {
-		count := 0
-		if err := value.DB.QueryRowContext(ctx, query).Scan(&count); err != nil {
-			return nil, err
-		}
-		counters[name] = count
-	}
-	var active int
-	if err := value.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions WHERE last_seen>?", now-900).Scan(&active); err != nil {
-		return nil, err
-	}
-	counters["active"] = active
-	classifications := map[string]int{"unknown": 0, "automation": 0, "suspected_agent": 0}
-	rows, err := value.DB.QueryContext(ctx, "SELECT classification,COUNT(*) FROM sessions GROUP BY classification")
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var key string
-		var count int
-		if err := rows.Scan(&key, &count); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		classifications[key] = count
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-	groups := map[string]map[string]int{}
-	for name, query := range map[string]string{
-		"states":    "SELECT state,COUNT(*) FROM sessions GROUP BY state",
-		"protocols": "SELECT transport,COUNT(*) FROM sessions GROUP BY transport",
-	} {
-		items := map[string]int{}
-		groupRows, err := value.DB.QueryContext(ctx, query)
+	var counters map[string]int
+	var groups map[string]map[string]int
+	var timeline []map[string]any
+	err := value.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		counters, groups, err = dashboardCounts(ctx, tx, now)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		for groupRows.Next() {
-			var key string
-			var count int
-			if err := groupRows.Scan(&key, &count); err != nil {
-				groupRows.Close()
-				return nil, err
-			}
-			items[key] = count
-		}
-		err = groupRows.Err()
-		groupRows.Close()
-		if err != nil {
-			return nil, err
-		}
-		groups[name] = items
-	}
-	timeline := []map[string]any{}
-	rows, err = value.DB.QueryContext(ctx, "SELECT CAST(created/3600 AS INTEGER)*3600 AS hour,COUNT(*) FROM events WHERE created>? GROUP BY hour ORDER BY hour", now-86400)
+		timeline, err = dashboardTimeline(ctx, tx, now-86400)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var hour int64
-		var count int
-		if err := rows.Scan(&hour, &count); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		timeline = append(timeline, map[string]any{"hour": hour, "count": count})
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
+	coverage := map[string]int{"events_retained": counters["events"], "risk_assessed": counters["risk_assessed"]}
+	delete(counters, "events")
+	delete(counters, "agent_events")
+	delete(counters, "risk_assessed")
 	sensors := []map[string]any{}
-	rows, err = value.DB.QueryContext(ctx, "SELECT id,last_seen,pending FROM sensors ORDER BY id")
+	rows, err := value.DB.QueryContext(ctx, "SELECT id,last_seen,pending FROM sensors ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -796,8 +889,8 @@ func (value *Store) Overview(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"counters": counters, "classifications": classifications, "policy": policy,
-		"states": groups["states"], "protocols": groups["protocols"], "timeline": timeline, "sensors": sensors,
+	return map[string]any{"counters": counters, "classifications": groups["classification"], "policy": policy,
+		"states": groups["state"], "protocols": groups["protocol"], "timeline": timeline, "sensors": sensors, "coverage": coverage,
 		"recent": recent, "llm_calls_today": calls, "server_time": now}, nil
 }
 
@@ -964,25 +1057,29 @@ func (value *Store) Prune(ctx context.Context, days int) (int, error) {
 }
 func (value *Store) ExportRows(ctx context.Context, limit int) ([]map[string]any, error) {
 	rows, err := value.DB.QueryContext(ctx, `SELECT e.id,e.created,e.session_id,s.sensor_id,s.peer_ref,
-      s.transport,e.seq,e.target,e.method,e.state,e.score,e.signals FROM events e JOIN sessions s
-      ON s.id=e.session_id ORDER BY e.created DESC,e.id LIMIT ?`, limit)
+      s.transport,e.seq,e.target,e.method,e.state,e.score,e.signals,COALESCE(r.decision,'') FROM events e JOIN sessions s
+      ON s.id=e.session_id LEFT JOIN event_risk r ON r.event_id=e.id ORDER BY e.created DESC,e.id LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	result := []map[string]any{}
 	for rows.Next() {
-		var id, sessionID, sensorID, peerRef, transport, target, method, state, signalsRaw string
+		var id, sessionID, sensorID, peerRef, transport, target, method, state, signalsRaw, rawRisk string
 		var created float64
 		var seq, score int
-		if err := rows.Scan(&id, &created, &sessionID, &sensorID, &peerRef, &transport, &seq, &target, &method, &state, &score, &signalsRaw); err != nil {
+		if err := rows.Scan(&id, &created, &sessionID, &sensorID, &peerRef, &transport, &seq, &target, &method, &state, &score, &signalsRaw, &rawRisk); err != nil {
 			return nil, err
 		}
 		var signals []string
 		if err := json.Unmarshal([]byte(signalsRaw), &signals); err != nil {
 			return nil, err
 		}
-		result = append(result, map[string]any{"id": id, "created": created, "session_id": sessionID,
+		decision, err := DecodeRisk(rawRisk)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, map[string]any{"permission_risk": decision, "id": id, "created": created, "session_id": sessionID,
 			"sensor_id": sensorID, "peer_ref": peerRef, "transport": transport, "seq": seq,
 			"target": target, "method": method, "state": state, "score": score, "signals": signals})
 	}

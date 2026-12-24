@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/model"
@@ -17,7 +18,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+var ErrQueueConflict = ErrObservationConflict
 var ErrQueueFull = errors.New("durable queue capacity reached")
+var ErrObservationConflict = errors.New("queued observation content differs for this event ID")
 
 type Lane string
 
@@ -26,7 +29,15 @@ const (
 	LifecycleLane Lane = "lifecycle"
 )
 
+type RecoveryStats struct {
+	TrackedSince                float64 `json:"tracked_since"`
+	CapacityRefusals            uint64  `json:"capacity_refusals"`
+	LiveResponseUnavailable     uint64  `json:"live_response_unavailable"`
+	LastLiveResponseUnavailable float64 `json:"last_live_response_unavailable"`
+}
+
 type QueueStats struct {
+	Recovery           RecoveryStats      `json:"recovery"`
 	Ordinary           int                `json:"ordinary"`
 	Lifecycle          int                `json:"lifecycle"`
 	Deferred           int                `json:"deferred"`
@@ -54,10 +65,11 @@ func (value *StoredRecordError) Error() string { return "invalid stored observat
 func (value *StoredRecordError) Unwrap() error { return value.Err }
 
 type Outbox struct {
-	DB    *sql.DB
-	Path  string
-	Limit int
-	mu    sync.Mutex
+	DB      *sql.DB
+	Path    string
+	Limit   int
+	mu      sync.Mutex
+	refused atomic.Uint64
 }
 
 func OpenOutbox(ctx context.Context, path string, limit int) (*Outbox, error) {
@@ -162,10 +174,35 @@ func (value *Outbox) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	// Counting a lane on every admission scans the entire backlog. Keep
+	// depth in the same transaction as the row, including operations by
+	// older binaries, and reconcile both counters during migration.
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS outbox_depth(
+ lane TEXT PRIMARY KEY, depth INTEGER NOT NULL CHECK(depth>=0));
+ DELETE FROM outbox_depth;
+ INSERT INTO outbox_depth VALUES
+ ('ordinary',(SELECT COUNT(*) FROM outbox WHERE lane='ordinary')),
+ ('lifecycle',(SELECT COUNT(*) FROM outbox WHERE lane='lifecycle'));
+ CREATE TRIGGER IF NOT EXISTS outbox_depth_insert AFTER INSERT ON outbox BEGIN
+ UPDATE outbox_depth SET depth=depth+1 WHERE lane=NEW.lane; END;
+ CREATE TRIGGER IF NOT EXISTS outbox_depth_delete AFTER DELETE ON outbox BEGIN
+ UPDATE outbox_depth SET depth=depth-1 WHERE lane=OLD.lane; END;
+ CREATE TRIGGER IF NOT EXISTS outbox_depth_move AFTER UPDATE OF lane ON outbox WHEN OLD.lane<>NEW.lane BEGIN
+ UPDATE outbox_depth SET depth=depth-1 WHERE lane=OLD.lane;
+ UPDATE outbox_depth SET depth=depth+1 WHERE lane=NEW.lane; END;`); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS outbox_lane_order ON outbox(lane,created,id)"); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS outbox_lane_retry ON outbox(lane,blocks_lane,available_at)"); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+ CREATE TABLE IF NOT EXISTS outbox_recovery(
+  id INTEGER PRIMARY KEY CHECK(id=1), tracked_since REAL NOT NULL, capacity_refusals INTEGER NOT NULL DEFAULT 0,
+  live_response_unavailable INTEGER NOT NULL DEFAULT 0, last_live_response_unavailable REAL NOT NULL DEFAULT 0);
+ INSERT OR IGNORE INTO outbox_recovery(id,tracked_since) VALUES(1,?);`, model.Epoch(time.Now())); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -186,28 +223,59 @@ func (value *Outbox) Put(ctx context.Context, observation model.Observation) err
 		return err
 	}
 	defer tx.Rollback()
+	id := observation.EventID.String()
+	var retained string
+	err = tx.QueryRowContext(ctx, "SELECT payload FROM outbox WHERE id=?", id).Scan(&retained)
+	switch {
+	case err == nil:
+		if retained == string(payload) {
+			return nil
+		}
+		// Legacy Python nodes may have written the same document with a
+		// different property order or indentation.
+		old, err := decodeObservation(retained)
+		if err != nil {
+			return &StoredRecordError{ID: id, Err: err}
+		}
+		normalized, err := json.Marshal(old)
+		if err != nil {
+			return err
+		}
+		if string(normalized) != string(payload) {
+			return ErrObservationConflict
+		}
+		return nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
 	lane := OrdinaryLane
 	if observation.Lifecycle != nil {
 		lane = LifecycleLane
 	}
 	var count int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM outbox WHERE lane=?", lane).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT depth FROM outbox_depth WHERE lane=?", lane).Scan(&count); err != nil {
 		return err
 	}
 	if count >= value.Limit {
-		var existing int
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM outbox WHERE id=?", observation.EventID.String()).Scan(&existing); err != nil {
-			return err
+		value.refused.Add(1)
+		if _, err := tx.ExecContext(ctx, "UPDATE outbox_recovery SET capacity_refusals=capacity_refusals+1 WHERE id=1"); err != nil {
+			return errors.Join(ErrQueueFull, err)
 		}
-		if existing == 0 {
-			return ErrQueueFull
+		if err := tx.Commit(); err != nil {
+			return errors.Join(ErrQueueFull, err)
 		}
+		return ErrQueueFull
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO outbox(id,payload,created,lane) VALUES(?,?,?,?)",
-		observation.EventID.String(), string(payload), model.Epoch(time.Now()), lane); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO outbox(id,payload,created,lane) VALUES(?,?,?,?)",
+		id, string(payload), model.Epoch(time.Now()), lane); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// PutVerified retains the live-ingest API. All deliveries now validate retries.
+func (value *Outbox) PutVerified(ctx context.Context, observation model.Observation) error {
+	return value.Put(ctx, observation)
 }
 
 func (value *Outbox) Remove(ctx context.Context, eventID string) error {
@@ -256,6 +324,18 @@ func (value *Outbox) Pending(ctx context.Context) (int, error) {
 	return count, err
 }
 
+// Usage reads both lanes from a single snapshot, independent of payload size.
+func (value *Outbox) Usage(ctx context.Context) (model.QueueUsage, error) {
+	result := model.QueueUsage{Capacity: value.Limit, Refused: value.refused.Load()}
+	err := value.DB.QueryRowContext(ctx, `
+ SELECT (SELECT COUNT(*) FROM outbox WHERE lane='ordinary'),
+ (SELECT COALESCE(CAST(MIN(created) AS INTEGER),0) FROM outbox WHERE lane='ordinary'),
+ (SELECT COUNT(*) FROM outbox WHERE lane='lifecycle'),
+ (SELECT COALESCE(CAST(MIN(created) AS INTEGER),0) FROM outbox WHERE lane='lifecycle')`).
+		Scan(&result.Ordinary.Depth, &result.Ordinary.Oldest, &result.Lifecycle.Depth, &result.Lifecycle.Oldest)
+	return result, err
+}
+
 func (value *Outbox) Stats(ctx context.Context) (QueueStats, error) {
 	result := QueueStats{DeferredByStatus: map[int]int{}, CapacityPerLane: value.Limit, LaneRetries: map[Lane]LaneRetry{}}
 	rows, err := value.DB.QueryContext(ctx, "SELECT lane,attempts>0,last_status,blocks_lane,COUNT(*),SUM(attempts),MAX(available_at) FROM outbox GROUP BY lane,attempts>0,last_status,blocks_lane")
@@ -287,7 +367,22 @@ func (value *Outbox) Stats(ctx context.Context) (QueueStats, error) {
 	}
 	result.OrdinaryRemaining = max(0, value.Limit-result.Ordinary)
 	result.LifecycleRemaining = max(0, value.Limit-result.Lifecycle)
-	return result, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return result, err
+	}
+	err = value.DB.QueryRowContext(ctx, `SELECT tracked_since,capacity_refusals,live_response_unavailable,last_live_response_unavailable
+ FROM outbox_recovery WHERE id=1`).Scan(&result.Recovery.TrackedSince, &result.Recovery.CapacityRefusals,
+		&result.Recovery.LiveResponseUnavailable, &result.Recovery.LastLiveResponseUnavailable)
+	return result, err
+}
+
+// RecordUnavailableResponse tracks a failed active reply without retaining a
+// request, a response body, or a session reference. Queue replay never resets it.
+func (value *Outbox) RecordUnavailableResponse(ctx context.Context) error {
+	_, err := value.DB.ExecContext(ctx, `UPDATE outbox_recovery
+ SET live_response_unavailable=live_response_unavailable+1,
+     last_live_response_unavailable=MAX(last_live_response_unavailable,?) WHERE id=1`, model.Epoch(time.Now()))
+	return err
 }
 
 // Next preserves FIFO among eligible records in a lane. A 429/503 retry gates

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/cover.jpg" width="100%" alt="Sahara · AI agent honeypot">
+  <a href=".github/assets/cover.jpg"><img src=".github/assets/cover.jpg" width="100%" alt="Sahara cover · view original image"></a>
 </p>
 
 # Sahara
@@ -11,21 +11,32 @@
 
 **中文：[README_ZH.md](README_ZH.md)**
 
-Sahara is a **defensive, AI-aware honeypot** for observing autonomous AI agents and other attackers. It exposes synthetic HTTP, SSH, MCP, and OpenAI-compatible decoys; records encrypted, integrity-checkable evidence; and correlates activity across nodes.
+Sahara is an **open-source deception and defense validation platform for AI agent security**. Security teams can build synthetic enterprises, trace activity across HTTP, SSH, MCP, and OpenAI-compatible decoys, and verify investigation evidence offline. The defense lab also runs in an isolated environment with the decoy listeners turned off.
 
 It is designed to capture tool use, prompt-override attempts, and planted-credential reuse in authorized environments. It **does not identify AI with certainty**: people and scripts can produce the same signals, so labels such as `suspected_agent` are investigation leads, not verdicts.
 
-Current release **2.10.1** (schema 12). One Go binary, distroless image. The Python tree under `src/` is a 1.2 compatibility oracle and is **not** what runs in production.
+The [v2.10.1 release tag](https://github.com/Coff0xc/sahara/releases/tag/v2.10.1) uses schema 11. The later main build `0c0a41d` also reports 2.10.1 and uses schema 12. Check both the build and the database version before upgrading. The runtime uses a Go binary in a distroless image. The Python tree under `src/` is a 1.2 compatibility oracle.
+
+**Unreleased Issue #33 integration candidate (2.14.0-dev)** upgrades the control database to schema 21 on open, including when workflows are disabled. Back up and verify the upgrade on an isolated copy. Rollback requires the earlier binary and its matching pre-upgrade backup. [Candidate delivery and verification](docs/issue-33-delivery.md) · [HTTP, SSH and MCP handoffs](docs/protocol-chain.zh-CN.md) · [Reports and synthetic experiments](docs/agent-pilot/README.md)
 
 > Use it only on hosts you own or have **written** authorization to instrument. [LEGAL.md](LEGAL.md) · [SECURITY.md](SECURITY.md)
 
+## What you can verify with the candidate
+
+- **Synthetic enterprise scenarios.** Generate an artifact search or data catalog from a fixed input and business calendar. HTTP and MCP read live revisions, and SSH exposes a bounded snapshot. The investigation timeline shows the retained business revision, effective time, and SSH snapshot time. [Scenario compiler and rollout](docs/scenario-compiler.md)
+- **Investigation cases.** Open retained evidence in the English or Simplified Chinese workbench, record reviewed associations and withdrawals, and verify a signed, redacted export with a trusted public key. [Investigation cases](docs/investigation-cases.md)
+- **Offline defense lab.** Use `sahara defense-lab compare` to start four isolated policy branches from the same synthetic checkpoint and compare security outcomes and normal business impact. Use `sahara defense-lab history` to compare evidence known at a historical point with the view reconstructed from later records. [Candidate delivery and verification](docs/issue-33-delivery.md)
+
+The v3.0–v10.0 roadmap covers authorized enterprise digital twins, historical reconstruction and parallel experiments, six coordinated defensive roles, authorized response integrations, an independent Agent benchmark, and a voluntary intelligence exchange. The cluster objectives of 100,000 durably acknowledged events per second and 180 days of retention remain verification targets. [Roadmap #13](https://github.com/Coff0xc/sahara/issues/13) · [Technical acceptance plan #33](https://github.com/Coff0xc/sahara/issues/33)
+
 ## What you get
 
+- **[MCP recovery workflow](docs/agent-recovery.md)** (unreleased, opt-in) — validate snapshot choice and replay count, then record and deny attempts to apply preview-only plans. [Design review and related projects](docs/agent-honeypot-review.zh-CN.md)
 - **HTTP decoy** — scenario files, a discovery chain, optional `/mcp`
 - **SSH decoy** — `golang.org/x/crypto/ssh`, in-memory filesystem, planted passwords, command-level replay (not key-by-key TTY video)
 - **Fake OpenAI API** — `/v1/chat/completions`, hashed keys, budget; evidence does not store prompt bodies
 - **Low-interaction extras** — Redis, FTP, MySQL, SMTP listeners for opportunistic scans
-- **One hub, up to 20 Linux nodes** — per-node tokens (hub stores digests), encrypted SQLite outbox, optional cluster correlation key
+- **One hub, up to 20 Linux nodes** — per-node tokens (hub stores digests), SQLite outbox with individually encrypted evidence, optional cluster correlation key
 - **Workbench** — sessions, source allowlists, ATT&CK-style labels, HMAC-signed investigation packs (200 events per page)
 - **Controlled Agent boundary trials** — an opt-in trial service with one-time adapter capabilities, Ed25519-signed observations, durable receipts, paired control/treatment executions, and reports verified offline. It records adapter-submitted observations; it is not an Agent identity classifier or runtime attestation system.
 - **Deploy files** — Compose, nftables egress, standalone provision, optional HTTPS admin gateway
@@ -106,14 +117,15 @@ Synthetic checks (no public listener):
 ```bash
 go run ./eval/scenario-01
 go run ./eval/credential-chain-demo
+go run ./eval/mcp-recovery
 ```
 
 Image and secrets file:
 
 ```bash
-docker build -t sahara:2.10.1 .
+docker build -t sahara:2.14.0-dev .
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
-  sahara:2.10.1 init --output hub.env
+  sahara:2.14.0-dev init --output hub.env
 chmod 600 hub.env
 ```
 
@@ -132,8 +144,12 @@ The list below is a quick overview, not the full command syntax. Valid serve rol
     sahara serve ROLE [--host HOST] [--port PORT] [--state-dir DIR]
     sahara serve access [--host 127.0.0.1] [--port 9082]
     sahara serve aidecoy --gateway FILE [--host HOST] [--port PORT] [--state-dir DIR]
+    sahara scenario synthesize --input FILE [--revision NUMBER]
     sahara scenario generate --spec FILE --output DIR
     sahara scenario-verify --bundle FILE --gateway FILE
+    sahara defense-lab compare --input FILE [--history FILE] [--require POLICY]
+    sahara defense-lab history --input FILE
+    sahara case-verify --public FILE CASE.json
     sahara backup [--state-dir DIR] DESTINATION
     sahara restore [--state-dir DIR] SOURCE
     sahara verify-audit [--state-dir DIR]
@@ -196,7 +212,9 @@ Production dumps, operator host files, and third-party source mirrors are **not*
 | [docs/ai-decoy-v2.4.md](docs/ai-decoy-v2.4.md) | Independent AI decoy and encrypted journal |
 | [docs/narrative-chains.md](docs/narrative-chains.md) | Optional multi-step business narrative |
 | [docs/high-interaction.md](docs/high-interaction.md) | Experimental Firecracker guest |
-| [docs/scenario-compiler.md](docs/scenario-compiler.md) | Scenario bundles |
+| [docs/scenario-compiler.md](docs/scenario-compiler.md) | Synthetic enterprise and scenario bundles |
+| [docs/issue-33-delivery.md](docs/issue-33-delivery.md) | Candidate delivery, offline comparisons, deployment, and verification gaps |
+| [docs/investigation-cases.md](docs/investigation-cases.md) | Case review and verification of signed exports |
 | [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Agent boundary trials overview and evidence limits |
 | [docs/agent-boundary-trials.zh-CN.md](docs/agent-boundary-trials.zh-CN.md) | 中文完整接入、事件顺序、排障和验收指南 |
 | [docs/trial-protocol-v1.md](docs/trial-protocol-v1.md) | Trial HTTP/JSON protocol and signatures |

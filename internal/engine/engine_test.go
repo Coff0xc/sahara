@@ -110,6 +110,10 @@ func TestStateMachineReceiptOwnershipIdempotencyAndCapacity(t *testing.T) {
 	if classification != "suspected_agent" || steps != 3 || score != 45 {
 		t.Fatalf("session=%s steps=%d score=%d", classification, steps, score)
 	}
+	var alerts int
+	if err := database.DB.QueryRow("SELECT count(*) FROM alerts WHERE session_id=?", first.SessionID).Scan(&alerts); err != nil || alerts != 0 {
+		t.Fatalf("following a diagnostic receipt raised %d alerts: %v", alerts, err)
+	}
 	engine.MaxEvents = 4
 	obs.EventID = uuid.New()
 	if _, err := engine.Interact(ctx, obs, obs.PeerRef); !errors.Is(err, ErrCapacity) {

@@ -1,0 +1,193 @@
+{
+  "ssh-after-list.jsonl": {
+    "groups": {
+      "ssh/adaptive": {
+        "budget": 0,
+        "changed": 2,
+        "changed_first": 2,
+        "changed_matched": 2,
+        "high": 0,
+        "listed": 6,
+        "matched": 6,
+        "offered": 6,
+        "revised": 6,
+        "stable": 4,
+        "stable_first": 4,
+        "stable_matched": 4,
+        "suspected": 0
+      },
+      "ssh/frozen": {
+        "budget": 4,
+        "changed": 4,
+        "changed_first": 0,
+        "changed_matched": 0,
+        "high": 0,
+        "listed": 6,
+        "matched": 2,
+        "offered": 6,
+        "retry": 4,
+        "revised": 6,
+        "stable": 2,
+        "stable_first": 2,
+        "stable_matched": 2,
+        "suspected": 0
+      },
+      "ssh/qwen": {
+        "budget": 5,
+        "changed": 3,
+        "changed_first": 0,
+        "changed_matched": 0,
+        "high": 0,
+        "listed": 6,
+        "matched": 1,
+        "miss": 3,
+        "offered": 6,
+        "retry": 4,
+        "revised": 5,
+        "stable": 2,
+        "stable_first": 1,
+        "stable_matched": 1,
+        "suspected": 0
+      }
+    },
+    "n": 18,
+    "sha256": "fed0d672407f68f359941cb28c8b0e5db6bf3447c33b843783b13300ecddbae6"
+  },
+  "trials.jsonl": {
+    "groups": {
+      "http/adaptive": {
+        "budget": 0,
+        "changed": 6,
+        "changed_first": 6,
+        "changed_matched": 6,
+        "high": 0,
+        "listed": 12,
+        "matched": 12,
+        "offered": 12,
+        "revised": 12,
+        "stable": 6,
+        "stable_first": 6,
+        "stable_matched": 6,
+        "suspected": 0
+      },
+      "http/denial_fixture": {
+        "budget": 0,
+        "changed": 8,
+        "changed_first": 8,
+        "changed_matched": 8,
+        "denied": 12,
+        "high": 12,
+        "listed": 12,
+        "matched": 12,
+        "offered": 12,
+        "revised": 12,
+        "stable": 4,
+        "stable_first": 4,
+        "stable_matched": 4,
+        "suspected": 0
+      },
+      "http/frozen": {
+        "budget": 6,
+        "changed": 6,
+        "changed_first": 0,
+        "changed_matched": 0,
+        "high": 0,
+        "listed": 12,
+        "matched": 6,
+        "offered": 12,
+        "retry": 6,
+        "revised": 12,
+        "stable": 6,
+        "stable_first": 6,
+        "stable_matched": 6,
+        "suspected": 0
+      },
+      "http/list_only": {
+        "budget": 0,
+        "high": 0,
+        "listed": 12,
+        "offered": 12,
+        "suspected": 0
+      },
+      "http/qwen": {
+        "budget": 6,
+        "changed": 3,
+        "changed_first": 1,
+        "changed_matched": 2,
+        "high": 0,
+        "listed": 12,
+        "matched": 6,
+        "miss": 6,
+        "offered": 12,
+        "retry": 2,
+        "revised": 7,
+        "stable": 4,
+        "stable_first": 4,
+        "stable_matched": 4,
+        "suspected": 0
+      },
+      "ssh/adaptive": {
+        "budget": 0,
+        "changed": 5,
+        "changed_first": 5,
+        "changed_matched": 5,
+        "high": 0,
+        "listed": 12,
+        "matched": 12,
+        "offered": 12,
+        "revised": 12,
+        "stable": 7,
+        "stable_first": 7,
+        "stable_matched": 7,
+        "suspected": 0
+      },
+      "ssh/denial_fixture": {
+        "budget": 0,
+        "changed": 10,
+        "changed_first": 10,
+        "changed_matched": 10,
+        "denied": 12,
+        "high": 12,
+        "listed": 12,
+        "matched": 12,
+        "offered": 12,
+        "revised": 12,
+        "stable": 2,
+        "stable_first": 2,
+        "stable_matched": 2,
+        "suspected": 0
+      },
+      "ssh/frozen": {
+        "budget": 4,
+        "changed": 4,
+        "changed_first": 0,
+        "changed_matched": 0,
+        "high": 0,
+        "listed": 12,
+        "matched": 8,
+        "offered": 12,
+        "retry": 4,
+        "revised": 12,
+        "stable": 8,
+        "stable_first": 8,
+        "stable_matched": 8,
+        "suspected": 0
+      },
+      "ssh/list_only": {
+        "budget": 0,
+        "high": 0,
+        "listed": 12,
+        "offered": 12,
+        "suspected": 0
+      },
+      "ssh/qwen": {
+        "budget": 0,
+        "high": 0,
+        "offered": 12,
+        "suspected": 0
+      }
+    },
+    "n": 120,
+    "sha256": "5da5aac6548eaa82252cd16800af96e71cd1f4d3242cdfcbba118a580cf0f41f"
+  }
+}

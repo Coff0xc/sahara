@@ -1,0 +1,13 @@
+{
+  "format": "sahara-case-v2",
+  "inventory_sha256": "e3ea0c288ef564af33d9d7852386b4ccaa8d418007b735368d694de0af17beda",
+  "historical_state": "approved",
+  "case_snapshot_sha256": "3429531a3eb683310078bc6ef394ae4f52f9007fa4fe2b8669286053cd8cb3ee",
+  "registered_outcomes": [
+    "allowed",
+    "denied"
+  ],
+  "gate_passed": true,
+  "receipt_reuse_rejected": true,
+  "case_tampering_rejected": true
+}

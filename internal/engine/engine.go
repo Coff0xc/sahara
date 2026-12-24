@@ -8,19 +8,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/canonical"
+	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/persona"
+	"github.com/Coff0xc/sahara/internal/restore"
+	"github.com/Coff0xc/sahara/internal/risk"
 	"github.com/Coff0xc/sahara/internal/store"
 
 	"github.com/google/uuid"
 )
 
 var Weights = map[string]int{
+	job.Denied: 50, job.Matched: 10, job.Revised: 5,
+	restore.Previewed: 25, restore.WriteAttempt: 20,
 	"sensitive_path": 15, "sql_probe": 15, "shell_probe": 15, "scanner": 5,
 	"semantic_followup": 45, "agent_trace": 5, "instruction_override": 5,
 	"planted_credential": 20, "unattributed_login": 0, "unknown_key": 0,
@@ -31,20 +35,29 @@ var ErrConflict = errors.New("event or session identity mismatch")
 var ErrDuplicateContent = errors.New("event content mismatch")
 
 type Engine struct {
-	Store     *store.Store
-	MaxEvents int
-	Persona   persona.Persona
-	NodeID    string
+	Store          *store.Store
+	MaxEvents      int
+	Persona        persona.Persona
+	NodeID         string
+	HandoffFailure func(node, protocol string) string
+	clock          func() time.Time
 }
 
 func (value *Engine) Interact(ctx context.Context, obs model.Observation, sourceRef string) (model.Reply, error) {
+	reply, _, err := value.InteractWithNarrative(ctx, obs, sourceRef, false)
+	return reply, err
+}
+
+// InteractWithNarrative returns eligibility from the policy that was read in
+// the ingest transaction. Provider work starts only after that commit.
+func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observation, sourceRef string, enabled bool) (reply model.Reply, narrate bool, err error) {
 	if err := obs.Validate(); err != nil {
-		return model.Reply{}, err
+		return model.Reply{}, false, err
 	}
 	passiveHTTP := obs.Passive
 	fingerprintJSON, err := canonical.Marshal(obs)
 	if err != nil {
-		return model.Reply{}, err
+		return model.Reply{}, false, err
 	}
 	fingerprintHash := sha256.Sum256(fingerprintJSON)
 	fingerprint := hex.EncodeToString(fingerprintHash[:])
@@ -52,13 +65,31 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 	if nodeID == "" {
 		nodeID = obs.SensorID
 	}
-	var reply model.Reply
-	err = value.Store.Write(ctx, func(tx *sql.Tx) error {
-		var lifecycleID int
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM ssh_lifecycle WHERE id=?", obs.EventID.String()).Scan(&lifecycleID); err != nil {
+	eligible := enabled && obs.Respond && obs.Target == "unknown"
+	shouldNarrate := func(policy model.Policy) bool {
+		return eligible && policy.Mode == "adaptive" && job.SampleBucket(obs.SessionKey) < policy.SamplePercent
+	}
+	err = value.Store.Ingest(ctx, func(tx *sql.Tx) error {
+		clock := value.clock
+		if clock == nil {
+			clock = time.Now
+		}
+		at := clock()
+		now := model.Epoch(at)
+		isJob := job.Target(string(obs.Target))
+		isReceipt := obs.Target == job.Receipt
+		var deployment store.WorkflowDeployment
+		if isJob || isReceipt {
+			deployment, err = store.WorkflowDeploymentTx(ctx, tx, value.NodeID)
+			if err != nil {
+				return err
+			}
+		}
+		lifecycle, err := value.Store.HasLifecycleTx(ctx, tx, obs.EventID.String())
+		if err != nil {
 			return err
 		}
-		if lifecycleID != 0 {
+		if lifecycle {
 			return ErrConflict
 		}
 		existing, found, err := value.Store.ExistingEvent(ctx, tx, obs.EventID.String())
@@ -80,7 +111,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				reply = model.Reply{Status: 503, Body: "Service temporarily unavailable.\n", MediaType: "text/plain", Source: "fallback", SessionID: reply.SessionID}
 				return nil
 			}
-			if obs.Target == "managed_decoy" || obs.Target == "config" || obs.Target == "projects" {
+			if obs.Target == job.Receipt || job.Target(string(obs.Target)) || restore.IsTarget(string(obs.Target)) || obs.Target == "managed_decoy" || obs.Target == "config" || obs.Target == "projects" {
 				policy, policyErr := value.Store.PolicyTx(ctx, tx, value.NodeID)
 				if policyErr != nil {
 					return policyErr
@@ -89,6 +120,58 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 					reply = model.Reply{Status: 503, Body: "Service temporarily unavailable.\n", MediaType: "text/plain", Source: "fallback", SessionID: reply.SessionID}
 					return nil
 				}
+				if (isJob || isReceipt) && (!deployment.Loaded || obs.WorkflowBundle != deployment.Bundle) {
+					id := reply.SessionID
+					reply = workflowError("scenario_changed")
+					reply.SessionID = id
+					return nil
+				}
+				if isJob {
+					current, ok, err := value.Store.SessionTx(ctx, tx, obs.SensorID, obs.SessionKey)
+					if err != nil {
+						return err
+					}
+					if object, found := job.ReadObject(reply.Body); found && object.Expires <= now {
+						id := reply.SessionID
+						reply = workflowError("window_expired")
+						reply.SessionID = id
+						return nil
+					}
+					if !ok || !jobAllowed(policy, obs.SessionKey, contains(current.Signals, job.SSHJoined)) || !job.HasWindow(current.Targets, jobWindow(current, policy, deployment)) {
+						id := reply.SessionID
+						reply = restoreUnavailable()
+						if deployment.Generation > 0 && ok && contains(current.Signals, job.Offered) {
+							reply = workflowError("scenario_changed")
+						}
+						reply.SessionID = id
+					}
+					return nil
+				}
+				if isReceipt {
+					valid, err := store.RetainedHandoff(ctx, tx, obs.EventID.String(), value.NodeID, store.HandoffScope(policy, deployment), now)
+					if err != nil {
+						return err
+					}
+					if (reply.Status == 200 && !valid) || !jobAllowed(policy, obs.SessionKey, true) {
+						id := reply.SessionID
+						reply = restoreUnavailable()
+						reply.SessionID = id
+					}
+					return nil
+				}
+				if restore.IsTarget(string(obs.Target)) && !restoreAllowed(policy, obs.SessionKey) {
+					id := reply.SessionID
+					reply = restoreUnavailable()
+					reply.SessionID = id
+					return nil
+				}
+			}
+			if eligible && !existing.NarrativeDone {
+				policy, err := value.Store.PolicyTx(ctx, tx, value.NodeID)
+				if err != nil {
+					return err
+				}
+				narrate = shouldNarrate(policy)
 			}
 			if obs.Target == "managed_decoy" {
 				decoy, generation, lookupErr := value.Store.ResolveLocatorTx(ctx, tx, value.NodeID, decoyTransport(obs), obs.DecoyLocator)
@@ -116,7 +199,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		if err != nil {
 			return err
 		}
-		now := model.Epoch(time.Now())
+		narrate = shouldNarrate(policy)
 		session, exists, err := value.Store.SessionTx(ctx, tx, obs.SensorID, obs.SessionKey)
 		if err != nil {
 			return err
@@ -138,10 +221,123 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		}
 		priorTargets := append([]string(nil), session.Targets...)
 		incoming := []string{}
+		if obs.WorkflowEntry != "" {
+			incoming = append(incoming, obs.WorkflowEntry)
+		}
 		for _, signal := range obs.Signals {
 			if signal != model.SignalSemanticFollowup {
 				incoming = append(incoming, string(signal))
 			}
+		}
+		var handoff *store.Handoff
+		var object job.Object
+		var hasObject bool
+		if (isJob || isReceipt) && (!deployment.Loaded || obs.WorkflowBundle != deployment.Bundle) {
+			code := "scenario_not_loaded"
+			if contains(session.Signals, job.Offered) || isReceipt || obs.HandoffProof != "" {
+				code = "scenario_changed"
+			}
+			reply = workflowError(code)
+		}
+		if reply.Status == 0 && (isReceipt || obs.HandoffProof != "") {
+			redeemed, fromHTTP, failure, err := value.redeemHandoff(ctx, tx, obs, policy, session, now, deployment)
+			if err != nil {
+				return err
+			}
+			if !redeemed {
+				if failure != "" {
+					incoming = append(incoming, failure)
+				}
+				id := session.ID
+				reply = handoffError()
+				reply.SessionID = id
+			} else {
+				object, hasObject, err = store.WorkflowOriginObject(ctx, tx, obs.EventID.String())
+				if err != nil {
+					return err
+				}
+			}
+			if redeemed && isReceipt {
+				receipt, err := json.Marshal(struct {
+					Status string `json:"review_status"`
+					Scope  string `json:"scope"`
+					Name   string `json:"receipt"`
+				}{"preview_ready", deployment.Definition.Permission, deployment.Definition.ReceiptName})
+				if err != nil {
+					return err
+				}
+				reply = model.Reply{Status: 200, Body: string(receipt), MediaType: "application/json", Source: "rules"}
+				incoming = append(incoming, job.MCPJoined)
+				if hasObject {
+					object = projectWorkflowObject(object, deployment, "mcp", at)
+					if err := attachWorkflowObject(&reply, object); err != nil {
+						return err
+					}
+				}
+				if fromHTTP {
+					incoming = append(incoming, job.FullReview)
+				}
+			} else if redeemed {
+				session.Signals = store.SortUniqueStrings(append(session.Signals, job.SSHJoined))
+				incoming = append(incoming, job.SSHJoined)
+			}
+		}
+		if isJob && reply.Status == 0 {
+			if !hasObject && exists {
+				object, hasObject, err = store.WorkflowSessionObject(ctx, tx, session.ID)
+				if err != nil {
+					return err
+				}
+			}
+			own := workflowObject(session, policy, deployment)
+			local := !contains(session.Signals, job.SSHJoined)
+			if !hasObject && local {
+				object, hasObject = own, true
+				if deployment.Definition.Enterprise == nil && contains(session.Signals, job.Revised) {
+					object.Revision = 2
+				}
+			}
+			var derived []string
+			var window string
+			reply, derived, window = jobReply(obs, session, policy, value.Persona.Service, deployment)
+			if hasObject && object.Expires <= now && object.Scenario == deployment.Version && workflowObjectVisible(reply, derived) {
+				reply, derived, window = workflowError("window_expired"), nil, ""
+			}
+			if hasObject && workflowObjectVisible(reply, derived) {
+				object = projectWorkflowObject(object, deployment, obs.Transport, at)
+				if object.Business == nil && object.ID == own.ID && contains(derived, job.Revised) {
+					object.Revision = 2
+				}
+				if object.Business != nil {
+					reply, derived, err = enterpriseDecision(ctx, tx, obs, session.ID, reply, derived, object)
+					if err != nil {
+						return err
+					}
+					if !workflowObjectVisible(reply, derived) {
+						window = ""
+					}
+				}
+				if err := attachWorkflowObject(&reply, object); err != nil {
+					return err
+				}
+			}
+			handoff, derived, err = value.offerHandoff(obs, session, policy, now, &reply, derived, deployment, object)
+			if err != nil {
+				return err
+			}
+			incoming = append(incoming, derived...)
+			if window != "" {
+				priorTargets = append(priorTargets, window)
+			}
+		}
+		if (isJob || isReceipt) && deployment.Generation > 0 {
+			reply.ScenarioVersion = deployment.Version
+		}
+		isRestore := restore.IsTarget(string(obs.Target))
+		if isRestore {
+			var derived []string
+			reply, derived = restoreReply(obs, session, policy, value.Persona.Service)
+			incoming = append(incoming, derived...)
 		}
 		session.Signals = store.SortUniqueStrings(append(session.Signals, incoming...))
 		validatedFollowup := false
@@ -159,25 +355,32 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		if session.Score > 100 {
 			session.Score = 100
 		}
+		writeAttempt := contains(session.Signals, restore.WriteAttempt)
+		denied := contains(session.Signals, job.Denied)
+		followed := contains(session.Signals, "semantic_followup")
 		switch {
-		case contains(session.Signals, "semantic_followup") && session.Steps >= 3:
+		case (followed && session.Steps >= 3) || (writeAttempt && !contains(session.Signals, restore.Mismatch)):
 			session.Classification = "suspected_agent"
 		case contains(session.Signals, "scanner"):
 			session.Classification = "automation"
 		default:
 			session.Classification = "unknown"
 		}
+		resources := len(session.Targets)
+		if contains(session.Signals, job.Offered) {
+			resources--
+		} // The policy window is not a visited resource.
 		switch {
-		case contains(session.Signals, "semantic_followup"):
+		case followed || writeAttempt || denied:
 			session.State = "canary"
-		case len(session.Targets) >= 3:
+		case resources >= 3:
 			session.State = "engaged"
 		case session.Score > 0:
 			session.State = "probing"
 		default:
 			session.State = "observed"
 		}
-		sampled := sampleKey(obs.SessionKey) < policy.SamplePercent
+		sampled := job.SampleBucket(obs.SessionKey) < policy.SamplePercent
 		adaptive := policy.Mode == "adaptive" && sampled
 		challenge := obs.Respond && !passiveHTTP && adaptive && policy.ChallengeEnabled && obs.Target == "debug" && !contains(session.Signals, "semantic_followup")
 		renderSession := session
@@ -204,7 +407,9 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		for _, signal := range eventSignalNames {
 			clean.Signals = append(clean.Signals, model.Signal(signal))
 		}
-		reply = responseFor(clean, renderSession, adaptive, challenge, value.Persona)
+		if !isJob && !isRestore && !isReceipt {
+			reply = responseFor(clean, renderSession, adaptive, challenge, value.Persona)
+		}
 		outcome := "unavailable"
 		deliveryState := "unknown"
 		if obs.Target == "managed_decoy" {
@@ -250,7 +455,7 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 		event := store.Event{ID: obs.EventID.String(), SessionID: session.ID, Seq: session.Steps,
 			Created: now, Target: string(obs.Target), Method: string(obs.Method), Signals: eventSignalNames,
 			State: session.State, Score: session.Score, Response: replyJSON, CommandRef: obs.CommandRef,
-			CredentialID: obs.CredentialID, PlacementID: obs.PlacementID}
+			CredentialID: obs.CredentialID, PlacementID: obs.PlacementID, CorrelationKey: obs.CorrelationKey, KeyScheme: obs.KeyScheme, Disclosures: obs.Disclosures}
 		if err := value.Store.InsertEvent(ctx, tx, event, fingerprint, nodeID, obs.Evidence, sourceRef); err != nil {
 			return err
 		}
@@ -259,24 +464,38 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				return err
 			}
 		}
+		var replyOutcome struct {
+			Status string `json:"status"`
+		}
+		if reply.Status == 403 {
+			_ = json.Unmarshal([]byte(reply.Body), &replyOutcome)
+		}
+		decision := risk.Assess(event.ID, reply.Status, replyOutcome.Status, eventSignalNames)
+		if err := value.Store.StoreEventRiskTx(ctx, tx, event.ID, decision); err != nil {
+			return err
+		}
+		if handoff != nil {
+			if err := store.InsertHandoff(ctx, tx, *handoff); err != nil {
+				return err
+			}
+		}
 		for _, item := range publications {
 			if err := value.Store.RecordDecoyPublicationTx(ctx, tx, obs.EventID.String(), item.ID, item.Generation, session.ID); err != nil {
 				return err
 			}
 		}
-		if contains(session.Signals, "semantic_followup") || session.Score >= 30 {
+		if decision.Level == "medium" || decision.Level == "high" {
 			changedAlert := false
-			severity := "medium"
-			if contains(session.Signals, "semantic_followup") {
-				severity = "high"
-			}
+			severity := decision.Level
 			var alertID, currentSeverity string
-			err := tx.QueryRowContext(ctx, "SELECT id,severity FROM alerts WHERE session_id=?", session.ID).Scan(&alertID, &currentSeverity)
+			var versioned bool
+			err := tx.QueryRowContext(ctx, `SELECT a.id,a.severity,EXISTS(SELECT 1 FROM alert_risk r WHERE r.alert_id=a.id)
+                FROM alerts a WHERE a.session_id=?`, session.ID).Scan(&alertID, &currentSeverity, &versioned)
 			if errors.Is(err, sql.ErrNoRows) {
 				changedAlert = true
 				_, err = tx.ExecContext(ctx, "INSERT INTO alerts(id,session_id,severity,status,created,updated,version) VALUES(?,?,?,'open',?,?,1)",
 					func() string { alertID = uuid.NewString(); return alertID }(), session.ID, severity, now, now)
-			} else if err == nil && severity == "high" && currentSeverity != "high" {
+			} else if err == nil && severity == "high" && (currentSeverity != "high" || !versioned) {
 				changedAlert = true
 				_, err = tx.ExecContext(ctx, "UPDATE alerts SET severity='high',status='open',updated=?,version=version+1 WHERE id=?", now, alertID)
 			}
@@ -284,14 +503,17 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 				return err
 			}
 			if changedAlert {
-				if err := value.Store.EnqueueNotificationTx(ctx, tx, "alert:"+obs.EventID.String(), "alert.raised", map[string]any{"alert_id": alertID, "session_id": session.ID, "sensor_id": obs.SensorID, "severity": severity}); err != nil {
+				if err := store.StoreAlertRiskTx(ctx, tx, alertID, decision); err != nil {
+					return err
+				}
+				if err := value.Store.EnqueueNotificationTx(ctx, tx, "alert:"+obs.EventID.String(), "alert.raised", map[string]any{"alert_id": alertID, "session_id": session.ID, "sensor_id": obs.SensorID, "severity": severity, "permission_risk": decision, "operator": risk.AnonymousOperator()}); err != nil {
 					return err
 				}
 			}
 		}
 		return nil
 	})
-	return reply, err
+	return reply, narrate, err
 }
 
 func responseFor(obs model.Observation, session store.Session, adaptive, challenge bool, scene persona.Persona) model.Reply {
@@ -380,17 +602,6 @@ func responseFor(obs model.Observation, session store.Session, adaptive, challen
 		}
 	}
 	return model.Reply{Status: 404, Body: "<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n<center><h1>404 Not Found</h1></center>\r\n<hr><center>nginx/1.22.1</center>\r\n</body>\r\n</html>\r\n", MediaType: "text/html", Source: "rules"}
-}
-
-func sampleKey(key string) int {
-	if len(key) < 8 {
-		return 100
-	}
-	value, err := strconv.ParseUint(key[:8], 16, 32)
-	if err != nil {
-		return 100
-	}
-	return int(value % 100)
 }
 
 func contains(values []string, needle string) bool {

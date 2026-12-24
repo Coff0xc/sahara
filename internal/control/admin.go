@@ -28,7 +28,14 @@ func (value *Server) overview(writer http.ResponseWriter, request *http.Request)
 		value.storageError(writer, err)
 		return
 	}
+	tasks, err := value.Store.WorkflowSummary(request.Context())
+	if err != nil {
+		value.storageError(writer, err)
+		return
+	}
+	result["workflow_summary"] = tasks
 	result["runtime_status"] = runtime
+	result["build"] = map[string]any{"version": Version, "database_schema": store.SchemaVersion}
 	counters := value.Broker.Counters()
 	result["model"] = map[string]any{
 		"enabled": value.Config.LLMURL != "", "configured": value.Config.LLMURL != "", "daily_limit": value.Config.LLMDailyCalls,
@@ -40,7 +47,8 @@ func (value *Server) overview(writer http.ResponseWriter, request *http.Request)
 func (value *Server) sessions(writer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	sourceFilter := query.Get("source_filter")
-	if !store.ValidSourceFilter(sourceFilter) {
+	stage := query.Get("restore_stage")
+	if !store.ValidSourceFilter(sourceFilter) || !store.ValidRestoreStage(stage) {
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
@@ -64,7 +72,7 @@ func (value *Server) sessions(writer http.ResponseWriter, request *http.Request)
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
-	items, err := value.Store.SessionsWithSourceFilter(request.Context(), classification, limit, offset, nodeID, sourceFilter)
+	items, err := value.Store.FilterSessions(request.Context(), classification, limit, offset, nodeID, sourceFilter, stage)
 	if err != nil {
 		value.storageError(writer, err)
 		return

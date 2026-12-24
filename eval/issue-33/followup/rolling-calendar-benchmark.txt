@@ -1,0 +1,15 @@
+goos: linux
+goarch: amd64
+pkg: github.com/Coff0xc/sahara/internal/scenario
+cpu: AMD EPYC 9V74 80-Core Processor
+BenchmarkEnterpriseProjection/fixed-4         	   30381	     19829 ns/op	    1393 B/op	       8 allocs/op
+BenchmarkEnterpriseProjection/fixed-4         	   39920	     12130 ns/op	    1393 B/op	       8 allocs/op
+BenchmarkEnterpriseProjection/fixed-4         	   60741	     10124 ns/op	    1393 B/op	       8 allocs/op
+BenchmarkEnterpriseProjection/rolling-day-20-4         	   10000	     65477 ns/op	   14654 B/op	      47 allocs/op
+BenchmarkEnterpriseProjection/rolling-day-20-4         	   10000	     51568 ns/op	   14652 B/op	      47 allocs/op
+BenchmarkEnterpriseProjection/rolling-day-20-4         	   10000	     95759 ns/op	   14656 B/op	      47 allocs/op
+BenchmarkEnterpriseProjection/rolling-day-365-4        	    8572	    138529 ns/op	   14683 B/op	      48 allocs/op
+BenchmarkEnterpriseProjection/rolling-day-365-4        	    4984	    161782 ns/op	   14682 B/op	      48 allocs/op
+BenchmarkEnterpriseProjection/rolling-day-365-4        	    2636	    263416 ns/op	   14684 B/op	      48 allocs/op
+PASS
+ok  	github.com/Coff0xc/sahara/internal/scenario	6.657s

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"sort"
 	"time"
+
+	"github.com/Coff0xc/sahara/internal/job"
 )
 
 // NodePlan is everything one node needs to present a consistent business role.
@@ -23,6 +25,7 @@ type Plan struct {
 	Revision   int               `json:"revision"`
 	Hosts      map[string]string `json:"hosts"`
 	Nodes      []NodePlan        `json:"nodes"`
+	Workflow   *job.Definition   `json:"workflow,omitempty"`
 }
 
 // Compile validates the scenario and produces per-node content from the same
@@ -58,7 +61,7 @@ func Compile(spec Spec, now time.Time) (*Plan, error) {
 			}
 		}
 	}
-	plan := &Plan{ScenarioID: spec.ID, Revision: spec.Revision, Hosts: map[string]string{}}
+	plan := &Plan{ScenarioID: spec.ID, Revision: spec.Revision, Hosts: map[string]string{}, Workflow: spec.Clone().Workflow}
 	for _, destination := range spec.Destinations {
 		plan.Hosts[destination.Host] = destination.ToRole
 	}

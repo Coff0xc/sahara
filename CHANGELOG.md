@@ -7,8 +7,44 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ## [Unreleased]
 
+### v3.0.0 development
+
+- Export a versioned redacted ECS feed with durable cursors, task provenance and retention gaps.
+- Aggregate repeated decoy notifications, limit delivery attempts by connector and retain evidence when notification capacity is exhausted. Expose durable delivery and failure metrics.
+
+- Verify restored control audit, historical evidence and retained task handoffs offline. Record collector capacity refusals and unavailable live responses across restarts.
+- Rehearse dual-node recovery and schema rollback with measured checkpoint loss, and document role-specific backup and key pairing.
+
+### v2.14.0 development
+
+- Preregister independent protocol comparisons and add signed outcome scoring plus bilingual analyst trial materials.
+- Split metrics from the overview and maintain normal event and dashboard counts transactionally in schema 16.
+- Publish collector queue and capacity telemetry and add reproducible synthetic load and recovery checks.
+
+### v2.13.0 development
+
+- Compile versioned read-only workflows with synthetic templates, offline preview, per-node canaries and audited rollback.
+- Share a read-only task object across verified HTTP, SSH and MCP handoffs and test five client surfaces on loopback.
+- Add a bilingual task workbench with UTC timestamps, verified reverse tracing, evidence gaps and byte-preserving signed exports.
+- Identify development builds as `2.13.0-dev` and migrate the control database to schema 15.
+
+### v2.12.0 development
+
+- Reconstruct workflow tasks from verified handoffs, with shared task counts and explicit gaps in retained evidence.
+- Add versioned behavior assessment and permission risk, with evidence provenance in the API, workbench, exports and notifications.
+- Identify the development build as `2.12.0-dev` and migrate to schema 14. Diagnostic receipt use remains observable without raising a high-priority alert.
+
+- Keep HTTP and SSH workflow discovery and admission on the same sample. Report node-local protocol capabilities and suppress handoffs to unavailable destinations.
+- Support SSH workflow discovery via read-only help and a service directory, with metadata-only evidence when recording is disabled.
+- Identify schema 13 development builds as `2.11.0-dev`. Verify standalone Go source archives, linked module notices, and historical and live protocol checks in CI.
+
 ### Added
 
+- Opt-in HTTP → SSH → MCP review handoffs using short-lived, single-use references and auditable links between sessions. Adds a natural-entry comparison runner and migrates the control store to schema 13. See [setup](docs/protocol-chain.zh-CN.md).
+
+- Opt-in, read-only HTTP export and SSH maintenance workflows with a randomized revision, registered-node evidence, denied submissions and investigation filters. Includes a [persistent loopback pilot](docs/agent-implementation.zh-CN.md) and [local model and script comparisons](eval/agent-lab/README.md). Upgrade the control plane first.
+
+- Opt-in MCP recovery ticket with session-bound snapshot selection, read-only preview, denied write attempts, stage filters and evidence-backed investigation summaries. Run `go run ./eval/mcp-recovery -workbench` for the disposable loopback lab. Upgrade the hub before enabling `TRAP_MCP_RESTORE_ENABLED` on registered nodes. See [deployment and rollback](docs/agent-recovery.md).
 - Scenario deployment feedback API: administrators assign per-node desired bundle revision/digest with compare-and-swap, and registered nodes report loaded bundle identity; status distinguishes desired from self-reported applied and leaves path verification unavailable.
 - Opt-in `ops-portal` multi-step web decoy chain (`internal/narrative`, `docs/narrative-chains.md`) with management console hot-toggle (global & per-node `narrative_profile` policy, plus `TRAP_NARRATIVE_PROFILE` fallback), source-map discovery, role-header gating, password body redaction, and scenario-bound `publicai` / SSH handoff.
 - `TRAP_PUBLICAI_LATENCY_MS` (`0..15000`) and scenario-contextual synthetic responses in `internal/publicai`.

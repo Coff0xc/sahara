@@ -4,6 +4,8 @@ Path C 是一个独立的高交互实验样板：由 deploy/firecracker/build-gu
 
 **它目前不是 Sahara 主产品的已集成部署模式，也不是经过正式验收的安全沙箱。** cmd/sahara-hivm、cmd/sahara-guest 和 deploy/firecracker 只构成实验构建、启动和记录工具；主 CLI 没有 Path C 子命令，控制 API、部署状态机和管理界面也没有调用 Firecracker 或显示此 guest 的生命周期。现有脚本没有完整销毁流程、镜像签名验证、自动凭据轮换、可靠事件重试或多机编排。仓库中的单元测试验证场景生成、文件散布和 HMAC 接收，不证明 Firecracker guest 已在目标宿主上启动，更不证明生产部署已通过隔离、恢复或持续运行验收。
 
+另有独立的 `sahara-hivm pool` 运维入口，供专用宿主执行受控的无网络微虚拟机租约。站点启用条件、预算、清理与复验见[隔离资源池手册](hivm-pool.zh-CN.md)。
+
 ## 与主产品的分界
 
 | 路径 | Path C 实际行为 |

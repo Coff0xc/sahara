@@ -43,7 +43,7 @@ func (value SSHLifecycle) Validate() error {
 		switch value.Reason {
 		case "paused", "blocked", "capacity", "server_shutdown", "idle_timeout", "lifetime_timeout",
 			"handshake_timeout", "handshake_failed", "authentication_failed", "authentication_incomplete",
-			"client_closed", "transport_closed", "capture_failed":
+			"client_closed", "transport_closed", "capture_failed", "user_exit":
 		default:
 			return errors.New("invalid SSH lifecycle close reason")
 		}

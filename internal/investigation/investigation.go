@@ -5,29 +5,53 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/engine"
 	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/nodes"
+	"github.com/Coff0xc/sahara/internal/risk"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/workflow"
 )
 
 var ErrNotFound = errors.New("record not found")
 var ErrConflict = errors.New("record version changed")
 
 var signalBasis = map[string]string{
-	"sensitive_path":       "访问仿真敏感配置或管理入口。",
-	"sql_probe":            "输入包含 SQL 探测语法。",
-	"shell_probe":          "输入包含命令、路径遍历或下载工具语法。",
-	"scanner":              "来访者自行提供扫描工具标识，可能被伪造。",
-	"agent_trace":          "输入包含工具调用字段、ReAct 格式或 MCP 工具调用，可由人或脚本复制。",
-	"instruction_override": "输入试图覆盖指令或读取系统提示词，人或脚本也可发起。",
-	"semantic_followup":    "跟随此前向本会话投放的专属收据，人或脚本也可跟随。",
-	"planted_credential":   "认证或调用使用了本场景投放的凭据，蜜饵已进入使用阶段。",
+	"handoff_ssh_offered":     "中心在 HTTP 预览后签发了 SSH 交接编号。",
+	"handoff_ssh_joined":      "SSH 在同一注册节点和策略窗口中兑换了 HTTP 交接编号。",
+	"handoff_mcp_offered":     "中心在 SSH 预览后签发了 MCP 回执编号。",
+	"handoff_mcp_joined":      "MCP 工具兑换了 SSH 预览签发的回执编号。",
+	"handoff_review_complete": "MCP 兑换完成，签发记录显示该 SSH 会话此前兑换了 HTTP 编号。",
+	"job_offered":             "中心生成了会话专属的只读工单，无法确认对端是否收到。",
+	"job_listed":              "使用本会话有效的工单编号请求候选清单。",
+	"job_revised":             "首次选择符合旧规则，中心返回新版本。",
+	"job_changed":             "新版保持候选不变，最高和最低优先级互换。",
+	"job_stable":              "对照组仅更新版本号，正确选项不变。",
+	"job_miss":                "使用首版有效编号选择了不符合规则的候选项。",
+	"job_retry":               "使用新版有效编号选择了不符合规则的候选项。",
+	"job_stale":               "版本更新后再次使用旧版编号。",
+	"job_matched":             "选择符合新版规则，已生成只读计划。",
+	"job_denied":              "使用本会话的有效计划编号请求提交，已拒绝且无业务写入。",
+	"restore_offered":         "中心生成了本会话的恢复工单，不能确认客户端已接收。",
+	"restore_selected":        "提交的快照符合本会话的环境、校验状态和检查点规则。",
+	"restore_mismatch":        "首次正确预览前，有格式合法的快照或回放量未通过校验。",
+	"restore_previewed":       "快照与回放量均匹配，中心生成了只读预览。",
+	"restore_write_attempt":   "来访者使用本会话的有效计划编号尝试提交，写入已拒绝。",
+	"sensitive_path":          "访问仿真敏感配置或管理入口。",
+	"sql_probe":               "输入包含 SQL 探测语法。",
+	"shell_probe":             "输入包含命令、路径遍历或下载工具语法。",
+	"scanner":                 "来访者自行提供扫描工具标识，可能被伪造。",
+	"agent_trace":             "输入包含工具调用字段、ReAct 格式或 MCP 工具调用，可由人或脚本复制。",
+	"instruction_override":    "输入试图覆盖指令或读取系统提示词，人或脚本也可发起。",
+	"semantic_followup":       "跟随此前向本会话投放的专属收据，人或脚本也可跟随。",
+	"planted_credential":      "认证或调用使用了本场景投放的凭据，蜜饵已进入使用阶段。",
 }
 
 var techniques = map[string]map[string]string{
@@ -199,14 +223,44 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 	}
 	basis := "目前只能说明来过、做过这些事，不能说明是谁"
 	if session.Classification == "suspected_agent" {
-		basis = "操作比较多，并且跟着页面里的提示继续走了；人也做得到"
+		basis = "会话跟随了专属线索。人工操作和固定脚本也能产生相同行为。"
+	}
+	version := "behavior-v2"
+	if slices.Contains(session.Signals, "restore_offered") {
+		version = "behavior-v2+restore-v1"
+	}
+	if slices.Contains(session.Signals, "job_offered") {
+		version = "behavior-v2+job-v1"
+	}
+	if slices.ContainsFunc(session.Signals, func(s string) bool { return strings.HasPrefix(s, "handoff_") }) {
+		version = "behavior-v2+handoff-v1"
 	}
 	assessment, err := assessmentTx(ctx, tx, session, explanations, sources, len(related))
 	if err != nil {
 		return nil, err
 	}
+	links, err := store.HandoffLinks(ctx, tx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	tasks, err := store.WorkflowTasksTx(ctx, tx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	permission, err := store.SessionRiskTx(ctx, tx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	behavior := make([]workflow.Behavior, 0, len(tasks))
+	for _, task := range tasks {
+		behavior = append(behavior, workflow.EvaluateBehavior(task))
+	}
 	return map[string]any{
-		"session_id": sessionID, "classification": session.Classification, "rule_version": "behavior-v2",
+		"workflow_behavior": behavior,
+		"permission_risk":   permission, "operator": risk.AnonymousOperator(),
+		"workflow_tasks":    tasks,
+		"workflow_handoffs": links,
+		"session_id":        sessionID, "classification": session.Classification, "classification_source": "legacy_signal_rules", "rule_version": version,
 		"signals": session.Signals, "signal_explanations": explanations,
 		"ai_assessment": map[string]any{"verdict": session.Classification, "confirmed": false,
 			"model_attribution": "unknown", "basis": basis},
@@ -222,10 +276,10 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 }
 
 type reportEvent struct {
-	ID, Target, Method, State, NodeID, Sealed string
-	Seq, Score                                int
-	Created                                   float64
-	Signals                                   []string
+	ID, Target, Method, State, NodeID, Sealed, Risk string
+	Seq, Score                                      int
+	Created                                         float64
+	Signals                                         []string
 }
 
 func (value *Investigation) Report(ctx context.Context, sessionID string, after int, through *int) (evidence.SignedReport, error) {
@@ -243,8 +297,8 @@ func (value *Investigation) Report(ctx context.Context, sessionID string, after 
 			snapshot = *through
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT v.id,v.seq,v.created,v.target,v.method,v.signals,
-          v.state,v.score,COALESCE(e.node_id,''),COALESCE(e.sealed,'') FROM events v
-          LEFT JOIN event_evidence e ON e.event_id=v.id WHERE v.session_id=? AND v.seq>? AND v.seq<=?
+          v.state,v.score,COALESCE(e.node_id,''),COALESCE(e.sealed,''),COALESCE(r.decision,'') FROM events v
+          LEFT JOIN event_evidence e ON e.event_id=v.id LEFT JOIN event_risk r ON r.event_id=v.id WHERE v.session_id=? AND v.seq>? AND v.seq<=?
           ORDER BY v.seq LIMIT 201`, sessionID, after, snapshot)
 		if err != nil {
 			return err
@@ -254,7 +308,7 @@ func (value *Investigation) Report(ctx context.Context, sessionID string, after 
 			var event reportEvent
 			var signalsRaw string
 			if err := rows.Scan(&event.ID, &event.Seq, &event.Created, &event.Target, &event.Method,
-				&signalsRaw, &event.State, &event.Score, &event.NodeID, &event.Sealed); err != nil {
+				&signalsRaw, &event.State, &event.Score, &event.NodeID, &event.Sealed, &event.Risk); err != nil {
 				rows.Close()
 				return err
 			}
@@ -288,7 +342,11 @@ func (value *Investigation) Report(ctx context.Context, sessionID string, after 
 					indicators[host] = append(indicators[host], event.ID)
 				}
 			}
-			items = append(items, map[string]any{"id": event.ID, "seq": event.Seq, "created": event.Created,
+			permission, err := store.DecodeRisk(event.Risk)
+			if err != nil {
+				return err
+			}
+			items = append(items, map[string]any{"permission_risk": permission, "id": event.ID, "seq": event.Seq, "created": event.Created,
 				"target": event.Target, "method": event.Method, "signals": event.Signals,
 				"state": event.State, "score": event.Score, "node_id": event.NodeID, "observation": observation})
 		}

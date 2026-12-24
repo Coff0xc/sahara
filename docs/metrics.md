@@ -91,3 +91,46 @@ Agent gateway 是另一个 loopback-only listener，`GET /_sensor/healthz` 返�
 `GET /api/v1/events/{event_id}/chain`（管理员）与 `store.TraceByEvent` 返回：根事件、`correlation_key`、`credential_id/placement_id`、按 `created` 排序的全部同键事件、涉及的协议集合，以及固定的边界说明。没有键的事件只返回自身，不会借用别人的链。
 
 演示数据：`eval/credential-chain-demo.json`（合成数据，非公网实测），命令 `go run ./eval/credential-chain-demo`。
+
+## 7. 容量与覆盖 / Capacity and coverage
+
+| Prometheus 指标 | 含义 / Meaning |
+|---|---|
+| `sahara_events_retained`, `sahara_events_capacity`, `sahara_events_remaining` | 实际留存普通事件、配置上限与剩余数。会话步数和 SSH lifecycle 保有独立口径。 Actual retained events, configured cap and free slots. |
+| `sahara_events_exhaustion_seconds` | 以最近五分钟留存的中心到达事件速率估算，忽略清理及未来突发。满额为 0，其余无可用速率时不输出样本。 Estimated seconds to fill at the last five minutes’ retained arrival rate. A full center reports 0. An idle non-full center has no estimate. |
+| `sahara_events_capacity_refusals_total` | 本中心进程因普通事件容量上限返回的拒收次数。 The control process’s ordinary capacity refusals. |
+| `sahara_events_risk_assessed` | 留存事件中实际有版本化风险判断的数量。工作台显示已评估数/留存事件数，缺评估的历史事件仍可调查。 Retained events with stored risk decisions. Missing historical decisions are visible in coverage. |
+| `sahara_collector_queue_depth`, `sahara_collector_queue_remaining`, `sahara_collector_queue_oldest_seconds` | 已注册、最近 90 秒更新的 HTTP/SSH 采集器快照，按普通与生命周期队列分别上报。空队列年龄为 0。 Fresh registered-collector telemetry by lane. An empty lane reports age 0. |
+| `sahara_collector_queue_refusals_total`, `sahara_collector_replay_failures_total` | 采集器进程的满额拒绝与补传失败尝试次数。重启会重置，重复失败可多次计入。 Process counters count attempts and reset on collector restart. |
+| `sahara_collector_queue_reporting` | 90 秒内上报容量数据的采集器数。旧版与暂时离线的采集器没有细分队列样本，已有心跳待发计数保持原语义。 Number of fresh queue reporters. Prior builds and stale collectors lack the detailed lane samples. |
+
+新队列指标仅使用已注册节点 ID、`http`/`ssh` 和 `ordinary`/`lifecycle` 标签，不使用会话、事件、来源或用户输入。按 20 个注册节点计算，单项分 lane 指标最多 80 条活动时间序列。指标使用管理员凭据。先升级控制面再滚动升级采集器。详见 [容量复现与证据](../eval/capacity/RESULTS.md)。
+
+## 8. 通知投递与恢复 / Notification delivery and recovery
+
+| 指标 | 口径 |
+|---|---|
+| `sahara_notification_delivered_total` | 自 schema 18 版本启用起确认成功的投递次数，包括已确认的撤回通知。 |
+| `sahara_notification_delivery_delay_seconds` | 从首次入队到首次得到成功确认的秒数分布，包括聚合窗口、限频等待和重试。 |
+| `sahara_notification_retries_scheduled_total` | 返回队列等待重试的尝试次数。 |
+| `sahara_notification_aggregated_total` | 合入其他通知的连接器事件数。底层事件仍单独留存。 |
+| `sahara_notification_omitted_total{reason="capacity"}` | 因全中心通知积压上限省略的新增连接器投递数。 |
+| `sahara_notification_dead_letters_total{reason=...}` | 进入死信的次数，原因仅使用有限类别。 |
+| `sahara_notification_backlog` | 占用全中心通知容量的待处理或失败工作数。 |
+| `sahara_notification_failed_backlog`, `sahara_notification_oldest_failed_seconds` | 正在退避的失败投递、待审批重放、死信及失败撤回的积压数和最老年龄。 |
+| `sahara_notification_rate_delayed` | 已到期、当前连接器分钟配额耗尽的工作数。 |
+
+新增累计指标随中心数据库保留。升级前的历史投递继续用现有状态指标查询。指标标签无连接器、来源或告警 ID。容量与异常处置见 [SIEM 与通知运维](siem-export.md)。
+
+## 同步副本 WAL
+
+启用控制副本时，已有并发积压的写入设置 750 微秒的合批窗口。空闲写入立即开始。后台每 750 毫秒尝试在两个卷执行被动检查点。两侧仍使用 SQLite WAL 和 FULL 同步。写入成功继续等待两侧提交完成。检查点将已提交的 WAL 页面写回数据库文件。
+
+| 指标 | 含义 |
+|---|---|
+| `sahara_control_checkpoint_pending_frames{volume="primary"}` | 上次有效检查点后主卷待写回的页数。 |
+| `sahara_control_checkpoint_pending_frames{volume="replica"}` | 上次有效检查点后副本卷待写回的页数。 |
+| `sahara_control_checkpoint_errors_total` | 控制进程启动后的检查点错误次数。 |
+| `sahara_control_replica_refusals_total` | 当前进程因副本不可用或配对不一致而拒绝的请求。 |
+
+长时间打开的读事务会限制检查点进度。发现待写回页数持续增加时，同时检查卷空间、读取请求的持续时间和 I/O 延迟。恢复或复制期间须保留可用 WAL。

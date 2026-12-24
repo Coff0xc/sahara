@@ -23,9 +23,12 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Coff0xc/sahara/internal/job"
 )
 
 const SchemaVersion = 1
+const MaxSpecBytes = 64 << 10
 
 var (
 	idPattern        = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
@@ -65,11 +68,12 @@ type Spec struct {
 	ProjectName   string `json:"project_name"`
 	BaseURL       string `json:"base_url"`
 	// AllowHTTP permits cleartext only on a loopback URL, for local testing.
-	AllowHTTP    bool          `json:"allow_http,omitempty"`
-	ModelID      string        `json:"model_id"`
-	Roles        []Role        `json:"roles"`
-	Placements   []Placement   `json:"placements"`
-	Destinations []Destination `json:"destinations,omitempty"`
+	AllowHTTP    bool            `json:"allow_http,omitempty"`
+	ModelID      string          `json:"model_id"`
+	Roles        []Role          `json:"roles"`
+	Placements   []Placement     `json:"placements"`
+	Destinations []Destination   `json:"destinations,omitempty"`
+	Workflow     *job.Definition `json:"workflow,omitempty"`
 }
 
 // Credential contains no plaintext key. Scenario and placement bindings are
@@ -108,6 +112,16 @@ func ValidModelID(value string) bool {
 func ValidTokenHash(value string) bool { return hashPattern.MatchString(value) }
 
 func (s Spec) Validate() error {
+	if s.Workflow != nil {
+		if err := s.Workflow.Validate(); err != nil {
+			return err
+		}
+		if enterprise := s.Workflow.Enterprise; enterprise != nil && enterprise.Inventory != nil {
+			if enterprise.Inventory.ScenarioID != s.ID || enterprise.Inventory.ScenarioRevision != s.Revision {
+				return errors.New("frozen inventory belongs to a different scenario revision")
+			}
+		}
+	}
 	if s.SchemaVersion != SchemaVersion || !ValidID(s.ID) || s.Revision < 1 || s.Revision > 1_000_000 {
 		return errors.New("invalid scenario version or identity")
 	}
@@ -120,10 +134,10 @@ func (s Spec) Validate() error {
 	if len(s.Roles) < 2 || len(s.Roles) > 4 || len(s.Placements) < 1 || len(s.Placements) > 32 {
 		return errors.New("scenario requires 2-4 roles and 1-32 placements")
 	}
-	roles := map[string]bool{}
+	roles := map[string]string{}
 	aiCount := 0
 	for _, role := range s.Roles {
-		if !ValidID(role.ID) || roles[role.ID] {
+		if !ValidID(role.ID) || roles[role.ID] != "" {
 			return errors.New("invalid or duplicate role")
 		}
 		switch role.Kind {
@@ -133,7 +147,7 @@ func (s Spec) Validate() error {
 		default:
 			return errors.New("unsupported role kind")
 		}
-		roles[role.ID] = true
+		roles[role.ID] = role.Kind
 	}
 	if aiCount != 1 {
 		return errors.New("scenario requires exactly one ai role")
@@ -144,7 +158,7 @@ func (s Spec) Validate() error {
 			return errors.New("too many role references")
 		}
 		for _, target := range role.ConnectsTo {
-			if !roles[target] || target == role.ID || seen[target] {
+			if roles[target] == "" || target == role.ID || seen[target] {
 				return errors.New("invalid role reference")
 			}
 			seen[target] = true
@@ -153,7 +167,7 @@ func (s Spec) Validate() error {
 	destinations := map[string]bool{}
 	hosts := map[string]string{}
 	for _, d := range s.Destinations {
-		if !ValidID(d.ID) || destinations[d.ID] || !roles[d.FromRole] || !roles[d.ToRole] || d.FromRole == d.ToRole {
+		if !ValidID(d.ID) || destinations[d.ID] || roles[d.FromRole] == "" || roles[d.ToRole] == "" || d.FromRole == d.ToRole {
 			return errors.New("invalid or duplicate destination")
 		}
 		if len(d.Host) > 253 || d.Host == "" || strings.ContainsAny(d.Host, " /\\") {
@@ -172,6 +186,9 @@ func (s Spec) Validate() error {
 		}
 		destinations[d.ID], hosts[d.Host] = true, d.ToRole
 	}
+	if err := s.validateWorkflowDeployment(roles); err != nil {
+		return err
+	}
 	// Every role that plants a credential must have a declared way to the AI
 	// role; otherwise the "discover then use" chain cannot be walked.
 	aiRole := ""
@@ -182,7 +199,7 @@ func (s Spec) Validate() error {
 	}
 	placements, locations := map[string]bool{}, map[string]bool{}
 	for _, p := range s.Placements {
-		if !ValidID(p.ID) || placements[p.ID] || !roles[p.RoleID] || p.ExpiresAt.IsZero() {
+		if !ValidID(p.ID) || placements[p.ID] || roles[p.RoleID] == "" || p.ExpiresAt.IsZero() {
 			return errors.New("invalid placement identity or expiry")
 		}
 		if err := validateArtifactPath(p.Path); err != nil {
@@ -347,6 +364,11 @@ func cloneSpec(s Spec) Spec {
 		s.Roles[i].ConnectsTo = append([]string(nil), s.Roles[i].ConnectsTo...)
 	}
 	s.Placements = append([]Placement(nil), s.Placements...)
+	s.Destinations = append([]Destination(nil), s.Destinations...)
+	if s.Workflow != nil {
+		workflow := s.Workflow.Clone()
+		s.Workflow = &workflow
+	}
 	return s
 }
 
@@ -388,7 +410,7 @@ func RenderBackup(b Bundle) ([]byte, error) {
 // DecodeSpec applies a bounded, strict schema to user-authored scenario JSON.
 func DecodeSpec(data []byte) (Spec, error) {
 	var s Spec
-	if len(data) > 32<<10 {
+	if len(data) > MaxSpecBytes {
 		return s, errors.New("scenario file is too large")
 	}
 	if err := CheckJSON(data); err != nil {

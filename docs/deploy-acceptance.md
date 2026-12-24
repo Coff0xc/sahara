@@ -1,5 +1,7 @@
 # 2.10.1 上线 checklist（一页）
 
+v3.0.0 试点的双语验收、发布物校验与上线判定见[生产验收与发布演练](production-acceptance.md)。
+
 日期：2026-11-30。详细步骤见 `docs/upgrade-2.9.md`；脚本体见
 `eval/deploy-acceptance/`。当前生产 2.8.0 / schema 8，**未升级**。
 

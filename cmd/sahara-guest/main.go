@@ -22,6 +22,28 @@ type config struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "replay-case" {
+		if len(os.Args) != 2 {
+			fmt.Fprintln(os.Stderr, "usage: sahara-guest replay-case")
+			os.Exit(2)
+		}
+		if err := replayCase("/dev/vdb", "/dev/vdc"); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "read-case" {
+		if len(os.Args) != 2 {
+			fmt.Fprintln(os.Stderr, "usage: sahara-guest read-case")
+			os.Exit(2)
+		}
+		if err := readCase("/dev/vdb", os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	path := "/etc/sahara-guest.json"
 	if len(os.Args) > 1 {
 		path = os.Args[1]
@@ -30,6 +52,36 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func replayCase(inputPath, outputPath string) error {
+	input, err := os.Open(inputPath)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	output, err := os.OpenFile(outputPath, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer output.Close()
+	if err := hivm.ReplayCaseRead(input, output); err != nil {
+		return err
+	}
+	return output.Sync()
+}
+
+func readCase(path string, stdout io.Writer) error {
+	input, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	binding, err := hivm.ReadCaseDrive(input)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(stdout).Encode(binding)
 }
 
 func run(path string) error {

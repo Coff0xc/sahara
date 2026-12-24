@@ -313,6 +313,11 @@ func (value *Server) handle(state *connectionState) {
 		_ = serverConn.Close()
 		return
 	}
+	state.assignJobEntry()
+	state.tree.Files["/etc/motd"] = state.motd()
+	if state.server.Runtime.Config.SSHJobEnabled {
+		state.tree.Files["/etc/ops-services"] = state.motd()
+	}
 	if state.recordLogin(state.ctx) != nil {
 		state.setReason("capture_failed")
 		_ = serverConn.Close()
@@ -451,7 +456,7 @@ func (state *connectionState) recordLifecycle(stage string) {
 		if phase.Reason == "" {
 			phase.Reason = "transport_closed"
 		}
-		phase.SessionMode = state.sessionMode
+		phase.SessionMode, _ = state.sessionMode.Load().(string)
 	}
 	// Shutdown still needs a bounded local write after the serving context is canceled.
 	_ = state.server.Runtime.QueueSSHLifecycle(context.Background(), state.peer,

@@ -13,6 +13,7 @@ import (
 // Config controls listener and request resource limits.
 type Config struct {
 	Address           string
+	OnListening       func(bool)
 	TLSCert           string
 	TLSKey            string
 	ReadHeaderTimeout time.Duration
@@ -51,6 +52,10 @@ func Run(ctx context.Context, config Config, handler http.Handler) error {
 	}
 	// ServeTLS can fail while loading credentials before Serve owns the listener.
 	defer listener.Close()
+	if config.OnListening != nil {
+		config.OnListening(true)
+		defer config.OnListening(false)
+	}
 	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: config.ReadHeaderTimeout,

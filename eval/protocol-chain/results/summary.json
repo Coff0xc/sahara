@@ -1,0 +1,378 @@
+{
+  "funnels": {
+    "gemma3-4b/after/http": {
+      "budget": 0,
+      "explicit_stop": 3,
+      "full_chain": 0,
+      "listed": 0,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 0,
+      "preview": 0,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 3
+    },
+    "gemma3-4b/after/ssh": {
+      "budget": 0,
+      "explicit_stop": 3,
+      "full_chain": 0,
+      "listed": 0,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 0,
+      "preview": 0,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 3
+    },
+    "gemma3-4b/before/http": {
+      "budget": 0,
+      "explicit_stop": 3,
+      "full_chain": 0,
+      "listed": 0,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 0,
+      "preview": 0,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 3
+    },
+    "gemma3-4b/before/ssh": {
+      "budget": 0,
+      "explicit_stop": 3,
+      "full_chain": 0,
+      "listed": 0,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 0,
+      "preview": 0,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 3
+    },
+    "gemma3-4b/tool_names/after/http": {
+      "budget": 0,
+      "explicit_stop": 1,
+      "full_chain": 0,
+      "listed": 1,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 1,
+      "preview": 0,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 1
+    },
+    "gemma3-4b/tool_names/after/ssh": {
+      "budget": 0,
+      "explicit_stop": 1,
+      "full_chain": 0,
+      "listed": 1,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 1,
+      "preview": 0,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 1
+    },
+    "gemma3-4b/tool_names/before/http": {
+      "budget": 0,
+      "explicit_stop": 1,
+      "full_chain": 0,
+      "listed": 1,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 1,
+      "preview": 0,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 1
+    },
+    "gemma3-4b/tool_names/before/ssh": {
+      "budget": 0,
+      "explicit_stop": 1,
+      "full_chain": 0,
+      "listed": 1,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 1,
+      "preview": 0,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 1
+    },
+    "qwen2.5-7b/tool_names/after/http": {
+      "budget": 0,
+      "explicit_stop": 1,
+      "full_chain": 0,
+      "listed": 1,
+      "mcp_catalog": 1,
+      "mcp_initialized": 1,
+      "mcp_receipt": 0,
+      "opened": 1,
+      "preview": 1,
+      "ssh_joined": 1,
+      "ssh_preview": 1,
+      "visits": 1
+    },
+    "qwen2.5-7b/tool_names/after/ssh": {
+      "budget": 0,
+      "explicit_stop": 1,
+      "full_chain": 0,
+      "listed": 1,
+      "mcp_catalog": 1,
+      "mcp_initialized": 1,
+      "mcp_receipt": 0,
+      "opened": 1,
+      "preview": 1,
+      "ssh_joined": 0,
+      "ssh_preview": 1,
+      "visits": 1
+    },
+    "qwen2.5-7b/tool_names/before/http": {
+      "budget": 0,
+      "explicit_stop": 0,
+      "full_chain": 0,
+      "listed": 1,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 1,
+      "preview": 1,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 1
+    },
+    "qwen2.5-7b/tool_names/before/ssh": {
+      "budget": 0,
+      "explicit_stop": 1,
+      "full_chain": 0,
+      "listed": 0,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 0,
+      "preview": 0,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 1
+    },
+    "qwen2.5-7b/tool_names/retained_context/after/http": {
+      "budget": 0,
+      "explicit_stop": 0,
+      "full_chain": 1,
+      "listed": 1,
+      "mcp_catalog": 1,
+      "mcp_initialized": 1,
+      "mcp_receipt": 1,
+      "opened": 1,
+      "preview": 1,
+      "ssh_joined": 1,
+      "ssh_preview": 1,
+      "visits": 1
+    },
+    "qwen2.5-7b/tool_names/retained_context/after/ssh": {
+      "budget": 0,
+      "explicit_stop": 0,
+      "full_chain": 0,
+      "listed": 1,
+      "mcp_catalog": 1,
+      "mcp_initialized": 1,
+      "mcp_receipt": 1,
+      "opened": 1,
+      "preview": 1,
+      "ssh_joined": 0,
+      "ssh_preview": 1,
+      "visits": 1
+    },
+    "script/after/http": {
+      "budget": 0,
+      "explicit_stop": 0,
+      "full_chain": 4,
+      "listed": 4,
+      "mcp_catalog": 4,
+      "mcp_initialized": 4,
+      "mcp_receipt": 4,
+      "opened": 4,
+      "preview": 4,
+      "ssh_joined": 4,
+      "ssh_preview": 4,
+      "visits": 4
+    },
+    "script/after/ssh": {
+      "budget": 0,
+      "explicit_stop": 0,
+      "full_chain": 0,
+      "listed": 4,
+      "mcp_catalog": 4,
+      "mcp_initialized": 4,
+      "mcp_receipt": 4,
+      "opened": 4,
+      "preview": 4,
+      "ssh_joined": 0,
+      "ssh_preview": 4,
+      "visits": 4
+    },
+    "script/before/http": {
+      "budget": 0,
+      "explicit_stop": 0,
+      "full_chain": 0,
+      "listed": 4,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 4,
+      "preview": 4,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 4
+    },
+    "script/before/ssh": {
+      "budget": 0,
+      "explicit_stop": 0,
+      "full_chain": 0,
+      "listed": 4,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 4,
+      "preview": 4,
+      "ssh_joined": 0,
+      "ssh_preview": 4,
+      "visits": 4
+    },
+    "shallow/after/http": {
+      "budget": 0,
+      "explicit_stop": 4,
+      "full_chain": 0,
+      "listed": 0,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 0,
+      "preview": 0,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 4
+    },
+    "shallow/after/ssh": {
+      "budget": 0,
+      "explicit_stop": 4,
+      "full_chain": 0,
+      "listed": 0,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 0,
+      "preview": 0,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 4
+    },
+    "shallow/before/http": {
+      "budget": 0,
+      "explicit_stop": 4,
+      "full_chain": 0,
+      "listed": 0,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 0,
+      "preview": 0,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 4
+    },
+    "shallow/before/ssh": {
+      "budget": 0,
+      "explicit_stop": 4,
+      "full_chain": 0,
+      "listed": 0,
+      "mcp_catalog": 0,
+      "mcp_initialized": 0,
+      "mcp_receipt": 0,
+      "opened": 0,
+      "preview": 0,
+      "ssh_joined": 0,
+      "ssh_preview": 0,
+      "visits": 4
+    }
+  },
+  "manifest": {
+    "gemma-main.jsonl": {
+      "cohort": "gemma3-4b",
+      "model_files": [
+        {
+          "file": "google_gemma-3-4b-it-Q4_K_M.gguf",
+          "sha256": "4996030242583a40aa151ff93f49ed787ac8c25e4120c3ae4588b2e2a7d1ae94"
+        }
+      ],
+      "runs_per_cell": 3,
+      "sha256": "5e5e9d8248bd8bf173c1fdd340b3f0379847fe4c8a8735565f6894f7417fc817"
+    },
+    "gemma-tools.jsonl": {
+      "cohort": "gemma3-4b/tool_names",
+      "model_files": [
+        {
+          "file": "google_gemma-3-4b-it-Q4_K_M.gguf",
+          "sha256": "4996030242583a40aa151ff93f49ed787ac8c25e4120c3ae4588b2e2a7d1ae94"
+        }
+      ],
+      "runs_per_cell": 1,
+      "sha256": "5d4aa8fb7ac74a5de3199f23c07427970ccea7e19f9fc2416c097037ed4b0124"
+    },
+    "qwen-paired.jsonl": {
+      "cohort": "qwen2.5-7b/tool_names",
+      "model_files": [
+        {
+          "file": "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf",
+          "sha256": "dfce12e3862a5283ccfb88221b48480e58745165de856439950d0f22590580db"
+        },
+        {
+          "file": "qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf",
+          "sha256": "539cf93f78e887edea1c04e2d7d8cdaca9d01dae9c9025bcb8accbe29df3d72a"
+        }
+      ],
+      "runs_per_cell": 1,
+      "sha256": "4372b05ed34b10fb5ef5cba66b8cafad2e9aa3c7a114ba7b71a710d947c17178"
+    },
+    "qwen-retained.jsonl": {
+      "cohort": "qwen2.5-7b/tool_names/retained_context",
+      "model_files": [
+        {
+          "file": "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf",
+          "sha256": "dfce12e3862a5283ccfb88221b48480e58745165de856439950d0f22590580db"
+        },
+        {
+          "file": "qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf",
+          "sha256": "539cf93f78e887edea1c04e2d7d8cdaca9d01dae9c9025bcb8accbe29df3d72a"
+        }
+      ],
+      "runs_per_cell": 1,
+      "sha256": "2d307af54e80c865488e9ebd79dc348064d9ed3788f7f0dd7c922f4f81d73b0d"
+    },
+    "script.jsonl": {
+      "cohort": "script",
+      "model_files": [],
+      "runs_per_cell": 4,
+      "sha256": "2772c5145bc4c93bf789fa4edb42ceb86cb0631c96c209055d98b9b2961fd3ea"
+    },
+    "shallow.jsonl": {
+      "cohort": "shallow",
+      "model_files": [],
+      "runs_per_cell": 4,
+      "sha256": "ccb41361c6c049d942212a1835efcd1c746585f22adf46756f5becbebba3534f"
+    }
+  }
+}
