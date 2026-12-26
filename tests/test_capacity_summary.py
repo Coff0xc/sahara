@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 TOOL = Path(__file__).resolve().parents[1] / "eval/capacity/summarize-acceptance.py"
+COUNTERS = runpy.run_path(str(TOOL))["REQUIRED_COUNTERS"]
 FIXTURE = runpy.run_path(str(Path(__file__).with_name("test_capacity_runner.py")))["fixture_report"]
 START = 1_700_000_000_000_000_000
 SECOND = 1_000_000_000
@@ -34,6 +35,7 @@ def info(folder):
 
 def timed_phase(phase, start, p99):
     rate = phase["offered_per_second"]
+    base = {"steady": 0, "burst": 100, "after_burst": 200}[phase["name"]]
     phase["started_utc_ns"] = start
     phase["scheduled_to_ack"]["p99_ms"] = p99
     phase["request_to_ack"]["max_ms"] = 600
@@ -68,7 +70,12 @@ def timed_phase(phase, start, p99):
             "offset_ms": i * 2500,
             "elapsed_ms": 2,
             "checkpoint": metrics["checkpoint_peak"],
-            "counters": {"sahara_control_checkpoint_errors_total": 0},
+            "counters": {
+                **dict.fromkeys(COUNTERS, 0),
+                "sahara_control_ingest_items_total": (base + i) * 4,
+                "sahara_control_ingest_groups_total": base + i,
+                "sahara_control_write_commit_attempts_total": base + i,
+            },
         }
         for i in range(metrics["latency"]["n"])
     ]
@@ -102,7 +109,7 @@ def bundle(tmp_path):
     return binary, capacity, folders
 
 
-def run(bundle, *, inputs=None):
+def run(bundle, *, inputs=None, all_phases=False):
     binary, capacity, folders = bundle
     result = subprocess.run(  # noqa: S603 - fixed local tool, JSON fixtures and inert binaries
         [
@@ -112,6 +119,7 @@ def run(bundle, *, inputs=None):
             binary,
             "--capacity",
             capacity,
+            *(["--all-phases"] if all_phases else []),
             *(folders if inputs is None else inputs),
         ],
         check=False,
@@ -138,6 +146,25 @@ def test_all_runs_and_worst_not_average(bundle):
     assert report["worst"] is None and not report["runs"][-1]["passed"]
 
 
+@pytest.mark.parametrize(("index", "phase"), [(0, "steady"), (2, "after_burst")])
+def test_steady_excursions_are_visible_and_fail_all_phases_gate(bundle, index, phase):
+    limit = run(bundle, all_phases=True)
+    assert limit["passed"] and limit["worst"][phase + "_p99_ms"] == 500
+    folder = bundle[-1][0]
+    payload, status = info(folder)
+    payload["phases"][index]["scheduled_to_ack"]["p99_ms"] = 500.001
+    save(folder, payload, status)
+    burst = run(bundle)
+    assert burst["passed"] and burst["latency_scope"] == "burst"
+    assert burst["runs"][0]["over_budget_phases"] == [phase]
+    strict = run(bundle, all_phases=True)
+    assert not strict["passed"] and strict["latency_scope"] == "all_phases"
+    assert strict["p99_budget_ms"] == 500
+    assert strict["worst"][phase + "_p99_ms"] == 500.001
+    assert strict["runs"][0]["failures"] == [phase + "_latency_exceeded"]
+    assert all(item["passed"] for item in strict["runs"][1:])
+
+
 def test_repeated_or_overlapping_runs_are_rejected(bundle):
     folders = bundle[-1]
     copy = folders[0].parent / "copy"
@@ -150,6 +177,36 @@ def test_repeated_or_overlapping_runs_are_rejected(bundle):
     save(folders[0], payload, status)
     report = run(bundle)
     assert "overlapping_runs" in report["runs"][1]["failures"]
+
+
+def test_checkpoint_timeouts_are_visible_and_counters_must_be_usable(bundle):
+    folders = bundle[-1]
+    key = "sahara_control_checkpoint_replica_tail_timeouts_total"
+    payload, status = info(folders[0])
+    for sample in payload["phases"][2]["reads"]["metrics"]["samples"]:
+        sample["counters"][key] = 2
+    save(folders[0], payload, status)
+    summary = run(bundle)
+    assert summary["passed"] and summary["worst"]["checkpoint_replica_tail_timeouts"] == 2
+    for sample in payload["phases"][1]["reads"]["metrics"]["samples"]:
+        sample["counters"][key] = 3
+    save(folders[0], payload, status)
+    assert "invalid_timeline" in run(bundle)["runs"][0]["failures"]
+    for index, folder in enumerate(folders):
+        payload, status = info(folder)
+        samples = payload["phases"][1]["reads"]["metrics"]["samples"]
+        if index == 0:
+            for sample in samples:
+                sample["counters"][key] = 0
+            del samples[1]["counters"][key]
+        elif index == 1:
+            samples[1]["counters"][key] = 1  # Third sample unexpectedly resets to zero.
+        else:
+            for sample in samples:
+                sample["counters"]["sahara_control_write_commit_attempts_total"] = 0
+        save(folder, payload, status)
+    summary = run(bundle)
+    assert all("invalid_timeline" in r["failures"] for r in summary["runs"])
 
 
 def test_bad_receipts_and_wrong_executables(bundle):
@@ -202,7 +259,7 @@ def test_rehashed_inconsistencies_cannot_pass(bundle, path, bad):
     save(folders[0], report, status)
     module = runpy.run_path(str(TOOL))
     summary = module["summarize"](
-        argparse.Namespace(binary=binary, capacity=capacity, runs=folders)
+        argparse.Namespace(binary=binary, capacity=capacity, runs=folders, all_phases=False)
     )
     assert not summary["passed"] and summary["runs"][0]["failures"]
     assert all(item["passed"] for item in summary["runs"][1:])

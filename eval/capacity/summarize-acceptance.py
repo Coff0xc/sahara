@@ -17,6 +17,41 @@ MIN_RUNS = 3
 MS = 1_000_000
 SECOND = 1_000 * MS
 STAGES = ("dispatch_lag", "queue_wait", "prepare", "request_to_ack", "ack_to_ledger")
+VOLUMES = ("primary", "replica")
+CHECKPOINT_COUNTERS = (
+    "background_runs",
+    "background_nanoseconds",
+    "background_timeouts",
+    "tail_runs",
+    "tail_nanoseconds",
+    "tail_timeouts",
+    "tail_skipped",
+)
+REQUIRED_COUNTERS = {
+    "sahara_control_" + name + "_total"
+    for name in (
+        "checkpoint_errors",
+        "replica_refusals",
+        "ingest_items",
+        "ingest_groups",
+        "ingest_full_groups",
+        "ingest_wait_nanoseconds",
+        "write_starts",
+        "write_mutex_nanoseconds",
+        "write_begin_nanoseconds",
+        "write_apply_nanoseconds",
+        "write_manifest_nanoseconds",
+        "write_commit_attempts",
+        "write_commit_nanoseconds",
+        "scheduler_samples",
+        "scheduler_slow_samples",
+        "gc_cycles",
+    )
+} | {
+    f"sahara_control_checkpoint_{volume}_{counter}_total"
+    for volume in VOLUMES
+    for counter in CHECKPOINT_COUNTERS
+}
 
 
 def read(path, limit):
@@ -36,8 +71,9 @@ def decode(raw):
 def check_samples(phase, elapsed_ms):
     metrics = phase["reads"]["metrics"]
     samples = metrics["samples"]
-    require(isinstance(samples, list) and len(samples) == metrics["latency"]["n"])
+    require(isinstance(samples, list) and 2 <= len(samples) == metrics["latency"]["n"])
     previous = -1
+    last = {}
     peak = {k: 0 for k in metrics["checkpoint_peak"]}
     for sample in samples:
         offset = metric(sample["offset_ms"])
@@ -47,12 +83,19 @@ def check_samples(phase, elapsed_ms):
         for k in peak:
             peak[k] = max(peak[k], count(checkpoint[k]))
         counters = sample["counters"]
-        require(isinstance(counters, dict))
+        require(isinstance(counters, dict) and counters.keys() >= REQUIRED_COUNTERS)
         require(count(counters["sahara_control_checkpoint_errors_total"]) == 0)
+        require(count(counters["sahara_control_replica_refusals_total"]) == 0)
         for key, value in counters.items():
             require(key.startswith("sahara_control_") and key.endswith("_total"))
-            count(value)
+            require(count(value) >= last.get(key, 0))
+        last = counters
     require(peak == metrics["checkpoint_peak"])
+    # Scrapes do not line up with arrival boundaries. Check for progress,
+    # without comparing sampled item counts to the exact ACK ledger.
+    for name in ("ingest_items", "ingest_groups", "write_commit_attempts"):
+        key = "sahara_control_" + name + "_total"
+        require(last[key] > samples[0]["counters"][key])
 
 
 def check_timeline(phase):
@@ -104,6 +147,15 @@ def check_timeline(phase):
 
 def window(report, status):
     intervals = [check_timeline(phase) for phase in report["phases"]]
+    # The same control process serves all three phases. A counter reset at
+    # a phase boundary would invalidate first-to-last timeout deltas.
+    last = None
+    for phase in report["phases"]:
+        samples = phase["reads"]["metrics"]["samples"]
+        first = samples[0]["counters"]
+        if last is not None:
+            require(all(first[k] >= last[k] for k in REQUIRED_COUNTERS))
+        last = samples[-1]["counters"]
     start = end = intervals[0][0]
     for at, duration in intervals:
         require(at >= end)
@@ -143,10 +195,23 @@ def host_summary(folder, status):
 
 
 def readings(report):
-    burst = report["phases"][1]
+    steady, burst, after = report["phases"]
     ack = burst["scheduled_to_ack"]
     recovery = report["recovery"]
+    first = steady["reads"]["metrics"]["samples"][0]["counters"]
+    last = after["reads"]["metrics"]["samples"][-1]["counters"]
+    timeouts = {}
+    for volume in VOLUMES:
+        for mode in ("background", "tail"):
+            name = f"checkpoint_{volume}_{mode}_timeouts"
+            key = "sahara_control_" + name + "_total"
+            timeouts[name] = count(count(last[key]) - count(first[key]))
     return {
+        **timeouts,
+        "steady_p99_ms": metric(steady["scheduled_to_ack"]["p99_ms"]),
+        "after_burst_p99_ms": metric(after["scheduled_to_ack"]["p99_ms"]),
+        "steady_queue_peak": max(count(n) for n in steady["client_queue_peak_by_second"]),
+        "after_burst_queue_peak": max(count(n) for n in after["client_queue_peak_by_second"]),
         "burst_confirmed": count(burst["confirmed"]),
         "burst_confirmed_per_second": metric(burst["confirmed_per_second"]),
         "burst_p99_ms": metric(ack["p99_ms"]),
@@ -162,7 +227,7 @@ def readings(report):
     }
 
 
-def inspect_run(folder, expected, capacity_digest, result):
+def inspect_run(folder, expected, capacity_digest, result, *, all_phases):
     issues = result["failures"]
     require(not folder.is_symlink() and folder.is_dir())
     raw = read(folder / "report.json", 8 << 20)
@@ -205,8 +270,16 @@ def inspect_run(folder, expected, capacity_digest, result):
 
     try:
         metrics = result["metrics"] = readings(report)
-        if metrics["burst_p99_ms"] > expected["max_burst_p99_ms"]:
-            issues.append("burst_latency_exceeded")
+        # Apply the additional release criterion to the original measurements,
+        # including reports whose single-run gate only enforced burst latency.
+        over = result["over_budget_phases"] = [
+            name
+            for name in ("steady", "burst", "after_burst")
+            if metrics[name + "_p99_ms"] > expected["max_burst_p99_ms"]
+        ]
+        for name in over:
+            if all_phases or name == "burst":
+                issues.append(name + "_latency_exceeded")
         if metrics["dropped"] or metrics["burst_confirmed"] != 10500:
             issues.append("unconfirmed_arrivals")
         if metrics["rto_ms"] > expected["max_recovery_time_ms"]:
@@ -253,6 +326,7 @@ def independence(runs):
 
 def summarize(args):
     failures = []
+    all_phases = args.all_phases
     if len(args.runs) < MIN_RUNS:
         failures.append("at_least_three_runs_required")
     binaries = {}
@@ -269,7 +343,9 @@ def summarize(args):
         item = {"index": index, "report_sha256": None, "failures": []}
         runs.append(item)
         try:
-            inspect_run(folder, expected, binaries["capacity_sha256"], item)
+            inspect_run(
+                folder, expected, binaries["capacity_sha256"], item, all_phases=all_phases
+            )
         except INVALID:
             item["failures"].append("invalid_or_missing_evidence")
     independence(runs)
@@ -289,6 +365,8 @@ def summarize(args):
         "version": 1,
         "passed": not failures,
         "scope": expected["scope"],
+        "latency_scope": "all_phases" if all_phases else "burst",
+        "p99_budget_ms": expected["max_burst_p99_ms"],
         **binaries,
         "run_count": len(runs),
         "required_runs": MIN_RUNS,
@@ -302,6 +380,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--capacity", type=Path, required=True)
+    parser.add_argument(
+        "--all-phases",
+        action="store_true",
+        help="also enforce the 500 ms P99 budget before and after the burst in every run",
+    )
     parser.add_argument("runs", type=Path, nargs="*")
     result = summarize(parser.parse_args())
     print(json.dumps(result, sort_keys=True, allow_nan=False))

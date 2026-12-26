@@ -41,11 +41,15 @@ for dir in "${runs[@]}"; do
     --capacity "$PRIVATE/capacity" --output "$dir" "${args[@]}" || rc=$?
   printf '%s\n' "$rc" > "$dir/shell-exit"
 done
-exec python3 eval/capacity/summarize-acceptance.py --binary "$CANDIDATE" \
+exec python3 eval/capacity/summarize-acceptance.py --all-phases --binary "$CANDIDATE" \
   --capacity "$PRIVATE/capacity" "${runs[@]}" > "$PRIVATE/summary.json"
 ```
 
 汇总器只读取文件。三个阶段分别要求 3,000、10,500 和 3,000 条全部确认。逐轮检查退出状态、程序和报告的 SHA-256、时间区间、按秒对账、延迟、读取、检查点、补传及再次恢复。突发 P99 每轮都要满足 500 毫秒预算，故障至对账最多 900 秒。以最差轮次评估，保留失败轮次。摘要可以发现文件替换或重复输入造成的不一致。原始记录和采集过程仍需受控保管，离线摘要无法证明操作员提交了全部轮次。
+
+发布验收使用上面的 `--all-phases`，分别限制每轮首段稳态、突发和突发后稳态的端到端 P99，任一阶段超过 500 毫秒即返回非零。单轮入口和不带此参数的历史对照只限制突发 P99。核验汇总中的 `latency_scope`、`over_budget_phases` 和各阶段的队列峰值，不能用单轮入口的成功状态替代发布判定。逐秒分位数只用于定位尖峰。
+
+每一阶段至少要有两次管理采样。检查控制端写入、调度和检查点计数器的完整性、单调性与写入进展，跨阶段重置计数器也会阻断验收。两卷的后台和锁内补写超时按首段第一条至末段最后一条样本的差值分别列出。软预算超时供排查，检查点错误或副本拒写会阻断验收。
 
 ### 定位延迟
 
