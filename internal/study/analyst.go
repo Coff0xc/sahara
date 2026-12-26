@@ -104,14 +104,21 @@ type AnalystGroup struct {
 }
 
 type AnalystReport struct {
-	Version       int            `json:"version"`
-	Groups        []AnalystGroup `json:"groups"`
-	CompletePairs map[string]int `json:"paired_participants_by_locale"`
-	Synthetic     int            `json:"synthetic_rows_excluded"`
-	Incomplete    int            `json:"incomplete_participants"`
+	Version       int                `json:"version"`
+	Groups        []AnalystGroup     `json:"groups"`
+	CompletePairs map[string]int     `json:"paired_participants_by_locale"`
+	Synthetic     int                `json:"synthetic_rows_excluded"`
+	Incomplete    int                `json:"incomplete_participants"`
+	Enrollment    *AnalystEnrollment `json:"enrollment,omitempty"`
 }
 
+// ScoreAnalysts supports offline rehearsals without an enrollment register.
+// Use ScoreRegisteredAnalysts for candidate acceptance.
 func ScoreAnalysts(rows []AnalystResult) (AnalystReport, error) {
+	return scoreAnalysts(rows, nil)
+}
+
+func scoreAnalysts(rows []AnalystResult, register *AnalystRegister) (AnalystReport, error) {
 	result := AnalystReport{Version: 1, Groups: []AnalystGroup{}, CompletePairs: map[string]int{"en": 0, "zh-CN": 0}}
 	byParticipant := map[string][]AnalystResult{}
 	slots := map[string]string{}
@@ -127,11 +134,20 @@ func ScoreAnalysts(rows []AnalystResult) (AnalystReport, error) {
 			return AnalystReport{}, errors.New("invalid or unassigned analysis response")
 		}
 		if row.Source == "synthetic" {
+			if register != nil && register.seats[row.Participant] != nil {
+				return AnalystReport{}, errors.New("a scripted response reused an enrolled participant ID")
+			}
 			result.Synthetic++
 			continue
 		}
 		if !row.Consent {
 			return AnalystReport{}, errors.New("human analyst response is missing consent")
+		}
+		if register != nil {
+			seat := register.seats[row.Participant]
+			if seat == nil || seat.locale != row.Locale || seat.slot != row.Slot {
+				return AnalystReport{}, errors.New("human response does not match the registered allocation")
+			}
 		}
 		key := fmt.Sprintf("%s:%d", row.Locale, row.Slot)
 		if who := slots[key]; who != "" && who != row.Participant {
@@ -144,6 +160,9 @@ func ScoreAnalysts(rows []AnalystResult) (AnalystReport, error) {
 			}
 		}
 		byParticipant[row.Participant] = append(byParticipant[row.Participant], row)
+	}
+	if register != nil {
+		result.Enrollment = register.filter(byParticipant)
 	}
 	for _, pair := range byParticipant {
 		if len(pair) != 2 {

@@ -39,7 +39,7 @@ func productionFlags() *productionOptions {
 	flag.IntVar(&o.Sessions, "production-sessions", 100000, "seed sessions with authenticated encrypted evidence before load")
 	flag.IntVar(&o.SteadyEPS, "steady-eps", 50, "arrivals per second during each steady phase")
 	flag.IntVar(&o.BurstEPS, "burst-eps", 175, "arrivals per second during the burst phase")
-	flag.IntVar(&o.Workers, "production-workers", 16, "maximum concurrent observation requests")
+	flag.IntVar(&o.Workers, "production-workers", 24, "maximum concurrent observation requests")
 	flag.IntVar(&o.Backlog, "production-backlog", 10000, "total records durably queued across two collectors during the outage")
 	flag.DurationVar(&o.Phase, "production-phase", 30*time.Second, "duration of each steady and burst phase")
 	flag.DurationVar(&o.Outage, "production-outage", 30*time.Second, "minimum time before recovery after replica path loss")

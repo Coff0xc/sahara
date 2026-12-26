@@ -98,6 +98,9 @@ func TestScoreVerifiesBoundLedgerAndPreservesMissingFacts(t *testing.T) {
 		current.HighPer100 == nil || *current.HighPer100 != 300 || current.Metrics["high_value"].Numerator != 1 {
 		t.Fatalf("unexpected report %+v", current)
 	}
+	t.Run("normal risk holdout", func(t *testing.T) {
+		checkNormalRiskHoldout(t, plan, row, label, prediction, key, raw)
+	})
 	corrupt := []byte(strings.Replace(string(raw), "study:use=no", "study:use=yes", 1))
 	if _, err := Score(plan, []Observation{row}, []Label{label}, nil, key, func(string) ([]byte, error) { return corrupt, nil }); err == nil {
 		t.Fatal("tampered ledger was accepted")

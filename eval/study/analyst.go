@@ -3,9 +3,11 @@ package main
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"flag"
 	"html/template"
 	"io"
+	"os"
 
 	"github.com/Coff0xc/sahara/internal/study"
 )
@@ -23,17 +25,75 @@ type analystView struct {
 	Origins, Links, Risks                                                               []stringPair
 }
 
+type analystEvidenceFlags struct {
+	allocation, consent string
+}
+
+// An unset shell variable must not silently switch registered scoring to
+// offline mode. Only omitting these flags selects an unregistered run.
+func analystInputFlag(flags *flag.FlagSet, target *string, name, usage string) {
+	flags.Func(name, usage, func(value string) error {
+		if value == "" || *target != "" {
+			return errors.New("expected a single nonempty value")
+		}
+		*target = value
+		return nil
+	})
+}
+
+func registerAnalystEvidenceFlags(flags *flag.FlagSet) *analystEvidenceFlags {
+	var files analystEvidenceFlags
+	analystInputFlag(flags, &files.allocation, "analyst-allocation", "frozen allocation.csv for this candidate")
+	analystInputFlag(flags, &files.consent, "analyst-consent", "private organizer consent and independent human verification CSV")
+	return &files
+}
+
+func (files *analystEvidenceFlags) read(build string) (*study.AnalystRegister, error) {
+	if files.allocation == "" && files.consent == "" {
+		return nil, nil
+	}
+	if build == "" || files.allocation == "" || files.consent == "" {
+		return nil, errors.New("candidate SHA, analyst allocation and consent register are all required")
+	}
+	allocation, err := os.Open(files.allocation)
+	if err != nil {
+		return nil, err
+	}
+	defer allocation.Close()
+	consent, err := os.Open(files.consent)
+	if err != nil {
+		return nil, err
+	}
+	defer consent.Close()
+	return study.ReadAnalystRegister(build, allocation, consent)
+}
+
 func runAnalyst(flags *flag.FlagSet, args []string, stdout io.Writer) error {
 	if args[0] == "analyst-score" {
 		input := flags.String("responses", "", "participant response NDJSON")
+		var build string
+		analystInputFlag(flags, &build, "build", "full candidate SHA for registered analyst scoring")
+		files := registerAnalystEvidenceFlags(flags)
 		if err := parseFlags(flags, args[1:]); err != nil {
 			return err
+		}
+		register, err := files.read(build)
+		if err != nil {
+			return err
+		}
+		if build != "" && register == nil {
+			return errors.New("candidate scoring requires analyst allocation and consent registers")
 		}
 		rows, err := readRows[study.AnalystResult](*input)
 		if err != nil {
 			return err
 		}
-		report, err := study.ScoreAnalysts(rows)
+		var report study.AnalystReport
+		if register == nil {
+			report, err = study.ScoreAnalysts(rows)
+		} else {
+			report, err = study.ScoreRegisteredAnalysts(rows, register, build)
+		}
 		if err != nil {
 			return err
 		}

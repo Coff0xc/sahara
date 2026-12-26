@@ -73,7 +73,7 @@ jobs:
             -production-sessions 50 -steady-eps 10 -burst-eps 20 -production-phase 3s \
             -production-backlog 20 -production-outage 0s -max-burst-p99 3s | tee "$RUNNER_TEMP/protected-load.json"
           jq -e '.passed == true and .measurement_only == false and
-            .scope == "loopback_tls_simulated_replica_loss" and
+            .scope == "loopback_tls_simulated_replica_loss" and .workers == 24 and
             .recovery.post_replay_replica_verified == true and
             .recovery.verified_evidence_after_replay > .recovery.verified_evidence_before_replay and
             .recovery.durably_queued == .recovery.replayed' "$RUNNER_TEMP/protected-load.json"
@@ -120,6 +120,8 @@ jobs:
           go run ./eval/study cutover --plan "$RUNNER_TEMP/cutover-plan.json" --policy eval/study/cutover-policy.example.json \
             --recovery "$RUNNER_TEMP/cutover-evidence.json" > "$RUNNER_TEMP/cutover-result.json"
           jq -e '.status == "pilot" and .recovery_source == "lab" and
+            .field_status == "missing_evidence" and .normal_risk_recomputed == false and
+            .analyst_allocation_frozen == false and
             all(.normal_risk[]; .status == "missing_evidence" and .normal_high_alerts.estimate == null) and
             all(.analysts[]; .status == "no_samples" and .pairs == 0) and
             [.recovery[].status] == ["passed", "passed", "passed"] and

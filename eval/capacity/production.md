@@ -2,7 +2,28 @@
 
 演练使用临时库、注册节点和回环 TLS。运行实际的 `sahara serve control`、`restore --from-replica` 和 `control-recovery-verify`。启动前导入 10 万个历史会话及其可解密证据，导入不计入线上吞吐。
 
-## 运行
+## 固定验收入口
+
+在已授权的隔离机器上使用冻结的候选二进制，另行构建同一提交的压测器。固定 `GOMAXPROCS=4`、10 万会话、三个 60 秒阶段和 500 毫秒突发 P99 预算。基准使用 24 个并行请求、96 个队列位置、断线 60 秒和至少 1 万条补传。报告目录必须是已存在的受限目录下的新名字。
+
+```bash
+go build -trimpath -buildvcs=false -mod=readonly -o "$PRIVATE/capacity" ./eval/capacity
+exec python3 eval/capacity/run-acceptance.py --binary "$CANDIDATE" \
+  --capacity "$PRIVATE/capacity" --output "$PRIVATE/baseline-24"
+```
+
+在单独的任务中运行 16 并发的纯负载对照。该组队列容量为 64，同时改变了并发和排队容量，无法仅由两次运行判定服务器瓶颈。
+
+```bash
+exec python3 eval/capacity/run-acceptance.py --binary "$CANDIDATE" \
+  --capacity "$PRIVATE/capacity" --compare-16 --output "$PRIVATE/compare-16"
+```
+
+独立进程直接启动入口，登录 shell 中将上述 `exec` 作为最后一条命令，避免退出钩子改变任务状态。调度器须同时检查进程退出为 0、`status.json` 和 `report.json` 的 `passed=true`。核对压测器、候选与原始报告摘要，并保留 `progress.log`。未生成最终状态文件时该轮无效。子进程非零退出码原样返回，信号终止以 128 加信号编号返回，子进程成功但报告损坏也会失败。不要覆盖失败样本或通过管道末端的退出码判定成功。
+
+指定两处已挂载的独立存储时，给入口同时传入 `--primary-root` 和 `--replica-root`，自动启用设备检查。通过检查仍需按[现场核验流程](../recovery/site.md)取证。这一入口只跑回环负载和软件故障，不触发断电或生产流量。
+
+## 直接调用压测器
 
 ```bash
 go build -o /path/to/sahara ./cmd/sahara
@@ -33,7 +54,7 @@ GOMAXPROCS=4 go run ./eval/capacity \
 
 ## 流量与读数
 
-- 默认三段流量为稳态、突发和突发后的稳态。生成器按固定时间表投递到有界队列，默认 16 个并行请求。队列满时累计客户端丢弃。`scheduled_to_ack` 从预定到达时刻计时，包含客户端等待与加密证据生成。`request_to_ack` 统计发出请求到收到有效确认的时间。通过 TLS 和注册节点鉴权提交 HTTP、SSH 和 Redis 观测，约占 70%、20% 和 10%。Redis 观测经过与 HTTP 共用的节点入口。
+- 默认三段流量为稳态、突发和突发后的稳态。生成器按固定时间表投递到有界队列，默认 24 个并行请求。队列满时累计客户端丢弃。`scheduled_to_ack` 从预定到达时刻计时，包含客户端等待与加密证据生成。`request_to_ack` 统计发出请求到收到有效确认的时间。通过 TLS 和注册节点鉴权提交 HTTP、SSH 和 Redis 观测，约占 70%、20% 和 10%。Redis 观测经过与 HTTP 共用的节点入口。
 - 每段并行读取概览、指标与工作流列表。指标分别记录两卷 WAL 逻辑帧数和待检查点帧数的采样峰值，以及检查点错误。大文件可能包含已经回写、可供复用的空间。启动配对时先尝试被动检查点。后台若发现日志达到 4,096 帧且剩余 1 至 512 帧，会在两个写入组之间补一次被动检查点。长读事务仍能保留快照。每卷 32 MiB 的文件保留上限只在日志可重用时生效。P99.9 附带样本数与最大值。样本少于 1,000 时，P99.9 可能等于最大值。
 - 演练将节点限流设为每分钟 10,000 个请求，并为历史保留量之外的新写入预留空间，便于在两节点夹具中测服务器和磁盘容量。部署的实际节点配额、证据大小、任务密度及网络往返时间可能改变结果。突发阶段的重试拒收和客户端丢弃分别报告。稳态必须接纳全部输入并成功读取管理接口。可传入 `-min-steady-eps`、`-max-steady-p99`、`-max-recovery-time` 应用现场预算。最后一项包含主动模拟的断线时间。
 - 用 `-primary-root` 和 `-replica-root` 指向已经挂载的独立存储来做现场验收。程序只创建和清理它自己生成的随机目录。两处父目录不同并不能证明物理故障域独立。机器压力和卷配置应随出具的结果记录。

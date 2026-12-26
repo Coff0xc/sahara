@@ -10,12 +10,14 @@ import (
 var recoveryScenarios = []string{"collector_replay", "hub_restore", "version_rollback"}
 
 type CutoverPolicy struct {
-	Version         int                       `json:"version"`
-	Topology        string                    `json:"topology"`
-	StudyPlanDigest string                    `json:"study_plan_digest,omitempty"`
-	NormalRisk      NormalRiskBudget          `json:"normal_risk"`
-	AnalystPairs    int                       `json:"analyst_pairs_per_locale"`
-	Recovery        map[string]RecoveryBudget `json:"recovery"`
+	BinarySHA256     string                    `json:"binary_sha256,omitempty"`
+	AllocationSHA256 string                    `json:"analyst_allocation_sha256,omitempty"`
+	Version          int                       `json:"version"`
+	Topology         string                    `json:"topology"`
+	StudyPlanDigest  string                    `json:"study_plan_digest,omitempty"`
+	NormalRisk       NormalRiskBudget          `json:"normal_risk"`
+	AnalystPairs     int                       `json:"analyst_pairs_per_locale"`
+	Recovery         map[string]RecoveryBudget `json:"recovery"`
 }
 
 type NormalRiskBudget struct {
@@ -49,25 +51,34 @@ type RecoveryReading struct {
 }
 
 type CutoverReport struct {
-	Version        int              `json:"version"`
-	Build          string           `json:"build"`
-	Environment    string           `json:"environment"`
-	Topology       string           `json:"topology"`
-	PlanDigest     string           `json:"plan_digest"`
-	PlanFrozen     bool             `json:"plan_frozen"`
-	Status         string           `json:"status"`
-	NormalRisk     []NormalRiskGate `json:"normal_risk"`
-	Recovery       []RecoveryGate   `json:"recovery"`
-	RecoverySource string           `json:"recovery_source,omitempty"`
-	Analysts       []AnalystGate    `json:"analysts"`
+	Field            *SiteEvidence      `json:"field_evidence"`
+	FieldStatus      string             `json:"field_status"`
+	RiskRecomputed   bool               `json:"normal_risk_recomputed"`
+	Enrollment       *AnalystEnrollment `json:"analyst_enrollment,omitempty"`
+	AllocationFrozen bool               `json:"analyst_allocation_frozen"`
+	Version          int                `json:"version"`
+	Build            string             `json:"build"`
+	Environment      string             `json:"environment"`
+	Topology         string             `json:"topology"`
+	PlanDigest       string             `json:"plan_digest"`
+	PlanFrozen       bool               `json:"plan_frozen"`
+	Status           string             `json:"status"`
+	NormalRisk       []NormalRiskGate   `json:"normal_risk"`
+	Recovery         []RecoveryGate     `json:"recovery"`
+	RecoverySource   string             `json:"recovery_source,omitempty"`
+	Analysts         []AnalystGate      `json:"analysts"`
 }
 
 type NormalRiskGate struct {
-	Cell      string `json:"cell"`
-	Status    string `json:"status"`
-	BudgetBPS int    `json:"budget_basis_points"`
-	MinTasks  int    `json:"minimum_tasks"`
-	Count     Count  `json:"normal_high_alerts"`
+	Cell        string `json:"cell"`
+	Status      string `json:"status"`
+	BudgetBPS   int    `json:"budget_basis_points"`
+	MinTasks    int    `json:"minimum_tasks"`
+	Count       Count  `json:"normal_high_alerts"`
+	Development int    `json:"excluded_development"`
+	Verified    int    `json:"verified_holdout"`
+	Protected   int    `json:"measured_protected"`
+	Missing     int    `json:"incomplete_independent"`
 }
 
 type RecoveryGate struct {
@@ -84,9 +95,18 @@ type AnalystGate struct {
 	Status string `json:"status"`
 }
 
-// AssessCutover applies a preregistered policy to private aggregate evidence.
+type CutoverInputs struct {
+	Report   *Report
+	Recovery *RecoveryEvidence
+	Analysts []AnalystResult
+	Register *AnalystRegister
+	Field    *SiteEvidence
+}
+
+// AssessCutover applies a preregistered policy to independently reviewed inputs.
 // A passing report still requires the separate operator release decision.
-func AssessCutover(plan Plan, policy CutoverPolicy, report *Report, recovery *RecoveryEvidence, analysts []AnalystResult) (CutoverReport, error) {
+func AssessCutover(plan Plan, policy CutoverPolicy, in CutoverInputs) (CutoverReport, error) {
+	report, recovery := in.Report, in.Recovery
 	digest, err := plan.Digest()
 	if err != nil {
 		return CutoverReport{}, err
@@ -122,17 +142,38 @@ func AssessCutover(plan Plan, policy CutoverPolicy, report *Report, recovery *Re
 			}
 		}
 	}
-	paired, err := ScoreAnalysts(analysts)
+	var paired AnalystReport
+	if in.Register != nil {
+		if policy.AllocationSHA256 != "" && in.Register.AllocationSHA256() != policy.AllocationSHA256 {
+			return CutoverReport{}, errors.New("analyst allocation does not match the approved register")
+		}
+		paired, err = ScoreRegisteredAnalysts(in.Analysts, in.Register, plan.Build)
+	} else {
+		paired, err = ScoreAnalysts(in.Analysts)
+	}
 	if err != nil {
 		return CutoverReport{}, err
 	}
 	result := CutoverReport{Version: 1, Build: plan.Build, Environment: plan.Environment, Topology: policy.Topology,
 		PlanDigest: digest, PlanFrozen: policy.StudyPlanDigest != "", Status: "pilot"}
-	ready := result.PlanFrozen
+	result.FieldStatus = "missing_evidence"
+	if in.Field != nil {
+		if err := in.Field.validate(plan, policy); err != nil {
+			return CutoverReport{}, err
+		}
+		result.Field, result.FieldStatus = in.Field, in.Field.Status
+	}
+	result.Enrollment = paired.Enrollment
+	result.AllocationFrozen = in.Register != nil && policy.AllocationSHA256 != ""
+	result.RiskRecomputed = report != nil && report.recomputed
+	ready := result.PlanFrozen && result.FieldStatus == "verified" && result.AllocationFrozen && result.RiskRecomputed
 	for _, id := range policy.NormalRisk.Cells {
 		gate, err := assessNormalRisk(id, policy.NormalRisk, results[id])
 		if err != nil {
 			return CutoverReport{}, err
+		}
+		if gate.Status == "passed" && !result.RiskRecomputed {
+			gate.Status = "aggregate_only"
 		}
 		result.NormalRisk = append(result.NormalRisk, gate)
 		ready = ready && gate.Status == "passed"
@@ -153,8 +194,13 @@ func AssessCutover(plan Plan, policy CutoverPolicy, report *Report, recovery *Re
 	}
 	for _, locale := range []string{"en", "zh-CN"} {
 		gate := AnalystGate{Locale: locale, Pairs: paired.CompletePairs[locale], Target: policy.AnalystPairs, Status: "below_target"}
-		if gate.Pairs == 0 {
+		if in.Register == nil && gate.Pairs > 0 {
+			gate.Status = "unverified_participants"
+			gate.Pairs = 0
+		} else if gate.Pairs == 0 {
 			gate.Status = "no_samples"
+		} else if !result.AllocationFrozen {
+			gate.Status = "unfrozen_allocation"
 		} else if gate.Pairs >= gate.Target {
 			gate.Status = "passed"
 		}
@@ -169,7 +215,9 @@ func AssessCutover(plan Plan, policy CutoverPolicy, report *Report, recovery *Re
 
 func validateCutoverPolicy(policy CutoverPolicy, digest string, cells map[string]Cell) error {
 	budget := policy.NormalRisk
-	if policy.Version != 1 || (policy.Topology != "single" && policy.Topology != "split") ||
+	if (policy.BinarySHA256 != "" && !sha256Pattern.MatchString(policy.BinarySHA256)) ||
+		(policy.AllocationSHA256 != "" && !sha256Pattern.MatchString(policy.AllocationSHA256)) ||
+		policy.Version != 1 || (policy.Topology != "single" && policy.Topology != "split") ||
 		(policy.StudyPlanDigest != "" && policy.StudyPlanDigest != digest) ||
 		len(budget.Cells) == 0 || budget.MinimumTasks < 1 || budget.MinimumTasks > 100000 ||
 		budget.MaxHighAlertBPS < 1 || budget.MaxHighAlertBPS > 10000 || policy.AnalystPairs < 1 ||
@@ -196,29 +244,6 @@ func validateCutoverPolicy(policy CutoverPolicy, digest string, cells map[string
 		}
 	}
 	return nil
-}
-
-func assessNormalRisk(id string, budget NormalRiskBudget, cell CellReport) (NormalRiskGate, error) {
-	gate := NormalRiskGate{Cell: id, Status: "missing_evidence", BudgetBPS: budget.MaxHighAlertBPS, MinTasks: budget.MinimumTasks}
-	count := cell.Metrics["normal_high_false_positive"]
-	if count == nil {
-		return gate, nil
-	}
-	if count.Numerator < 0 || count.Denominator < count.Numerator || count.Denominator > cell.Tracked || cell.Tracked > cell.Independent || cell.Independent > 100000 {
-		return NormalRiskGate{}, fmt.Errorf("invalid normal-task counts for %s", id)
-	}
-	gate.Count = Count{Numerator: count.Numerator, Denominator: count.Denominator}
-	gate.Count.finish()
-	if cell.Tracked != cell.Independent || cell.Missing["risk_label"] != 0 || cell.Missing["risk_prediction"] != 0 {
-		gate.Status = "incomplete_evidence"
-	} else if count.Denominator < budget.MinimumTasks {
-		gate.Status = "below_target"
-	} else if gate.Count.Wilson95.Upper > float64(budget.MaxHighAlertBPS)/10000 {
-		gate.Status = "over_budget"
-	} else {
-		gate.Status = "passed"
-	}
-	return gate, nil
 }
 
 func assessRecovery(scenario string, goal RecoveryBudget, reading RecoveryReading) string {

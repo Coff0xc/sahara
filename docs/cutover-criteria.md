@@ -32,15 +32,31 @@ For each site, use the budget for its own `single` or `split` topology. Exercise
 
 ## 执行 / Run the check
 
-从完整检出运行。将批准的部署策略、数据清单和结果保存在私有工作目录。`study inventory` 可输出冻结时需要写入策略的 `study_plan_digest`。报告将计划绑定候选提交与环境。恢复输入中的 `source` 只能由负责人按实际来源选择。
+在完整检出中复核。先用[示例策略](../eval/study/cutover-policy.example.json)制作站点私有副本。用完整候选提交和实际站点代号生成计划，`environment` 必须与现场清单的 `site` 一致。在收集前由独立负责人批准预算，固定下列三个字段。
 
-Run from a full checkout. Keep the inputs and site approval record in private storage. Set `study_plan_digest` on the approved copy of the policy using the `plan_digest` from `study inventory` before collection. Use `study score` to produce the aggregate from the matching plan and signed ledgers.
+| 策略字段 | 来源 |
+| --- | --- |
+| `study_plan_digest` | `study inventory` 对该计划报告的 `plan_digest` |
+| `binary_sha256` | 已核验发布清单中实际部署的候选二进制摘要 |
+| `analyst_allocation_sha256` | 该候选原始 `allocation.csv` 字节的 SHA-256 |
+
+按[现场核验](../eval/recovery/site.md)、[双语登记](../eval/study/analyst-registration.md)和[正常任务复算](../eval/study/normal-risk.md)收集材料。使用受保护的站点环境提供 `TRAP_AUDIT_KEY`，不得将密钥、实名同意记录或生产数据库上传到 CI。现场文件使用内嵌核验脚本和本机 Python 3.12 复算。预先批准的摘要文件保存在现场证据目录之外，也可使用 `--site-review-key` 和独立核实的审核人公钥代替 `--site-pins`。签名模式需安装锁定的 cryptography 依赖。
+
+Before enrollment, pin the plan digest, release binary digest and exact allocation CSV digest in the approved policy. Use the same site alias and full candidate revision across the inputs. Keep the study records and site approvals private. Supply the audit key through the protected site environment. The embedded verifier checks all three field exercises using Python 3.12. Trust either independent manifest digests or a separately approved review public key.
 
 ```sh
-go run ./eval/study cutover --plan "$PRIVATE_PLAN" --policy "$APPROVED_POLICY" \
-  --study-report "$PRIVATE_STUDY_REPORT" --recovery "$SITE_RECOVERY_EVIDENCE" \
-  --analyst-responses "$PRIVATE_ANALYST_RESPONSES" --require-ready
+go run ./eval/study cutover --plan "$PRIVATE/plan.json" --policy "$PRIVATE/policy.json" \
+  --observations "$PRIVATE/observations.jsonl" --labels "$PRIVATE/labels.jsonl" \
+  --predictions "$PRIVATE/predictions.jsonl" --ledgers "$PRIVATE/ledgers" \
+  --site-root "$PRIVATE/site" --site-pins "$APPROVED_PINS" \
+  --recovery "$PRIVATE/site-recovery.json" --analyst-allocation "$PRIVATE/allocation.csv" \
+  --analyst-consent "$PRIVATE/consent.csv" --analyst-responses "$PRIVATE/responses.jsonl" \
+  --require-ready
 ```
+
+`--study-report` 仅供汇总预演，不能与四项原始输入混用。复算时保留现场三项的 `field_status`、恢复数据的 `recovery_source`、误报原始复算标志及登记覆盖数。缺样本、未冻结策略、待核验材料或实验室恢复记录均维持 `pilot`。现场证据校验失败即返回非零。通过标准也仍需现场人员审核代表性、调查结论和仅副本掉线等独立演练。
+
+Aggregated `--study-report` input is preview-only. A production decision requires recomputation from the four raw inputs, confirmed enrollment, approved field records and site recovery readings. Keep the separate replica-only outage drill and human sign-off in the site runbook.
 
 恢复文件顶层字段为 `version`（1）、`build`（候选 SHA）、`environment`、`topology`、`source`（`site` 或 `lab`）和 `runs`。`runs` 以表中的场景为键，每条记录包含 `rto_ms`、`checkpoint_age_ms`、`lost_acknowledged`、`lost_durable`、`duplicate_rows` 和 `verified`。TCP 重连队列模式无快照，`checkpoint_age_ms` 使用 `null`。缺失证据可省略整项，缺失字段不得补 0。`verified` 只有在上述校验和对账已经完成时才能为真。
 

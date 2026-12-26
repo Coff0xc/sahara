@@ -1,20 +1,27 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
 	"os"
 
+	"github.com/Coff0xc/sahara/eval/recovery"
 	"github.com/Coff0xc/sahara/internal/study"
 )
 
 func runCutover(flags *flag.FlagSet, args []string, output *json.Encoder) error {
 	planFile := flags.String("plan", "", "preregistered plan for the candidate and site")
 	policyFile := flags.String("policy", "", "approved cutover budgets")
-	scoredFile := flags.String("study-report", "", "private study score output")
+	scoredFile := flags.String("study-report", "", "preview only, cannot satisfy the normal-traffic gate")
 	recoveryFile := flags.String("recovery", "", "sanitized recovery readings for the same candidate and site")
 	analystFile := flags.String("analyst-responses", "", "private paired investigator responses")
+	files := registerScoreFiles(flags)
+	analystFiles := registerAnalystEvidenceFlags(flags)
+	siteRoot := flags.String("site-root", "", "site evidence directory for the three field exercises")
+	pins := flags.String("site-pins", "", "independently approved manifest digests outside site-root")
+	key := flags.String("site-review-key", "", "trusted reviewer public key outside site-root")
 	requireReady := flags.Bool("require-ready", false, "return an error if a cutover criterion is outstanding")
 	if err := parseFlags(flags, args); err != nil {
 		return err
@@ -31,7 +38,38 @@ func runCutover(flags *flag.FlagSet, args []string, output *json.Encoder) error 
 	if err != nil {
 		return err
 	}
-	recovery, err := readCutoverDocument[study.RecoveryEvidence](*recoveryFile)
+	if *files != (scoreFiles{}) {
+		if scored != nil || files.observations == "" || files.labels == "" || files.predictions == "" || files.ledgers == "" {
+			return errors.New("supply all four raw study inputs without --study-report")
+		}
+		info, err := os.Stat(files.ledgers)
+		if err != nil || !info.IsDir() {
+			return errors.New("a readable ledger directory is required")
+		}
+		computed, err := files.score(plan)
+		if err != nil {
+			return err
+		}
+		scored = &computed
+	}
+	register, err := analystFiles.read(plan.Build)
+	if err != nil {
+		return err
+	}
+	var field *study.SiteEvidence
+	if *siteRoot != "" || *pins != "" || *key != "" {
+		raw, code, err := recovery.VerifySite(*siteRoot, *pins, *key, plan.Environment, plan.Build, policy.BinarySHA256)
+		if err != nil {
+			return err
+		}
+		evidence, err := study.ReadJSON[study.SiteEvidence](bytes.NewReader(raw), 1<<20)
+		expected, valid := map[string]int{"verified": 0, "failed": 1, "pending": 2}[evidence.Status]
+		if err != nil || !valid || expected != code {
+			return errors.New("invalid site identity, trust source or verifier response")
+		}
+		field = &evidence
+	}
+	readings, err := readCutoverDocument[study.RecoveryEvidence](*recoveryFile)
 	if err != nil {
 		return err
 	}
@@ -42,12 +80,15 @@ func runCutover(flags *flag.FlagSet, args []string, output *json.Encoder) error 
 			return err
 		}
 	}
-	report, err := study.AssessCutover(plan, *policy, scored, recovery, responses)
+	report, err := study.AssessCutover(plan, *policy, study.CutoverInputs{Report: scored, Recovery: readings, Analysts: responses, Register: register, Field: field})
 	if err != nil {
 		return err
 	}
 	if err := output.Encode(report); err != nil {
 		return err
+	}
+	if report.FieldStatus == "failed" {
+		return errors.New("site evidence failed verification")
 	}
 	if *requireReady && report.Status != "criteria_met" {
 		return errors.New("cutover criteria remain outstanding")

@@ -89,7 +89,7 @@ func decode[T any](raw []byte) (result T, err error) {
 // Scenario names are map keys and are checked separately by AssessCutover.
 func validateEvidenceFields(record any, raw []byte) error {
 	switch record.(type) {
-	case AnalystResult, Observation, RecoveryEvidence:
+	case AnalystResult, Observation, RecoveryEvidence, Label, Prediction, Report, CutoverPolicy:
 	default:
 		return nil
 	}
@@ -98,6 +98,8 @@ func validateEvidenceFields(record any, raw []byte) error {
 		return err
 	}
 	switch record.(type) {
+	case Report:
+		return validateRiskFields(fields["cells"])
 	case AnalystResult:
 		// Zero checks is a measured value. An absent or null count is not.
 		if checks := fields["evidence_checks"]; checks == nil || bytes.Equal(checks, []byte("null")) {
@@ -108,8 +110,15 @@ func validateEvidenceFields(record any, raw []byte) error {
 		if resources := fields["resources"]; resources != nil && !bytes.Equal(resources, []byte("null")) {
 			_, err = evidenceObject(resources)
 		}
-	case RecoveryEvidence:
-		if runs := fields["runs"]; runs != nil {
+	case RecoveryEvidence, CutoverPolicy:
+		group := "runs"
+		if _, policy := record.(CutoverPolicy); policy {
+			if _, err := evidenceObject(fields["normal_risk"]); err != nil {
+				return err
+			}
+			group = "recovery"
+		}
+		if runs := fields[group]; runs != nil {
 			var readings map[string]json.RawMessage
 			if err := json.Unmarshal(runs, &readings); err != nil {
 				return errors.New("invalid recovery runs")

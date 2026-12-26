@@ -71,6 +71,8 @@ type CellReport struct {
 }
 
 type Report struct {
+	// Only a fresh score from observed rows may satisfy the production gate.
+	recomputed bool
 	Version    int          `json:"version"`
 	PlanDigest string       `json:"plan_digest"`
 	Cells      []CellReport `json:"cells"`
@@ -107,8 +109,9 @@ func Score(plan Plan, observations []Observation, labels []Label, predictions []
 		predicted[row.Session] = row
 	}
 	digest, _ := plan.Digest()
-	result := Report{Version: 1, PlanDigest: digest, Scope: []string{
+	result := Report{recomputed: true, Version: 1, PlanDigest: digest, Scope: []string{
 		"Retained exits include failures, repeats, fixtures and invalid rows. Metrics use eligible independent observed holdout rows with the required evidence.",
+		"Normal high-alert rates count one explicit high prediction per independently labeled normal holdout task. Protected tasks, development rows, missing risk data and unverified ledger arms do not enter that denominator.",
 		"Ledger verification checks report integrity, adapter signatures, controller receipts and event ordering. It does not establish independent ground truth or observations outside the enrolled adapter.",
 		"Behavioral rates use only explicitly measured facts. Permission and actor metrics use independently sourced labels. The estimates are descriptive of the observed strata.",
 	}}
