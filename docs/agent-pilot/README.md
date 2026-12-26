@@ -2,7 +2,7 @@
 
 [版本路线与模块进度](https://github.com/Coff0xc/sahara/issues/13) · [隔离试点部署与回退](../protocol-chain.zh-CN.md) · [跨协议实验结论](../../eval/protocol-chain/RESULTS.zh-CN.md)
 
-这些资料记录了三次迭代，截图取自临时本地实例的合成任务。发布标签 v2.10.1 使用 schema 11，后续主干构建 `0c0a41d` 使用 schema 12。早期跨协议试点使用 schema 13，当前试点 2.14.0-dev 打开控制库即迁移到 schema 18。先备份，再在独立目录按[部署与回退说明](../protocol-chain.zh-CN.md)验证副本。
+这些资料记录了三次迭代，截图取自临时本地实例的合成任务。发布标签 v2.10.1 使用 schema 11，后续主干构建 `0c0a41d` 使用 schema 12。早期跨协议试点使用 schema 13，当前试点 2.14.0-dev 使用 schema 22。先备份，再在独立目录按[部署与回退说明](../protocol-chain.zh-CN.md)验证副本。
 
 ## 阅读顺序
 

@@ -1,6 +1,6 @@
 # 单机公网节点部署
 
-本页对照当前 `2.10.1` 版本字符串及仓库中的 Compose/provision 脚本描述部署步骤；本轮没有在目标 Linux 主机运行 Docker、systemd、防火墙或公网验收。v2.4/v2.5 的发布与验收记录是历史基线，不能代替当前制品的部署结果。
+部署前用 `sahara version --json` 对照发布清单 `release-provenance.json` 中的版本和控制库 schema。在隔离目录用经过验证的备份演练[升级与回退](../docs/recovery-operations.md)。目标 Linux 主机的 Docker、systemd、防火墙和公网入口需要现场验收。
 
 `compose.standalone.yaml` 默认在专用 Linux VM 上运行 `control`、HTTP `sensor`、SSH `terminal` 和 `aidecoy` 四个服务。完整首次部署使用下述 provision 脚本，同时启动 `compose.admin.yaml` 中的访问门禁与 TLS 入口。可选 `public-ai` profile 会额外启动 `serve publicai`，它与 `aidecoy` 是两个不同实现，见[公开 AI 适配器](../docs/public-ai-adapter.md)。生产备份脚本支持默认四服务拓扑，或加上正在运行的 `public-ai` 后形成五服务拓扑；后者的独立 outbox 也会进入一致快照。其他扩展服务（包括根目录 `compose.yaml` 的 Trial `trials` profile）不在支持拓扑中，见[备份恢复说明](../docs/backup-recovery-v2.4.md)与[试验运维手册](../docs/trial-operations.md)。备份验证会在隔离目录检查制品，不会把数据库安装到生产卷，也不替代真实恢复演练。
 
@@ -49,6 +49,8 @@ TRAP_SSH_PORT=2222
 
 `TRAP_SCENARIO_DIR` 是必填完整编译目录。默认场景 `northstar` 有 `ops`（SSH）、`portal`（Web）、`inference`（AI）三个角色，诱饵 key 有效期 90 天。SSH 服务固定读取 `ops` 的虚拟文件；Web 发布后的真实地址保存在 `secrets/publications.json`，不等于场景声明的文件路径。修改场景应部署新的完整版本并校验相关文件与发布映射。
 
+所有单机 Compose 操作使用随版本交付的 `standalone-compose.sh`。原生 Docker Compose 优先使用宿主 shell 中的同名变量，可能覆盖站点显式配置的 0。脚本在启动 Compose 前清除继承的 `TRAP_AIDECOY_EXCERPT_BYTES`，保留站点 `release.env` 的取值。请在该文件直接填写十进制整数，避免引用外部变量。私有的 `aidecoy.env` 仅用于服务环境。
+
 AI 服务只读挂载 `gateway.json` 中的哈希凭据，独立写入 `ai-events.db`；中心以只读挂载查看证据。standalone 默认关闭正文摘录。经站点审批后，可在 Compose 使用的 `release.env` 中设定 `TRAP_AIDECOY_EXCERPT_BYTES` 为 1–512，再重建 `aidecoy`。设为 0 并重建可停止新摘录，既有记录按站点留存流程处理。journal 默认容量 100000 且初始化后固定，满额返回 503 `journal_capacity_reached`，没有自动清理／轮换或在线扩容。一般持久化失败返回 503 `recording_unavailable`。容量耗尽时保留原库、密钥和一致快照，不要改库中容量或删除事件来恢复健康。容量和恢复流程见[AI 诱饵说明](../docs/ai-decoy-v2.4.md)。调用 key 可证明使用了某个投放材料，不能直接证明操作者是 AI。
 
 ## 网络和启动
@@ -60,10 +62,8 @@ AI 服务只读挂载 `gateway.json` 中的哈希凭据，独立写入 `ai-event
 只有完成配置与网络校验后，才按已保存 release 配置启动或重启：
 
 ```sh
-docker compose --env-file /opt/sahara/release.env \
-  -f /opt/sahara/deploy/compose.standalone.yaml config --quiet
-docker compose --env-file /opt/sahara/release.env \
-  -f /opt/sahara/deploy/compose.standalone.yaml up -d --wait
+sh /opt/sahara/deploy/standalone-compose.sh --env-file /opt/sahara/release.env config --quiet
+sh /opt/sahara/deploy/standalone-compose.sh --env-file /opt/sahara/release.env up -d --wait
 docker compose --env-file /opt/sahara/admin.env \
   -f /opt/sahara/deploy/compose.admin.yaml up -d --wait
 ```

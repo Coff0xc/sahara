@@ -8,12 +8,19 @@
 go build -o /path/to/sahara ./cmd/sahara
 GOMAXPROCS=4 go run ./eval/capacity \
   -production-binary /path/to/sahara \
-  -production-sessions 100000 \
-  -steady-eps 50 -burst-eps 175 -production-phase 30s \
-  -production-backlog 10000 -production-outage 60s -max-burst-p99 500ms > protected-load.json
+  -production-sessions 100000 -production-workers 24 \
+  -steady-eps 50 -burst-eps 175 -production-phase 60s \
+  -production-backlog 10000 -production-outage 60s \
+  -max-burst-p99 500ms -max-recovery-time 15m > protected-load.json
 ```
 
-上例把突发 P99 预算设为 500 毫秒。设置 `-max-burst-p99` 后，任一未确认到达、缺失的确认延迟样本、管理端读取失败或无样本都会阻断通过。关闭此选项时突发仅用于测量容量。`scheduled_to_worker` 只统计进入工作线程的请求，丢弃数单独核算。`client_queue_peak_by_second` 按预定到达秒分桶，记录投递后的等候数峰值。工作线程的并发领取可能使采样值偏低，实际队满由投递失败单独计数。`drain_ms` 为从流量窗口结束到收到最后一个结果的额外时间。确认吞吐的分母包含这段时间。
+上例使用 24 个并行请求和 96 位客户端队列，把突发 P99 预算设为 500 毫秒，故障至完成对账的预算设为 15 分钟。JSON 的 `scope` 区分回环 TLS 下的模拟故障与纯负载。报告保留并发、阶段时长、目标积压、断线时长和配置的预算。预算为零表示该数值不设限。
+
+三段流量现在默认都必须完整确认，且应有完整的延迟样本、有效管理读数和零检查点错误。每次指标采样都检查副本就绪及两卷 WAL 和检查点指标，概览与工作流读取也校验响应内容。即使省略 `-max-burst-p99`，突发期间丢弃或拒收仍会使演练返回非零并记录 `passed=false`。
+
+旧版省略突发预算即可探索容量。现在须显式指定 `-production-measure-burst`，同时省略 `-max-burst-p99`。探索模式只豁免突发阶段的队满丢弃与可重试拒收，完成测量返回零，其他失败仍返回非零。探索结果始终标记 `measurement_only=true` 和 `passed=false`。自动验收应同时检查退出码为零与 `passed=true`。
+
+`scheduled_to_worker` 只统计进入工作线程的请求，丢弃数单独核算。`client_queue_peak_by_second` 按预定到达秒分桶，记录投递后的等候数峰值。工作线程的并发领取可能使采样值偏低，实际队满由投递失败单独计数。`drain_ms` 为从流量窗口结束到收到最后一个结果的额外时间。确认吞吐的分母包含这段时间。
 
 同口径比较两个二进制时可添加 `-production-load-only`。该模式仍做接纳记录对账，省去故障演练。
 
@@ -37,6 +44,7 @@ GOMAXPROCS=4 go run ./eval/capacity \
 2. 两个节点在断线窗口内写入合成观测并重开持久队列。演练从默认 30 秒到 30 分钟使用同一流程。将 `-production-outage 30m` 传给程序可执行半小时断线验收。
 3. 强制结束控制进程，隔离原主库目录，保留副本 WAL，并从副本恢复到空目录。扫描恢复库的审计和加密证据。对账此前确认的 ID，并核对请求指纹与密文摘要。边界处可能已有完整提交，只接受内容匹配的记录。
 4. 重新配对新副本，两个节点补传，重放一条失去回应的已确认记录，然后确认一个新的实时事件。报告从断线到最终对账的 RTO、从着手恢复到对账的时间、补传吞吐、此前确认缺失、持久入队缺失、重复行及内容不符。任一数据完整性差异都会使演练失败。
+5. 记录上述 RTO 后停止控制进程，单独从重新配对的副本恢复到另一个空目录。再次检查全部证据可解密、审计链完整、事件 ID、请求指纹和密文摘要匹配。只有全部通过才会写入 `post_replay_replica_verified=true`。这次独立复验的耗时记为 `post_replay_replica_verify_ms`，单独列出，避免扩大前一次故障恢复时间。
 
 这个演练模拟卷路径不可达、进程被杀和主库丢失。物理断电、两卷同时故障和真实 WAN 需要单独验证。
 

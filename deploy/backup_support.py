@@ -18,6 +18,8 @@ class BackupError(Exception):
     """Messages are fixed status codes; never include paths, payloads or secrets."""
 
 
+# The release builder checks this ceiling against the shipped executable.
+MAX_CONTROL_SCHEMA = 22
 CORE_SERVICES = frozenset({"sensor", "terminal", "aidecoy", "control"})
 OPTIONAL_SERVICES = frozenset({"public-ai"})
 DATABASES = {
@@ -161,9 +163,17 @@ def db_summary(path: Path, service: str) -> dict:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
         if service == "control":
-            require(1 <= version <= 8 and {"audit", "events", "nodes"} <= tables, "unsupported_control_schema")
+            require(1 <= version <= MAX_CONTROL_SCHEMA and {"audit", "events", "nodes"} <= tables, "unsupported_control_schema")
             if version >= 8:
                 require("node_evidence_key_history" in tables, "missing_evidence_key_history")
+            # Earlier development branches reused schema numbers. Check the
+            # merged schema's required stores only once that layout is mandatory.
+            if version >= 22:
+                require({
+                    "requests", "event_evidence", "recovery_pair", "siem_stream", "siem_offsets",
+                    "credential_links", "workflow_revision", "workflow_handoff_revocations",
+                    "investigation_cases", "investigation_case_advisory_reviews",
+                } <= tables, "incomplete_control_schema")
             counts = {name: db.execute("SELECT count(*) FROM " + name).fetchone()[0] for name in ("audit", "events", "nodes")}
         elif service == "aidecoy":
             require({"journal_meta", "journal_events"} <= tables, "unsupported_ai_schema")

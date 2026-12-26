@@ -126,6 +126,22 @@ class BackupTests(unittest.TestCase):
             writer.commit()
         self.assertEqual(support.db_summary(path, "control")["user_version"], 8)
 
+    def test_old_layout_cannot_impersonate_merged_or_future_control_schema(self):
+        path = self.root / "control.db"
+        with closing(sqlite3.connect(path)) as writer:
+            writer.executescript("""
+                CREATE TABLE audit(id);
+                CREATE TABLE events(id);
+                CREATE TABLE nodes(id);
+                CREATE TABLE node_evidence_key_history(node_id);
+                PRAGMA user_version=22;
+            """)
+            with self.assertRaisesRegex(support.BackupError, "incomplete_control_schema"):
+                support.db_summary(path, "control")
+            writer.execute(f"PRAGMA user_version={support.MAX_CONTROL_SCHEMA + 1}")
+            with self.assertRaisesRegex(support.BackupError, "unsupported_control_schema"):
+                support.db_summary(path, "control")
+
     def test_outbox_without_evidence_does_not_claim_key_pairing(self):
         for observations in (0, 3):
             result = verify.outbox_result(

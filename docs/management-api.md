@@ -1,6 +1,6 @@
 # 控制端管理与内部 API（当前实现）
 
-本文依据当前 Go 路由与 handler 整理控制端接口，版本基线为 internal/control.Version（2.10.1）。路由注册见 internal/control/server.go；额外路由实现在 source_rules.go、ssh_lifecycle.go、operations.go、aidecoy.go、scenario_deployments.go。请求字段和响应语义以当前源码为准，不构成长期兼容承诺。
+本文依据当前 Go 路由与 handler 整理控制端接口，版本基线为 `2.14.0-dev`。路由注册见 internal/control/server.go。额外路由实现在 source_rules.go、ssh_lifecycle.go、operations.go、aidecoy.go、scenario_deployments.go。请求字段和响应语义以当前源码为准，不构成长期兼容承诺。
 
 Schema 12 增加了场景期望部署与节点加载报告表。管理员可以通过 API 按已登记节点分配版本/摘要；管理台“场景部署”页提供只读 desired/reported/applied/lifecycle 状态和刷新。UI 不提供分配、撤销或清理写操作，`verified` 仍不可用。
 
@@ -180,7 +180,7 @@ v2.12.0 开发版在会话分析、调查包、事件导出和告警列表中提
 
 `GET /api/v1/sessions/{id}/analysis` provides retained task events, event and session identifiers, sensor identity, permission-risk rule version and scenario version where available. A verified edge requires retained issuance and redemption records. A shared-source session appears as a weak association and never supplies an upstream event. The signed investigation report preserves this provenance and rule version. The workspace downloads the original signed response only while the originating view remains active. Verify the report with `sahara verify-report` and the original center audit configuration.
 
-The current development branch uses schema 19 for event-level credential links, workflow summary revisions and optional control replica pairing. Schema 17 introduces the retained ECS sequence and schema 18 adds notification grouping, rate accounting and delivery measurements. For the tested return to schema 15, use the [verified terminal export](recovery-operations.md) after quiescing all writers. The v2.14 milestone introduced schema 16 and retained risk-assessment coverage under `overview.coverage`. The v2.13 development build advances the database to schema 15 for immutable workflow releases. Use the matching version to open an upgraded database. Scenario rollback changes the assigned revision and is separate from database restore.
+The current development branch uses schema 22. It reconciles two earlier schema 19 layouts and retains event-level credential links, workflow summary revisions, signed cases and optional control replica pairing. Schema 17 introduces the retained ECS sequence and schema 18 adds notification grouping, rate accounting and delivery measurements. For the tested return to schema 15, use the [verified terminal export](recovery-operations.md) after quiescing all writers. The v2.14 milestone introduced schema 16 and retained risk-assessment coverage under `overview.coverage`. The v2.13 development build advances the database to schema 15 for immutable workflow releases. Use the matching version to open an upgraded database. Scenario rollback changes the assigned revision and is separate from database restore.
 
 ## 凭据调查与记录状态
 

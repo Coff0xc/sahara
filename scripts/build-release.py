@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import tarfile
@@ -99,6 +100,9 @@ def candidate_metadata(source, binary, expected_version):
     if expected_version and version != expected_version:
         raise ValueError(f"candidate version {version} differs from tag version {expected_version}")
     validate_readmes(source, metadata)
+    support = runpy.run_path(str(source / "deploy" / "backup_support.py"))
+    if support.get("MAX_CONTROL_SCHEMA") != schema:
+        raise ValueError("production backup control schema differs from the binary")
     return metadata
 
 

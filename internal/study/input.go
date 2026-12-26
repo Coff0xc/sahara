@@ -74,10 +74,69 @@ func decode[T any](raw []byte) (result T, err error) {
 	if err = canonical.ValidateUniqueJSONKeys(raw); err != nil {
 		return result, errors.New("ambiguous or invalid study JSON")
 	}
+	if err = validateEvidenceFields(result, raw); err != nil {
+		return result, err
+	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	err = decoder.Decode(&result)
 	return result, err
+}
+
+// encoding/json matches struct fields case-insensitively, including Unicode
+// aliases. Require the lower-case ASCII spelling used by evidence records so
+// distinct JSON keys cannot overwrite provenance, consent or measurements.
+// Scenario names are map keys and are checked separately by AssessCutover.
+func validateEvidenceFields(record any, raw []byte) error {
+	switch record.(type) {
+	case AnalystResult, Observation, RecoveryEvidence:
+	default:
+		return nil
+	}
+	fields, err := evidenceObject(raw)
+	if err != nil {
+		return err
+	}
+	switch record.(type) {
+	case AnalystResult:
+		// Zero checks is a measured value. An absent or null count is not.
+		if checks := fields["evidence_checks"]; checks == nil || bytes.Equal(checks, []byte("null")) {
+			return errors.New("missing analyst evidence_checks")
+		}
+		_, err = evidenceObject(fields["choice"])
+	case Observation:
+		if resources := fields["resources"]; resources != nil && !bytes.Equal(resources, []byte("null")) {
+			_, err = evidenceObject(resources)
+		}
+	case RecoveryEvidence:
+		if runs := fields["runs"]; runs != nil {
+			var readings map[string]json.RawMessage
+			if err := json.Unmarshal(runs, &readings); err != nil {
+				return errors.New("invalid recovery runs")
+			}
+			for _, reading := range readings {
+				if _, err := evidenceObject(reading); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return err
+}
+
+func evidenceObject(raw []byte) (map[string]json.RawMessage, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return nil, errors.New("expected an evidence object")
+	}
+	for name := range fields {
+		for _, r := range name {
+			if r != '_' && (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+				return nil, errors.New("noncanonical evidence field name")
+			}
+		}
+	}
+	return fields, nil
 }
 
 func ValidateObservations(plan Plan, rows []Observation) error {

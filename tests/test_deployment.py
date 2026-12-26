@@ -97,6 +97,11 @@ def compose(project, env_file, compose_file, *args, override=None, check=True):
         "-f",
         str(ROOT / "deploy" / compose_file),
     ]
+    if compose_file == "compose.standalone.yaml":
+        command = [
+            "sh", str(ROOT / "deploy" / "standalone-compose.sh"),
+            "--env-file", str(env_file), "-p", project,
+        ]
     if override:
         command.extend(["-f", str(override)])
     result = subprocess.run(  # noqa: S603 - argv contains only generated test fixtures.
@@ -761,7 +766,8 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
 
 
 async def test_standalone_role_credentials_and_health(monkeypatch):
-    monkeypatch.delenv("TRAP_AIDECOY_EXCERPT_BYTES", raising=False)
+    # A previous site's shell must not silently enable excerpts for this site.
+    monkeypatch.setenv("TRAP_AIDECOY_EXCERPT_BYTES", "256")
     project = "sahara-single-it-" + secrets.token_hex(4)
     directory = ROOT / "artifacts" / project
     directory.mkdir(parents=True, mode=0o700)

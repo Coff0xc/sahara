@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reconcile independent receipt IDs against an offline Sahara center backup."""
+"""Reconcile independent receipts against an offline Sahara center backup."""
 
 import argparse
 import contextlib
@@ -11,9 +11,10 @@ import sys
 import uuid
 from pathlib import Path
 
-MAX_LEDGER_BYTES = 16 << 20
+MAX_LEDGER_BYTES = 32 << 20
 STATES = ("checkpointed", "queued", "acknowledged", "refused")
 PENDING_SOURCE = re.compile(r"[a-z][a-z0-9_-]{0,47}", re.ASCII)
+DIGEST = re.compile(r"[0-9a-f]{64}", re.ASCII)
 
 
 def unique_object(pairs):
@@ -29,13 +30,13 @@ def read_receipts(path):
     with path.open("rb") as stream:
         raw = stream.read(MAX_LEDGER_BYTES + 1)
     if len(raw) > MAX_LEDGER_BYTES:
-        raise ValueError("receipt ledger exceeds 16 MiB")
+        raise ValueError("receipt ledger exceeds 32 MiB")
     value = json.loads(raw, object_pairs_hook=unique_object)
     if (
         not isinstance(value, dict)
         or set(value) != {"version", "scope", "receipts", "pending_sources"}
         or type(value["version"]) is not int
-        or value["version"] != 1
+        or value["version"] not in (1, 2)
         or value["scope"] not in ("lab", "site")
     ):
         raise ValueError("invalid receipt ledger header")
@@ -56,12 +57,19 @@ def read_receipts(path):
         raise ValueError("ledger must contain 1 to 100000 receipts")
     expected = {}
     for index, row in enumerate(receipts, 1):
-        if (
-            not isinstance(row, dict)
-            or set(row) != {"event_id", "state"}
-            or row["state"] not in STATES
-        ):
+        if not isinstance(row, dict) or row.get("state") not in STATES:
             raise ValueError(f"invalid receipt on row {index}")
+        keys = {"event_id", "state"}
+        if value["version"] == 2 and row["state"] != "refused":
+            keys.update(("request_sha256", "evidence_sha256"))
+            for key in ("request_sha256", "evidence_sha256"):
+                digest = row.get(key)
+                if key == "evidence_sha256" and digest is None:
+                    continue
+                if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+                    raise ValueError(f"invalid {key} on row {index}")
+        if set(row) != keys:
+            raise ValueError(f"invalid receipt fields on row {index}")
         event = row["event_id"]
         if (
             not isinstance(event, str)
@@ -70,10 +78,16 @@ def read_receipts(path):
             or event in expected
         ):
             raise ValueError(f"invalid or duplicate event ID on row {index}")
-        expected[event] = row["state"]
-    if all(state == "refused" for state in expected.values()):
+        expected[event] = row
+    if all(row["state"] == "refused" for row in expected.values()):
         raise ValueError("ledger needs at least one admitted receipt")
-    return value["scope"], expected, sorted(pending), hashlib.sha256(raw).hexdigest()
+    return (
+        value["version"],
+        value["scope"],
+        expected,
+        sorted(pending),
+        hashlib.sha256(raw).hexdigest(),
+    )
 
 
 @contextlib.contextmanager
@@ -94,11 +108,42 @@ def center_snapshot(path):
         yield database, schema
 
 
-def reconcile(ledger, snapshot):
-    scope, expected, pending, sha256 = read_receipts(ledger)
+def content_failures(database, event, receipt):
+    requests = database.execute(
+        "SELECT fingerprint FROM requests WHERE event_id=? LIMIT 2", (event,)
+    ).fetchall()
+    evidence = database.execute(
+        "SELECT sealed FROM event_evidence WHERE event_id=? LIMIT 2", (event,)
+    ).fetchall()
+    if receipt["state"] == "refused":
+        if requests or evidence:
+            yield "refused_content_present"
+        return
+    if requests != [(receipt["request_sha256"],)]:
+        yield "request_fingerprint_mismatch"
+    digest = receipt["evidence_sha256"]
+    if digest is None:
+        if evidence:
+            yield "unexpected_evidence"
+    elif not evidence:
+        yield "missing_evidence"
+    elif (
+        len(evidence) != 1
+        or not isinstance(evidence[0][0], str)
+        or not evidence[0][0]
+        or hashlib.sha256(evidence[0][0].encode("utf-8")).hexdigest() != digest
+    ):
+        yield "evidence_digest_mismatch"
+
+
+def reconcile(ledger, snapshot, *, require_content=False):
+    version, scope, expected, pending, sha256 = read_receipts(ledger)
+    if require_content and version != 2:
+        raise ValueError("content verification requires a version 2 ledger")
     counts = {state: {"expected": 0, "present": 0, "missing": 0, "unknown": 0} for state in STATES}
     report = {
-        "version": 1,
+        "version": version,
+        "verification": "content" if version == 2 else "ids_only",
         "scope": scope,
         "ledger_sha256": sha256,
         "status": "pending",
@@ -106,38 +151,54 @@ def reconcile(ledger, snapshot):
         "counts": counts,
         "pending_sources": pending,
         "violations": [],
+        "violation_counts": {},
         "anomalies": [],
     }
-    for state in expected.values():
-        counts[state]["expected"] += 1
+    for row in expected.values():
+        counts[row["state"]]["expected"] += 1
     if snapshot is None or not snapshot.exists():
         pending.append("center_snapshot")
         for bucket in counts.values():
             bucket["unknown"] = bucket["expected"]
         return report
 
-    violations = set()
+    violations = report["violation_counts"]
     with center_snapshot(snapshot) as (database, schema):
         report["snapshot_schema"] = schema
-        for event, state in expected.items():
+        if version == 2:
+            tables = set(
+                database.execute(
+                    "SELECT name FROM sqlite_schema WHERE type='table' "
+                    "AND name IN ('requests','event_evidence')"
+                )
+            )
+            if tables != {("requests",), ("event_evidence",)}:
+                raise ValueError("center snapshot lacks request or evidence inventory")
+        for event, receipt in expected.items():
+            state = receipt["state"]
             matching = len(
                 database.execute("SELECT id FROM events WHERE id=? LIMIT 2", (event,)).fetchall()
             )
             bucket = counts[state]
             bucket["present" if matching else "missing"] += 1
             if matching > 1:
-                failure = "duplicate_snapshot_id"
+                failures = ["duplicate_snapshot_id"]
             elif matching and state == "refused":
-                failure = "refused_event_present"
+                failures = ["refused_event_present"]
             elif not matching and state in ("checkpointed", "queued"):
-                failure = "durable_event_missing"
+                failures = ["durable_event_missing"]
             elif not matching and state == "acknowledged":
-                failure = "acknowledged_event_missing"
+                failures = ["acknowledged_event_missing"]
+            elif version == 2:
+                failures = content_failures(database, event, receipt)
             else:
                 continue
-            violations.add(failure)
-            if len(report["anomalies"]) < 20:
-                report["anomalies"].append({"event_id": event, "state": state, "reason": failure})
+            for failure in failures:
+                violations[failure] = violations.get(failure, 0) + 1
+                if len(report["anomalies"]) < 20:
+                    report["anomalies"].append(
+                        {"event_id": event, "state": state, "reason": failure}
+                    )
     report["violations"] = sorted(violations)
     report["status"] = "failed" if violations else ("pending" if pending else "verified")
     return report
@@ -154,9 +215,12 @@ def main():
     parser.add_argument(
         "--snapshot", type=Path, help="closed control database created with sahara backup"
     )
+    parser.add_argument(
+        "--require-content", action="store_true", help="reject legacy ID-only ledgers"
+    )
     args = parser.parse_args()
     try:
-        report = reconcile(args.receipts, args.snapshot)
+        report = reconcile(args.receipts, args.snapshot, require_content=args.require_content)
     except (OSError, ValueError, RecursionError, sqlite3.Error) as err:
         print(f"invalid recovery evidence: {err}", file=sys.stderr)
         return 2

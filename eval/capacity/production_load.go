@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -201,13 +202,11 @@ func (r *productionRig) readWhileLoaded(ctx context.Context) map[string]producti
 				if ctx.Err() != nil {
 					return
 				}
-				if err != nil || status != http.StatusOK {
+				elapsed := time.Since(begin)
+				if err != nil || status != http.StatusOK || !validManagementRead(endpoint.name, data, checkpoint) {
 					failures++
 				} else {
-					samples = append(samples, time.Since(begin))
-					if checkpoint != nil {
-						checkpoint.record(data)
-					}
+					samples = append(samples, elapsed)
 				}
 				select {
 				case <-ctx.Done():
@@ -243,27 +242,66 @@ type checkpointSample struct {
 	Errors        uint64 `json:"checkpoint_errors_total"`
 }
 
-func (s *checkpointSample) record(raw []byte) {
+func validManagementRead(endpoint string, data []byte, checkpoint *checkpointSample) bool {
+	switch endpoint {
+	case "metrics":
+		return checkpoint != nil && checkpoint.record(data)
+	case "overview":
+		var overview struct {
+			Coverage struct {
+				Events int `json:"events_retained"`
+			} `json:"coverage"`
+		}
+		return json.Unmarshal(data, &overview) == nil && overview.Coverage.Events > 0
+	case "workflow":
+		var page struct {
+			Items []struct {
+				Session string `json:"session_id"`
+			} `json:"items"`
+			More *bool `json:"has_more"`
+		}
+		if json.Unmarshal(data, &page) != nil || page.Items == nil || page.More == nil {
+			return false
+		}
+		for _, item := range page.Items {
+			if item.Session == "" {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func (s *checkpointSample) record(raw []byte) bool {
+	// Require all protected-volume gauges in each scrape. Missing values
+	// must not inherit a healthy reading from an earlier sample.
+	var ready uint64
+	required := map[string]*uint64{
+		`sahara_control_wal_frames{volume="primary"}`:                &s.PrimaryLog,
+		`sahara_control_wal_frames{volume="replica"}`:                &s.ReplicaLog,
+		`sahara_control_checkpoint_pending_frames{volume="primary"}`: &s.PrimaryFrames,
+		`sahara_control_checkpoint_pending_frames{volume="replica"}`: &s.ReplicaFrames,
+		"sahara_control_checkpoint_errors_total":                     &s.Errors,
+		"sahara_control_replica_ready":                               &ready,
+	}
+	seen := 0
 	for row := range strings.SplitSeq(string(raw), "\n") {
 		name, value, found := strings.Cut(row, " ")
 		if !found {
 			continue
 		}
-		n, err := strconv.ParseUint(value, 10, 64)
-		if err != nil {
+		target, tracked := required[name]
+		if !tracked {
 			continue
 		}
-		switch name {
-		case `sahara_control_wal_frames{volume="primary"}`:
-			s.PrimaryLog = max(s.PrimaryLog, n)
-		case `sahara_control_wal_frames{volume="replica"}`:
-			s.ReplicaLog = max(s.ReplicaLog, n)
-		case `sahara_control_checkpoint_pending_frames{volume="primary"}`:
-			s.PrimaryFrames = max(s.PrimaryFrames, n)
-		case `sahara_control_checkpoint_pending_frames{volume="replica"}`:
-			s.ReplicaFrames = max(s.ReplicaFrames, n)
-		case "sahara_control_checkpoint_errors_total":
-			s.Errors = max(s.Errors, n)
+		n, err := strconv.ParseUint(value, 10, 64)
+		if err != nil || target == nil {
+			return false
 		}
+		*target = max(*target, n)
+		required[name] = nil
+		seen++
 	}
+	return seen == len(required) && ready == 1
 }

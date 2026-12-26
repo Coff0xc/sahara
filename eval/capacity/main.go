@@ -327,8 +327,8 @@ func main() {
 	pressureCount := flag.Int("pressure", 0, "use only the loopback pressure test with this many rejected inputs (10000 to 100000)")
 	production := productionFlags()
 	flag.Parse()
-	if production.LoadOnly && production.Binary == "" {
-		fmt.Fprintln(os.Stderr, "-production-load-only requires -production-binary")
+	if (production.LoadOnly || production.MeasureBurst) && production.Binary == "" {
+		fmt.Fprintln(os.Stderr, "production load and burst modes require -production-binary")
 		os.Exit(2)
 	}
 	if production.Binary != "" {

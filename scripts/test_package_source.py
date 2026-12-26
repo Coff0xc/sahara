@@ -31,6 +31,25 @@ GIT = shutil.which("git")
 
 
 class ReleaseReadmeTests(unittest.TestCase):
+    def test_backup_schema_ceiling_must_match_built_candidate(self):
+        identity = {"version": "2.14.0-dev", "control_schema": 22}
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root)
+            (source / "deploy").mkdir()
+            helper = source / "deploy" / "backup_support.py"
+            for name in ("README.md", "README_ZH.md"):
+                (source / name).write_text("**Candidate 2.14.0-dev** uses schema 22.\n", encoding="utf-8")
+            for ceiling in (8, 22, 23):
+                helper.write_text(f"MAX_CONTROL_SCHEMA = {ceiling}\n", encoding="utf-8")
+                with self.subTest(ceiling=ceiling), mock.patch.object(
+                    release, "run", side_effect=[json.dumps(identity), "sahara 2.14.0-dev"]
+                ):
+                    if ceiling == 22:
+                        self.assertEqual(release.candidate_metadata(source, "sahara", None), identity)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "production backup"):
+                            release.candidate_metadata(source, "sahara", None)
+
     def test_stale_schema_or_version_in_either_readme_blocks_candidate(self):
         identity = {"version": "2.14.0-dev", "control_schema": 22}
         header = "**Candidate 2.14.0-dev** uses schema 22.\n"

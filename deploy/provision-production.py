@@ -111,7 +111,7 @@ def main():
         save(node_env, "# Replaced with registered credentials before sensors start.\n")
     release_env = root / "release.env"
     atomic_write(release_env, f"SAHARA_IMAGE={args.image}\nTRAP_HUB_ENV_FILE={hub}\nTRAP_NODE_ENV_FILE={node_env}\nTRAP_AI_ENV_FILE={ai_env}\nTRAP_SCENARIO_DIR={scene}\nTRAP_NODE_ID=public-01\nTRAP_SSH_PORT=2222\nTRAP_HTTP_PORT=80\n")
-    compose = ["docker", "compose", "--env-file", str(release_env), "-f", str(deploy / "compose.standalone.yaml")]
+    compose = ["sh", str(deploy / "standalone-compose.sh"), "--env-file", str(release_env)]
     run(*compose, "config", "--quiet")
     run(*compose, "up", "-d", "--wait", "control", "aidecoy")
     token = env(hub)["TRAP_ADMIN_TOKEN"]

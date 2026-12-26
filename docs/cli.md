@@ -35,11 +35,11 @@ sahara COMMAND [SUBCOMMAND] [FLAGS] [POSITIONAL_ARGUMENTS]
 
 ```text
 sahara help
-sahara version
+sahara version [--json]
 sahara init [--output FILE]
 ```
 
-`version` 只打印版本。`init` 的 `--output` 默认 `.env`，不接受位置参数。它创建密钥和初始部署环境文件，不注册节点或启动服务；目标存在则失败。新文件独占创建，父目录按 `0700`、文件按 `0600` 创建，受平台权限语义影响。stdout 不包含秘密值。
+`version` 默认打印版本，`version --json` 输出 `version` 和 `control_schema`，供部署前与发布清单核对。`init` 的 `--output` 默认 `.env`，不接受位置参数。它创建密钥和初始部署环境文件，不注册节点或启动服务；目标存在则失败。新文件独占创建，父目录按 `0700`、文件按 `0600` 创建，受平台权限语义影响。stdout 不包含秘密值。
 
 ## 服务命令
 

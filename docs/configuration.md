@@ -137,7 +137,7 @@ outbox-verify 命令也通过进程环境直接读取已在统一表出现的 TR
 
 ## aidecoy 命令行专用默认值
 
-sahara serve aidecoy 不经通用 serve role 和统一配置 loader；它使用 CLI flags：--host 默认 127.0.0.1，--port 默认 9083，--gateway 必填，--state-dir 默认 data，--max-events 默认 100000，--excerpt-bytes 默认 0（关闭摘录）。端口需在 1–65535；max-events 和 excerpt-bytes 会传给 journal/handler。TRAP_AIDECOY_EVIDENCE_KEY 与可选 TRAP_AIDECOY_TRUSTED_PROXY 仍来自进程环境。单机 Compose 将其 `--env-file` 中的 `TRAP_AIDECOY_EXCERPT_BYTES`（默认 0，范围 0–512）传为启动参数。不要把 AI journal 的本地状态路径与控制端 TRAP_STATE_DIR 混为一谈。
+sahara serve aidecoy 不经通用 serve role 和统一配置 loader；它使用 CLI flags：--host 默认 127.0.0.1，--port 默认 9083，--gateway 必填，--state-dir 默认 data，--max-events 默认 100000，--excerpt-bytes 默认 0（关闭摘录）。端口需在 1–65535；max-events 和 excerpt-bytes 会传给 journal/handler。TRAP_AIDECOY_EVIDENCE_KEY 与可选 TRAP_AIDECOY_TRUSTED_PROXY 仍来自进程环境。单机部署通过 [standalone-compose.sh](../deploy/standalone-compose.sh) 清除宿主机继承的同名变量，从站点 `release.env` 读取 `TRAP_AIDECOY_EXCERPT_BYTES`（默认 0，范围 0–512）并传为启动参数。直接使用 Docker Compose 时宿主 shell 的值优先。不要把 AI journal 的本地状态路径与控制端 TRAP_STATE_DIR 混为一谈。
 
 角色启动前检查必需密钥、节点/sensor ID 组合、TLS 文件配对、监听端口冲突、远端 HTTP 限制及磁盘阈值。`ai-backup`、`ai-migrate`、`ai-verify` 从进程环境读取 `TRAP_AIDECOY_EVIDENCE_KEY`，不读配置目录 `.env`。Compose 端口映射、管理入口和部署边界见 [README](../README.md) 与 [架构说明](architecture.md)。
 

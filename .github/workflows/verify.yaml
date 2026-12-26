@@ -72,6 +72,11 @@ jobs:
           go run ./eval/capacity -production-binary "$PWD/dist/sahara-linux-amd64" \
             -production-sessions 50 -steady-eps 10 -burst-eps 20 -production-phase 3s \
             -production-backlog 20 -production-outage 0s -max-burst-p99 3s | tee "$RUNNER_TEMP/protected-load.json"
+          jq -e '.passed == true and .measurement_only == false and
+            .scope == "loopback_tls_simulated_replica_loss" and
+            .recovery.post_replay_replica_verified == true and
+            .recovery.verified_evidence_after_replay > .recovery.verified_evidence_before_replay and
+            .recovery.durably_queued == .recovery.replayed' "$RUNNER_TEMP/protected-load.json"
       - name: Replay offline history, policies, and signed case evidence
         run: |
           set -euo pipefail
@@ -215,6 +220,8 @@ jobs:
           fi
           sudo unshare --net --fork bash eval/deploy-acceptance/check-egress.sh
       - run: uv run --locked --extra dev playwright install --with-deps chromium
+      - name: Bilingual investigation packet and scoring regression
+        run: uv run --locked --extra dev pytest eval/study/test_analyst_browser.py
       - name: Two-node TLS, outage, and management gateway acceptance
         run: |
           results="$RUNNER_TEMP/compose-acceptance.xml"

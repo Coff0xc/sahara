@@ -11,11 +11,16 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
 import urllib.request
 import uuid
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy"))
+from backup_support import snapshot
 
 
 LAB_ENV = {name: value for name, value in os.environ.items() if not name.upper().startswith("TRAP_")}
@@ -77,13 +82,15 @@ def center(binary, lab, state, *, replica=None):
 
 def record(root, token, index):
     event = str(uuid.uuid5(uuid.NAMESPACE_URL, f"sahara-recovery-test/{index}"))
-    reply = request(root, "/internal/v1/interact", token, {
+    observation = {
         "event_id": event, "sensor_id": "rollback-lab-http", "session_key": f"{index:064x}",
         "peer_ref": "a" * 24, "transport": "http", "target": "root", "method": "GET",
         "signals": [], "canary": "", "respond": True, "evidence": "",
-    })
+    }
+    encoded = json.dumps(observation, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode()
+    reply = request(root, "/internal/v1/interact", token, observation)
     require(reply["status"] == 200 and bool(reply["session_id"]), "synthetic visit was not acknowledged")
-    return event
+    return event, hashlib.sha256(encoded).hexdigest(), reply
 
 
 def env_values(raw):
@@ -101,8 +108,11 @@ def inventory(database):
 def capture_receipts(directory, receipts):
     directory.mkdir(mode=0o700)
     (directory / "receipts.json").write_text(json.dumps({
-        "version": 1, "scope": "lab", "pending_sources": [],
-        "receipts": [{"event_id": event, "state": state} for event, state in receipts],
+        "version": 2, "scope": "lab", "pending_sources": [],
+        "receipts": [
+            {"event_id": event, "state": state, "request_sha256": digest, "evidence_sha256": None}
+            for (event, digest, _), state in receipts
+        ],
     }, sort_keys=True) + "\n", encoding="utf-8")
 
 
@@ -117,10 +127,12 @@ def rehearse(previous, current, lab, capture=None):
             "id": "rollback-lab", "label": "Synthetic rollback fixture", "control_url": origin,
         })
         token = env_values(created["deployment_env"])["TRAP_SENSOR_TOKEN"]
-        before = record(origin, token, 1)
+        checkpoint_receipt = record(origin, token, 1)
+        before = checkpoint_receipt[0]
         checkpoint_at = time.monotonic()
         invoke(previous, lab, "backup", "--state-dir", original, checkpoint)
-        after_snapshot = record(origin, token, 2)
+        snapshot_receipt = record(origin, token, 2)
+        after_snapshot = snapshot_receipt[0]
     invoke(previous, lab, "backup", "--state-dir", original, upgrade_input)
     old_version, old_events = inventory(checkpoint)
     require(old_events == {before}, "rollback checkpoint has an unexpected record set")
@@ -141,8 +153,14 @@ def rehearse(previous, current, lab, capture=None):
     require(hashlib.sha256(upgrade_input.read_bytes()).digest() == source_digest,
             "upgrade changed its source checkpoint")
     with center(current, lab, upgraded, replica=lab / 'secondary.db') as origin:
-        after_upgrade = record(origin, token, 3)
+        upgrade_receipt = record(origin, token, 3)
+        after_upgrade = upgrade_receipt[0]
         upgrade_ready_ms = round((time.monotonic() - upgrade_started) * 1000)
+        # Exercise the same WAL-aware snapshot path as the standalone backup service.
+        online = lab / "online.db"
+        summary = snapshot(upgraded / "control.db", online, "control")
+        require(summary["user_version"] == new_version and summary["counts"]["events"] == 3,
+                "production snapshot differs from the active control database")
         cutover_started = time.monotonic()
     state_file = upgraded / "control.db"
     _, before_rollback = inventory(state_file)
@@ -160,7 +178,9 @@ def rehearse(previous, current, lab, capture=None):
     require(not (wrong / "control.db").exists(), "wrong-key restore installed a database")
 
     receipts = [
-        (before, "checkpointed"), (after_snapshot, "acknowledged"), (after_upgrade, "acknowledged"),
+        (checkpoint_receipt, "checkpointed"),
+        (snapshot_receipt, "acknowledged"),
+        (upgrade_receipt, "acknowledged"),
     ]
     rollback_start = time.monotonic()
     native, exported = lab / "final-native.db", lab / "terminal-v15.db"
@@ -178,13 +198,21 @@ def rehearse(previous, current, lab, capture=None):
     require(version == old_version and restored_events == before_rollback, "rollback lost acknowledgements")
     with center(previous, lab, rollback) as origin:
         require(request(origin, "/api/v1/audit", admin)["valid"], "restored audit did not verify")
-        require(record(origin, token, 2) == after_snapshot and record(origin, token, 3) == after_upgrade,
-                "restored requests did not preserve idempotent replies")
+        for index, (receipt, _) in enumerate(receipts, 1):
+            require(record(origin, token, index) == receipt, "restored request changed its idempotent reply")
         require(inventory(rollback / "control.db")[1] == before_rollback, "retries changed retained events")
-        resumed = record(origin, token, 4)
+        resumed, _, _ = record(origin, token, 4)
         require(inventory(rollback / "control.db")[1] == before_rollback | {resumed}, "restored center did not accept the original node")
         rollback_ready_ms = round((time.monotonic() - rollback_start) * 1000)
         cutover_rto_ms = round((time.monotonic() - cutover_started) * 1000)
+    restored = lab / "restored-online"
+    invoke(current, lab, "restore", "--state-dir", restored, online)
+    invoke(current, lab, "verify-audit", "--state-dir", restored)
+    require(inventory(restored / "control.db") == (new_version, before_rollback),
+            "restoring the production snapshot lost acknowledged events")
+    projected = lab / "projected.db"
+    require(snapshot(rollback / "control.db", projected, "control")["user_version"] == old_version,
+            "production snapshot rejected the rollback schema")
     if capture is not None:
         capture_receipts(capture / "checkpoint", receipts)
         shutil.copyfile(checkpoint, capture / "checkpoint" / "control.db")
@@ -199,6 +227,8 @@ def rehearse(previous, current, lab, capture=None):
         "schema_to": new_version,
         "candidate_identity": identity,
         "upgrade_source_unchanged": True,
+        "production_snapshot_restored": True,
+        "rollback_replies_matched": len(receipts),
         "upgrade_wrong_key_rejected": True,
         "retained_at_checkpoint": len(old_events),
         "retained_at_rollback": len(restored_events),

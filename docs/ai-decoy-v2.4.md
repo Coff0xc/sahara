@@ -76,7 +76,7 @@ ZIP 的路径为 `role_id/投放路径去掉起始斜杠`，内容只来自上�
 
 摘录默认关闭；显式开启后最多 512 字节，已发行 key、常见 key/Bearer 和敏感赋值模式被脱敏，控制字符去除。脱敏规则不保证清除所有敏感自然语言；PeerIP、UserAgent、摘录都必须由 Recorder 在访问受控、加密和有限保留期的证据库中保存。不会保存 Authorization、未知 key、完整消息或完整 tools。body 哈希只能证明同一输入字节对应的摘要，不证明上下文真实性。
 
-单机 Compose 的摘录默认值为 0。站点需要启用时，在供 `docker compose --env-file` 读取的 `release.env` 中设置 `TRAP_AIDECOY_EXCERPT_BYTES`（1–512），然后重建 `aidecoy`。CLI 独立运行使用 `--excerpt-bytes`。关闭后仅停止新摘录，已有记录仍按站点留存政策管理。
+单机 Compose 的摘录默认值为 0。站点需要启用时，在站点 `release.env` 中设置 `TRAP_AIDECOY_EXCERPT_BYTES`（1–512），然后按[单机部署手册](../deploy/standalone.md)用 `standalone-compose.sh` 重建 `aidecoy`。该入口会清除宿主 shell 继承的同名变量。原生 Docker Compose 优先读取宿主 shell。CLI 独立运行使用 `--excerpt-bytes`。关闭后仅停止新摘录，已有记录仍按站点留存政策管理。
 
 `Recorder.Record(context.Context, Event) error` 必须在 durable store 或 durable outbox 落盘成功后返回 nil，并遵守取消和超时。事件在成功响应前记录，因此表示服务端接受并准备响应；它不证明客户端收到或读懂响应。提交模型名只是请求参数，任务历史/工具描述只是请求方提供的数据。
 

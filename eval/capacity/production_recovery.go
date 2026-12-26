@@ -25,6 +25,11 @@ import (
 )
 
 type productionRecovery struct {
+	recoveryTime              time.Duration
+	PostReplayReplicaVerified bool    `json:"post_replay_replica_verified"`
+	PostReplayVerifyMS        int64   `json:"post_replay_replica_verify_ms"`
+	PostReplayEvidence        int     `json:"verified_evidence_after_replay"`
+	PostReplayAudit           int     `json:"verified_audit_entries_after_replay"`
 	ReadyWhenReplicaMissing   int     `json:"ready_http_status_during_fault"`
 	IngestWhenReplicaMissing  int     `json:"ingest_http_status_during_fault"`
 	MetricsWhenReplicaMissing int     `json:"metrics_http_status_during_fault"`
@@ -278,25 +283,13 @@ func (r *productionRig) recover(ctx context.Context) (*productionRecovery, error
 	fmt.Fprintf(os.Stderr, "Recovering from replica with %d persisted deliveries\n", result.QueuedAfterRestart)
 	restoreStarted := time.Now()
 	restored := filepath.Join(r.root, "restored")
-	if _, err = r.runRestoreCommand(ctx, "restore", "--from-replica", "--state-dir", restored, r.replica); err != nil {
-		return result, err
-	}
-	r.state = restored
-	output, err := r.runRestoreCommand(ctx, "control-recovery-verify", "--database", filepath.Join(restored, "control.db"))
+	verified, err := r.restoreAndVerify(ctx, restored)
 	if err != nil {
 		return result, err
 	}
-	var verified struct {
-		Retained int  `json:"retained_events"`
-		Evidence int  `json:"encrypted_evidence"`
-		Audit    int  `json:"audit_entries"`
-		AuditKey bool `json:"audit_key_exercised"`
-	}
-	if err = json.Unmarshal(output, &verified); err != nil || verified.Retained != verified.Evidence || verified.Evidence < r.options.Sessions || !verified.AuditKey {
-		return result, errors.New("restored encrypted evidence and audit coverage did not reconcile")
-	}
+	r.state = restored
 	result.VerifiedEvidence, result.AuditEntries = verified.Evidence, verified.Audit
-	if err = r.reconcile(ctx, result, beforeReplay, false); err != nil {
+	if err = r.reconcile(ctx, r.state, result, beforeReplay, false); err != nil {
 		return result, err
 	}
 	result.RestoreMS = time.Since(restoreStarted).Milliseconds()
@@ -352,12 +345,59 @@ func (r *productionRig) recover(ctx context.Context) (*productionRecovery, error
 	if err = r.remember(resumed, false); err != nil {
 		return result, err
 	}
-	if err = r.reconcile(ctx, result, nil, true); err != nil {
+	if err = r.reconcile(ctx, r.state, result, nil, true); err != nil {
 		return result, err
 	}
-	result.RTOMS = time.Since(interrupted).Milliseconds()
-	result.ActiveRecoveryMS = time.Since(restoreStarted).Milliseconds()
+	reconciled := time.Now()
+	result.recoveryTime = reconciled.Sub(interrupted)
+	result.RTOMS = result.recoveryTime.Milliseconds()
+	result.ActiveRecoveryMS = reconciled.Sub(restoreStarted).Milliseconds()
+
+	// The operational RTO above ends with a live ACK and reconciliation.
+	// Prove independently that a second primary loss would retain the replay
+	// and that the reattached replica has usable evidence and audit keys.
+	if err = r.stop(); err != nil {
+		return result, err
+	}
+	finalStarted := time.Now()
+	final := filepath.Join(r.root, "post-replay-restore")
+	verified, err = r.restoreAndVerify(ctx, final)
+	if err != nil {
+		return result, fmt.Errorf("verify reattached replica: %w", err)
+	}
+	result.PostReplayEvidence, result.PostReplayAudit = verified.Evidence, verified.Audit
+	if verified.Evidence != r.options.Sessions+len(r.ledger) || verified.Audit < result.AuditEntries {
+		return result, errors.New("reattached replica lacks expected evidence or audit history")
+	}
+	if err = r.reconcile(ctx, final, result, nil, true); err != nil {
+		return result, fmt.Errorf("reconcile reattached replica: %w", err)
+	}
+	result.PostReplayVerifyMS = time.Since(finalStarted).Milliseconds()
+	result.PostReplayReplicaVerified = true
 	return result, nil
+}
+
+type verifiedRestore struct {
+	Retained int  `json:"retained_events"`
+	Evidence int  `json:"encrypted_evidence"`
+	Audit    int  `json:"audit_entries"`
+	AuditKey bool `json:"audit_key_exercised"`
+}
+
+func (r *productionRig) restoreAndVerify(ctx context.Context, destination string) (verifiedRestore, error) {
+	var verified verifiedRestore
+	if _, err := r.runRestoreCommand(ctx, "restore", "--from-replica", "--state-dir", destination, r.replica); err != nil {
+		return verified, err
+	}
+	output, err := r.runRestoreCommand(ctx, "control-recovery-verify", "--database", filepath.Join(destination, "control.db"))
+	if err != nil {
+		return verified, err
+	}
+	if err = json.Unmarshal(output, &verified); err != nil || verified.Retained != verified.Evidence ||
+		verified.Evidence < r.options.Sessions || verified.Audit < len(r.identities) || !verified.AuditKey {
+		return verified, errors.New("restored encrypted evidence and audit coverage did not reconcile")
+	}
+	return verified, nil
 }
 
 func (r *productionRig) runRestoreCommand(ctx context.Context, args ...string) ([]byte, error) {
@@ -375,8 +415,8 @@ func (r *productionRig) runRestoreCommand(ctx context.Context, args ...string) (
 	return out, nil
 }
 
-func (r *productionRig) reconcile(ctx context.Context, out *productionRecovery, beforeReplay map[string]bool, complete bool) error {
-	uri, err := sqliteutil.DSN(filepath.Join(r.state, "control.db"), url.Values{"mode": {"ro"}})
+func (r *productionRig) reconcile(ctx context.Context, state string, out *productionRecovery, beforeReplay map[string]bool, complete bool) error {
+	uri, err := sqliteutil.DSN(filepath.Join(state, "control.db"), url.Values{"mode": {"ro"}})
 	if err != nil {
 		return err
 	}
