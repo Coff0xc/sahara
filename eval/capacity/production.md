@@ -23,6 +23,38 @@ exec python3 eval/capacity/run-acceptance.py --binary "$CANDIDATE" \
 
 指定两处已挂载的独立存储时，给入口同时传入 `--primary-root` 和 `--replica-root`，自动启用设备检查。通过检查仍需按[现场核验流程](../recovery/site.md)取证。这一入口只跑回环负载和软件故障，不触发断电或生产流量。
 
+## 连续三轮验收
+
+使用同一提交、相同机器与存储配置。先决定轮数与故障预算，串行执行三轮完整场景。每轮独立造数、校验和清理临时数据库。不要在运行期间编译、并发发压或重用已完成的目录。以下命令在仓库根目录执行，`PRIVATE` 指向已有受限目录，`CANDIDATE` 指向冻结的 Linux 可执行文件。若系统允许，设置 `DEVICE` 为已核实的块设备名，例如 `vda`。省略设备名时不采集系统计数器。
+
+```bash
+set -eu
+umask 077
+go build -trimpath -buildvcs=false -mod=readonly -o "$PRIVATE/capacity" ./eval/capacity
+args=()
+if [[ -n "${DEVICE:-}" ]]; then args+=(--host-metrics "$DEVICE"); fi
+runs=("$PRIVATE/round-1" "$PRIVATE/round-2" "$PRIVATE/round-3")
+for dir in "${runs[@]}"; do
+  test ! -e "$dir"
+  rc=0
+  python3 eval/capacity/run-acceptance.py --binary "$CANDIDATE" \
+    --capacity "$PRIVATE/capacity" --output "$dir" "${args[@]}" || rc=$?
+  printf '%s\n' "$rc" > "$dir/shell-exit"
+done
+exec python3 eval/capacity/summarize-acceptance.py --binary "$CANDIDATE" \
+  --capacity "$PRIVATE/capacity" "${runs[@]}" > "$PRIVATE/summary.json"
+```
+
+汇总器只读取文件。三个阶段分别要求 3,000、10,500 和 3,000 条全部确认。逐轮检查退出状态、程序和报告的 SHA-256、时间区间、按秒对账、延迟、读取、检查点、补传及再次恢复。突发 P99 每轮都要满足 500 毫秒预算，故障至对账最多 900 秒。以最差轮次评估，保留失败轮次。摘要可以发现文件替换或重复输入造成的不一致。原始记录和采集过程仍需受控保管，离线摘要无法证明操作员提交了全部轮次。
+
+### 定位延迟
+
+1. 每段的 `started_utc_ns` 用于对齐主机计数，段内延迟用单调时钟。按计划到达秒分桶的 `by_second` 记录派发滞后、进入工作线程前的排队、构造观测、请求确认和本地对账耗时。各段 P99 不能相加。用 `slowest_ack` 查看同一条事件的各段时间，用 `acks_by_second` 核对实际确认节奏及排空。缺少投递、队满、服务拒收以及提交后恢复丢失分别核算。
+2. `reads.metrics.samples` 复用已有管理请求，保留请求开始偏移、完整读数耗时、两卷 WAL 以及写入计数器。累积计数器以相邻采样差值分析。常规每 750 毫秒采样一次，采样期间可能发生多次提交。进程重启后重新建立基线。
+3. `sahara_control_ingest_items_total` 除以 `sahara_control_ingest_groups_total` 的区间增量比值表示平均组大小。服务端排队见 `ingest_wait_nanoseconds_total`，互斥、开启事务、业务执行、更新副本清单及提交分别见同前缀的 `write_{mutex,begin,apply,manifest,commit}_nanoseconds_total`。排队时间跨请求累加，可能超过墙钟时间。提交计数包含失败尝试。提交时间覆盖两卷 FULL 同步与 SQLite 自身工作，不能直接当作单卷 fsync 时间。
+4. `sahara_control_checkpoint_{primary,replica}_*` 按卷区分后台与写锁内补写，记录耗时、次数、超时及重新核对后跳过的次数。两卷后台各有 800 毫秒预算，大 WAL 回写后可在同一预算中补跑一次。获取本进程写锁后，用 SQLite 的 NOOP 再读当前进度，仅当 WAL 至少 4,096 帧且未回写量仍为 1 至 512 帧才执行 PASSIVE。补写含等锁的预算为 100 毫秒。预算用于取消尚可中止的工作，不能抢占内核中的同步刷盘。保留长期读者快照及两卷 FULL 持久化。
+5. `sahara_control_scheduler_slow_samples_total` 统计 Go 调度等待直方图下界至少 10 毫秒的样本。与总调度样本、GC 周期及主机数据结合观察。启用 Linux 采样后，`host-metrics.jsonl` 约每 250 毫秒记录整机 CPU ticks、所在 cgroup v2 的用量和限流、所选块设备的写入及刷新计数。时间差用 `monotonic_ns`，对齐用 `utc_ns`。不可用的字段为 null，检查 `status.json` 中的采样状态和遗漏区间。主机负荷包含其他进程，虚拟盘上的计数无法证明物理盘独立性。采样缺失时仍保留压测的真实退出状态。
+
 ## 直接调用压测器
 
 ```bash
@@ -55,7 +87,7 @@ GOMAXPROCS=4 go run ./eval/capacity \
 ## 流量与读数
 
 - 默认三段流量为稳态、突发和突发后的稳态。生成器按固定时间表投递到有界队列，默认 24 个并行请求。队列满时累计客户端丢弃。`scheduled_to_ack` 从预定到达时刻计时，包含客户端等待与加密证据生成。`request_to_ack` 统计发出请求到收到有效确认的时间。通过 TLS 和注册节点鉴权提交 HTTP、SSH 和 Redis 观测，约占 70%、20% 和 10%。Redis 观测经过与 HTTP 共用的节点入口。
-- 每段并行读取概览、指标与工作流列表。指标分别记录两卷 WAL 逻辑帧数和待检查点帧数的采样峰值，以及检查点错误。大文件可能包含已经回写、可供复用的空间。启动配对时先尝试被动检查点。后台若发现日志达到 4,096 帧且剩余 1 至 512 帧，会在两个写入组之间补一次被动检查点。长读事务仍能保留快照。每卷 32 MiB 的文件保留上限只在日志可重用时生效。P99.9 附带样本数与最大值。样本少于 1,000 时，P99.9 可能等于最大值。
+- 每段并行读取概览、指标与工作流列表。指标分别记录两卷 WAL 逻辑帧数和待检查点帧数的采样峰值，以及检查点错误。大文件可能包含已经回写、可供复用的空间。启动配对时先尝试被动检查点。后台在持锁后重新核对小尾帧，再决定是否补一次被动检查点。长读事务仍能保留快照。每卷 32 MiB 的文件保留上限只在日志可重用时生效。P99.9 附带样本数与最大值。样本少于 1,000 时，P99.9 可能等于最大值。
 - 演练将节点限流设为每分钟 10,000 个请求，并为历史保留量之外的新写入预留空间，便于在两节点夹具中测服务器和磁盘容量。部署的实际节点配额、证据大小、任务密度及网络往返时间可能改变结果。突发阶段的重试拒收和客户端丢弃分别报告。稳态必须接纳全部输入并成功读取管理接口。可传入 `-min-steady-eps`、`-max-steady-p99`、`-max-recovery-time` 应用现场预算。最后一项包含主动模拟的断线时间。
 - 用 `-primary-root` 和 `-replica-root` 指向已经挂载的独立存储来做现场验收。程序只创建和清理它自己生成的随机目录。两处父目录不同并不能证明物理故障域独立。机器压力和卷配置应随出具的结果记录。
 

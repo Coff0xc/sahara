@@ -85,18 +85,14 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 				return err
 			}
 		}
-		lifecycle, err := value.Store.HasLifecycleTx(ctx, tx, obs.EventID.String())
+		admission, err := value.Store.ObservationAdmissionTx(ctx, tx, obs.EventID.String())
 		if err != nil {
 			return err
 		}
-		if lifecycle {
+		if admission.Lifecycle {
 			return ErrConflict
 		}
-		existing, found, err := value.Store.ExistingEvent(ctx, tx, obs.EventID.String())
-		if err != nil {
-			return err
-		}
-		if found {
+		if existing := admission.Previous; existing != nil {
 			if existing.SensorID != obs.SensorID || existing.SessionKey != obs.SessionKey {
 				return ErrConflict
 			}
@@ -188,11 +184,7 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 			}
 			return nil
 		}
-		count, err := value.Store.CountEvents(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if count >= value.MaxEvents {
+		if admission.Count >= value.MaxEvents {
 			return ErrCapacity
 		}
 		policy, err := value.Store.PolicyTx(ctx, tx, value.NodeID)

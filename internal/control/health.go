@@ -166,6 +166,7 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 		value.storageError(writer, err)
 		return
 	}
+	lines = appendWriteMetrics(lines, value.Store.WriteWait(), wal)
 	lines = append(lines, "# TYPE sahara_notification_deliveries gauge")
 	for _, status := range []string{"pending", "sending", "delivered", "dead_letter", "canceled", "replay_approval", "retraction_pending", "retracted", "retraction_failed"} {
 		lines = append(lines, fmt.Sprintf("sahara_notification_deliveries{status=%q} %d", status, notificationCounts[status]))

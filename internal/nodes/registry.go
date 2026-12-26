@@ -63,9 +63,7 @@ func (value *Registry) Authenticate(ctx context.Context, token string) (Identity
 	digest := tokenDigest(token)
 	var matched Identity
 	var storedDigest, encryptedKey string
-	err := value.Store.DB.QueryRowContext(ctx,
-		"SELECT id,persona_seed,evidence_key,token_hash FROM nodes WHERE token_hash=? AND revoked=0",
-		digest).Scan(&matched.ID, &matched.PersonaSeed, &encryptedKey, &storedDigest)
+	err := value.Store.ActiveNodeRow(ctx, digest).Scan(&matched.ID, &matched.PersonaSeed, &encryptedKey, &storedDigest)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Identity{}, false, nil
 	}

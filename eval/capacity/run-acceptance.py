@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
@@ -158,18 +159,32 @@ def matches(report, expected):
         return False
 
 
-def run(args):
-    binary = args.binary.resolve(strict=True)
-    capacity = args.capacity.resolve(strict=True)
-    workers = 16 if args.compare_16 else 24
+def expected_profile(workers, binary_sha256):
     expected = {
-        "binary_sha256": digest(binary),
+        "binary_sha256": binary_sha256,
         "workers": workers,
         "seed_sessions": 100000,
         "seed_encrypted_evidence": 100000,
         "phase_seconds": 60,
         "max_burst_p99_ms": 500,
     }
+    if workers == 16:
+        expected["scope"] = "loopback_tls_load_only"
+    else:
+        expected.update(
+            scope="loopback_tls_simulated_replica_loss",
+            backlog=10000,
+            outage_seconds=60,
+            max_recovery_time_ms=900000,
+        )
+    return expected
+
+
+def run(args):
+    binary = args.binary.resolve(strict=True)
+    capacity = args.capacity.resolve(strict=True)
+    workers = 16 if args.compare_16 else 24
+    expected = expected_profile(workers, digest(binary))
     command = [
         str(capacity),
         "-production-binary",
@@ -188,15 +203,8 @@ def run(args):
         "500ms",
     ]
     if args.compare_16:
-        expected["scope"] = "loopback_tls_load_only"
         command.append("-production-load-only")
     else:
-        expected.update(
-            scope="loopback_tls_simulated_replica_loss",
-            backlog=10000,
-            outage_seconds=60,
-            max_recovery_time_ms=900000,
-        )
         command.extend(
             [
                 "-production-backlog",
@@ -229,6 +237,7 @@ def run(args):
         "passed": False,
     }
     with raw.open("xb") as out, (args.output / "progress.log").open("xb") as log:
+        status["started_utc_ns"] = time.time_ns()
         with subprocess.Popen(  # noqa: S603 - local operator-selected executables
             command,
             stdout=out,
@@ -241,10 +250,18 @@ def run(args):
 
             previous = {s: signal.signal(s, forward) for s in (signal.SIGINT, signal.SIGTERM)}
             try:
-                rc = child.wait()
+                if args.host_metrics:
+                    from host_metrics import monitor
+
+                    rc, status["host_metrics"] = monitor(
+                        child, args.output / "host-metrics.jsonl", args.host_metrics
+                    )
+                else:
+                    rc = child.wait()
             finally:
                 for sig, handler in previous.items():
                     signal.signal(sig, handler)
+    status["ended_utc_ns"] = time.time_ns()
     status["process_returncode"] = rc
     status["report_sha256"] = digest(raw)
     code = 128 - rc if rc < 0 else rc
@@ -277,6 +294,11 @@ def main():
     parser.add_argument("--capacity", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="new private run directory")
     parser.add_argument("--compare-16", action="store_true", help="16-worker load-only comparison")
+    parser.add_argument(
+        "--host-metrics",
+        metavar="DEVICE",
+        help="Linux counters at 250 ms, e.g. vda (shared host, cgroup v2 and block device)",
+    )
     parser.add_argument("--primary-root", type=Path)
     parser.add_argument("--replica-root", type=Path)
     args = parser.parse_args()

@@ -5,9 +5,15 @@ import (
 	"database/sql"
 )
 
+const activeNodeSQL = "SELECT id,persona_seed,evidence_key,token_hash FROM nodes WHERE token_hash=? AND revoked=0"
+
 // Prepare on the DB so Tx.StmtContext can keep a compiled program on each
 // writer connection. The paired writer has its own TEMP replication triggers.
 type observationStatements struct {
+	activeNode  *sql.Stmt
+	admission   *sql.Stmt
+	savepoint   *sql.Stmt
+	release     *sql.Stmt
 	policy      *sql.Stmt
 	lifecycle   *sql.Stmt
 	session     *sql.Stmt
@@ -26,6 +32,12 @@ func (value *Store) prepareObservations(ctx context.Context) error {
 		destination **sql.Stmt
 		query       string
 	}{
+		{&statements.activeNode, activeNodeSQL},
+		{&statements.admission, `SELECT EXISTS(SELECT 1 FROM ssh_lifecycle WHERE id=?1),
+      EXISTS(SELECT 1 FROM events WHERE id=?1),
+      (SELECT total FROM center_counts WHERE kind='total' AND name='events')`},
+		{&statements.savepoint, "SAVEPOINT observation"},
+		{&statements.release, "RELEASE observation"},
 		{&statements.policy, `SELECT COALESCE(n.value,p.value),n.value IS NOT NULL
  FROM policy p LEFT JOIN node_policies n ON n.node_id=? AND n.node_id<>'' WHERE p.id=1`},
 		{&statements.lifecycle, "SELECT EXISTS(SELECT 1 FROM ssh_lifecycle WHERE id=?)"},
@@ -59,11 +71,58 @@ func (value *Store) prepareObservations(ctx context.Context) error {
 }
 
 func (s *observationStatements) close() {
-	for _, stmt := range []*sql.Stmt{s.policy, s.lifecycle, s.session, s.saveSession, s.count, s.existing, s.event, s.request, s.evidence, s.risk} {
+	for _, stmt := range []*sql.Stmt{s.activeNode, s.admission, s.savepoint, s.release, s.policy, s.lifecycle, s.session, s.saveSession,
+		s.count, s.existing, s.event, s.request, s.evidence, s.risk} {
 		if stmt != nil {
 			stmt.Close()
 		}
 	}
+}
+
+// ActiveNodeRow reuses only the SQL program. Every lookup reads the current
+// revocation state, persona seed, wrapped evidence key and stored token hash.
+func (s *Store) ActiveNodeRow(ctx context.Context, digest string) *sql.Row {
+	if s.observations.activeNode == nil {
+		// Offline recovery readers wrap an existing DB without running Open.
+		return s.DB.QueryRowContext(ctx, activeNodeSQL, digest)
+	}
+	return s.observations.activeNode.QueryRowContext(ctx, digest)
+}
+
+type ObservationAdmission struct {
+	Lifecycle bool
+	Previous  *Existing
+	Count     int
+}
+
+// ObservationAdmissionTx probes both event namespaces and capacity in one
+// statement. Fetch the original session, fingerprint and reply only on replay.
+// Keep this read inside each observation's transaction so earlier inserts or
+// savepoint rollbacks in the same group are immediately visible.
+func (s *Store) ObservationAdmissionTx(ctx context.Context, tx *sql.Tx, id string) (ObservationAdmission, error) {
+	var result ObservationAdmission
+	var exists bool
+	var count sql.Null[int]
+	err := tx.StmtContext(ctx, s.observations.admission).QueryRowContext(ctx, id).Scan(&result.Lifecycle, &exists, &count)
+	if err != nil || result.Lifecycle {
+		return result, err
+	}
+	if exists {
+		previous, found, err := s.ExistingEvent(ctx, tx, id)
+		if err != nil {
+			return result, err
+		}
+		if !found {
+			return result, sql.ErrNoRows
+		}
+		result.Previous = &previous
+		return result, nil
+	}
+	if !count.Valid {
+		return result, sql.ErrNoRows
+	}
+	result.Count = count.V
+	return result, nil
 }
 
 // Lifecycle events and ordinary observations share one event ID namespace.

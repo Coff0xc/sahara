@@ -1,6 +1,7 @@
 """Verify the operator entry point without stressing a machine in unit tests."""
 
 import hashlib
+import importlib
 import json
 import os
 import runpy
@@ -110,7 +111,7 @@ def fixture_report(workers, binary_sha256):
     return report, expected
 
 
-def run_fixture(directory, rc, *, workers=16, mode="valid", login=False, reuse=False):
+def run_fixture(directory, rc, *, workers=16, mode="valid", login=False, reuse=False, device=None):
     binary = directory / "candidate"
     binary.write_bytes(b"synthetic test program")
     executable = directory / "capacity"
@@ -155,6 +156,8 @@ def run_fixture(directory, rc, *, workers=16, mode="valid", login=False, reuse=F
     ]
     if workers == 16:
         cmd.append("--compare-16")
+    if device is not None:
+        cmd.extend(["--host-metrics", device])
     if login:
         # A login shell's failing logout hook must never replace the program's exit status.
         (directory / ".bash_logout").write_text("false\n")
@@ -169,6 +172,8 @@ def run_fixture(directory, rc, *, workers=16, mode="valid", login=False, reuse=F
         assert not (out / "status.json").exists()
         return result.returncode
     status = json.loads((out / "status.json").read_bytes())
+    if device is None:
+        assert "host_metrics" not in status and not (out / "host-metrics.jsonl").exists()
     assert status == json.loads(result.stdout)
     assert status["process_returncode"] == rc
     assert status["report_sha256"] == hashlib.sha256((out / "report.json").read_bytes()).hexdigest()
@@ -259,3 +264,116 @@ def test_partial_boundary_acks_and_lost_responses_are_valid():
         replay_per_second=10007 / 100,
     )
     assert matches(report, expected)
+
+
+@pytest.fixture
+def metrics(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(RUNNER.parent))
+    module = importlib.import_module("host_metrics")
+    monkeypatch.setattr(module, "PROC", tmp_path / "proc")
+    monkeypatch.setattr(module, "CGROUP", tmp_path / "cgroup")
+    (module.PROC / "self").mkdir(parents=True)
+    (module.PROC / "stat").write_text("cpu 10 20 30 40 50 60 70 80 9 10\ncpu0 1 2 3 4 5 6 7 8\n")
+    (module.PROC / "self/cgroup").write_text("0::/service/parent\n")
+    (module.CGROUP / "service/parent").mkdir(parents=True)
+    (module.CGROUP / "service/parent/cpu.stat").write_text(
+        "usage_usec 100\nnr_throttled 4\nthrottled_usec 9200\n"
+    )
+    (module.PROC / "diskstats").write_text(
+        "  8  1 vda1  0 0 0 0 0 0 0 0 0 0 0\n"
+        "  8  0 vda  1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17\n"
+    )
+    return module
+
+
+def test_host_counters_use_exact_device_cgroup_and_cpu_units(metrics):
+    limitations = set()
+    current = metrics.capture(b"vda", limitations)
+    assert not limitations
+    assert current.pop("monotonic_ns") > 0 and current.pop("utc_ns") > 0
+    assert current == {
+        "cpu_ticks": 360,
+        "iowait_ticks": 50,
+        "steal_ticks": 80,
+        "usage_usec": 100,
+        "nr_throttled": 4,
+        "throttled_usec": 9200,
+        "writes": 5,
+        "write_ms": 8,
+        "busy_ms": 10,
+        "flushes": 16,
+        "flush_ms": 17,
+    }
+    current = metrics.capture(b"vda1", limitations)
+    assert current["writes"] == 0 and current["flushes"] is None
+    assert limitations == {"disk_counters_incomplete"}
+
+
+def test_missing_counters_are_unknown_not_zero(metrics):
+    (metrics.PROC / "stat").write_text("bad cpu row")
+    (metrics.PROC / "self/cgroup").write_text("0::/../../elsewhere\n")
+    limitations = set()
+    current = metrics.capture(b"missing", limitations)
+    assert all(current[k] is None for k in (*metrics.CPU, *metrics.GROUP, *metrics.DISK))
+    assert limitations == {
+        "cpu_counters_incomplete",
+        "cgroup_v2_counters_incomplete",
+        "disk_counters_incomplete",
+    }
+
+
+def test_host_metrics_skip_delayed_ticks_without_drift(metrics, monkeypatch, tmp_path):
+    # Absolute scheduling skips elapsed slots after a slow sample.
+    readings = iter([0, 0, 510_000_000, 750_000_000])
+    monkeypatch.setattr(metrics.time, "monotonic_ns", lambda: next(readings))
+
+    class Stop:
+        done = False
+
+        def is_set(self):
+            return self.done
+
+        def wait(self, seconds):
+            assert seconds == 0.24
+            self.done = True
+
+    output = tmp_path / "samples"
+    summary = {"samples": 0, "missed_intervals": 0}
+    metrics.collect(output, b"vda", Stop(), summary)
+    assert summary["status"] == "partial" and summary["samples"] == 2
+    assert summary["limitations"] == ["sampling_delayed"] and summary["missed_intervals"] == 2
+    assert summary["sha256"] == hashlib.sha256(output.read_bytes()).hexdigest()
+    assert [json.loads(line)["monotonic_ns"] for line in output.read_bytes().splitlines()] == [
+        0,
+        750_000_000,
+    ]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux host sampling only")
+@pytest.mark.parametrize("rc", [0, 42, -15])
+def test_host_sampling_never_overrides_exit_or_signal(tmp_path, rc):
+    assert run_fixture(tmp_path, rc, device="no-such-block-device") == (143 if rc < 0 else rc)
+    summary = json.loads((tmp_path / "run/status.json").read_bytes())["host_metrics"]
+    assert summary["interval_ms"] == 250
+    assert summary["status"] in {"partial", "unavailable"}
+    assert "disk_counters_incomplete" in summary["limitations"]
+    data = (tmp_path / "run/host-metrics.jsonl").read_bytes()
+    assert summary["sha256"] == hashlib.sha256(data).hexdigest()
+    assert summary["samples"] == len(data.splitlines()) > 0
+    assert all(json.loads(row)["writes"] is None for row in data.splitlines())
+
+
+def test_unwritable_output_and_non_linux_preserve_child_status(metrics, monkeypatch, tmp_path):
+    class Child:
+        def wait(self):
+            return 19
+
+    output = tmp_path / "existing.jsonl"
+    output.write_bytes(b"prior")
+    monkeypatch.setattr(metrics.sys, "platform", "linux")
+    rc, status = metrics.monitor(Child(), output, "vda")
+    assert rc == 19 and status["status"] == "unavailable"
+    assert status["limitations"] == ["sampling_failed"] and output.read_bytes() == b"prior"
+    monkeypatch.setattr(metrics.sys, "platform", "other")
+    rc, status = metrics.monitor(Child(), output, "vda")
+    assert rc == 19 and status["limitations"] == ["linux_only"]

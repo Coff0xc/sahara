@@ -53,9 +53,15 @@ type ledgerEntry struct {
 }
 
 func makeProductionRig(ctx context.Context, o productionOptions, root, replica string) (*productionRig, error) {
+	// Avoid growing the receipt inventory during the measured baseline. Bound
+	// the initial allocation for custom, high-rate exploration profiles.
+	planned := int(o.Phase * time.Duration(2*o.SteadyEPS+o.BurstEPS) / time.Second)
+	if !o.LoadOnly {
+		planned += o.Backlog + 16
+	}
 	r := &productionRig{options: o, root: root, state: filepath.Join(root, "primary"), replica: filepath.Join(replica, "control.db"),
 		certificate: filepath.Join(root, "fixture.pem"), key: filepath.Join(root, "fixture-key.pem"),
-		admin: fixtureSecret(), audit: fixtureSecret(), privacy: fixtureSecret(), sensorToken: fixtureSecret(), ledger: make(map[string]ledgerEntry)}
+		admin: fixtureSecret(), audit: fixtureSecret(), privacy: fixtureSecret(), sensorToken: fixtureSecret(), ledger: make(map[string]ledgerEntry, min(planned, 100000))}
 	address, err := reserveLoopback()
 	if err != nil {
 		return nil, err

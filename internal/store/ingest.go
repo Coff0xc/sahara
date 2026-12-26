@@ -14,31 +14,76 @@ import (
 type ingestQueue struct {
 	mu      sync.Mutex
 	active  bool
+	ready   chan struct{}
 	pending []*ingestRequest
 }
 
 type ingestRequest struct {
-	ctx   context.Context
-	apply func(*sql.Tx) error
-	done  chan bool
-	err   error
+	enqueued time.Time
+	ctx      context.Context
+	apply    func(*sql.Tx) error
+	done     chan bool
+	err      error
 }
 
 const maxIngestBatch = 16
 
-// Coalesce small groups on a busy paired writer. Once there is enough
-// work to amortize a commit, drain immediately instead of adding latency.
-const replicaBatchWindow = 3 * time.Millisecond
-const replicaMinGroup = 4
+// Only collect during a handoff on a paired store. Short, overlapping
+// writes can amortize two FULL syncs. Never restart the wait budget when a
+// leader is scheduled late, and never sleep with the writer mutex held.
+const (
+	replicaMinGroup    = 3
+	replicaBatchWindow = 12 * time.Millisecond
+	singletonWindow    = 3 * time.Millisecond
+)
+
+func gatherDelay(pending int, age time.Duration) time.Duration {
+	if pending <= 0 || pending >= replicaMinGroup {
+		return 0
+	}
+	window := replicaBatchWindow
+	if pending == 1 {
+		window = singletonWindow
+	}
+	return max(0, window-age)
+}
+
+// Both methods require q.mu. At most one handoff leader can be waiting.
+func (q *ingestQueue) enqueue(item *ingestRequest) {
+	q.pending = append(q.pending, item)
+	if q.ready != nil && len(q.pending) >= replicaMinGroup {
+		close(q.ready)
+		q.ready = nil
+	}
+}
+
+func (q *ingestQueue) gather(ctx context.Context) {
+	delay := gatherDelay(len(q.pending), time.Since(q.pending[0].enqueued))
+	if delay <= 0 || ctx.Err() != nil {
+		return
+	}
+	ready := make(chan struct{})
+	q.ready = ready
+	timer := time.NewTimer(delay)
+	q.mu.Unlock()
+	select {
+	case <-ready:
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	timer.Stop()
+	q.mu.Lock()
+	q.ready = nil
+}
 
 func (s *Store) Ingest(ctx context.Context, apply func(*sql.Tx) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	item := &ingestRequest{ctx: ctx, apply: apply, done: make(chan bool, 1)}
+	item := &ingestRequest{enqueued: time.Now(), ctx: ctx, apply: apply, done: make(chan bool, 1)}
 	q := &s.ingest
 	q.mu.Lock()
-	q.pending = append(q.pending, item)
+	q.enqueue(item)
 	if q.active {
 		q.mu.Unlock()
 		// The callback owns caller-local reply state. Its caller cannot leave
@@ -47,17 +92,8 @@ func (s *Store) Ingest(ctx context.Context, apply func(*sql.Tx) error) error {
 			return item.err
 		}
 		q.mu.Lock()
-		if s.replica != nil && len(q.pending) < replicaMinGroup {
-			// Only a writer already handing off a backlog can gather another
-			// request. An idle writer never waits for a batch.
-			q.mu.Unlock()
-			timer := time.NewTimer(replicaBatchWindow)
-			select {
-			case <-timer.C:
-			case <-ctx.Done():
-			}
-			timer.Stop()
-			q.mu.Lock()
+		if s.replica != nil {
+			q.gather(ctx)
 		}
 	} else {
 		q.active = true
@@ -66,6 +102,18 @@ func (s *Store) Ingest(ctx context.Context, apply func(*sql.Tx) error) error {
 	batch := q.pending[:n:n]
 	q.pending = q.pending[n:]
 	q.mu.Unlock()
+
+	dispatched := time.Now()
+	var wait time.Duration
+	for _, req := range batch {
+		wait += dispatched.Sub(req.enqueued)
+	}
+	s.writeStats.batches.Add(1)
+	s.writeStats.items.Add(uint64(n))
+	s.writeStats.waitNanos.Add(uint64(wait))
+	if n == maxIngestBatch {
+		s.writeStats.fullBatches.Add(1)
+	}
 
 	// Always wake waiters, even if an unexpected panic unwinds the transaction.
 	failure := errors.New("ingest transaction aborted")
@@ -93,11 +141,15 @@ func (s *Store) Ingest(ctx context.Context, apply func(*sql.Tx) error) error {
 	groupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	failure = s.Write(groupCtx, func(tx *sql.Tx) error {
+		// Bind once per group. The transaction closes both handles, including
+		// on rollback, and the compiled programs stay on the writer.
+		savepoint := tx.StmtContext(groupCtx, s.observations.savepoint)
+		release := tx.StmtContext(groupCtx, s.observations.release)
 		for _, req := range batch {
 			if req.err = req.ctx.Err(); req.err != nil {
 				continue
 			}
-			if _, err := tx.ExecContext(groupCtx, "SAVEPOINT observation"); err != nil {
+			if _, err := savepoint.ExecContext(groupCtx); err != nil {
 				return err
 			}
 			req.err = req.apply(tx)
@@ -109,7 +161,7 @@ func (s *Store) Ingest(ctx context.Context, apply func(*sql.Tx) error) error {
 					return err
 				}
 			}
-			if _, err := tx.ExecContext(groupCtx, "RELEASE observation"); err != nil {
+			if _, err := release.ExecContext(groupCtx); err != nil {
 				return err
 			}
 		}

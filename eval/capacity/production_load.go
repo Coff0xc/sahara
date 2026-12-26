@@ -13,6 +13,9 @@ import (
 )
 
 type productionPhase struct {
+	StartedUTCNS  int64                      `json:"started_utc_ns"`
+	BySecond      []scheduledSecond          `json:"by_second"`
+	AcksBySecond  []int                      `json:"acks_by_second"`
 	Name          string                     `json:"name"`
 	Rate          int                        `json:"offered_per_second"`
 	Offered       int                        `json:"offered"`
@@ -31,7 +34,15 @@ type productionPhase struct {
 	Reads         map[string]productionReads `json:"reads"`
 }
 
+type metricsReading struct {
+	Offset     float64           `json:"offset_ms"`
+	Elapsed    float64           `json:"elapsed_ms"`
+	Checkpoint checkpointSample  `json:"checkpoint"`
+	Counters   map[string]uint64 `json:"counters"`
+}
+
 type productionReads struct {
+	Samples    []metricsReading  `json:"samples,omitempty"`
 	Latency    latency           `json:"latency"`
 	Errors     int               `json:"errors"`
 	Checkpoint *checkpointSample `json:"checkpoint_peak,omitempty"`
@@ -42,11 +53,11 @@ type scheduledObservation struct {
 	at time.Time
 }
 type ingestionResult struct {
-	id, status             int
-	eventID                string
-	ledger                 ledgerEntry
-	wait, service, elapsed time.Duration
-	err                    error
+	id, status                      int
+	eventID                         string
+	ledger                          ledgerEntry
+	wait, prepare, service, elapsed time.Duration
+	err                             error
 }
 
 // Count jobs waiting for a worker, excluding in-flight requests. One
@@ -57,15 +68,18 @@ type dispatchStats struct {
 	missed int
 }
 
-func (d *dispatchStats) offer(jobs chan<- scheduledObservation, job scheduledObservation, second int) {
+func (d *dispatchStats) offer(jobs chan<- scheduledObservation, job scheduledObservation, second int) bool {
 	depth := cap(jobs)
 	select {
 	case jobs <- job:
 		depth = len(jobs)
 	default:
 		d.missed++
+		d.peaks[second] = depth
+		return false
 	}
 	d.peaks[second] = max(d.peaks[second], depth)
+	return true
 }
 
 func (r *productionRig) load(ctx context.Context, name string, rate int) (productionPhase, error) {
@@ -74,21 +88,28 @@ func (r *productionRig) load(ctx context.Context, name string, rate int) (produc
 	results := make(chan ingestionResult, r.options.Workers)
 	reads, stopReads := context.WithCancel(ctx)
 	readerResults := make(chan map[string]productionReads, 1)
-	go func() { readerResults <- r.readWhileLoaded(reads) }()
+	arrivals := make([]arrivalTiming, p.Offered)
+	waits, endToEnd, onWire := make([]time.Duration, 0, p.Offered), make([]time.Duration, 0, p.Offered), make([]time.Duration, 0, p.Offered)
 	start := time.Now()
+	p.StartedUTCNS = start.UnixNano()
+	go func() { readerResults <- r.readWhileLoaded(reads, start) }()
 	initialID := r.sequence
 	r.sequence += p.Offered
 	dispatch := make(chan dispatchStats, 1)
 	go func() {
 		defer close(jobs)
 		stats := dispatchStats{peaks: make([]int, (p.Offered+rate-1)/rate)}
+		timer := time.NewTimer(time.Hour)
+		defer timer.Stop()
 		for i := 0; i < p.Offered; i++ {
-			job := scheduledObservation{initialID + i, start.Add(time.Duration(i) * time.Second / time.Duration(rate))}
-			if !waitUntil(ctx, job.at) {
-				stats.missed += p.Offered - i
+			job := scheduledObservation{initialID + i, start.Add(plannedOffset(i, rate))}
+			if !waitForArrival(ctx, timer, job.at) {
 				break
 			}
-			stats.offer(jobs, job, i/rate)
+			arrivals[i].lag = time.Since(job.at)
+			if !stats.offer(jobs, job, i/rate) {
+				arrivals[i].outcome = queueFull
+			}
 		}
 		dispatch <- stats
 	}()
@@ -108,6 +129,7 @@ func (r *productionRig) load(ctx context.Context, name string, rate int) (produc
 				o, err := r.loadObservation(job.id, identity, protocol)
 				if err == nil {
 					sent := time.Now()
+					result.prepare = sent.Sub(job.at) - result.wait
 					result.status, _, err = r.send(ctx, o, identity)
 					result.service = time.Since(sent)
 					result.eventID = o.EventID.String()
@@ -121,20 +143,25 @@ func (r *productionRig) load(ctx context.Context, name string, rate int) (produc
 		})
 	}
 	go func() { workers.Wait(); close(results) }()
-	var waits, endToEnd, onWire, rejected []time.Duration
+	var rejected []time.Duration
 	var firstErr error
 	for result := range results {
+		timing := &arrivals[result.id-initialID]
+		timing.wait, timing.prepare, timing.service, timing.elapsed = result.wait, result.prepare, result.service, result.elapsed
 		waits = append(waits, result.wait)
 		switch {
 		case result.err == nil && result.status == http.StatusOK:
+			timing.outcome = confirmed
 			p.Confirmed++
 			endToEnd = append(endToEnd, result.elapsed)
 			onWire = append(onWire, result.service)
 			r.ledger[result.eventID] = result.ledger
 		case result.err == nil && (result.status == http.StatusServiceUnavailable || result.status == http.StatusTooManyRequests):
+			timing.outcome = retryable
 			p.Retryable++
 			rejected = append(rejected, result.elapsed)
 		default:
+			timing.outcome = failed
 			p.Failed++
 			if firstErr == nil {
 				firstErr = fmt.Errorf("%s load event %d failed (status %d): %v", name, result.id, result.status, result.err)
@@ -147,6 +174,7 @@ func (r *productionRig) load(ctx context.Context, name string, rate int) (produc
 	elapsed := max(time.Since(start), r.options.Phase)
 	stopReads()
 	p.Reads = <-readerResults
+	p.summarizeTimeline(arrivals)
 	p.QueueWait = tailSummary(waits)
 	p.DrainMS = float64(elapsed-r.options.Phase) / float64(time.Millisecond)
 	p.Throughput = float64(p.Confirmed) / elapsed.Seconds()
@@ -170,7 +198,7 @@ func tailSummary(samples []time.Duration) tailLatency {
 	return result
 }
 
-func (r *productionRig) readWhileLoaded(ctx context.Context) map[string]productionReads {
+func (r *productionRig) readWhileLoaded(ctx context.Context, start time.Time) map[string]productionReads {
 	paths := []struct {
 		path, name string
 		interval   time.Duration
@@ -184,6 +212,7 @@ func (r *productionRig) readWhileLoaded(ctx context.Context) map[string]producti
 	for _, endpoint := range paths {
 		readers.Go(func() {
 			var samples []time.Duration
+			var report []metricsReading
 			failures := 0
 			var checkpoint *checkpointSample
 			if endpoint.name == "metrics" {
@@ -193,7 +222,7 @@ func (r *productionRig) readWhileLoaded(ctx context.Context) map[string]producti
 			defer ticker.Stop()
 			defer func() {
 				mu.Lock()
-				out[endpoint.name] = productionReads{Latency: summary(samples), Errors: failures, Checkpoint: checkpoint}
+				out[endpoint.name] = productionReads{Samples: report, Latency: summary(samples), Errors: failures, Checkpoint: checkpoint}
 				mu.Unlock()
 			}()
 			for ctx.Err() == nil {
@@ -203,10 +232,15 @@ func (r *productionRig) readWhileLoaded(ctx context.Context) map[string]producti
 					return
 				}
 				elapsed := time.Since(begin)
-				if err != nil || status != http.StatusOK || !validManagementRead(endpoint.name, data, checkpoint) {
+				var current checkpointSample
+				if err != nil || status != http.StatusOK || !validManagementRead(endpoint.name, data, &current) {
 					failures++
 				} else {
 					samples = append(samples, elapsed)
+					if checkpoint != nil {
+						checkpoint.peak(current)
+						report = append(report, metricsReading{ms(begin.Sub(start)), ms(elapsed), current, controlCounters(data)})
+					}
 				}
 				select {
 				case <-ctx.Done():
@@ -218,6 +252,18 @@ func (r *productionRig) readWhileLoaded(ctx context.Context) map[string]producti
 	}
 	readers.Wait()
 	return out
+}
+
+func waitForArrival(ctx context.Context, timer *time.Timer, until time.Time) bool {
+	if d := time.Until(until); d > 0 {
+		timer.Reset(d)
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+		}
+	}
+	return ctx.Err() == nil
 }
 
 func waitUntil(ctx context.Context, until time.Time) bool {
@@ -304,4 +350,28 @@ func (s *checkpointSample) record(raw []byte) bool {
 		seen++
 	}
 	return seen == len(required) && ready == 1
+}
+
+func (s *checkpointSample) peak(sample checkpointSample) {
+	s.PrimaryLog = max(s.PrimaryLog, sample.PrimaryLog)
+	s.ReplicaLog = max(s.ReplicaLog, sample.ReplicaLog)
+	s.PrimaryFrames = max(s.PrimaryFrames, sample.PrimaryFrames)
+	s.ReplicaFrames = max(s.ReplicaFrames, sample.ReplicaFrames)
+	s.Errors = max(s.Errors, sample.Errors)
+}
+
+// Only plain, unlabelled controller counters belong in a shared report.
+// Never retain identifiers or other labels from a Prometheus scrape.
+func controlCounters(raw []byte) map[string]uint64 {
+	out := make(map[string]uint64)
+	for row := range strings.SplitSeq(string(raw), "\n") {
+		name, value, ok := strings.Cut(row, " ")
+		if !ok || !strings.HasPrefix(name, "sahara_control_") || !strings.HasSuffix(name, "_total") || strings.ContainsAny(name, "{}") {
+			continue
+		}
+		if v, err := strconv.ParseUint(value, 10, 64); err == nil {
+			out[name] = v
+		}
+	}
+	return out
 }

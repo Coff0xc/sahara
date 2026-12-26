@@ -74,6 +74,13 @@ jobs:
             -production-backlog 20 -production-outage 0s -max-burst-p99 3s | tee "$RUNNER_TEMP/protected-load.json"
           jq -e '.passed == true and .measurement_only == false and
             .scope == "loopback_tls_simulated_replica_loss" and .workers == 24 and
+            all(.phases[]; .started_utc_ns > 0 and (.by_second | length) == 3 and
+              ([.by_second[].confirmed] | add) == .offered and
+              (.acks_by_second | add) == .confirmed and
+              all(.by_second[]; .client_queue_full == 0 and .not_dispatched == 0) and
+              (.reads.metrics.samples | length) > 0 and
+              all(.reads.metrics.samples[]; .counters.sahara_control_write_commit_attempts_total != null and
+                .counters.sahara_control_checkpoint_replica_background_runs_total != null)) and
             .recovery.post_replay_replica_verified == true and
             .recovery.verified_evidence_after_replay > .recovery.verified_evidence_before_replay and
             .recovery.durably_queued == .recovery.replayed' "$RUNNER_TEMP/protected-load.json"

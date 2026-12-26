@@ -130,6 +130,7 @@ type Store struct {
 	lockWaitNanos  atomic.Uint64
 	beginWaitNanos atomic.Uint64
 	writeStarts    atomic.Uint64
+	writeStats     writeStats
 }
 
 type Session struct {
@@ -455,11 +456,14 @@ func (value *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 			return err
 		}
 	}
-	if err := fn(tx); err != nil {
-		return err
+	started := time.Now()
+	applyErr := fn(tx)
+	value.writeStats.applyNanos.Add(uint64(time.Since(started)))
+	if applyErr != nil {
+		return applyErr
 	}
 	if value.replica == nil {
-		return tx.Commit()
+		return value.commitTimed(tx)
 	}
 	// The RETURNING expression ran before SQLite counted the guard update.
 	// Pure policy reads and exact retries do not need a new durable commit.
@@ -473,13 +477,16 @@ func (value *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 		}
 		return tx.Rollback()
 	}
-	if err = value.advanceReplica(ctx, tx); err != nil {
+	advanced := time.Now()
+	err = value.advanceReplica(ctx, tx)
+	value.writeStats.manifestNanos.Add(uint64(time.Since(advanced)))
+	if err != nil {
 		if errors.Is(err, ErrReplica) && ctx.Err() == nil {
 			value.replica.failed.Store(true)
 		}
 		return err
 	}
-	if err = tx.Commit(); err != nil {
+	if err = value.commitTimed(tx); err != nil {
 		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			value.replica.failed.Store(true)
 		}
