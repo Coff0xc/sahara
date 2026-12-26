@@ -75,7 +75,35 @@ def distro_components(status_dir):
     return list(packages.values())
 
 
-def validate_image(source, binary, output, revision, version, workspace):
+def validate_readmes(source, metadata):
+    for name in ("README.md", "README_ZH.md"):
+        path = source / name
+        candidates = [
+            line for line in path.read_text(encoding="utf-8").splitlines()
+            if line.startswith("**") and "schema " in line
+        ]
+        if len(candidates) != 1 or not re.search(
+            r"(?<![\w.-])" + re.escape(metadata["version"]) + r"(?![\w.-])", candidates[0]
+        ) or re.findall(r"\bschema (\d+)\b", candidates[0]) != [str(metadata["control_schema"])]:
+            raise ValueError(f"{name} candidate version or control schema differs from the binary")
+
+
+def candidate_metadata(source, binary, expected_version):
+    metadata = json.loads(run(binary, "version", "--json", capture=True))
+    version, schema = metadata.get("version"), metadata.get("control_schema")
+    if (not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?", version)
+            or type(schema) is not int or schema < 1):
+        raise ValueError("invalid candidate version or control schema")
+    if run(binary, "version", capture=True) != f"sahara {version}":
+        raise ValueError("candidate version output disagrees with JSON")
+    if expected_version and version != expected_version:
+        raise ValueError(f"candidate version {version} differs from tag version {expected_version}")
+    validate_readmes(source, metadata)
+    return metadata
+
+
+def validate_image(source, binary, output, revision, metadata, workspace):
+    version, schema = metadata["version"], metadata["control_schema"]
     prepared = workspace / "image-context"
     (prepared / "out/data").mkdir(parents=True)
     (prepared / "out/data/.keep").touch()
@@ -84,6 +112,7 @@ def validate_image(source, binary, output, revision, version, workspace):
     run("docker", "buildx", "build", "--load", "--platform", IMAGE_TARGET,
         "--build-context", f"prebuilt={prepared}", "--build-arg", "SAHARA_BINARY_SOURCE=prebuilt",
         "--build-arg", f"SAHARA_VERSION={version}", "--build-arg", f"SAHARA_REVISION={revision}",
+        "--label", f"org.sahara.control-schema={schema}",
         "--tag", image, source)
     try:
         info, = json.loads(run("docker", "image", "inspect", image, capture=True))
@@ -91,17 +120,18 @@ def validate_image(source, binary, output, revision, version, workspace):
         if (f"{info['Os']}/{info['Architecture']}" != IMAGE_TARGET or info["Config"]["User"] != "10001:10001"
                 or labels.get("org.opencontainers.image.revision") != revision
                 or labels.get("org.opencontainers.image.version") != version
+                or labels.get("org.sahara.control-schema") != str(schema)
                 or labels.get("org.opencontainers.image.source") != SOURCE):
             raise ValueError("image metadata or runtime identity mismatch")
-        container = run("docker", "create", "--network", "none", image, "version", capture=True)
+        container = run("docker", "create", "--network", "none", image, "version", "--json", capture=True)
         try:
             run("docker", "cp", f"{container}:/sahara", workspace / "image-sahara")
             if sha256(workspace / "image-sahara") != sha256(binary):
                 raise ValueError("image program does not match the Linux release artifact")
             run("docker", "cp", f"{container}:/var/lib/dpkg/status.d", workspace / "dpkg-status")
             packages = distro_components(workspace / "dpkg-status")
-            if run("docker", "start", "-a", container, capture=True) != f"sahara {version}":
-                raise ValueError("image reported a different version")
+            if json.loads(run("docker", "start", "-a", container, capture=True)) != metadata:
+                raise ValueError("image reported a different version or control schema")
         finally:
             run("docker", "rm", container, capture=True)
         archive = output / "sahara-image-linux-amd64.tar"
@@ -110,7 +140,8 @@ def validate_image(source, binary, output, revision, version, workspace):
         base = next(line.split()[1] for line in (source / "Dockerfile").read_text().splitlines()
                     if line.startswith("FROM gcr.io/distroless/"))
         return {"target": IMAGE_TARGET, "config_digest": info["Id"], "base": base,
-                "binary_sha256": sha256(binary), "archive": archive.name, "load_reference": image}, packages
+                "control_schema": schema, "binary_sha256": sha256(binary),
+                "archive": archive.name, "load_reference": image}, packages
     finally:
         run("docker", "image", "rm", image, capture=True)
 
@@ -180,14 +211,9 @@ def build(output, expected_version):
         if "preview-case|request-case" not in run(helpers["sahara-hivm"][0], "pool", "--help", capture=True):
             raise ValueError("high-interaction pool helper command is missing")
         binary = builds[IMAGE_TARGET][0]
-        version_output = run(binary, "version", capture=True)
-        match = re.fullmatch(r"sahara (\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?)", version_output)
-        if not match:
-            raise ValueError("invalid candidate version")
-        version = match[1]
-        if expected_version and version != expected_version:
-            raise ValueError(f"candidate version {version} differs from tag version {expected_version}")
-        image, packages = validate_image(source, binary, stage, revision, version, workspace)
+        metadata = candidate_metadata(source, binary, expected_version)
+        version, schema = metadata["version"], metadata["control_schema"]
+        image, packages = validate_image(source, binary, stage, revision, metadata, workspace)
         write_sbom(stage, version, revision, builds, helpers, image, packages)
         if (run("git", "rev-parse", "HEAD", capture=True) != revision
                 or run("git", "status", "--porcelain", "--untracked-files=no", capture=True)):
@@ -196,6 +222,9 @@ def build(output, expected_version):
             f"# Sahara {version}\n\n"
             f"Built from `{revision}`. Verified an independent source archive and all six Linux, macOS and Windows "
             f"programs (amd64 and arm64). The Linux amd64 image contains the identical verified executable.\n\n"
+            f"The control database uses schema **{schema}**. The binary reports its version and schema with "
+            "`sahara version --json`. Validate any required migration on a verified backup in a separate "
+            "state directory before cutover.\n\n"
             "The separate Linux amd64 Firecracker pool and guest programs provide the reviewed case handoff. "
             "Hardware isolation, guest input and capacity must be verified on the approved host.\n\n"
             f"Image config digest `{image['config_digest']}`. Verify all files using `SHA256SUMS`. "
@@ -209,6 +238,7 @@ def build(output, expected_version):
         files = {path.name: sha256(path) for path in sorted(stage.iterdir())}
         write_json(stage / "release-provenance.json", {
             "format": 1, "source": SOURCE, "commit": revision, "tree": tree, "version": version,
+            "control_schema": schema,
             "built_at": dt.datetime.now(dt.UTC).isoformat(), "go_version": builds[IMAGE_TARGET][1]["GoVersion"],
             "programs": {target: path.name for target, (path, _) in builds.items()},
             "helpers": {name: path.name for name, (path, _) in helpers.items()}, "image": image, "sha256": files,

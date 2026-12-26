@@ -130,7 +130,7 @@ services:
 
   aidecoy:
     <<: *runtime
-    command: [serve, aidecoy, --host, 0.0.0.0, --port, "9083", --gateway, /scenario/gateway.json, --state-dir, /data, --max-events, "100000", --excerpt-bytes, "256"]
+    command: [serve, aidecoy, --host, 0.0.0.0, --port, "9083", --gateway, /scenario/gateway.json, --state-dir, /data, --max-events, "100000", --excerpt-bytes, "${TRAP_AIDECOY_EXCERPT_BYTES:-0}"]
     env_file: ["${TRAP_AI_ENV_FILE:-../aidecoy.env}"]
     environment:
       TRAP_AIDECOY_TRUSTED_PROXY: 172.30.81.1

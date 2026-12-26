@@ -269,6 +269,9 @@ func serveAIDecoy(ctx context.Context, args []string, stderr io.Writer) error {
 	if flags.NArg() != 0 || *gatewayPath == "" || *port < 1 || *port > 65535 {
 		return errors.New("invalid aidecoy listener or gateway file")
 	}
+	if *excerpt < 0 || *excerpt > aidecoy.MaxExcerptBytes {
+		return fmt.Errorf("--excerpt-bytes must be between 0 and %d", aidecoy.MaxExcerptBytes)
+	}
 	gateway, err := scenario.LoadGateway(*gatewayPath)
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -123,11 +124,22 @@ def rehearse(previous, current, lab, capture=None):
     invoke(previous, lab, "backup", "--state-dir", original, upgrade_input)
     old_version, old_events = inventory(checkpoint)
     require(old_events == {before}, "rollback checkpoint has an unexpected record set")
+    identity = json.loads(invoke(current, lab, "version", "--json").stdout)
+    require(type(identity.get("control_schema")) is int, "candidate did not report its control schema")
+    source_digest = hashlib.sha256(upgrade_input.read_bytes()).digest()
+    wrong_upgrade = lab / "wrong-upgrade-key"
+    invoke(current, lab, "restore", "--state-dir", wrong_upgrade, upgrade_input, good=False,
+           environment={**LAB_ENV, "TRAP_AUDIT_KEY": "synthetic-wrong-key" * 3})
+    require(not (wrong_upgrade / "control.db").exists(), "wrong-key upgrade installed a database")
 
     upgrade_started = time.monotonic()
     invoke(current, lab, "restore", "--state-dir", upgraded, upgrade_input)
     new_version, migrated_events = inventory(upgraded / "control.db")
-    require(new_version > old_version and migrated_events == {before, after_snapshot}, "cross-schema migration lost source records")
+    require(new_version == identity["control_schema"] > old_version,
+            "restored control schema disagrees with candidate identity")
+    require(migrated_events == {before, after_snapshot}, "cross-schema migration lost source records")
+    require(hashlib.sha256(upgrade_input.read_bytes()).digest() == source_digest,
+            "upgrade changed its source checkpoint")
     with center(current, lab, upgraded, replica=lab / 'secondary.db') as origin:
         after_upgrade = record(origin, token, 3)
         upgrade_ready_ms = round((time.monotonic() - upgrade_started) * 1000)
@@ -185,6 +197,9 @@ def rehearse(previous, current, lab, capture=None):
         "current_build": invoke(current, lab, "version").stdout.strip(),
         "schema_from": old_version,
         "schema_to": new_version,
+        "candidate_identity": identity,
+        "upgrade_source_unchanged": True,
+        "upgrade_wrong_key_rejected": True,
         "retained_at_checkpoint": len(old_events),
         "retained_at_rollback": len(restored_events),
         "lost_if_using_old_snapshot_only": len(before_rollback - old_events),

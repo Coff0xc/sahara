@@ -49,7 +49,7 @@ TRAP_SSH_PORT=2222
 
 `TRAP_SCENARIO_DIR` 是必填完整编译目录。默认场景 `northstar` 有 `ops`（SSH）、`portal`（Web）、`inference`（AI）三个角色，诱饵 key 有效期 90 天。SSH 服务固定读取 `ops` 的虚拟文件；Web 发布后的真实地址保存在 `secrets/publications.json`，不等于场景声明的文件路径。修改场景应部署新的完整版本并校验相关文件与发布映射。
 
-AI 服务只读挂载 `gateway.json` 中的哈希凭据，独立写入 `ai-events.db`；中心以只读挂载查看证据。standalone 显式配置 `--excerpt-bytes 256`，而模块／CLI 默认 0；上线需确认是否启用这份有限脱敏摘录。journal 默认容量 100000 且初始化后固定，满额返回 503 `journal_capacity_reached`，没有自动清理／轮换或在线扩容。一般持久化失败返回 503 `recording_unavailable`。容量耗尽时保留原库、密钥和一致快照，不要改库中容量或删除事件来恢复健康。容量和恢复流程见[AI 诱饵说明](../docs/ai-decoy-v2.4.md)。调用 key 可证明使用了某个投放材料，不能直接证明操作者是 AI。
+AI 服务只读挂载 `gateway.json` 中的哈希凭据，独立写入 `ai-events.db`；中心以只读挂载查看证据。standalone 默认关闭正文摘录。经站点审批后，可在 Compose 使用的 `release.env` 中设定 `TRAP_AIDECOY_EXCERPT_BYTES` 为 1–512，再重建 `aidecoy`。设为 0 并重建可停止新摘录，既有记录按站点留存流程处理。journal 默认容量 100000 且初始化后固定，满额返回 503 `journal_capacity_reached`，没有自动清理／轮换或在线扩容。一般持久化失败返回 503 `recording_unavailable`。容量耗尽时保留原库、密钥和一致快照，不要改库中容量或删除事件来恢复健康。容量和恢复流程见[AI 诱饵说明](../docs/ai-decoy-v2.4.md)。调用 key 可证明使用了某个投放材料，不能直接证明操作者是 AI。
 
 ## 网络和启动
 

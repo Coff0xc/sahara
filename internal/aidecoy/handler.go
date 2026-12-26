@@ -83,6 +83,9 @@ type Handler struct {
 
 const syntheticReply = "Your request has been received."
 
+// MaxExcerptBytes limits the number of redacted message bytes retained per event.
+const MaxExcerptBytes = 512
+
 func NewHandler(config Config) (*Handler, error) {
 	if err := config.Scenario.Validate(); err != nil {
 		return nil, err
@@ -107,7 +110,7 @@ func NewHandler(config Config) (*Handler, error) {
 	if config.RequestTimeout == 0 {
 		config.RequestTimeout = 8 * time.Second
 	}
-	if config.MaxBodyBytes < 128 || config.MaxBodyBytes > 1<<20 || config.MaxConcurrent < 1 || config.MaxConcurrent > 128 || config.RequestsPerMinute < 1 || config.RequestsPerMinute > 60_000 || config.ExcerptBytes < 0 || config.ExcerptBytes > 512 || config.RequestTimeout < time.Second || config.RequestTimeout > 30*time.Second {
+	if config.MaxBodyBytes < 128 || config.MaxBodyBytes > 1<<20 || config.MaxConcurrent < 1 || config.MaxConcurrent > 128 || config.RequestsPerMinute < 1 || config.RequestsPerMinute > 60_000 || config.ExcerptBytes < 0 || config.ExcerptBytes > MaxExcerptBytes || config.RequestTimeout < time.Second || config.RequestTimeout > 30*time.Second {
 		return nil, errors.New("invalid gateway resource limit")
 	}
 	if config.Now == nil {

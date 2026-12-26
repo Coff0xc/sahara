@@ -175,10 +175,12 @@ def test_python_schema2_data_credentials_evidence_audit_and_rollback(
     report_path = tmp_path / "python-report.json"
     report_path.write_text(json.dumps(old_report), encoding="utf-8")
     env = environment(settings)
+    metadata = json.loads(run(go_binary, tmp_path, env, "version", "--json").stdout)
+    assert metadata["control_schema"] == GO_INTEGRATION_SCHEMA
     run(go_binary, tmp_path, env, "verify-report", str(report_path))
     run(go_binary, tmp_path, env, "verify-audit")
     with sqlite3.connect(settings.state_dir / "control.db") as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == GO_INTEGRATION_SCHEMA
+        assert db.execute("PRAGMA user_version").fetchone()[0] == metadata["control_schema"]
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
         assert {
             "workflow_handoff_revocations",

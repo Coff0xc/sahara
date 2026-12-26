@@ -22,7 +22,30 @@ NOTICE_SPEC = importlib.util.spec_from_file_location(
 )
 notices = importlib.util.module_from_spec(NOTICE_SPEC)
 NOTICE_SPEC.loader.exec_module(notices)
+RELEASE_SPEC = importlib.util.spec_from_file_location(
+    "build_release", Path(__file__).with_name("build-release.py")
+)
+release = importlib.util.module_from_spec(RELEASE_SPEC)
+RELEASE_SPEC.loader.exec_module(release)
 GIT = shutil.which("git")
+
+
+class ReleaseReadmeTests(unittest.TestCase):
+    def test_stale_schema_or_version_in_either_readme_blocks_candidate(self):
+        identity = {"version": "2.14.0-dev", "control_schema": 22}
+        header = "**Candidate 2.14.0-dev** uses schema 22.\n"
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root)
+            for name in ("README.md", "README_ZH.md"):
+                (source / name).write_text(header, encoding="utf-8")
+            release.validate_readmes(source, identity)
+            for name in ("README.md", "README_ZH.md"):
+                for stale in (header.replace("2.14.0-dev", "2.13.0-dev"), header.replace("22", "21")):
+                    with self.subTest(name=name, stale=stale):
+                        (source / name).write_text(stale, encoding="utf-8")
+                        with self.assertRaisesRegex(ValueError, name):
+                            release.validate_readmes(source, identity)
+                        (source / name).write_text(header, encoding="utf-8")
 
 
 @unittest.skipUnless(GIT, "Git is required for release inventory tests")

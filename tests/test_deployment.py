@@ -760,7 +760,8 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
             compose(hub_project, hub_env, "compose.hub.yaml", "down", "--volumes", check=False)
 
 
-async def test_standalone_role_credentials_and_health():
+async def test_standalone_role_credentials_and_health(monkeypatch):
+    monkeypatch.delenv("TRAP_AIDECOY_EXCERPT_BYTES", raising=False)
     project = "sahara-single-it-" + secrets.token_hex(4)
     directory = ROOT / "artifacts" / project
     directory.mkdir(parents=True, mode=0o700)
@@ -773,9 +774,10 @@ async def test_standalone_role_credentials_and_health():
     ai.touch(mode=0o600)
     ai_key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
     ai.write_text(f"TRAP_AIDECOY_EVIDENCE_KEY={ai_key}\n")
+    scenario = Path(scenario_dir(directory))
     env.write_text(
         f"SAHARA_IMAGE={IMAGE}\nTRAP_HUB_ENV_FILE={hub}\nTRAP_NODE_ENV_FILE={node}\n"
-        f"TRAP_AI_ENV_FILE={ai}\nTRAP_SCENARIO_DIR={scenario_dir(directory)}\nTRAP_NODE_ID=single-node\n"
+        f"TRAP_AI_ENV_FILE={ai}\nTRAP_SCENARIO_DIR={scenario}\nTRAP_NODE_ID=single-node\n"
     )
     override = directory / "loopback.yaml"
     override.write_text(
@@ -827,6 +829,61 @@ async def test_standalone_role_credentials_and_health():
             compose(project, env, "compose.standalone.yaml", "exec", "-T", "aidecoy",
                     "/sahara", "health", "--url", "http://127.0.0.1:9083/_aidecoy/healthz",
                     override=override)
+            bundle = json.loads((scenario / "bundle.json").read_text(encoding="utf-8"))
+            synthetic_key = next(
+                line.split("=", 1)[1]
+                for artifact in bundle["artifacts"]
+                for line in artifact["content"].splitlines()
+                if line.startswith("OPENAI_API_KEY=")
+            )
+            model = bundle["spec"]["model_id"]
+            marker = "Sahara synthetic privacy fixture"
+
+            async def recorded_evidence():
+                reply = await client.post(
+                    f"http://127.0.0.1:{ai_port}/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {synthetic_key}"},
+                    json={
+                        "model": model,
+                        "messages": [
+                            {"role": "user", "content": f"{marker} {synthetic_key} " + "x" * 400},
+                        ],
+                    },
+                )
+                assert reply.status_code == 200
+                index = await client.get(control + "/api/v1/ai-decoy", headers=admin)
+                assert index.status_code == 200
+                assert marker not in index.text and synthetic_key not in index.text
+                event = index.json()["items"][0]
+                path = control + f"/api/v1/ai-decoy/events/{event['event_id']}/evidence"
+                evidence = await client.post(path, headers=admin, json={})
+                assert evidence.status_code == 200
+                assert synthetic_key not in evidence.text
+                return path, evidence.json().get("excerpt", "")
+
+            _, default_excerpt = await recorded_evidence()
+            assert default_excerpt == ""
+            with env.open("a", encoding="utf-8") as stream:
+                stream.write("TRAP_AIDECOY_EXCERPT_BYTES=96\n")
+            await asyncio.to_thread(
+                compose, project, env, "compose.standalone.yaml", "up", "-d", "--wait", "aidecoy",
+                override=override,
+            )
+            prior_path, opt_in_excerpt = await recorded_evidence()
+            assert marker in opt_in_excerpt
+            assert len(opt_in_excerpt.encode()) == 96
+            env.write_text(env.read_text().replace(
+                "TRAP_AIDECOY_EXCERPT_BYTES=96\n", "TRAP_AIDECOY_EXCERPT_BYTES=0\n"
+            ))
+            await asyncio.to_thread(
+                compose, project, env, "compose.standalone.yaml", "up", "-d", "--wait", "aidecoy",
+                override=override,
+            )
+            _, disabled_excerpt = await recorded_evidence()
+            assert disabled_excerpt == ""
+            retained = await client.post(prior_path, headers=admin, json={})
+            assert retained.status_code == 200
+            assert retained.json()["excerpt"] == opt_in_excerpt
     finally:
         compose(project, env, "compose.standalone.yaml", "down", "--volumes",
                 override=override, check=False)

@@ -58,6 +58,15 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		writeUsage(stdout)
 		return nil
 	case "version":
+		if len(args) == 2 && args[1] == "--json" {
+			return json.NewEncoder(stdout).Encode(struct {
+				Version       string `json:"version"`
+				ControlSchema int    `json:"control_schema"`
+			}{Version: control.Version, ControlSchema: store.SchemaVersion})
+		}
+		if len(args) != 1 {
+			return errors.New("usage: sahara version [--json]")
+		}
 		_, err := fmt.Fprintf(stdout, "sahara %s\n", control.Version)
 		return err
 	case "init":
@@ -169,7 +178,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara defense-review plan|audit|verify|queue\n"+
 		"  sahara terminal-health [--check-banner] [--host 127.0.0.1] [--port PORT]\n"+
 		"  sahara health --url URL\n"+
-		"  sahara version\n")
+		"  sahara version [--json]\n")
 }
 
 func runInit(args []string, stdout, stderr io.Writer) error {

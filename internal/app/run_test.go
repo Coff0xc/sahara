@@ -15,9 +15,35 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/config"
+	"github.com/Coff0xc/sahara/internal/control"
 	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/store"
 )
+
+func TestVersionReportsRuntimeAndControlSchema(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if err := Run(t.Context(), []string{"version"}, &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if stdout.String() != "sahara "+control.Version+"\n" {
+		t.Fatal("plain version output changed")
+	}
+	stdout.Reset()
+	if err := Run(t.Context(), []string{"version", "--json"}, &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	var metadata struct {
+		Version       string `json:"version"`
+		ControlSchema int    `json:"control_schema"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &metadata); err != nil {
+		t.Fatal(err)
+	}
+	if metadata.Version != control.Version || metadata.ControlSchema != store.SchemaVersion {
+		t.Fatalf("CLI identity diverged from the build: %+v", metadata)
+	}
+}
 
 func TestInitCreatesRestrictedSingleUseConfigurationWithoutPrintingSecrets(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "hub.env")
