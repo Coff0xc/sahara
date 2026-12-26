@@ -22,6 +22,7 @@ sahara serve control、sensor、terminal、agent、publicai、gateway、trial �
 | TRAP_PRIVACY_KEY | 空 | sensor/terminal/agent/control 对应角色要求至少 32 字符且不可与本角色其他密钥复用 | 隐私关联/HMAC 派生用途。 |
 | TRAP_CORRELATION_KEY | 空 | 若设置，至少 32 字符；多节点配置需一致 | 跨节点及协议关联投放凭据。不设置时可能退回 per-node 关联并使链不完整。 |
 | TRAP_AUDIT_KEY | 空 | control 必须提供，至少 32 字符且在角色内唯一 | 审计 HMAC、报告验证及包装证据密钥。离线保管备份。 |
+| TRAP_CASE_SIGNING_KEY_FILE | 空 | 控制端 Ed25519 签名私钥文件路径 | 使用 `sahara case-key` 创建专用密钥对，按[案件手册](investigation-cases.md)独立分发可信公钥。 |
 | TRAP_EVIDENCE_KEY | 空 | 必须能解析为 Fernet key；sensor/terminal/agent 角色必需 | 节点本地证据加密与 outbox。密钥轮换要遵循 keyring 与恢复流程。 |
 | TRAP_SENSOR_ID | edge-01 | 1–40 位小写字母、数字、连字符 | 探针 ID。设置 node ID 时必须属于该节点且以 -http、-ssh 或 -agent 结尾。 |
 | TRAP_NODE_ID | 空 | 1–32 位，小写字母/数字开头，后续可含小写字母、数字、连字符 | 注册节点 ID。设置时要求 persona seed，并检查 sensor ID 归属。 |
@@ -50,6 +51,9 @@ Config.RequireSecrets 还会按角色要求 control 具备互不相同的 sensor
 | TRAP_SSH_PORT | 2222 | 整数 1–65535 | SSH terminal listener。 |
 | TRAP_AGENT_PORT | 9090 | 整数 1–65535 | Agent gateway listener。 |
 | TRAP_AGENT_ENABLED | true | bool | 是否启动/允许节点 Agent gateway。该服务默认只接受回环连接，以单独 `agent_outbox` 重放；待发队列与死信各自最多 `TRAP_SPOOL_LIMIT` 行，满载时保留源证据并施加背压；死信详情没有管理 API。 |
+| TRAP_AGENT_TRUSTED_PEER | 空时只允许 loopback | 私有单播 IP；serve agent | 可选允许一个精确 peer 地址访问 Agent 网关。分布式 Compose 用专用 bridge 的宿主网关地址；不要改成整段 CIDR。 |
+| TRAP_SCENARIO_BUNDLE | 空表示不加载 | bundle 文件路径；sensor/publicai/terminal 启动 | 加载场景 bundle；只读挂载受信生成产物。 |
+| TRAP_SCENARIO_ROLE | 空 | bundle 中角色 ID；sensor/terminal 启动 | terminal bundle 有多个 SSH role 时必须指定；单个时可推导。 |
 | TRAP_WORKFLOW_CHAIN_ENABLED | false | bool | 启用[跨协议交接](protocol-chain.zh-CN.md)。需注册节点、HTTP 与 SSH 工单、MCP 及交互验证。 |
 | TRAP_WORKFLOW_SSH_ADDRESS | 空 | host:port | 只读评审中展示的 SSH 地址。 |
 | TRAP_WORKFLOW_MCP_URL | 空 | HTTPS /mcp 或回环 HTTP /mcp | SSH 预览中展示的 MCP 回执地址。 |
@@ -116,13 +120,10 @@ Trial 使用审计密钥保护账本/报告；独立协议和运维流程见 [Tr
 | 变量 | 默认/缺省行为 | 格式和消费者 | 说明 |
 |---|---|---|---|
 | SAHARA_BIND | 空时 serve role 使用 127.0.0.1 | host/IP 字符串；internal/app/run.go | serve control/sensor/terminal/agent/publicai/gateway/trial；--host 覆盖。 |
-| TRAP_AGENT_TRUSTED_PEER | 空时只允许 loopback | 私有单播 IP；serve agent | 可选允许一个精确 peer 地址访问 Agent 网关。分布式 Compose 用专用 bridge 的宿主网关地址；不要改成整段 CIDR。 |
 | TRAP_HUB_HOST / TRAP_HUB_IP | 必填 | 分布式节点 Compose 的中心主机名与固定 IP | 主机名必须与 `TRAP_CONTROL_URL` 一致。地址与端口需匹配[节点宿主机出站策略](../deploy/node-egress.md)，TLS 仍按主机名校验。 |
 | TRAP_NODE_EGRESS_NETWORK / TRAP_NODE_EGRESS_BRIDGE | `sahara-node-egress` / `br-sah-node` | Compose 网络名 / Linux bridge 名；compose.node.yaml | 可选覆盖 HTTP/SSH/public-AI 节点出口网络和宿主 nftables 匹配的 bridge。 |
 | TRAP_AGENT_EGRESS_NETWORK / TRAP_AGENT_EGRESS_BRIDGE | `sahara-agent-egress` / `br-sah-agent` | Compose 网络名 / Linux bridge 名；compose.node.yaml | 可选覆盖 Agent 专用出口网络和宿主 nftables 匹配的 bridge。Agent 网段与网关分别由 `TRAP_AGENT_SUBNET`、`TRAP_AGENT_GATEWAY` 设定。 |
 | SAHARA_NODE_BRIDGES | `br-sah-node,br-sah-agent` | 逗号分隔，唯一 Linux interface 名且每个不超过 15 字符；宿主 `apply-node-egress.py` | 应与节点 Compose 中两种 egress bridge 完全一致；多项目同机时列出所有实际 bridge。 |
-| TRAP_SCENARIO_BUNDLE | 空表示不加载 | bundle 文件路径；sensor/publicai/terminal 启动 | 加载场景 bundle；只读挂载受信生成产物。 |
-| TRAP_SCENARIO_ROLE | 空 | bundle 中角色 ID；sensor/terminal 启动 | terminal bundle 有多个 SSH role 时必须指定；单个时可推导。 |
 | TRAP_ACCESS_USER | 未设置时 access 启动校验失败 | 1–64 个非空白字符；serve access | 外层管理登录用户名。 |
 | TRAP_ACCESS_PASSWORD_HASH | 未设置时 access 启动校验失败 | bcrypt hash，cost 10–14；serve access | 密码只存 bcrypt hash。 |
 | TRAP_ACCESS_ORIGIN | 未设置时 access 启动校验失败 | HTTPS origin，不带 path/credentials/query/fragment；serve access | 外层登录的可信公开 origin。 |

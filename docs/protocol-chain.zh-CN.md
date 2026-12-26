@@ -27,7 +27,7 @@ go build -o workflow-init ./deploy/workflow-init
 
 ## 已有节点启用
 
-先备份中心数据库和配置，升级控制端，再升级同一注册节点下的 HTTP 和 SSH 探针。中心会增加交接表，数据库版本为 13。旧版中心回退需要用升级前备份恢复。配置探针共用的环境文件。
+先备份中心数据库和配置，升级控制端，再升级同一注册节点下的 HTTP 和 SSH 探针。交接表最初在 schema 13 引入，当前候选打开控制库时会迁移到 schema 22。回退前按[恢复手册](recovery-operations.md)核对升级前检查点以及此后新增的确认记录。配置探针共用的环境文件。
 
 ~~~ini
 TRAP_HTTP_JOB_ENABLED=true

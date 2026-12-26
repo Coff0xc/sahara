@@ -65,7 +65,7 @@ ROLE 为 control、sensor、terminal、agent、publicai、gateway 或 trial。
 
 中心要求至少 32 字符且互不相同的管理员、审计、sensor、privacy secret。节点 runtime 需要 sensor/privacy/evidence secret；注册节点还要求匹配 node/sensor ID 和 Persona seed。不要给探针中心管理员/审计密钥。完整约束见[配置参考](configuration.md)。
 
-`TRAP_SCENARIO_BUNDLE`、`TRAP_SCENARIO_ROLE` 直接取进程环境，用于适用的 HTTP/publicai/terminal 服务。terminal 在 bundle 含多个 SSH role 时必须选择一个 SSH role。bundle 含明文投放凭据，使用受限只读挂载。跨节点凭据链要求同一 `TRAP_CORRELATION_KEY`。
+`TRAP_SCENARIO_BUNDLE`、`TRAP_SCENARIO_ROLE` 由 `config.Load` 读取，依次使用进程环境、状态目录 `.env` 和当前目录 `.env` 中最先设置的值。terminal 在 bundle 含多个 SSH role 时必须选择一个 SSH role。bundle 含明文投放凭据，使用受限只读挂载。跨节点凭据链要求同一 `TRAP_CORRELATION_KEY`。
 
 `serve gateway` 直接读取 `TRAP_GATEWAY_DEFAULT_CLUSTER`（空则标签 `default`）和 `TRAP_GATEWAY_DEBUG`（精确 `true` 开启）。gRPC 入口本身无管理 Bearer 认证，也不通过这些 flags 配置 TLS；放在可信本地/隔离网络供 Envoy 调用。独立 gateway 制品参数见文末。
 

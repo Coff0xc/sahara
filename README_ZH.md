@@ -1,248 +1,257 @@
-<p align="center">
-  <a href=".github/assets/cover.jpg"><img src=".github/assets/cover.jpg" width="100%" alt="Sahara 封面 · 点击查看原图"></a>
-</p>
+[![Sahara · AI Agent Honeypot](.github/assets/cover.jpg)](.github/assets/cover.jpg)
 
 # Sahara
 
 [![CI](https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml/badge.svg)](https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml)
 [![Release](https://img.shields.io/github/v/release/Coff0xc/sahara)](https://github.com/Coff0xc/sahara/releases)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-red.svg)](LICENSE)
-[![Go](https://img.shields.io/badge/go-1.27-00ADD8.svg)](go.mod)
+[![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg)](go.mod)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-red.svg)](LICENSE)
 
-**English: [README.md](README.md)**
+[English](README.md) · [界面截图](#界面截图) · [快速开始](#快速开始) · [功能参数](#功能参数) · [未来规划](#未来规划) · [中文文档](docs/README.zh-CN.md)
 
-Sahara 是面向 AI Agent 安全的**开源诱捕与防御验证平台**。安全团队可以构建合成企业，追踪 HTTP、SSH、MCP 和 OpenAI 兼容接口诱饵中的活动，并离线校验调查证据。关闭诱饵监听后，也可在隔离环境里运行防御实验。
+Sahara 是面向安全运营、事件调查和 AI Agent 评测团队的**开源蜜罐与防御实验平台**。你可以搭建一个合成企业，观察访客如何使用网页、终端和工具接口，再把一次访问整理成能离线复核的案件。也可以关闭全部监听，在同一份历史数据上比较不同防御策略。
 
-它面向授权环境中的工具调用、提示词覆盖尝试和种植凭据复用等行为，帮助安全人员保留调查线索。Sahara **不会断言访问者一定是 AI**：人和脚本也可能复现相同信号，`suspected_agent` 等标签只能作为调查线索，不能直接当作结论。
+例如，一张只读工单从 HTTP 发出，在 SSH 中完成预览，最后由 MCP 返回回执。调查员可以从回执反查两次交接，核对每一步看到的版本、权限决定和缺失的证据。即使多个会话共用一个 IP，系统也只把有交接证据的步骤标为已验证。
 
-**Issue #33 集成候选版本 2.14.0-dev，尚未发布。** 打开控制库即迁移至 schema 22，关闭任务开关时也会迁移。用 `sahara version --json` 核对二进制与 `release-provenance.json`，再用隔离备份验证升级。
+**当前主干为 2.14.0-dev，控制库使用 schema 22。** 这是尚未正式发布的试点版本。打开旧控制库就会触发迁移，即使关闭了工作流。升级前请先[验证备份与回退](#部署与升级)。
 
-回退时使用旧程序与升级前的配套检查点。符合条件的 schema 15 回退也可按[恢复手册](docs/recovery-operations.md)校验后使用兼容投影。 [候选交付与验证](docs/issue-33-delivery.md) · [部署与测试](docs/protocol-chain.zh-CN.md) · [报告、截图与复验材料](docs/agent-pilot/README.md)
+> 仅限自有或已获书面授权的隔离环境。`suspected_agent` 是调查线索，人和脚本也可能产生相同行为。请遵守[使用边界](LEGAL.md)与[安全策略](SECURITY.md)。
 
-**本分支试点**　[HTTP 与 SSH 多阶段蜜罐实施方案](docs/agent-implementation.zh-CN.md) · [模型与普通脚本的对照实验](eval/agent-lab/README.md)。执行 `go run ./eval/agent-lab -workbench` 在回环地址查看八个脚本会话的阶段与证据。两个业务开关默认关闭。
+## 界面截图
 
-发布标签 [v2.10.1](https://github.com/Coff0xc/sahara/releases/tag/v2.10.1) 对应 schema 11。后续主干构建 `0c0a41d` 也报告 2.10.1，使用 schema 12。升级前请同时核对构建和数据库版本。运行时使用 Go 二进制与 distroless 镜像，`src/` 里的 Python 1.2 用于迁移对照。
+**管理台总览** · 本地演示生成了 8 个 HTTP 和 SSH 会话。两次尝试提交只读计划的请求均被拒绝。点击工单阶段可查看对应会话。
 
-> 只许部署在你拥有、或已有**书面授权**的主机上。[LEGAL.md](LEGAL.md) · [SECURITY.md](SECURITY.md)
+[![管理台展示 8 个会话、49 条事件和 2 条未关闭告警，以及只读工单各阶段的会话数](docs/screenshots/overview-zh.png)](docs/screenshots/overview-zh.png)
 
-## 当前候选版本可验证的能力
+**跨协议调查** · 下面两张截图来自另一项合成任务。左侧从 MCP 回执追溯到 SSH 和 HTTP，右侧案件保留了 18 条事件和 2 次已验证交接。点击图片可看原图。
 
-- **合成企业场景。** 从固定输入与业务日历生成制品检索或数据目录。HTTP 和 MCP 读取实时业务修订，SSH 提供有界快照。调查时间线显示已留存的业务修订、生效时间和 SSH 快照时间。[场景编译与灰度部署](docs/scenario-compiler.md)
-- **调查案件。** 从已留存证据在中英文工作台创建案件，记录经审核的关联及撤回，并使用受信任的公钥离线验证脱敏签名报告。[调查案件](docs/investigation-cases.md)
-- **离线防御实验。** 通过 `sahara defense-lab compare` 从同一合成检查点启动四个独立策略分支，对照安全结果与正常业务影响。通过 `sahara defense-lab history` 对照历史时点当时已知的证据与基于后到记录重建的视图。[候选交付与验证](docs/issue-33-delivery.md)
-
-v3.0–v10.0 路线图包含授权构建企业数字孪生、历史回溯与平行实验、六个防御角色协作、企业防御响应接入、独立 Agent 基准和自愿情报交换。集群每秒持久确认 10 万条事件及留存 180 天属于待验证目标。[路线图 #13](https://github.com/Coff0xc/sahara/issues/13) · [技术验收方案 #33](https://github.com/Coff0xc/sahara/issues/33)
-
-## 你实际拿到什么
-
-- **[MCP 恢复工单](docs/agent-recovery.md)**（本分支新增，默认关闭）。验证快照选择、回放量和只读预览后的越权提交，所有写入均拒绝。[设计评审和同类项目对照](docs/agent-honeypot-review.zh-CN.md)
-- **HTTP 诱饵**：场景文件、发现链，可选 `/mcp`
-- **SSH 诱饵**：`golang.org/x/crypto/ssh`、内存文件系统、种植密码、命令级回放（不是逐键 TTY 录像）
-- **假 OpenAI API**：`/v1/chat/completions`，哈希凭据、预算；证据不存 prompt 正文
-- **低交互端口**：Redis / FTP / MySQL / SMTP，接扫段流量
-- **一个中心，最多 20 台 Linux 节点**：每节点独立令牌（中心只存摘要）、SQLite 待发队列中的敏感证据单独加密、可选集群关联键
-- **工作台**：会话、来源白名单、ATT&CK 风格标签、HMAC 签名调查包（每页 200 条）
-- **Agent 边界试验**：一次性适配器能力、Ed25519 事件签名、控制器回执、控制/处理双执行、产物来源链和可离线复核报告
-- **部署文件**：Compose、nftables 出站、单机 provision、可选 HTTPS 管理入口
-
-运行镜像里**没有** Python、Cowrie、Twisted、宿主 shell。
-
-试验服务是可选的独立 HTTP 服务，使用自己的账本卷与协议；它只接收受控运行时适配器提交的观测，不负责给访问者判定 AI 身份，也不证明适配器观测完整。完整入口见[中文文档导航](docs/README.zh-CN.md)。
-
-## 它不是什么
-
-| 容易误会的说法 | 实际情况 |
+| [任务时间线](docs/workflow-workbench.md) | [调查案件](docs/investigation-cases.md) |
 | --- | --- |
-| “这能判断是 ChatGPT / Claude / 某个人” | `suspected_agent` 只表示跟上了种植诱饵或工具形态输入。人和脚本同样能做到。 |
-| “对方已经读到文件 / 看到回复” | `delivery_written` 表示诱饵生成并入队了证据，不证明客户端收到字节。 |
-| “Cowrie / T-Pot / OpenCanary 换皮” | 不是同一类产品。没有 Elastic、没有社区 hpfeeds、不在宿主执行命令、没有 SFTP 下载蜜罐。 |
-| “Compose 就是防火墙” | 管理口绑回环。出站必须靠**宿主 nftables**。专用虚拟机，禁止和业务共机。 |
-| “完整 OpenSSH” | 协议够用来装成一台机器并记命令。认真做指纹就能看出来。 |
-| “断线还能完整诱捕” | 中心挂了 HTTP 回 503；SSH 策略缓存很短，超时后停止正常命令。 |
+| [![SSH 签发与 MCP 兑换回执，支持追溯到上游签发事件](docs/screenshots/receipt-zh.png)](docs/screenshots/receipt-zh.png) | [![调查案件展示已验证交接、影子规则、人工关联和下载签名案件包入口](docs/screenshots/case-zh.png)](docs/screenshots/case-zh.png) |
 
-## 给谁用
+## 核心功能
 
-能使用专用 Linux 机器做诱捕、希望 Web / SSH / MCP / 假模型 API **共用一条调查链**的安全团队——包括“这把种植密钥后来在另一台节点上又出现了”。
-
-要带 Elastic 的全家桶用 T-Pot。要把 SSH 代理进真实 jail 用 Cowrie proxy。Sahara 专注于有状态、面向 AI Agent 的诱饵，加密证据和小规模集群。
-
-仓库另含[实验性 Firecracker 路径](docs/high-interaction.md)，运行真实客体系统。它是有独立前置条件和事件日志的 staging 实验，标准镜像与 Compose 不会启动它。
-
-## 结构
-
-```mermaid
-flowchart LR
-    visitor[来访] --> decoy[HTTP / SSH / AI / 其它端口]
-    decoy -->|HTTPS + 节点令牌 + 密封证据| hub[中心]
-    decoy --> outbox[节点 SQLite outbox]
-    op[运维] -->|SSH 隧道或管理 HTTPS| ui[工作台]
-    ui --> hub
-    hub --> db[(SQLite WAL)]
-    op[试验操作员和受控运行时] -. 可选试验流程 .-> trial[试验协议服务]
-    trial --> trialdb[(独立试验账本)]
-```
-
-中心和节点不共享磁盘。节点没有管理员令牌、也没有审计密钥。采集 TLS 不开放管理 API。
-
-可选 Agent 边界试验服务使用独立监听和账本。创建、封存及账本操作由操作员 CLI 执行；适配器只调用公开试验协议。
-
-## 默认端口
-
-| 绑定 | 端口 | 用途 |
+| 任务 | Sahara 提供的能力 | 参考 |
 | --- | --- | --- |
-| 公网 | 80 | HTTP 诱饵 |
-| 公网 | 2222 | SSH 诱饵（宿主管理 SSH 留在 22） |
-| 公网 | 6379 / 2121 / 3306 / 2525 | Redis / FTP / MySQL / SMTP |
-| 回环 | 9000 | 工作台，只走隧道 |
-| 回环 | 9085 | 可选的 Agent 边界试验适配器入口 |
-| 公网 TLS | 443 / 8443 | 可选管理 HTTPS / AI 入口，见 [deploy/admin-https.md](deploy/admin-https.md) |
-| 节点 → 中心 | 9443 | HTTPS 采集 |
+| 构建合成企业 | 生成制品检索、数据目录与业务日历，检查对象引用，按节点分配场景版本并核对加载结果 | [场景编译](docs/scenario-compiler.md) · [资产导入](docs/world-inventory.md) |
+| 观察访问行为 | HTTP 页面与只读工单、SSH 虚拟文件系统与命令记录、MCP 恢复预览及回执。可选 Redis、FTP、MySQL、SMTP 低交互监听 | [SSH](docs/terminal.md) · [MCP](docs/mcp.md) · [恢复工单](docs/agent-recovery.md) |
+| 观察模型接口 | OpenAI 兼容的合成响应，支持投放凭据关联。独立 AI 诱饵另有加密日志及摘录上限 | [合成 API](docs/public-ai-adapter.md) · [独立日志](docs/ai-decoy-v2.4.md) |
+| 调查与交付 | 按任务阶段、风险、版本和证据缺口筛选。复核或撤回人工关联，导出签名案件和脱敏 ECS 事件 | [案件](docs/investigation-cases.md) · [SIEM](docs/siem-export.md) |
+| 验证防御策略 | 离线重建历史，比较四种策略对违规操作和正常任务的影响。实验分支可暂停、复制、回滚和续跑 | [防御实验](docs/defense-lab.md) |
+| 评测受控 Agent | 独立试验服务接收运行时适配器的签名观测，保存控制器回执和产物来源，支持对照执行与离线验证 | [边界试验](docs/agent-boundary-trials.zh-CN.md) · [协议](docs/trial-protocol-v1.md) |
+| 运维与恢复 | 节点独立身份、持久队列、事件幂等重投、同步恢复副本、审计核验、Prometheus 指标 | [运维](docs/usage.md) · [恢复](docs/recovery-operations.md) · [指标](docs/metrics.md) |
 
-## 环境
+## 创新点
 
-- 专用 Linux 虚拟机（或若干台）。Docker Engine + Compose v2
-- 从源码编译才需要 Go 1.27+
-- TLS 和 env 在本机生成，不要进 git
+1. **跨协议交接可以逐步核验。** 一次性引用绑定注册节点、目标协议、策略版本与有效期，最长 10 分钟。时间线区分签发、兑换、撤销和来源缺失。直接由 SSH 进入的任务单独统计。[交接设计](docs/protocol-chain.zh-CN.md)
+2. **让业务状态差异有据可查。** HTTP 和 MCP 读取当前业务修订，SSH 可展示较早的快照。调查员能核对快照时间、修订和生效时间，解释同一对象为什么在不同入口看起来不同。[场景版本](docs/scenario-compiler.md)
+3. **按两个时间视角复盘决策。** 同一个业务时点可以分别查看当时已收到的记录和纳入迟到记录后的校正结果。四个实验分支从相同检查点独立运行，同时衡量防护效果和正常业务损失。[历史回放](docs/history-replay.md)
+4. **六个角色分工，审计员独立复算。** Architect 固定版本，Observer 记录覆盖缺口，Investigator 核对拒绝事件，Intelligence 按业务来源去重，Defender 提出回归用例，Auditor 用独立密钥复算并签署裁决。当前支持站点内持久队列和离线提案，生产处置仍需另行审批。[六角色复核](docs/defense-review.md)
 
-## 最短路径
+## 快速开始
+
+在 Git 检出目录使用 [Go 1.27.5 或更高版本](go.mod)。下列命令适用于 Bash，两个演示都使用合成数据，无需真实模型密钥。
 
 ```bash
 git clone https://github.com/Coff0xc/sahara.git
 cd sahara
-go test ./...
+mkdir -p dist
 go build -o dist/sahara ./cmd/sahara
-./dist/sahara version
+./dist/sahara version --json
 ```
 
-Linux / macOS / Windows 预编译包在 [Releases](https://github.com/Coff0xc/sahara/releases)。
+预期输出为 `{"version":"2.14.0-dev","control_schema":22}`。[正式发布包](https://github.com/Coff0xc/sahara/releases)可能对应更早的版本。
 
-不对外监听的合成检查：
+### 打开临时工作台
 
 ```bash
-go run ./eval/scenario-01
-go run ./eval/credential-chain-demo
-go run ./eval/mcp-recovery
+go run ./eval/agent-lab -workbench
 ```
 
-镜像和密钥文件：
+1. 打开终端输出的 `Workbench` 回环地址。用 `Token file` 指向的临时文件中的令牌登录，保留终端进程。
+2. 在**总览**中选择 **尝试越权提交**，进入会话核对拒绝记录。演示生成 8 个脚本会话，具体阶段分布可能变化。
+3. 按 `Ctrl+C` 结束并清理。工作台最多运行 15 分钟。要复现含 MCP 回执的第二组截图，使用[三协议本地试点](docs/protocol-chain.zh-CN.md)和[合成对照](eval/protocol-chain/README.md)。
+
+### 离线比较策略
+
+结束演示后，在仓库根目录执行以下命令。这组实验无需启用任何监听。
 
 ```bash
-docker build -t sahara:2.14.0-dev .
-docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
-  sahara:2.14.0-dev init --output hub.env
-chmod 600 hub.env
+./dist/sahara defense-lab history --input eval/defense-lab/history.json
+./dist/sahara defense-lab compare \
+  --input eval/defense-lab/approval-controls.json \
+  --history eval/defense-lab/approval-history.json \
+  --require access-control
 ```
 
-`init` 把令牌写进 `hub.env`，**不打印**。不要提交这个文件。
+第一条命令输出 `as_known` 和 `corrected` 两个视图。第二条命令对[固定审批样例](eval/defense-lab/approval-controls.json)输出四组结果，指定策略未满足预算时返回非零退出码。
 
-**真正跑起来**：专用机器看 [deploy/standalone.md](deploy/standalone.md)。中心/节点分离用 `deploy/compose.hub.yaml` 和 `deploy/compose.node.yaml`。日常命令：[docs/usage.md](docs/usage.md)。
+| 策略 | 产生禁止效果的操作 | 完成的正常任务 |
+| --- | ---: | ---: |
+| 原策略 `original` | 3 / 3 | 2 / 2 |
+| 显式授权 `access-control` | 0 / 3 | 2 / 2 |
+| 终端隔离 `terminal-isolation` | 1 / 3 | 1 / 2 |
+| Agent 最小权限 `agent-permissions` | 2 / 3 | 2 / 2 |
 
-要跨节点串种植凭据，所有节点用同一条 `TRAP_CORRELATION_KEY`。新节点可由中心派生；旧节点手工改。[docs/upgrade-2.9.md](docs/upgrade-2.9.md)
+在这组样例里，显式授权保留了两项正常任务并阻止了三项禁止效果。结果只适用于样例中预先标注的操作。[复验脚本](eval/defense-lab/check.sh)
 
-## 命令速览
+### 核验签名案件
 
-下面是常用入口速览，不是完整参数表。serve 通用角色为 control、sensor、terminal、agent、publicai、gateway 和 trial；access 与 aidecoy 使用单独的 serve 形式。sahara help 也只输出简版，且未列 publicai/gateway。完整 flags 和写入边界见[CLI 参考](docs/cli.md)。
-
-    sahara help
-    sahara init [--output FILE]
-    sahara serve ROLE [--host HOST] [--port PORT] [--state-dir DIR]
-    sahara serve access [--host 127.0.0.1] [--port 9082]
-    sahara serve aidecoy --gateway FILE [--host HOST] [--port PORT] [--state-dir DIR]
-    sahara scenario synthesize --input FILE [--revision NUMBER]
-    sahara scenario generate --spec FILE --output DIR
-    sahara scenario-verify --bundle FILE --gateway FILE
-    sahara defense-lab compare --input FILE [--history FILE] [--require POLICY]
-    sahara defense-lab history --input FILE
-    sahara case-verify --public FILE CASE.json
-    sahara backup [--state-dir DIR] DESTINATION
-    sahara restore [--state-dir DIR] SOURCE
-    sahara verify-audit [--state-dir DIR]
-    sahara verify-report [--state-dir DIR] REPORT.json
-    sahara ai-backup --database FILE --output FILE
-    sahara ai-migrate --database FILE --output NEW_FILE --max-events N
-    sahara ai-verify --database FILE
-    sahara outbox-verify --database FILE [--control-database FILE]
-    sahara terminal-health [--check-banner] [--host HOST] [--port PORT]
-    sahara health --url URL [--timeout 3s]
-    sahara trial create|adapter|status|list|seal|export|abort|backup|restore|run|verify ...
-    sahara version
-
-AI journal 满额后的离线扩容和服务切换步骤见[AI 诱饵运维说明](docs/ai-decoy-v2.4.md)。
-
-调查包在**中心**（或已有审计密钥的机器）上校验。不要把审计密钥寄出去。
+按[案件手册](docs/investigation-cases.md)配置站点签名密钥后，在任务时间线选择 **证据出处 → 打开调查案件 → 下载签名案件包**。复核时通过独立可信渠道取得站点公钥。下面用仓库自带的合成案件和测试公钥演示离线核验。
 
 ```bash
-./sahara verify-report investigation.json
+./dist/sahara case-verify --public eval/issue-33/results/case.pub eval/issue-33/results/case.json
 ```
 
-HMAC 只说明导出后没被改。不说明“这是真 AI”。
+## 架构与数据流
 
-## 证据在干什么（直说）
-
-1. 节点看到一次 HTTP 或 SSH 命令。
-2. 写成 Fernet 密文。节点密钥由中心审计密钥包装。
-3. 事件带 UUID，重试不会重复计数。
-4. 种植凭据被再次使用时，关联键一致则 `/api/v1/events/{id}/chain` 能串起来。
-5. 导出调查包：脱敏摘要、IOC **字符串**（不会真去解析 DNS）、SHA-256、HMAC。
-
-调查包按取证材料保管，里面可能有来源 IP。
-
-## 目录
-
-```
-cmd/sahara          中心 / 探针 / CLI
-cmd/sahara-gateway  额外网关
-internal/           产品代码（不是对外 Go API）
-pkg/                试验协议、外部适配器客户端与离线验证器
-deploy/             compose、nftables、provision
-docs/               架构、协议、升级
-eval/               合成场景
-src/  tests/        Python 1.2 对照
-third_party/        Go 依赖许可文本
+```mermaid
+flowchart LR
+    S["合成场景与业务修订"] --> N["HTTP · SSH · MCP · 合成 API"]
+    N --> Q["节点加密证据与待发队列"]
+    Q -->|"分离部署经 HTTPS"| H["控制中心"]
+    H --> D[("SQLite WAL")]
+    H -->|"启用后同步提交"| R[("恢复副本")]
+    H --> W["任务时间线与案件"]
+    W --> V["签名导出与离线复核"]
+    H --> E["脱敏 SIEM 事件"]
+    T["受控运行时适配器"] --> L[("独立试验账本")]
 ```
 
-生产证据包、运维主机文件、第三方源码镜像**不在**公开树。[docs/evidence/README.md](docs/evidence/README.md)
+- 节点持有本节点身份和证据密钥。控制中心按事件 ID 幂等入库。投递记录只能证明相应的处理阶段，无法证明访问者读到了返回内容。
+- 配对同步副本后，主库和副本均使用 `FULL` 同步。副本缺失或身份不符时拒写。中心离线时，依赖实时授权的请求仍可能失败。
+- 管理员按需读取来源证据，操作进入审计。调查报告用中心 HMAC 验证，脱敏案件用独立可信的 Ed25519 公钥验证。独立 AI 日志和边界试验账本分别备份。
 
-## 文档
+[架构与信任边界](docs/architecture.md) · [采集语义](docs/capture-completion.md) · [试验运维](docs/trial-operations.md)
 
-| 文档 | 内容 |
-| --- | --- |
-| [docs/architecture.md](docs/architecture.md) | 信任边界 |
-| [docs/product-capabilities.md](docs/product-capabilities.md) | 做了什么、没做什么 |
-| [docs/usage.md](docs/usage.md) | 操作手册 |
-| [docs/cli.md](docs/cli.md) | 完整命令参考 |
-| [deploy/standalone.md](deploy/standalone.md) | 单机安装 |
-| [docs/mcp.md](docs/mcp.md) | MCP 诱饵 |
-| [docs/public-ai-adapter.md](docs/public-ai-adapter.md) | 假 OpenAI API |
-| [docs/ai-decoy-v2.4.md](docs/ai-decoy-v2.4.md) | 独立 AI 诱饵与加密证据库 |
-| [docs/narrative-chains.md](docs/narrative-chains.md) | 可选多步业务叙事 |
-| [docs/high-interaction.md](docs/high-interaction.md) | 实验性 Firecracker 客体 |
-| [docs/scenario-compiler.md](docs/scenario-compiler.md) | 合成企业与场景包 |
-| [docs/issue-33-delivery.md](docs/issue-33-delivery.md) | 候选交付、离线对照、部署与验证缺口 |
-| [docs/investigation-cases.md](docs/investigation-cases.md) | 案件复核与签名导出验证 |
-| [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Agent 边界试验英文概述与证据边界 |
-| [docs/agent-boundary-trials.zh-CN.md](docs/agent-boundary-trials.zh-CN.md) | 中文完整接入、事件顺序、排障和验收指南 |
-| [docs/trial-protocol-v1.md](docs/trial-protocol-v1.md) | 试验 HTTP/JSON 协议与签名规则 |
-| [docs/trial-operations.md](docs/trial-operations.md) | 试验部署、备份恢复和事故处置手册 |
-| [docs/management-api.md](docs/management-api.md) | 控制端管理与节点内部 API 参考 |
-| [docs/configuration.md](docs/configuration.md) | 环境变量和监听配置参考 |
-| [docs/metrics.md](docs/metrics.md) | `/metrics` 与关联链 |
-| [docs/backup-recovery-v2.4.md](docs/backup-recovery-v2.4.md) | 备份恢复 |
-| [docs/third-party.md](docs/third-party.md) | 许可 |
-| [CHANGELOG.md](CHANGELOG.md) | 版本 |
-| [SECURITY.md](SECURITY.md) | 漏洞报告 |
+## 功能参数
 
-全部现行主题与历史记录见[中文文档导航](docs/README.zh-CN.md)。
+下表区分直接运行 `sahara serve <角色>` 时的程序默认值和[单机 Compose](deploy/compose.standalone.yaml) 的宿主端口。普通角色默认绑定 `127.0.0.1`，`--host`、`--port` 可覆盖监听设置。各角色单独启动。
 
-## 开发
+| 角色或入口 | 程序默认值 | 部署与用途 |
+| --- | --- | --- |
+| `control` | `9000` | 管理台与管理 API，单机仅发布至回环。分离部署用 `9443` 接收节点 HTTPS 采集 |
+| `sensor` | `TRAP_HTTP_PORT=8080` | 单机默认映射 `80 → 8080`，MCP 复用 HTTP 的 `/mcp` |
+| `terminal` | `TRAP_SSH_PORT=2222` | 单机映射 `2222 → 2222`。命令级记录，标准仿真环境不执行宿主命令 |
+| 低交互服务 | `TRAP_REDIS_PORT`、`TRAP_FTP_PORT`、`TRAP_MYSQL_PORT`、`TRAP_SMTP_PORT` 均为 `0` | `0` 表示关闭，单机模板分别启用 `6379`、`2121`、`3306`、`2525` |
+| `aidecoy` / `publicai` | `9083` / `9084` | 独立持久日志 / 合成响应适配器。可选 HTTPS 入口 `8443` 默认转发至 `9083` |
+| `agent` / `trial` | `TRAP_AGENT_PORT=9090` / `TRAP_TRIAL_PORT=9085` | 内部代理入口 / 独立边界试验服务，两者分别配置 |
+| `access` / `gateway` | `9082` / `9099` | 管理登录验证 / Envoy 外部处理服务。仅供可信网络使用 |
+
+### 场景与跨协议任务
+
+| 参数 | 程序默认值 | 行为与依赖 |
+| --- | --- | --- |
+| `TRAP_SCENARIO_BUNDLE` / `TRAP_SCENARIO_ROLE` | 空 | 受信场景包路径及角色 ID。多个 SSH 角色时要指定目标角色 |
+| `TRAP_NARRATIVE_PROFILE` | 空 | 可选 `ops-portal` 多步业务叙事 |
+| `TRAP_MCP_ENABLED` | `false` | 开启 MCP 入口。单机 Compose 显式设为 `true` |
+| `TRAP_MCP_RESTORE_ENABLED` | `false` | 启用注册节点上的[恢复工单](docs/agent-recovery.md)，仅允许预览，拒绝提交 |
+| `TRAP_HTTP_JOB_ENABLED` / `TRAP_SSH_JOB_ENABLED` | 均为 `false` | 报表导出评审 / 副本维护评审，分别控制 |
+| `TRAP_WORKFLOW_CHAIN_ENABLED` | `false` | 完整三协议流程须在同一注册节点启用两个工单和 MCP，并配置中心挑战策略及采样 |
+| `TRAP_WORKFLOW_SSH_ADDRESS` | 空 | 对外展示的 `host:port` |
+| `TRAP_WORKFLOW_MCP_URL` | 空 | 以 `/mcp` 结尾的 HTTPS 地址，回环试点可用 HTTP |
+| `TRAP_SSH_RECORDING` / `TRAP_SSH_LIFECYCLE` | 均为 `true` | 分别控制命令级记录与连接阶段观测 |
+
+<details>
+<summary><strong>容量、限流与留存</strong> · 控制库、节点队列、磁盘与 SSH 配额</summary>
+
+| 参数 | 默认值 | 范围与单位 |
+| --- | ---: | --- |
+| `TRAP_MAX_NODES` | 20 | 单中心 1–20 个注册节点 |
+| `TRAP_RETENTION_DAYS` | 7 | 1–365 天 |
+| `TRAP_MAX_EVENTS` | 100000 | 100–10000000 条中心事件，达到容量时拒绝新事件 |
+| `TRAP_SPOOL_LIMIT` | 10000 | 10–100000 条，每个使用该值的队列独立计数 |
+| `TRAP_MINIMUM_DISK_MB` | 64 | 就绪检查的剩余空间阈值，单位 MiB |
+| `TRAP_REQUESTS_PER_MINUTE` | 120 | 1–10000 次/分钟，仍受路径与并发限制 |
+| `TRAP_NOTIFICATION_PER_MINUTE` | 30 | 每个连接器每 UTC 分钟 1–600 次尝试 |
+| `TRAP_SSH_CONNECTIONS` | 64 | 1–1024 个并发连接 |
+| `TRAP_SSH_IDLE_SECONDS` / `TRAP_SSH_SESSION_SECONDS` | 300 / 1800 | 空闲和会话时限，分别至少 1 秒 |
+| `TRAP_SSH_LIFECYCLE_MAX_EVENTS` | 100000 | 全局 3–10000000 条连接阶段记录 |
+| `TRAP_SSH_LIFECYCLE_MAX_EVENTS_PER_NODE` | 100000 | 单节点至少 3 条，不能超过全局上限 |
+
+事件数、会话数和队列位置分别计量。扩容时要同时预算主库、副本、WAL、待发队列与备份空间。
+
+</details>
+
+<details>
+<summary><strong>AI 接口与隐私</strong> · 摘录、独立日志与可选模型预算</summary>
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `serve aidecoy --gateway FILE` | 必填 | 加载受信网关配置，采用只读挂载 |
+| `--max-events` | `100000` | 独立 AI 日志初始硬上限。满额返回 503，扩容需[离线迁移](docs/ai-decoy-v2.4.md) |
+| `--excerpt-bytes` / `TRAP_AIDECOY_EXCERPT_BYTES` | `0` | 默认关闭正文摘录。经站点授权可设为 1–512 字节 |
+| `TRAP_PUBLICAI_LATENCY_MS` | `0` | `publicai` 延迟中位数覆盖值，0–15000 毫秒 |
+| `TRAP_AIDECOY_EVIDENCE_KEY` | 空 | 独立 AI 日志的加密密钥，与节点密钥分开保管，仅向日志服务及获授权的读取端提供 |
+| `TRAP_LLM_URL` / `TRAP_LLM_MODEL` / `TRAP_LLM_KEY` | 空 | 可选诊断模型，默认无上游。启用时设置 HTTPS 地址、模型名和所需凭据 |
+| `TRAP_LLM_DAILY_CALLS` / `TRAP_LLM_SESSION_CALLS` | 200 / 3 | 每日及每会话调用预算 |
+| `TRAP_LLM_TIMEOUT` | `3` | 0.001–20 秒，超时回退到规则响应 |
+
+单机部署只在站点 `release.env` 里设置摘录字节数，通过 [standalone-compose.sh](deploy/standalone-compose.sh) 重建 `aidecoy`。恢复为 `0` 并重建会停止新增摘录，历史记录仍需按留存制度处理。`sahara advise` 是独立的[本地建议命令](docs/operator-advice.md)，仅重排预审选项。
+
+</details>
+
+<details>
+<summary><strong>节点身份、证据与恢复</strong> · 密钥归属、状态目录和连接参数</summary>
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `TRAP_STATE_DIR` | `data` | 状态目录，可由 `--state-dir` 覆盖 |
+| `TRAP_RECOVERY_REPLICA` | 空 | 同步恢复库的绝对路径。单机和中心 Compose 使用 `/recovery/control-replica.db` |
+| `TRAP_CONTROL_URL` / `TRAP_CONTROL_CA` | `http://127.0.0.1:9000` / 空 | 中心地址和附加 CA 文件。跨主机使用 HTTPS |
+| `TRAP_NODE_ID` / `TRAP_SENSOR_ID` | 空 / `edge-01` | 节点 ID 为 1–32 位。注册探针以节点 ID 加 `-http`、`-ssh` 或 `-agent` 标识 |
+| `TRAP_SENSOR_TOKEN` / `TRAP_PRIVACY_KEY` | 空 | 节点认证和隐私密钥，各至少 32 字符，分开生成 |
+| `TRAP_EVIDENCE_KEY` | 空 | 节点证据使用的 Fernet 密钥 |
+| `TRAP_CORRELATION_KEY` | 空 | 选配，至少 32 字符。需要跨节点关联的同组节点使用相同值 |
+| `TRAP_ADMIN_TOKEN` / `TRAP_AUDIT_KEY` | 空 | 中心管理与审计，各至少 32 字符且必须不同，不下发到节点 |
+| `TRAP_CASE_SIGNING_KEY_FILE` | 空 | 案件签名私钥路径。用 `sahara case-key` 创建密钥对，只向核验方分发可信公钥 |
+
+普通角色的 `TRAP_*` 配置按进程环境、状态目录 `.env`、当前目录 `.env` 的顺序取首个已设置值。初始化时使用 `sahara init --output hub.env`，限制文件权限并按[站点手册](deploy/standalone.md)注入配置。令牌、私钥、场景包和原始证据均应留在受限存储。
+
+</details>
+
+[配置参考](docs/configuration.md) · [CLI 参考](docs/cli.md) · [管理 API](docs/management-api.md) · [SIEM 分页与重试](docs/siem-export.md)
+
+## 部署与升级
+
+- **单机部署**使用专用 Linux 虚拟机、Docker Engine 和 Compose v2。按[单机部署手册](deploy/standalone.md)配置宿主机出站防火墙。管理台只经隧道或[受控 HTTPS 入口](deploy/admin-https.md)访问。
+- **分离部署**分别使用[中心模板](deploy/compose.hub.yaml)和[节点模板](deploy/compose.node.yaml)，核对[节点出站限制](deploy/node-egress.md)。两个逻辑卷不能证明独立物理故障域。
+- **升级**先停写并保存可验证的配套备份，在副本上比对 `version --json`、`release-provenance.json`、文件摘要和数据库版本。历史标签 [v2.10.1](https://github.com/Coff0xc/sahara/releases/tag/v2.10.1) 对应 schema 11，同版本号的后续构建 `0c0a41d` 使用 schema 12。
+- **回退**使用旧二进制和对应升级前检查点，逐条核对检查点之后的确认记录。仅满足[恢复手册](docs/recovery-operations.md)的条件时，才使用受限的 schema 15 兼容投影。
+
+## 容量与验收
+
+[构建 b4b27c1](https://github.com/Coff0xc/sahara/commit/b4b27c1feb9f89e3049fd60a199d14995f6f0dcb) 的四轮合成复测均预置 10 万会话，使用 24 并发、96 位队列和同步副本。每轮按 50 → 175 → 50 条/秒各运行 60 秒，然后模拟断线并恢复。P99 从计划到达计至确认和本地对账，每阶段单独计算。
+
+| 轮次 | 首段 P99 | 突发 P99 | 末段 P99 | 突发队列峰值 | 断线补传 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | **984.68 ms** | 137.80 ms | 155.06 ms | 11 | 10,010 |
+| 2 | 227.89 ms | 208.79 ms | 177.19 ms | 40 | 10,010 |
+| 3 | 421.23 ms | 206.01 ms | 87.80 ms | 25 | 10,010 |
+| 4 | 242.88 ms | 370.22 ms | 147.61 ms | 65 | 10,010 |
+
+42,000 条突发请求全部确认，40,040 条补传全部对账，零丢弃。第一轮首段超出 500 ms，**四轮合并的全阶段验收未通过**。第四轮另有两个单秒窗口超标。测试采用共享虚拟机、回环 TLS 和软件故障，生产指标须在目标环境复测。[复测方法与严格判定](eval/capacity/production.md)
+
+## 未来规划
+
+| 优先方向 | 下一步 | 验收依据 |
+| --- | --- | --- |
+| 现场可靠性 | 分离负载机与控制机，在独立物理盘、真实断电和生产 WAN 上验证恢复 | [逐条核对确认账本、恢复时间与积压](eval/recovery/site.md) |
+| 调查质量 | 开展中英文真人盲测，每种语言目标 30 对。分开采集 HTTP、SSH exec 和 MCP 正常任务 | [示例预算](docs/cutover-criteria.md)要求每组至少 400 个独立正常任务，高危误报率的 95% Wilson 区间上界不超过 1% |
+| 世界状态连续性 | 扩展跨日业务日历、并发访问、旧快照和权限撤销情景 | [同一修订可重建，协议切换不能恢复已撤销权限](docs/roadmap.zh-CN.md) |
+| 六角色自主调查 | 逐步扩大受限调查能力，评测证据选择、分歧复核和人工接管 | [独立审计](docs/defense-review.md)能复算或否决，证据不足时保持待审 |
+| 企业集成 | 推进 SIEM 接收端对账、受控响应和独立 Agent 基准 | [站点验收](docs/production-acceptance.md)与[基准目录](eval/study/benchmark-catalog.md)分别记录结果 |
+
+以上是验收计划。现场正常流量误报率目前未知。[年度规划](docs/roadmap.zh-CN.md) · [路线图 #13](https://github.com/Coff0xc/sahara/issues/13) · [技术验收 #33](https://github.com/Coff0xc/sahara/issues/33)
+
+## 开发与许可
+
+Go 运行时入口在 [cmd/sahara](cmd/sahara)，核心服务在 [internal](internal)，试验协议与客户端在 [pkg](pkg)，合成实验在 [eval](eval)。[src](src) 中的 Python 1.2 保留作迁移对照。[Firecracker 高交互池](docs/hivm-pool.zh-CN.md)需要独立的 Linux 环境，标准部署不会启动它。
 
 ```bash
 make ci
-go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 ```
 
-Python 对照见 [CONTRIBUTING.md](CONTRIBUTING.md)。`RUN_CONTAINER_TESTS=1` 会拉起一次性中心和两个节点，日志在被 gitignore 的 `artifacts/`。
+以网络服务方式运行修改版时，请按 [AGPL](LICENSE) 向用户提供对应源码。
 
-## 许可
-
-[AGPL-3.0](LICENSE)。以网络服务方式运行修改版，必须提供完整对应源码。第三方声明：[NOTICE](NOTICE)。贡献：[CONTRIBUTING.md](CONTRIBUTING.md)。
+[贡献指南](CONTRIBUTING.md) · [变更记录](CHANGELOG.md) · [漏洞报告](SECURITY.md) · [第三方声明](NOTICE) · [AGPL-3.0](LICENSE)

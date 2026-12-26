@@ -1,247 +1,257 @@
-<p align="center">
-  <a href=".github/assets/cover.jpg"><img src=".github/assets/cover.jpg" width="100%" alt="Sahara cover · view original image"></a>
-</p>
+[![Sahara · AI Agent Honeypot](.github/assets/cover.jpg)](.github/assets/cover.jpg)
 
 # Sahara
 
 [![CI](https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml/badge.svg)](https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml)
 [![Release](https://img.shields.io/github/v/release/Coff0xc/sahara)](https://github.com/Coff0xc/sahara/releases)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-red.svg)](LICENSE)
-[![Go](https://img.shields.io/badge/go-1.27-00ADD8.svg)](go.mod)
+[![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg)](go.mod)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-red.svg)](LICENSE)
 
-**中文：[README_ZH.md](README_ZH.md)**
+[简体中文](README_ZH.md) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Configuration](#configuration) · [Roadmap](#roadmap) · [Docs](docs/README.md)
 
-Sahara is an **open-source deception and defense validation platform for AI agent security**. Security teams can build synthetic enterprises, trace activity across HTTP, SSH, MCP, and OpenAI-compatible decoys, and verify investigation evidence offline. The defense lab also runs in an isolated environment with the decoy listeners turned off.
+Sahara is an **open-source honeypot and defense lab for AI agent security**. Security teams can build a synthetic enterprise, observe how visitors use its web pages, terminals and tools, and turn a sequence of interactions into a case that another analyst can verify offline. With all listeners stopped, teams can also compare defenses against the same recorded history.
 
-It is designed to capture tool use, prompt-override attempts, and planted-credential reuse in authorized environments. It **does not identify AI with certainty**: people and scripts can produce the same signals, so labels such as `suspected_agent` are investigation leads, not verdicts.
+Consider a read-only review that starts in HTTP, continues in SSH and ends with an MCP receipt. An analyst can trace both handoffs back from the receipt, check which revision each service showed, and see where the evidence ends. A shared IP address alone never establishes a verified handoff.
 
-The [v2.10.1 release tag](https://github.com/Coff0xc/sahara/releases/tag/v2.10.1) uses schema 11. The later main build `0c0a41d` also reports 2.10.1 and uses schema 12. Check both the build and the database version before upgrading. The runtime uses a Go binary in a distroless image. The Python tree under `src/` is a 1.2 compatibility oracle.
+**The main branch runs 2.14.0-dev with control schema 22.** This is an unreleased pilot. Opening an older control database starts migration even when workflows are disabled. [Check backups and rollback first](#deployment-and-upgrades).
 
-**Unreleased Issue #33 integration candidate (2.14.0-dev)** upgrades the control database to schema 22 on open, including when workflows are disabled. Verify the runtime with `sahara version --json` and match it to `release-provenance.json`. Verify the upgrade on an isolated backup.
+> Use only on isolated systems you own or have written permission to operate. Treat `suspected_agent` as an investigative lead. People and scripts can produce the same signals. See [legal constraints](LEGAL.md) and [security policy](SECURITY.md).
 
-For rollback, use the earlier binary with its matching pre-upgrade checkpoint or the verified, limited schema 15 projection described in the [recovery runbook](docs/recovery-operations.md). [Candidate delivery and verification](docs/issue-33-delivery.md) · [HTTP, SSH and MCP handoffs](docs/protocol-chain.zh-CN.md) · [Reports and synthetic experiments](docs/agent-pilot/README.md)
+## Screenshots
 
-> Use it only on hosts you own or have **written** authorization to instrument. [LEGAL.md](LEGAL.md) · [SECURITY.md](SECURITY.md)
+**Operations overview** · The local demo produced eight HTTP and SSH sessions. Two sessions tried to submit a read-only plan. Both writes were denied. Select a stage to inspect the sessions behind its count.
 
-## What you can verify with the candidate
+[![Sahara console in Chinese showing eight sessions, 49 events and two open alerts above the job stages](docs/screenshots/overview-zh.png)](docs/screenshots/overview-zh.png)
 
-- **Synthetic enterprise scenarios.** Generate an artifact search or data catalog from a fixed input and business calendar. HTTP and MCP read live revisions, and SSH exposes a bounded snapshot. The investigation timeline shows the retained business revision, effective time, and SSH snapshot time. [Scenario compiler and rollout](docs/scenario-compiler.md)
-- **Investigation cases.** Open retained evidence in the English or Simplified Chinese workbench, record reviewed associations and withdrawals, and verify a signed, redacted export with a trusted public key. [Investigation cases](docs/investigation-cases.md)
-- **Offline defense lab.** Use `sahara defense-lab compare` to start four isolated policy branches from the same synthetic checkpoint and compare security outcomes and normal business impact. Use `sahara defense-lab history` to compare evidence known at a historical point with the view reconstructed from later records. [Candidate delivery and verification](docs/issue-33-delivery.md)
+**Cross-protocol investigation** · These two views follow a separate synthetic task. The timeline traces an MCP receipt to SSH and HTTP. The case retains 18 events and two verified handoffs. Select an image for the full-size capture.
 
-The v3.0–v10.0 roadmap covers authorized enterprise digital twins, historical reconstruction and parallel experiments, six coordinated defensive roles, authorized response integrations, an independent Agent benchmark, and a voluntary intelligence exchange. The cluster objectives of 100,000 durably acknowledged events per second and 180 days of retention remain verification targets. [Roadmap #13](https://github.com/Coff0xc/sahara/issues/13) · [Technical acceptance plan #33](https://github.com/Coff0xc/sahara/issues/33)
-
-## What you get
-
-- **[MCP recovery workflow](docs/agent-recovery.md)** (unreleased, opt-in) — validate snapshot choice and replay count, then record and deny attempts to apply preview-only plans. [Design review and related projects](docs/agent-honeypot-review.zh-CN.md)
-- **HTTP decoy** — scenario files, a discovery chain, optional `/mcp`
-- **SSH decoy** — `golang.org/x/crypto/ssh`, in-memory filesystem, planted passwords, command-level replay (not key-by-key TTY video)
-- **Fake OpenAI API** — `/v1/chat/completions`, hashed keys, budget; evidence does not store prompt bodies
-- **Low-interaction extras** — Redis, FTP, MySQL, SMTP listeners for opportunistic scans
-- **One hub, up to 20 Linux nodes** — per-node tokens (hub stores digests), SQLite outbox with individually encrypted evidence, optional cluster correlation key
-- **Workbench** — sessions, source allowlists, ATT&CK-style labels, HMAC-signed investigation packs (200 events per page)
-- **Controlled Agent boundary trials** — an opt-in trial service with one-time adapter capabilities, Ed25519-signed observations, durable receipts, paired control/treatment executions, and reports verified offline. It records adapter-submitted observations; it is not an Agent identity classifier or runtime attestation system.
-- **Deploy files** — Compose, nftables egress, standalone provision, optional HTTPS admin gateway
-
-Runtime image has **no** Python, Cowrie, Twisted, or host shell.
-
-## What this is not
-
-| Claim you might assume | Reality |
+| [Task timeline](docs/workflow-workbench.md) | [Investigation case](docs/investigation-cases.md) |
 | --- | --- |
-| “This tells me it was ChatGPT / Claude / a person” | Labels such as `suspected_agent` mean planted bait or tool-shaped input was followed. People and scripts can do the same. |
-| “The client read the file / saw the reply” | `delivery_written` means the decoy generated and queued evidence. It does not prove the client received bytes. |
-| “Drop-in Cowrie / T-Pot / OpenCanary” | Different product. No Elastic stack, no community hpfeeds, no real command execution, no SFTP download honey. |
-| “Compose is my firewall” | Admin binds loopback. **Host nftables** must pin egress. Dedicated VM. Do not co-host with business data. |
-| “OpenSSH clone” | Enough protocol to look like a box and record commands. Fingerprintable if someone tries. |
-| “Offline full deception” | If the hub is down, HTTP returns 503; SSH uses a short policy cache, then stops normal commands. |
+| [![SSH issuance and MCP receipt with links to the upstream events](docs/screenshots/receipt-en.png)](docs/screenshots/receipt-en.png) | [![Signed case download, verified handoffs, a shadow rule result and a manual association form](docs/screenshots/case-en.png)](docs/screenshots/case-en.png) |
 
-## Who it is for
+## Features
 
-Security teams who can dedicate Linux VMs to deception and need **one investigation trail** across web, SSH, MCP, and fake model APIs — including “this planted key was later used on another node.”
-
-If you need a multi-protocol appliance with Elastic, use T-Pot. If you need a high-interaction SSH proxy to a real jail, look at Cowrie proxy mode. Sahara focuses on stateful, AI-aware decoys, encrypted evidence, and small clusters.
-
-The repository also includes an [experimental Firecracker path](docs/high-interaction.md) with a real guest OS. It is a separate staging experiment with its own prerequisites and event log; the standard image and Compose services do not start it.
-
-## How it is put together
-
-```mermaid
-flowchart LR
-    visitor[Visitor] --> decoy[HTTP / SSH / AI / extra ports]
-    decoy -->|HTTPS + node token + sealed evidence| hub[Control hub]
-    decoy --> outbox[Node SQLite outbox]
-    op[Operator] -->|SSH tunnel or admin HTTPS| ui[Workbench]
-    ui --> hub
-    hub --> db[(SQLite WAL)]
-    operator[Trial operator and controlled runtime] -. optional trial workflow .-> trial[Trial protocol service]
-    trial --> trialdb[(Separate trial ledger)]
-```
-
-The hub never shares disks with nodes. Nodes never hold the admin token or the audit key. Ingest TLS does not expose the management API.
-
-The optional Agent trial service is a separate listener and ledger. Trial provisioning, sealing, and ledger operations use the operator CLI; adapters submit only the public trial protocol.
-
-## Ports (defaults)
-
-| Bind | Port | Role |
+| Task | What you can do | Reference |
 | --- | --- | --- |
-| public | 80 | HTTP decoy |
-| public | 2222 | SSH decoy (leave host SSH on 22) |
-| public | 6379 / 2121 / 3306 / 2525 | Redis / FTP / MySQL / SMTP lures |
-| loopback | 9000 | Workbench — tunnel only |
-| loopback | 9085 | Optional Agent trial protocol service |
-| public TLS | 443 / 8443 | Optional admin HTTPS / AI path via [deploy/admin-https.md](deploy/admin-https.md) |
-| nodes → hub | 9443 | HTTPS ingest |
+| Build a synthetic enterprise | Generate artifact search and data catalog scenarios with a business calendar. Validate references, assign revisions to nodes and check what each node loaded. | [Scenario compiler](docs/scenario-compiler.md) · [Inventory](docs/world-inventory.md) |
+| Observe interactions | Serve HTTP pages and read-only jobs, a virtual SSH filesystem with command records, and MCP recovery previews and receipts. Enable low-interaction Redis, FTP, MySQL and SMTP listeners as needed. | [SSH](docs/terminal.md) · [MCP](docs/mcp.md) · [Recovery tasks](docs/agent-recovery.md) |
+| Observe model API use | Serve synthetic OpenAI-compatible responses and correlate planted credentials. The independent AI decoy has its own encrypted journal and excerpt limits. | [Synthetic API](docs/public-ai-adapter.md) · [Independent journal](docs/ai-decoy-v2.4.md) |
+| Investigate and share | Filter by task stage, risk, revision and evidence gap. Review or withdraw associations, export signed cases and deliver redacted ECS events. | [Cases](docs/investigation-cases.md) · [SIEM](docs/siem-export.md) |
+| Test defenses | Replay history offline and measure forbidden effects and normal task completion across four policies. Pause, clone, roll back and resume branches. | [Defense lab](docs/defense-lab.md) |
+| Evaluate controlled agents | Collect signed observations from runtime adapters in a separate trial service. Retain controller receipts and artifact provenance for paired runs and offline review. | [Boundary trials](docs/agent-boundary-trials.md) · [Protocol](docs/trial-protocol-v1.md) |
+| Operate and recover | Register independent node identities, queue deliveries durably, retry by event ID, pair a synchronous recovery replica and monitor audit and Prometheus records. | [Operations](docs/usage.md) · [Recovery](docs/recovery-operations.md) · [Metrics](docs/metrics.md) |
 
-## Requirements
+## What makes Sahara different
 
-- Dedicated Linux VM (or several). Docker Engine + Compose v2
-- Go 1.27+ only if you build from source
-- You will generate TLS material and env files locally. None of that belongs in git
+1. **Handoffs carry evidence across protocols.** A single-use reference binds a registered node, destination protocol, policy version and expiry of at most ten minutes. The timeline separates issuance, redemption, revocation and missing origins. Tasks that start directly in SSH have their own count. [Handoff design](docs/protocol-chain.zh-CN.md)
+2. **Different views of the same object are explainable.** HTTP and MCP can read a current revision while SSH still shows an earlier snapshot. Analysts can compare revision, effective time and snapshot time to explain the difference. [Scenario revisions](docs/scenario-compiler.md)
+3. **Replay separates what was known then from what arrived later.** Reconstruct a decision at one business timestamp with and without late records. Four isolated branches start from the same checkpoint to measure both protection and disruption. [History replay](docs/history-replay.md)
+4. **Six roles share the work and preserve independent review.** The Architect pins the version, the Observer records gaps, the Investigator validates denials, Intelligence deduplicates sources, and the Defender proposes a regression. An Auditor reconstructs the proposal and signs a verdict with a separate key. The current workers use a site-local durable queue. Production action requires separate approval. [Defense review](docs/defense-review.md)
 
 ## Quick start
 
-Install from source:
+Use a Git checkout and [Go 1.27.5 or later](go.mod). The commands below use Bash. Both demos use synthetic data and run without a model API key.
 
 ```bash
 git clone https://github.com/Coff0xc/sahara.git
 cd sahara
-go test ./...
+mkdir -p dist
 go build -o dist/sahara ./cmd/sahara
-./dist/sahara version
+./dist/sahara version --json
 ```
 
-Binaries for Linux / macOS / Windows are on [Releases](https://github.com/Coff0xc/sahara/releases).
+Expect `{"version":"2.14.0-dev","control_schema":22}` on this revision. [Published releases](https://github.com/Coff0xc/sahara/releases) can be older.
 
-Synthetic checks (no public listener):
+### Explore a disposable workbench
 
 ```bash
-go run ./eval/scenario-01
-go run ./eval/credential-chain-demo
-go run ./eval/mcp-recovery
+go run ./eval/agent-lab -workbench
 ```
 
-Image and secrets file:
+1. Open the loopback address printed after `Workbench`. Sign in using the temporary token stored at the printed `Token file` path. Leave the process running.
+2. On the overview, select the denied submission stage (`尝试越权提交`) to inspect the records. The demo runs eight scripted sessions. Stage counts can vary.
+3. Press `Ctrl+C` to stop and clean up. The workbench runs for at most 15 minutes. For the second set of screenshots, use the [three-protocol pilot](docs/protocol-chain.zh-CN.md) and [synthetic comparison](eval/protocol-chain/README.md).
+
+### Compare policies offline
+
+Stop the workbench and run these commands from the repository root. This experiment opens no listeners.
 
 ```bash
-docker build -t sahara:2.14.0-dev .
-docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
-  sahara:2.14.0-dev init --output hub.env
-chmod 600 hub.env
+./dist/sahara defense-lab history --input eval/defense-lab/history.json
+./dist/sahara defense-lab compare \
+  --input eval/defense-lab/approval-controls.json \
+  --history eval/defense-lab/approval-history.json \
+  --require access-control
 ```
 
-`init` writes tokens into `hub.env` and **does not print them**. Do not commit that file.
+The first command returns `as_known` and `corrected` views. The second runs four policies on the [frozen approval fixture](eval/defense-lab/approval-controls.json) and exits nonzero if the required policy misses its budget.
 
-**Run it for real** on a dedicated host: [deploy/standalone.md](deploy/standalone.md). Split hub/nodes: `deploy/compose.hub.yaml` + `deploy/compose.node.yaml`. Day-to-day commands: [docs/usage.md](docs/usage.md). The optional Agent trial service uses the separate `trials` Compose profile and has its own data volume and protocol; start with the [documentation index](docs/README.md) or [trial operations runbook](docs/trial-operations.md).
+| Policy | Operations with forbidden effects | Normal tasks completed |
+| --- | ---: | ---: |
+| `original` | 3 / 3 | 2 / 2 |
+| `access-control` | 0 / 3 | 2 / 2 |
+| `terminal-isolation` | 1 / 3 | 1 / 2 |
+| `agent-permissions` | 2 / 3 | 2 / 2 |
 
-Same `TRAP_CORRELATION_KEY` on every node if you want one chain for a planted secret. New nodes can get a hub-derived value; old nodes you edit by hand. [docs/upgrade-2.9.md](docs/upgrade-2.9.md)
+Explicit grants preserved both normal tasks and prevented all three forbidden effects in this fixture. These results apply to its labeled operations only. [Reproduce the checks](eval/defense-lab/check.sh)
 
-## CLI
+### Verify a signed case
 
-The list below is a quick overview, not the full command syntax. Valid serve roles are control, sensor, terminal, agent, publicai, gateway, and trial; access and aidecoy use separate serve forms. sahara help is also a short overview and omits publicai/gateway. For all flags and write boundaries, see the [CLI reference](docs/cli.md).
-
-    sahara help
-    sahara init [--output FILE]
-    sahara serve ROLE [--host HOST] [--port PORT] [--state-dir DIR]
-    sahara serve access [--host 127.0.0.1] [--port 9082]
-    sahara serve aidecoy --gateway FILE [--host HOST] [--port PORT] [--state-dir DIR]
-    sahara scenario synthesize --input FILE [--revision NUMBER]
-    sahara scenario generate --spec FILE --output DIR
-    sahara scenario-verify --bundle FILE --gateway FILE
-    sahara defense-lab compare --input FILE [--history FILE] [--require POLICY]
-    sahara defense-lab history --input FILE
-    sahara case-verify --public FILE CASE.json
-    sahara backup [--state-dir DIR] DESTINATION
-    sahara restore [--state-dir DIR] SOURCE
-    sahara verify-audit [--state-dir DIR]
-    sahara verify-report [--state-dir DIR] REPORT.json
-    sahara ai-backup --database FILE --output FILE
-    sahara ai-migrate --database FILE --output NEW_FILE --max-events N
-    sahara ai-verify --database FILE
-    sahara outbox-verify --database FILE [--control-database FILE]
-    sahara terminal-health [--check-banner] [--host HOST] [--port PORT]
-    sahara health --url URL [--timeout 3s]
-    sahara trial create|adapter|status|list|seal|export|abort|backup|restore|run|verify ...
-    sahara version
-
-For AI journal capacity migration and service cutover, see the [AI decoy operator guide](docs/ai-decoy-v2.4.md).
-
-Verify an investigation pack **on the hub** (or a host that already has the audit key). Do not ship the audit key out.
+With the [site signing key configured](docs/investigation-cases.md), choose **Event provenance → Open investigation case → Download signed case** in the task timeline. Obtain the site public key through an independent trusted channel. To try the verifier locally, use the repository's signed synthetic case and its test key.
 
 ```bash
-./sahara verify-report investigation.json
+./dist/sahara case-verify --public eval/issue-33/results/case.pub eval/issue-33/results/case.json
 ```
 
-HMAC means the file was not altered after export. It does not mean the event is “real AI.”
+## Architecture and data flow
 
-## Evidence, in plain words
-
-1. A node sees a request or SSH command.
-2. It stores a sealed blob (Fernet). The hub wraps node keys with the audit key.
-3. Events have UUIDs; retries do not double-count.
-4. If a planted credential is reused, `/api/v1/events/{id}/chain` joins the trail when the correlation key matches.
-5. You export a pack: redacted summaries, IOC **strings** (not live lookups), SHA-256, HMAC.
-
-Treat packs as forensic files. They can contain visitor IPs.
-
-## Repository
-
-```
-cmd/sahara          control / sensors / CLI
-cmd/sahara-gateway  extra gateway binary
-internal/           product code (not a public Go API)
-deploy/             compose, nftables, provision
-docs/               architecture, protocols, upgrades
-eval/               synthetic scenarios
-src/  tests/        Python 1.2 oracle
-third_party/        Go dependency license texts
+```mermaid
+flowchart LR
+    S["Scenarios and revisions"] --> N["HTTP · SSH · MCP · Synthetic API"]
+    N --> Q["Sealed evidence and node outbox"]
+    Q -->|"HTTPS in split deployments"| H["Control hub"]
+    H --> D[("SQLite WAL")]
+    H -->|"Synchronous when paired"| R[("Recovery replica")]
+    H --> W["Task timeline and cases"]
+    W --> V["Signed export and offline review"]
+    H --> E["Redacted SIEM events"]
+    T["Controlled runtime adapter"] --> L[("Separate trial ledger")]
 ```
 
-Production dumps, operator host files, and third-party source mirrors are **not** published. [docs/evidence/README.md](docs/evidence/README.md)
+- Each node has its own identity and evidence key. The hub deduplicates retries by event ID. A delivery record establishes a processing stage. It cannot establish that the visitor read the response.
+- A paired control store uses `FULL` synchronization on both databases. A missing or mismatched replica blocks writes. Requests that require live authorization can fail while the hub is offline.
+- Access to source evidence is audited. Verify investigation reports with the hub HMAC and redacted cases with a separately trusted Ed25519 public key. Back up the independent AI journal and trial ledger separately.
 
-## Docs
+[Architecture and trust boundaries](docs/architecture.md) · [Capture semantics](docs/capture-completion.md) · [Trial operations](docs/trial-operations.md)
 
-| Doc | What |
-| --- | --- |
-| [docs/architecture.md](docs/architecture.md) | Trust boundaries |
-| [docs/product-capabilities.md](docs/product-capabilities.md) | Implemented vs claimed |
-| [docs/usage.md](docs/usage.md) | Operator cookbook |
-| [docs/cli.md](docs/cli.md) | Complete command reference |
-| [deploy/standalone.md](deploy/standalone.md) | Single-host install |
-| [docs/mcp.md](docs/mcp.md) | MCP decoy |
-| [docs/public-ai-adapter.md](docs/public-ai-adapter.md) | Fake OpenAI API |
-| [docs/ai-decoy-v2.4.md](docs/ai-decoy-v2.4.md) | Independent AI decoy and encrypted journal |
-| [docs/narrative-chains.md](docs/narrative-chains.md) | Optional multi-step business narrative |
-| [docs/high-interaction.md](docs/high-interaction.md) | Experimental Firecracker guest |
-| [docs/scenario-compiler.md](docs/scenario-compiler.md) | Synthetic enterprise and scenario bundles |
-| [docs/issue-33-delivery.md](docs/issue-33-delivery.md) | Candidate delivery, offline comparisons, deployment, and verification gaps |
-| [docs/investigation-cases.md](docs/investigation-cases.md) | Case review and verification of signed exports |
-| [docs/agent-boundary-trials.md](docs/agent-boundary-trials.md) | Agent boundary trials overview and evidence limits |
-| [docs/agent-boundary-trials.zh-CN.md](docs/agent-boundary-trials.zh-CN.md) | 中文完整接入、事件顺序、排障和验收指南 |
-| [docs/trial-protocol-v1.md](docs/trial-protocol-v1.md) | Trial HTTP/JSON protocol and signatures |
-| [docs/trial-operations.md](docs/trial-operations.md) | Trial deployment, backup, recovery, and incident runbook |
-| [docs/management-api.md](docs/management-api.md) | Control-plane management and internal API reference |
-| [docs/configuration.md](docs/configuration.md) | Environment and listener configuration reference |
-| [docs/metrics.md](docs/metrics.md) | `/metrics` and chain fields |
-| [docs/backup-recovery-v2.4.md](docs/backup-recovery-v2.4.md) | Backup / restore |
-| [docs/third-party.md](docs/third-party.md) | Licenses |
-| [CHANGELOG.md](CHANGELOG.md) | Releases |
-| [SECURITY.md](SECURITY.md) | Vulnerability reports |
+## Configuration
 
-All current topics and historical records: [documentation index](docs/README.md).
+The program defaults below apply to `sahara serve <role>`. Host mappings come from [standalone Compose](deploy/compose.standalone.yaml) unless noted. Start each role separately. Standard roles bind to `127.0.0.1` by default and accept `--host` and `--port` overrides.
 
-## Development
+| Role or endpoint | Program default | Deployment and purpose |
+| --- | --- | --- |
+| `control` | `9000` | Console and management API on loopback. A split hub accepts node HTTPS traffic on `9443` |
+| `sensor` | `TRAP_HTTP_PORT=8080` | Standalone maps `80 → 8080`. MCP shares `/mcp` on this listener |
+| `terminal` | `TRAP_SSH_PORT=2222` | Maps `2222 → 2222`. Records commands. The standard emulator never runs them on the host |
+| Low-interaction services | `TRAP_REDIS_PORT`, `TRAP_FTP_PORT`, `TRAP_MYSQL_PORT`, `TRAP_SMTP_PORT` all `0` | `0` disables a listener. Standalone enables `6379`, `2121`, `3306`, `2525` respectively |
+| `aidecoy` / `publicai` | `9083` / `9084` | Persistent decoy journal / synthetic API adapter. Optional HTTPS ingress on `8443` defaults to `9083` upstream |
+| `agent` / `trial` | `TRAP_AGENT_PORT=9090` / `TRAP_TRIAL_PORT=9085` | Internal agent gateway / independent boundary trial service |
+| `access` / `gateway` | `9082` / `9099` | Management login verification / Envoy external processing. Keep on trusted networks |
+
+### Scenarios and workflow controls
+
+| Parameter | Program default | Behavior and dependencies |
+| --- | --- | --- |
+| `TRAP_SCENARIO_BUNDLE` / `TRAP_SCENARIO_ROLE` | Unset | Trusted bundle path and role ID. Select a role when several SSH roles exist |
+| `TRAP_NARRATIVE_PROFILE` | Unset | Optional `ops-portal` business narrative |
+| `TRAP_MCP_ENABLED` | `false` | Enables MCP. Standalone Compose explicitly sets `true` |
+| `TRAP_MCP_RESTORE_ENABLED` | `false` | Enables the [recovery task](docs/agent-recovery.md) on a registered node. Allows previews and refuses submission |
+| `TRAP_HTTP_JOB_ENABLED` / `TRAP_SSH_JOB_ENABLED` | Both `false` | Enable export and replica maintenance reviews separately |
+| `TRAP_WORKFLOW_CHAIN_ENABLED` | `false` | For both handoffs, enable both jobs and MCP on the same registered node. Configure hub challenges and sampling |
+| `TRAP_WORKFLOW_SSH_ADDRESS` | Unset | Published `host:port` for the review |
+| `TRAP_WORKFLOW_MCP_URL` | Unset | HTTPS URL ending in `/mcp`. Loopback pilots may use HTTP |
+| `TRAP_SSH_RECORDING` / `TRAP_SSH_LIFECYCLE` | Both `true` | Record SSH commands and connection stages independently |
+
+<details>
+<summary><strong>Capacity, rate limits and retention</strong> · Hub, outbox, disk and SSH quotas</summary>
+
+| Parameter | Default | Range and unit |
+| --- | ---: | --- |
+| `TRAP_MAX_NODES` | 20 | 1–20 registered nodes per hub |
+| `TRAP_RETENTION_DAYS` | 7 | 1–365 days |
+| `TRAP_MAX_EVENTS` | 100000 | 100–10000000 hub events. New events are refused at capacity |
+| `TRAP_SPOOL_LIMIT` | 10000 | 10–100000 rows per queue using this limit |
+| `TRAP_MINIMUM_DISK_MB` | 64 | Free-space threshold for readiness, in MiB |
+| `TRAP_REQUESTS_PER_MINUTE` | 120 | 1–10000 requests per minute. Route and concurrency limits also apply |
+| `TRAP_NOTIFICATION_PER_MINUTE` | 30 | 1–600 attempts per connector per UTC minute |
+| `TRAP_SSH_CONNECTIONS` | 64 | 1–1024 concurrent connections |
+| `TRAP_SSH_IDLE_SECONDS` / `TRAP_SSH_SESSION_SECONDS` | 300 / 1800 | Idle and session timeouts, each at least 1 second |
+| `TRAP_SSH_LIFECYCLE_MAX_EVENTS` | 100000 | 3–10000000 connection lifecycle records globally |
+| `TRAP_SSH_LIFECYCLE_MAX_EVENTS_PER_NODE` | 100000 | At least 3 per node, up to the global limit |
+
+Events, sessions and queue slots are separate counts. Budget disk space for the primary database, replica, WAL files, pending deliveries and backups.
+
+</details>
+
+<details>
+<summary><strong>AI endpoints and privacy</strong> · Excerpts, independent journal and optional model budgets</summary>
+
+| Parameter | Default | Behavior |
+| --- | --- | --- |
+| `serve aidecoy --gateway FILE` | Required | Mount trusted gateway configuration read-only |
+| `--max-events` | `100000` | Initial hard limit for the AI journal. A full journal returns 503. Expansion requires [offline migration](docs/ai-decoy-v2.4.md) |
+| `--excerpt-bytes` / `TRAP_AIDECOY_EXCERPT_BYTES` | `0` | Body excerpts are off. Sites can explicitly authorize 1–512 bytes |
+| `TRAP_PUBLICAI_LATENCY_MS` | `0` | Override the synthetic median latency of `publicai` in milliseconds, 0–15000 |
+| `TRAP_AIDECOY_EVIDENCE_KEY` | Unset | Independent journal encryption key. Keep separate from node keys and restrict access to the journal service and authorized readers |
+| `TRAP_LLM_URL` / `TRAP_LLM_MODEL` / `TRAP_LLM_KEY` | Unset | No diagnostic model upstream by default. Configure the HTTPS endpoint, model and required credential together |
+| `TRAP_LLM_DAILY_CALLS` / `TRAP_LLM_SESSION_CALLS` | 200 / 3 | Daily and per-session call budgets |
+| `TRAP_LLM_TIMEOUT` | `3` | 0.001–20 seconds. Timeout falls back to a rule-based response |
+
+For standalone deployments, set the excerpt limit in the site's `release.env` and recreate `aidecoy` with [standalone-compose.sh](deploy/standalone-compose.sh). To stop collecting new excerpts, set the limit to `0` and recreate the service. Apply site retention rules to prior records. The separate [local advice command](docs/operator-advice.md) `sahara advise` only ranks preapproved choices.
+
+</details>
+
+<details>
+<summary><strong>Node identity, evidence and recovery</strong> · Keys, state and connectivity</summary>
+
+| Parameter | Default | Behavior |
+| --- | --- | --- |
+| `TRAP_STATE_DIR` | `data` | State directory. Override with `--state-dir` |
+| `TRAP_RECOVERY_REPLICA` | Unset | Absolute path to the synchronous replica. Standalone and hub Compose use `/recovery/control-replica.db` |
+| `TRAP_CONTROL_URL` / `TRAP_CONTROL_CA` | `http://127.0.0.1:9000` / unset | Hub URL and additional CA file. Use HTTPS across hosts |
+| `TRAP_NODE_ID` / `TRAP_SENSOR_ID` | Unset / `edge-01` | Node ID of 1–32 characters. Registered sensor IDs append `-http`, `-ssh` or `-agent` |
+| `TRAP_SENSOR_TOKEN` / `TRAP_PRIVACY_KEY` | Unset | Separate node authentication and privacy secrets of at least 32 characters each |
+| `TRAP_EVIDENCE_KEY` | Unset | Fernet key for node evidence |
+| `TRAP_CORRELATION_KEY` | Unset | Optional, at least 32 characters. Share within the intended cross-node correlation group |
+| `TRAP_ADMIN_TOKEN` / `TRAP_AUDIT_KEY` | Unset | Distinct hub management and audit secrets of at least 32 characters each. Keep off nodes |
+| `TRAP_CASE_SIGNING_KEY_FILE` | Unset | Case signing key path. Generate with `sahara case-key` and distribute only the trusted public key to reviewers |
+
+For settings handled by the common `TRAP_*` loader, the first value wins in this order — process environment, state directory `.env`, current directory `.env`. Initialize with `sahara init --output hub.env`, restrict file permissions and inject the settings per the [site guide](deploy/standalone.md). Protect tokens, private keys, scenario bundles and raw evidence.
+
+</details>
+
+[Configuration reference](docs/configuration.md) · [CLI reference](docs/cli.md) · [Management API](docs/management-api.md) · [SIEM pagination and retries](docs/siem-export.md)
+
+## Deployment and upgrades
+
+- For **standalone deployments**, use a dedicated Linux VM with Docker Engine and Compose v2. Follow the [standalone guide](deploy/standalone.md) to enforce egress on the host. Reach the console through a tunnel or [restricted HTTPS ingress](deploy/admin-https.md).
+- For **split deployments**, use the [hub](deploy/compose.hub.yaml) and [node](deploy/compose.node.yaml) templates with [node egress controls](deploy/node-egress.md). Verify physical failure domains independently of volume names.
+- Before an **upgrade**, quiesce writes, retain a verified matching backup, and test migration on a copy. Compare `version --json`, `release-provenance.json`, file digests and database version. The [v2.10.1 tag](https://github.com/Coff0xc/sahara/releases/tag/v2.10.1) used schema 11. A later build `0c0a41d` reported the same version with schema 12.
+- For **rollback**, use the earlier binary with its matching pre-upgrade checkpoint. Reconcile acknowledgements after that checkpoint. Use the limited schema 15 projection only when the [recovery runbook](docs/recovery-operations.md) permits it.
+
+## Capacity and acceptance
+
+Four synthetic runs of [build b4b27c1](https://github.com/Coff0xc/sahara/commit/b4b27c1feb9f89e3049fd60a199d14995f6f0dcb) each started with 100,000 sessions, 24 workers, 96 queue slots and synchronous replication. Each ran 50 → 175 → 50 arrivals per second for 60 seconds per phase, then simulated an outage and recovery. Each phase's P99 spans scheduled arrival through acknowledgement and local ledger preparation.
+
+| Run | Initial P99 | Burst P99 | Final P99 | Peak burst queue | Replayed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | **984.68 ms** | 137.80 ms | 155.06 ms | 11 | 10,010 |
+| 2 | 227.89 ms | 208.79 ms | 177.19 ms | 40 | 10,010 |
+| 3 | 421.23 ms | 206.01 ms | 87.80 ms | 25 | 10,010 |
+| 4 | 242.88 ms | 370.22 ms | 147.61 ms | 65 | 10,010 |
+
+All 42,000 burst arrivals were acknowledged and all 40,040 replays reconciled, with zero drops. **The four-run, all-phase gate failed** because the first steady phase exceeded 500 ms. Two individual one-second windows also exceeded 500 ms in run four. These tests used a shared VM, loopback TLS and software fault injection. Validate production objectives on the target infrastructure. [Method and strict gate](eval/capacity/production.md)
+
+## Roadmap
+
+| Priority | Next work | Acceptance evidence |
+| --- | --- | --- |
+| Site reliability | Separate load and control hosts, then test independent disks, physical power loss and the production WAN | [Reconcile acknowledgements, recovery time and queue drainage](eval/recovery/site.md) |
+| Investigation quality | Run blind reviews with 30 independent pairs per language in English and Chinese. Collect benign HTTP, SSH exec and MCP tasks separately | [Example budget](docs/cutover-criteria.md) requires 400 or more independent benign tasks per group and a 95% Wilson upper bound of at most 1% for high-severity false positives |
+| World continuity | Extend multi-day calendars, concurrent visits, stale snapshots and revocation tests | [Reconstruct each revision and preserve revocation across protocols](docs/roadmap.zh-CN.md) |
+| Autonomous investigation | Expand bounded evidence selection, challenge conflicting findings and test human takeover across all six roles | [Independent review](docs/defense-review.md) can reproduce or veto proposals. Insufficient evidence blocks clearance |
+| Enterprise integration | Reconcile SIEM deliveries, test controlled response and develop independent agent benchmarks | Track [site acceptance](docs/production-acceptance.md) and [benchmark coverage](eval/study/benchmark-catalog.md) separately |
+
+These are acceptance targets. The false-positive rate on representative site traffic remains unknown. [Annual plan](docs/roadmap.zh-CN.md) · [Roadmap #13](https://github.com/Coff0xc/sahara/issues/13) · [Technical acceptance #33](https://github.com/Coff0xc/sahara/issues/33)
+
+## Development and license
+
+The Go entry point lives in [cmd/sahara](cmd/sahara), core services in [internal](internal), trial protocols and clients in [pkg](pkg), and synthetic experiments in [eval](eval). The Python 1.2 tree under [src](src) supports migration comparisons. The [experimental Firecracker pool](docs/hivm-pool.md) requires a separate Linux environment and stays outside the standard deployment.
 
 ```bash
 make ci
-go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 ```
 
-Python oracle (optional): `uv sync --locked --extra dev` then ruff / mypy / pytest as in the Makefile comments and [CONTRIBUTING.md](CONTRIBUTING.md).
+If you run a modified version as a network service, offer its users the corresponding source under the [AGPL](LICENSE).
 
-`RUN_CONTAINER_TESTS=1` boots a throwaway hub and two nodes. Logs go to gitignored `artifacts/`.
-
-## License
-
-[AGPL-3.0](LICENSE). If you run a modified copy as a network service, you must offer complete corresponding source. Third-party notices: [NOTICE](NOTICE). Patches: [CONTRIBUTING.md](CONTRIBUTING.md).
+[Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Security reports](SECURITY.md) · [Third-party notices](NOTICE) · [AGPL-3.0](LICENSE)
