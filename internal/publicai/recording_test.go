@@ -64,9 +64,9 @@ func TestRecordingFailsBeforeSuccessOrStreamAndRefunds(t *testing.T) {
 				rt.Config.EvidenceKey = "invalid"
 			}
 			body := map[string]any{"messages": []map[string]string{{"role": "user", "content": "fixture input"}}, "input": "fixture input", "stream": true}
-			for _, path := range []string{"/v1/models", "/v1/chat/completions", "/v1/responses"} {
+			for _, path := range []string{"/v1/models", "/v1/models/" + cfg.Model, "/v1/chat/completions", "/v1/responses"} {
 				var res *httptest.ResponseRecorder
-				if path == "/v1/models" {
+				if strings.HasPrefix(path, "/v1/models") {
 					req := httptest.NewRequest("GET", path, nil)
 					req.RemoteAddr = peer
 					req.Header.Set("Authorization", "Bearer "+key)
@@ -82,7 +82,7 @@ func TestRecordingFailsBeforeSuccessOrStreamAndRefunds(t *testing.T) {
 			if res := post(t, s, "/v1/responses", "unknown", body, peer); res.Code != 401 {
 				t.Fatalf("rejected request exposed storage status: %d", res.Code)
 			}
-			if stats := recordingStats(t, s); stats[counter] != 4 || stats["confirmed"]+stats["queued"] != 0 {
+			if stats := recordingStats(t, s); stats[counter] != 5 || stats["confirmed"]+stats["queued"] != 0 {
 				t.Fatal(stats)
 			}
 			sink.mu.Lock()
@@ -97,7 +97,7 @@ func TestRecordingFailsBeforeSuccessOrStreamAndRefunds(t *testing.T) {
 			rt.Config.EvidenceKey = saved
 			if failure == "full" {
 				usage, err := rt.Outbox.Usage(ctx)
-				if err != nil || usage.Refused != 4 || usage.Ordinary.Depth != 10 {
+				if err != nil || usage.Refused != 5 || usage.Ordinary.Depth != 10 {
 					t.Fatal(usage, err)
 				}
 				if err = rt.Synchronize(ctx); err != nil {
@@ -117,17 +117,23 @@ func TestRecordingFailsBeforeSuccessOrStreamAndRefunds(t *testing.T) {
 func TestRecordingPendingSurvivesRestart(t *testing.T) {
 	ctx := context.Background()
 	key := "sk-sahara-" + strings.Repeat("11", 32)
-	for _, mode := range []string{"limited", "offline"} {
+	for _, mode := range []string{"limited", "offline", "ollama-limited", "ollama-offline"} {
 		t.Run(mode, func(t *testing.T) {
-			s, sink, rt := fixture(t, DefaultConfig(), key)
+			cfg := DefaultConfig()
+			cfg.EnableOllama = strings.HasPrefix(mode, "ollama-")
+			s, sink, rt := fixture(t, cfg, key)
 			saved := rt.Config
 			hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Retry-After", "10"); w.WriteHeader(429) }))
 			defer hub.Close()
-			if mode == "offline" {
+			if strings.HasSuffix(mode, "offline") {
 				hub.Close()
 			}
 			rt.Config.ControlURL = hub.URL
-			res := post(t, s, "/v1/responses", key, map[string]any{"input": "test"}, "192.0.2.2:1234")
+			path, peer, body := "/v1/responses", "192.0.2.2:1234", map[string]any{"input": "test"}
+			if cfg.EnableOllama {
+				path, peer, body = "http://127.0.0.1/api/generate", localOllamaPeer, map[string]any{"model": defaultModel, "prompt": "synthetic-only-in-memory"}
+			}
+			res := post(t, s, path, key, body, peer)
 			stats := recordingStats(t, s)
 			if res.Code != 200 || stats["queued"] != 1 || stats["confirmed"] != 0 {
 				t.Fatal(res.Code, stats)
@@ -135,6 +141,12 @@ func TestRecordingPendingSurvivesRestart(t *testing.T) {
 			batch, err := rt.Outbox.Batch(ctx)
 			if err != nil || len(batch) != 1 || batch[0].Evidence == "" {
 				t.Fatal("not durably queued", err)
+			}
+			if cfg.EnableOllama {
+				opened, err := decodeEvidence(rt, batch[0].Evidence)
+				if err != nil || !strings.Contains(opened, "/api/generate") || strings.Contains(opened, key) || strings.Contains(opened, "synthetic-only-in-memory") {
+					t.Fatalf("invalid or unredacted queued observation: %v", err)
+				}
 			}
 			if err = rt.Close(); err != nil {
 				t.Fatal(err)

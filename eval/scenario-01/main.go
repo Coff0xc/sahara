@@ -214,6 +214,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	defer adapter.Close()
 	api := httptest.NewServer(adapter.Handler())
 	defer api.Close()
 	body, _ := json.Marshal(map[string]any{"model": "northstar-assistant-v1",

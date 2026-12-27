@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -82,6 +82,7 @@ func fixture(t *testing.T, cfg Config, key string) (*Server, *capture, *sensor.R
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = adapter.Close() })
 	return adapter, sink, runtime
 }
 
@@ -445,14 +446,13 @@ func TestContentIsDiscardedAndEvidenceRemainsBounded(t *testing.T) {
 
 func TestBudgetTableIsBounded(t *testing.T) {
 	server, _, _ := fixture(t, DefaultConfig(), "sk-sahara-"+strings.Repeat("aa", 32))
-	for i := 0; i < 5000; i++ {
-		server.reserve("key-test", "198.51.100."+strconv.Itoa(i%250)+":"+strconv.Itoa(i), 10)
+	fillDailyBudget(t, server, maxBudgetSubjects-1)
+	if _, err := server.reserve(t.Context(), "key-test", "192.0.2.1", 10); !errors.Is(err, errQuota) {
+		t.Fatalf("partial reservation accepted at capacity: %v", err)
 	}
-	server.mu.Lock()
-	size := len(server.budgets)
-	server.mu.Unlock()
-	if size > 4096 {
-		t.Fatalf("budget table grew past its bound: %d", size)
+	var size int
+	if err := server.budget.db.QueryRow("SELECT count(*) FROM budget_daily").Scan(&size); err != nil || size != maxBudgetSubjects-1 {
+		t.Fatalf("partial counters leaked: size=%d, err=%v", size, err)
 	}
 }
 

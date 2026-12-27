@@ -1,10 +1,13 @@
 package publicai
 
 import (
+	"context"
+	"crypto/sha256"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +17,9 @@ import (
 // It runs the official Python and Node SDKs against the synthetic adapter. It
 // skips when a SDK is not installed, and skips are reported, not counted green.
 func TestOfficialSDKCompatibility(t *testing.T) {
+	if pin := os.Getenv("SAHARA_CLIENTCHECK_SHA256"); pin != "" {
+		t.Logf("sahara-client-v1 pin-check=%x target=%s/%s go=%s", sha256.Sum256([]byte(pin)), runtime.GOOS, runtime.GOARCH, runtime.Version())
+	}
 	key := "sk-sahara-" + strings.Repeat("9a", 32)
 	cfg := DefaultConfig()
 	cfg.Model = "northstar-assistant-v1"
@@ -30,6 +36,8 @@ from openai import OpenAI
 client = OpenAI(base_url=os.environ["BASE"], api_key=os.environ["KEY"])
 models = client.models.list()
 assert models.data and models.data[0].id == "northstar-assistant-v1", models
+detail = client.models.retrieve(models.data[0].id)
+assert detail.id == models.data[0].id and detail.created == models.data[0].created
 reply = client.chat.completions.create(model="northstar-assistant-v1", messages=[{"role":"user","content":"hello"}])
 assert reply.choices[0].message.content, reply
 assert reply.usage.total_tokens == reply.usage.prompt_tokens + reply.usage.completion_tokens
@@ -44,6 +52,17 @@ assert last.usage.prompt_tokens > 0 and last.usage.completion_tokens > 0, last.u
 assert last.usage.total_tokens == last.usage.prompt_tokens + last.usage.completion_tokens, last.usage
 responses = client.responses.create(model="northstar-assistant-v1", input="hello")
 assert responses.output and responses.output[0].content[0].text, responses
+with client.responses.stream(model="northstar-assistant-v1", input="hello") as stream:
+    events = list(stream)
+    final = stream.get_final_response()
+assert events[0].type == "response.created" and events[-1].type == "response.completed"
+assert final.output_text == responses.output_text and final.status == "completed"
+assert final.usage.total_tokens == final.usage.input_tokens + final.usage.output_tokens
+batch = client.embeddings.create(model=models.data[0].id,input=["demo one","demo two"],dimensions=32)
+assert len(batch.data)==2 and batch.data[1].index==1 and batch.data[0].embedding==[1.0]+[0.0]*31
+assert batch.usage.prompt_tokens==batch.usage.total_tokens>0
+plain = client.embeddings.create(model=models.data[0].id,input="other demo",encoding_format="float")
+assert batch.data[1].embedding==plain.data[0].embedding
 print("PY_OK openai=" + openai.__version__)
 `
 	t.Run("Python", func(t *testing.T) {
@@ -59,13 +78,16 @@ print("PY_OK openai=" + openai.__version__)
 		if nodeModules == "" {
 			t.Skip("node openai SDK unavailable; install with npm install openai or set PUBLICAI_NODE_MODULES")
 		}
-		t.Logf("node SDK modules: %s", nodeModules)
 		nodeScript := `
-const OpenAI = require("openai");
+const path = require("node:path");
+const packageDir = path.join(process.env.NODE_PATH, "openai");
+const OpenAI = require(packageDir);
 (async () => {
   const client = new OpenAI({ baseURL: process.env.BASE, apiKey: process.env.KEY });
   const models = await client.models.list();
   if (!models.data || models.data[0].id !== "northstar-assistant-v1") throw new Error("models");
+  const detail = await client.models.retrieve(models.data[0].id);
+  if (detail.id !== models.data[0].id || detail.created !== models.data[0].created) throw new Error("model detail");
   const reply = await client.chat.completions.create({ model: "northstar-assistant-v1", messages: [{ role: "user", content: "hello" }] });
   if (!reply.choices[0].message.content) throw new Error("chat");
   if (reply.usage.total_tokens !== reply.usage.prompt_tokens + reply.usage.completion_tokens) throw new Error("usage");
@@ -79,7 +101,13 @@ const OpenAI = require("openai");
   if (last.usage.total_tokens !== last.usage.prompt_tokens + last.usage.completion_tokens) throw new Error("stream final chunk token total");
   const resp = await client.responses.create({ model: "northstar-assistant-v1", input: "hello" });
   if (!resp.output || !resp.output[0].content[0].text) throw new Error("responses");
-  console.log("NODE_OK openai=" + require("openai/package.json").version);
+  const events = await client.responses.create({ model: "northstar-assistant-v1", input: "hello", stream: true });
+  let terminal;
+  for await (const event of events) terminal = event;
+  if (terminal?.type !== "response.completed" || terminal.response.output[0].content[0].text !== resp.output[0].content[0].text) throw new Error("response stream");
+  const vectors=await client.embeddings.create({model:"northstar-assistant-v1",input:["demo one","demo two"]});
+  if(vectors.data.length!==2||vectors.data[1].index!==1||vectors.data[0].embedding.length!==32||vectors.data[0].embedding[0]!==1||vectors.usage.total_tokens!==vectors.usage.prompt_tokens)throw new Error("embedding batch");
+  console.log("NODE_OK openai=" + require(path.join(packageDir, "package.json")).version);
 })().catch((err) => { console.error(err); process.exit(1); });
 `
 		run(t, "node", []string{"-e", nodeScript}, base, key, nodeModules)
@@ -99,7 +127,11 @@ func nodeModuleDir(t *testing.T) string {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(dir, "openai", "package.json")); err == nil {
-			return dir
+			absolute, err := filepath.Abs(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return absolute
 		}
 	}
 	t.Log("node openai SDK unavailable; Node leg skipped. Install with: npm install openai")
@@ -108,8 +140,10 @@ func nodeModuleDir(t *testing.T) string {
 
 func run(t *testing.T, name string, args []string, base, key, nodeModules string) {
 	t.Helper()
-	command := exec.Command(name, args...)
-	command.Env = append(os.Environ(), "BASE="+base, "KEY="+key)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, name, args...)
+	command.Env = append(os.Environ(), "BASE="+base, "KEY="+key, "NO_PROXY=127.0.0.1,localhost", "no_proxy=127.0.0.1,localhost")
 	if nodeModules != "" {
 		command.Env = append(command.Env, "NODE_PATH="+nodeModules)
 	}
