@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/config"
+	"github.com/Coff0xc/sahara/internal/fleet"
 )
 
 // New returns a bounded client that validates the configured control endpoint
@@ -27,9 +28,20 @@ func New(cfg config.Config) (*http.Client, error) {
 	if err != nil || parsed.Hostname() == "" {
 		return nil, errors.New("invalid control URL")
 	}
-	roots, err := x509.SystemCertPool()
-	if err != nil {
+	var roots *x509.CertPool
+	if cfg.ControlPinnedCA != nil {
+		if !fleet.ValidOrigin(cfg.ControlURL) || cfg.ControlCA != "" || cfg.ControlAllowHTTP || fleet.CheckCA(cfg.ControlPinnedCA, time.Now()) != nil {
+			return nil, errors.New("pinned control requires HTTPS and a single private trust source")
+		}
 		roots = x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(bytes.TrimSpace(cfg.ControlPinnedCA)) {
+			return nil, errors.New("invalid pinned control CA")
+		}
+	} else {
+		roots, err = x509.SystemCertPool()
+		if err != nil {
+			roots = x509.NewCertPool()
+		}
 	}
 	if cfg.ControlCA != "" {
 		raw, readErr := os.ReadFile(cfg.ControlCA)
