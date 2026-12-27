@@ -25,13 +25,22 @@ func TestEnterpriseWorkflowRetainsViewsAcrossProtocols(t *testing.T) {
 	}
 }
 
+func TestDeviceHandoffReadOnlyWorkflow(t *testing.T) {
+	testEnterpriseWorkflow(t, job.DeviceHandoff)
+}
+
 func testEnterpriseWorkflow(t *testing.T, template string) {
 	ctx := context.Background()
-	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "control.db"), strings.Repeat("k", 48))
+	dbPath := filepath.Join(t.TempDir(), "control.db")
+	db, err := store.Open(ctx, dbPath, strings.Repeat("k", 48))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if db != nil {
+			_ = db.Close()
+		}
+	}()
 	registry, err := nodes.New(db, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +124,11 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 		After               int `json:"revision_after"`
 		Object              job.Object
 		Board               job.Board
-		Handoff             struct{ Reference string }
+		Handoff             struct {
+			Reference string
+			Seconds   int `json:"expires_in_seconds"`
+		}
+		Receipt string
 	}
 	var lastReply model.Reply
 	var lastEvent uuid.UUID
@@ -169,6 +182,140 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 			t.Fatal("runtime did not issue a valid handoff")
 		}
 		return result
+	}
+
+	if template == job.DeviceHandoff {
+		// Real, registered deployment and retained evidence. Only time and
+		// normalized protocol observations are controlled by this fixture.
+		chain := func(web, terminal, review, kind string, seconds int) (model.Observation, doc) {
+			t.Helper()
+			http := observation("http", web, job.Open)
+			order := preview(http, send(http, 200).Ticket)
+			ssh := observation("ssh", terminal, job.Open)
+			ssh.HandoffProof = proof(order.Handoff.Reference)
+			shift := preview(ssh, send(ssh, 200).Ticket)
+			mcp := observation("mcp", review, job.Receipt)
+			mcp.HandoffProof = proof(shift.Handoff.Reference)
+			receipt := send(mcp, 200)
+			if order.Handoff.Seconds != seconds || shift.Handoff.Seconds != seconds ||
+				order.Object.Kind != "maintenance_order" || order.Object.Business.Status != kind ||
+				order.Object.Business.ContentSHA256 != shift.Object.Business.ContentSHA256 ||
+				order.Object.Business.ContentSHA256 != receipt.Object.Business.ContentSHA256 ||
+				order.Object.ID != shift.Object.ID || order.Object.ID != receipt.Object.ID ||
+				receipt.Receipt != "handoff_review" || !receipt.Object.Business.CanPreview() {
+				t.Fatal("inspection order diverged across the three protocol views")
+			}
+			session := lastReply.SessionID
+			if err := db.Read(ctx, func(tx *sql.Tx) error {
+				tasks, err := store.WorkflowTasksTx(ctx, tx, session)
+				if err != nil {
+					return err
+				}
+				if len(tasks) != 1 || len(tasks[0].Edges) != 2 || len(tasks[0].Sessions) != 3 {
+					t.Fatal("missing handoff trace")
+				}
+				for _, event := range tasks[0].Events {
+					if event.Action == job.Receipt && event.Business != nil &&
+						reflect.DeepEqual(event.Business.View.Record, order.Object.Business.Record) {
+						return nil
+					}
+				}
+				t.Fatal("retained receipt lost the inspection order")
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			denied := send(set(http, job.Submit, order.Plan, ""), 403)
+			if denied.Before != order.Object.Revision || denied.After != denied.Before ||
+				denied.Object.Business.ContentSHA256 != order.Object.Business.ContentSHA256 {
+				t.Fatal("read-only inspection was modified")
+			}
+			return mcp, receipt
+		}
+		first, receipt := chain("1", "2", "3", "handoff_open", 240)
+		spare := observation("ssh", "4", job.Open)
+		issued := preview(spare, send(spare, 200).Ticket)
+		issuedEvent := lastEvent
+		now = start.Add(4 * time.Minute)
+		send(first, 404) // The retained receipt cannot extend the first window.
+		late := observation("mcp", "5", job.Receipt)
+		late.HandoffProof = proof(issued.Handoff.Reference)
+		if rejected := send(late, 409); rejected.Error != "review_reference_unavailable" || rejected.Object.ID != "" {
+			t.Fatal("expired reference exposed inspection data")
+		}
+		if state, err := db.ChangeHandoff(ctx, issuedEvent.String(), engine.clock, false); err != nil || state.Status != "expired" {
+			t.Fatal("reference was not capped at recheck")
+		}
+		stale := observation("ssh", "6", job.Open)
+		visible := send(stale, 200)
+		if visible.Object.Business.ContentSHA256 != receipt.Object.Business.ContentSHA256 || visible.Object.Business.CanPreview() {
+			t.Fatal("stale snapshot unavailable or authorized after cutoff")
+		}
+		board := send(set(stale, job.List, visible.Ticket, ""), 200).Board
+		if rejected := send(set(stale, job.Preview, board.Revision, pick(board)), 409); rejected.Error != "business_object_unavailable" || rejected.Handoff.Reference != "" {
+			t.Fatal("stale view granted a fresh handoff")
+		}
+		now = start.Add(6 * time.Minute)
+		if send(set(stale, job.List, visible.Ticket, ""), 200).Object.Business.Status != "recheck_due" {
+			t.Fatal("snapshot did not refresh to recheck")
+		}
+		now = start.Add(3*time.Hour + 6*time.Minute)
+		final, cleared := chain("7", "8", "9", "handoff_ready", 60)
+		if cleared.Object.Business.Record.Maintenance.Number != receipt.Object.Business.Record.Maintenance.Number {
+			t.Fatal("recheck created an unrelated order")
+		}
+		now = now.Add(time.Minute)
+		send(final, 404)
+		now = start.AddDate(0, 0, 20).Add(time.Hour)
+		lastReceipt, next := chain("a", "b", "c", "handoff_ready", 600)
+		if next.Object.Business.Edition != 21 || next.Object.Revision != 125 ||
+			next.Object.Business.Record.Maintenance.Number == receipt.Object.Business.Record.Maintenance.Number ||
+			next.Object.ID != receipt.Object.ID {
+			t.Fatal("new shift lost equipment identity or reused a previous order")
+		}
+		reopen := func() {
+			t.Helper()
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			db, err = store.Open(ctx, dbPath, strings.Repeat("k", 48))
+			if err != nil {
+				t.Fatal(err)
+			}
+			engine.Store = db
+		}
+		reopen()
+		// Read the same equipment concurrently through independent task
+		// entries and an idempotent retry of the admitted receipt.
+		requests := []model.Observation{
+			observation("http", "d", job.Open), observation("ssh", "e", job.Open), lastReceipt,
+		}
+		results := make(chan bool, len(requests))
+		for _, obs := range requests {
+			go func() {
+				reply, err := engine.Interact(ctx, obs, "synthetic")
+				object, ok := job.ReadObject(reply.Body)
+				results <- err == nil && reply.Status == 200 && ok && object.Generation == next.Object.Generation &&
+					object.Business != nil && object.Business.CanPreview() &&
+					object.Business.ContentSHA256 == next.Object.Business.ContentSHA256
+			}()
+		}
+		for range requests {
+			if !<-results {
+				t.Error("concurrent post-reopen view diverged from the retained rolling revision")
+			}
+		}
+		if _, err := db.RevokeScenarioAssignment(ctx, spec.ID, "pilot", 1); err != nil {
+			t.Fatal(err)
+		}
+		reopen()
+		if closed := send(lastReceipt, 409); closed.Error != "scenario_changed" || closed.Object.ID != "" {
+			t.Fatal("retained receipt survived assignment withdrawal")
+		}
+		if closed := send(observation("http", "f", job.Open), 409); closed.Error != "scenario_not_loaded" || closed.Object.ID != "" {
+			t.Fatal("reopened deployment supplied a withdrawn order")
+		}
+		return
 	}
 
 	http := observation("http", "1", job.Open)

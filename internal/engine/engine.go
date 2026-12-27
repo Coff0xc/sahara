@@ -232,7 +232,7 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 			reply = workflowError(code)
 		}
 		if reply.Status == 0 && (isReceipt || obs.HandoffProof != "") {
-			redeemed, fromHTTP, failure, err := value.redeemHandoff(ctx, tx, obs, policy, session, now, deployment)
+			redeemed, fromHTTP, failure, err := value.redeemHandoff(ctx, tx, obs, policy, session, at, deployment)
 			if err != nil {
 				return err
 			}
@@ -307,10 +307,17 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 					}
 					if !workflowObjectVisible(reply, derived) {
 						window = ""
+						if e := deployment.Definition.Enterprise; e != nil && e.Input.Template == job.DeviceHandoff && object.Business.Record == nil {
+							// A denied metadata read must not reveal even the synthetic
+							// inventory aliases in the access decision.
+							hasObject = false
+						}
 					}
 				}
-				if err := attachWorkflowObject(&reply, object); err != nil {
-					return err
+				if hasObject {
+					if err := attachWorkflowObject(&reply, object); err != nil {
+						return err
+					}
 				}
 			}
 			handoff, derived, err = value.offerHandoff(obs, session, policy, now, &reply, derived, deployment, object)

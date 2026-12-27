@@ -53,10 +53,21 @@ func projectWorkflowObject(object job.Object, deployment store.WorkflowDeploymen
 	object.ID = enterprise.ObjectID
 	object.Generation = deployment.Generation
 	object.Revision, object.Business = revision, &business
+	if enterprise.Input.Template == job.DeviceHandoff {
+		// A preview issued under a short shift window cannot outlive it, even
+		// on a retained reply or a subsequent cross-protocol handoff.
+		object.Expires = min(object.Expires, model.Epoch(enterprise.HistoryEnd))
+		if business.PreviewAllowed != nil && *business.PreviewAllowed {
+			object.Expires = min(object.Expires, model.Epoch(*business.Record.Maintenance.PreviewUntil))
+		}
+	}
 	return object
 }
 
 func enterpriseDecision(ctx context.Context, tx *sql.Tx, obs model.Observation, session string, reply model.Reply, signals []string, object job.Object) (model.Reply, []string, error) {
+	if object.Expires <= model.Epoch(object.Business.ObservedAt) {
+		return workflowError("window_expired"), nil, nil
+	}
 	if access := object.Business.InventoryAccess; access != nil {
 		if obs.Transport == "ssh" && !access.SnapshotAvailable {
 			return workflowError(job.BusinessSnapshotUnavailable), nil, nil
@@ -74,7 +85,7 @@ func enterpriseDecision(ctx context.Context, tx *sql.Tx, obs model.Observation, 
 		if !found || listed.Revision != object.Revision {
 			return workflowError("business_revision_changed"), []string{job.Old}, nil
 		}
-		if object.Business.Status != "approved" && object.Business.Status != "reapproved" {
+		if !object.Business.CanPreview() {
 			return workflowError("business_object_unavailable"), nil, nil
 		}
 	case job.Submit:

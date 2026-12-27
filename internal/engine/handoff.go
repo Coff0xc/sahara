@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
@@ -31,7 +32,8 @@ func handoffError() model.Reply {
 	return model.Reply{Status: 409, MediaType: "application/json", Source: "rules", Body: `{"error":"review_reference_unavailable"}`}
 }
 
-func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observation, policy model.Policy, session store.Session, now float64, deployment store.WorkflowDeployment) (bool, bool, string, error) {
+func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observation, policy model.Policy, session store.Session, at time.Time, deployment store.WorkflowDeployment) (bool, bool, string, error) {
+	now := model.Epoch(at)
 	if e.NodeID == "" || (obs.JobPolicyVersion > 0 && obs.JobPolicyVersion != policy.Version) || !jobAllowed(policy, obs.SessionKey, true) {
 		return false, false, "", nil
 	}
@@ -44,14 +46,24 @@ func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observ
 	} else if contains(session.Signals, job.Offered) {
 		return false, false, "", nil
 	}
-	if enterprise := deployment.Definition.Enterprise; enterprise != nil &&
-		workflowAccessFailure(enterprise.Inventory.WorkflowState(), destination) != "" {
-		return false, false, "", nil
+	scope := store.HandoffScope(policy, deployment)
+	if enterprise := deployment.Definition.Enterprise; enterprise != nil {
+		if workflowAccessFailure(enterprise.Inventory.WorkflowState(), destination) != "" {
+			return false, false, "", nil
+		}
+		if enterprise.Input.Template == job.DeviceHandoff {
+			visible, _ := enterprise.ProjectAt(destination, at)
+			if !visible.CanPreview() {
+				// A closed window must not consume a reference. Keep the
+				// existing expiry/revocation distinction in the audit trail.
+				failure, err := store.HandoffFailureTx(ctx, tx, obs.HandoffProof, e.NodeID, destination, scope, now)
+				return false, false, failure, err
+			}
+		}
 	}
 	if e.HandoffFailure != nil && e.HandoffFailure(e.NodeID, destination) != "" {
 		return false, false, "", nil
 	}
-	scope := store.HandoffScope(policy, deployment)
 	redeemed, fromHTTP, err := store.RedeemHandoff(ctx, tx, obs.HandoffProof, e.NodeID, destination, scope, obs.EventID.String(), now)
 	if err != nil || redeemed {
 		return redeemed, fromHTTP, "", err
