@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -35,31 +36,47 @@ type Config struct {
 	// CorrelationKey links one planted credential across nodes and protocols.
 	// It must be identical on every node; PrivacyKey is per-node and must not
 	// silently stand in for it on multi-node deployments.
-	CorrelationKey               string
-	AuditKey                     string
-	CaseSigningKeyFile           string
-	SensorID                     string
-	NodeID                       string
-	PersonaSeed                  string
-	EvidenceKey                  string
-	AllowLegacy                  bool
-	MaxNodes                     int
-	ControlURL                   string
-	ControlCA                    string
+	CorrelationKey          string
+	AuditKey                string
+	CaseSigningKeyFile      string
+	SensorID                string
+	NodeID                  string
+	PersonaSeed             string
+	EvidenceKey             string
+	AllowLegacy             bool
+	RequireEvidenceApproval bool
+	OperatorOIDCFile        string
+	MaxNodes                int
+	ControlURL              string
+	ControlCA               string
+	// ControlPinnedCA is set only by the authenticated fleet device loader.
+	// It deliberately has no environment variable or JSON representation.
+	ControlPinnedCA              []byte `json:"-"`
 	ControlAllowHTTP             bool
 	ControlTLSCert               string
 	ControlTLSKey                string
+	SensorTLSCert                string
+	SensorTLSKey                 string
+	SensorTLSCA                  string
 	TrialPort                    int
 	TrialTLSCert                 string
 	TrialTLSKey                  string
 	TrialAllowHTTP               bool
 	RetentionDays                int
+	RetentionArchiveRequired     bool
+	PilotCounters                bool
+	GeoIPCountryDB               string
+	GeoIPASNDB                   string
+	SourceIndicatorsFile         string
+	SourceIndicatorsSHA256       string
 	MaxEvents                    int
 	SSHLifecycleMaxEvents        int
 	SSHLifecycleMaxEventsPerNode int
 	SpoolLimit                   int
 	RequestsPerMinute            int
 	NotificationPerMinute        int
+	NotificationMailFile         string
+	NotificationHandoffFile      string
 	MCPEnabled                   bool
 	MCPRestoreEnabled            bool
 	HTTPJobEnabled               bool
@@ -83,7 +100,11 @@ type Config struct {
 	FTPPort                      int
 	MySQLPort                    int
 	SMTPPort                     int
+	TelnetPort                   int
+	StatusPort                   int
+	StatusTemplateFile           string
 	PublicAILatencyMS            int
+	PublicAIOllama               bool
 	AgentEnabled                 bool
 	LLMURL                       string
 	LLMModel                     string
@@ -162,10 +183,33 @@ func Load(stateDirOverride string) (Config, error) {
 	return value, nil
 }
 
+// LoadDirectory loads one role's .env in isolation. A local site must never
+// inherit credentials or listener settings from another deployment.
+func LoadDirectory(directory string) (Config, error) {
+	environment := make(map[string]string)
+	if err := loadEnvFile(directory, environment); err != nil {
+		return Config{}, err
+	}
+	value := Defaults()
+	if err := applyEnvironment(&value, environment); err != nil {
+		return Config{}, err
+	}
+	value.StateDir = directory
+	return value, value.Validate()
+}
+
 func applyEnvironment(value *Config, environment map[string]string) error {
 	stringsMap := map[string]*string{
-		"TRAP_RECOVERY_REPLICA": &value.RecoveryReplica,
-		"TRAP_STATE_DIR":        &value.StateDir, "TRAP_ADMIN_TOKEN": &value.AdminToken, "TRAP_APPROVER_TOKEN": &value.ApproverToken, "TRAP_WEBHOOK_ALLOWED_CIDRS": &value.WebhookAllowedCIDRs,
+		"TRAP_GEOIP_COUNTRY_DB":          &value.GeoIPCountryDB,
+		"TRAP_GEOIP_ASN_DB":              &value.GeoIPASNDB,
+		"TRAP_SOURCE_INDICATORS_FILE":    &value.SourceIndicatorsFile,
+		"TRAP_SOURCE_INDICATORS_SHA256":  &value.SourceIndicatorsSHA256,
+		"TRAP_RECOVERY_REPLICA":          &value.RecoveryReplica,
+		"TRAP_OPERATOR_OIDC_FILE":        &value.OperatorOIDCFile,
+		"TRAP_NOTIFICATION_MAIL_FILE":    &value.NotificationMailFile,
+		"TRAP_NOTIFICATION_HANDOFF_FILE": &value.NotificationHandoffFile,
+		"TRAP_STATUS_TEMPLATE_FILE":      &value.StatusTemplateFile,
+		"TRAP_STATE_DIR":                 &value.StateDir, "TRAP_ADMIN_TOKEN": &value.AdminToken, "TRAP_APPROVER_TOKEN": &value.ApproverToken, "TRAP_WEBHOOK_ALLOWED_CIDRS": &value.WebhookAllowedCIDRs,
 		"TRAP_SENSOR_TOKEN": &value.SensorToken, "TRAP_PRIVACY_KEY": &value.PrivacyKey,
 		"TRAP_CORRELATION_KEY":       &value.CorrelationKey,
 		"TRAP_CASE_SIGNING_KEY_FILE": &value.CaseSigningKeyFile,
@@ -178,6 +222,8 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_EVIDENCE_KEY": &value.EvidenceKey, "TRAP_CONTROL_URL": &value.ControlURL,
 		"TRAP_CONTROL_CA": &value.ControlCA, "TRAP_CONTROL_TLS_CERT": &value.ControlTLSCert,
 		"TRAP_CONTROL_TLS_KEY": &value.ControlTLSKey, "TRAP_LLM_URL": &value.LLMURL,
+		"TRAP_SENSOR_TLS_CERT": &value.SensorTLSCert, "TRAP_SENSOR_TLS_KEY": &value.SensorTLSKey,
+		"TRAP_SENSOR_TLS_CA":  &value.SensorTLSCA,
 		"TRAP_TRIAL_TLS_CERT": &value.TrialTLSCert, "TRAP_TRIAL_TLS_KEY": &value.TrialTLSKey,
 		"TRAP_LLM_MODEL": &value.LLMModel, "TRAP_LLM_KEY": &value.LLMKey,
 	}
@@ -187,10 +233,14 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		}
 	}
 	bools := map[string]*bool{
-		"TRAP_ALLOW_LEGACY_SENSORS":   &value.AllowLegacy,
-		"TRAP_CONTROL_ALLOW_HTTP":     &value.ControlAllowHTTP,
-		"TRAP_WORKFLOW_CHAIN_ENABLED": &value.WorkflowChainEnabled,
-		"TRAP_HTTP_JOB_ENABLED":       &value.HTTPJobEnabled, "TRAP_SSH_JOB_ENABLED": &value.SSHJobEnabled,
+		"TRAP_RETENTION_ARCHIVE_REQUIRED": &value.RetentionArchiveRequired,
+		"TRAP_PILOT_COUNTERS":             &value.PilotCounters,
+		"TRAP_REQUIRE_EVIDENCE_APPROVAL":  &value.RequireEvidenceApproval,
+		"TRAP_PUBLICAI_OLLAMA":            &value.PublicAIOllama,
+		"TRAP_ALLOW_LEGACY_SENSORS":       &value.AllowLegacy,
+		"TRAP_CONTROL_ALLOW_HTTP":         &value.ControlAllowHTTP,
+		"TRAP_WORKFLOW_CHAIN_ENABLED":     &value.WorkflowChainEnabled,
+		"TRAP_HTTP_JOB_ENABLED":           &value.HTTPJobEnabled, "TRAP_SSH_JOB_ENABLED": &value.SSHJobEnabled,
 		"TRAP_MCP_RESTORE_ENABLED": &value.MCPRestoreEnabled,
 		"TRAP_MCP_ENABLED":         &value.MCPEnabled, "TRAP_SSH_RECORDING": &value.SSHRecording,
 		"TRAP_SSH_LIFECYCLE": &value.SSHLifecycle,
@@ -219,6 +269,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_TRIAL_PORT": &value.TrialPort,
 		"TRAP_REDIS_PORT": &value.RedisPort, "TRAP_FTP_PORT": &value.FTPPort,
 		"TRAP_MYSQL_PORT": &value.MySQLPort, "TRAP_SMTP_PORT": &value.SMTPPort,
+		"TRAP_TELNET_PORT": &value.TelnetPort, "TRAP_STATUS_PORT": &value.StatusPort,
 		"TRAP_PUBLICAI_LATENCY_MS": &value.PublicAILatencyMS,
 		"TRAP_LLM_DAILY_CALLS":     &value.LLMDailyCalls,
 		"TRAP_LLM_SESSION_CALLS":   &value.LLMSessionCalls, "TRAP_MINIMUM_DISK_MB": &value.MinimumDiskMB,
@@ -276,6 +327,9 @@ func loadEnvFile(directory string, environment map[string]string) error {
 }
 
 func (value Config) Validate() error {
+	if value.MinimumDiskMB < 0 || int64(value.MinimumDiskMB) > math.MaxInt64>>20 {
+		return errors.New("TRAP_MINIMUM_DISK_MB must be a nonnegative MiB value representable in bytes")
+	}
 	if value.ApproverToken != "" && (len(value.ApproverToken) < 32 || value.ApproverToken == value.AdminToken || value.ApproverToken == value.SensorToken) {
 		return errors.New("approver token must be distinct and at least 32 characters")
 	}
@@ -298,7 +352,14 @@ func (value Config) Validate() error {
 		return errors.New("invalid listener port")
 	}
 	usedPorts := map[int]int{value.HTTPPort: 1, value.SSHPort: 1, value.AgentPort: 1, value.TrialPort: 1}
-	for _, port := range []int{value.RedisPort, value.FTPPort, value.MySQLPort, value.SMTPPort} {
+	if value.StatusPort != 0 && value.StatusTemplateFile == "" {
+		return errors.New("TRAP_STATUS_PORT requires TRAP_STATUS_TEMPLATE_FILE")
+	}
+	if file := value.StatusTemplateFile; file != "" && ((value.StatusPort == 0 && value.TelnetPort == 0) || !filepath.IsAbs(file) || filepath.Clean(file) != file ||
+		strings.HasPrefix(filepath.FromSlash(file), `\\`) || strings.Contains(file[len(filepath.VolumeName(file)):], ":") || !strings.HasSuffix(file, ".status.json")) {
+		return errors.New("TRAP_STATUS_TEMPLATE_FILE requires an enabled status or Telnet listener and an absolute local *.status.json path")
+	}
+	for _, port := range []int{value.RedisPort, value.FTPPort, value.MySQLPort, value.SMTPPort, value.TelnetPort, value.StatusPort} {
 		if port == 0 {
 			continue
 		}
@@ -391,6 +452,32 @@ func (value Config) Validate() error {
 	if (value.ControlTLSCert == "") != (value.ControlTLSKey == "") {
 		return errors.New("TRAP_CONTROL_TLS_CERT and TRAP_CONTROL_TLS_KEY must be set together")
 	}
+	if err := value.ValidateSensorTLS(); err != nil {
+		return err
+	}
+	if value.OperatorOIDCFile != "" && (value.NodeID != "" || value.ControlTLSCert == "" || !filepath.IsAbs(value.OperatorOIDCFile) || !strings.HasSuffix(value.OperatorOIDCFile, ".oidc.json")) {
+		return errors.New("TRAP_OPERATOR_OIDC_FILE requires standalone control TLS and an absolute *.oidc.json path")
+	}
+	if file := value.NotificationMailFile; file != "" && (value.NodeID != "" || !filepath.IsAbs(file) || filepath.Clean(file) != file ||
+		strings.HasPrefix(filepath.FromSlash(file), `\\`) || strings.Contains(file[len(filepath.VolumeName(file)):], ":") || !strings.HasSuffix(file, ".mail.json")) {
+		return errors.New("TRAP_NOTIFICATION_MAIL_FILE requires standalone control and an absolute local *.mail.json path")
+	}
+	if file := value.NotificationHandoffFile; file != "" && (value.NodeID != "" || !filepath.IsAbs(file) || filepath.Clean(file) != file ||
+		strings.HasPrefix(filepath.FromSlash(file), `\\`) || strings.Contains(file[len(filepath.VolumeName(file)):], ":") || !strings.HasSuffix(file, ".handoff.json")) {
+		return errors.New("TRAP_NOTIFICATION_HANDOFF_FILE requires standalone control and an absolute local *.handoff.json path")
+	}
+	for _, file := range []string{value.GeoIPCountryDB, value.GeoIPASNDB} {
+		if file != "" && (value.NodeID != "" || !filepath.IsAbs(file) || filepath.Clean(file) != file || strings.HasPrefix(filepath.FromSlash(file), `\\`) ||
+			strings.Contains(file[len(filepath.VolumeName(file)):], ":") || !strings.HasSuffix(file, ".mmdb")) {
+			return errors.New("GeoIP databases require standalone control and absolute local .mmdb paths")
+		}
+	}
+	if value.GeoIPCountryDB != "" && strings.EqualFold(value.GeoIPCountryDB, value.GeoIPASNDB) {
+		return errors.New("country and ASN databases must be separate")
+	}
+	if err := value.validateIndicators("control"); err != nil {
+		return err
+	}
 	if (value.TrialTLSCert == "") != (value.TrialTLSKey == "") {
 		return errors.New("TRAP_TRIAL_TLS_CERT and TRAP_TRIAL_TLS_KEY must be set together")
 	}
@@ -418,7 +505,65 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+func (value Config) validateIndicators(role string) error {
+	file, pin := value.SourceIndicatorsFile, value.SourceIndicatorsSHA256
+	if file == "" && pin == "" {
+		return nil
+	}
+	if role != "control" || value.NodeID != "" || !filepath.IsAbs(file) || filepath.Clean(file) != file ||
+		strings.HasPrefix(filepath.FromSlash(file), `\\`) || strings.Contains(file[len(filepath.VolumeName(file)):], ":") ||
+		!strings.HasSuffix(file, ".indicators.json") || !seedPattern.MatchString(pin) {
+		return errors.New("offline source indicators require standalone control, an absolute local *.indicators.json path and a lowercase SHA-256")
+	}
+	return nil
+}
+
+// ValidateSensorTLS checks references without opening any files. A managed
+// site resolves role-local file names before the sensor reads the contents.
+func (value Config) ValidateSensorTLS() error {
+	if (value.SensorTLSCert == "") != (value.SensorTLSKey == "") || (value.SensorTLSCA != "" && value.SensorTLSCert == "") {
+		return errors.New("TRAP_SENSOR_TLS_CERT and TRAP_SENSOR_TLS_KEY must be set together before TRAP_SENSOR_TLS_CA")
+	}
+	seen := make(map[string]bool)
+	for _, path := range []string{value.SensorTLSCert, value.SensorTLSKey, value.SensorTLSCA} {
+		if path == "" {
+			continue
+		}
+		if strings.TrimSpace(path) != path || strings.ContainsAny(path, "\x00\r\n") || filepath.Clean(path) != path ||
+			strings.HasPrefix(filepath.FromSlash(path), `\\`) || strings.Contains(path[len(filepath.VolumeName(path)):], ":") ||
+			(!filepath.IsAbs(path) && (!filepath.IsLocal(path) || path == "." || filepath.Base(path) != path)) {
+			return errors.New("sensor TLS requires local certificate file paths")
+		}
+		if runtime.GOOS == "windows" {
+			path = strings.ToLower(path)
+		}
+		if seen[path] {
+			return errors.New("sensor TLS files must be distinct")
+		}
+		seen[path] = true
+	}
+	return nil
+}
+
 func (value Config) RequireSecrets(role string) error {
+	if role != "sensor" && (value.SensorTLSCert != "" || value.SensorTLSKey != "" || value.SensorTLSCA != "") {
+		return errors.New("sensor TLS settings require the sensor role")
+	}
+	if err := value.validateIndicators(role); err != nil {
+		return err
+	}
+	if role != "sensor" && (value.TelnetPort != 0 || value.StatusPort != 0 || value.StatusTemplateFile != "") {
+		return errors.New("status and Telnet listeners require a standalone sensor")
+	}
+	if value.NotificationHandoffFile != "" && (role != "control" || value.NodeID != "") {
+		return errors.New("notification handoff requires standalone control")
+	}
+	if value.NotificationMailFile != "" && (role != "control" || value.NodeID != "") {
+		return errors.New("notification mail requires standalone control")
+	}
+	if role != "control" && (value.GeoIPCountryDB != "" || value.GeoIPASNDB != "") {
+		return errors.New("GeoIP databases require standalone control")
+	}
 	keys := []string{value.SensorToken, value.PrivacyKey}
 	if role == "control" {
 		keys = append(keys, value.AdminToken, value.AuditKey)

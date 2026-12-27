@@ -7,6 +7,15 @@ import (
 	"testing"
 )
 
+func TestMinimumDiskThreshold(t *testing.T) {
+	for _, raw := range []string{"-1", "8796093022208"} {
+		t.Setenv("TRAP_MINIMUM_DISK_MB", raw)
+		if _, err := Load(t.TempDir()); err == nil {
+			t.Fatalf("invalid disk threshold %q accepted", raw)
+		}
+	}
+}
+
 func TestEnvironmentStateDirectorySelectsConfigurationFile(t *testing.T) {
 	directory := t.TempDir()
 	t.Setenv("TRAP_STATE_DIR", directory)
