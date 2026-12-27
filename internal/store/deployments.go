@@ -24,23 +24,25 @@ var (
 // ScenarioAssignment combines administrator desired state and a node's latest
 // authenticated self-report. It is not remote attestation or path verification.
 type ScenarioAssignment struct {
-	ScenarioID       string  `json:"scenario_id"`
-	NodeID           string  `json:"node_id"`
-	DesiredRevision  int     `json:"desired_revision"`
-	DesiredSHA256    string  `json:"desired_sha256"`
-	Version          int     `json:"version"`
-	UpdatedAt        float64 `json:"updated_at"`
-	ReportedRevision int     `json:"reported_revision"`
-	ReportedSHA256   string  `json:"reported_sha256"`
-	ReportedAt       float64 `json:"reported_at"`
-	AppliedRevision  int     `json:"applied_revision"`
-	AppliedSHA256    string  `json:"applied_sha256"`
-	AppliedAt        float64 `json:"applied_at"`
-	Applied          bool    `json:"applied"`
-	Verified         bool    `json:"verified"`
-	Verification     string  `json:"verification"`
-	State            string  `json:"state"`
-	StateAt          float64 `json:"state_at"`
+	ScenarioID          string  `json:"scenario_id"`
+	NodeID              string  `json:"node_id"`
+	DesiredRevision     int     `json:"desired_revision"`
+	DesiredSHA256       string  `json:"desired_sha256"`
+	Version             int     `json:"version"`
+	UpdatedAt           float64 `json:"updated_at"`
+	ReportedRevision    int     `json:"reported_revision"`
+	ReportedSHA256      string  `json:"reported_sha256"`
+	ReportedAt          float64 `json:"reported_at"`
+	AppliedRevision     int     `json:"applied_revision"`
+	AppliedSHA256       string  `json:"applied_sha256"`
+	AppliedAt           float64 `json:"applied_at"`
+	Applied             bool    `json:"applied"`
+	Verified            bool    `json:"verified"`
+	Verification        string  `json:"verification"`
+	State               string  `json:"state"`
+	StateAt             float64 `json:"state_at"`
+	RegistrationVersion int     `json:"registration_version,omitempty"`
+	RegistrationRevoked bool    `json:"registration_revoked,omitempty"`
 }
 
 func validScenarioDigest(value string) bool {
@@ -59,11 +61,51 @@ func (value *Store) AssignScenarioDesired(ctx context.Context, scenarioID, nodeI
 }
 
 func (value *Store) AssignScenarioRelease(ctx context.Context, scenarioID, nodeID string, revision int, digest string, expectedVersion int, rollback bool) (ScenarioAssignment, error) {
+	return value.assignScenarioRelease(ctx, scenarioID, nodeID, revision, digest, expectedVersion, rollback, false, "")
+}
+
+// AssignReviewedScenario binds the operation to its visible impact. Existing
+// callers that do not request a preview retain the original version contract.
+func (value *Store) AssignReviewedScenario(ctx context.Context, scenarioID, nodeID string, revision int, digest string, expectedVersion int, rollback, standalone bool, preview string) (ScenarioAssignment, error) {
+	if !validScenarioDigest(preview) {
+		return ScenarioAssignment{}, ErrScenarioAssignmentInvalid
+	}
+	return value.assignScenarioRelease(ctx, scenarioID, nodeID, revision, digest, expectedVersion, rollback, standalone, preview)
+}
+
+func checkWorkflowSlot(ctx context.Context, tx *sql.Tx, scenarioID, nodeID string) error {
+	var assigned bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM scenario_assignments a
+	  JOIN scenario_workflow_releases r ON r.scenario_id=a.scenario_id AND r.revision=a.desired_revision
+	  WHERE a.node_id=? AND a.scenario_id<>? AND NOT EXISTS (
+          SELECT 1 FROM scenario_deployments d WHERE d.scenario_id=a.scenario_id AND d.node_id=a.node_id
+            AND d.stage='cleanup'))`, nodeID, scenarioID).Scan(&assigned)
+	if err != nil {
+		return err
+	}
+	if assigned {
+		return ErrScenarioAssignmentConflict
+	}
+	return nil
+}
+
+func (value *Store) assignScenarioRelease(ctx context.Context, scenarioID, nodeID string, revision int, digest string, expectedVersion int, rollback, standalone bool, preview string) (ScenarioAssignment, error) {
 	if !scenarioIDPattern.MatchString(scenarioID) || nodeID == "" || revision < 1 || expectedVersion < 0 || !validScenarioDigest(digest) {
 		return ScenarioAssignment{}, ErrScenarioAssignmentInvalid
 	}
 	var result ScenarioAssignment
 	err := value.Write(ctx, func(tx *sql.Tx) error {
+		if preview != "" {
+			impact, err := scenarioImpactTx(ctx, tx, ScenarioComparison{
+				ScenarioID: scenarioID, NodeID: nodeID, To: revision, Bundle: digest, ExpectedVersion: &expectedVersion, Rollback: rollback, Standalone: standalone,
+			}, time.Now().UTC())
+			if err != nil {
+				return err
+			}
+			if impact.PreviewSHA256 != preview {
+				return ErrScenarioAssignmentConflict
+			}
+		}
 		var active int
 		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM nodes WHERE id=? AND revoked=0", nodeID).Scan(&active); err != nil {
 			return err
@@ -83,17 +125,8 @@ func (value *Store) AssignScenarioRelease(ctx context.Context, scenarioID, nodeI
 			return ErrScenarioAssignmentConflict
 		}
 		if published {
-			var assigned bool
-			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM scenario_assignments a
-			  JOIN scenario_workflow_releases r ON r.scenario_id=a.scenario_id AND r.revision=a.desired_revision
-			  WHERE a.node_id=? AND a.scenario_id<>? AND NOT EXISTS (
-              SELECT 1 FROM scenario_deployments d WHERE d.scenario_id=a.scenario_id AND d.node_id=a.node_id
-                AND d.stage='cleanup'))`, nodeID, scenarioID).Scan(&assigned)
-			if err != nil {
+			if err := checkWorkflowSlot(ctx, tx, scenarioID, nodeID); err != nil {
 				return err
-			}
-			if assigned {
-				return ErrScenarioAssignmentConflict
 			}
 		}
 		var currentRevision, currentVersion int
@@ -140,9 +173,13 @@ func (value *Store) AssignScenarioRelease(ctx context.Context, scenarioID, nodeI
 		if err != nil {
 			return err
 		}
-		return value.Audit(ctx, tx, "scenario_desired_assigned", map[string]any{
+		details := map[string]any{
 			"scenario_id": scenarioID, "node_id": nodeID, "revision": revision, "sha256": digest, "version": result.Version, "rollback": rollback,
-		})
+		}
+		if preview != "" {
+			details["preview_sha256"] = preview
+		}
+		return value.Audit(ctx, tx, "scenario_desired_assigned", details)
 	})
 	return result, err
 }
@@ -216,15 +253,16 @@ func (value *Store) ReportScenarioWorkflowLoaded(ctx context.Context, scenarioID
 	return result, err
 }
 
-// Read the assignment and its lifecycle in one SQLite snapshot. The three
-// indexed joins avoid a second connection while the listing cursor is open.
+// Read the assignment, lifecycle and current registration in one SQLite
+// snapshot. Indexed joins avoid a second connection while listing rows.
 const assignmentSelect = `SELECT a.scenario_id,a.node_id,a.desired_revision,a.desired_sha256,a.version,a.updated,
     a.reported_revision,a.reported_sha256,a.reported_at,a.applied_revision,a.applied_sha256,a.applied_at,
     CASE WHEN c.updated IS NOT NULL THEN 'cleaned'
          WHEN q.updated IS NOT NULL THEN 'cleanup_requested'
          WHEN r.updated IS NOT NULL THEN 'revoked' ELSE 'active' END,
-    COALESCE(c.updated,q.updated,r.updated,0)
+    COALESCE(c.updated,q.updated,r.updated,0), COALESCE(n.version,0), COALESCE(n.revoked,1)
   FROM scenario_assignments a
+  LEFT JOIN nodes n ON n.id=a.node_id
   LEFT JOIN scenario_deployments c ON c.scenario_id=a.scenario_id AND c.node_id=a.node_id AND c.stage='cleanup'
   LEFT JOIN scenario_deployments q ON q.scenario_id=a.scenario_id AND q.node_id=a.node_id AND q.stage='cleanup_requested'
   LEFT JOIN scenario_deployments r ON r.scenario_id=a.scenario_id AND r.node_id=a.node_id AND r.stage='revoked'`
@@ -233,7 +271,7 @@ func scanScenarioAssignment(row interface{ Scan(...any) error }) (ScenarioAssign
 	var item ScenarioAssignment
 	err := row.Scan(&item.ScenarioID, &item.NodeID, &item.DesiredRevision, &item.DesiredSHA256, &item.Version, &item.UpdatedAt,
 		&item.ReportedRevision, &item.ReportedSHA256, &item.ReportedAt, &item.AppliedRevision, &item.AppliedSHA256, &item.AppliedAt,
-		&item.State, &item.StateAt)
+		&item.State, &item.StateAt, &item.RegistrationVersion, &item.RegistrationRevoked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ScenarioAssignment{}, ErrScenarioAssignmentMissing
 	}

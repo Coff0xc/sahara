@@ -52,10 +52,12 @@ CREATE TRIGGER IF NOT EXISTS notification_backlog_changed AFTER UPDATE OF status
 type notificationTarget struct {
 	id      string
 	version int
+	policy  *NotificationPolicy
+	invalid bool
 }
 
 func notificationTargets(ctx context.Context, tx *sql.Tx) ([]notificationTarget, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT id,version FROM connectors WHERE status='active' ORDER BY id")
+	rows, err := tx.QueryContext(ctx, "SELECT id,version,url FROM connectors WHERE status='active' ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -63,9 +65,12 @@ func notificationTargets(ctx context.Context, tx *sql.Tx) ([]notificationTarget,
 	var targets []notificationTarget
 	for rows.Next() {
 		var target notificationTarget
-		if err := rows.Scan(&target.id, &target.version); err != nil {
+		var encoded string
+		if err := rows.Scan(&target.id, &target.version, &encoded); err != nil {
 			return nil, err
 		}
+		route, _, err := ParseNotificationRoute(encoded)
+		target.policy, target.invalid = route.Policy, err != nil
 		targets = append(targets, target)
 	}
 	return targets, rows.Err()
@@ -110,15 +115,24 @@ func enqueueNotificationTx(ctx context.Context, tx *sql.Tx, id, kind string, det
 	if err != nil {
 		return err
 	}
-	key := notificationGroup(kind, detail)
-	window := now.Unix() / NotificationGroupWindowSeconds
-	scheduled := created
-	if key != "" {
-		scheduled = float64((window + 1) * NotificationGroupWindowSeconds)
-	}
 	aggregated, omitted := 0, 0
 	for _, target := range targets {
+		reason := target.policy.Filter(kind, detail, now)
+		if target.invalid {
+			reason = "invalid_route"
+		}
+		if reason != "" {
+			if err := recordNotificationPolicyOutcome(ctx, tx, target.id, reason); err != nil {
+				return err
+			}
+			continue
+		}
+		key, seconds := target.policy.Group(kind, detail)
+		var window int64
+		scheduled := created
 		if key != "" {
+			window = now.Unix() / seconds
+			scheduled = float64((window + 1) * seconds)
 			result, err := tx.ExecContext(ctx, `
  UPDATE notification_groups SET event_count=event_count+1
  WHERE connector_id=? AND connector_version=? AND group_key=? AND window=? AND closed=0
@@ -132,11 +146,17 @@ func enqueueNotificationTx(ctx context.Context, tx *sql.Tx, id, kind string, det
 				return err
 			}
 			if changed == 1 {
+				if err := recordNotificationPolicyOutcome(ctx, tx, target.id, "aggregated"); err != nil {
+					return err
+				}
 				aggregated++
 				continue
 			}
 		}
 		if backlog >= capacity {
+			if err := recordNotificationPolicyOutcome(ctx, tx, target.id, "omitted_capacity"); err != nil {
+				return err
+			}
 			omitted++
 			continue
 		}
