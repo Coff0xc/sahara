@@ -46,15 +46,18 @@ func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Reques
 	peerRef := privacy.Digest(value.Config.PrivacyKey, peer, 24)
 	if value.BlockedRef(peerRef) {
 		value.BlockedCount.Add(1)
+		value.Traffic.Reject("http")
 		api.Text(writer, http.StatusForbidden, "Forbidden\n")
 		return
 	}
 	if !value.Limiter.Allow(peerRef) {
+		value.Traffic.Limit("http")
 		writer.Header().Set("Retry-After", "60")
 		api.Text(writer, http.StatusTooManyRequests, "Too many requests\n")
 		return
 	}
 	if !value.acquireInflight() {
+		value.Traffic.Limit("http")
 		api.Error(writer, http.StatusServiceUnavailable, "concurrency_limit")
 		return
 	}
@@ -70,6 +73,9 @@ func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Reques
 	ctx, cancel := context.WithTimeout(request.Context(), 8*time.Second)
 	defer cancel()
 	request = request.WithContext(ctx)
+	if (clean == narrative.ReviewPage || clean == narrative.ReviewJSON) && value.serveReviewStatus(writer, request, clean, peer) {
+		return
+	}
 	raw, err := io.ReadAll(io.LimitReader(request.Body, maxProbeBody+1))
 	if err != nil {
 		api.Error(writer, http.StatusBadRequest, "invalid_request")
@@ -81,6 +87,10 @@ func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Reques
 	}
 	redactLoginBody := clean == "/api/v2/auth/login"
 	passive := value.Paused()
+	if clean == mcpReadOnlyPath && value.Config.MCPEnabled {
+		value.serveMCPReadOnly(writer, request, raw, peer, peerRef, passive)
+		return
+	}
 	if value.Config.HTTPJobEnabled && value.serveJob(writer, request, clean, raw, peer) {
 		return
 	}
@@ -112,8 +122,7 @@ func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Reques
 			authKind = "unmatched"
 		}
 	}
-	sessionKey := privacy.Digest(value.Config.PrivacyKey,
-		"http:"+peer+":"+userAgent+":"+strconv.FormatInt(time.Now().Unix()/1800, 10), 64)
+	sessionKey := privacy.HTTPGroup(value.Config.PrivacyKey, peer, userAgent, time.Now())
 	method := model.Method("OTHER")
 	switch request.Method {
 	case http.MethodGet:
@@ -166,19 +175,7 @@ func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Reques
 	}
 	observation.Evidence = sealed
 	if passive {
-		// Persist the observation without waiting for the control plane. Respond
-		// remains false and Passive stays true on replay, even after activation.
-		if err := value.Outbox.Put(request.Context(), observation); err != nil {
-			value.Increment("errors")
-			value.HTTPPassiveQueueFailures.Add(1)
-			if errors.Is(err, delivery.ErrQueueFull) {
-				value.HTTPPassiveQueueFull.Add(1)
-			}
-			value.LastError.Store(safeError(err))
-			slog.Warn("http_passive_capture_not_queued", "component", "sensor", "error_class", safeError(err))
-		} else {
-			value.HTTPPassiveQueued.Add(1)
-		}
+		value.queuePassiveHTTP(request.Context(), observation)
 		api.Text(writer, http.StatusServiceUnavailable, "Service temporarily unavailable\n")
 		return
 	}
@@ -207,7 +204,27 @@ func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Reques
 	}
 }
 
+func (value *Runtime) queuePassiveHTTP(ctx context.Context, observation model.Observation) {
+	// Persist the observation without waiting for the control plane. Respond
+	// remains false and Passive stays true on replay, even after activation.
+	if err := value.Outbox.Put(ctx, observation); err != nil {
+		value.Increment("errors")
+		value.HTTPPassiveQueueFailures.Add(1)
+		if errors.Is(err, delivery.ErrQueueFull) {
+			value.HTTPPassiveQueueFull.Add(1)
+		}
+		value.LastError.Store(safeError(err))
+		slog.Warn("http_passive_capture_not_queued", "component", "sensor", "error_class", safeError(err))
+	} else {
+		value.HTTPPassiveQueued.Add(1)
+	}
+}
+
 func (value *Runtime) serveNarrative(writer http.ResponseWriter, request *http.Request, clean string, raw []byte, peer string, pack *narrative.Pack, match narrative.Match) {
+	asset := prepareAsset(request, match)
+	if asset != nil {
+		match.Status = asset.status
+	}
 	userAgent := boundedHeader(request.UserAgent(), 256)
 	bodyForIntent := string(raw)
 	if match.RedactBody {
@@ -230,8 +247,7 @@ func (value *Runtime) serveNarrative(writer http.ResponseWriter, request *http.R
 		signals = signals[:7]
 	}
 
-	sessionKey := privacy.Digest(value.Config.PrivacyKey,
-		"http:"+peer+":"+userAgent+":"+strconv.FormatInt(time.Now().Unix()/1800, 10), 64)
+	sessionKey := privacy.HTTPGroup(value.Config.PrivacyKey, peer, userAgent, time.Now())
 	method := model.Method("OTHER")
 	switch request.Method {
 	case http.MethodGet:
@@ -312,6 +328,12 @@ func (value *Runtime) serveNarrative(writer http.ResponseWriter, request *http.R
 	}
 
 	writer.Header().Set("X-Robots-Tag", "noindex")
+	if asset != nil {
+		if err := asset.send(writer); err != nil && !errors.Is(err, context.Canceled) {
+			slog.Debug("sensor_response_write_failed", "component", "sensor")
+		}
+		return
+	}
 	if match.CacheControl != "" {
 		writer.Header().Set("Cache-Control", match.CacheControl)
 	}
@@ -394,13 +416,26 @@ func (value *Runtime) health(writer http.ResponseWriter, request *http.Request) 
 	if !healthy {
 		status, code = "degraded", http.StatusServiceUnavailable
 	}
-	api.JSON(writer, code, map[string]any{"status": status, "pending": pending, "queue": stats,
+	report := map[string]any{"status": status, "pending": pending, "queue": stats,
 		"policy_source": value.PolicySource(), "control_fresh": value.ControlFresh(),
 		"http_passive": map[string]uint64{
 			"queued": value.HTTPPassiveQueued.Load(), "queue_failures": value.HTTPPassiveQueueFailures.Load(),
 			"queue_full": value.HTTPPassiveQueueFull.Load(), "capture_failures": value.HTTPPassiveCaptureFailures.Load(),
 		},
-	})
+	}
+	if value.Config.MCPEnabled {
+		report["mcp"] = value.mcpSessions.status(value.now().Unix())
+		report["mcp_readonly"] = map[string]any{
+			"path": mcpReadOnlyPath, "protocol_version": mcpReadOnlyVersion,
+			"read_only": true, "tools": false, "subscriptions": true, "resumable": false,
+		}
+	}
+	if value.LureReport != nil {
+		if lures := value.LureReport(); len(lures) > 0 {
+			report["lure_protocols"] = lures
+		}
+	}
+	api.JSON(writer, code, report)
 }
 
 func loopbackPeer(peer string) bool {

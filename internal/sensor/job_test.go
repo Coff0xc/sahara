@@ -1,9 +1,37 @@
 package sensor
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestDeviceHandoffDescriptions(t *testing.T) {
+	v := &Runtime{}
+	for _, tc := range []struct{ kind, language, next, receipt string }{
+		{"artifact", "en", "replica maintenance queue", "replica review receipt"},
+		{"dataset", "zh-CN", "replica maintenance queue", "replica review receipt"},
+		{"maintenance_order", "en", "inspection order", "inspection handoff receipt"},
+		{"maintenance_order", "zh-CN", "检修单", "交接回执"},
+	} {
+		record := map[string]any{}
+		if tc.kind == "maintenance_order" {
+			record["maintenance"] = map[string]any{}
+		}
+		body, err := json.Marshal(map[string]any{"object": map[string]any{"kind": tc.kind, "business": map[string]any{"language": tc.language, "record": record}}, "handoff": map[string]any{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for transport, want := range map[string]string{"http": tc.next, "ssh": tc.receipt} {
+			text := v.DescribeWorkflowReply(string(body), transport)
+			var response struct{ Handoff struct{ Description string } }
+			if json.Unmarshal([]byte(text), &response) != nil || !strings.Contains(response.Handoff.Description, want) {
+				t.Fatalf("unexpected %s %s guidance", tc.kind, transport)
+			}
+		}
+	}
+}
 
 func TestJobCookieScope(t *testing.T) {
 	v := &Runtime{}

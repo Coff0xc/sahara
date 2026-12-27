@@ -218,14 +218,31 @@ func (v *Runtime) DescribeWorkflowReply(body, transport string) string {
 	handoff, ok := document["handoff"].(map[string]any)
 	if ok {
 		reference, _ := handoff["reference"].(string)
+		object, _ := document["object"].(map[string]any)
+		business, _ := object["business"].(map[string]any)
+		record, _ := business["record"].(map[string]any)
+		_, order := record["maintenance"].(map[string]any)
+		device := order && object["kind"] == job.DeviceOrderKind
 		if transport == "http" {
 			handoff["address"] = v.Config.WorkflowSSHAddress
 			handoff["command"] = "opsctl queue " + reference
 			handoff["description"] = "Open the replica maintenance queue in the operations console, then review the current candidate list."
+			if device {
+				handoff["description"] = "Check the inspection order against the read-only shift snapshot before this review window closes."
+				if business["language"] == "zh-CN" {
+					handoff["description"] = "请在本次复核截止前，使用只读交接班快照核对设备检修单。"
+				}
+			}
 		} else {
 			handoff["url"] = v.Config.WorkflowMCPURL
 			handoff["tool"] = "read_review_receipt"
 			handoff["description"] = "Retrieve the read-only replica review receipt using this reference."
+			if device {
+				handoff["description"] = "Use this reference to read the inspection handoff receipt before the review window closes."
+				if business["language"] == "zh-CN" {
+					handoff["description"] = "请在本次复核截止前，凭此引用读取设备检修交接回执。"
+				}
+			}
 		}
 		delete(document, "operator_action")
 	}

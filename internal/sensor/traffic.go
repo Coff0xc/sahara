@@ -1,0 +1,101 @@
+package sensor
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/canonical"
+	"github.com/Coff0xc/sahara/internal/controlclient"
+	"github.com/Coff0xc/sahara/internal/model"
+)
+
+// Older hubs reject extra JSON members. Send the original heartbeat first
+// and opt in only after this authenticated endpoint advertises support. A
+// downgrade can reject a previously negotiated extension before any write.
+func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error {
+	node := v.Config.NodeID
+	eligible := node != "" && (input.SensorID == node+"-http" || input.SensorID == node+"-ssh")
+	httpRole := eligible && input.SensorID == node+"-http" && input.SensorID == v.Config.SensorID
+	input.Protocols = nil
+	if httpRole && v.reportProtocols {
+		input.Protocols = v.protocolHealth()
+	}
+	if eligible && v.reportPilot && input.Queue != nil && v.Outbox != nil {
+		usage := *input.Queue
+		var counters model.AdmissionCounters
+		var refused int64
+		if v.Outbox.DB.QueryRowContext(ctx, `SELECT CAST(tracked_since*1000000 AS INTEGER),capacity_refusals FROM outbox_recovery WHERE id=1`).Scan(&counters.TrackedSinceUS, &refused) == nil && counters.TrackedSinceUS > 0 && refused >= 0 {
+			counters.CapacityRefusals = &refused
+			usage.Admission = &counters
+			input.Queue = &usage
+		}
+	}
+	if eligible && v.reportTraffic {
+		if counters := v.Traffic.Snapshot(); counters.Valid(strings.TrimPrefix(input.SensorID, node+"-")) {
+			input.Traffic = counters
+		}
+	}
+	for {
+		heartbeat, err := json.Marshal(input)
+		if err != nil {
+			return err
+		}
+		if input.Protocols != nil && len(heartbeat) > api.MaxDocumentBody {
+			// Leave the existing queue, traffic and pilot readings intact.
+			input.Protocols = nil
+			continue
+		}
+		response, err := v.controlRequest(ctx, http.MethodPost, "/internal/v1/heartbeat", heartbeat)
+		var status *controlclient.StatusError
+		if input.Protocols != nil && errors.As(err, &status) && (status.Status == http.StatusUnprocessableEntity || status.Status == http.StatusRequestEntityTooLarge) {
+			// A hub that still understands traffic and pilot counters may
+			// have rolled back only the protocol health extension.
+			input.Protocols = nil
+			v.reportProtocols = false
+			continue
+		}
+		if (len(input.Traffic) > 0 || input.Queue != nil && input.Queue.Admission != nil) && errors.As(err, &status) && status.Status == http.StatusUnprocessableEntity {
+			v.reportTraffic = false
+			v.reportPilot = false
+			if input.Queue != nil {
+				input.Queue.Admission = nil
+			}
+			input.Traffic = nil
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var ack struct {
+			Status  string `json:"status"`
+			Traffic int    `json:"listener_traffic_version"`
+			Pilot   int    `json:"pilot_counters_version"`
+		}
+		accepted := eligible && json.Unmarshal(response, &ack) == nil && ack.Status == "ok"
+		v.reportTraffic = accepted && ack.Traffic == 1
+		v.reportPilot = accepted && ack.Pilot == 1
+		v.reportProtocols = httpRole && accepted && protocolAcknowledged(response)
+		return nil
+	}
+}
+
+func protocolAcknowledged(raw []byte) bool {
+	if len(raw) > api.MaxDocumentBody || canonical.ValidateUniqueJSONKeys(raw) != nil {
+		return false
+	}
+	var ack map[string]json.RawMessage
+	const field = "protocol_health_version"
+	if json.Unmarshal(raw, &ack) != nil || string(ack[field]) != "1" || string(ack["status"]) != `"ok"` {
+		return false
+	}
+	for k := range ack {
+		if k != field && strings.EqualFold(k, field) || k != "status" && strings.EqualFold(k, "status") {
+			return false
+		}
+	}
+	return true
+}

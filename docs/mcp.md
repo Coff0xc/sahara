@@ -16,9 +16,11 @@ docker compose --env-file node.env -f deploy/compose.node.yaml up -d --wait sens
 
 默认观察模式仅采集和返回合成数据。在管理台为试点节点开启自适应、诊断探针、灰度比例和 TTL，才会在 `service_diagnostics` 的结果中投放会话专属收据。客户端跟随 `diagnostic_receipt` 后，仍按原规则输出 `suspected_agent`，不输出确认 AI 或模型归属。普通工具调用只增加辅助信号，不能单独触发 AI 分类。
 
+启用相同开关后，[`/mcp/readonly`](mcp-readonly.zh-CN.md) 提供 MCP 2026-07-28 的无状态发现、资源、提示和 `subscriptions/listen`，不提供任何工具。需要原工具与会话的客户端继续使用 `/mcp`。探针本机 `/_sensor/healthz` 中的 `mcp_readonly` 显示独立端点及只读边界。
+
 ## 客户端与工具
 
-支持 MCP `2025-11-25` 的 Streamable HTTP JSON 响应模式：
+支持 MCP `2025-11-25` 的 Streamable HTTP。默认返回 JSON。只读资源、提示、模板及 `ping` 可通过 `Accept: application/json;q=0.5, text/event-stream` 选择 POST SSE，支持进度标记和会话内取消。
 
 1. `POST /mcp` 发送 `initialize`，包含 `protocolVersion`、`capabilities` 和 `clientInfo.name/version`。请求声明 `Content-Type: application/json` 与 `Accept: application/json, text/event-stream`。
 2. 保存初始化响应的 `Mcp-Session-Id`，后续请求带此头和 `Mcp-Protocol-Version: 2025-11-25`；发送 `notifications/initialized`，服务返回空的 202。
@@ -37,11 +39,11 @@ docker compose --env-file node.env -f deploy/compose.node.yaml up -d --wait sens
 
 会话标识含随机数和 HMAC，绑定本节点及观察到的源地址，30 分钟后失效；失效或冒用返回 404，客户端重新初始化。相同出口下的不同初始化仍建立独立会话，与普通 Web 浏览会话分开。它是交互关联机制，不是用户认证；同一出口持有完整标识的人仍可能复用会话。部署反向代理会影响来源绑定，当前不信任 `X-Forwarded-For`。
 
-仅提供原生 HTTP 客户端接入：所有带 `Origin` 的请求返回 403，不开放浏览器 CORS。不提供旧版 HTTP+SSE、GET 流、客户端 DELETE 结束会话、资源、提示模板、采样、服务端请求或异步任务。GET/DELETE 返回 405，允许的方法为 POST；客户端可等待会话自然过期。
+Go 探针还支持只读资源、构建记录模板及发布复核提示。2025-11-25 客户端可订阅合成资源，并由同一会话的 GET SSE 接收资源变化提示。原生客户端带会话头发送空正文的 `DELETE /mcp` 可结束会话，成功返回 204。每个探针最多同时保留 8192 个会话，进程重启后需重新初始化。带 `Origin` 的请求返回 403。未提供浏览器 CORS、旧版 HTTP+SSE、采样、服务端请求或异步任务。详见[兼容范围和复验方法](mcp-compatibility.zh-CN.md)。
 
 ## 记录、错误与处置
 
-通过校验的 MCP 请求和通知进入节点 HTTP 事件管道。证据只保存已知方法/工具名称、源地址、观察时间、原始 JSON 正文的 SHA-256 和 URL 主机候选；正文、工具参数、客户端自报信息和会话头不保存。未知方法/工具以占位符记录，不回显其文本。与其他证据一样，来源资料加密保存，管理员读取和导出受审计。
+通过校验的 MCP 请求和通知进入节点 HTTP 事件管道。证据摘要使用已知方法、工具名、资源名或提示名，部分参数错误另记错误码，未知名称用占位符。密封证据还包括源地址、观察时间、输入摘要和 URL 主机候选。正文、参数、客户端自报信息和会话头不原样保存。管理员读取和导出受审计。
 
 在“会话与证据”选择对应 HTTP 会话，解密后可见 `POST /mcp method=tools/call tool=…`。工具调用映射到现有行为目标，调查包保留事件与输入散列；本轮不新增单独的 MCP 传输枚举或筛选项。请求大小仍限 16 KiB，与 HTTP 共享来源限流、并发上限和持久化待发队列。协议、Origin、格式和会话校验失败的请求不会进入中心证据管道。
 

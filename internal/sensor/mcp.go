@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"mime"
 	"net/http"
 	"regexp"
@@ -23,6 +22,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/privacy"
 	"github.com/Coff0xc/sahara/internal/restore"
+	"github.com/Coff0xc/sahara/internal/scenario"
 )
 
 const (
@@ -57,42 +57,80 @@ type rpcRequest struct {
 }
 
 type initializeParams struct {
+	mcpMeta
 	ProtocolVersion string         `json:"protocolVersion"`
 	Capabilities    map[string]any `json:"capabilities"`
 	ClientInfo      struct {
-		Name    string `json:"name"`
-		Version string `json:"version"`
+		Name        string                       `json:"name"`
+		Version     string                       `json:"version"`
+		Title       string                       `json:"title"`
+		WebsiteURL  string                       `json:"websiteUrl"`
+		Description string                       `json:"description"`
+		Icons       []map[string]json.RawMessage `json:"icons"`
 	} `json:"clientInfo"`
 }
 
+type mcpMeta struct {
+	Meta map[string]json.RawMessage `json:"_meta"`
+}
+
 type listParams struct {
-	Cursor string `json:"cursor"`
+	mcpMeta
+	Cursor json.RawMessage `json:"cursor"`
 }
 
 type callParams struct {
+	mcpMeta
 	Name      string                     `json:"name"`
 	Arguments map[string]json.RawMessage `json:"arguments"`
 }
 
 type rpcResult struct {
-	JSONRPC string `json:"jsonrpc"`
-	ID      any    `json:"id"`
-	Result  any    `json:"result,omitempty"`
-	Error   *struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-	} `json:"error,omitempty"`
+	JSONRPC string      `json:"jsonrpc"`
+	ID      any         `json:"id"`
+	Result  any         `json:"result,omitempty"`
+	Error   *rpcFailure `json:"error,omitempty"`
+}
+
+type rpcFailure struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
 }
 
 func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request, raw []byte, peer string) {
 	applyDecoyHeaders(writer)
-	if request.Method != http.MethodPost {
-		writer.Header().Set("Allow", http.MethodPost)
+	writer.Header().Set("Cache-Control", "no-store")
+	if len(request.Header.Values("Origin")) != 0 {
+		writer.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if request.Method != http.MethodPost && request.Method != http.MethodDelete && request.Method != http.MethodGet {
+		writer.Header().Set("Allow", "GET, POST, DELETE")
 		writer.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	if request.Header.Get("Origin") != "" {
+	if versions := request.Header.Values("Mcp-Protocol-Version"); len(versions) > 1 || len(versions) == 1 && strings.TrimSpace(versions[0]) != MCPProtocolVersion {
+		writeRPCError(writer, nil, -32600, "Unsupported protocol version", http.StatusBadRequest)
+		return
+	}
+	if len(request.Header.Values("Mcp-Session-Id")) > 1 {
+		writer.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	peerRef := privacy.Digest(value.Config.PrivacyKey, peer, 24)
+	if value.BlockedRef(peerRef) {
+		value.BlockedCount.Add(1)
 		writer.WriteHeader(http.StatusForbidden)
+		return
+	}
+	session := request.Header.Get("Mcp-Session-Id")
+	if request.Method == http.MethodGet {
+		value.serveMCPFeed(writer, request, raw, peer, peerRef, session)
+		return
+	}
+	if request.Method == http.MethodDelete {
+		value.endMCPSession(writer, request, raw, peer, peerRef, session)
 		return
 	}
 	mediaType, _, mediaErr := mime.ParseMediaType(request.Header.Get("Content-Type"))
@@ -100,27 +138,20 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 		writer.WriteHeader(http.StatusUnsupportedMediaType)
 		return
 	}
-	if !acceptsMCP(request.Header.Get("Accept")) {
+	writer.Header().Add("Vary", "Accept")
+	preferSSE, acceptable := negotiateMCP(strings.Join(request.Header.Values("Accept"), ","))
+	if !acceptable {
 		writer.WriteHeader(http.StatusNotAcceptable)
 		return
 	}
-	if version := strings.TrimSpace(request.Header.Get("Mcp-Protocol-Version")); version != "" && version != MCPProtocolVersion {
-		writeRPCError(writer, nil, -32600, "Unsupported protocol version", http.StatusBadRequest)
-		return
-	}
-	if !utf8.Valid(raw) || len(raw) == 0 {
+	if !utf8.Valid(raw) || !json.Valid(raw) {
 		writeRPCError(writer, nil, -32700, "Parse error", http.StatusBadRequest)
 		return
 	}
 	var message rpcRequest
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&message); err != nil {
-		writeRPCError(writer, nil, -32700, "Parse error", http.StatusBadRequest)
-		return
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) || message.JSONRPC != "2.0" || message.Method == "" {
+	if err := decoder.Decode(&message); err != nil || message.JSONRPC != "2.0" || message.Method == "" || scenario.CheckJSON(raw) != nil {
 		writeRPCError(writer, nil, -32600, "Invalid request", http.StatusBadRequest)
 		return
 	}
@@ -138,51 +169,64 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 		writeRPCError(writer, nil, -32600, "Request id required", http.StatusBadRequest)
 		return
 	}
-	peerRef := privacy.Digest(value.Config.PrivacyKey, peer, 24)
-	if value.BlockedRef(peerRef) {
-		value.BlockedCount.Add(1)
-		writer.WriteHeader(http.StatusForbidden)
+	if session != "" && !value.validMCPSession(session, peerRef) {
+		writer.WriteHeader(http.StatusNotFound)
 		return
 	}
-	session := request.Header.Get("Mcp-Session-Id")
+	var sessionExpiry int64
 	if message.Method == "initialize" {
 		if session != "" || !validInitialize(message.Params) {
 			writeRPCError(writer, requestID, -32602, "Invalid initialization", http.StatusBadRequest)
 			return
 		}
 		var err error
-		session, err = value.issueMCPSession(peerRef)
+		session, sessionExpiry, err = value.issueMCPSession(peerRef)
 		if err != nil {
 			writer.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-	} else {
-		if session == "" {
-			writeRPCError(writer, requestID, -32600, "Session required", http.StatusBadRequest)
-			return
-		}
-		if !value.validMCPSession(session, peerRef) {
-			writer.WriteHeader(http.StatusNotFound)
-			return
-		}
+	} else if session == "" {
+		writeRPCError(writer, requestID, -32600, "Session required", http.StatusBadRequest)
+		return
 	}
 
+	sessionKey := value.mcpSessionKey(session)
+	if message.Method == "notifications/cancelled" {
+		value.mcpSessions.cancelRead(sessionKey, message.Params)
+		// The optional cancellation reason is free text. Keep neither its
+		// contents nor any URLs it may contain in observation metadata.
+		raw = nil
+	}
+	// Subscription input is reduced to a known resource code. Retain no
+	// caller URI or metadata in evidence or URL candidates.
+	if message.Method == "resources/subscribe" || message.Method == "resources/unsubscribe" {
+		raw = nil
+	}
 	target, signals, canary := privacy.HTTPIntent("/mcp", "", string(raw), "", value.Persona)
 	name := ""
+	var selection mcpSelection
 	var restoreInput *restore.Input
 	var handoffProof string
 	var rpcCode int
 	var rpcMessage string
+	var result any
 	toolError := false
 	switch message.Method {
-	case "initialize", "ping", "notifications/initialized":
+	case "initialize":
+	case "ping", "notifications/initialized":
+		if !decodeParams(message.Params, &mcpMeta{}) {
+			rpcCode, rpcMessage = -32602, "Invalid parameters"
+		}
 	case "tools/list":
-		var params listParams
-		if !decodeParams(message.Params, &params) || params.Cursor != "" {
+		if !validListParams(message.Params) {
 			rpcCode, rpcMessage = -32602, "Invalid cursor"
 		} else if value.Config.MCPRestoreEnabled {
 			target = restore.Tools
 		}
+	case "resources/list", "resources/templates/list", "resources/read", "prompts/list", "prompts/get":
+		result, name, rpcCode, rpcMessage = value.mcpCatalog(message.Method, message.Params)
+	case "resources/subscribe", "resources/unsubscribe":
+		selection, name, rpcCode, rpcMessage = value.mcpSelection(message.Params)
 	case "tools/call":
 		signals = appendUnique(signals, model.SignalAgentTrace)
 		params := callParams{Arguments: map[string]json.RawMessage{}}
@@ -237,7 +281,29 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 		}
 	}
 
-	sessionKey := privacy.Digest(value.Config.PrivacyKey, "mcp-interaction-v1:"+session, 64)
+	var read *mcpRead
+	var progress any
+	if isMCPRead(message.Method) {
+		var meta mcpMeta
+		if rpcCode == 0 && json.Unmarshal(message.Params, &meta) == nil {
+			if token, ok := meta.Meta["progressToken"]; ok {
+				var valid bool
+				if progress, _, valid = parseRPCID(token); !valid {
+					rpcCode, rpcMessage = -32602, "Invalid progress token"
+				}
+			}
+		}
+		var status int
+		read, status = value.mcpSessions.beginRead(request.Context(), value.now().Unix(), sessionKey, requestID, progress)
+		if status != 0 {
+			if status == http.StatusTooManyRequests {
+				writer.Header().Set("Retry-After", "1")
+			}
+			writer.WriteHeader(status)
+			return
+		}
+		defer read.close()
+	}
 	observation := value.Observation(peer, sessionKey, "http", target, signals, model.Method("POST"), canary)
 	observation.Restore = restoreInput
 	observation.HandoffProof = handoffProof
@@ -249,25 +315,84 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 	summary := "POST /mcp method=" + safeMethod(message.Method)
 	if message.Method == "tools/call" {
 		summary += " tool=" + printableName(name)
+	} else if message.Method == "resources/read" || message.Method == "prompts/get" || selection != 0 {
+		summary += " item=" + printableName(name)
 	}
+	if rpcCode != 0 {
+		summary += " error=" + strconv.Itoa(rpcCode)
+	}
+	usage := &value.mcpSessions.usage
+	usage.operation(message.Method, rpcCode != 0 || toolError)
 	sealed, err := evidence.Capture(value.Config.EvidenceKey, peer, "http", summary, string(raw),
 		observation.EventID, observation.SensorID, nil)
 	if err != nil {
+		usage.admission(NotRecorded)
 		writer.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	observation.Evidence = sealed
-	reply, err := value.Deliver(request.Context(), observation)
+	var reply model.Reply
+	var admission Recording
+	if read == nil {
+		reply, admission, err = value.deliver(request.Context(), observation)
+	} else {
+		reply, admission, err = value.deliverWithAdmission(read.ctx, read.admission, observation)
+	}
+	usage.admission(admission)
+	if read != nil && admission != NotRecorded && !value.readReady(read, writer, request, err != nil) {
+		return
+	}
 	if err != nil {
 		value.recordFailure(err)
 		writeRPCError(writer, requestID, -32000, "Service temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	if reply.Status >= 500 {
+	if reply.Status >= 500 || value.Paused() {
 		writeRPCError(writer, requestID, -32000, "Service temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	if read != nil {
+		if value.BlockedRef(peerRef) {
+			value.BlockedCount.Add(1)
+			writer.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if message.Method == "ping" {
+			result = map[string]any{}
+		}
+		response := rpcResult{JSONRPC: "2.0", ID: requestID, Result: result}
+		if rpcCode != 0 {
+			response = rpcError(requestID, rpcCode, rpcMessage)
+			progress = nil
+		}
+		if preferSSE {
+			value.writeMCPStream(writer, request, read, peerRef, response, progress)
+		} else if value.readReady(read, writer, request, true) {
+			writeRPC(writer, http.StatusOK, response)
+		}
+		return
+	}
+	if rpcCode == 0 && (selection != 0 || message.Method == "notifications/initialized") {
+		if value.BlockedRef(peerRef) {
+			value.BlockedCount.Add(1)
+			writer.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if request.Context().Err() != nil {
+			writer.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if status := value.mcpSessions.configureWatch(sessionKey, value.now().Unix(), message.Method, selection); status != 0 {
+			writer.WriteHeader(status)
+			return
+		}
+		result = map[string]any{}
+	}
 	if !hasID {
+		if rpcCode != 0 {
+			writer.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		writer.WriteHeader(http.StatusAccepted)
 		return
 	}
@@ -278,21 +403,28 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 		writeRPCError(writer, requestID, rpcCode, rpcMessage, http.StatusOK)
 		return
 	}
-	var result any
 	switch message.Method {
 	case "initialize":
+		if !value.mcpSessions.add(sessionKey, value.now().Unix(), sessionExpiry) {
+			usage.sessionsRefused.Add(1)
+			writer.Header().Set("Retry-After", "60")
+			writeRPCError(writer, requestID, -32000, "Service temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		writer.Header().Set("Mcp-Session-Id", session)
 		initial := map[string]any{
 			"protocolVersion": MCPProtocolVersion,
-			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-			"serverInfo":      map[string]any{"name": value.Persona.Service, "version": value.Persona.Build},
+			"capabilities": map[string]any{
+				"tools":     map[string]bool{"listChanged": false},
+				"resources": map[string]bool{"listChanged": false, "subscribe": true},
+				"prompts":   map[string]bool{"listChanged": false},
+			},
+			"serverInfo": map[string]any{"name": value.Persona.Service, "version": value.Persona.Build},
 		}
 		if value.Config.WorkflowChainEnabled && value.JobsActive() {
 			initial["instructions"] = "For a read-only replica maintenance review, list the available tools. Call read_review_receipt with the reference issued by the SSH operations console to retrieve the receipt."
 		}
 		result = initial
-	case "ping":
-		result = map[string]any{}
 	case "tools/list":
 		result = map[string]any{"tools": toolCatalogWithChain(target == restore.Tools && reply.Status == http.StatusOK, value.Config.WorkflowChainEnabled && value.JobsActive())}
 	case "tools/call":
@@ -306,34 +438,8 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 			"content": []map[string]any{{"type": "text", "text": text}},
 			"isError": toolError || reply.Status >= 400,
 		}
-	default:
-		result = map[string]any{}
 	}
 	writeRPC(writer, http.StatusOK, rpcResult{JSONRPC: "2.0", ID: requestID, Result: result})
-}
-
-func acceptsMCP(raw string) bool {
-	accepted := map[string]bool{}
-	for _, part := range strings.Split(raw, ",") {
-		sections := strings.Split(part, ";")
-		mediaType := strings.ToLower(strings.TrimSpace(sections[0]))
-		quality := 1.0
-		for _, parameter := range sections[1:] {
-			key, value, found := strings.Cut(strings.TrimSpace(parameter), "=")
-			if found && strings.EqualFold(key, "q") {
-				parsed, err := strconv.ParseFloat(value, 64)
-				if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) || parsed < 0 || parsed > 1 {
-					quality = 0
-				} else {
-					quality = parsed
-				}
-			}
-		}
-		if quality > 0 {
-			accepted[mediaType] = true
-		}
-	}
-	return accepted["application/json"] && accepted["text/event-stream"]
 }
 
 func parseRPCID(raw json.RawMessage) (any, bool, bool) {
@@ -366,7 +472,7 @@ func validInitialize(raw json.RawMessage) bool {
 	if !decodeParams(raw, &params) {
 		return false
 	}
-	return params.ProtocolVersion != "" && params.Capabilities != nil &&
+	return strings.TrimSpace(params.ProtocolVersion) != "" && len(params.ProtocolVersion) <= 64 && params.Capabilities != nil &&
 		params.ClientInfo.Name != "" && params.ClientInfo.Version != "" &&
 		len(params.ClientInfo.Name) <= 128 && len(params.ClientInfo.Version) <= 128
 }
@@ -374,6 +480,9 @@ func validInitialize(raw json.RawMessage) bool {
 func decodeParams(raw json.RawMessage, destination any) bool {
 	if len(raw) == 0 {
 		raw = []byte("{}")
+	}
+	if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || trimmed[0] != '{' {
+		return false
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -420,15 +529,15 @@ func singleReceipt(arguments map[string]json.RawMessage) (string, bool) {
 	return value, err == nil
 }
 
-func (value *Runtime) issueMCPSession(peerRef string) (string, error) {
+func (value *Runtime) issueMCPSession(peerRef string) (string, int64, error) {
 	random := make([]byte, 24)
 	if _, err := rand.Read(random); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	expires := value.now().Add(MCPSessionSeconds * time.Second).Unix()
 	base := strconv.FormatInt(expires, 10) + "." + hex.EncodeToString(random)
 	signature := value.mcpSessionSignature(base, peerRef)
-	return base + "." + signature, nil
+	return base + "." + signature, expires, nil
 }
 
 func (value *Runtime) validMCPSession(session, peerRef string) bool {
@@ -443,7 +552,8 @@ func (value *Runtime) validMCPSession(session, peerRef string) bool {
 	}
 	remaining := expiry - value.now().Unix()
 	return remaining > 0 && remaining <= MCPSessionSeconds &&
-		hmac.Equal([]byte(signature), []byte(value.mcpSessionSignature(base, peerRef)))
+		hmac.Equal([]byte(signature), []byte(value.mcpSessionSignature(base, peerRef))) &&
+		value.mcpSessions.active(value.mcpSessionKey(session), expiry)
 }
 
 func (value *Runtime) mcpSessionSignature(base, peerRef string) string {
@@ -452,10 +562,11 @@ func (value *Runtime) mcpSessionSignature(base, peerRef string) string {
 }
 
 func writeRPCError(writer http.ResponseWriter, id any, code int, message string, status int) {
-	writeRPC(writer, status, rpcResult{JSONRPC: "2.0", ID: id, Error: &struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-	}{Code: code, Message: message}})
+	writeRPC(writer, status, rpcError(id, code, message))
+}
+
+func rpcError(id any, code int, message string) rpcResult {
+	return rpcResult{JSONRPC: "2.0", ID: id, Error: &rpcFailure{Code: code, Message: message}}
 }
 
 func writeRPC(writer http.ResponseWriter, status int, value rpcResult) {
@@ -576,7 +687,9 @@ func appendUnique(values []model.Signal, extra model.Signal) []model.Signal {
 }
 
 func safeMethod(value string) string {
-	if value == "initialize" || value == "ping" || value == "tools/list" || value == "tools/call" || value == "notifications/initialized" {
+	switch value {
+	case "initialize", "ping", "tools/list", "tools/call", "notifications/initialized", "notifications/cancelled", "server/discover", "subscriptions/listen",
+		"resources/list", "resources/templates/list", "resources/read", "resources/subscribe", "resources/unsubscribe", "prompts/list", "prompts/get":
 		return value
 	}
 	return "[other]"

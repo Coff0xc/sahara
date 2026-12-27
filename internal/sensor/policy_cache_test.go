@@ -9,12 +9,14 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/fernet"
 	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/scenario"
 )
 
@@ -45,7 +47,7 @@ func TestPolicyCacheRestartLoadsOnlyConservativeAuthenticatedPolicy(t *testing.T
 	if err := first.persistPolicyCache(policy, savedAt); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(filepath.Join(stateDir, policyCacheFile))
+	info, err := privatefile.StatRegular(filepath.Join(stateDir, policyCacheFile))
 	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Fatalf("cache file permissions=%v err=%v", info, err)
 	}
@@ -150,9 +152,6 @@ func TestPolicyCacheExpiryAndPolicyTTLFailClosed(t *testing.T) {
 }
 
 func TestPolicyCacheRejectsSymlinkStateParent(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows symlink creation requires elevated developer mode")
-	}
 	root := t.TempDir()
 	realState := filepath.Join(root, "real", "node-state")
 	writer := newPolicyCacheRuntime(t, realState, "node-a", "node-a-http", noScenarioDigest())
@@ -161,6 +160,10 @@ func TestPolicyCacheRejectsSymlinkStateParent(t *testing.T) {
 	}
 	alias := filepath.Join(root, "alias")
 	if err := os.Symlink(filepath.Join(root, "real"), alias); err != nil {
+		// ERROR_PRIVILEGE_NOT_HELD on Windows without developer mode.
+		if runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(1314)) {
+			t.Skip("current Windows account cannot create symbolic links")
+		}
 		t.Fatal(err)
 	}
 	reader := &Runtime{Config: writer.Config, scenarioSHA256: writer.scenarioSHA256, now: time.Now,

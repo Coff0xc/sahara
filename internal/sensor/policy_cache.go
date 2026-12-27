@@ -9,11 +9,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 )
 
 const (
@@ -84,7 +84,7 @@ func policyCacheDirectory(path string, create bool) error {
 		if err := checkPolicyCachePath(path, true); err != nil {
 			return err
 		}
-		if err := os.MkdirAll(path, 0o700); err != nil {
+		if err := privatefile.MkdirAll(path); err != nil {
 			return errors.New("cannot create policy cache directory")
 		}
 	}
@@ -96,7 +96,7 @@ func policyCacheDirectory(path string, create bool) error {
 		return errors.New("policy cache directory is unsafe")
 	}
 	if create {
-		if err := os.Chmod(path, 0o700); err != nil {
+		if err := os.Chmod(path, 0o700); err != nil || privatefile.CheckDirectory(path) != nil {
 			return errors.New("cannot restrict policy cache directory")
 		}
 	}
@@ -181,12 +181,8 @@ func (value *Runtime) readPolicyCache(now time.Time) (policyCacheRecord, error) 
 		return policyCacheRecord{}, err
 	}
 	path := filepath.Join(value.Config.StateDir, policyCacheFile)
-	info, err := os.Lstat(path)
-	if err != nil {
-		return policyCacheRecord{}, errors.New("policy cache is unavailable")
-	}
-	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > policyCacheMaxBytes ||
-		(runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) {
+	info, err := privatefile.StatRegular(path)
+	if err != nil || info.Size() < 1 || info.Size() > policyCacheMaxBytes {
 		return policyCacheRecord{}, errors.New("policy cache file is unsafe")
 	}
 	file, err := os.Open(path)

@@ -28,6 +28,8 @@ import (
 	"github.com/Coff0xc/sahara/internal/persona"
 	"github.com/Coff0xc/sahara/internal/privacy"
 	"github.com/Coff0xc/sahara/internal/scenario"
+	"github.com/Coff0xc/sahara/internal/siteprocess"
+	"github.com/Coff0xc/sahara/internal/traffic"
 
 	"github.com/google/uuid"
 )
@@ -62,11 +64,13 @@ type Metrics struct {
 }
 
 type heartbeatInput struct {
-	SensorID string                      `json:"sensor_id"`
-	Pending  int                         `json:"pending"`
-	Terminal *Metrics                    `json:"terminal,omitempty"`
-	Workflow *model.WorkflowCapabilities `json:"workflow,omitempty"`
-	Queue    *model.QueueUsage           `json:"queue,omitempty"`
+	SensorID  string                      `json:"sensor_id"`
+	Pending   int                         `json:"pending"`
+	Terminal  *Metrics                    `json:"terminal,omitempty"`
+	Workflow  *model.WorkflowCapabilities `json:"workflow,omitempty"`
+	Queue     *model.QueueUsage           `json:"queue,omitempty"`
+	Traffic   traffic.Snapshot            `json:"listener_traffic,omitempty"`
+	Protocols *model.ProtocolHealth       `json:"protocol_health,omitempty"`
 }
 
 // ScenarioRoute is a declared downstream target. Virtual clients may only
@@ -80,6 +84,8 @@ type ScenarioRoute struct {
 type Runtime struct {
 	Config                     config.Config
 	WorkflowBuild              string
+	LureReport                 func() map[string]any          `json:"-"`
+	ProtocolServices           func() []model.ProtocolService `json:"-"`
 	ScenarioRoutes             map[string]ScenarioRoute
 	Outbox                     *delivery.Outbox
 	Persona                    persona.Persona
@@ -87,6 +93,10 @@ type Runtime struct {
 	Client                     *http.Client
 	Limiter                    *delivery.RateLimiter
 	Metrics                    Metrics
+	Traffic                    traffic.Meter
+	reportTraffic              bool // protected by operation
+	reportPilot                bool // negotiated on the same serialized heartbeat
+	reportProtocols            bool // registered HTTP role only
 	Failures                   atomic.Uint64
 	replayFailures             atomic.Uint64
 	BlockedCount               atomic.Uint64
@@ -105,6 +115,7 @@ type Runtime struct {
 	replaySlot             int
 	waitingMu              sync.Mutex
 	waiting                map[uuid.UUID]chan model.Reply
+	mcpSessions            mcpSessions
 	stateMu                sync.RWMutex
 	policy                 model.Policy
 	seen                   time.Time
@@ -142,11 +153,11 @@ func New(ctx context.Context, cfg config.Config, outboxName string) (*Runtime, e
 	if outboxName == "" || filepath.Base(outboxName) != outboxName {
 		return nil, errors.New("outbox file name must be a basename")
 	}
-	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
-		return nil, err
-	}
 	client, err := controlclient.New(cfg)
 	if err != nil {
+		return nil, err
+	}
+	if err := siteprocess.GuardClient(ctx, client); err != nil {
 		return nil, err
 	}
 	outbox, err := delivery.OpenOutbox(ctx, filepath.Join(cfg.StateDir, outboxName), cfg.SpoolLimit)
@@ -421,12 +432,7 @@ func (value *Runtime) Synchronize(ctx context.Context) error {
 				Listening: value.listening.Load(), Workflow: enabled,
 				Chain: value.Config.WorkflowChainEnabled, MCP: terminal == nil && value.Config.MCPEnabled}
 		}
-		heartbeat, err := json.Marshal(input)
-		if err != nil {
-			return err
-		}
-		_, err = value.controlRequest(ctx, http.MethodPost, "/internal/v1/heartbeat", heartbeat)
-		return err
+		return value.sendHeartbeat(ctx, input)
 	}
 	if err := writeHeartbeat(usage); err != nil {
 		return err
@@ -633,7 +639,13 @@ const (
 	RecordedAtCenter
 )
 
-func (value *Runtime) deliver(ctx context.Context, observation model.Observation) (_ model.Reply, _ Recording, deliveryErr error) {
+func (value *Runtime) deliver(ctx context.Context, observation model.Observation) (model.Reply, Recording, error) {
+	return value.deliverWithAdmission(ctx, ctx, observation)
+}
+
+// Explicit cancellation of a synthetic read must not interrupt admission to
+// the durable outbox. Other callers use their original context for both steps.
+func (value *Runtime) deliverWithAdmission(ctx, admission context.Context, observation model.Observation) (_ model.Reply, _ Recording, deliveryErr error) {
 	if observation.Respond {
 		defer func() {
 			if deliveryErr == nil {
@@ -661,7 +673,7 @@ func (value *Runtime) deliver(ctx context.Context, observation model.Observation
 		delete(value.waiting, observation.EventID)
 		value.waitingMu.Unlock()
 	}()
-	if err := value.Outbox.PutVerified(ctx, observation); err != nil {
+	if err := value.Outbox.PutVerified(admission, observation); err != nil {
 		return model.Reply{}, NotRecorded, err
 	}
 	if err := value.acquireOperation(ctx); err != nil {
