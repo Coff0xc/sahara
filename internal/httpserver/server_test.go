@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Coff0xc/sahara/internal/traffic"
 )
 
 func TestRunServesAndStopsOnCancellation(t *testing.T) {
@@ -18,8 +20,10 @@ func TestRunServesAndStopsOnCancellation(t *testing.T) {
 	_ = listener.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
+	cfg := Defaults(address)
+	cfg.Traffic = &traffic.Meter{}
 	go func() {
-		done <- Run(ctx, Defaults(address), http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		done <- Run(ctx, cfg, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 			writer.WriteHeader(http.StatusNoContent)
 		}))
 	}()
@@ -51,6 +55,9 @@ func TestRunServesAndStopsOnCancellation(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("HTTP server did not stop")
+	}
+	if rows := cfg.Traffic.Snapshot(); !rows.Valid("http") || rows[0].Active != 0 || rows[0].Sent == 0 || rows[0].Received == 0 {
+		t.Fatal("listener traffic", rows)
 	}
 }
 

@@ -4,18 +4,28 @@ package httpserver
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/Coff0xc/sahara/internal/siteprocess"
+	"github.com/Coff0xc/sahara/internal/traffic"
 )
 
 // Config controls listener and request resource limits.
 type Config struct {
-	Address           string
-	OnListening       func(bool)
-	TLSCert           string
-	TLSKey            string
+	Address     string
+	OnListening func(bool)
+	Traffic     *traffic.Meter
+	TLSCert     string
+	TLSKey      string
+	// TLSCertificate is an immutable prevalidated pair. It replaces both
+	// file names so serving never reopens material after preflight.
+	TLSCertificate    *tls.Certificate
 	ReadHeaderTimeout time.Duration
 	ReadTimeout       time.Duration
 	WriteTimeout      time.Duration
@@ -46,12 +56,24 @@ func Run(ctx context.Context, config Config, handler http.Handler) error {
 	if (config.TLSCert == "") != (config.TLSKey == "") {
 		return errors.New("TLS certificate and key must be set together")
 	}
+	if pair := config.TLSCertificate; pair != nil {
+		if config.TLSCert != "" || len(pair.Certificate) == 0 || len(pair.Certificate[0]) == 0 || pair.PrivateKey == nil {
+			return errors.New("invalid or ambiguous in-memory TLS configuration")
+		}
+	}
 	listener, err := net.Listen("tcp", config.Address)
+	if err != nil {
+		return err
+	}
+	listener, err = siteprocess.Bind(ctx, listener)
 	if err != nil {
 		return err
 	}
 	// ServeTLS can fail while loading credentials before Serve owns the listener.
 	defer listener.Close()
+	if config.Traffic != nil {
+		listener = config.Traffic.Listener("http", listener)
+	}
 	if config.OnListening != nil {
 		config.OnListening(true)
 		defer config.OnListening(false)
@@ -68,9 +90,18 @@ func Run(ctx context.Context, config Config, handler http.Handler) error {
 		},
 	}
 	errCh := make(chan error, 1)
+	if pair := config.TLSCertificate; pair != nil {
+		server.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{*pair}}
+		// The default TLS handshake diagnostics include remote addresses and
+		// peer-supplied content. Keep those out of the sensor's process log.
+		server.ErrorLog = log.New(io.Discard, "", 0)
+	}
+	if config.Traffic != nil {
+		server.ConnState = traffic.HTTPState
+	}
 	go func() {
 		var serveErr error
-		if config.TLSCert != "" {
+		if config.TLSCert != "" || config.TLSCertificate != nil {
 			serveErr = server.ServeTLS(listener, config.TLSCert, config.TLSKey)
 		} else {
 			serveErr = server.Serve(listener)
