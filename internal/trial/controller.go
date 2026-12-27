@@ -23,6 +23,7 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/hivm"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 	"github.com/Coff0xc/sahara/pkg/trialprotocol"
 	"github.com/google/uuid"
@@ -134,7 +135,7 @@ func OpenController(ctx context.Context, path string, auditKey []byte) (*Control
 	} else if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(directory, 0o700); err != nil {
+	if err := privatefile.PrepareDatabase(path); err != nil {
 		return nil, err
 	}
 	if createdDirectory {

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 )
 
@@ -40,10 +41,10 @@ func (value *Controller) Backup(ctx context.Context, destination string) error {
 		return err
 	}
 	parent := filepath.Dir(target)
-	if err := os.MkdirAll(parent, 0o700); err != nil {
+	if err := privatefile.MkdirAll(parent); err != nil {
 		return err
 	}
-	stageDirectory, err := os.MkdirTemp(parent, ".trial-backup-*")
+	stageDirectory, err := privatefile.MkdirTemp(parent, ".trial-backup-")
 	if err != nil {
 		return err
 	}
@@ -105,7 +106,7 @@ func RestoreController(ctx context.Context, source, stateDir string, auditKey []
 	} else if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(directory, 0o700); err != nil {
+	if err := privatefile.MkdirAll(directory); err != nil {
 		return "", err
 	}
 	if createdDirectory {
@@ -114,6 +115,9 @@ func RestoreController(ctx context.Context, source, stateDir string, auditKey []
 		}
 	}
 	target := filepath.Join(directory, "trials.db")
+	if err := privatefile.CheckDatabase(target); err != nil {
+		return "", err
+	}
 	if filepath.Clean(sourcePath) == filepath.Clean(target) {
 		return "", errors.New("trial backup source and restored ledger must differ")
 	}
@@ -125,7 +129,7 @@ func RestoreController(ctx context.Context, source, stateDir string, auditKey []
 	if err := inspectTrialDatabase(ctx, sourcePath); err != nil {
 		return "", err
 	}
-	stageDirectory, err := os.MkdirTemp(directory, ".trial-restore-*")
+	stageDirectory, err := privatefile.MkdirTemp(directory, ".trial-restore-")
 	if err != nil {
 		return "", err
 	}
