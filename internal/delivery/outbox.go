@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +13,7 @@ import (
 
 	archivepkg "github.com/Coff0xc/sahara/internal/archive"
 	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 
 	_ "modernc.org/sqlite"
 )
@@ -80,10 +79,7 @@ func OpenOutbox(ctx context.Context, path string, limit int) (*Outbox, error) {
 	if strings.TrimSpace(path) == "" || limit < 10 {
 		return nil, errors.New("outbox path and capacity are required")
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.Chmod(filepath.Dir(path), 0o700); err != nil {
+	if err := privatefile.EnsureStateDatabase(path); err != nil {
 		return nil, err
 	}
 	dsn, err := outboxDSN(path)
@@ -101,10 +97,6 @@ func OpenOutbox(ctx context.Context, path string, limit int) (*Outbox, error) {
 		return nil, err
 	}
 	if err := value.migrate(ctx); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
 		db.Close()
 		return nil, err
 	}

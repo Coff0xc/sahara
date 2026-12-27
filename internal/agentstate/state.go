@@ -10,13 +10,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/fernet"
 	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 
 	_ "modernc.org/sqlite"
@@ -62,13 +61,11 @@ func Open(ctx context.Context, path, key string) (*Store, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, errors.New("agent state path is required")
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.Chmod(filepath.Dir(path), 0o700); err != nil {
+	if err := privatefile.EnsureStateDatabase(path); err != nil {
 		return nil, err
 	}
 	query := url.Values{}
+	query.Set("mode", "rw")
 	query.Add("_pragma", "busy_timeout(5000)")
 	query.Add("_pragma", "journal_mode(WAL)")
 	query.Add("_pragma", "synchronous(FULL)")
@@ -93,10 +90,6 @@ CREATE INDEX IF NOT EXISTS agent_objects_expiry ON agent_objects(expires);
 CREATE TABLE IF NOT EXISTS agent_executions(scope TEXT PRIMARY KEY,token_hash BLOB NOT NULL,expires REAL NOT NULL);
 PRAGMA user_version=1;`
 	if _, err := db.ExecContext(ctx, schema); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
 		db.Close()
 		return nil, err
 	}

@@ -6,14 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/insider"
 	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 
 	_ "modernc.org/sqlite"
 )
@@ -30,16 +29,15 @@ type AgentOutbox struct {
 	Limit           int
 	DeadLetterLimit int
 	mu              sync.Mutex
+	binding         []byte
+	reviewKey       []byte
 }
 
 func OpenAgentOutbox(ctx context.Context, path string, limit int) (*AgentOutbox, error) {
 	if strings.TrimSpace(path) == "" || limit < 10 {
 		return nil, errors.New("agent outbox path and capacity are required")
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.Chmod(filepath.Dir(path), 0o700); err != nil {
+	if err := privatefile.EnsureStateDatabase(path); err != nil {
 		return nil, err
 	}
 	dsn, err := outboxDSN(path)
@@ -55,11 +53,15 @@ func OpenAgentOutbox(ctx context.Context, path string, limit int) (*AgentOutbox,
 	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS agent_outbox(
 		id TEXT PRIMARY KEY,payload TEXT NOT NULL,created REAL NOT NULL);
 		CREATE TABLE IF NOT EXISTS agent_deadletter(
-		id TEXT PRIMARY KEY,payload TEXT NOT NULL,reason TEXT NOT NULL,created REAL NOT NULL,failed REAL NOT NULL)`); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
+		id TEXT PRIMARY KEY,payload TEXT NOT NULL,reason TEXT NOT NULL,created REAL NOT NULL,failed REAL NOT NULL);
+		CREATE TABLE IF NOT EXISTS agent_dispatch(id TEXT PRIMARY KEY,stage TEXT NOT NULL,stamp TEXT NOT NULL);
+		CREATE TABLE IF NOT EXISTS agent_hold(id TEXT PRIMARY KEY,reason TEXT NOT NULL,failed REAL NOT NULL);
+		CREATE TABLE IF NOT EXISTS agent_review(seq INTEGER PRIMARY KEY AUTOINCREMENT,occurred INTEGER NOT NULL,
+			action TEXT NOT NULL,ref TEXT NOT NULL,digest TEXT NOT NULL,marker TEXT NOT NULL,signature TEXT NOT NULL);
+		CREATE INDEX IF NOT EXISTS agent_review_identity ON agent_review(marker,action);
+		CREATE INDEX IF NOT EXISTS agent_review_ref ON agent_review(ref,action);
+		CREATE TRIGGER IF NOT EXISTS agent_dispatch_clear AFTER DELETE ON agent_outbox
+			BEGIN DELETE FROM agent_dispatch WHERE id=old.id; DELETE FROM agent_hold WHERE id=old.id; END;`); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -101,6 +103,15 @@ func (value *AgentOutbox) Put(ctx context.Context, action insider.Action) error 
 	if queuedErr == nil || deadletterErr == nil {
 		return tx.Commit()
 	}
+	if len(value.reviewKey) > 0 {
+		var retired bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_review WHERE action IN ('retire','requeue') AND marker=?)", value.marker(action.EventID)).Scan(&retired); err != nil {
+			return err
+		}
+		if retired {
+			return ErrAgentEventConflict
+		}
+	}
 	var count int
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM agent_outbox").Scan(&count); err != nil {
 		return err
@@ -108,8 +119,7 @@ func (value *AgentOutbox) Put(ctx context.Context, action insider.Action) error 
 	if count >= value.Limit {
 		return ErrQueueFull
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO agent_outbox(id,payload,created) VALUES(?,?,?)",
-		action.EventID, string(payload), model.Epoch(time.Now())); err != nil {
+	if err := value.insertAction(ctx, tx, action.EventID, string(payload), model.Epoch(time.Now()), "fresh"); err != nil {
 		return err
 	}
 	return tx.Commit()

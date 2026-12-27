@@ -10,6 +10,7 @@ import (
 // particular, percent escapes and fragments in a state directory are literal.
 func outboxDSN(path string) (string, error) {
 	return sqliteutil.DSN(path, url.Values{
+		"mode":    {"rw"},
 		"_pragma": {"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(FULL)"},
 		"_txlock": {"immediate"},
 	})
