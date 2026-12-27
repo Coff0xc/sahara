@@ -33,6 +33,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/httpserver"
 	"github.com/Coff0xc/sahara/internal/lureproto"
 	"github.com/Coff0xc/sahara/internal/privacy"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/publicai"
 	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/Coff0xc/sahara/internal/sensor"
@@ -55,8 +56,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	switch args[0] {
 	case "help", "-h", "--help":
-		writeUsage(stdout)
-		return nil
+		return runHelp(args[1:], stdout)
 	case "version":
 		if len(args) == 2 && args[1] == "--json" {
 			return json.NewEncoder(stdout).Encode(struct {
@@ -71,6 +71,20 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	case "init":
 		return runInit(args[1:], stdout, stderr)
+	case "setup":
+		return runSetup(ctx, args[1:], os.Stdin, stdout, stderr)
+	case "wizard":
+		return runWizard(ctx, args[1:], stdout, stderr)
+	case "private-dir":
+		return runPrivateDir(ctx, args[1:], stdout, stderr)
+	case "start":
+		return runStartSite(ctx, args[1:], stdout, stderr)
+	case "status":
+		return runSiteStatus(ctx, args[1:], stdout, stderr)
+	case "_site-role":
+		return runSiteChild(ctx, args[1:], os.Stdin, stdout)
+	case "doctor":
+		return runDoctor(ctx, args[1:], stdout, stderr)
 	case "scenario":
 		return runScenario(args[1:], stdout, stderr)
 	case "world":
@@ -105,6 +119,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runServe(ctx, args[1:], stderr)
 	case "backup":
 		return runBackup(ctx, args[1:], stdout, stderr)
+	case "site-recover":
+		return runRecoverSite(ctx, args[1:], stdout, stderr)
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -131,7 +147,17 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 func writeUsage(writer io.Writer) {
 	_, _ = io.WriteString(writer, "Sahara distributed AI honeypot\n\n"+
 		"Usage:\n"+
+		"  sahara help [COMMAND | --list | --find WORD] [--json]\n"+
 		"  sahara init [--output .env]\n"+
+		"  sahara wizard --site NEW_DIR\n"+
+		"  sahara private-dir check --dir ABS_DIR [--json]\n"+
+		"  sahara private-dir create --dir NEW_ABS_DIR [--json]\n"+
+		"  sahara start --site DIR [--restart-limit 0..5 [--recover-wal]]\n"+
+		"  sahara status --site DIR [--json]\n"+
+		"  sahara setup [--site NEW_DIR] [--node-id ID] [--control-port N] [--http-port N] [--ssh-port N] [--enable-mcp] [--sensor-https] [--require-evidence-approval] [--interactive | --json]\n"+
+		"  sahara doctor [--site DIR] [--json]\n"+
+		"  sahara site-recover --site DIR\n"+
+		"  sahara serve control|sensor|terminal --site DIR\n"+
 		"  sahara serve control [--host HOST] [--port PORT]\n"+
 		"  sahara serve sensor  [--host HOST] [--port PORT]\n"+
 		"  sahara serve terminal\n"+
@@ -167,10 +193,10 @@ func writeUsage(writer io.Writer) {
 		"  sahara restore-archived-outbox --database FILE --archive DIR --checkpoint FILE [--capacity N]\n"+
 		"  sahara verify-archive --archive DIR --checkpoint FILE\n"+
 		"  sahara scenario-verify --bundle FILE --gateway FILE\n"+
-		"  sahara backup DESTINATION\n"+
+		"  sahara backup [--state-dir DIR] DESTINATION\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
-		"  sahara verify-audit\n"+
+		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+
 		"  sahara control-recovery-verify --database DB\n"+
 		"  sahara verify-report REPORT.json\n"+
 		"  sahara case-key --private FILE --public FILE\n"+
@@ -200,7 +226,7 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	document := strings.Join([]string{
-		"# Sahara deployment secrets. Keep mode 0600 and never commit this file.",
+		"# Sahara deployment secrets. Keep private (0600 on Unix, restricted ACL on Windows) and never commit.",
 		"TRAP_STATE_DIR=data",
 		"TRAP_ADMIN_TOKEN=" + secrets[0],
 		"TRAP_APPROVER_TOKEN=" + secrets[5],
@@ -214,6 +240,9 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 		"TRAP_CONTROL_ALLOW_HTTP=false",
 		"TRAP_CONTROL_TLS_CERT=",
 		"TRAP_CONTROL_TLS_KEY=",
+		"TRAP_SENSOR_TLS_CERT=",
+		"TRAP_SENSOR_TLS_KEY=",
+		"TRAP_SENSOR_TLS_CA=",
 		"TRAP_TRIAL_PORT=9085",
 		"TRAP_TRIAL_TLS_CERT=",
 		"TRAP_TRIAL_TLS_KEY=",
@@ -255,35 +284,10 @@ func newSecrets(count int) ([]string, error) {
 
 func writeExclusiveFile(path string, body []byte) error {
 	directory := filepath.Dir(path)
-	if err := os.MkdirAll(directory, 0o700); err != nil {
+	if err := privatefile.MkdirAll(directory); err != nil {
 		return err
 	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	cleanup := true
-	defer func() {
-		file.Close()
-		if cleanup {
-			_ = os.Remove(path)
-		}
-	}()
-	written, err := file.Write(body)
-	if err != nil {
-		return err
-	}
-	if written != len(body) {
-		return io.ErrShortWrite
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
+	return privatefile.WriteExclusive(path, body)
 }
 
 func runServe(ctx context.Context, args []string, stderr io.Writer) error {
@@ -309,15 +313,34 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 	host := flags.String("host", hostDefault, "listen address")
 	port := flags.Int("port", 0, "listen port")
 	stateDir := flags.String("state-dir", "", "state directory override")
+	site := flags.String("site", "", "isolated loopback site created by setup")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
 		return errors.New("serve has unexpected positional arguments")
 	}
+	var siteSet bool
+	flags.Visit(func(f *flag.Flag) { siteSet = siteSet || f.Name == "site" })
+	if siteSet {
+		if flags.NFlag() != 1 || *site == "" {
+			return errors.New("serve --site requires a directory and cannot be combined with overrides")
+		}
+		return serveLocalRole(ctx, *site, role)
+	}
 	cfg, err := config.Load(*stateDir)
 	if err != nil {
 		return err
+	}
+	if cfg.SensorTLSCert != "" && role != "sensor" {
+		return errors.New("sensor TLS settings require the sensor role")
+	}
+	if role != "gateway" {
+		release, err := holdStandaloneServeAccess(cfg.StateDir)
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
 	if *port == 0 {
 		switch role {
@@ -347,6 +370,13 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	switch role {
 	case "control":
+		// A --site launch takes its own exclusive role lock. Only the
+		// independent --state-dir path needs a maintenance lease here.
+		releaseProfile, err := controlProfileLease(cfg.StateDir, false)
+		if err != nil {
+			return err
+		}
+		defer releaseProfile()
 		return serveControl(ctx, cfg, address)
 	case "sensor":
 		return serveSensor(ctx, cfg, address)
@@ -383,11 +413,15 @@ func serveAccess(ctx context.Context, args []string, stderr io.Writer) error {
 }
 
 func serveControl(ctx context.Context, cfg config.Config, address string) error {
+	if err := checkWriterSchema(ctx, cfg.StateDir); err != nil {
+		return err
+	}
 	server, err := control.New(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer server.Close()
+	_, server.ManagedLocal = ctx.Value(siteReadyKey{}).(func() error)
 	slog.Info("control_started", "component", "control", "version", control.Version, "address", address)
 	err = server.Serve(ctx, address)
 	if err != nil {
@@ -419,17 +453,33 @@ func openHTTPSensorWithScenario(ctx context.Context, cfg config.Config, componen
 }
 
 func serveSensor(ctx context.Context, cfg config.Config, address string) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	certificate, err := loadSensorTLS(cfg)
+	if err != nil {
+		return err
+	}
+	if certificate != nil {
+		name, _, _ := strings.Cut(host, "%")
+		if ip := net.ParseIP(name); (ip.IsLoopback() || strings.EqualFold(name, "localhost")) && certificate.Leaf.VerifyHostname(name) != nil {
+			return errors.New("sensor TLS certificate does not cover the loopback listener")
+		}
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	runtime, _, err := openHTTPSensorWithScenario(runCtx, cfg, "sensor")
 	if err != nil {
 		return err
 	}
-	lures, err := lureproto.Listen(runtime)
+	lures, err := lureproto.ListenHost(runtime, host)
 	if err != nil {
 		_ = runtime.Close()
 		return err
 	}
+	runtime.LureReport = lures.Report
+	runtime.ProtocolServices = lures.ProtocolServices
 	runtime.WorkflowBuild = control.Version
 	done := runtime.Start(runCtx)
 	defer func() {
@@ -442,11 +492,22 @@ func serveSensor(ctx context.Context, cfg config.Config, address string) error {
 		}
 		_ = runtime.Close()
 	}()
-	go func() { _ = lures.Serve(runCtx) }()
+	lureDone := make(chan error, 1)
+	go func() {
+		err := lures.Serve(runCtx)
+		if err != nil {
+			cancel()
+		}
+		lureDone <- err
+	}()
 	serverConfig := httpserver.Defaults(address)
+	serverConfig.TLSCertificate = certificate
 	serverConfig.OnListening = runtime.SetListening
-	slog.Info("sensor_started", "component", "sensor", "address", address)
-	return httpserver.Run(runCtx, serverConfig, runtime.Handler())
+	serverConfig.Traffic = &runtime.Traffic
+	slog.Info("sensor_started", "component", "sensor", "address", address, "tls", certificate != nil)
+	httpErr := httpserver.Run(runCtx, serverConfig, runtime.Handler())
+	cancel()
+	return errors.Join(httpErr, <-lureDone)
 }
 
 func serveAgent(ctx context.Context, cfg config.Config, address string) error {
@@ -479,6 +540,7 @@ func servePublicAI(ctx context.Context, cfg config.Config, address string) error
 		return err
 	}
 	publicaiCfg := publicai.DefaultConfig()
+	publicaiCfg.EnableOllama = cfg.PublicAIOllama
 	if bundle != nil {
 		if bundle.Spec.ModelID != "" {
 			publicaiCfg.Model = bundle.Spec.ModelID
@@ -497,6 +559,7 @@ func servePublicAI(ctx context.Context, cfg config.Config, address string) error
 		_ = runtime.Close()
 		return err
 	}
+	defer adapter.Close()
 	done := runtime.Start(runCtx)
 	defer func() {
 		cancel()
@@ -515,6 +578,11 @@ func servePublicAI(ctx context.Context, cfg config.Config, address string) error
 // serveGateway runs the Envoy external_processor decision endpoint. It shares
 // the control store so rules edited in the workbench apply immediately.
 func serveGateway(ctx context.Context, cfg config.Config, address string) error {
+	release, err := HoldGatewayControl(ctx, cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	defer release()
 	database, err := store.OpenWriter(ctx, filepath.Join(cfg.StateDir, "control.db"), cfg.AuditKey, cfg.RecoveryReplica)
 	if err != nil {
 		return err
@@ -649,12 +717,15 @@ func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	if err := cfg.RequireSecrets("control"); err != nil {
 		return err
 	}
-	database, err := store.Open(ctx, filepath.Join(cfg.StateDir, "control.db"), cfg.AuditKey)
+	release, err := holdSiteAccess("", cfg.StateDir)
 	if err != nil {
 		return err
 	}
-	defer database.Close()
-	if err := database.Backup(ctx, flags.Arg(0)); err != nil {
+	defer release()
+	if err := outsideControl(cfg.StateDir, flags.Arg(0)); err != nil {
+		return err
+	}
+	if err := snapshotControl(ctx, cfg, flags.Arg(0)); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintln(stdout, "Created a consistent control database backup. Back up the deployment environment and TLS keys separately.")
@@ -694,31 +765,54 @@ func runRestore(ctx context.Context, args []string, stdout, stderr io.Writer) er
 func runVerifyAudit(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("verify-audit", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	site := flags.String("site", "", "site created by setup")
 	stateDir := flags.String("state-dir", "", "state directory override")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("verify-audit accepts only --state-dir")
+		return errors.New("verify-audit accepts only --site or --state-dir")
 	}
-	cfg, err := config.Load(*stateDir)
+	cfg, err := controlConfig(*site, *stateDir)
 	if err != nil {
 		return err
 	}
 	if err := cfg.RequireSecrets("control"); err != nil {
 		return err
 	}
-	database, err := store.Open(ctx, filepath.Join(cfg.StateDir, "control.db"), cfg.AuditKey)
+	release, err := holdSiteAccess(*site, cfg.StateDir)
 	if err != nil {
 		return err
 	}
-	defer database.Close()
+	defer release()
+	path := filepath.Join(cfg.StateDir, "control.db")
+	if _, err = privatefile.StatRegular(path); err != nil || privatefile.CheckDatabase(path) != nil {
+		return errors.New("verify-audit needs an existing private control database")
+	}
+	quiet, err := guardQuietPrevious(ctx, path)
+	if err != nil {
+		return err
+	}
+	open := openVerificationDatabase
+	if quiet != nil {
+		defer quiet.release()
+		open = snapshotDatabase
+	}
+	db, err := open(path)
+	if err != nil {
+		return errors.New("cannot open control database for read-only audit verification")
+	}
+	defer db.Close()
+	database := store.Store{DB: db, AuditKey: []byte(cfg.AuditKey)}
 	valid, err := database.VerifyAudit(ctx)
 	if err != nil {
 		return err
 	}
 	if !valid {
 		return errors.New("audit verification failed")
+	}
+	if quiet != nil && !quiet.unchanged(ctx) {
+		return errSnapshotChanged
 	}
 	_, err = fmt.Fprintln(stdout, "Audit chain verified. Use an external checkpoint to detect whole-tail truncation.")
 	return err

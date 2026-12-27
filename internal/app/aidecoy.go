@@ -21,6 +21,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/decoyjournal"
 	"github.com/Coff0xc/sahara/internal/httpserver"
 	"github.com/Coff0xc/sahara/internal/job"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/Coff0xc/sahara/internal/sensor"
 	"github.com/Coff0xc/sahara/internal/terminal"
@@ -57,7 +58,7 @@ func runScenario(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Mkdir(*output, 0o700); err != nil {
+	if err := privatefile.Mkdir(*output); err != nil {
 		return err
 	}
 	for name, value := range map[string]any{"bundle.json": bundle, "gateway.json": bundle.Gateway(), "spec.json": bundle.Spec} {

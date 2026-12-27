@@ -15,6 +15,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/nodes"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
@@ -56,8 +57,12 @@ func runControlRecoveryVerify(ctx context.Context, args []string, stdout, stderr
 
 // Use on a quiescent, isolated restore. Only aggregate coverage is returned.
 func verifyRestoredControl(ctx context.Context, db *sql.DB, key string) (controlRecovery, error) {
+	return verifyControlVersion(ctx, db, key, store.SchemaVersion)
+}
+
+func verifyControlVersion(ctx context.Context, db *sql.DB, key string, expected int) (controlRecovery, error) {
 	result := controlRecovery{}
-	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&result.Schema); err != nil || result.Schema != store.SchemaVersion {
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&result.Schema); err != nil || result.Schema != expected {
 		return result, errors.New("restored control schema does not match this binary")
 	}
 	var integrity string
@@ -203,10 +208,10 @@ func verifyRestoredEvidence(ctx context.Context, db *sql.DB, keys map[string][]s
 }
 
 func restoreReplica(ctx context.Context, source, dir, key string) (string, error) {
-	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
+	if err := privatefile.MkdirAll(filepath.Dir(dir)); err != nil {
 		return "", err
 	}
-	stage, err := os.MkdirTemp(filepath.Dir(dir), ".replica-")
+	stage, err := privatefile.MkdirTemp(filepath.Dir(dir), ".replica-")
 	if err != nil {
 		return "", err
 	}

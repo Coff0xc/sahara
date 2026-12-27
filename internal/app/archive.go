@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 
 	"github.com/Coff0xc/sahara/internal/archive"
@@ -39,6 +40,11 @@ func runArchiveOutbox(args []string, stdout, stderr io.Writer) error {
 	if key == "" {
 		return errors.New("TRAP_EVIDENCE_KEY is required")
 	}
+	release, err := holdSiteAccess("", filepath.Dir(*database))
+	if err != nil {
+		return err
+	}
+	defer release()
 	outbox, err := delivery.OpenOutbox(context.Background(), *database, *capacity)
 	if err != nil {
 		return err
@@ -76,6 +82,11 @@ func runPruneArchivedOutbox(ctx context.Context, args []string, stdout, stderr i
 	if key == "" {
 		return errors.New("TRAP_EVIDENCE_KEY is required")
 	}
+	release, err := holdSiteAccess("", filepath.Dir(*database))
+	if err != nil {
+		return err
+	}
+	defer release()
 	outbox, err := delivery.OpenOutbox(ctx, *database, *capacity)
 	if err != nil {
 		return err
@@ -113,6 +124,11 @@ func runRestoreArchivedOutbox(ctx context.Context, args []string, stdout, stderr
 	if key == "" {
 		return errors.New("TRAP_EVIDENCE_KEY is required")
 	}
+	release, err := holdSiteAccess("", filepath.Dir(*database))
+	if err != nil {
+		return err
+	}
+	defer release()
 	outbox, err := delivery.OpenOutbox(ctx, *database, *capacity)
 	if err != nil {
 		return err

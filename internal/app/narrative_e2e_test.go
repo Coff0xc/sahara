@@ -160,6 +160,7 @@ func TestNarrativeToPublicAICrossProtocolCorrelationChain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer aiAdapter.Close()
 	webHandler := webRT.Handler()
 	aiHandler := aiAdapter.Handler()
 

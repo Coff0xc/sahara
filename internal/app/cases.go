@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/Coff0xc/sahara/internal/casework"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 )
 
 func runCaseKey(args []string, stderr io.Writer) error {
@@ -40,7 +41,7 @@ func runCaseKey(args []string, stderr io.Writer) error {
 		}
 		return nil
 	}
-	if err := writeKey(*privatePath, private.Seed(), 0o600); err != nil {
+	if err := privatefile.WriteExclusive(*privatePath, []byte(hex.EncodeToString(private.Seed())+"\n")); err != nil {
 		return err
 	}
 	if err := writeKey(*publicPath, public, 0o644); err != nil {
