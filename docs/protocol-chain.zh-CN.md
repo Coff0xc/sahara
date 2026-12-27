@@ -27,7 +27,7 @@ go build -o workflow-init ./deploy/workflow-init
 
 ## 已有节点启用
 
-先备份中心数据库和配置，升级控制端，再升级同一注册节点下的 HTTP 和 SSH 探针。交接表最初在 schema 13 引入，当前候选打开控制库时会迁移到 schema 22。回退前按[恢复手册](recovery-operations.md)核对升级前检查点以及此后新增的确认记录。配置探针共用的环境文件。
+先备份中心数据库和配置，升级控制端，再升级同一注册节点下的 HTTP 和 SSH 探针。交接表最初在 schema 13 引入，独立控制中心启动时会迁移所支持的旧库到 schema 23。`setup` 站点须单独[升级到新目录](site-upgrade.zh-CN.md)。回退前按[恢复手册](recovery-operations.md)核对升级前检查点以及此后新增的确认记录。独立部署时，在两个角色各自的私有配置中同步以下交接选项。保持各自的角色身份和独立状态目录。
 
 ~~~ini
 TRAP_HTTP_JOB_ENABLED=true
@@ -39,6 +39,19 @@ TRAP_WORKFLOW_MCP_URL=https://portal.example.test/mcp
 ~~~
 
 SSH 与 MCP 地址是展示给访问者的固定部署配置，由运营者填写。控制端和探针不会连接这些地址。节点必须使用一致的注册身份。HTTP 地址仅允许回环试点，跨主机使用 HTTPS。启动探针后，为节点设置交互验证策略、打开挑战并配置采样。已兑换 HTTP 引用的 SSH 会话继承签发时的样本资格，避免二次独立抽样。直接登录 SSH 仍按自身会话抽样。
+
+### 采集端使用私有 HTTPS 时
+
+以本机独立试点为例，保留 Web 端口 18080 和 SSH 端口 12222。停机后仅在 `sensor/.env` 按[采集端 HTTPS 手册](http-compatibility.zh-CN.md)配置证书、私钥和专用根。不要把 `TRAP_SENSOR_TLS_*` 写进 `terminal/.env` 或控制中心。将 **两个探针** 各自已有的交接地址同步改为下列值，不追加重复项。
+
+~~~ini
+TRAP_WORKFLOW_SSH_ADDRESS=127.0.0.1:12222
+TRAP_WORKFLOW_MCP_URL=https://127.0.0.1:18080/mcp
+~~~
+
+客户端从 `https://127.0.0.1:18080/` 进入，先确认采集端证书含匹配的 IP SAN，门户和 MCP 客户端各自指定相同的公开根副本。SSH 独立核对主机公钥。SSH 复核后必须返回上面的 HTTPS 地址，返回地址或信任根不符时应暂停并检查两个角色的配置，不要跳过证书验证、改用明文或跟随重定向。交接回执使用 `/mcp`，独立的只读目录入口不提供此工具。服务器不会根据当前连接替另一个进程改写 URL。
+
+上面的 `workflow-init -chain` 默认生成 HTTP 配置。启动脚本打印的 HTTP 端口标签不会检测协议，改用 HTTPS 后请用指定根证书的客户端检查 `https://127.0.0.1:18080/_sensor/healthz`。仅为 `setup` 启用 HTTPS 和 MCP 目录不会自动发布业务场景、开启挑战或启用跨协议交接。完整的本机合成实例可运行[设备检修交接三客户端验收](device-handoff-acceptance.zh-CN.md)，不需要修改日常站点。
 
 ## 数据与失败语义
 
@@ -52,7 +65,7 @@ SSH 与 MCP 地址是展示给访问者的固定部署配置，由运营者填�
 
 ## 2.14.0-dev 开发构建与回退
 
-本分支的控制库使用 schema 22。发布标签 v2.10.1 对应 schema 11，主干构建 `0c0a41d` 对应 schema 12。两者都显示 2.10.1，请记录旧二进制摘要并核对备份中数据库的 `PRAGMA user_version`。
+本分支的控制库使用 schema 23。发布标签 v2.10.1 对应 schema 11，主干构建 `0c0a41d` 对应 schema 12。两者都显示 2.10.1，请记录旧二进制摘要并核对备份中数据库的 `PRAGMA user_version`。
 
 用 `sahara version --json` 检查当前版本 `2.14.0-dev` 和 `control_schema`，再与归档中的 `release-provenance.json` 和管理概览的 `build` 比对。升级前停写并使用旧版 `sahara backup`，另行保全配置和审计密钥。旧版已配对库须通过新版 `restore` 恢复到空目录，核对审计、证据和确认清单后重新配对新副本。只恢复早期检查点会丢失此后确认的数据。回退至 schema 15 的适用条件和终态导出步骤见[恢复手册](recovery-operations.md)。
 

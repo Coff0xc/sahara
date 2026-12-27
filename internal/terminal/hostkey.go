@@ -9,13 +9,14 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"golang.org/x/crypto/ssh"
 )
 
 const hostKeyName = "ssh_host_ed25519_key"
 
 func loadHostSigners(stateDir string) ([]ssh.Signer, error) {
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+	if err := privatefile.MkdirAll(stateDir); err != nil {
 		return nil, err
 	}
 	keyPath := filepath.Join(stateDir, hostKeyName)
@@ -34,6 +35,9 @@ func loadHostSigners(stateDir string) ([]ssh.Signer, error) {
 	}
 	if err := os.Chmod(keyPath, 0o600); err != nil {
 		return nil, fmt.Errorf("restrict SSH host key permissions: %w", err)
+	}
+	if _, err := privatefile.StatRegular(keyPath); err != nil {
+		return nil, err
 	}
 	signer, err := ssh.ParsePrivateKey(raw)
 	if err != nil {
@@ -60,17 +64,8 @@ func createHostKey(path string) error {
 		return err
 	}
 	encoded := pem.EncodeToMemory(block)
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
+	if err := privatefile.WriteExclusive(path, encoded); err != nil {
 		return fmt.Errorf("create SSH host key: %w", err)
 	}
-	if _, err := file.Write(encoded); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		return err
-	}
-	return file.Close()
+	return nil
 }

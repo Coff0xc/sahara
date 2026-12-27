@@ -19,6 +19,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/privacy"
 	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/Coff0xc/sahara/internal/sensor"
+	"github.com/Coff0xc/sahara/internal/siteprocess"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
@@ -118,6 +119,13 @@ func (value *Server) Serve(ctx context.Context, address string) error {
 		value.listenerMu.Unlock()
 		return err
 	}
+	bound, err := siteprocess.Bind(ctx, value.listener)
+	if err != nil {
+		value.listener = nil
+		value.listenerMu.Unlock()
+		return err
+	}
+	value.listener = value.Runtime.Traffic.Listener("ssh", bound)
 	listener := value.listener
 	value.serving = true
 	value.runCtx = ctx
@@ -195,6 +203,11 @@ func (value *Server) acceptLoop(listener net.Listener) error {
 		}
 		if reason != "" {
 			value.Runtime.Increment("rejected")
+			if reason == "capacity" {
+				value.Runtime.Traffic.Limit("ssh")
+			} else if reason != "server_shutdown" {
+				value.Runtime.Traffic.Reject("ssh")
+			}
 			state.end(reason)
 			state.recordLifecycle("closed")
 			continue

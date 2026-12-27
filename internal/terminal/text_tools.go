@@ -138,7 +138,9 @@ func (value *Shell) toolSources(files []string, incoming string) ([]toolSource, 
 	size := 0
 	for _, file := range files {
 		text, name := incoming, "(standard input)"
-		if file != "-" {
+		if file == "-" {
+			incoming = ""
+		} else {
 			var err error
 			text, err = value.Tree.Read(value.Resolve(file))
 			if err != nil {
@@ -162,10 +164,22 @@ func toolLines(text string) []string {
 	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 }
 
-type toolOutput struct{ strings.Builder }
+type toolOutput struct {
+	strings.Builder
+	// Read commands may redirect to an in-memory file before the final
+	// terminal-output limit applies. Keep one extra byte to detect overflow.
+	fileBuffer bool
+}
+
+func (output *toolOutput) limit() int {
+	if output.fileBuffer {
+		return FileBytes
+	}
+	return OutputBytes
+}
 
 func (output *toolOutput) write(text string) {
-	remaining := OutputBytes + 1 - output.Len()
+	remaining := output.limit() + 1 - output.Len()
 	if remaining <= 0 {
 		return
 	}
@@ -175,7 +189,7 @@ func (output *toolOutput) write(text string) {
 	output.WriteString(text)
 }
 
-func (output *toolOutput) full() bool { return output.Len() > OutputBytes }
+func (output *toolOutput) full() bool { return output.Len() > output.limit() }
 
 func (output *toolOutput) result(status int) CommandResult {
 	return (CommandResult{Stdout: output.String(), Status: status}).Bounded()

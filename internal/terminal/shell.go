@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"path"
 	"regexp"
@@ -200,7 +201,7 @@ func NewShell(scene persona.Persona, tree *VirtualTree, username string, retriev
 	return &Shell{
 		Persona: scene, Tree: tree, Username: username, Home: home, CWD: home,
 		Env: map[string]string{
-			"HOME": home, "USER": username, "LOGNAME": username, "SHELL": "/bin/bash",
+			"HOME": home, "PWD": home, "USER": username, "LOGNAME": username, "SHELL": "/bin/bash",
 			"PATH": "/usr/local/bin:/usr/bin:/bin", "HOSTNAME": scene.Hostname, "LANG": "C.UTF-8",
 		},
 		ChannelID: id, Retrieve: retrieve, pidValue: shellPID(id),
@@ -628,6 +629,9 @@ func (value *Shell) Execute(ctx context.Context, command string) CommandResult {
 		value.Status = 2
 		return CommandResult{Stderr: "bash: syntax error\n", Status: 2}
 	}
+	if len(tokens) == 0 {
+		return CommandResult{Status: startStatus}
+	}
 	groups := [][]token{}
 	separators := []string{}
 	current := []token{}
@@ -678,6 +682,7 @@ func (value *Shell) Execute(ctx context.Context, command string) CommandResult {
 				return CommandResult{Stderr: "bash: expansion limit reached\n", Status: 2}
 			}
 			if errors.Is(runErr, errArithmetic) {
+				value.Status = 1
 				return CommandResult{Stderr: "bash: arithmetic error\n", Status: 1}
 			}
 			return CommandResult{Stderr: "bash: syntax error\n", Status: 2}
@@ -834,6 +839,12 @@ func (value *Shell) run(ctx context.Context, args []string, incoming string) (Co
 		}
 		return value.Retrieve(ctx, args)
 	}
+	if len(rest) == 1 && rest[0] == "--help" {
+		switch name {
+		case "cat", "head", "tail", "wc", "ls", "pwd", "cd", "exit":
+			return shellHelp([]string{name}), nil
+		}
+	}
 	switch name {
 	case "ssh", "scp", "nc", "ncat", "ping", "dig", "ftp", "tftp":
 		return CommandResult{Stderr: name + ": Network is unreachable\n", Status: 1}, nil
@@ -846,19 +857,44 @@ func (value *Shell) run(ctx context.Context, args []string, incoming string) (Co
 	case "exit":
 		status := value.Status
 		if len(rest) > 0 {
-			if parsed, err := strconv.Atoi(rest[0]); err == nil {
-				status = parsed % 256
-				if status < 0 {
-					status += 256
-				}
+			parsed, err := strconv.ParseInt(rest[0], 10, 64)
+			if err != nil {
+				return CommandResult{Stderr: "bash: exit: numeric argument required\n", Status: 2, Close: true}, nil
 			}
+			if len(rest) > 1 {
+				return CommandResult{Stderr: "bash: exit: too many arguments\n", Status: 1}, nil
+			}
+			status = int(uint8(parsed))
 		}
 		return CommandResult{Status: status, Close: true}, nil
 	case "pwd":
+		for _, option := range rest {
+			if option != "-L" && option != "-P" && option != "--" {
+				return toolError("pwd", "expected -L or -P"), nil
+			}
+		}
 		return CommandResult{Stdout: value.CWD + "\n"}, nil
 	case "cd":
+		for len(rest) > 0 && (rest[0] == "-L" || rest[0] == "-P") {
+			rest = rest[1:]
+		}
+		if len(rest) > 0 && rest[0] == "--" {
+			rest = rest[1:]
+		}
+		if len(rest) > 1 {
+			return CommandResult{Status: 1, Stderr: "cd: too many arguments\n"}, nil
+		}
 		target := value.Home
-		if len(rest) > 0 {
+		previous := len(rest) == 1 && rest[0] == "-"
+		if previous {
+			if value.Env["OLDPWD"] == "" {
+				return CommandResult{Status: 1, Stderr: "cd: OLDPWD not set\n"}, nil
+			}
+			target = value.Resolve(value.Env["OLDPWD"])
+		} else if len(rest) > 0 {
+			if rest[0] == "" {
+				return CommandResult{}, errNotExist
+			}
 			target = value.Resolve(rest[0])
 		}
 		if !value.Tree.Dirs[target] {
@@ -870,10 +906,20 @@ func (value *Shell) run(ctx context.Context, args []string, incoming string) (Co
 		if len(target) > CWDBytes {
 			return CommandResult{Stderr: "cd: directory byte limit reached\n", Status: 1}, nil
 		}
-		if err := value.setEnv("PWD", target); err != nil {
-			return CommandResult{Stderr: "cd: " + err.Error() + "\n", Status: 1}, nil
+		// Validate both variables as a single state change under the existing
+		// per-shell environment quota, including when swapping long paths.
+		next := *value
+		next.Env = maps.Clone(value.Env)
+		delete(next.Env, "PWD")
+		for _, change := range [][2]string{{"OLDPWD", value.CWD}, {"PWD", target}} {
+			if err := next.setEnv(change[0], change[1]); err != nil {
+				return CommandResult{Stderr: "cd: " + err.Error() + "\n", Status: 1}, nil
+			}
 		}
-		value.CWD = target
+		value.CWD, value.Env = target, next.Env
+		if previous {
+			return CommandResult{Stdout: target + "\n"}, nil
+		}
 		return CommandResult{}, nil
 	case "hostname":
 		return CommandResult{Stdout: value.Persona.Hostname + "\n"}, nil
@@ -999,51 +1045,8 @@ func (value *Shell) run(ctx context.Context, args []string, incoming string) (Co
 		return CommandResult{}, nil
 	case "ls":
 		return value.ls(rest), nil
-	case "cat":
-		var output strings.Builder
-		if len(rest) == 0 {
-			output.WriteString(incoming)
-		}
-		for _, item := range rest {
-			if strings.HasPrefix(item, "-") {
-				continue
-			}
-			text, err := value.Tree.Read(value.Resolve(item))
-			if err != nil {
-				return value.fileError("cat", err), nil
-			}
-			output.WriteString(text)
-		}
-		return CommandResult{Stdout: output.String()}, nil
-	case "head", "tail":
-		count := 10
-		files := []string{}
-		for i := 0; i < len(rest); i++ {
-			if rest[i] == "-n" && i+1 < len(rest) {
-				count, _ = strconv.Atoi(rest[i+1])
-				i++
-			} else if !strings.HasPrefix(rest[i], "-") {
-				files = append(files, rest[i])
-			}
-		}
-		text := incoming
-		if len(files) > 0 {
-			var err error
-			text, err = value.Tree.Read(value.Resolve(files[0]))
-			if err != nil {
-				return value.fileError(name, err), nil
-			}
-		}
-		lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-		if count < 0 {
-			count = 0
-		}
-		if name == "tail" && count < len(lines) {
-			lines = lines[len(lines)-count:]
-		} else if name == "head" && count < len(lines) {
-			lines = lines[:count]
-		}
-		return CommandResult{Stdout: strings.Join(lines, "\n") + "\n"}, nil
+	case "cat", "head", "tail", "wc":
+		return value.readCommand(name, rest, incoming), nil
 	case "grep":
 		return value.grep(rest, incoming), nil
 	case "awk":
@@ -1052,16 +1055,6 @@ func (value *Shell) run(ctx context.Context, args []string, incoming string) (Co
 		return value.sed(rest, incoming), nil
 	case "uptime":
 		return value.uptime(rest), nil
-	case "wc":
-		count := len(incoming)
-		if contains(rest, "-l") {
-			count = strings.Count(incoming, "\n")
-		} else if contains(rest, "-w") {
-			count = len(strings.Fields(incoming))
-		} else if !contains(rest, "-c") {
-			return CommandResult{Stdout: fmt.Sprintf("%d %d %d\n", strings.Count(incoming, "\n"), len(strings.Fields(incoming)), len(incoming))}, nil
-		}
-		return CommandResult{Stdout: strconv.Itoa(count) + "\n"}, nil
 	case "touch", "mkdir", "rm":
 		return value.filesystem(name, rest), nil
 	case "find":
@@ -1086,18 +1079,34 @@ func (value *Shell) run(ctx context.Context, args []string, incoming string) (Co
 		}
 		return CommandResult{Stdout: found + "\n"}, nil
 	case "help":
-		return CommandResult{Stdout: "GNU bash, version 5.2.15(1)-release (x86_64-pc-linux-gnu)\ncd  date  echo  exit  export  false  printf  pwd  true  which\n"}, nil
+		return shellHelp(rest), nil
 	default:
 		return CommandResult{Stderr: "bash: " + name + ": command not found\n", Status: 127}, nil
 	}
 }
 func (value *Shell) ls(args []string) CommandResult {
 	targets := []string{}
-	showAll, long := false, false
+	showAll, long, single, directory, endOptions := false, false, false, false, false
 	for _, item := range args {
-		if strings.HasPrefix(item, "-") {
-			showAll = showAll || strings.Contains(item, "a")
-			long = long || strings.Contains(item, "l")
+		if !endOptions && item == "--" {
+			endOptions = true
+			continue
+		}
+		if !endOptions && strings.HasPrefix(item, "-") && item != "-" {
+			for _, option := range item[1:] {
+				switch option {
+				case 'a', 'A':
+					showAll = true
+				case '1':
+					single, long = true, false
+				case 'l':
+					long = true
+				case 'd':
+					directory = true
+				default:
+					return toolError("ls", "unsupported option")
+				}
+			}
 		} else {
 			targets = append(targets, item)
 		}
@@ -1105,22 +1114,26 @@ func (value *Shell) ls(args []string) CommandResult {
 	if len(targets) == 0 {
 		targets = []string{"."}
 	}
-	var output strings.Builder
+	output := toolOutput{fileBuffer: true}
 	writeLong := func(file, name string) {
 		mode := "-rw-r--r--"
 		size := len(value.Tree.Files[file])
 		if value.Tree.Dirs[file] {
 			mode, size = "drwxr-xr-x", 0
 		}
-		output.WriteString(mode + " 1 " + value.Username + " " + value.Username + " " + strconv.Itoa(size) + " Nov 24 00:00 " + name + "\n")
+		output.write(mode + " 1 " + value.Username + " " + value.Username + " " + strconv.Itoa(size) + " Nov 24 00:00 " + name + "\n")
 	}
 	for index, target := range targets {
 		resolved := value.Resolve(target)
-		if _, ok := value.Tree.Files[resolved]; ok {
+		if _, ok := value.Tree.Files[resolved]; ok || (directory && value.Tree.Dirs[resolved]) {
+			display := path.Base(resolved)
+			if directory {
+				display = target
+			}
 			if long {
-				writeLong(resolved, path.Base(resolved))
+				writeLong(resolved, display)
 			} else {
-				output.WriteString(path.Base(resolved) + "\n")
+				output.write(display + "\n")
 			}
 			continue
 		}
@@ -1141,22 +1154,26 @@ func (value *Shell) ls(args []string) CommandResult {
 		sort.Strings(names)
 		if len(targets) > 1 {
 			if index > 0 {
-				output.WriteString("\n")
+				output.write("\n")
 			}
-			output.WriteString(resolved + ":\n")
+			output.write(resolved + ":\n")
 		}
+		shown := false
 		for _, item := range names {
 			if !showAll && strings.HasPrefix(item, ".") {
 				continue
 			}
+			shown = true
 			if long {
 				writeLong(path.Join(resolved, item), item)
+			} else if single {
+				output.write(item + "\n")
 			} else {
-				output.WriteString(item + "  ")
+				output.write(item + "  ")
 			}
 		}
-		if !long && len(names) > 0 {
-			output.WriteString("\n")
+		if !long && !single && shown {
+			output.write("\n")
 		}
 	}
 	return CommandResult{Stdout: output.String()}
