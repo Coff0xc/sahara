@@ -74,7 +74,7 @@ func TestCutoverSeparatesLabReadingsFromSiteAcceptance(t *testing.T) {
 	register := analystTestRegister(t, plan.Build)
 	policy.AllocationSHA256 = register.AllocationSHA256()
 	policy.BinarySHA256 = strings.Repeat("b", 64)
-	field := &SiteEvidence{Version: 1, Scope: "site", Site: plan.Environment, Commit: plan.Build, BinarySHA256: policy.BinarySHA256, Schema: 22, Status: "verified", Checks: map[string]FieldCheck{}}
+	field := &SiteEvidence{Version: 1, Scope: "site", Site: plan.Environment, Commit: plan.Build, BinarySHA256: policy.BinarySHA256, Schema: 23, Status: "verified", Checks: map[string]FieldCheck{}}
 	for i, name := range []string{"independent_storage", "power_loss", "production_wan"} {
 		field.Checks[name] = FieldCheck{Status: "verified", ManifestSHA256: new(strings.Repeat(string(rune('a'+i)), 64)), BurstCount: 10500, P99MS: new(500), Queued: 10000, RTOMS: 150000, ActiveMS: 90000}
 	}

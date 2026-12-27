@@ -65,10 +65,10 @@ def run(root, *trust):
 @pytest.fixture(scope="module")
 def baseline(tmp_path_factory):
     path = tmp_path_factory.mktemp("site-seed") / "control.db"
-    # A minimal, synthetic set of the schema-22 relations the verifier reads.
+    # A minimal, synthetic set of the schema-23 relations the verifier reads.
     with sqlite3.connect(path) as db:
         db.executescript("""
-            PRAGMA user_version=22;
+            PRAGMA user_version=23;
             CREATE TABLE sessions (id TEXT PRIMARY KEY);
             CREATE TABLE events (id TEXT PRIMARY KEY,session_id TEXT REFERENCES sessions(id));
             CREATE TABLE audit (id INTEGER PRIMARY KEY);
@@ -93,6 +93,9 @@ def baseline(tmp_path_factory):
             CREATE TABLE credential_links (event_id);
             CREATE TABLE investigation_cases (id);
             CREATE TABLE investigation_case_advisory_reviews (id);
+            CREATE TABLE investigation_case_assignments (case_id);
+            CREATE TABLE investigation_case_assignment_history (case_id);
+            CREATE TABLE evidence_access_requests (id);
             INSERT INTO audit VALUES(1);
             INSERT INTO nodes VALUES('node');
             WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM s WHERE i<100000)
@@ -227,7 +230,7 @@ def case(folder, baseline):
         {
             "audit_entries": 1,
             "audit_key_exercised": True,
-            "schema": 22,
+            "schema": 23,
             "retained_events": 126_501,
             "encrypted_evidence": 126_501,
             "ssh_lifecycle_evidence": 0,
@@ -243,7 +246,7 @@ def case(folder, baseline):
         **facts,
         **IDENTITY,
         "version": 1,
-        "schema": 22,
+        "schema": 23,
         "scenario": kind,
         "reviewer": "auditor",
         "operator": "collector",
@@ -449,11 +452,11 @@ def test_site_requires_a_matching_seed_and_complete_offline_verification(
         db.rollback()
         db.execute("UPDATE event_evidence SET node_id='absent' WHERE event_id='seed-000001'")
         with pytest.raises(ValueError):
-            module["check_control"](db, 22)
+            module["check_control"](db, 23)
         db.rollback()
         db.execute("DROP TABLE recovery_pair")
         with pytest.raises(ValueError):
-            module["check_control"](db, 22)
+            module["check_control"](db, 23)
     db.close()
 
 

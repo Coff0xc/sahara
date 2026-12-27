@@ -57,6 +57,9 @@ CONTROL_TABLES = {
     "credential_links",
     "investigation_cases",
     "investigation_case_advisory_reviews",
+    "investigation_case_assignments",
+    "investigation_case_assignment_history",
+    "evidence_access_requests",
 }
 
 
@@ -97,7 +100,7 @@ def template():
             "manifest.json": {
                 **dict.fromkeys(MANIFEST_FIELDS),
                 "version": 1,
-                "schema": 22,
+                "schema": 23,
                 "scope": "site",
                 "scenario": name,
                 "files": dict.fromkeys((*COMMON, *exhibits)),
@@ -212,7 +215,7 @@ def verify_review(folder, raw, result, trust):
 def check_manifest(m, identity, scenario):
     require(set(m) == set(MANIFEST_FIELDS))
     require(all(m[k] == v for k, v in identity.items()))
-    require(integer(m["version"]) == 1 and integer(m["schema"]) == 22)
+    require(integer(m["version"]) == 1 and integer(m["schema"]) == 23)
     require(m["scope"] == "site" and m["scenario"] == scenario)
     require(canonical_id(m["run_id"]))
     require(alias(m["reviewer"]) and alias(m["operator"]) and m["operator"] != m["reviewer"])
@@ -338,8 +341,8 @@ def check_traffic(t, m, receipts):
 
 
 def check_control(db, schema):
-    """Check the schema-22 relations used by the release verifier and the ledger."""
-    require(schema == 22)
+    """Check the schema-23 relations used by the release verifier and the ledger."""
+    require(schema == 23)
     tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
     require(CONTROL_TABLES <= tables)
     for table, expected in (
@@ -406,7 +409,7 @@ def check_verification(v):
     require(set(v) == VERIFICATION_FIELDS and v["audit_key_exercised"] is True)
     for field in VERIFICATION_FIELDS - {"audit_key_exercised"}:
         integer(v[field])
-    require(v["schema"] == 22 and v["audit_entries"] > 0)
+    require(v["schema"] == 23 and v["audit_entries"] > 0)
     require(v["retained_events"] == v["encrypted_evidence"] >= SESSIONS)
 
 
@@ -541,7 +544,7 @@ def evaluate(args):
         "version": 1,
         "scope": "site",
         **identity,
-        "schema": 22,
+        "schema": 23,
         "status": status,
         "checks": checks,
     }

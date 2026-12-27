@@ -34,7 +34,7 @@ type FieldCheck struct {
 
 func (s SiteEvidence) validate(plan Plan, policy CutoverPolicy) error {
 	if s.Version != 1 || s.Scope != "site" || s.Site != plan.Environment || s.Commit != plan.Build ||
-		!sha256Pattern.MatchString(s.BinarySHA256) || s.BinarySHA256 != policy.BinarySHA256 || s.Schema != 22 || len(s.Checks) != 3 {
+		!sha256Pattern.MatchString(s.BinarySHA256) || s.BinarySHA256 != policy.BinarySHA256 || s.Schema != 23 || len(s.Checks) != 3 {
 		return errors.New("site verification does not match candidate, schema, site or required scenarios")
 	}
 	overall := "verified"

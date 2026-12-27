@@ -21,12 +21,13 @@ import (
 	"github.com/Coff0xc/sahara/internal/canonical"
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = 22
+const SchemaVersion = 23
 
 const schema = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -181,13 +182,11 @@ func openStore(ctx context.Context, path, auditKey string, staged bool) (*Store,
 	if strings.TrimSpace(path) == "" || auditKey == "" {
 		return nil, errors.New("database path and audit key are required")
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.Chmod(filepath.Dir(path), 0o700); err != nil {
+	if err := privatefile.EnsureStateDatabase(path); err != nil {
 		return nil, err
 	}
 	query := url.Values{}
+	query.Set("mode", "rw")
 	query.Add("_pragma", "foreign_keys(ON)")
 	query.Add("_pragma", "busy_timeout(5000)")
 	query.Add("_pragma", "journal_mode(WAL)")
@@ -216,10 +215,6 @@ func openStore(ctx context.Context, path, auditKey string, staged bool) (*Store,
 	if err := value.prepareObservations(ctx); err != nil {
 		db.Close()
 		return nil, err
-	}
-	if chmodErr := os.Chmod(path, 0o600); chmodErr != nil {
-		value.DB.Close()
-		return nil, chmodErr
 	}
 	return value, nil
 }
@@ -350,6 +345,9 @@ func (value *Store) initialize(ctx context.Context, staged bool) error {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, handoffSchema+riskSchema+scenarioWorkflowSchema+notificationPolicySchema+credentialSchema+handoffRevocationSchema+caseSchema+caseAdvisoryReviewSchema); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, caseAssignmentSchema+evidenceAccessSchema); err != nil {
 			return err
 		}
 		// UNIQUE(session_id,seq) already provides an identical ordered index.
@@ -498,6 +496,10 @@ func (value *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 	return nil
 }
 func (value *Store) Audit(ctx context.Context, tx *sql.Tx, action string, detail map[string]any) error {
+	detail = attributedDetails(ctx, detail)
+	if err := bindEvidenceApproval(ctx, tx, action, detail); err != nil {
+		return err
+	}
 	body, err := canonical.Marshal(detail)
 	if err != nil {
 		return err
@@ -983,7 +985,11 @@ func (value *Store) AuditEntries(ctx context.Context) ([]map[string]any, error) 
 }
 
 func (value *Store) VerifyAudit(ctx context.Context) (bool, error) {
-	rows, err := value.DB.QueryContext(ctx, "SELECT id,created,action,detail,previous,hash FROM audit ORDER BY id")
+	return value.verifyAudit(ctx, value.DB)
+}
+
+func (value *Store) verifyAudit(ctx context.Context, source auditSource) (bool, error) {
+	rows, err := source.QueryContext(ctx, "SELECT id,created,action,detail,previous,hash FROM audit ORDER BY id")
 	if err != nil {
 		return false, err
 	}
@@ -1013,50 +1019,14 @@ func (value *Store) VerifyAudit(ctx context.Context) (bool, error) {
 
 func (value *Store) Prune(ctx context.Context, days int) (int, error) {
 	removed := 0
-	cutoff := model.Epoch(time.Now()) - float64(days*86400)
 	err := value.Write(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, "DELETE FROM events WHERE created<?", cutoff)
+		counts, err := deleteExpired(ctx, tx, time.Now().UTC(), days)
 		if err != nil {
 			return err
 		}
-		count, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		removed = int(count)
-		agentResult, err := tx.ExecContext(ctx, "DELETE FROM agent_events WHERE created<?", cutoff)
-		if err != nil {
-			return err
-		}
-		agentRemoved, err := agentResult.RowsAffected()
-		if err != nil {
-			return err
-		}
-		sshResult, err := tx.ExecContext(ctx, "DELETE FROM ssh_lifecycle WHERE created<?", cutoff)
-		if err != nil {
-			return err
-		}
-		sshRemoved, err := sshResult.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM ssh_connections WHERE NOT EXISTS (SELECT 1 FROM ssh_lifecycle l WHERE l.connection_id=ssh_connections.id)"); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE last_seen<?", cutoff); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM budget WHERE day<date('now','-2 days')"); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM notification_deliveries WHERE updated<? AND status IN ('delivered','canceled','retracted')", cutoff); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM notification_events WHERE created<? AND NOT EXISTS (SELECT 1 FROM notification_deliveries WHERE event_id=notification_events.id)", cutoff); err != nil {
-			return err
-		}
-		if removed > 0 || agentRemoved > 0 || sshRemoved > 0 {
-			return value.Audit(ctx, tx, "retention_pruned", map[string]any{"events": removed, "agent_events": agentRemoved, "ssh_lifecycle": sshRemoved})
+		removed = int(counts["events"])
+		if removed > 0 || counts["agent_events"] > 0 || counts["ssh_lifecycle"] > 0 {
+			return value.Audit(ctx, tx, "retention_pruned", map[string]any{"events": removed, "agent_events": counts["agent_events"], "ssh_lifecycle": counts["ssh_lifecycle"]})
 		}
 		return nil
 	})
@@ -1094,18 +1064,29 @@ func (value *Store) ExportRows(ctx context.Context, limit int) ([]map[string]any
 }
 
 func (value *Store) Backup(ctx context.Context, destination string) error {
-	if _, err := os.Stat(destination); err == nil {
+	if _, err := os.Lstat(destination); err == nil {
 		return os.ErrExist
-	}
-	if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	escaped := strings.ReplaceAll(filepath.ToSlash(destination), "'", "''")
-	_, err := value.DB.ExecContext(ctx, "VACUUM INTO '"+escaped+"'")
-	if err == nil {
-		err = os.Chmod(destination, 0o600)
+	parent := filepath.Dir(destination)
+	if err := privatefile.MkdirAll(parent); err != nil {
+		return err
 	}
-	return err
+	stage, err := privatefile.MkdirTemp(parent, ".backup-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	snapshot := filepath.Join(stage, "snapshot.db")
+	if _, err := value.DB.ExecContext(ctx, "VACUUM INTO ?", filepath.ToSlash(snapshot)); err != nil {
+		return err
+	}
+	if err := os.Chmod(snapshot, 0o600); err != nil {
+		return err
+	}
+	// Publish only the finished snapshot and never replace a concurrent backup.
+	return privatefile.Publish(snapshot, destination)
 }
 
 func SortUniqueStrings(values []string) []string {

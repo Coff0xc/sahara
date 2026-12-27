@@ -1,0 +1,60 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+// CheckControlUpgradeLayout is intentionally narrower than Open. Standalone
+// rehearsal supports the stock 22 layout and exactly its stock 23 successor.
+// Never apply DDL supplied by an old database to the reference schema.
+func CheckControlUpgradeLayout(ctx context.Context, db *sql.DB, version int) error {
+	unsupported := errors.New("control database does not have the stock standalone upgrade layout")
+	var actual int
+	if SchemaVersion != 23 || (version != 22 && version != 23) ||
+		db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&actual) != nil || actual != version {
+		return unsupported
+	}
+	reference, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		return unsupported
+	}
+	defer reference.Close()
+	reference.SetMaxOpenConns(1)
+	if err := (&Store{DB: reference}).initialize(ctx, false); err != nil {
+		return unsupported
+	}
+
+	// This covers indexes (including implicit ones), triggers and views, not
+	// just column names. Exclude the three new tables *and their indexes*
+	// on the trusted side only. Extra objects in a mixed layout must fail.
+	const objects = `SELECT type,name,tbl_name,coalesce(sql,'') FROM sqlite_schema`
+	const order = " ORDER BY type,name"
+	expected := objects
+	if version == 22 {
+		expected += ` WHERE tbl_name NOT IN
+('investigation_case_assignments','investigation_case_assignment_history','evidence_access_requests')`
+	}
+	want, err := reference.QueryContext(ctx, expected+order)
+	if err != nil {
+		return unsupported
+	}
+	defer want.Close()
+	have, err := db.QueryContext(ctx, objects+order)
+	if err != nil {
+		return unsupported
+	}
+	defer have.Close()
+	for want.Next() {
+		var left, right [4]string
+		if !have.Next() || want.Scan(&left[0], &left[1], &left[2], &left[3]) != nil ||
+			have.Scan(&right[0], &right[1], &right[2], &right[3]) != nil || left != right {
+			return unsupported
+		}
+	}
+	if have.Next() || have.Err() != nil || want.Err() != nil {
+		return unsupported
+	}
+	return nil
+}

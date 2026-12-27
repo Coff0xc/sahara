@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -384,7 +383,16 @@ func TestSourceRulesLegacyReleaseRefusesKeyringSchema(t *testing.T) {
 	if binary == "" {
 		t.Skip("set SAHARA_LEGACY_BINARY to a schema-7 release executable for rollback verification")
 	}
-	ctx := context.Background()
+	absolute, err := filepath.Abs(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkOlderReleaseRefusal(t, absolute, 7)
+}
+
+func checkOlderReleaseRefusal(t *testing.T, binary string, version int) {
+	t.Helper()
+	ctx := t.Context()
 	value := sourceRuleStore(t)
 	source := strings.Repeat("a", 32)
 	session := sourceRuleSession(t, value, "edge-01", "http", "automation", 1, source)
@@ -396,23 +404,7 @@ func TestSourceRulesLegacyReleaseRefusesKeyringSchema(t *testing.T) {
 	if err := value.Close(); err != nil {
 		t.Fatal(err)
 	}
-	processCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	command := exec.CommandContext(processCtx, binary, "verify-audit", "--state-dir", filepath.Dir(path))
-	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(strings.ToUpper(entry), "TRAP_") {
-			command.Env = append(command.Env, entry)
-		}
-	}
-	command.Env = append(command.Env, "TRAP_ADMIN_TOKEN="+strings.Repeat("a", 48), "TRAP_SENSOR_TOKEN="+strings.Repeat("s", 48),
-		"TRAP_PRIVACY_KEY="+strings.Repeat("p", 48), "TRAP_AUDIT_KEY="+strings.Repeat("u", 48))
-	output, err := command.CombinedOutput()
-	if err == nil {
-		t.Fatalf("legacy release accepted schema 8: %s", output)
-	}
-	if !strings.Contains(string(output), "unsupported database schema") {
-		t.Fatalf("legacy release failed for an unrelated reason: %v %s", err, output)
-	}
+	checkOlderDatabase(t, binary, path, version)
 	reopened, err := Open(ctx, path, strings.Repeat("u", 48))
 	if err != nil {
 		t.Fatal(err)
