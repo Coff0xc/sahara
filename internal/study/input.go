@@ -89,7 +89,8 @@ func decode[T any](raw []byte) (result T, err error) {
 // Scenario names are map keys and are checked separately by AssessCutover.
 func validateEvidenceFields(record any, raw []byte) error {
 	switch record.(type) {
-	case AnalystResult, Observation, RecoveryEvidence, Label, Prediction, Report, CutoverPolicy:
+	case AnalystResult, Observation, RecoveryEvidence, Label, Prediction, Report, CutoverPolicy,
+		AttemptPlan, BenchmarkAttempt, BenchmarkCatalog:
 	default:
 		return nil
 	}
@@ -98,6 +99,8 @@ func validateEvidenceFields(record any, raw []byte) error {
 		return err
 	}
 	switch record.(type) {
+	case BenchmarkCatalog:
+		return validateBenchmarkFields(fields)
 	case Report:
 		return validateRiskFields(fields["cells"])
 	case AnalystResult:
@@ -131,6 +134,33 @@ func validateEvidenceFields(record any, raw []byte) error {
 		}
 	}
 	return err
+}
+
+func validateBenchmarkFields(fields map[string]json.RawMessage) error {
+	if _, err := evidenceObject(fields["envelope"]); err != nil {
+		return err
+	}
+	for _, key := range []string{"tasks", "variants"} {
+		var items []json.RawMessage
+		if err := json.Unmarshal(fields[key], &items); err != nil || items == nil {
+			return errors.New("expected benchmark registration arrays")
+		}
+		for _, item := range items {
+			row, err := evidenceObject(item)
+			if err != nil {
+				return err
+			}
+			if key == "tasks" {
+				if _, err := evidenceObject(row["definition"]); err != nil {
+					return err
+				}
+				if _, err := evidenceObject(row["provenance"]); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func evidenceObject(raw []byte) (map[string]json.RawMessage, error) {

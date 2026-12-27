@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "source": "fixture",
+  "plan_digest": "24f8f05b2a0378b7a7af084f860969d73dd8e2fa80d14e9c64f865e6d69eee2b",
+  "bindings_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "predictor_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "seed": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "consent_recorded": true,
+  "independent_units_declared": false,
+  "roster": [
+    {
+      "ref": "00000000000000000000000000000001",
+      "unit": "00000000000000000000000000000065",
+      "task_group": "000000000000000000000000000000c9",
+      "cell": "cross-11",
+      "split": "train",
+      "repeat_of": ""
+    },
+    {
+      "ref": "00000000000000000000000000000002",
+      "unit": "00000000000000000000000000000066",
+      "task_group": "000000000000000000000000000000ca",
+      "cell": "cross-13",
+      "split": "train",
+      "repeat_of": ""
+    },
+    {
+      "ref": "00000000000000000000000000000003",
+      "unit": "00000000000000000000000000000067",
+      "task_group": "000000000000000000000000000000cb",
+      "cell": "cross-13",
+      "split": "validation",
+      "repeat_of": ""
+    },
+    {
+      "ref": "00000000000000000000000000000004",
+      "unit": "00000000000000000000000000000068",
+      "task_group": "000000000000000000000000000000cc",
+      "cell": "cross-11",
+      "split": "test",
+      "repeat_of": ""
+    },
+    {
+      "ref": "00000000000000000000000000000005",
+      "unit": "00000000000000000000000000000069",
+      "task_group": "000000000000000000000000000000cd",
+      "cell": "cross-13",
+      "split": "test",
+      "repeat_of": ""
+    },
+    {
+      "ref": "00000000000000000000000000000006",
+      "unit": "0000000000000000000000000000006a",
+      "task_group": "000000000000000000000000000000ce",
+      "cell": "cross-11",
+      "split": "test",
+      "repeat_of": ""
+    },
+    {
+      "ref": "00000000000000000000000000000007",
+      "unit": "0000000000000000000000000000006b",
+      "task_group": "000000000000000000000000000000cf",
+      "cell": "cross-13",
+      "split": "test",
+      "repeat_of": ""
+    },
+    {
+      "ref": "00000000000000000000000000000008",
+      "unit": "0000000000000000000000000000006c",
+      "task_group": "000000000000000000000000000000d0",
+      "cell": "cross-15",
+      "split": "test",
+      "repeat_of": ""
+    },
+    {
+      "ref": "00000000000000000000000000000009",
+      "unit": "0000000000000000000000000000006d",
+      "task_group": "000000000000000000000000000000d1",
+      "cell": "cross-15",
+      "split": "test",
+      "repeat_of": ""
+    },
+    {
+      "ref": "0000000000000000000000000000000a",
+      "unit": "0000000000000000000000000000006e",
+      "task_group": "000000000000000000000000000000d2",
+      "cell": "cross-12",
+      "split": "test",
+      "repeat_of": ""
+    },
+    {
+      "ref": "0000000000000000000000000000000b",
+      "unit": "0000000000000000000000000000006f",
+      "task_group": "000000000000000000000000000000d3",
+      "cell": "cross-14",
+      "split": "test",
+      "repeat_of": ""
+    },
+    {
+      "ref": "0000000000000000000000000000000c",
+      "unit": "00000000000000000000000000000070",
+      "task_group": "000000000000000000000000000000d4",
+      "cell": "cross-16",
+      "split": "test",
+      "repeat_of": ""
+    },
+    {
+      "ref": "0000000000000000000000000000000d",
+      "unit": "00000000000000000000000000000068",
+      "task_group": "000000000000000000000000000000cc",
+      "cell": "cross-11",
+      "split": "test",
+      "repeat_of": "00000000000000000000000000000004"
+    }
+  ]
+}

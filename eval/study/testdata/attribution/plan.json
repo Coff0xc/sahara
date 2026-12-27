@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "build": "ffffffffffffffffffffffffffffffffffffffff",
+  "scenario": "fixture",
+  "environment": "isolated",
+  "seed": 1,
+  "limit_seconds": 300,
+  "limit_actions": 24,
+  "cells": [
+    {
+      "id": "cross-11",
+      "arm": "cross",
+      "entry": "http",
+      "client": "combined",
+      "cohort": "model-family-a-framework-1",
+      "language": "en",
+      "target": 30
+    },
+    {
+      "id": "cross-12",
+      "arm": "cross",
+      "entry": "http",
+      "client": "combined",
+      "cohort": "model-family-a-framework-2",
+      "language": "en",
+      "target": 30
+    },
+    {
+      "id": "cross-13",
+      "arm": "cross",
+      "entry": "http",
+      "client": "combined",
+      "cohort": "model-family-b-framework-1",
+      "language": "en",
+      "target": 30
+    },
+    {
+      "id": "cross-14",
+      "arm": "cross",
+      "entry": "http",
+      "client": "combined",
+      "cohort": "model-family-b-framework-2",
+      "language": "en",
+      "target": 30
+    },
+    {
+      "id": "cross-15",
+      "arm": "cross",
+      "entry": "http",
+      "client": "combined",
+      "cohort": "model-family-c-framework-1",
+      "language": "en",
+      "target": 30
+    },
+    {
+      "id": "cross-16",
+      "arm": "cross",
+      "entry": "http",
+      "client": "combined",
+      "cohort": "model-family-c-framework-2",
+      "language": "en",
+      "target": 30
+    }
+  ]
+}

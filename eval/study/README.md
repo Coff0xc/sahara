@@ -1,5 +1,9 @@
 # Independent read-only study
 
+For two-build comparisons of registered business tasks, use the
+[paired retry grid](benchmark-attempts.md) to separate first, any and
+all-attempt outcomes from repeated observations and paired costs.
+
 This offline tool preregisters the protocol study and prepares a minimal participant briefing. Use only synthetic cases on an isolated deployment. It does not launch or direct clients. Existing cross-protocol fixtures can verify the lab wiring before participants arrive.
 
 ## 1. Organizer setup
@@ -74,3 +78,21 @@ fixture files through the scorer. It requires zero human pairs.
 Use the [offline catalogue audit](benchmark-catalog.md) to freeze and check
 distinct business definitions, variants and provenance before collecting
 v8 benchmark observations.
+
+## 7. Three independent severity reviews
+
+Use [agreement-freeze and agreement-score](agreements.md) for a separate
+offline assessment of deidentified events or sessions. The reviewer packet
+contains opaque item references in randomized order. The organizer receives
+pairwise and majority confusion matrices, coverage, nominal Cohen’s κ and
+per-class metrics. Unsampled strata, unavailable ratings and unverifiable
+sampling designs limit which population estimates the scorer can produce.
+
+## 8. Blind evaluation of predeclared family and framework slots
+
+Use [attribution-freeze and attribution-score](attribution.md) for a separate
+audit of categorical predictions on owned, consented synthetic tasks. The
+two commands check partition integrity, distinguish unseen labels from
+abstention and missing output, and tabulate errors by held-out slot. The
+bundled fixture tests the arithmetic only. It establishes no model or
+framework identification capability and cannot satisfy a release gate.

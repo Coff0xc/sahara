@@ -20,8 +20,9 @@ func main() {
 }
 
 func run(args []string, stdout io.Writer) error {
+	const usage = "expected plan, packet, inventory, score, cutover, benchmark-catalog, benchmark-attempts, analyst-packet, analyst-score, agreement-freeze, agreement-score, attribution-freeze or attribution-score"
 	if len(args) == 0 {
-		return errors.New("expected plan, packet, inventory, score, cutover, benchmark-catalog, analyst-packet or analyst-score")
+		return errors.New(usage)
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	out := json.NewEncoder(stdout)
@@ -41,6 +42,10 @@ func run(args []string, stdout io.Writer) error {
 		return out.Encode(plan)
 	}
 	switch args[0] {
+	case "attribution-freeze", "attribution-score":
+		return runAttribution(flags, args[1:], out)
+	case "agreement-freeze", "agreement-score":
+		return runAgreement(flags, args[1:], out)
 	case "analyst-packet", "analyst-score":
 		return runAnalyst(flags, args, stdout)
 	case "score":
@@ -49,6 +54,8 @@ func run(args []string, stdout io.Writer) error {
 		return runCutover(flags, args[1:], out)
 	case "benchmark-catalog":
 		return runBenchmarkCatalog(flags, args[1:], out)
+	case "benchmark-attempts":
+		return runBenchmarkAttempts(flags, args[1:], out)
 	}
 	planFile := flags.String("plan", "", "operator-only preregistration")
 	switch args[0] {
@@ -88,7 +95,7 @@ func run(args []string, stdout io.Writer) error {
 		digest, _ := plan.Digest()
 		return out.Encode(map[string]any{"plan_digest": digest, "cells": result})
 	default:
-		return errors.New("expected plan, packet, inventory, score, cutover, benchmark-catalog, analyst-packet or analyst-score")
+		return errors.New(usage)
 	}
 }
 
