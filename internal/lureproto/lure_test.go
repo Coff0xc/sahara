@@ -3,8 +3,9 @@ package lureproto
 import (
 	"bufio"
 	"context"
-	"encoding/base64"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -17,30 +18,13 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/engine"
+	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/fernet"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/Coff0xc/sahara/internal/sensor"
 	"github.com/Coff0xc/sahara/internal/store"
 )
-
-func TestSMTPPlainAndFTPPassMatchPlantedHashes(t *testing.T) {
-	key := "sk-sahara-" + strings.Repeat("cd", 32)
-	creds := []scenario.Credential{{
-		ID: "cred-lure-1", PlacementID: "place-ops", TokenSHA256: scenario.TokenHash(key),
-		ExpiresAt: time.Now().UTC().Add(time.Hour),
-	}}
-	user, password := decodePLAIN(base64.StdEncoding.EncodeToString([]byte("\x00deploy\x00" + key)))
-	if user != "deploy" {
-		t.Fatalf("plain user=%q", user)
-	}
-	if _, ok := scenario.MatchToken(creds, []byte(password), time.Now().UTC()); !ok {
-		t.Fatal("SMTP PLAIN password did not match planted hash")
-	}
-	if _, ok := scenario.MatchToken(creds, []byte(key), time.Now().UTC()); !ok {
-		t.Fatal("FTP PASS did not match planted hash")
-	}
-}
 
 func TestLureProtocolsMatchPlantedCredentials(t *testing.T) {
 	runtime, database := lureRuntime(t)
@@ -80,8 +64,13 @@ func TestLureUnmatchedPasswordIsNotRetained(t *testing.T) {
 	if err := database.DB.QueryRow(`SELECT sealed FROM event_evidence ORDER BY event_id DESC LIMIT 1`).Scan(&sealed); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(sealed, secret) {
-		t.Fatal("unmatched lure password was retained")
+	captured, err := evidence.Open(runtime.Config.EvidenceKey, sealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDigest := fmt.Sprintf("%x", sha256.Sum256([]byte("redis login auth=unmatched")))
+	if captured.InputSHA256 != wantDigest || captured.Summary != "redis login" || len(captured.Indicators) != 0 {
+		t.Fatal("unmatched evidence must derive only from the fixed outcome")
 	}
 }
 

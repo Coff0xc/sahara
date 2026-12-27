@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sahara synthetic status template v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "service", "version", "components"],
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 24,
+      "pattern": "^[a-z][a-z0-9-]{0,23}$",
+      "not": { "pattern": "--|-$|[^a-z0-9-]|(^|-)(login|logon|password|passwd|pass|user|username|pin|secret|token|auth|credential)(-|$)" }
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "state", "jobs", "capacity"],
+      "properties": {
+        "name": { "$ref": "#/$defs/identifier" },
+        "state": { "enum": ["ready", "maintenance", "degraded", "offline"] },
+        "jobs": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "capacity": { "type": "integer", "minimum": 1, "maximum": 10000 }
+      }
+    }
+  },
+  "properties": {
+    "schema": { "const": "sahara.status.v1" },
+    "service": { "$ref": "#/$defs/identifier" },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})$",
+      "not": { "pattern": "[^0-9.]" }
+    },
+    "components": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/component" }
+    }
+  }
+}

@@ -1,101 +1,40 @@
 package lureproto
 
-import (
-	"bufio"
-	"context"
-	"encoding/base64"
-	"net"
-	"strings"
-)
+import "github.com/Coff0xc/sahara/internal/scenario"
 
-func serveSMTP(ctx context.Context, server *Server, conn net.Conn, peer string) {
-	host := hostname(server.Runtime)
-	reader := bufio.NewReaderSize(conn, maxLine)
-	for {
-		line, err := readLine(reader)
-		if err != nil {
-			return
-		}
-		command, arg, _ := strings.Cut(line, " ")
-		switch strings.ToUpper(strings.TrimSpace(command)) {
+func (c *session) serveSMTP() error {
+	host := c.hostname()
+	greeted := false
+	return c.serveText("220 "+host+" ESMTP\r\n", func(verb, arg string) (string, bool) {
+		switch verb {
 		case "EHLO", "HELO":
-			writeString(conn, fmtBanner("250-%s\r\n250 AUTH LOGIN PLAIN\r\n", host))
-		case "AUTH":
-			mechanism, rest, _ := strings.Cut(strings.TrimSpace(arg), " ")
-			switch strings.ToUpper(mechanism) {
-			case "PLAIN":
-				user, password := decodePLAIN(rest)
-				if password == "" {
-					writeString(conn, "334 \r\n")
-					payload, err := readLine(reader)
-					if err != nil {
-						return
-					}
-					user, password = decodePLAIN(payload)
-				}
-				match, ok := matchPresented(server, password)
-				server.record(ctx, peer, "smtp", user, match, ok)
-				writeAuthReply(conn, ok)
-				return
-			case "LOGIN":
-				writeString(conn, "334 VXNlcm5hbWU6\r\n")
-				userLine, err := readLine(reader)
-				if err != nil {
-					return
-				}
-				writeString(conn, "334 UGFzc3dvcmQ6\r\n")
-				passLine, err := readLine(reader)
-				if err != nil {
-					return
-				}
-				user := decodeB64(userLine)
-				password := decodeB64(passLine)
-				match, ok := matchPresented(server, password)
-				server.record(ctx, peer, "smtp", user, match, ok)
-				writeAuthReply(conn, ok)
-				return
-			default:
-				writeString(conn, "504 Unrecognized authentication type.\r\n")
+			if arg == "" {
+				return "501 Domain required.\r\n", false
 			}
-		case "MAIL", "RCPT", "DATA", "RSET", "NOOP":
-			writeString(conn, "530 Authentication required.\r\n")
+			greeted = true
+			if verb == "EHLO" {
+				return "250-" + host + "\r\n250 HELP\r\n", false
+			}
+			return "250 " + host + "\r\n", false
+		case "HELP":
+			return "214 EHLO HELO NOOP RSET HELP QUIT\r\n", false
+		case "NOOP", "RSET":
+			return "250 OK\r\n", false
+		case "AUTH":
+			c.recordLogin("disabled", scenario.Match{})
+			return "502 Authentication disabled.\r\n", true
+		case "MAIL", "RCPT":
+			if !greeted {
+				return "503 Send EHLO or HELO first.\r\n", false
+			}
+			return "554 5.7.1 Mail service unavailable.\r\n", false
+		case "DATA", "BDAT":
+			// Never transition to a body reader, even if the client pipelines.
+			return "554 5.7.1 Message submission disabled.\r\n", true
 		case "QUIT":
-			writeString(conn, "221 Bye\r\n")
-			return
+			return "221 Bye\r\n", true
 		default:
-			writeString(conn, "500 Unrecognized command.\r\n")
+			return "502 Command not implemented.\r\n", false
 		}
-	}
-}
-
-func writeAuthReply(conn net.Conn, ok bool) {
-	if ok {
-		writeString(conn, "235 Authentication successful.\r\n")
-		return
-	}
-	writeString(conn, "535 Authentication failed.\r\n")
-}
-
-func decodeB64(value string) string {
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(value))
-	if err != nil {
-		return ""
-	}
-	return string(raw)
-}
-
-func decodePLAIN(value string) (string, string) {
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(value))
-	if err != nil {
-		return "", ""
-	}
-	parts := strings.Split(string(raw), "\x00")
-	switch len(parts) {
-	case 3:
-		return parts[1], parts[2]
-	case 2:
-		return parts[0], parts[1]
-	default:
-		return "", ""
-	}
+	})
 }

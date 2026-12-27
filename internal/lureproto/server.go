@@ -1,30 +1,24 @@
-// Package lureproto implements low-interaction Redis, FTP, MySQL and SMTP
-// listeners that capture authentication attempts and match planted scenario
-// credentials. Unmatched plaintext is never stored.
+// Package lureproto serves bounded, read-only synthetic protocol fixtures.
+// It never forwards client input or opens a data connection.
 package lureproto
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
+	"log/slog"
 	"net"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
-	"github.com/Coff0xc/sahara/internal/model"
-	"github.com/Coff0xc/sahara/internal/privacy"
-	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/Coff0xc/sahara/internal/sensor"
 )
 
 const (
 	maxLine      = 512
 	maxCommand   = 8192
+	maxCommands  = 32
 	maxConn      = 64
 	readDeadline = 8 * time.Second
 )
@@ -35,71 +29,130 @@ type bound struct {
 }
 
 // Server hosts optional lure protocol listeners on the HTTP sensor process.
+// A Server has one Serve lifetime. Close waits for every session to finish.
 type Server struct {
-	Runtime *sensor.Runtime
-	now     func() time.Time
-
-	mu        sync.Mutex
+	Runtime   *sensor.Runtime
 	bound     []bound
-	inflight  chan struct{}
+	timeout   time.Duration
+	stop      chan struct{}
 	closeOnce sync.Once
+	closeErr  error
+	workers   sync.WaitGroup
+
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	active map[net.Conn]struct{}
+	stats  map[string]*ProtocolStats
+	status statusTemplate
+}
+
+// ProtocolStats are process-lifetime counts. Active is a point-in-time gauge.
+// A command-level refusal is distinct from denying a connection or policy stop.
+type ProtocolStats struct {
+	Accepted, Active, Rejected, Commands, Refused         uint64
+	Limited, Malformed, TimedOut, IOErrors                uint64
+	Recorded, Queued, RecordErrors                        uint64
+	Negotiations, Help, Status, List, Show, Version, Quit uint64
+	Phase, Next, Prev, Boundary                           uint64
+}
+
+// Report exposes only locally bounded classifications. Never include user
+// input, peer addresses, template identifiers, or file locations.
+func (s *Server) Report() map[string]any {
+	if len(s.bound) == 0 {
+		return nil
+	}
+	report := map[string]any{"listeners": s.Stats()}
+	if s.status.Schema != "" {
+		report["status_template"] = s.status.summary
+	}
+	return report
+}
+
+func (s *Server) Stats() map[string]ProtocolStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snapshot := make(map[string]ProtocolStats, len(s.stats))
+	for k, counters := range s.stats {
+		snapshot[k] = *counters
+	}
+	return snapshot
 }
 
 // Bind names host:port for each lure. An empty address disables that protocol.
 // Port 0 is allowed and lets the kernel assign an ephemeral port.
 type Bind struct {
-	Redis, FTP, MySQL, SMTP string
+	Redis, FTP, MySQL, SMTP, Telnet, Status string
 }
 
 func Listen(runtime *sensor.Runtime) (*Server, error) {
+	return ListenHost(runtime, "127.0.0.1")
+}
+
+// ListenHost uses the same explicit host as the parent sensor. Never silently
+// widen an empty host to a wildcard.
+func ListenHost(runtime *sensor.Runtime, host string) (*Server, error) {
+	if runtime == nil || host == "" {
+		return nil, errors.New("lure runtime and host are required")
+	}
+	address := func(port int) string {
+		if port == 0 {
+			return ""
+		}
+		return net.JoinHostPort(host, strconv.Itoa(port))
+	}
 	cfg := runtime.Config
-	bind := Bind{}
-	host := "0.0.0.0"
-	if cfg.RedisPort != 0 {
-		bind.Redis = net.JoinHostPort(host, strconv.Itoa(cfg.RedisPort))
-	}
-	if cfg.FTPPort != 0 {
-		bind.FTP = net.JoinHostPort(host, strconv.Itoa(cfg.FTPPort))
-	}
-	if cfg.MySQLPort != 0 {
-		bind.MySQL = net.JoinHostPort(host, strconv.Itoa(cfg.MySQLPort))
-	}
-	if cfg.SMTPPort != 0 {
-		bind.SMTP = net.JoinHostPort(host, strconv.Itoa(cfg.SMTPPort))
-	}
-	return Open(runtime, bind)
+	return Open(runtime, Bind{
+		Redis: address(cfg.RedisPort), FTP: address(cfg.FTPPort),
+		MySQL: address(cfg.MySQLPort), SMTP: address(cfg.SMTPPort),
+		Telnet: address(cfg.TelnetPort), Status: address(cfg.StatusPort),
+	})
 }
 
 func Open(runtime *sensor.Runtime, bind Bind) (*Server, error) {
 	if runtime == nil {
 		return nil, errors.New("lure runtime is required")
 	}
-	server := &Server{Runtime: runtime, now: time.Now, inflight: make(chan struct{}, maxConn)}
+	s := &Server{
+		Runtime: runtime, timeout: readDeadline, stop: make(chan struct{}),
+		active: make(map[net.Conn]struct{}), stats: make(map[string]*ProtocolStats),
+	}
+	if bind.Telnet != "" || bind.Status != "" {
+		var err error
+		if path := runtime.Config.StatusTemplateFile; path != "" {
+			s.status, err = loadStatusTemplate(path)
+		} else if bind.Status != "" {
+			return nil, ErrStatusTemplate
+		} else {
+			s.status, err = parseStatusTemplate([]byte(sampleStatus))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, item := range []struct {
 		kind, address string
 	}{
-		{"redis", bind.Redis},
-		{"ftp", bind.FTP},
-		{"mysql", bind.MySQL},
-		{"smtp", bind.SMTP},
+		{"redis", bind.Redis}, {"ftp", bind.FTP}, {"mysql", bind.MySQL}, {"smtp", bind.SMTP},
+		{"telnet", bind.Telnet}, {"status", bind.Status},
 	} {
 		if item.address == "" {
 			continue
 		}
 		listener, err := net.Listen("tcp", item.address)
 		if err != nil {
-			_ = server.Close()
-			return nil, err
+			_ = s.Close()
+			return nil, fmt.Errorf("listen %s: %w", item.kind, err)
 		}
-		server.bound = append(server.bound, bound{kind: item.kind, listener: listener})
+		listener = runtime.Traffic.Listener(item.kind, listener)
+		s.bound = append(s.bound, bound{kind: item.kind, listener: listener})
+		s.stats[item.kind] = &ProtocolStats{}
 	}
-	return server, nil
+	return s, nil
 }
 
-func (value *Server) Addr(kind string) string {
-	value.mu.Lock()
-	defer value.mu.Unlock()
-	for _, item := range value.bound {
+func (s *Server) Addr(kind string) string {
+	for _, item := range s.bound {
 		if item.kind == kind {
 			return item.listener.Addr().String()
 		}
@@ -107,161 +160,109 @@ func (value *Server) Addr(kind string) string {
 	return ""
 }
 
-func (value *Server) Close() error {
-	var err error
-	value.closeOnce.Do(func() {
-		value.mu.Lock()
-		defer value.mu.Unlock()
-		for _, item := range value.bound {
-			if closeErr := item.listener.Close(); closeErr != nil && err == nil {
-				err = closeErr
+func (s *Server) Close() error {
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		close(s.stop)
+		if s.cancel != nil {
+			s.cancel()
+		}
+		for c := range s.active {
+			_ = c.Close()
+		}
+		s.mu.Unlock()
+		for _, item := range s.bound {
+			if err := item.listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+				s.closeErr = errors.Join(s.closeErr, err)
 			}
 		}
+		s.workers.Wait()
 	})
-	return err
+	return s.closeErr
 }
 
-func (value *Server) Serve(ctx context.Context) error {
-	if len(value.bound) == 0 {
-		<-ctx.Done()
-		return nil
-	}
-	var wg sync.WaitGroup
-	for _, item := range value.bound {
-		wg.Add(1)
-		go func(item bound) {
-			defer wg.Done()
-			for {
-				conn, err := item.listener.Accept()
-				if err != nil {
-					return
-				}
-				go value.handle(ctx, item.kind, conn)
-			}
-		}(item)
-	}
-	<-ctx.Done()
-	_ = value.Close()
-	wg.Wait()
-	return nil
-}
-
-func (value *Server) handle(ctx context.Context, kind string, conn net.Conn) {
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(readDeadline))
-	switch kind {
-	case "ftp":
-		writeString(conn, fmtBanner("220 %s FTP service ready.\r\n", hostname(value.Runtime)))
-	case "smtp":
-		writeString(conn, fmtBanner("220 %s ESMTP\r\n", hostname(value.Runtime)))
-	case "mysql":
-		_, _ = conn.Write(mysqlHandshake(hostname(value.Runtime)))
+func (s *Server) Serve(ctx context.Context) error {
+	s.mu.Lock()
+	if s.cancel != nil {
+		s.mu.Unlock()
+		return errors.New("lure server already served")
 	}
 	select {
-	case value.inflight <- struct{}{}:
-		defer func() { <-value.inflight }()
+	case <-s.stop:
+		s.mu.Unlock()
+		return s.Close()
 	default:
-		value.Runtime.Increment("rejected")
-		return
 	}
-	peer := peerAddr(conn)
-	peerRef := privacy.Digest(value.Runtime.Config.PrivacyKey, peer, 24)
-	if value.Runtime.Blocked(peer) || value.Runtime.BlockedRef(peerRef) {
-		value.Runtime.BlockedCount.Add(1)
-		return
+	runCtx, cancel := context.WithCancel(ctx)
+	s.cancel = cancel
+	failed := make(chan error, len(s.bound))
+	for _, item := range s.bound {
+		s.workers.Go(func() {
+			if err := s.accept(runCtx, item); err != nil {
+				failed <- fmt.Errorf("accept %s: %w", item.kind, err)
+			}
+		})
 	}
-	if !value.Runtime.Limiter.Allow(peerRef) {
-		value.Runtime.Increment("rejected")
-		return
-	}
-	switch kind {
-	case "redis":
-		serveRedis(ctx, value, conn, peer)
-	case "ftp":
-		serveFTP(ctx, value, conn, peer)
-	case "mysql":
-		serveMySQL(ctx, value, conn, peer)
-	case "smtp":
-		serveSMTP(ctx, value, conn, peer)
-	}
-}
-
-func (value *Server) record(ctx context.Context, peer, transport, user string, match scenario.Match, ok bool) {
-	signals := []model.Signal{}
-	authKind := "unmatched"
-	if ok {
-		signals = append(signals, model.SignalPlantedCredential)
-		authKind = "planted"
-	}
-	sessionKey := privacy.Digest(value.Runtime.Config.PrivacyKey,
-		transport+":"+peer+":"+strconv.FormatInt(value.now().Unix()/1800, 10), 64)
-	observation := value.Runtime.Observation(peer, sessionKey, transport, "login", signals, "OTHER", "")
-	observation.Respond = false
-	if ok {
-		observation.CredentialID, observation.PlacementID = match.ID, match.PlacementID
-		observation.CorrelationKey = value.Runtime.CorrelationRef(match.ID)
-		observation.KeyScheme = value.Runtime.CorrelationScheme()
-	}
-	raw := transport + " login user=" + safeToken(user) + " auth=" + authKind
-	if ok {
-		raw += " credential=" + match.ID + " placement=" + match.PlacementID
-	}
-	if err := value.Runtime.Record(ctx, peer, observation, transport+" login", raw, nil); err != nil {
-		value.Runtime.Increment("errors")
-		return
-	}
-	value.Runtime.Increment("commands")
-}
-
-func peerAddr(conn net.Conn) string {
-	host, _, err := net.SplitHostPort(conn.RemoteAddr().String())
-	if err != nil || host == "" {
-		return "0.0.0.0"
-	}
-	return host
-}
-
-func hostname(runtime *sensor.Runtime) string {
-	if runtime != nil && runtime.Persona.Hostname != "" {
-		return runtime.Persona.Hostname
-	}
-	return "localhost"
-}
-
-func safeToken(value string) string {
-	value = strings.ToValidUTF8(value, "\uFFFD")
-	if len(value) > 64 {
-		value = value[:64]
-	}
-	for len(value) > 0 {
-		r, size := utf8.DecodeLastRuneInString(value)
-		if r != utf8.RuneError || size > 1 {
-			break
+	s.mu.Unlock()
+	defer cancel()
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	report := func() {
+		if len(s.bound) > 0 {
+			slog.Info("lure_stats", "component", "sensor", "protocols", s.Stats())
 		}
-		value = value[:len(value)-size]
 	}
-	return strings.ReplaceAll(strings.ReplaceAll(value, "\n", " "), "\r", " ")
-}
-
-func writeString(w io.Writer, value string) {
-	_, _ = io.WriteString(w, value)
-}
-
-func readLine(reader *bufio.Reader) (string, error) {
-	line, err := reader.ReadString('\n')
-	if err != nil {
-		return "", err
+	defer report()
+	for {
+		select {
+		case <-ticker.C:
+			report()
+		case err := <-failed:
+			return errors.Join(err, s.Close())
+		case <-runCtx.Done():
+			return s.Close()
+		}
 	}
-	if len(line) > maxLine {
-		return "", errors.New("line too long")
+}
+
+func (s *Server) accept(ctx context.Context, item bound) error {
+	for {
+		conn, err := item.listener.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		s.mu.Lock()
+		if ctx.Err() != nil {
+			s.mu.Unlock()
+			_ = conn.Close()
+			return nil
+		}
+		stats := s.stats[item.kind]
+		stats.Accepted++
+		if len(s.active) >= maxConn {
+			stats.Rejected++
+			s.Runtime.Traffic.Reject(item.kind)
+			s.mu.Unlock()
+			_ = conn.Close()
+			s.Runtime.Increment("rejected")
+			continue
+		}
+		// Reserve capacity before starting any handler or sending a banner.
+		s.active[conn] = struct{}{}
+		stats.Active++
+		s.workers.Go(func() {
+			defer func() {
+				_ = conn.Close()
+				s.mu.Lock()
+				delete(s.active, conn)
+				stats.Active--
+				s.mu.Unlock()
+			}()
+			s.handle(ctx, item.kind, conn)
+		})
+		s.mu.Unlock()
 	}
-	return strings.TrimRight(line, "\r\n"), nil
-}
-
-func matchPresented(server *Server, presented string) (scenario.Match, bool) {
-	return scenario.MatchToken(server.Runtime.Credentials, []byte(presented), server.now().UTC())
-}
-
-func fmtBanner(format string, args ...any) string {
-	return fmt.Sprintf(format, args...)
 }

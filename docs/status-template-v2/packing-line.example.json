@@ -1,0 +1,16 @@
+{
+  "schema": "sahara.status.v2",
+  "service": "packing-line",
+  "version": "2.2.0",
+  "components": [
+    {"name":"sorter","state":"ready","jobs":11,"capacity":30},
+    {"name":"labeler","state":"ready","jobs":4,"capacity":18},
+    {"name":"dispatch","state":"ready","jobs":1,"capacity":8}
+  ],
+  "timeline": [
+    {"changes":[{"name":"labeler","state":"degraded","jobs":17},{"name":"dispatch","state":"ready","jobs":6}]},
+    {"changes":[{"name":"labeler","state":"offline","jobs":0},{"name":"sorter","state":"maintenance","jobs":0}]},
+    {"changes":[{"name":"labeler","state":"maintenance","jobs":0},{"name":"dispatch","state":"ready","jobs":0}]},
+    {"changes":[{"name":"labeler","state":"ready","jobs":1},{"name":"sorter","state":"ready","jobs":4}]}
+  ]
+}

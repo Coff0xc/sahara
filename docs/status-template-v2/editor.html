@@ -1,0 +1,1093 @@
+<!doctype html>
+<html lang="zh-CN" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-mwk0sTFAy0ZcpY4nE9jdr10k8KT6efBJWXH5aFr9bis='; style-src 'sha256-zyM2qhmY/c+KaFntuH+oEb9uQdDZYkQOwzXDRFuM81Y='; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Sahara · 状态模板编辑器</title>
+<style>
+:root {
+  color-scheme:light;
+  --ink:#173834; --muted:#50665e; --deep:#103e37; --green:#006650;
+  --line:#d7e0da; --paper:#f4f5ef; --warm:#ffe6b3; --warning:#9c351d;
+  --line-dark:#adbbb6; --focus:#1963be;
+  font: 15px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+  color:var(--ink); background:var(--paper); font-variant-numeric:tabular-nums;
+}
+* { box-sizing:border-box }
+[hidden] {display:none!important}
+body,h1,h2,h3,p,ol,ul,dl,dd,fieldset,legend {margin:0;padding:0}
+h1,h2,h3 {line-height:1.25;letter-spacing:-.02em}
+h1 {font-size:clamp(26px,3vw,34px);font-weight:720}
+h2 {font-size:19px;font-weight:680; display:flex;align-items:center;gap:12px}
+h3 {font-size:16px;font-weight:660}
+button,input,select {font:inherit; border:1px solid var(--line-dark); border-radius:8px; min-height:40px; min-width:0; background:white; color:var(--ink)}
+input,select {padding:7px 9px; max-width:100%}
+input {font-family:ui-monospace,Consolas,monospace}
+select, button, summary { cursor:pointer }
+button {padding:7px 13px; font-weight:620; line-height:1.35; font-size:14px}
+button span[aria-hidden] {font-size:17px;line-height:1}
+button:hover:enabled {background:#e8f2ed; border-color:#69887e}
+button:disabled {color:#6b7b76; background:#f3f5f3; border-color:#e0e7e1; cursor:default}
+button.primary {color:#fff;background:var(--green);border-color:var(--green)}
+button.primary:hover:enabled {color:#fff;background:#13483e;border-color:var(--deep)}
+button.primary:disabled {color:#63716c;background:#e2e6e1; border-color:#cdd9d0}
+button.quiet {background:#eff7f2;border-color:#bbd9ca;color:#005640}
+button.quiet:disabled {color:#6b7b76;background:#f6f7f6;border-color:var(--line)}
+button.remove {color:#9a3119}
+button.remove:hover:enabled {background:#ffebe4;border-color:#ba6957}
+button.remove:disabled {color:#887771}
+button.icon {min-width:36px;padding:5px;font-size:18px}
+:focus-visible, [tabindex="-1"]:focus {outline:3px solid var(--focus);outline-offset:3px}
+input[aria-invalid="true"],select[aria-invalid="true"] {background:#fff1e9;border-color:#b03920}
+label {display:grid; border:0; gap:5px; min-width:0; align-content:start}
+label span, .muted, .tips, .hint {color:var(--muted);font-size:13px}
+label span {font-weight:570}
+.wrap {width:min(1256px,calc(100% - 72px)); margin-inline:auto}
+.tools,.bar,.intro,.toolbar,.heading,.rowFoot,footer {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bar,.intro,.toolbar,.heading,.rowFoot,footer {justify-content:space-between}
+header {background:#fff;border-bottom:1px solid var(--line)}
+.bar {min-height:66px}
+.brand {font-size:17px;font-weight:780;letter-spacing:.12em;display:flex;align-items:center;gap:10px}
+.mark {width:32px;height:32px;display:flex;align-items:flex-end;justify-content:center;gap:3px;background:var(--deep);padding:7px 6px;border-radius:9px}
+.mark i {width:4px;height:10px;border-radius:2px;background:#faf8e9;transform:skew(-10deg)}
+.mark i:nth-child(2) {height:18px;background:#ffc464}
+.mark i:nth-child(3) {height:14px}
+.format {border-left:1px solid var(--line);padding-left:11px;letter-spacing:.02em;font-size:14px;font-weight:600;color:var(--muted)}
+.locales {display:flex;background:#edf2ee;border-radius:9px;padding:3px}
+.locales button {border:0;line-height:1.1;min-height:31px;padding:6px 11px;background:none;color:var(--muted);font-size:13px}
+.locales button[aria-pressed="true"] {box-shadow:0 1px 3px #18332725;background:#fff;color:var(--ink)}
+.offline {margin-right:8px;font-size:13px;display:flex;align-items:center;gap:7px;color:#31584c}
+.offline:before,.dot:before {content:"";display:inline-block;width:8px;height:8px;background:var(--green);border-radius:50%;flex:0 0 auto}
+.intro {margin:32px 0 22px}
+.intro p {margin-top:8px;color:var(--muted);max-width:65ch}
+.actions button {min-height:44px;padding-inline:17px}
+.toolbar {margin:0 0 20px}
+.toolbar label {font-weight:600}
+.toolbar button:not(.quiet) {background:transparent}
+.toolbar button:disabled {border-color:var(--line)}
+.toolbar select {font-size:14px}
+#notice {border:1px solid #abcfc1;border-radius:9px;padding:12px 16px;background:#e5f3e9;margin-bottom:18px}
+#notice.error {border-color:#e8b1a1;color:#942d16;background:#fff1e9}
+.layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(328px,34%);gap:22px;align-items:start}
+.editor,aside {display:grid;gap:18px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.card,.readout {border:1px solid var(--line);border-radius:17px;padding:22px;min-width:0;background:#fff;box-shadow:0 3px 8px #12352b05}
+.heading {gap:12px;margin-bottom:18px}
+.num,.count,.mono,.hash,code,pre {font:inherit;font-family:ui-monospace,Consolas,"Liberation Mono",monospace}
+.num {font-size:13px;display:inline-grid;place-items:center;background:#f3eee0;color:#725119;border-radius:7px;width:31px;height:31px}
+.count {font-size:13px;font-weight:560;color:var(--muted)}
+.identity {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:12px}
+.tips {margin-top:9px}
+.item {display:grid;min-width:0;gap:10px 8px;border:0;border-top:1px solid var(--line);margin-top:15px;padding-top:14px;align-items:end;grid-template-columns:minmax(0,1.6fr) minmax(0,1.16fr) minmax(61px,.65fr) minmax(70px,.71fr) auto}
+.item input,.item select {width:100%;font-size:14px}
+.item .tools {gap:5px;flex-wrap:nowrap;align-self:end}
+.item.change {grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(80px,.7fr) auto}
+.item .prior {grid-column:1/-1;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.item .remove {font-size:14px;min-width:48px}
+.fieldIssue {grid-column:1/-1;color:var(--warning);font-size:13px;line-height:1.5}
+.errorHint {margin-top:3px}
+.item.has-error {border-top-color:#d77857}
+.rowFoot {margin-top:16px}
+#phases {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:14px}
+#phases button {padding:11px;text-align:left;display:grid;gap:9px;align-content:start;position:relative}
+#phases button[aria-current="step"] {border-color:var(--green);background:#eef8f1;box-shadow:inset 0 0 0 1px var(--green)}
+#phases .bad {border-color:#c7654a;color:var(--warning)}
+#phases small {font-size:12px;color:var(--muted);font-weight:500}
+#phases .dot {font-size:13px;display:flex;align-items:center;gap:6px;overflow-wrap:anywhere}
+#phaseTools {gap:6px}
+#phaseTools button {padding-inline:10px}
+#phaseDetail,#initialNote {margin-top:18px}
+#phaseDetail .item:first-child {border-top:0;margin-top:0}
+.hint {line-height:1.6}
+.dot.ready:before {background:#2b9165}.dot.maintenance:before {background:#567bcc}
+.dot.degraded:before {background:#df8621}.dot.offline-state:before,.dot.invalid:before {background:#c0473b}
+.dot.pending:before {background:#77817c}
+.readout {background:var(--deep); border-color:var(--deep); color:#effcf5; padding:22px}
+.readout .heading {margin-bottom:12px}
+.readout .tools {gap:6px}
+.readout button {color:#f2fff9;background:#174e44;border-color:#467368}
+.readout button:disabled {color:#a1beb5;background:transparent;border-color:#325f54}
+.readout button:hover:enabled {background:#286756;border-color:#669389}
+.readout :focus-visible {outline-color:#ffcf80}
+#snapshot h3 {font-size:24px;letter-spacing:-.02em;overflow-wrap:anywhere}
+#snapshot .caption {display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:#c2ddd3;font-size:13px;margin-bottom:5px}
+#snapshot .total {display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:12px 0 16px}
+#snapshot .total small {color:#d4e5de}
+#snapshot .empty {padding:15px 0 4px;line-height:1.7;color:#d4e5de}
+.signal {padding:3px 9px;border-radius:6px;font-size:12px;background:#d1f4e0;color:#12573d;font-weight:650}
+.signal.degraded {background:#ffe2a7;color:#744308}
+.signal.maintenance {background:#d9e3ff;color:#283f79}
+.signal.offline-state {background:#ffdacf;color:#7f231c}
+.reading {border-top:1px solid #426c62;padding:14px 0}
+.reading:last-child {padding-bottom:5px}
+.reading .line {display:flex;justify-content:space-between;gap:4px 12px;align-items:baseline;flex-wrap:wrap;overflow-wrap:anywhere}
+.reading .line strong {min-width:0}
+.reading .load {display:flex;gap:9px;margin-top:9px;align-items:center;color:#d4e5de;font-size:12px}
+.reading .load span {white-space:nowrap}
+.reading .load progress {width:100%;min-width:25px;height:6px;appearance:none;accent-color:#b2dfca;border:0;border-radius:6px;overflow:hidden;background:#3c6659}
+progress::-webkit-progress-bar {background:#3c6659}
+progress::-webkit-progress-value {background:#b2dfca}
+progress::-moz-progress-bar {background:#b2dfca}
+summary {font-weight:610;font-size:14px}
+.guide p {color:var(--muted);margin-top:10px}
+#responses {border-top:1px solid #426c62;margin-top:14px;padding-top:14px}
+#responses p {font-size:13px;margin-top:9px;color:#d4e5de}
+pre {background:#0a302a;border-radius:9px;padding:12px 14px;margin:12px 0 0;color:#e2eedf;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-height:21rem;overflow:auto}
+.check h2 {margin-bottom:13px}
+#validation {padding:10px 13px;background:#e5f3e9;color:#056046;border-radius:9px;font-weight:610;font-size:14px}
+#validation.error {color:#8f2714;background:#fff0e8}
+#problems {display:grid;gap:4px}
+#problems:not(:empty) {margin-top:8px;max-height:22rem;overflow:auto}
+#problems button {text-align:left;line-height:1.5;color:#892e1e;border-color:#f2d7c6;overflow-wrap:anywhere;font-weight:520}
+#problems button:hover {background:#ffefe5}
+dl {display:grid;gap:8px;grid-template-columns:1fr auto;align-items:center;margin-top:16px;font-size:14px}
+dd {text-align:right;font-weight:580}
+dt,.monoLabel {color:var(--muted)}
+.monoLabel {margin-top:13px;font-size:12px}
+.hash {display:block;font-size:13px;overflow-wrap:anywhere;line-height:1.6;margin:4px 0}
+.check .hint {margin:16px 0 8px;padding-top:13px;border-top:1px solid var(--line)}
+code {display:block;overflow-wrap:anywhere;padding:9px 11px;font-size:12px;border-radius:7px;background:#f1f4ef;color:#264339}
+.bottom {margin-top:15px}
+.bottom .primary {width:100%}
+.jump {display:none}
+dialog {width:min(450px,92%);border:0;border-radius:17px;padding:24px;color:var(--ink);background:#fff;box-shadow:0 15px 60px #10292240}
+dialog::backdrop {background:#0c282674}
+dialog p {margin:15px 0 21px;color:var(--muted)}
+dialog .tools {justify-content:flex-end}
+footer {margin:25px 0 30px;font-size:13px;color:var(--muted)}
+.sr {position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(min-width:1081px) and (min-height:810px) {
+  aside {position:sticky;top:14px}
+}
+@media(max-width:1180px) {
+ .wrap {width:calc(100% - 46px)}
+ .card,.readout {padding:18px}
+ .layout {gap:16px;grid-template-columns:minmax(0,1fr) minmax(298px,33%)}
+ .item {gap:7px;grid-template-columns:minmax(0,1.5fr) minmax(130px,1.12fr) minmax(63px,.7fr) minmax(63px,.78fr) auto}
+ .item .tools {gap:3px}
+ .item .remove {padding-inline:8px}
+}
+@media(max-width:1010px) {
+ .layout {grid-template-columns:minmax(0,1fr)}
+ .wrap {width:min(780px,calc(100% - 40px))}
+ .bottom .primary {flex:1;min-width:115px}
+ .jump {display:inline-block}
+ .intro {margin-top:22px}
+ .intro p {font-size:14px}
+}
+@media(max-width:760px) {
+ .tools,.rowFoot {gap:8px}
+ .item,.item.change {grid-template-columns:1fr 1fr;gap:10px}
+ .item div.tools {grid-column:1/-1;gap:8px;justify-content:flex-end}
+ .item.change div.tools {grid-column:2/3}
+ .item.change .prior {grid-column:1/-1}
+ .item .remove {padding:7px 12px}
+ .item input,.item select {font-size:16px}
+ input,select,button {min-height:44px}
+ .rowFoot .muted {font-size:12px}
+ .offline {font-size:12px}
+}
+@media(max-width:560px) {
+ .wrap {width:calc(100% - 28px)}
+ .brand {font-size:15px;gap:7px}
+ .offline {display:none}
+ .bar {min-height:59px}
+ .card,.readout {border-radius:13px;padding:16px}
+ .card h2,.readout h2 {font-size:18px}
+ .toolbar {margin-bottom:14px}
+ .intro .actions {width:100%;margin-top:4px}
+ .actions button {flex:1;padding-inline:8px}
+ .toolbar .tools {width:100%}
+ .toolbar select {flex:1}
+ .tools #goPreview {margin-left:auto}
+ .toolbar button {padding-inline:10px}
+ .identity {grid-template-columns:1fr 100px;gap:8px}
+ .identity input {font-size:16px}
+ .item.change div.tools {grid-column:1/-1}
+ .item.change label:nth-of-type(3) {grid-column:1/-1}
+ #phases {grid-template-columns:repeat(2,minmax(0,1fr))}
+ #phases button {padding:9px 10px;gap:6px}
+ #phaseTools button {font-size:13px;padding-inline:8px}
+ .readout .heading {gap:6px}
+ .reading .load {flex-wrap:wrap;gap:5px 12px}
+ .reading .load progress {order:3;flex-basis:100%}
+ .reading .load span:last-child {margin-left:auto}
+ footer {font-size:12px}
+}
+@media(max-width:375px) {
+ .wrap {width:calc(100% - 20px)}
+ .card,.readout {padding:12px}
+ .intro h1 {font-size:24px}
+ .brand .format {display:none}
+ .identity,.item,.item.change {grid-template-columns:minmax(0,1fr)}
+ .toolbar .tools {gap:5px}
+ .rowFoot button,.toolbar button {font-size:13px}
+ .toolbar button span[aria-hidden] {display:none}
+}
+@media(forced-colors:active) {
+ #phases button[aria-current="step"] {outline:2px solid Highlight}
+ .signal {border:1px solid CanvasText}
+ input[aria-invalid="true"] {border:2px dashed CanvasText}
+}
+
+</style>
+</head>
+<body>
+<header>
+  <div class="bar wrap">
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>SAHARA<span class="format">v2</span></div>
+    <div class="tools"><span class="offline" data-i="offlineLabel"></span>
+      <div class="locales" role="group" aria-label="语言 / Language">
+        <button id="zh" lang="zh-CN" aria-pressed="true">中文</button>
+        <button id="en" lang="en" aria-pressed="false">EN</button>
+      </div>
+    </div>
+  </div>
+</header>
+<noscript>请启用本地 JavaScript 后打开编辑器。Enable JavaScript to use this offline editor.</noscript>
+<main class="wrap" id="workspace" hidden>
+  <div class="intro">
+    <div><h1 data-i="title"></h1><p data-i="subtitle"></p></div>
+    <div class="tools actions">
+      <input id="file" type="file" accept="application/json,.json" hidden>
+      <button id="import"><span aria-hidden="true">↑</span> <span data-i="importFile"></span></button>
+      <button id="download" class="primary" disabled><span aria-hidden="true">↓</span> <span data-i="exportFile"></span></button>
+    </div>
+  </div>
+  <div class="toolbar">
+    <div class="tools">
+      <label for="preset" class="muted" data-i="example"></label>
+      <select id="preset"><option value="print" data-i="printing"></option><option value="packing" data-i="packing"></option><option value="new" data-i="blank"></option></select>
+      <button id="load" class="quiet" data-i="load"></button>
+    </div>
+    <div class="tools">
+      <button id="undo" aria-keyshortcuts="Control+Z Meta+Z" disabled><span aria-hidden="true">↶</span> <span data-i="undo"></span></button>
+      <button id="redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" disabled><span aria-hidden="true">↷</span> <span data-i="redo"></span></button>
+      <button id="goTimeline" data-i="jumpTimeline"></button>
+      <button class="jump" id="goPreview" data-i="jumpPreview"></button>
+    </div>
+  </div>
+  <div id="notice" role="status" aria-live="polite" tabindex="-1" hidden></div>
+  <div class="layout">
+    <div class="editor">
+      <section class="card" aria-labelledby="serviceHeading">
+        <div class="heading">
+          <h2 id="serviceHeading"><span class="num">01</span><span data-i="base"></span></h2>
+          <span id="componentCount" class="count"></span>
+        </div>
+        <div class="identity">
+          <label><span data-i="service"></span><input type="text" id="service" spellcheck="false" autocomplete="off" autocapitalize="none" maxlength="64" aria-describedby="nameHelp"></label>
+          <label><span data-i="version"></span><input type="text" id="version" inputmode="decimal" spellcheck="false" autocomplete="off" maxlength="24" aria-describedby="versionHelp"></label>
+        </div>
+        <div class="tips"><p id="nameHelp" data-i="nameHelp"></p><p id="versionHelp" data-i="versionHelp"></p></div>
+        <div id="components"></div>
+        <div class="rowFoot">
+          <button id="addComponent" class="quiet"><span aria-hidden="true">＋</span> <span data-i="addComponent"></span></button>
+          <span class="muted" data-i="maxJobs"></span>
+        </div>
+      </section>
+      <section class="card" aria-labelledby="timelineHeading">
+        <div class="heading">
+          <h2 id="timelineHeading"><span class="num">02</span><span data-i="timeline"></span></h2>
+          <span id="phaseCount" class="count"></span>
+        </div>
+        <p class="hint" data-i="inherit"></p>
+        <nav id="phases" aria-label="阶段"></nav>
+        <div class="rowFoot">
+          <button id="addPhase" class="quiet"><span aria-hidden="true">＋</span> <span data-i="addPhase"></span></button>
+          <div class="tools" id="phaseTools">
+            <button id="earlier" data-i="earlier"></button>
+            <button id="later" data-i="later"></button>
+            <button id="deletePhase" class="remove" data-i="deletePhase"></button>
+          </div>
+        </div>
+        <div id="phaseDetail">
+          <h3 id="changesTitle"></h3>
+          <div id="changes"></div>
+          <div class="rowFoot">
+            <button id="addChange" class="quiet"><span aria-hidden="true">＋</span> <span data-i="addChange"></span></button>
+            <span class="muted" id="changeCount"></span>
+          </div>
+        </div>
+        <p id="initialNote" class="hint" data-i="firstHint"></p>
+      </section>
+      <details class="guide card">
+        <summary data-i="tips"></summary>
+        <p data-i="shortcuts"></p><p data-i="sorting"></p><p data-i="boundaries"></p>
+        <p data-i="limits"></p><p data-i="reserved"></p>
+      </details>
+    </div>
+    <aside aria-labelledby="previewHeading" id="preview" tabindex="-1">
+      <div class="readout">
+        <div class="heading">
+          <h2 id="previewHeading" data-i="preview"></h2>
+          <div class="tools">
+            <button id="prev" class="icon">←</button>
+            <button id="next" class="icon">→</button>
+          </div>
+        </div>
+        <div id="phaseBrief" class="sr" role="status" aria-atomic="true"></div>
+        <div id="snapshot"></div>
+        <details id="responses">
+          <summary data-i="wire"></summary>
+          <p data-i="wireOrder"></p>
+          <pre id="wire" tabindex="0"></pre>
+        </details>
+      </div>
+      <section class="check card" aria-labelledby="checksTitle">
+        <h2 id="checksTitle" data-i="checks"></h2>
+        <p id="validation" role="status" aria-live="polite"></p>
+        <div id="problems"></div>
+        <div id="summary">
+          <dl><dt data-i="initialState"></dt><dd id="initialState"></dd><dt data-i="worst"></dt><dd id="worstState"></dd><dt data-i="bytes"></dt><dd id="bytes"></dd></dl>
+          <p class="monoLabel" data-i="digest"></p>
+          <output class="hash" id="fingerprint"></output>
+        </div>
+        <p data-i="finalHelp" class="hint"></p>
+        <code>sahara status-template --file <span data-i="absolute"></span></code>
+        <div class="tools bottom">
+          <button class="jump" id="goEdit" data-i="edit"></button>
+          <button id="downloadBottom" class="primary" data-i="exportFile" disabled></button>
+        </div>
+      </section>
+    </aside>
+  </div>
+  <footer><span data-i="foot"></span><span class="mono">sahara.status.v2</span></footer>
+</main>
+<dialog id="confirm" aria-labelledby="question" aria-describedby="explanation">
+  <h2 id="question"></h2>
+  <p id="explanation"></p>
+  <div class="tools">
+    <button id="cancel" autofocus data-i="cancel"></button>
+    <button id="accept" class="primary"></button>
+  </div>
+</dialog>
+<script>
+"use strict";
+(() => {
+  const $ = id => document.getElementById(id);
+  const schema = "sahara.status.v2";
+  const maximum = 8192;
+  const states = ["ready","maintenance","degraded","offline"];
+  const reserved = ["login","logon","password","passwd","pass","user","username","pin","secret","token","auth","credential"];
+  const examples = {"print":{"schema":"sahara.status.v2","service":"print-queue","version":"2.0.0","components":[{"name":"renderer","state":"ready","jobs":2,"capacity":12},{"name":"scheduler","state":"ready","jobs":0,"capacity":6}],"timeline":[{"changes":[{"name":"renderer","state":"degraded","jobs":11}]},{"changes":[{"name":"scheduler","state":"maintenance","jobs":1},{"name":"renderer","state":"ready","jobs":3}]},{"changes":[{"name":"scheduler","state":"ready","jobs":0},{"name":"renderer","state":"ready","jobs":0}]}]},"packing":{"schema":"sahara.status.v2","service":"packing-line","version":"2.2.0","components":[{"name":"sorter","state":"ready","jobs":11,"capacity":30},{"name":"labeler","state":"ready","jobs":4,"capacity":18},{"name":"dispatch","state":"ready","jobs":1,"capacity":8}],"timeline":[{"changes":[{"name":"labeler","state":"degraded","jobs":17},{"name":"dispatch","state":"ready","jobs":6}]},{"changes":[{"name":"labeler","state":"offline","jobs":0},{"name":"sorter","state":"maintenance","jobs":0}]},{"changes":[{"name":"labeler","state":"maintenance","jobs":0},{"name":"dispatch","state":"ready","jobs":0}]},{"changes":[{"name":"labeler","state":"ready","jobs":1},{"name":"sorter","state":"ready","jobs":4}]}]},"new":{"schema":"sahara.status.v2","service":"demo-line","version":"1.0.0","components":[{"name":"unit-1","state":"ready","jobs":0,"capacity":10}],"timeline":[{"changes":[{"name":"unit-1","state":"ready","jobs":1}]}]}};
+  const labels = {
+    title:["状态模板编辑器","Status template editor"],
+    subtitle:["离线编排合成状态，仅使用虚构名称和数据。关闭页面会清空草稿。","Design a synthetic status timeline offline. Use fictional data only. Closing the page clears the draft."],
+    offlineLabel:["仅本机 · 无联网","Local only · Offline"],
+    importFile:["导入 JSON","Import JSON"],exportFile:["导出 JSON","Export JSON"],
+    example:["起点","Start with"],printing:["打印队列","Print queue"],packing:["包装线","Packing line"],blank:["极简模板","Minimal template"],load:["载入","Load"],
+    undo:["撤销","Undo"],redo:["重做","Redo"],jumpPreview:["查看预览","Preview"],edit:["返回编辑","Edit"],
+    jumpTimeline:["跳到阶段","Timeline"],
+    base:["组件与初始状态","Components and initial state"],
+    service:["合成服务名","Synthetic service name"],version:["版本","Version"],
+    nameHelp:["名称用 1–24 个小写字母、数字或单连字符，以字母开头，末尾不能是连字符。","Use 1–24 lowercase letters, digits or single hyphens. Start with a letter and end with a letter or digit."],
+    versionHelp:["版本由三个 0–999 的整数组成，例如 2.0.0。","Use three numbers from 0 to 999, for example 2.0.0."],
+    addComponent:["添加组件","Add component"],maxJobs:["任务数不能超过容量","Jobs must fit the capacity"],
+    components:["{0} / 12 个组件","{0} / 12 components"],component:["组件 {0}","Component {0}"],
+    name:["组件名","Name"],state:["状态","State"],jobs:["任务数","Jobs"],capacity:["容量","Capacity"],
+    ready:["就绪","Ready"],maintenance:["维护","Maintenance"],degraded:["降级","Degraded"],offline:["离线","Offline"],
+    timeline:["阶段编排","Timeline"],phases:["{0} / 8 个阶段","{0} / 8 phases"],
+    inherit:["选择阶段编辑变更。未列出的组件沿用上一阶段。上下移动变更只影响清单顺序。","Select a phase to edit. Unlisted components keep their prior values. Moving a change only affects its order in the list."],
+    phase:["阶段 {0}","Phase {0}"],basePhase:["初始","Initial"],phaseTitle:["阶段 {0} 的变更","Phase {0} changes"],
+    phaseMeter:["{0} 项变更","{0} changes"],phaseOne:["1 项变更","1 change"],
+    firstHint:["阶段 1 由初始组件决定，不能移动。请在上方修改它。","Phase 1 uses the initial component values. Edit them above. This phase cannot move."],
+    addPhase:["在后面插入阶段","Insert after"],earlier:["← 前移","← Earlier"],later:["后移 →","Later →"],deletePhase:["移除阶段","Remove phase"],
+    addChange:["添加变更","Add change"],change:["变更 {0}","Change {0}"],changeMeter:["已设置 {0} / {1} 个组件","{0} / {1} components set"],
+    target:["组件","Component"],prior:["{3} · 上一阶段 · {0} · {1} / {2} 个任务","{3} · Previous phase · {0} · {1} / {2} jobs"],
+    priorUnknown:["请先修正上一阶段或组件信息。","Correct the earlier phase or component first."],
+    empty:["本阶段还没有变更。请添加一项，或移除该阶段。","No changes here yet. Add one or remove this phase."],
+    moveUp:["上移{0}","Move {0} up"],moveDown:["下移{0}","Move {0} down"],remove:["移除","Remove"],removeItem:["移除{0}","Remove {0}"],
+    preview:["只读预览","Read-only preview"],wire:["查看固定查询的回复","View fixed query responses"],
+    wireOrder:["依次模拟 PHASE、STATUS、VERSION、LIST 和各组件的 SHOW。这里不会发送请求。","Simulated PHASE, STATUS, VERSION, LIST and SHOW for each component, in order. No requests are sent."],
+    first:["初始值","Initial"],updated:["已变更","Changed"],kept:["沿用","Inherited"],
+    meter:["{0} / {1} 个任务","{0} / {1} jobs"],phaseOrdinal:["阶段 {0} / {1}","Phase {0} / {1}"],
+    prev:["上一阶段","Previous phase"],next:["下一阶段","Next phase"],
+    blocked:["草稿有待修正的内容，预览和导出已暂停。","Preview and export are paused until the draft is valid."],
+    checks:["导出前核对","Export checks"],initialState:["初始状态","Initial state"],worst:["全程最严重状态","Worst state"],bytes:["导出大小","Export size"],
+    digest:["内容 SHA-256","Content SHA-256"],pending:["计算中…","Calculating…"],
+    noDigest:["当前浏览器无法计算摘要。请用命令行核对。","Digest unavailable in this browser. Check with the CLI."],
+    finalHelp:["浏览器核对只用于编辑。请将导出文件放入私有目录，限制访问权限后用 Sahara 正式预检。","Browser checks are for editing only. Move the export to a private directory, restrict access and run Sahara’s official preflight."],
+    absolute:["绝对路径/文件.status.json","ABSOLUTE_PATH/file.status.json"],
+    tips:["编辑说明与限制","Editing tips and limits"],
+    shortcuts:["用 Tab 移动焦点，回车或空格操作按钮。阶段按钮支持方向键、Home 和 End。Ctrl / ⌘ + Z 撤销，附加 Shift 重做。","Use Tab to move and Enter or Space on buttons. On phase buttons, use arrow keys, Home or End. Ctrl / ⌘ + Z undoes an edit. Add Shift to redo."],
+    sorting:["组件改名会更新所有阶段的引用。调整阶段顺序会改变后续继承，逐项核对任务数和状态。撤销历史只留在本页，最多 50 步。","Renaming updates all references. Reordering phases changes later inheritance. Review the resulting jobs and states. Undo history stays in this page for up to 50 edits."],
+    boundaries:["每条连接从阶段 1 开始。只读查询不会自动推进。整体状态取最严重的一项，依次为就绪、维护、降级、离线。","Each connection starts at phase 1. Read-only queries do not advance automatically. Severity rises from ready to maintenance, degraded and offline."],
+    limits:["仅支持 v2、1–12 个组件、2–8 个阶段和不超过 8192 字节的 UTF-8 JSON。只使用合成数据，模板里的名称和数值将对连接者可见。","Only v2, 1–12 components, 2–8 phases and UTF-8 JSON up to 8192 bytes. Use synthetic data only. Clients can see the template names and values."],
+    reserved:["禁用以下独立名称或以连字符分隔的片段。","Reserved names and hyphen-separated parts."],
+    foot:["只在浏览器内核对模板。不会开启端口、安装服务或保存草稿。","Checks run in this tab. No listeners, installation or saved drafts."],
+    cancel:["取消","Cancel"],replace:["替换草稿","Replace draft"],
+    replaceText:["当前修改将被替换。可用撤销恢复，关闭页面后无法恢复。","This replaces your edits. Undo can recover them until you close this page."],
+    purge:["移除组件 {0}？","Remove component {0}?"],
+    purgeText:["同时移除引用它的 {0} 项变更。出现空阶段时，需要添加新变更或删除该阶段。","This also removes {0} linked changes. Add a replacement change or remove any phase left empty."],
+    drop:["移除阶段 {0}？","Remove phase {0}?"],
+    dropText:["后续阶段将从新的前一阶段继承。请重新核对变更。","Later phases will inherit from a different predecessor. Check the changes again."],
+    localOnly:["请在本地直接打开 editor.html。","Open editor.html directly as a local file."],
+    valid:["浏览器检查通过","Browser checks passed"],
+    fix:["待修正 {0} 项 · 选择问题定位","{0} issues · Select one to locate"],
+    noPreview:["请修正","Needs edits"],
+    incomplete:["待核对","Pending"],
+    badName:["名称格式错误或含保留词。","Invalid name or reserved word."],
+    badVersion:["请使用三个 0–999 的整数，不加前导零。","Use three integers from 0 to 999 without leading zeros."],
+    duplicate:["请使用不同的组件名。","Component names must be unique."],
+    badJobs:["任务数须为 0 至容量的整数。","Use a whole number of jobs from 0 to capacity."],
+    badCapacity:["容量须为 1 至 10000 的整数。","Use an integer capacity from 1 to 10000."],
+    noChange:["状态和任务数均未变化，请修改或移除此项。","State and jobs are unchanged. Edit or remove this change."],
+    badTarget:["请选择本阶段尚未设置的组件。","Choose a component not yet set in this phase."],
+    invalidState:["请选择有效状态。","Choose a valid state."],
+    size:["文件须为 1 至 8192 字节。","Use a file of 1 to 8192 bytes."],
+    encoding:["需要无 BOM 的有效 UTF-8 JSON。","Valid UTF-8 JSON without a BOM is required."],
+    keys:["JSON 出现重复字段。","JSON contains a duplicate key."],
+    integer:["数值必须为十进制整数，不能使用小数或指数。","Use decimal integers without a fraction or exponent."],
+    shape:["字段、类型或数量不符合 v2 规则。","Unexpected fields, types or counts for v2."],
+    schema:["只接受 sahara.status.v2 模板。","Only sahara.status.v2 templates are supported."],
+    suffix:["选择扩展名为 .json 的文件。","Choose a file ending in .json."],
+    rejected:["导入未完成，草稿未改变。{0}","Import rejected. Draft unchanged. {0}"],
+    stale:["读取期间草稿已变化，请重新选择文件。","Draft changed while reading. Select the file again."],
+    imported:["已载入本地文件。请核对每个阶段。","Local file loaded. Check each phase."],
+    loaded:["模板已载入。","Template loaded."],
+    exported:["已请求下载。请确认文件已保存，再进行正式预检。","Download requested. Check that the file was saved before running preflight."],
+    failure:["无法生成下载文件。请使用支持本地下载的浏览器。","Could not create a download. Use a browser with local download support."],
+    deleted:["已移除。可撤销此次修改。","Removed. You can undo this edit."],
+    moved:["顺序已更新，请核对各阶段的继承状态。","Order updated. Check inherited values in each phase."],
+    changed:["草稿已改动，导出前请核对。","Draft changed. Review before exporting."]
+  };
+  let language = 0;
+  const text = (key,...values) => labels[key][language].replace(/\{(\d+)\}/g, (_,n)=>values[n]);
+  function node(tag, value, cls) {
+    const el = document.createElement(tag);
+    if (value !== undefined) el.textContent = value;
+    if (cls) el.className = cls;
+    return el;
+  }
+  if (location.protocol !== "file:" || location.hostname) {
+    document.body.replaceChildren(node("p",labels.localOnly.join(" ")));
+    return;
+  }
+
+
+  const encode = value => new TextEncoder().encode(value);
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const identifier = name => typeof name==="string" && /^[a-z][a-z0-9-]{0,23}$/.test(name) &&
+      !name.includes("--") && !name.endsWith("-") && !name.split("-").some(part=>reserved.includes(part));
+  const version = value => /^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$/.test(value);
+  const number = value => /^(0|[1-9][0-9]{0,4})$/.test(value) ? Number(value) : NaN;
+  const stateClass = value => value==="offline" ? "offline-state" : value;
+  const reject = key => { throw new RangeError(key); };
+  let sequence=0;
+
+  // The wire format uses names. In memory, references use stable numeric IDs
+  // even while two names coincide during a partially completed rename.
+  function readModel(raw) {
+    const exact = (value,names) => {
+      if (!value || typeof value!=="object" || Array.isArray(value) ||
+          Object.keys(value).length!==names.length ||
+          names.some(k=>!Object.hasOwn(value,k) || value[k]===null)) reject("shape");
+    };
+    const list = (value,limit) => {
+      if (!Array.isArray(value) || !value.length || value.length>limit) reject("shape");
+    };
+    function reading(c) {
+      if (!identifier(c.name)) reject("badName");
+      if (!states.includes(c.state)) reject("invalidState");
+      if (!Number.isSafeInteger(c.jobs)) reject("badJobs");
+      return {state:c.state,jobs:String(c.jobs)};
+    }
+    if (raw?.schema!==schema) reject("schema");
+    exact(raw,["schema","service","version","components","timeline"]);
+    if (!identifier(raw.service)) reject("badName");
+    if (typeof raw.version!=="string" || !version(raw.version)) reject("badVersion");
+    list(raw.components,12);
+    list(raw.timeline,7);
+    const ids = new Map();
+    const components=raw.components.map(c=>{
+      exact(c,["name","state","jobs","capacity"]);
+      if (!Number.isSafeInteger(c.capacity)) reject("badCapacity");
+      if (ids.has(c.name)) reject("duplicate");
+      const id=++sequence;
+      ids.set(c.name,id);
+      return {id,name:c.name,...reading(c),capacity:String(c.capacity)};
+    });
+    const steps=raw.timeline.map(step=>{
+      exact(step,["changes"]);
+      list(step.changes,components.length);
+      return step.changes.map(c=>{
+        exact(c,["name","state","jobs"]);
+        if (!ids.has(c.name)) reject("badTarget");
+        return {ref:ids.get(c.name),...reading(c)};
+      });
+    });
+    const doc={service:raw.service,version:raw.version,components,steps};
+    const result=compile(doc);
+    if (result.errors.length) reject(result.errors[0].message);
+    return doc;
+  }
+
+  function readFile(buffer) {
+    let source, raw;
+    try {
+      // Keep a leading BOM so JSON.parse rejects it like the Go decoder.
+      source=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(buffer);
+      raw=JSON.parse(source);
+    } catch {reject("encoding")}
+    // Scan the already syntax-checked JSON before consuming any parsed
+    // values. JSON.parse alone drops duplicate keys and coerces 1e0 to 1.
+    const stack=[];
+    const tokens=/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?|[{}\[\]:]/g;
+    let prev;
+    for (const [token] of source.matchAll(tokens)) {
+      if (token==="{" || token==="[") {
+        if (stack.length>=5) reject("shape");
+        stack.push(new Set());
+      } else if (token==="}" || token==="]") {
+        stack.pop();
+      } else if (token===":") {
+        const k=JSON.parse(prev), keys=stack.at(-1);
+        if (keys.has(k)) reject("keys");
+        keys.add(k);
+      } else if (token[0]!=='"' && !/^-?\d+$/.test(token)) reject("integer");
+      prev=token;
+    }
+    return readModel(raw);
+  }
+
+  function compile(doc) {
+    const errors=[],views=[],names=new Set(),components=[],timeline=[];
+    let current=new Map(), worst=0;
+    const problem=(message,field,phase,row)=>errors.push({message,field,phase,row});
+    if (!identifier(doc.service)) problem("badName","service",0);
+    if (!version(doc.version)) problem("badVersion","version",0);
+    const snapshot=()=>{
+      let rank=0;
+      for (const c of current.values()) rank=Math.max(rank,states.indexOf(c.state));
+      worst=Math.max(worst,rank);
+      views.push({state:states[rank],rows:current});
+    };
+    for (const [i,c] of doc.components.entries()) {
+      const field="c-"+i+"-";
+      const capacity=number(c.capacity), jobs=number(c.jobs);
+      if (!identifier(c.name)) problem("badName",field+"name",0,i);
+      if (names.has(c.name)) problem("duplicate",field+"name",0,i);
+      names.add(c.name);
+      if (!states.includes(c.state)) problem("invalidState",field+"state",0,i);
+      if (!(capacity>=1 && capacity<=10000)) problem("badCapacity",field+"capacity",0,i);
+      if (!(jobs>=0 && jobs<=capacity)) problem("badJobs",field+"jobs",0,i);
+      const value={name:c.name,state:c.state,jobs,capacity};
+      components.push(value);
+      current.set(c.id,value);
+    }
+    snapshot();
+    for (const [i,step] of doc.steps.entries()) {
+      const used=new Set(), changes=[], next=new Map(current);
+      if (!step.length) problem("empty","addChange",i+1);
+      for (const [j,edit] of step.entries()) {
+        const field="r-"+j+"-";
+        const c=current.get(edit.ref), jobs=number(edit.jobs);
+        if (!c || used.has(edit.ref)) {
+          problem("badTarget",field+"ref",i+1,j);
+          continue;
+        }
+        used.add(edit.ref);
+        if (!states.includes(edit.state)) problem("invalidState",field+"state",i+1,j);
+        if (!(jobs>=0 && jobs<=c.capacity)) problem("badJobs",field+"jobs",i+1,j);
+        if (jobs===c.jobs && edit.state===c.state) problem("noChange",field+"state",i+1,j);
+        changes.push({name:c.name,state:edit.state,jobs});
+        next.set(edit.ref,{...c,state:edit.state,jobs});
+      }
+      timeline.push({changes});
+      current=next;
+      snapshot();
+    }
+    // Only ASCII identifiers, enum values and integers reach this encoder.
+    // Keep the exact struct field and array order used by encoding/json.
+    const content=errors.length ? "" : JSON.stringify({schema,service:doc.service,version:doc.version,components,timeline});
+    const size=encode(content).length;
+    if (size>maximum) problem("size","service",0);
+    return {errors,views,worst:states[worst],content,size};
+  }
+
+  let doc=readModel(examples.print), phase=1, loaded=JSON.stringify(doc), serial=0;
+  let checking, editing="", hashVersion=0, fileVersion=0;
+  const past=[],future=[];
+  const state=()=>({doc:clone(doc),phase});
+  const dirty=()=>JSON.stringify(doc)!==loaded;
+  function message(value="",error=false) {
+    const box=$("notice");
+    box.hidden=!value;
+    box.className=error?"error":"";
+    box.textContent=value;
+    if (value && error) box.focus();
+  }
+  function focus(id) {
+    const field=$(id);
+    if (field && !field.disabled) field.focus();
+  }
+  function remember(field) {
+    if (!field || editing!==field) {
+      if (past.length===50) past.shift();
+      past.push(state());
+    }
+    editing=field||"";
+    future.length=0;
+    serial++;
+    message();
+  }
+  function update(fn,id,note) {
+    remember();
+    fn();
+    draw();
+    if (id) focus(id);
+    if (note) message(text(note));
+  }
+  function restore(from,to) {
+    if (!from.length) return;
+    editing="";
+    to.push(state());
+    ({doc,phase}=from.pop());
+    serial++;
+    draw();
+    message();
+  }
+  function go(n,id) {
+    if (n<0 || n>doc.steps.length) return;
+    phase=n;
+    editing="";
+    draw();
+    focus(id||"phase-"+n);
+  }
+  function ask(title,detail,accept,done) {
+    const box=$("confirm");
+    $("question").textContent=title;
+    $("explanation").textContent=detail;
+    $("accept").textContent=accept;
+    box.returnValue="";
+    box.addEventListener("close",()=>{if (box.returnValue==="yes") done()},{once:true});
+    box.showModal();
+  }
+  function replaceDocument(next,note) {
+    const load=()=>update(()=>{
+      doc=next;
+      loaded=JSON.stringify(doc);
+      phase=1;
+    },"service",note);
+    if (dirty()) ask(text("replace"),text("replaceText"),text("replace"),load);
+    else load();
+  }
+
+  function move(array,i,delta) {
+    if (i+delta<0 || i+delta>=array.length) return;
+    [array[i],array[i+delta]]=[array[i+delta],array[i]];
+  }
+  function removeComponent(i) {
+    const ref=doc.components[i].id;
+    const count=doc.steps.filter(step=>step.some(row=>row.ref===ref)).length;
+    ask(text("purge",i+1),text("purgeText",count),text("remove"),()=>{
+      update(()=>{
+        doc.components.splice(i,1);
+        doc.steps=doc.steps.map(step=>step.filter(row=>row.ref!==ref));
+      },"c-"+Math.min(i,doc.components.length-2)+"-name","deleted");
+    });
+  }
+  function insertComponent() {
+    if (doc.components.length>=12) return;
+    let n=1;
+    while (doc.components.some(c=>c.name==="unit-"+n)) n++;
+    update(()=>doc.components.push({id:++sequence,name:"unit-"+n,state:"ready",jobs:"0",capacity:"10"}),
+      "c-"+doc.components.length+"-name");
+  }
+  // Choose an editable starting value different both from the predecessor
+  // and the next explicit reading, to avoid introducing accidental no-ops.
+  function newReading(ref,at,following) {
+    const base=checking.views[at].rows.get(ref);
+    const later=doc.steps.slice(following).flat().find(row=>row.ref===ref);
+    const state=states.find(s=>s!==base.state && s!==later?.state);
+    const jobs=base.jobs>=0 && base.jobs<=base.capacity?String(base.jobs):"0";
+    return {ref,state,jobs};
+  }
+  function addPhase() {
+    if (doc.steps.length>=7) return;
+    const row=newReading(doc.components[0].id,phase,phase);
+    update(()=>{
+      doc.steps.splice(phase,0,[row]);
+      phase++;
+    },"r-0-ref");
+  }
+  function movePhase(delta) {
+    if (!phase || phase+delta<1 || phase+delta>doc.steps.length) return;
+    update(()=>{move(doc.steps,phase-1,delta); phase+=delta},"phase-"+(phase+delta),"moved");
+  }
+  function deletePhase() {
+    if (!phase || doc.steps.length===1) return;
+    ask(text("drop",phase+1),text("dropText"),text("remove"),()=>{
+      const n=Math.min(phase,doc.steps.length-1);
+      update(()=>{doc.steps.splice(phase-1,1);phase=n},"phase-"+n,"deleted");
+    });
+  }
+  function addChange() {
+    const step=doc.steps[phase-1];
+    if (!step) return;
+    const c=doc.components.find(c=>step.every(row=>row.ref!==c.id));
+    if (!c) return;
+    const row=newReading(c.id,phase-1,phase);
+    update(()=>step.push(row),"r-"+step.length+"-ref");
+  }
+
+
+  function option(value,label) {
+    const item=node("option",label);
+    item.value=value;
+    return item;
+  }
+  function input(field,row,key,title) {
+    const input=node("input");
+    input.type="text";
+    input.autocomplete="off";
+    input.autocapitalize="none";
+    input.spellcheck=false;
+    input.maxLength=key==="name"?64:8;
+    if (key!=="name") input.inputMode="numeric";
+    return bind(input,field,row,key,title);
+  }
+  function bind(el,field,row,key,title) {
+    const label=node("label");
+    el.id=field+"-"+key;
+    el.value=row[key];
+    el.setAttribute("aria-label",title+" · "+text(key==="ref"?"target":key));
+    label.append(node("span",text(key==="ref"?"target":key)),el);
+    if (el.tagName==="SELECT") {
+      el.addEventListener("change",()=>{
+        const value=key==="ref"?Number(el.value):el.value;
+        update(()=>{row[key]=value},el.id);
+      });
+    } else {
+      el.addEventListener("input",()=>{
+        remember(el.id);
+        row[key]=el.value;
+        refresh();
+      });
+      el.addEventListener("blur",()=>{editing=""});
+    }
+    return label;
+  }
+  function stateField(field,row,title) {
+    const select=node("select");
+    for (const s of states) select.append(option(s,text(s)));
+    return bind(select,field,row,"state",title);
+  }
+  function targetOptions(select,row) {
+    const used=new Set(doc.steps[phase-1].filter(r=>r!==row).map(r=>r.ref));
+    const items=doc.components.map((c,i)=>{
+      const unique=identifier(c.name) && !doc.components.some(other=>other!==c && other.name===c.name);
+      const name=unique?c.name:text("component",i+1);
+      const item=option(c.id,name);
+      item.disabled=used.has(c.id);
+      return item;
+    });
+    select.replaceChildren(...items);
+    select.value=row.ref;
+  }
+  function tools(array,i,title,kind) {
+    const group=node("div",undefined,"tools");
+    const field=kind+"-"+i;
+    for (const delta of [-1,1]) {
+      const b=node("button",delta<0?"↑":"↓","icon");
+      const key=delta<0?"moveUp":"moveDown";
+      b.id=field+"-"+key;
+      b.title=text(key,title);
+      b.setAttribute("aria-label",b.title);
+      b.disabled=i+delta<0 || i+delta>=array.length;
+      b.addEventListener("click",()=>{
+        const target=i+delta;
+        const atEnd=target+delta<0 || target+delta>=array.length;
+        const keyAfter=atEnd?(delta<0?"moveDown":"moveUp"):key;
+        update(()=>move(array,i,delta),kind+"-"+target+"-"+keyAfter,"moved");
+      });
+      group.append(b);
+    }
+    const del=node("button",text("remove"),"remove");
+    del.id=field+"-remove";
+    del.setAttribute("aria-label",text("removeItem",title));
+    del.disabled=kind==="c" && array.length===1;
+    del.addEventListener("click",()=>{
+      if (kind==="c") removeComponent(i);
+      else update(()=>array.splice(i,1),array.length===1?"addChange":"r-"+Math.min(i,array.length-2)+"-ref","deleted");
+    });
+    group.append(del);
+    return group;
+  }
+  function draw() {
+    $("service").value=doc.service;
+    $("version").value=doc.version;
+    $("components").replaceChildren(...doc.components.map((c,i)=>{
+      const title=text("component",i+1), field="c-"+i;
+      const group=node("fieldset",undefined,"item");
+      group.append(node("legend",title,"sr"),input(field,c,"name",title),stateField(field,c,title),
+        input(field,c,"jobs",title),input(field,c,"capacity",title),tools(doc.components,i,title,"c"));
+      return group;
+    }));
+    const step=doc.steps[phase-1]||[];
+    $("phaseTools").hidden=$("phaseDetail").hidden=phase===0;
+    $("initialNote").hidden=phase!==0;
+    $("changesTitle").textContent=text("phaseTitle",phase+1);
+    $("changes").replaceChildren(...step.map((row,i)=>{
+      const title=text("change",i+1), field="r-"+i;
+      const group=node("fieldset",undefined,"item change");
+      const prior=node("p",undefined,"prior");
+      prior.id=field+"-prior";
+      const target=node("select");
+      targetOptions(target,row);
+      group.append(node("legend",title,"sr"),bind(target,field,row,"ref",title),stateField(field,row,title),
+        input(field,row,"jobs",title),tools(step,i,title,"r"),prior);
+      return group;
+    }));
+    if (phase && !step.length) $("changes").append(node("p",text("empty"),"fieldIssue"));
+    $("componentCount").textContent=text("components",doc.components.length);
+    $("phaseCount").textContent=text("phases",doc.steps.length+1);
+    $("changeCount").textContent=text("changeMeter",step.length,doc.components.length);
+    $("addComponent").disabled=doc.components.length>=12;
+    $("addPhase").disabled=doc.steps.length>=7;
+    $("addChange").disabled=step.length>=doc.components.length;
+    $("earlier").disabled=phase<=1;
+    $("later").disabled=phase>=doc.steps.length;
+    $("deletePhase").disabled=doc.steps.length<2;
+    $("prev").disabled=!phase;
+    $("next").disabled=phase===doc.steps.length;
+    refresh();
+  }
+
+  function phases() {
+    const firstIssue=checking.errors[0]?.phase ?? Infinity;
+    $("phases").replaceChildren(...checking.views.map((view,i)=>{
+      const invalid=checking.errors.some(e=>e.phase===i);
+      const status=invalid?"noPreview":firstIssue<i?"incomplete":view.state;
+      const tone=invalid?"invalid":firstIssue<i?"pending":stateClass(view.state);
+      const b=node("button",undefined,invalid?"bad":"");
+      b.id="phase-"+i;
+      if (i===phase) b.setAttribute("aria-current","step");
+      const n=i?doc.steps[i-1].length:0;
+      b.append(node("small",text("phase",i+1)),
+        node("span",text(status),"dot "+tone),
+        node("small",i?text(n===1?"phaseOne":"phaseMeter",n):text("basePhase")));
+      b.addEventListener("click",()=>go(i));
+      b.addEventListener("keydown",event=>{
+        const steps={ArrowLeft:i-1,ArrowUp:i-1,ArrowRight:i+1,ArrowDown:i+1,Home:0,End:doc.steps.length};
+        if (!Object.hasOwn(steps,event.key) || event.altKey || event.metaKey || event.ctrlKey) return;
+        event.preventDefault();
+        go(steps[event.key]);
+      });
+      return b;
+    }));
+    if (!phase) return;
+    for (const [j,row] of doc.steps[phase-1].entries()) {
+      targetOptions($("r-"+j+"-ref"),row);
+      const prior=checking.views[phase-1].rows.get(row.ref);
+      $("r-"+j+"-prior").textContent=prior && firstIssue>=phase?
+        text("prior",text(prior.state),prior.jobs,prior.capacity,prior.name):text("priorUnknown");
+    }
+  }
+  function problems() {
+    const errors=checking.errors;
+    $("problems").replaceChildren();
+    document.querySelectorAll("[aria-invalid]").forEach(el=>{
+      el.removeAttribute("aria-invalid");
+      el.removeAttribute("aria-errormessage");
+    });
+    document.querySelectorAll(".has-error").forEach(el=>el.classList.remove("has-error"));
+    document.querySelectorAll(".errorHint").forEach(el=>el.remove());
+    $("validation").className=errors.length?"error":"";
+    const report=errors.length?text("fix",errors.length):text("valid");
+    if ($("validation").textContent!==report) $("validation").textContent=report;
+    $("goPreview").textContent=errors.length?text("noPreview")+" ("+errors.length+")":text("jumpPreview");
+    for (const [index,e] of errors.entries()) {
+      const where=e.row===undefined?(e.phase?text("phase",e.phase+1):text(e.field)):
+        (e.phase?text("phase",e.phase+1)+" · "+text("change",e.row+1):text("component",e.row+1));
+      const caption=where+" · "+text(e.message);
+      const b=node("button",caption);
+      b.addEventListener("click",()=>go(e.phase,e.field));
+      $("problems").append(b);
+      if (e.phase!==0 && e.phase!==phase) continue;
+      const el=$(e.field);
+      if (!el || el.tagName==="BUTTON") continue;
+      const group=el.closest("fieldset") || document.querySelector(".identity");
+      group.classList.add("has-error");
+      const hint=node("p",text(e.message),"errorHint fieldIssue");
+      hint.id="issue-"+index;
+      group.append(hint);
+      el.setAttribute("aria-invalid","true");
+      el.setAttribute("aria-errormessage",hint.id);
+    }
+  }
+  function preview() {
+    const root=$("snapshot");
+    root.replaceChildren();
+    $("wire").textContent="";
+    $("responses").hidden=!!checking.errors.length;
+    const view=checking.views[phase], count=checking.views.length;
+    const brief=checking.errors.length?text("blocked"):text("phaseOrdinal",phase+1,count)+" · "+text(view.state);
+    if ($("phaseBrief").textContent!==brief) $("phaseBrief").textContent=brief;
+    if (checking.errors.length) {
+      root.append(node("p",text("blocked"),"empty"));
+      return;
+    }
+    const badge=s=>node("span",text(s),"signal "+stateClass(s));
+    const total=node("div",undefined,"total");
+    total.append(badge(view.state),node("small",text("phaseOrdinal",phase+1,count)));
+    root.append(node("span",schema+"  /  "+doc.version,"caption mono"),node("h3",doc.service),total);
+    const changed=new Set((doc.steps[phase-1]||[]).map(c=>c.ref));
+    const lines=[
+      "200 schema="+schema+" phase="+(phase+1)+"/"+count+" state="+view.state,
+      "200 "+doc.service+" state="+view.state+" components="+doc.components.length,
+      "200 "+doc.service+" "+doc.version,
+      "200 "+doc.components.map(c=>c.name).join(" ")
+    ];
+    for (const [id,c] of view.rows) {
+      const el=node("div",undefined,"reading");
+      const top=node("div",undefined,"line");
+      top.append(node("strong",c.name,"mono"),badge(c.state));
+      const load=node("div",undefined,"load"),bar=node("progress");
+      bar.max=c.capacity;
+      bar.value=c.jobs;
+      bar.setAttribute("aria-label",c.name+" · "+text("jobs"));
+      load.append(node("span",text("meter",c.jobs,c.capacity)),bar,node("span",text(!phase?"first":changed.has(id)?"updated":"kept")));
+      el.append(top,load);
+      root.append(el);
+      lines.push("200 "+c.name+" state="+c.state+" jobs="+c.jobs+" capacity="+c.capacity);
+    }
+    $("wire").textContent=lines.join("\n");
+  }
+  async function digest(value,stamp) {
+    try {
+      const hash=await crypto.subtle.digest("SHA-256",encode(value));
+      if (stamp===hashVersion) $("fingerprint").textContent=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("");
+    } catch {
+      if (stamp===hashVersion) $("fingerprint").textContent=text("noDigest");
+    }
+  }
+  function refresh() {
+    checking=compile(doc);
+    $("undo").disabled=!past.length;
+    $("redo").disabled=!future.length;
+    phases();
+    problems();
+    preview();
+    const blocked=!!checking.errors.length;
+    $("download").disabled=$("downloadBottom").disabled=$("summary").hidden=blocked;
+    hashVersion++;
+    $("initialState").textContent=blocked?"":text(checking.views[0].state);
+    $("worstState").textContent=blocked?"":text(checking.worst);
+    $("bytes").textContent=blocked?"":checking.size+" / "+maximum+" B";
+    $("fingerprint").textContent=blocked?"":text("pending");
+    if (!blocked) digest(checking.content,hashVersion);
+  }
+  function localized(code) {
+    language=code;
+    document.documentElement.lang=code?"en":"zh-CN";
+    document.title="Sahara · "+text("title");
+    document.querySelectorAll("[data-i]").forEach(el=>el.textContent=text(el.dataset.i));
+    document.querySelector('[data-i="reserved"]').append(node("span"," "+reserved.join(" · "),"mono"));
+    $("zh").setAttribute("aria-pressed",String(!code));
+    $("en").setAttribute("aria-pressed",String(!!code));
+    $("phases").setAttribute("aria-label",text("timeline"));
+    for (const id of ["prev","next"]) {
+      $(id).setAttribute("aria-label",text(id));
+      $(id).title=text(id);
+    }
+    message();
+    draw();
+  }
+
+
+  function download() {
+    const result=compile(doc);
+    if (result.errors.length) {
+      refresh();
+      focus("preview");
+      return;
+    }
+    try {
+      const blob=new Blob([result.content],{type:"application/json;charset=utf-8"});
+      const url=URL.createObjectURL(blob);
+      const link=node("a");
+      link.href=url;
+      link.download="sahara-"+doc.service+".status.json";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      message(text("exported"));
+    } catch {
+      message(text("failure"),true);
+    }
+  }
+  $("import").addEventListener("click",()=>$("file").click());
+  $("file").addEventListener("change",async()=>{
+    const file=$("file").files[0];
+    $("file").value="";
+    if (!file) return;
+    const request=++fileVersion, stamp=serial;
+    try {
+      if (!file.name.toLowerCase().endsWith(".json")) reject("suffix");
+      if (file.size<1 || file.size>maximum) reject("size");
+      const bytes=await file.arrayBuffer();
+      if (request!==fileVersion) return;
+      if (bytes.byteLength!==file.size) reject("size");
+      if (serial!==stamp || $("confirm").open) reject("stale");
+      replaceDocument(readFile(bytes),"imported");
+    } catch (err) {
+      const key=err instanceof RangeError && Object.hasOwn(labels,err.message)?err.message:"encoding";
+      if (request===fileVersion) message(text("rejected",text(key)),true);
+    }
+  });
+
+  for (const id of ["service","version"]) {
+    $(id).addEventListener("input",()=>{
+      remember(id);
+      doc[id]=$(id).value;
+      refresh();
+    });
+    $(id).addEventListener("blur",()=>{editing=""});
+  }
+  const buttons={
+    zh:()=>localized(0), en:()=>localized(1),
+    download, downloadBottom:download,
+    load:()=>replaceDocument(readModel(examples[$("preset").value]),"loaded"),
+    undo:()=>restore(past,future), redo:()=>restore(future,past),
+    addComponent:insertComponent, addPhase, deletePhase, addChange,
+    earlier:()=>movePhase(-1), later:()=>movePhase(1),
+    prev:()=>go(phase-1,phase===1?"next":"prev"),
+    next:()=>go(phase+1,phase+1===doc.steps.length?"prev":"next"),
+    goPreview:()=>focus("preview"), goEdit:()=>focus("service"), goTimeline:()=>focus("phase-"+phase),
+    accept:()=>$("confirm").close("yes"), cancel:()=>$("confirm").close("no")
+  };
+  for (const [id,action] of Object.entries(buttons)) $(id).addEventListener("click",action);
+  document.addEventListener("keydown",event=>{
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing || $("confirm").open) return;
+    const key=event.key.toLowerCase();
+    if (key!=="z" && key!=="y") return;
+    event.preventDefault();
+    const id=document.activeElement.id;
+    if (key==="y" || event.shiftKey) buttons.redo();
+    else buttons.undo();
+    focus($(id) && !$(id).disabled?id:"service");
+  });
+  for (const event of ["dragover","drop"]) document.addEventListener(event,e=>e.preventDefault());
+  // Clear edits even if the browser retains this document in its back cache.
+  window.addEventListener("pagehide",()=>{
+    fileVersion++;
+    if ($("confirm").open) $("confirm").close("no");
+    $("file").value="";
+    $("preset").value="print";
+    past.length=future.length=0;
+    doc=readModel(examples.print);
+    loaded=JSON.stringify(doc);
+    phase=1;
+    editing="";
+    localized(0);
+  });
+  localized(0);
+  $("workspace").hidden=false;
+})();
+</script>
+</body>
+</html>

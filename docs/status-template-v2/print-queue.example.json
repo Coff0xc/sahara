@@ -1,0 +1,14 @@
+{
+  "schema": "sahara.status.v2",
+  "service": "print-queue",
+  "version": "2.0.0",
+  "components": [
+    {"name":"renderer","state":"ready","jobs":2,"capacity":12},
+    {"name":"scheduler","state":"ready","jobs":0,"capacity":6}
+  ],
+  "timeline": [
+    {"changes":[{"name":"renderer","state":"degraded","jobs":11}]},
+    {"changes":[{"name":"scheduler","state":"maintenance","jobs":1},{"name":"renderer","state":"ready","jobs":3}]},
+    {"changes":[{"name":"scheduler","state":"ready","jobs":0},{"name":"renderer","state":"ready","jobs":0}]}
+  ]
+}
