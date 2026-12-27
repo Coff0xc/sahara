@@ -28,6 +28,7 @@ var ErrRevoked = errors.New("node is revoked")
 
 type Identity struct {
 	ID          string
+	Version     int
 	PersonaSeed string
 	EvidenceKey string
 }
@@ -63,7 +64,7 @@ func (value *Registry) Authenticate(ctx context.Context, token string) (Identity
 	digest := tokenDigest(token)
 	var matched Identity
 	var storedDigest, encryptedKey string
-	err := value.Store.ActiveNodeRow(ctx, digest).Scan(&matched.ID, &matched.PersonaSeed, &encryptedKey, &storedDigest)
+	err := value.Store.ActiveNodeRow(ctx, digest).Scan(&matched.ID, &matched.PersonaSeed, &encryptedKey, &storedDigest, &matched.Version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Identity{}, false, nil
 	}
@@ -123,6 +124,44 @@ func (value Identity) Owns(sensorID, transport string) bool {
 	return model.LureTransport(transport) && sensorID == value.ID+"-http"
 }
 
+type enrollmentSecret struct {
+	Token, Privacy, Evidence string
+}
+
+type enrollmentRecord struct {
+	Hash, Seed, Wrapped string
+}
+
+func (value *Registry) enrollment() (enrollmentSecret, enrollmentRecord, error) {
+	var empty enrollmentSecret
+	var record enrollmentRecord
+	token, err := randomToken()
+	if err != nil {
+		return empty, record, err
+	}
+	privacy, err := randomToken()
+	if err != nil {
+		return empty, record, err
+	}
+	var raw [32]byte
+	if _, err = rand.Read(raw[:]); err != nil {
+		return empty, record, err
+	}
+	evidence, err := fernet.GenerateKey()
+	if err != nil {
+		return empty, record, err
+	}
+	vault, err := fernet.ParseKey(value.Wrapping)
+	if err != nil {
+		return empty, record, err
+	}
+	wrapped, err := vault.Encrypt([]byte(evidence))
+	if err != nil {
+		return empty, record, err
+	}
+	return enrollmentSecret{token, privacy, evidence}, enrollmentRecord{tokenDigest(token), hex.EncodeToString(raw[:]), wrapped}, nil
+}
+
 func (value *Registry) Create(ctx context.Context, input CreateInput) (map[string]any, error) {
 	if !config.ValidNodeID(input.ID) || len(input.Label) < 1 || len(input.Label) > 64 || strings.TrimSpace(input.Label) == "" {
 		return nil, errors.New("invalid node identity or label")
@@ -131,28 +170,7 @@ func (value *Registry) Create(ctx context.Context, input CreateInput) (map[strin
 	if err != nil {
 		return nil, err
 	}
-	token, err := randomToken()
-	if err != nil {
-		return nil, err
-	}
-	privacy, err := randomToken()
-	if err != nil {
-		return nil, err
-	}
-	seedRaw := make([]byte, 32)
-	if _, err := rand.Read(seedRaw); err != nil {
-		return nil, err
-	}
-	seed := hex.EncodeToString(seedRaw)
-	evidenceKey, err := fernet.GenerateKey()
-	if err != nil {
-		return nil, err
-	}
-	vault, err := fernet.ParseKey(value.Wrapping)
-	if err != nil {
-		return nil, err
-	}
-	encryptedEvidence, err := vault.Encrypt([]byte(evidenceKey))
+	secret, record, err := value.enrollment()
 	if err != nil {
 		return nil, err
 	}
@@ -171,8 +189,8 @@ func (value *Registry) Create(ctx context.Context, input CreateInput) (map[strin
 			return ErrCapacity
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO nodes(id,label,token_hash,persona_seed,version,created,revoked,evidence_key)
-          VALUES(?,?,?,?,1,?,0,?)`, input.ID, strings.TrimSpace(input.Label), tokenDigest(token), seed,
-			model.Epoch(time.Now()), encryptedEvidence)
+          VALUES(?,?,?,?,1,?,0,?)`, input.ID, strings.TrimSpace(input.Label), record.Hash, record.Seed,
+			model.Epoch(time.Now()), record.Wrapped)
 		if err != nil {
 			return err
 		}
@@ -192,9 +210,8 @@ func (value *Registry) Create(ctx context.Context, input CreateInput) (map[strin
 		"TRAP_PERSONA_SEED=%s\nTRAP_CONTROL_URL=%s\nTRAP_EVIDENCE_KEY=%s\n"+
 		"TRAP_ALLOW_LEGACY_SENSORS=false\nTRAP_PUBLIC_BIND=127.0.0.1\nTRAP_HTTP_PORT=8080\n"+
 		"TRAP_SSH_PORT=2222\nTRAP_MCP_ENABLED=false\nTRAP_MCP_RESTORE_ENABLED=false\nTRAP_HTTP_JOB_ENABLED=false\nTRAP_SSH_JOB_ENABLED=false\nTRAP_SSH_RECORDING=true\nTRAP_SSH_LIFECYCLE=true\n"+
-		"TRAP_AGENT_ENABLED=true\nTRAP_AGENT_PORT=9090\n"+
-		"SAHARA_IMAGE=sahara:2.10.1\n", input.ID, input.ID, token, privacy, correlationKey, seed,
-		controlURL, evidenceKey)
+		"TRAP_AGENT_ENABLED=true\nTRAP_AGENT_PORT=9090\n", input.ID, input.ID, secret.Token, secret.Privacy, correlationKey, record.Seed,
+		controlURL, secret.Evidence)
 	return map[string]any{"id": input.ID, "version": 1, "deployment_env": deployment}, nil
 }
 
