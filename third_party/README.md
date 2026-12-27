@@ -4,22 +4,28 @@ Notices are copied from the versioned Go module cache. The inventory includes li
 
 | Module | Version | Notices |
 | --- | --- | --- |
+| filippo.io/age | v1.4.0 | [LICENSE](filippo.io_age@v1.4.0/LICENSE) |
+| filippo.io/hpke | v0.4.0 | [LICENSE](filippo.io_hpke@v0.4.0/LICENSE) |
 | github.com/cncf/xds/go | v0.0.0-20260202195803-dba9d589def2 | [LICENSE](github.com_cncf_xds_go@v0.0.0-20260202195803-dba9d589def2/LICENSE) |
+| github.com/coreos/go-oidc/v3 | v3.22.0 | [LICENSE](github.com_coreos_go-oidc_v3@v3.22.0/LICENSE), [NOTICE](github.com_coreos_go-oidc_v3@v3.22.0/NOTICE) |
 | github.com/dustin/go-humanize | v1.1.0 | [LICENSE](github.com_dustin_go-humanize@v1.1.0/LICENSE) |
 | github.com/envoyproxy/go-control-plane/envoy | v1.40.1-0.20261014170222-9c4befd3c419 | [LICENSE](github.com_envoyproxy_go-control-plane_envoy@v1.40.1-0.20261014170222-9c4befd3c419/LICENSE) |
 | github.com/envoyproxy/protoc-gen-validate | v1.3.3 | [LICENSE](github.com_envoyproxy_protoc-gen-validate@v1.3.3/LICENSE) |
+| github.com/go-jose/go-jose/v4 | v4.1.8 | [LICENSE](github.com_go-jose_go-jose_v4@v4.1.8/LICENSE) |
 | github.com/google/pprof | v0.0.0-20261016150608-1facf8f91b50 | [LICENSE](github.com_google_pprof@v0.0.0-20261016150608-1facf8f91b50/LICENSE) |
 | github.com/google/uuid | v1.6.0 | [LICENSE](github.com_google_uuid@v1.6.0/LICENSE) |
 | github.com/hashicorp/golang-lru/v2 | v2.0.7 | [LICENSE](github.com_hashicorp_golang-lru_v2@v2.0.7/LICENSE) |
 | github.com/mattn/go-isatty | v0.0.24 | [LICENSE](github.com_mattn_go-isatty@v0.0.24/LICENSE) |
 | github.com/ncruces/go-strftime | v1.1.0 | [LICENSE](github.com_ncruces_go-strftime@v1.1.0/LICENSE) |
+| github.com/oschwald/maxminddb-golang/v2 | v2.10.1 | [LICENSE](github.com_oschwald_maxminddb-golang_v2@v2.10.1/LICENSE) |
 | github.com/remyoudompheng/bigfft | v0.0.0-20230129092748-24d4a6f8daec | [LICENSE](github.com_remyoudompheng_bigfft@v0.0.0-20230129092748-24d4a6f8daec/LICENSE) |
 | golang.org/x/crypto | v0.62.0 | [LICENSE](golang.org_x_crypto@v0.62.0/LICENSE), [PATENTS](golang.org_x_crypto@v0.62.0/PATENTS) |
 | golang.org/x/mod | v0.42.0 | [LICENSE](golang.org_x_mod@v0.42.0/LICENSE), [PATENTS](golang.org_x_mod@v0.42.0/PATENTS) |
 | golang.org/x/net | v0.65.0 | [LICENSE](golang.org_x_net@v0.65.0/LICENSE), [PATENTS](golang.org_x_net@v0.65.0/PATENTS) |
+| golang.org/x/oauth2 | v0.38.0 | [LICENSE](golang.org_x_oauth2@v0.38.0/LICENSE) |
 | golang.org/x/sync | v0.24.0 | [LICENSE](golang.org_x_sync@v0.24.0/LICENSE), [PATENTS](golang.org_x_sync@v0.24.0/PATENTS) |
 | golang.org/x/sys | v0.51.0 | [LICENSE](golang.org_x_sys@v0.51.0/LICENSE), [PATENTS](golang.org_x_sys@v0.51.0/PATENTS) |
-| golang.org/x/term | v0.48.0 | [LICENSE](golang.org_x_term@v0.48.0/LICENSE), [PATENTS](golang.org_x_term@v0.48.0/PATENTS) |
+| golang.org/x/term | v0.49.0 | [LICENSE](golang.org_x_term@v0.49.0/LICENSE), [PATENTS](golang.org_x_term@v0.49.0/PATENTS) |
 | golang.org/x/text | v0.45.0 | [LICENSE](golang.org_x_text@v0.45.0/LICENSE), [PATENTS](golang.org_x_text@v0.45.0/PATENTS) |
 | golang.org/x/tools | v0.52.0 | [LICENSE](golang.org_x_tools@v0.52.0/LICENSE), [PATENTS](golang.org_x_tools@v0.52.0/PATENTS) |
 | google.golang.org/genproto/googleapis/rpc | v0.0.0-20260921155816-b14227669459 | [LICENSE](google.golang.org_genproto_googleapis_rpc@v0.0.0-20260921155816-b14227669459/LICENSE) |
