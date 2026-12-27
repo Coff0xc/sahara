@@ -19,7 +19,9 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/aidecoy"
+	"github.com/Coff0xc/sahara/internal/aisynthetic"
 	"github.com/Coff0xc/sahara/internal/fernet"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 	"github.com/google/uuid"
@@ -36,6 +38,7 @@ var (
 	ErrIntegrity     = errors.New("decoy journal evidence integrity failed")
 	ErrConfiguration = errors.New("invalid decoy journal configuration")
 	ErrNotFound      = errors.New("decoy journal event not found")
+	ErrBusy          = errors.New("AI journal maintenance lease unavailable; stop all journal writers before maintenance")
 )
 
 const marker = "sahara-decoy-journal-v1"
@@ -53,11 +56,14 @@ CREATE INDEX journal_placement ON journal_events(placement_id, seq);
 `
 
 type Journal struct {
-	db       *sql.DB
-	key      *fernet.Key
-	path     string
-	readOnly bool
-	mu       sync.Mutex
+	db        *sql.DB
+	key       *fernet.Key
+	path      string
+	readOnly  bool
+	mu        sync.Mutex
+	lease     *os.File
+	closeOnce sync.Once
+	closeErr  error
 }
 
 type Stats struct {
@@ -72,32 +78,49 @@ var _ aidecoy.Recorder = (*Journal)(nil)
 // Open opens or creates a journal. key is a URL-safe base64 encoded 32-byte
 // Fernet key. Existing journals must have the same persisted capacity and key.
 func Open(path, key string, limit int) (*Journal, error) {
-	return open(path, key, limit, false)
+	return open(path, key, limit, false, false)
 }
 
 // ReadOnly opens an existing regular database with SQLite mode=ro. It does not
 // create a missing database or change file/directory permissions. The writer's
 // WAL/SHM must remain accessible; do not use immutable=1 for a live WAL database.
 func ReadOnly(path, key string) (*Journal, error) {
-	return open(path, key, 0, true)
+	return open(path, key, 0, true, false)
 }
 
-func open(path, encoded string, limit int, readOnly bool) (*Journal, error) {
+func open(path, encoded string, limit int, readOnly, createOnly bool) (*Journal, error) {
 	key, err := fernet.ParseKey(encoded)
-	if err != nil || strings.TrimSpace(path) == "" || (!readOnly && (limit < 1 || limit > 10_000_000)) {
+	if err != nil || strings.TrimSpace(path) == "" || (!readOnly && (limit < 1 || limit > MaxCapacity)) {
 		return nil, ErrConfiguration
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, ErrConfiguration
 	}
+	if !readOnly && privatefile.PrepareDatabase(abs) != nil {
+		return nil, ErrStorage
+	}
+	var lease *os.File
+	defer func() {
+		if lease != nil {
+			_ = lease.Close()
+		}
+	}()
+	// Directory leases must precede file creation. A maintenance operation
+	// in this directory must not cause a new writer to leave an empty file.
+	if !readOnly && runtime.GOOS != "windows" {
+		lease, err = journalLease(abs, false)
+		if err != nil {
+			return nil, err
+		}
+	}
 	info, err := os.Lstat(abs)
+	if createOnly && !errors.Is(err, os.ErrNotExist) {
+		return nil, ErrStorage
+	}
 	created := false
 	if errors.Is(err, os.ErrNotExist) && !readOnly {
-		if err = os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
-			return nil, ErrStorage
-		}
-		f, e := os.OpenFile(abs, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		f, e := privatefile.CreateExclusive(abs)
 		if e != nil {
 			return nil, ErrStorage
 		}
@@ -107,6 +130,12 @@ func open(path, encoded string, limit int, readOnly bool) (*Journal, error) {
 		created = true
 	} else if err != nil || !info.Mode().IsRegular() {
 		return nil, ErrStorage
+	}
+	if !readOnly && runtime.GOOS == "windows" {
+		lease, err = journalLease(abs, false)
+		if err != nil {
+			return nil, err
+		}
 	}
 	q := url.Values{}
 	q.Set("mode", "rw")
@@ -161,7 +190,7 @@ func open(path, encoded string, limit int, readOnly bool) (*Journal, error) {
 	if err = db.QueryRowContext(ctx, "SELECT version,capacity,key_check FROM journal_meta WHERE id=1").Scan(&version, &capacity, &token); err != nil {
 		return fail(ErrStorage)
 	}
-	if version != 1 || capacity < 1 || capacity > 10_000_000 {
+	if version != 1 || capacity < 1 || capacity > MaxCapacity {
 		return fail(ErrConfiguration)
 	}
 	plain, err := key.Decrypt(token)
@@ -180,6 +209,7 @@ func open(path, encoded string, limit int, readOnly bool) (*Journal, error) {
 			return fail(ErrStorage)
 		}
 	}
+	j.lease, lease = lease, nil
 	return j, nil
 }
 
@@ -190,13 +220,41 @@ func storageError(ctx context.Context) error {
 	return ErrStorage
 }
 
+// Older records have no API field. Preserve their canonical bytes and digest.
+// New text-only paths must never persist excerpts, agent strings or tool data.
+func validTextEvent(event aidecoy.Event) bool {
+	if event.API == "" {
+		return true
+	}
+	if event.Operation != "inference_requested" || event.MessageCount < 1 || event.Excerpt != "" || event.UserAgent != "" ||
+		event.ToolCount != 0 || event.ToolCallCount != 0 {
+		return false
+	}
+	if event.Outcome == "accepted" && !scenario.ValidModelID(event.RequestModel) {
+		return false
+	}
+	if event.Outcome == "model_not_found" {
+		digest, ok := strings.CutPrefix(event.RequestModel, "sha256:")
+		if !ok || !scenario.ValidTokenHash(digest) {
+			return false
+		}
+	}
+	switch event.API {
+	case aidecoy.ResponsesAPI:
+		return event.MessageCount <= aidecoy.MaxResponseItems
+	case aidecoy.EmbeddingsAPI:
+		return event.MessageCount <= aisynthetic.MaxEmbeddingBatch && !event.Stream
+	}
+	return false
+}
+
 func normalize(event aidecoy.Event) (aidecoy.Event, []byte, string, error) {
 	id, err := uuid.Parse(event.EventID)
 	if err != nil {
 		return event, nil, "", ErrInvalidEvent
 	}
 	event.EventID = id.String()
-	if !scenario.ValidID(event.ScenarioID) || event.ScenarioRevision < 1 || event.ScenarioRevision > 1_000_000 ||
+	if !validTextEvent(event) || !scenario.ValidID(event.ScenarioID) || event.ScenarioRevision < 1 || event.ScenarioRevision > 1_000_000 ||
 		!scenario.ValidID(event.PlacementID) || !scenario.ValidID(event.CredentialID) ||
 		(event.Operation != "credential_validated" && event.Operation != "inference_requested") ||
 		(event.Outcome != "accepted" && event.Outcome != "model_not_found") ||
@@ -314,15 +372,21 @@ func (j *Journal) decode(row scanner) (aidecoy.Event, error) {
 		}
 		return event, ErrStorage
 	}
+	return j.decodeEvidence(id, scenarioID, revision, placement, credential, operation, occurred, digest, sealed)
+}
+
+func (j *Journal) decodeEvidence(id, scenarioID string, revision int, placement, credential, operation, occurred, digest, sealed string) (aidecoy.Event, error) {
+	var event aidecoy.Event
 	plain, err := j.key.Decrypt(sealed)
 	if err != nil {
 		return event, ErrIntegrity
 	}
+	defer clear(plain)
 	hash := sha256.Sum256(plain)
 	if hex.EncodeToString(hash[:]) != digest {
 		return event, ErrIntegrity
 	}
-	if err = json.Unmarshal(plain, &event); err != nil {
+	if err = json.Unmarshal(plain, &event); err != nil || !validTextEvent(event) {
 		return aidecoy.Event{}, ErrIntegrity
 	}
 	if event.EventID != id || event.ScenarioID != scenarioID || event.ScenarioRevision != revision || event.PlacementID != placement || event.CredentialID != credential || event.Operation != operation || event.OccurredAt.Format(time.RFC3339Nano) != occurred {
@@ -366,7 +430,7 @@ func (j *Journal) Backup(ctx context.Context, destination string) error {
 	if err != nil || filepath.Clean(abs) == filepath.Clean(j.path) {
 		return ErrConfiguration
 	}
-	f, err := os.OpenFile(abs, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	f, err := privatefile.CreateExclusive(abs)
 	if err != nil {
 		return ErrStorage
 	}
@@ -410,8 +474,15 @@ func (j *Journal) Backup(ctx context.Context, destination string) error {
 }
 
 func (j *Journal) Close() error {
-	if j.db.Close() != nil {
-		return ErrStorage
-	}
-	return nil
+	j.closeOnce.Do(func() {
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		if j.db.Close() != nil {
+			j.closeErr = ErrStorage
+		}
+		if j.lease != nil && j.lease.Close() != nil {
+			j.closeErr = ErrStorage
+		}
+	})
+	return j.closeErr
 }

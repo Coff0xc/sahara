@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/Coff0xc/sahara/internal/privatefile"
 )
 
 var (
@@ -60,7 +62,10 @@ func MigrateCapacity(ctx context.Context, sourcePath, destinationPath, encodedKe
 		return ErrMigrationCapacity
 	}
 
-	stageDir, err := os.MkdirTemp(parent, ".ai-journal-migrate-*")
+	if privatefile.CheckDatabase(destinationAbs) != nil {
+		return ErrStorage
+	}
+	stageDir, err := privatefile.MkdirTemp(parent, ".ai-journal-migrate-")
 	if err != nil {
 		return ErrStorage
 	}
