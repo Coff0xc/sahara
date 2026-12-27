@@ -32,6 +32,20 @@ type SourceIdentityResult struct {
 }
 
 func (value *Investigation) SourceIdentity(ctx context.Context, sessionID string) (SourceIdentityResult, error) {
+	return value.sourceIdentity(ctx, sessionID, "")
+}
+
+// SingleSourceForContext rechecks the approved session and its current
+// representative in the same read-audit transaction. A changed representative
+// or an ambiguous session yields no decrypted addresses.
+func (value *Investigation) SingleSourceForContext(ctx context.Context, sessionID, eventID string) (SourceIdentityResult, error) {
+	if eventID == "" {
+		return SourceIdentityResult{}, ErrNotFound
+	}
+	return value.sourceIdentity(ctx, sessionID, eventID)
+}
+
+func (value *Investigation) sourceIdentity(ctx context.Context, sessionID, expectedEvent string) (SourceIdentityResult, error) {
 	type retainedSource struct {
 		sourceRef, eventID, nodeID, sealed string
 		seq                                int
@@ -88,10 +102,22 @@ func (value *Investigation) SourceIdentity(ctx context.Context, sessionID string
 		if result.Truncated {
 			retained = retained[:sourceIdentityLimit]
 		}
+		if expectedEvent != "" && (len(retained) != 1 || retained[0].eventID != expectedEvent) {
+			if len(retained) > 1 {
+				result.Status = "multiple_sources"
+			} else if len(retained) == 1 {
+				result.Status = "source_changed"
+			}
+			retained = nil
+		}
 		// Commit the access record before opening sensitive evidence, including failed reads.
-		return value.Store.Audit(ctx, tx, "source_identity_accessed", map[string]any{
+		detail := map[string]any{
 			"session_id": sessionID, "count": len(retained), "truncated": result.Truncated,
-		})
+		}
+		if expectedEvent != "" {
+			detail["offline_context"] = true
+		}
+		return value.Store.Audit(ctx, tx, "source_identity_accessed", detail)
 	})
 	if err != nil {
 		return SourceIdentityResult{}, err

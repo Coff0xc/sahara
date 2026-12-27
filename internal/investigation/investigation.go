@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Coff0xc/sahara/internal/engine"
 	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/nodes"
@@ -52,14 +51,6 @@ var signalBasis = map[string]string{
 	"instruction_override":    "输入试图覆盖指令或读取系统提示词，人或脚本也可发起。",
 	"semantic_followup":       "跟随此前向本会话投放的专属收据，人或脚本也可跟随。",
 	"planted_credential":      "认证或调用使用了本场景投放的凭据，蜜饵已进入使用阶段。",
-}
-
-var techniques = map[string]map[string]string{
-	"sensitive_path":     {"id": "T1552.001", "name": "Files", "basis": "访问敏感配置路径"},
-	"sql_probe":          {"id": "T1190", "name": "Exploit Public-Facing Application", "basis": "SQL 探测语法"},
-	"shell_probe":        {"id": "T1059.004", "name": "Unix Shell", "basis": "Shell 命令或探测语法"},
-	"scanner":            {"id": "T1595", "name": "Active Scanning", "basis": "扫描工具标识"},
-	"planted_credential": {"id": "T1078", "name": "Valid Accounts", "basis": "使用投放凭据完成认证"},
 }
 
 type AlertChange struct {
@@ -179,47 +170,9 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 	if containment.Valid {
 		containmentValue = containment.Float64
 	}
-	explanations := []map[string]any{}
-	for _, signal := range session.Signals {
-		basis, ok := signalBasis[signal]
-		if !ok {
-			continue
-		}
-		eventRows, err := tx.QueryContext(ctx, `SELECT id,seq,created FROM events WHERE session_id=? AND
-          signals LIKE ? ORDER BY seq LIMIT 21`, sessionID, "%\""+signal+"\"%")
-		if err != nil {
-			return nil, err
-		}
-		events := []map[string]any{}
-		count := 0
-		for eventRows.Next() {
-			var id string
-			var seq int
-			var created float64
-			if err := eventRows.Scan(&id, &seq, &created); err != nil {
-				eventRows.Close()
-				return nil, err
-			}
-			count++
-			if len(events) < 20 {
-				events = append(events, map[string]any{"id": id, "seq": seq, "created": created})
-			}
-		}
-		if err := eventRows.Err(); err != nil {
-			eventRows.Close()
-			return nil, err
-		}
-		if err := eventRows.Close(); err != nil {
-			return nil, err
-		}
-		explanations = append(explanations, map[string]any{"signal": signal, "basis": basis,
-			"weight": engine.Weights[signal], "events": events, "events_truncated": count > 20})
-	}
-	techniqueItems := []map[string]string{}
-	for _, signal := range session.Signals {
-		if item, ok := techniques[signal]; ok {
-			techniqueItems = append(techniqueItems, item)
-		}
+	explanations, review, err := retainedActivity(ctx, tx, session)
+	if err != nil {
+		return nil, err
 	}
 	basis := "目前只能说明来过、做过这些事，不能说明是谁"
 	if session.Classification == "suspected_agent" {
@@ -264,7 +217,7 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 		"signals": session.Signals, "signal_explanations": explanations,
 		"ai_assessment": map[string]any{"verdict": session.Classification, "confirmed": false,
 			"model_attribution": "unknown", "basis": basis},
-		"techniques": techniqueItems, "source_refs": sources, "related_sessions": related,
+		"techniques": review.compact(), "technique_review": review, "source_refs": sources, "related_sessions": related,
 		"containment_expires_at": containmentValue,
 		"assessment":             assessment,
 		"limitations": []string{
@@ -412,6 +365,14 @@ func (value *Investigation) Report(ctx context.Context, sessionID string, after 
 }
 
 func (value *Investigation) Evidence(ctx context.Context, sessionID string, after int) (map[string]any, error) {
+	return value.EvidencePage(ctx, sessionID, after, nil)
+}
+
+// EvidencePage pins the upper sequence for pagination, without decrypting
+// or loading another page's observations. Retention can still remove older
+// entries, so report the retained counts as of each read transaction.
+func (value *Investigation) EvidencePage(ctx context.Context, sessionID string, after int, through *int) (map[string]any, error) {
+	const limit = 200
 	type rowValue struct {
 		eventID    string
 		seq        int
@@ -421,6 +382,8 @@ func (value *Investigation) Evidence(ctx context.Context, sessionID string, afte
 	}
 	rows := []rowValue{}
 	var session sessionValue
+	var snapshot, retained, captured int
+	var more bool
 	err := value.Store.Write(ctx, func(tx *sql.Tx) error {
 		var found bool
 		var err error
@@ -431,14 +394,33 @@ func (value *Investigation) Evidence(ctx context.Context, sessionID string, afte
 		if !found {
 			return ErrNotFound
 		}
+		snapshot = session.Steps
+		if through != nil {
+			if *through < after || *through < 1 || *through > snapshot {
+				return ErrConflict
+			}
+			snapshot = *through
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(e.event_id)
+			FROM events v LEFT JOIN event_evidence e ON e.event_id=v.id
+			WHERE v.session_id=? AND v.seq<=?`, sessionID, snapshot).Scan(&retained, &captured); err != nil {
+			return err
+		}
+		if retained > snapshot || captured > retained {
+			return errors.New("inconsistent session evidence counts")
+		}
 		result, err := tx.QueryContext(ctx, `SELECT v.id,v.seq,v.created,e.node_id,e.sealed FROM events v
-          JOIN event_evidence e ON e.event_id=v.id WHERE v.session_id=? AND v.seq>?
-          ORDER BY v.seq LIMIT 200`, sessionID, after)
+          JOIN event_evidence e ON e.event_id=v.id WHERE v.session_id=? AND v.seq>? AND v.seq<=?
+          ORDER BY v.seq LIMIT ?`, sessionID, after, snapshot, limit+1)
 		if err != nil {
 			return err
 		}
 		defer result.Close()
 		for result.Next() {
+			if len(rows) == limit {
+				more = true
+				break
+			}
 			var item rowValue
 			if err := result.Scan(&item.eventID, &item.seq, &item.receivedAt, &item.nodeID, &item.sealed); err != nil {
 				return err
@@ -449,7 +431,7 @@ func (value *Investigation) Evidence(ctx context.Context, sessionID string, afte
 			return err
 		}
 		return value.Store.Audit(ctx, tx, "evidence_accessed", map[string]any{
-			"session_id": sessionID, "count": len(rows), "after": after,
+			"session_id": sessionID, "count": len(rows), "after": after, "through": snapshot,
 		})
 	})
 	if err != nil {
@@ -465,11 +447,20 @@ func (value *Investigation) Evidence(ctx context.Context, sessionID string, afte
 		if observation.EventID.String() != row.eventID || observation.SensorID != session.SensorID || observation.Protocol != session.Transport {
 			return nil, errors.New("event evidence binding mismatch")
 		}
-		items = append(items, map[string]any{"seq": row.seq, "received_at": row.receivedAt,
-			"node_id": row.nodeID, "observation": observation})
+		item := map[string]any{"seq": row.seq, "received_at": row.receivedAt,
+			"node_id": row.nodeID, "observation": observation}
+		if session.Transport == "ssh" {
+			item["terminal_extent"] = evidence.TerminalExtent(observation)
+		}
+		items = append(items, item)
 		next = row.seq
 	}
-	return map[string]any{"items": items, "next_seq": next, "limit": 200}, nil
+	return map[string]any{
+		"items": items, "next_seq": next, "limit": limit, "has_more": more,
+		"session_id": sessionID, "transport": session.Transport, "after": after, "through": snapshot,
+		"retained_events": retained, "unavailable_events": snapshot - retained,
+		"events_with_evidence": captured, "events_without_evidence": retained - captured,
+	}, nil
 }
 
 func (value *Investigation) ChangeAlert(ctx context.Context, alertID string, change AlertChange) (map[string]any, error) {
