@@ -35,9 +35,13 @@ func (value *Server) exportSIEM(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(page.Events) > 0 || page.Missing > 0 {
 		if err := value.Store.Write(r.Context(), func(tx *sql.Tx) error {
-			return value.Store.Audit(r.Context(), tx, "siem_events_exported", map[string]any{
+			detail := map[string]any{
 				"after": after, "through": page.NextCursor, "count": len(page.Events), "unavailable": page.Missing,
-			})
+			}
+			if id, ok := r.Context().Value(integrationAccountKey{}).(string); ok {
+				detail["service_account"] = id
+			}
+			return value.Store.Audit(r.Context(), tx, "siem_events_exported", detail)
 		}); err != nil {
 			value.storageError(w, err)
 			return

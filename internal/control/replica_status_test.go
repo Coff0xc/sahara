@@ -3,13 +3,13 @@ package control
 import (
 	"context"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/testutil"
 	"github.com/google/uuid"
 )
 
@@ -28,7 +28,8 @@ func TestReplicaLossAdvisesRetryAndCountsRefusals(t *testing.T) {
 		t.Fatal("steady-state monitoring started a write")
 	}
 
-	if err := os.Rename(path, path+".offline"); err != nil {
+	restore, err := testutil.InterruptReplica(path)
+	if err != nil {
 		t.Fatal(err)
 	}
 	for _, req := range []struct {
@@ -52,7 +53,7 @@ func TestReplicaLossAdvisesRetryAndCountsRefusals(t *testing.T) {
 		!strings.Contains(metrics.Body.String(), "sahara_control_replica_ready 0\n") {
 		t.Fatal("metrics did not expose the reason for refused writes")
 	}
-	if err := os.Rename(path+".offline", path); err != nil {
+	if err := restore(); err != nil {
 		t.Fatal(err)
 	}
 	restored := f.request(t, http.MethodPost, "/internal/v1/interact", f.node, o)

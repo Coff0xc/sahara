@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -36,6 +37,10 @@ func (value *Server) overview(writer http.ResponseWriter, request *http.Request)
 	result["workflow_summary"] = tasks
 	result["runtime_status"] = runtime
 	result["build"] = map[string]any{"version": Version, "database_schema": store.SchemaVersion}
+	result["require_evidence_approval"] = value.Config.RequireEvidenceApproval
+	if value.ManagedLocal {
+		result["managed_local"] = true
+	}
 	counters := value.Broker.Counters()
 	result["model"] = map[string]any{
 		"enabled": value.Config.LLMURL != "", "configured": value.Config.LLMURL != "", "daily_limit": value.Config.LLMDailyCalls,
@@ -126,7 +131,13 @@ func (value *Server) evidence(writer http.ResponseWriter, request *http.Request)
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
-	result, err := value.Investigation.Evidence(request.Context(), sessionID, after)
+	q := request.URL.Query()
+	through, err := investigation.ParseThrough(q.Get("through"))
+	if err != nil || len(q["through"]) > 1 || len(q["after"]) > 1 || through != nil && (*through < after || *through > 1<<30) {
+		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+		return
+	}
+	result, err := value.Investigation.EvidencePage(request.Context(), sessionID, after, through)
 	if err != nil {
 		value.investigationError(writer, err)
 		return
@@ -446,17 +457,54 @@ func (value *Server) exportEvents(writer http.ResponseWriter, request *http.Requ
 }
 
 func (value *Server) audit(writer http.ResponseWriter, request *http.Request) {
-	valid, err := value.Store.VerifyAudit(request.Context())
+	q, err := url.ParseQuery(request.URL.RawQuery)
+	if err != nil || len(request.URL.RawQuery) > 512 {
+		api.Error(writer, 422, "validation_failed")
+		return
+	}
+	filter := store.AuditQuery{Limit: 100}
+	for name, values := range q {
+		if len(values) != 1 || values[0] == "" {
+			api.Error(writer, 422, "validation_failed")
+			return
+		}
+		switch name {
+		case "actor":
+			filter.Actor = values[0]
+		case "action":
+			filter.Action = values[0]
+		case "limit":
+			filter.Limit, err = strconv.Atoi(values[0])
+		case "before":
+			filter.Before, err = strconv.ParseInt(values[0], 10, 64)
+		case "from":
+			filter.From, err = strconv.ParseInt(values[0], 10, 64)
+		case "until":
+			filter.Until, err = strconv.ParseInt(values[0], 10, 64)
+		default:
+			api.Error(writer, 422, "validation_failed")
+			return
+		}
+		if err != nil {
+			api.Error(writer, 422, "validation_failed")
+			return
+		}
+	}
+	if !filter.Valid() {
+		api.Error(writer, 422, "validation_failed")
+		return
+	}
+	page, err := value.Store.AuditPage(request.Context(), filter)
 	if err != nil {
 		value.storageError(writer, err)
 		return
 	}
-	items, err := value.Store.AuditEntries(request.Context())
-	if err != nil {
-		value.storageError(writer, err)
+	writer.Header().Set("Cache-Control", "no-store")
+	if len(q) == 0 {
+		api.JSON(writer, http.StatusOK, map[string]any{"valid": page.Valid, "items": page.Items})
 		return
 	}
-	api.JSON(writer, http.StatusOK, map[string]any{"valid": valid, "items": items})
+	api.JSON(writer, http.StatusOK, page)
 }
 
 func (value *Server) nodeError(writer http.ResponseWriter, err error) {
@@ -478,13 +526,17 @@ func (value *Server) nodeError(writer http.ResponseWriter, err error) {
 
 func (value *Server) investigationError(writer http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, store.ErrEvidenceApproval):
+		api.Error(writer, http.StatusForbidden, "evidence_approval_required")
 	case errors.Is(err, investigation.ErrNotFound):
 		api.Error(writer, http.StatusNotFound, "record_not_found")
 	case errors.Is(err, investigation.ErrConflict):
 		api.Error(writer, http.StatusConflict, "record_conflict")
+	case value.storageInterrupted(err):
+		api.Error(writer, http.StatusServiceUnavailable, "storage_interrupted")
 	default:
 		slog.Error("evidence_or_investigation_failed", "component", "control", "error_class", "integrity")
-		value.ingestFail.Add(1)
+		value.investigationFailures.Add(1)
 		api.Error(writer, http.StatusServiceUnavailable, "evidence_integrity_failed")
 	}
 }

@@ -25,9 +25,15 @@ import (
 	"github.com/Coff0xc/sahara/internal/llm"
 	"github.com/Coff0xc/sahara/internal/nodes"
 	"github.com/Coff0xc/sahara/internal/notify"
+	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/Coff0xc/sahara/internal/persona"
 	"github.com/Coff0xc/sahara/internal/scenario"
+	"github.com/Coff0xc/sahara/internal/serviceaccount"
+	"github.com/Coff0xc/sahara/internal/siteprocess"
+	"github.com/Coff0xc/sahara/internal/sourcecontext"
+	"github.com/Coff0xc/sahara/internal/staffsso"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/traffic"
 )
 
 const Version = "2.14.0-dev"
@@ -49,27 +55,45 @@ type Server struct {
 	Broker        *llm.Broker
 	Handler       http.Handler
 
-	caseSigningKey    ed25519.PrivateKey
-	gate              *api.Gate
-	limiter           *delivery.RateLimiter
-	ingressLimiter    *delivery.RateLimiter
-	narratives        narrativeFlights
-	timeline          atomic.Pointer[timelinePage]
-	authFailed        atomic.Uint64
-	ingestFail        atomic.Uint64
-	replicaRefusals   atomic.Uint64
-	requests          atomic.Uint64
-	throttled         atomic.Uint64
-	lifecycleCapacity atomic.Uint64
-	eventCapacity     atomic.Uint64
-	queues            map[string]queueSample
-	terminals         map[string]terminalSample
-	workflows         map[string]workflowSample
-	ScenarioProject   string
-	terminalMu        sync.Mutex
+	caseSigningKey        ed25519.PrivateKey
+	sourceContext         sourceContextLookup
+	operatorSessions      operator.Sessions
+	sso                   *staffsso.Client
+	operatorLogins        *delivery.RateLimiter
+	fleetLimit            *delivery.RateLimiter
+	operatorGlobal        *delivery.RateLimiter
+	operatorChecks        chan struct{}
+	gate                  *api.Gate
+	limiter               *delivery.RateLimiter
+	ingressLimiter        *delivery.RateLimiter
+	narratives            narrativeFlights
+	timeline              atomic.Pointer[timelinePage]
+	authFailed            atomic.Uint64
+	storageFailures       atomic.Uint64
+	investigationFailures atomic.Uint64
+	narrativeFailures     atomic.Uint64
+	storageCanceled       atomic.Uint64
+	storageTimedOut       atomic.Uint64
+	replicaRefusals       atomic.Uint64
+	requests              atomic.Uint64
+	throttled             atomic.Uint64
+	lifecycleCapacity     atomic.Uint64
+	eventCapacity         atomic.Uint64
+	queues                map[string]queueSample
+	listenerSamples       map[string]listenerSample
+	protocolSamples       map[string]protocolSample
+	agentDeadSamples      map[string]agentDeadSample
+	agentRejections       agentRejectionCache
+	controlTraffic        traffic.Meter
+	terminals             map[string]terminalSample
+	workflows             map[string]workflowSample
+	ScenarioProject       string
+	ManagedLocal          bool
+	terminalMu            sync.Mutex
 
 	lifecycleMu       sync.Mutex
 	httpServer        *http.Server
+	certificate       certificateWindow
 	served            bool
 	maintenanceCancel context.CancelFunc
 }
@@ -78,6 +102,24 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 	if err := cfg.RequireSecrets("control"); err != nil {
 		return nil, err
 	}
+	contextEnabled := cfg.GeoIPCountryDB != "" || cfg.GeoIPASNDB != "" || cfg.SourceIndicatorsFile != ""
+	if (cfg.NotificationMailFile != "" || cfg.NotificationHandoffFile != "") && sourcecontext.Managed(cfg.StateDir) {
+		return nil, errors.New("private notification profiles require a standalone control directory")
+	}
+	if contextEnabled && sourcecontext.Managed(cfg.StateDir) {
+		return nil, errors.New("offline source context requires a standalone control directory")
+	}
+	var sso *staffsso.Client
+	if cfg.OperatorOIDCFile != "" {
+		if cfg.ControlTLSCert == "" || cfg.ControlTLSKey == "" {
+			return nil, staffsso.ErrSettings
+		}
+		settings, err := staffsso.Load(cfg.OperatorOIDCFile)
+		if err != nil {
+			return nil, err
+		}
+		sso = staffsso.New(settings)
+	}
 	var signingKey ed25519.PrivateKey
 	if cfg.CaseSigningKeyFile != "" {
 		seed, err := casework.ReadKey(cfg.CaseSigningKeyFile, ed25519.SeedSize)
@@ -85,9 +127,6 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 			return nil, fmt.Errorf("case signing seed: %w", err)
 		}
 		signingKey = ed25519.NewKeyFromSeed(seed)
-	}
-	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
-		return nil, err
 	}
 	database, err := store.OpenWriter(ctx, filepath.Join(cfg.StateDir, "control.db"), cfg.AuditKey, cfg.RecoveryReplica)
 	if err != nil {
@@ -122,6 +161,14 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 	if cfg.NotificationPerMinute > 0 {
 		notifications.PerMinute = cfg.NotificationPerMinute
 	}
+	if err := notifications.ConfigureMail(ctx, cfg.NotificationMailFile); err != nil {
+		database.Close()
+		return nil, err
+	}
+	if err := notifications.ConfigureHandoffs(ctx, cfg.NotificationHandoffFile); err != nil {
+		database.Close()
+		return nil, err
+	}
 	value := &Server{Notifications: notifications,
 		Config: cfg, Store: database, Registry: registry,
 		ScenarioProject: project,
@@ -129,17 +176,32 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		Engine:          &engine.Engine{Store: database, MaxEvents: cfg.MaxEvents, Persona: scene},
 		Broker:          broker,
 		caseSigningKey:  signingKey,
+		sso:             sso,
+		operatorLogins:  delivery.NewRateLimiter(10),
+		fleetLimit:      delivery.NewRateLimiter(30),
+		operatorGlobal:  delivery.NewRateLimiter(60),
+		operatorChecks:  make(chan struct{}, 2),
 		gate:            api.NewGate(128),
 		limiter:         delivery.NewRateLimiter(maxInt(cfg.RequestsPerMinute*4, 240)),
 		ingressLimiter:  delivery.NewRateLimiter(maxInt(cfg.RequestsPerMinute*4, 240) * maxInt(cfg.MaxNodes, 1)),
 		terminals:       map[string]terminalSample{},
 		workflows:       map[string]workflowSample{},
 	}
+	if contextEnabled {
+		value.sourceContext = sourcecontext.OpenWithIndicators(cfg.StateDir, cfg.GeoIPCountryDB, cfg.GeoIPASNDB,
+			cfg.SourceIndicatorsFile, cfg.SourceIndicatorsSHA256)
+	}
 	value.buildHandler()
 	return value, nil
 }
 
-func (value *Server) Close() error { value.Notifications.Close(); return value.Store.Close() }
+func (value *Server) Close() error {
+	if value.sourceContext != nil {
+		value.sourceContext.Close()
+	}
+	value.Notifications.Close()
+	return value.Store.Close()
+}
 
 // Serve exposes the control API with bounded HTTP resources and shuts down
 // cleanly when the supplied context is canceled. A Server instance accepts one
@@ -150,13 +212,26 @@ func (value *Server) Serve(ctx context.Context, address string) error {
 		value.lifecycleMu.Unlock()
 		return ErrAlreadyServed
 	}
+	tlsConfig, validity, err := controlTLS(value.Config.ControlTLSCert, value.Config.ControlTLSKey)
+	if err != nil {
+		value.lifecycleMu.Unlock()
+		return err
+	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		value.lifecycleMu.Unlock()
 		return err
 	}
+	listener, err = siteprocess.Bind(ctx, listener)
+	if err != nil {
+		value.lifecycleMu.Unlock()
+		return err
+	}
+	listener = value.controlTraffic.Listener("control", listener)
 	server := &http.Server{
 		Handler:           value.Handler,
+		ConnState:         traffic.HTTPState,
+		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -168,6 +243,7 @@ func (value *Server) Serve(ctx context.Context, address string) error {
 	}
 	maintenanceCtx, maintenanceCancel := context.WithCancel(ctx)
 	value.served = true
+	value.certificate = validity
 	value.httpServer = server
 	value.maintenanceCancel = maintenanceCancel
 	value.lifecycleMu.Unlock()
@@ -176,9 +252,10 @@ func (value *Server) Serve(ctx context.Context, address string) error {
 	go value.maintenance(maintenanceCtx)
 	serverErr := make(chan error, 1)
 	go func() {
+		defer listener.Close() // ServeTLS can fail before taking ownership.
 		var serveErr error
-		if value.Config.ControlTLSCert != "" {
-			serveErr = server.ServeTLS(listener, value.Config.ControlTLSCert, value.Config.ControlTLSKey)
+		if tlsConfig != nil {
+			serveErr = server.ServeTLS(listener, "", "")
 		} else {
 			serveErr = server.Serve(listener)
 		}
@@ -228,17 +305,25 @@ func (value *Server) buildHandler() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", value.health)
 	mux.HandleFunc("GET /readyz", value.ready)
-	mux.Handle("GET /metrics", value.admin(http.HandlerFunc(value.metrics)))
+	value.operatorRoutes(mux)
+	value.oidcRoutes(mux)
+	value.evidenceApprovalRoutes(mux)
+	mux.Handle("GET /api/v1/health", value.integration(serviceaccount.Monitor, value.operationalHealth))
+	mux.Handle("GET /metrics", value.integration(serviceaccount.Monitor, value.metrics))
 
 	mux.Handle("POST /internal/v1/interact", value.node(http.HandlerFunc(value.interact)))
 	mux.Handle("POST /internal/v1/heartbeat", value.node(http.HandlerFunc(value.heartbeat)))
 	mux.Handle("GET /internal/v1/policy", value.node(http.HandlerFunc(value.nodePolicy)))
 	mux.Handle("GET /internal/v1/directives", value.node(http.HandlerFunc(value.directives)))
 	mux.Handle("POST /internal/v1/agent-actions", value.node(http.HandlerFunc(value.recordAgentAction)))
+	mux.Handle("POST /internal/v1/agent-actions/preflight", value.node(http.HandlerFunc(value.preflightAgentAction)))
 	mux.Handle("POST /internal/v1/delivery", value.node(http.HandlerFunc(value.recordDelivery)))
 
 	mux.Handle("GET /api/v1/overview", value.admin(http.HandlerFunc(value.overview)))
 	value.caseRoutes(mux)
+	value.caseAssignmentRoutes(mux)
+	value.eventSearchRoutes(mux)
+	value.opsReportRoutes(mux)
 	mux.Handle("GET /api/v1/workflow-timeline", value.admin(http.HandlerFunc(value.workflowTimeline)))
 	mux.Handle("GET /api/v1/sessions", value.admin(http.HandlerFunc(value.sessions)))
 	mux.Handle("GET /api/v1/sessions/{session_id}", value.admin(http.HandlerFunc(value.session)))
@@ -259,6 +344,9 @@ func (value *Server) buildHandler() {
 	mux.Handle("PUT /api/v1/policy", value.admin(http.HandlerFunc(value.changePolicy)))
 	mux.Handle("GET /api/v1/nodes", value.admin(http.HandlerFunc(value.listNodes)))
 	mux.Handle("POST /api/v1/nodes", value.admin(http.HandlerFunc(value.createNode)))
+	for _, action := range []string{"prepare", "activate", "status", "witness", "recover"} {
+		mux.Handle("POST /api/v1/fleet/"+action, value.admin(http.HandlerFunc(value.fleetOperation)))
+	}
 	mux.Handle("POST /api/v1/nodes/{node_id}/credentials", value.admin(http.HandlerFunc(value.rotateNode)))
 	mux.Handle("POST /api/v1/nodes/{node_id}/evidence-key", value.admin(http.HandlerFunc(value.rotateNodeEvidenceKey)))
 	mux.Handle("DELETE /api/v1/nodes/{node_id}/credentials", value.admin(http.HandlerFunc(value.revokeNode)))
@@ -266,7 +354,7 @@ func (value *Server) buildHandler() {
 	mux.Handle("PUT /api/v1/nodes/{node_id}/policy", value.admin(http.HandlerFunc(value.changeNodePolicy)))
 	mux.Handle("DELETE /api/v1/nodes/{node_id}/policy", value.admin(http.HandlerFunc(value.resetNodePolicy)))
 	mux.Handle("GET /api/v1/events/export", value.admin(http.HandlerFunc(value.exportEvents)))
-	mux.Handle("GET /api/v1/events/siem", value.admin(http.HandlerFunc(value.exportSIEM)))
+	mux.Handle("GET /api/v1/events/siem", value.integration(serviceaccount.SIEM, value.exportSIEM))
 	mux.Handle("GET /api/v1/agent-baselines", value.admin(http.HandlerFunc(value.listAgentBaselines)))
 	mux.Handle("PUT /api/v1/agent-baselines/{agent_id}", value.admin(http.HandlerFunc(value.changeAgentBaseline)))
 	mux.Handle("PUT /api/v1/agent-baselines/refs/{agent_ref}", value.admin(http.HandlerFunc(value.changeAgentBaselineByRef)))
@@ -297,6 +385,7 @@ func (value *Server) bounded(next http.Handler) http.Handler {
 			}
 			if !limiter.Allow(api.Peer(request) + ":" + request.URL.Path) {
 				value.throttled.Add(1)
+				value.controlTraffic.Limit("control")
 				writer.Header().Set("Retry-After", "60")
 				api.Error(writer, http.StatusTooManyRequests, "rate_limited")
 				return
@@ -309,14 +398,32 @@ func (value *Server) bounded(next http.Handler) http.Handler {
 }
 
 func (value *Server) admin(next http.Handler) http.Handler {
+	named := value.namedOperator(next)
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if !api.RequireBearer(request, value.Config.AdminToken) {
+		token, valid := api.BearerToken(request)
+		if valid && operator.IsSession(token) && !api.TokenEqual(token, value.Config.AdminToken) {
+			named.ServeHTTP(writer, request)
+			return
+		}
+		if !valid || len(request.Header.Values("Authorization")) != 1 || !api.TokenEqual(token, value.Config.AdminToken) {
 			value.authFailed.Add(1)
 			writer.Header().Set("WWW-Authenticate", "Bearer")
 			api.Error(writer, http.StatusUnauthorized, "unauthorized")
 			return
 		}
-		next.ServeHTTP(writer, request)
+		ctx := store.WithActor(request.Context(), "legacy:admin", "admin", "")
+		if value.Config.RequireEvidenceApproval {
+			resource, _ := scopeForEvidence(request)
+			if resource != "" || request.Pattern == "POST /api/v1/sessions/{session_id}/report" {
+				if err := value.operatorAudit(ctx, "operator_denied", request.Pattern); err != nil {
+					value.storageError(writer, err)
+					return
+				}
+				api.Error(writer, http.StatusForbidden, "named_evidence_required")
+				return
+			}
+		}
+		next.ServeHTTP(writer, request.WithContext(ctx))
 	})
 }
 
@@ -365,22 +472,63 @@ func (value *Server) allowNodeRequest(writer http.ResponseWriter, request *http.
 }
 
 func (value *Server) maintenance(ctx context.Context) {
+	if value.Config.RetentionArchiveRequired {
+		slog.Warn("retention_archive_required", "component", "control", "automatic_prune", false)
+	}
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			if _, err := value.Store.Prune(ctx, value.Config.RetentionDays); err != nil {
-				slog.Error("maintenance_failed", "component", "control", "error_class", "storage")
-			}
+		case now := <-ticker.C:
+			value.maintenanceTick(ctx, now)
 		}
 	}
 }
 
+func (value *Server) maintenanceTick(ctx context.Context, now time.Time) {
+	// Clock reviews are short-lived hints kept only in RAM. Their lifetime
+	// is independent of the site's archive policy for accepted evidence.
+	value.agentRejections.sweep(now)
+	if value.Config.RetentionArchiveRequired {
+		return
+	}
+	if _, err := value.Store.Prune(ctx, value.Config.RetentionDays); err != nil {
+		slog.Error("maintenance_failed", "component", "control", "error_class", "storage")
+	}
+}
+
+func (value *Server) storageInterrupted(err error) bool {
+	// A canceled context (for example, a tab closing during a read) does
+	// not establish that the underlying store is unavailable. Keep the
+	// existing retryable response and never imply whether a write committed.
+	// Only unwrap single errors. Joined errors can also carry a store fault.
+	cause := err
+	for inner := errors.Unwrap(cause); inner != nil; inner = errors.Unwrap(cause) {
+		cause = inner
+	}
+	switch cause {
+	case context.Canceled:
+		value.storageCanceled.Add(1)
+	case context.DeadlineExceeded:
+		value.storageTimedOut.Add(1)
+	default:
+		return false
+	}
+	return true
+}
+
 func (value *Server) storageError(writer http.ResponseWriter, err error) {
-	value.ingestFail.Add(1)
+	if errors.Is(err, store.ErrEvidenceApproval) {
+		api.Error(writer, http.StatusForbidden, "evidence_approval_required")
+		return
+	}
+	if value.storageInterrupted(err) {
+		api.Error(writer, http.StatusServiceUnavailable, "storage_interrupted")
+		return
+	}
+	value.storageFailures.Add(1)
 	if errors.Is(err, store.ErrReplica) {
 		count := value.replicaRefusals.Add(1)
 		if count&(count-1) == 0 {

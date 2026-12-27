@@ -1,0 +1,178 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Coff0xc/sahara/internal/casework"
+	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/operator"
+	"github.com/Coff0xc/sahara/internal/privatefile"
+	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/google/uuid"
+)
+
+func queueCase(t *testing.T, f *controlFixture) casework.Case {
+	t.Helper()
+	registered, ok, err := f.server.Registry.Authenticate(t.Context(), f.node)
+	if err != nil || !ok {
+		t.Fatal("fixture registration")
+	}
+	event := uuid.New()
+	obs := model.Observation{EventID: event, SensorID: registered.ID + "-http", Transport: "http", SessionKey: strings.Repeat("a", 64), PeerRef: strings.Repeat("b", 24), Target: "config", Method: "GET", Respond: true}
+	if got := f.request(t, "POST", "/internal/v1/interact", f.node, obs); got.Code != 200 {
+		t.Fatal(got.Code, got.Body.String())
+	}
+	record, err := f.server.Store.OpenCase(t.Context(), event.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return record
+}
+
+func TestCaseQueueLifecycleAndRoleChecks(t *testing.T) {
+	f := newControlFixture(t)
+	record := queueCase(t, f)
+	queueCase(t, f)
+	const queue = "/api/v1/case-queue"
+	path := "/api/v1/cases/" + record.ID + "/assignments"
+	request := func(method, url, token string, input any, status int, out any) string {
+		t.Helper()
+		r := f.request(t, method, url, token, input)
+		if r.Code != status {
+			t.Fatalf("%s %s: want %d, got %d %s", method, url, status, r.Code, r.Body.String())
+		}
+		if status == 200 && r.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("queue is cacheable")
+		}
+		if out != nil {
+			if err := json.Unmarshal(r.Body.Bytes(), out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return r.Body.String()
+	}
+	list := func(token, query string, total int) store.CaseQueuePage {
+		t.Helper()
+		var result store.CaseQueuePage
+		request("GET", queue+query, token, nil, 200, &result)
+		if result.Total != total {
+			t.Fatalf("%s: expected %d, got %d", query, total, result.Total)
+		}
+		return result
+	}
+	admin := f.admin
+	initial := list(admin, "?scope=unassigned&status=open&limit=1", 2)
+	next := list(admin, "?scope=unassigned&status=open&limit=1&offset=1", 2)
+	if len(initial.Items) != 1 || len(next.Items) != 1 || initial.Items[0].CaseID == next.Items[0].CaseID || !initial.Items[0].Retained {
+		t.Fatal("pagination")
+	}
+	analyst := loginTestOperator(t, f, provisionTestOperator(t, f, operator.Analyst))
+	auditor := loginTestOperator(t, f, provisionTestOperator(t, f, operator.Auditor))
+	for _, target := range []string{queue, path} {
+		request("GET", target, auditor, nil, 403, nil)
+	}
+	request("POST", path, auditor, map[string]string{}, 403, nil)
+	request("GET", queue, f.node, nil, 401, nil)
+	for _, raw := range []string{"?scope=mine&owner=other", "?scope=unassigned&owner=other", "?limit=101", "?offset=-1", "?status=other", "?status=open&status=closed", "?unexpected=x"} {
+		request("GET", queue+raw, admin, nil, 422, nil)
+	}
+	before := request("GET", "/api/v1/cases/"+record.ID, admin, nil, 200, nil)
+	input := func(action string, v int, owner string) store.AssignmentInput {
+		return store.AssignmentInput{Action: action, Operation: uuid.NewString(), Expected: new(v), Assignee: owner}
+	}
+	send := func(token string, in store.AssignmentInput, want int) string {
+		t.Helper()
+		return request("POST", path, token, in, want, nil)
+	}
+	send(admin, store.AssignmentInput{Operation: uuid.NewString(), Action: "claim"}, 422)
+	send(admin, input("assign", 0, "test-auditor"), 422)
+	send(admin, input("assign", 0, "missing"), 422)
+	send(admin, input("release", 0, ""), 409)
+	send(admin, input("reopen", 0, ""), 409)
+	claim := input("claim", 0, "")
+	receipt := send(analyst, claim, 200)
+	if send(analyst, claim, 200) != receipt {
+		t.Fatal("retry receipt changed")
+	}
+	send(admin, claim, 409)
+	altered := claim
+	altered.Action = "close"
+	send(analyst, altered, 409)
+	list(analyst, "?scope=mine", 1)
+	list(admin, "?scope=mine", 0)
+	send(admin, input("claim", 1, ""), 409)
+	send(admin, input("close", 0, ""), 409)
+	send(analyst, input("release", 1, ""), 200)
+	send(admin, input("claim", 2, ""), 200)
+	list(admin, "?scope=mine", 1)
+	send(admin, input("assign", 3, "test-analyst"), 200)
+	list(admin, "?owner=test-analyst", 1)
+	send(analyst, input("close", 4, ""), 200)
+	list(admin, "?status=closed", 1)
+	send(admin, input("release", 5, ""), 409)
+	send(admin, input("reopen", 5, ""), 200)
+	list(admin, "?scope=unassigned", 2)
+	if send(analyst, claim, 200) != receipt {
+		t.Fatal("late receipt changed")
+	}
+	var history store.AssignmentHistory
+	request("GET", path+"?offset=1&limit=2", analyst, nil, 200, &history)
+	if history.Current.Version != 6 || len(history.Items) != 2 || history.Items[0].Version != 5 || history.Items[1].Action != "assign" {
+		t.Fatal(history)
+	}
+	if after := request("GET", "/api/v1/cases/"+record.ID, admin, nil, 200, nil); before != after {
+		t.Fatal("queue modified evidence")
+	}
+	if _, err := f.server.operatorRegistry().Apply(t.Context(), operator.Mutation{ID: "test-analyst", Action: "suspend", Revision: 1}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	send(admin, input("assign", 6, "test-analyst"), 422)
+	request("GET", queue, analyst, nil, 401, nil)
+	d := filepath.Join(t.TempDir(), "test-keys")
+	if err := privatefile.Mkdir(d); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.server.operatorRegistry().Apply(t.Context(), operator.Mutation{ID: "expired", Action: "create", Role: operator.Analyst, Output: filepath.Join(d, "test.token"), Lifetime: time.Hour, Password: []byte(testOperatorPass)}, time.Now().Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	send(admin, input("assign", 6, "expired"), 422)
+	if body := request("GET", queue, admin, nil, 200, nil); !strings.Contains(body, `"analysts":[]`) {
+		t.Fatal("inactive analyst listed")
+	}
+	var count int
+	if err := f.server.Store.DB.QueryRow(`SELECT count(*) FROM audit WHERE action LIKE 'case_assignment_%' AND detail LIKE '%"actor"%'`).Scan(&count); err != nil || count != 6 {
+		t.Fatalf("audit count %d: %v", count, err)
+	}
+	if verified, err := f.server.Store.VerifyAudit(t.Context()); err != nil || !verified {
+		t.Fatal("audit chain")
+	}
+}
+
+func TestCaseQueueBrowser(t *testing.T) {
+	python := os.Getenv("SAHARA_UI_PYTHON")
+	if python == "" {
+		t.Skip("set SAHARA_UI_PYTHON for Playwright")
+	}
+	f := newControlFixture(t)
+	record := queueCase(t, f)
+	key := provisionTestOperator(t, f, operator.Analyst)
+	hub := httptest.NewServer(f.server.Handler)
+	defer hub.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, python, "-I", "-B", "testdata/case_queue.py")
+	cmd.Stdin = strings.NewReader(fmt.Sprintf("%s\n%s\n%s\n%s\n%s\n", hub.URL, f.admin, key, testOperatorPass, record.ID))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		msg := strings.NewReplacer(f.admin, "[private]", key, "[private]", testOperatorPass, "[private]").Replace(string(out))
+		t.Fatalf("browser check: %v\n%s", err, msg)
+	}
+}

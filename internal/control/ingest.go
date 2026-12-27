@@ -2,11 +2,14 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/delivery"
 	"github.com/Coff0xc/sahara/internal/engine"
 	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/job"
@@ -16,14 +19,18 @@ import (
 	"github.com/Coff0xc/sahara/internal/privacy"
 	"github.com/Coff0xc/sahara/internal/restore"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/traffic"
 )
 
 type heartbeatInput struct {
-	SensorID string                      `json:"sensor_id"`
-	Pending  int                         `json:"pending"`
-	Terminal *TerminalMetrics            `json:"terminal"`
-	Workflow *model.WorkflowCapabilities `json:"workflow"`
-	Queue    *model.QueueUsage           `json:"queue,omitempty"`
+	SensorID  string                      `json:"sensor_id"`
+	Pending   int                         `json:"pending"`
+	Terminal  *TerminalMetrics            `json:"terminal"`
+	Workflow  *model.WorkflowCapabilities `json:"workflow"`
+	Queue     *model.QueueUsage           `json:"queue,omitempty"`
+	Traffic   traffic.Snapshot            `json:"listener_traffic,omitempty"`
+	Protocols json.RawMessage             `json:"protocol_health,omitempty"`
+	AgentDead *delivery.AgentDeadSummary  `json:"agent_dead,omitempty"`
 }
 
 func (value *Server) interact(writer http.ResponseWriter, request *http.Request) {
@@ -179,13 +186,38 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 			return
 		}
 	}
-	if (input.Workflow != nil || input.Queue != nil) && !registered {
+	if (input.Workflow != nil || input.Queue != nil || input.Traffic != nil || input.AgentDead != nil || input.Protocols != nil) && !registered {
 		api.Error(writer, http.StatusForbidden, "node_identity_mismatch")
 		return
 	}
 	if input.Terminal != nil && (!registered || len(input.SensorID) < 4 || input.SensorID[len(input.SensorID)-4:] != "-ssh") {
 		api.Error(writer, http.StatusForbidden, "node_identity_mismatch")
 		return
+	}
+	role := strings.TrimPrefix(input.SensorID, identity.ID+"-")
+	if input.Queue != nil && input.Queue.Admission != nil {
+		a := input.Queue.Admission
+		if !value.Config.PilotCounters || (role != "http" && role != "ssh") || a.TrackedSinceUS <= 0 || a.TrackedSinceUS > time.Now().Add(2*time.Minute).UnixMicro() || a.CapacityRefusals == nil || *a.CapacityRefusals < 0 || *a.CapacityRefusals > 1<<52 {
+			api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+			return
+		}
+	}
+	if input.AgentDead != nil && (role != "agent" || !input.AgentDead.Valid()) {
+		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+		return
+	}
+	if input.Traffic != nil && (role != "http" && role != "ssh" || !input.Traffic.Valid(role)) {
+		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+		return
+	}
+	var protocols *model.ProtocolHealth
+	if input.Protocols != nil {
+		var err error
+		protocols, err = model.DecodeProtocolHealth(input.Protocols)
+		if role != "http" || err != nil || !matchingProtocols(protocols, input.Traffic, input.Workflow) {
+			api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+			return
+		}
 	}
 	if err := value.Store.Heartbeat(request.Context(), input.SensorID, input.Pending); err != nil {
 		value.storageError(writer, err)
@@ -199,12 +231,34 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 	if registered {
 		value.terminalMu.Lock()
 		value.recordQueueUsage(input.SensorID, input.Queue, time.Now())
+		value.recordListenerSample(input.SensorID, input.Traffic, time.Now())
+		if role == "http" {
+			value.recordProtocolSample(identity.ID, identity.Version, protocols, time.Now())
+		}
+		if role == "agent" {
+			value.recordAgentDeadSample(identity.ID, identity.Version, input.AgentDead, time.Now())
+		}
 		if input.Workflow != nil {
 			value.workflows[input.SensorID] = workflowSample{WorkflowCapabilities: *input.Workflow, Seen: time.Now()}
 		} else {
 			delete(value.workflows, input.SensorID)
 		}
 		value.terminalMu.Unlock()
+	}
+	if registered && role == "agent" {
+		api.JSON(writer, http.StatusOK, map[string]any{"status": "ok", "agent_dead_version": 1})
+		return
+	}
+	if registered && (role == "http" || role == "ssh") {
+		ack := map[string]any{"status": "ok", "listener_traffic_version": 1}
+		if role == "http" {
+			ack["protocol_health_version"] = 1
+		}
+		if value.Config.PilotCounters {
+			ack["pilot_counters_version"] = 1
+		}
+		api.JSON(writer, http.StatusOK, ack)
+		return
 	}
 	api.JSON(writer, http.StatusOK, map[string]string{"status": "ok"})
 }

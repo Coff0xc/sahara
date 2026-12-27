@@ -112,6 +112,17 @@ func TestNarrativeConcurrencyAndDurableRetry(t *testing.T) {
 	if retry.response.Body.String() != overloaded.response.Body.String() || calls.Load() != 2 {
 		t.Fatal("retry did not replay the durable fallback")
 	}
+	checkCounters := func(expected ...string) {
+		t.Helper()
+		m := f.request(t, http.MethodGet, "/metrics", f.admin, nil)
+		for _, line := range expected {
+			if m.Code != 200 || !strings.Contains(m.Body.String(), line+"\n") {
+				t.Fatal("missing counter", line, m.Code)
+			}
+		}
+	}
+	checkCounters(`sahara_narrative_results_total{outcome="accepted"} 2`,
+		`sahara_narrative_results_total{outcome="skipped"} 1`, "sahara_storage_failures_total 0")
 	hung := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		<-r.Context().Done()
@@ -128,4 +139,20 @@ func TestNarrativeConcurrencyAndDurableRetry(t *testing.T) {
 	if cached, found, err := f.server.Store.CachedReply(ctx, d.EventID.String()); err != nil || !found || cached.Body != timedOut.reply.Body {
 		t.Fatal("timed out narrative did not persist fallback", err)
 	}
+	checkCounters(`sahara_narrative_results_total{outcome="failed"} 1`, "sahara_storage_failures_total 0")
+	if _, err := f.server.Store.DB.Exec(`CREATE TRIGGER block_budget BEFORE INSERT ON budget
+		BEGIN SELECT RAISE(ABORT,'fixture budget failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	e := observation()
+	prepFailed := await(send(ctx, e))
+	if prepFailed.response.Code != 200 || prepFailed.reply.Source == "llm" {
+		t.Fatal("preparation error must not block a durable fallback")
+	}
+	if retry := await(send(ctx, e)); retry.response.Body.String() != prepFailed.response.Body.String() {
+		t.Fatal("retry after budget failure changed fallback")
+	}
+	checkCounters(`sahara_control_operation_failures_total{operation="storage"} 0`,
+		`sahara_control_operation_failures_total{operation="narrative_preparation"} 1`,
+		`sahara_narrative_results_total{outcome="failed"} 1`, "sahara_storage_failures_total 1")
 }

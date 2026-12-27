@@ -1,12 +1,16 @@
 package control
 
 import (
+	"database/sql"
 	"errors"
-	"github.com/Coff0xc/sahara/internal/api"
-	"github.com/Coff0xc/sahara/internal/notify"
-	"github.com/Coff0xc/sahara/internal/store"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/notify"
+	"github.com/Coff0xc/sahara/internal/operator"
+	"github.com/Coff0xc/sahara/internal/store"
 )
 
 func (value *Server) operationsRoutes(mux *http.ServeMux) {
@@ -18,6 +22,7 @@ func (value *Server) operationsRoutes(mux *http.ServeMux) {
 	mux.Handle("PUT /api/v1/decoys/{id}/publication", value.admin(http.HandlerFunc(value.changeDecoyPublication)))
 	mux.Handle("PUT /api/v1/decoy-hits/{id}", value.admin(http.HandlerFunc(value.classifyDecoyHit)))
 	mux.Handle("GET /api/v1/connectors", value.admin(http.HandlerFunc(value.connectors)))
+	mux.Handle("POST /api/v1/connectors/preview", value.admin(http.HandlerFunc(value.previewConnector)))
 	mux.Handle("PUT /api/v1/connectors/{id}", value.admin(http.HandlerFunc(value.saveConnector)))
 	mux.Handle("POST /api/v1/connectors/{id}/revoke", value.admin(http.HandlerFunc(value.connectorRevoke)))
 	mux.Handle("GET /api/v1/deliveries", value.admin(http.HandlerFunc(value.deliveries)))
@@ -27,17 +32,22 @@ func (value *Server) operationsRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/approvals/deliveries/{id}/{action}", value.approver(http.HandlerFunc(value.deliveryApprove)))
 }
 func (value *Server) approver(next http.Handler) http.Handler {
+	named := value.namedOperator(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if token, ok := api.BearerToken(r); ok && operator.IsSession(token) && !api.TokenEqual(token, value.Config.ApproverToken) {
+			named.ServeHTTP(w, r)
+			return
+		}
 		if value.Config.ApproverToken == "" {
 			api.Error(w, 503, "approver_not_configured")
 			return
 		}
-		if !api.RequireBearer(r, value.Config.ApproverToken) {
+		if len(r.Header.Values("Authorization")) != 1 || !api.RequireBearer(r, value.Config.ApproverToken) {
 			value.authFailed.Add(1)
 			api.Error(w, 401, "unauthorized")
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(store.WithActor(r.Context(), "legacy:approver", "approver", "")))
 	})
 }
 func (value *Server) operationsError(w http.ResponseWriter, err error) {
@@ -48,7 +58,7 @@ func (value *Server) operationsError(w http.ResponseWriter, err error) {
 		api.Error(w, 409, "operation_conflict")
 	case errors.Is(err, store.ErrOperationCapacity):
 		api.Error(w, 503, "operation_capacity")
-	case errors.Is(err, store.ErrInvalidDecoyPublication):
+	case errors.Is(err, store.ErrInvalidDecoyPublication), errors.Is(err, store.ErrNotificationPolicy):
 		api.Error(w, 422, "validation_failed")
 	default:
 		value.storageError(w, err)
@@ -159,16 +169,46 @@ func (value *Server) classifyDecoyHit(w http.ResponseWriter, r *http.Request) {
 	api.JSON(w, 200, map[string]any{"status": "ok"})
 }
 func (value *Server) connectors(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	items, err := value.Notifications.List(r.Context())
 	if err != nil {
 		value.operationsError(w, err)
 		return
 	}
-	api.JSON(w, 200, map[string]any{"items": items, "approver_configured": value.Config.ApproverToken != ""})
+	api.JSON(w, 200, map[string]any{"items": items, "approver_configured": value.Config.ApproverToken != "", "mail": value.Notifications.MailStatus(), "handoffs": value.Notifications.HandoffProfiles()})
+}
+func (value *Server) previewConnector(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		api.Error(w, 422, "validation_failed")
+		return
+	}
+	var policy store.NotificationPolicy
+	if !api.DecodeJSON(w, r, &policy, 4096) {
+		return
+	}
+	out, err := notify.PreviewPolicy(policy, time.Now())
+	if err != nil {
+		value.operationsError(w, err)
+		return
+	}
+	err = value.Store.Write(r.Context(), func(tx *sql.Tx) error {
+		return value.Store.Audit(r.Context(), tx, "notification_previewed", map[string]any{"template": policy.Template, "sample_count": len(out.Samples), "kind_count": len(policy.Kinds)})
+	})
+	if err != nil {
+		value.storageError(w, err)
+		return
+	}
+	api.JSON(w, 200, out)
 }
 func (value *Server) saveConnector(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		api.Error(w, 422, "validation_failed")
+		return
+	}
 	var input notify.Input
-	if !api.DecodeJSON(w, r, &input, api.MaxDocumentBody) {
+	if !api.DecodeJSON(w, r, &input, 16<<10) {
 		return
 	}
 	if !validUUID(r.PathValue("id")) || notify.Validate(input) != nil {
@@ -211,7 +251,17 @@ func (value *Server) connectorTransition(w http.ResponseWriter, r *http.Request,
 	api.JSON(w, 200, map[string]any{"status": "ok"})
 }
 func (value *Server) deliveries(w http.ResponseWriter, r *http.Request) {
-	items, err := value.Notifications.Deliveries(r.Context())
+	query := r.URL.Query()
+	limit, err := queryInt(query.Get("limit"), 200, 1, 200)
+	if err != nil || len(query["limit"]) > 1 || len(query["status"]) > 1 || len(query["cursor"]) > 1 {
+		api.Error(w, http.StatusUnprocessableEntity, "validation_failed")
+		return
+	}
+	items, next, err := value.Notifications.DeliveryPage(r.Context(), query.Get("status"), limit, query.Get("cursor"))
+	if errors.Is(err, notify.ErrDeliveryPage) {
+		api.Error(w, http.StatusUnprocessableEntity, "validation_failed")
+		return
+	}
 	if err != nil {
 		value.operationsError(w, err)
 		return
@@ -221,7 +271,11 @@ func (value *Server) deliveries(w http.ResponseWriter, r *http.Request) {
 		value.operationsError(w, err)
 		return
 	}
-	api.JSON(w, 200, map[string]any{"items": items, "counts": counts})
+	result := map[string]any{"items": items, "counts": counts}
+	if query.Has("limit") || query.Has("cursor") || query.Has("status") {
+		result["next_cursor"] = next
+	}
+	api.JSON(w, 200, result)
 }
 func (value *Server) deliveryAction(w http.ResponseWriter, r *http.Request) {
 	value.deliveryTransition(w, r, false)
@@ -243,6 +297,7 @@ func (value *Server) deliveryTransition(w http.ResponseWriter, r *http.Request, 
 	api.JSON(w, 200, map[string]any{"status": "ok"})
 }
 func (value *Server) approvals(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	connectors, err := value.Notifications.List(r.Context())
 	if err != nil {
 		value.operationsError(w, err)

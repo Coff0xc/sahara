@@ -30,6 +30,7 @@ func (value *Server) recordAgentAction(writer http.ResponseWriter, request *http
 	}
 	now := time.Now()
 	if err := action.ValidateWindow(now, time.Duration(value.Config.RetentionDays)*24*time.Hour); err != nil {
+		value.agentRejections.remember(identity, action, now)
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}

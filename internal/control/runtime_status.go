@@ -2,11 +2,13 @@ package control
 
 import (
 	"context"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/model"
 )
 
 type runtimeStatus struct {
+	Health        healthSnapshot     `json:"health"`
 	Nodes         []map[string]any   `json:"nodes"`
 	NodeSummary   nodeRuntimeSummary `json:"node_summary"`
 	Agent         agentRuntimeStatus `json:"agent"`
@@ -109,5 +111,11 @@ func (value *Server) runtimeStatus(ctx context.Context) (runtimeStatus, error) {
 		return runtimeStatus{}, err
 	}
 	result.Notifications.Deliveries, err = value.Notifications.Metrics(ctx)
+	if err != nil {
+		return runtimeStatus{}, err
+	}
+	now := time.Now()
+	result.Health = value.healthSnapshot(ctx, now)
+	result.Health.Readings, err = value.healthReadings(ctx, now, items, result.Notifications.Deliveries)
 	return result, err
 }

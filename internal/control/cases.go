@@ -83,6 +83,16 @@ func (value *Server) reviewCase(w http.ResponseWriter, r *http.Request) {
 		api.Error(w, 422, "validation_failed")
 		return
 	}
+	// Human review and operational changes share the legacy request
+	// type. A named analyst may only associate or withdraw case facts.
+	if r.Context().Value(operatorSessionKey{}) != nil && input.Action != "associate" && input.Action != "withdraw" {
+		if err := value.operatorAudit(r.Context(), "operator_denied", r.Pattern); err != nil {
+			value.storageError(w, err)
+			return
+		}
+		api.Error(w, http.StatusForbidden, "role_forbidden")
+		return
+	}
 	receipt, err := value.Store.ReviewCase(r.Context(), id, input)
 	if err != nil {
 		value.operationsError(w, err)

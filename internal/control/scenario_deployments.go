@@ -1,6 +1,7 @@
 package control
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -11,10 +12,12 @@ import (
 )
 
 type scenarioDesiredInput struct {
-	Revision        int    `json:"revision"`
-	SHA256          string `json:"sha256"`
-	ExpectedVersion *int   `json:"expected_version"`
-	Rollback        bool   `json:"rollback,omitempty"`
+	Revision        int             `json:"revision"`
+	SHA256          string          `json:"sha256"`
+	ExpectedVersion *int            `json:"expected_version"`
+	Rollback        bool            `json:"rollback,omitempty"`
+	Standalone      bool            `json:"standalone,omitempty"`
+	PreviewSHA256   json.RawMessage `json:"preview_sha256,omitempty"`
 }
 
 type scenarioLoadedInput struct {
@@ -35,6 +38,8 @@ type scenarioCleanupReportInput struct {
 }
 
 func (value *Server) scenarioDeploymentRoutes(mux *http.ServeMux) {
+	mux.Handle("GET /api/v1/scenario-workflow-releases", value.admin(http.HandlerFunc(value.workflowCatalog)))
+	mux.Handle("POST /api/v1/scenario-workflow-preview", value.admin(http.HandlerFunc(value.previewScenarioWorkflow)))
 	mux.Handle("POST /api/v1/scenario-workflow-releases", value.admin(http.HandlerFunc(value.publishScenarioWorkflow)))
 	mux.Handle("GET /api/v1/workflow-handoffs/{event_id}", value.admin(http.HandlerFunc(value.workflowHandoff)))
 	mux.Handle("POST /api/v1/workflow-handoffs/{event_id}/revoke", value.admin(http.HandlerFunc(value.workflowHandoff)))
@@ -43,6 +48,7 @@ func (value *Server) scenarioDeploymentRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/revoke", value.admin(http.HandlerFunc(value.revokeScenarioDeployment)))
 	mux.Handle("POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/cleanup", value.admin(http.HandlerFunc(value.requestScenarioCleanup)))
 	mux.Handle("POST /internal/v1/scenario/report", value.node(http.HandlerFunc(value.reportScenarioDeployment)))
+	mux.Handle("POST /internal/v1/scenario/review-status", value.node(http.HandlerFunc(value.scenarioReviewStatus)))
 	mux.Handle("POST /internal/v1/scenario/cleanup-report", value.node(http.HandlerFunc(value.reportScenarioCleanup)))
 }
 
@@ -67,11 +73,24 @@ func (value *Server) assignScenarioDeployment(writer http.ResponseWriter, reques
 	if !api.DecodeJSON(writer, request, &input, api.MaxDocumentBody) {
 		return
 	}
-	if input.ExpectedVersion == nil {
+	if input.ExpectedVersion == nil || input.Standalone && input.PreviewSHA256 == nil {
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
-	assignment, err := value.Store.AssignScenarioRelease(request.Context(), request.PathValue("scenario_id"), request.PathValue("node_id"), input.Revision, input.SHA256, *input.ExpectedVersion, input.Rollback)
+	var assignment store.ScenarioAssignment
+	var err error
+	if input.PreviewSHA256 != nil {
+		// Explicit null or a malformed digest must never fall through to
+		// the legacy contract, which is only for an absent field.
+		var digest string
+		if json.Unmarshal(input.PreviewSHA256, &digest) != nil || digest == "" {
+			api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+			return
+		}
+		assignment, err = value.Store.AssignReviewedScenario(request.Context(), request.PathValue("scenario_id"), request.PathValue("node_id"), input.Revision, input.SHA256, *input.ExpectedVersion, input.Rollback, input.Standalone, digest)
+	} else {
+		assignment, err = value.Store.AssignScenarioRelease(request.Context(), request.PathValue("scenario_id"), request.PathValue("node_id"), input.Revision, input.SHA256, *input.ExpectedVersion, input.Rollback)
+	}
 	switch {
 	case errors.Is(err, store.ErrScenarioAssignmentInvalid):
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")

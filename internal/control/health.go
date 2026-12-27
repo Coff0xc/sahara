@@ -1,10 +1,8 @@
 package control
 
 import (
-	"context"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -32,32 +30,13 @@ func (value *Server) health(writer http.ResponseWriter, _ *http.Request) {
 }
 
 func (value *Server) ready(writer http.ResponseWriter, request *http.Request) {
-	ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
-	defer cancel()
-	if !value.Store.ReplicaReady() {
-		writeReplicaUnavailable(writer)
-		return
-	}
-	var one int
-	if err := value.Store.DB.QueryRowContext(ctx, "SELECT 1").Scan(&one); err != nil || one != 1 {
-		api.Error(writer, http.StatusServiceUnavailable, "storage_unavailable")
-		return
-	}
-	free, err := diskFreeBytes(value.Config.StateDir)
-	if err != nil {
-		api.Error(writer, http.StatusServiceUnavailable, "storage_unavailable")
-		return
-	}
-	if value.Config.RecoveryReplica != "" {
-		replicaFree, err := diskFreeBytes(filepath.Dir(value.Config.RecoveryReplica))
-		if err != nil {
+	status := value.storageStatus(request.Context())
+	if !status.Ready {
+		if status.Reason == "replica_unavailable" {
 			writeReplicaUnavailable(writer)
-			return
+		} else {
+			api.Error(writer, http.StatusServiceUnavailable, status.Reason)
 		}
-		free = min(free, replicaFree)
-	}
-	if free < int64(value.Config.MinimumDiskMB)*1024*1024 {
-		api.Error(writer, http.StatusServiceUnavailable, "disk_pressure")
 		return
 	}
 	api.JSON(writer, http.StatusOK, map[string]string{"status": "ready"})
@@ -70,46 +49,17 @@ func writeReplicaUnavailable(writer http.ResponseWriter) {
 
 func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) {
 	now := time.Now()
-	usage, err := value.Store.CenterUsage(request.Context(), now)
+	health, registered, notificationCounts, err := value.readHealth(request.Context(), now)
 	if err != nil {
 		value.storageError(writer, err)
 		return
 	}
-	registered, err := value.Registry.ListHealth(request.Context())
-	if err != nil {
-		value.storageError(writer, err)
-		return
-	}
-	lifecycleUsage := map[string]int{}
-	lifecycleTotal := 0
-	rows, err := value.Store.DB.QueryContext(request.Context(), `SELECT c.node_id,COUNT(*) FROM ssh_lifecycle l
- JOIN ssh_connections c ON c.id=l.connection_id GROUP BY c.node_id`)
-	if err != nil {
-		value.storageError(writer, err)
-		return
-	}
-	for rows.Next() {
-		var nodeID string
-		var count int
-		if err := rows.Scan(&nodeID, &count); err != nil {
-			rows.Close()
-			value.storageError(writer, err)
-			return
-		}
-		lifecycleUsage[nodeID] = count
-		lifecycleTotal += count
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		value.storageError(writer, err)
-		return
-	}
-	if err := rows.Close(); err != nil {
-		value.storageError(writer, err)
-		return
-	}
-	lifecycleRemaining := max(0, value.Config.SSHLifecycleMaxEvents-lifecycleTotal)
+	usage := health.Readings.usage
+	lifecycleTotal := health.Readings.Lifecycle.Retained
+	lifecycleRemaining := health.Readings.Lifecycle.Remaining
 	wal := value.Store.ReplicaCheckpoint()
+	storage, investigation, preparation := value.storageFailures.Load(), value.investigationFailures.Load(), value.narrativeFailures.Load()
+	narrative := value.Broker.Counters()
 	lines := []string{
 		"# HELP sahara_interactions_retained Retained session interaction count.",
 		"# TYPE sahara_interactions_retained gauge",
@@ -132,11 +82,21 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 		"# TYPE sahara_control_checkpoint_errors_total counter",
 		"sahara_control_checkpoint_errors_total " + strconv.FormatUint(wal.Errors, 10),
 		"# TYPE sahara_control_replica_ready gauge",
-		"sahara_control_replica_ready " + strconv.Itoa(boolMetric(value.Config.RecoveryReplica != "" && value.Store.ReplicaReady())),
+		"sahara_control_replica_ready " + strconv.Itoa(boolMetric(health.Storage.ReplicaReady)),
 		"# TYPE sahara_control_replica_refusals_total counter",
 		"sahara_control_replica_refusals_total " + strconv.FormatUint(value.replicaRefusals.Load(), 10),
+		"# HELP sahara_storage_failures_total Legacy total across storage, investigation and narrative preparation.",
 		"# TYPE sahara_storage_failures_total counter",
-		"sahara_storage_failures_total " + strconv.FormatUint(value.ingestFail.Load(), 10),
+		"sahara_storage_failures_total " + strconv.FormatUint(storage+investigation+preparation, 10),
+		"# HELP sahara_control_operation_failures_total Control errors by operation, excluding isolated cancellation and timeout.",
+		"# TYPE sahara_control_operation_failures_total counter",
+		`sahara_control_operation_failures_total{operation="storage"} ` + strconv.FormatUint(storage, 10),
+		`sahara_control_operation_failures_total{operation="investigation"} ` + strconv.FormatUint(investigation, 10),
+		`sahara_control_operation_failures_total{operation="narrative_preparation"} ` + strconv.FormatUint(preparation, 10),
+		"# HELP sahara_storage_interruptions_total Storage operations interrupted by a single cancellation or deadline error. Write result unknown.",
+		"# TYPE sahara_storage_interruptions_total counter",
+		`sahara_storage_interruptions_total{reason="canceled"} ` + strconv.FormatUint(value.storageCanceled.Load(), 10),
+		`sahara_storage_interruptions_total{reason="deadline"} ` + strconv.FormatUint(value.storageTimedOut.Load(), 10),
 		"# TYPE sahara_requests_total counter",
 		"sahara_requests_total " + strconv.FormatUint(value.requests.Load(), 10),
 		"# TYPE sahara_rate_limited_total counter",
@@ -156,15 +116,23 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 		"# TYPE sahara_node_ssh_lifecycle_remaining gauge",
 		"# TYPE sahara_llm_calls_today gauge",
 		"sahara_llm_calls_today " + strconv.Itoa(usage.CallsToday),
+		"# HELP sahara_narrative_results_total Optional broker outcomes, excluding preparation errors and cached replies.",
+		"# TYPE sahara_narrative_results_total counter",
+		`sahara_narrative_results_total{outcome="accepted"} ` + strconv.FormatUint(narrative.Successes, 10),
+		`sahara_narrative_results_total{outcome="failed"} ` + strconv.FormatUint(narrative.Failures, 10),
+		`sahara_narrative_results_total{outcome="skipped"} ` + strconv.FormatUint(narrative.Skipped, 10),
+		"# TYPE sahara_retention_archive_required gauge",
+		fmt.Sprintf("sahara_retention_archive_required %d", boolMetric(health.ArchiveRequired)),
+		"# TYPE sahara_retention_days gauge",
+		"sahara_retention_days " + strconv.Itoa(health.RetentionDays),
 		"# TYPE sahara_nodes_registered gauge",
 		"sahara_nodes_registered " + strconv.Itoa(len(registered)),
 		"# TYPE sahara_node_online gauge",
 		"# TYPE sahara_node_pending gauge",
 	}
-	notificationCounts, err := value.Notifications.Metrics(request.Context())
-	if err != nil {
-		value.storageError(writer, err)
-		return
+	if health.ControlBackup.State == "recorded" {
+		lines = append(lines, "# TYPE sahara_control_backup_rehearsal_timestamp_seconds gauge",
+			"sahara_control_backup_rehearsal_timestamp_seconds "+strconv.FormatInt(health.ControlBackup.VerifiedAt, 10))
 	}
 	lines = appendWriteMetrics(lines, value.Store.WriteWait(), wal)
 	lines = append(lines, "# TYPE sahara_notification_deliveries gauge")
@@ -177,7 +145,10 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 	lines = append(lines, operations...)
-	lines = append(lines, value.capacityMetricLines(usage, registered, now)...)
+	lines = append(lines, value.capacityMetricLines(health, registered, now)...)
+	lines = appendListenerMetrics(lines, health.Readings)
+	lines = appendProtocolMetrics(lines, health.Readings)
+	lines = appendAgentDeadMetrics(lines, health.Readings)
 	for _, item := range registered {
 		nodeID, _ := item["id"].(string)
 		online, _ := item["online"].(bool)
@@ -186,9 +157,9 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 			fmt.Sprintf("sahara_node_online{node=%q} %d", nodeID, boolMetric(online)),
 			fmt.Sprintf("sahara_node_pending{node=%q} %d", nodeID, pending),
 			fmt.Sprintf("sahara_node_ssh_lifecycle_capacity{node=%q} %d", nodeID, value.Config.SSHLifecycleMaxEventsPerNode),
-			fmt.Sprintf("sahara_node_ssh_lifecycle_retained{node=%q} %d", nodeID, lifecycleUsage[nodeID]),
+			fmt.Sprintf("sahara_node_ssh_lifecycle_retained{node=%q} %d", nodeID, health.Readings.Nodes[nodeID].LifecycleRetained),
 			fmt.Sprintf("sahara_node_ssh_lifecycle_remaining{node=%q} %d", nodeID,
-				min(lifecycleRemaining, max(0, value.Config.SSHLifecycleMaxEventsPerNode-lifecycleUsage[nodeID]))))
+				health.Readings.Nodes[nodeID].LifecycleRemaining))
 		value.terminalMu.Lock()
 		sample, found := value.terminals[nodeID+"-ssh"]
 		value.terminalMu.Unlock()

@@ -60,7 +60,11 @@ func (value *Server) completeNarrative(ctx context.Context, eventID, transport s
 	message, err := value.Broker.Narrative(budget, fallback.SessionID, transport)
 	cancel()
 	if err != nil {
-		value.ingestFail.Add(1)
+		// Budget and request preparation can fail independently of the
+		// fallback write. Transport failures are counted in the broker.
+		if !value.storageInterrupted(err) {
+			value.narrativeFailures.Add(1)
+		}
 	} else if message != "" {
 		fallback.Body, fallback.Source = message, "llm"
 	}
