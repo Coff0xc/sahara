@@ -1,0 +1,7 @@
+{
+  "template": "ticket",
+  "kinds": ["alert.raised", "agent.assessment", "decoy.hit"],
+  "minimum_severity": "high",
+  "minimum_agent_risk": 70,
+  "window_seconds": 60
+}

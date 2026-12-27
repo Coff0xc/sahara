@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sahara handoff v1",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "key": { "type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64 }
+  },
+  "properties": {
+    "schema": { "const": "sahara.handoff.v1" },
+    "channel": { "enum": ["ticket", "soar"] },
+    "handoff_key": { "$ref": "#/$defs/key" },
+    "event_key": { "$ref": "#/$defs/key" },
+    "supersedes": { "$ref": "#/$defs/key" },
+    "operation": { "enum": ["report", "correction"] },
+    "event_type": { "enum": ["alert.raised", "agent.assessment", "decoy.hit", "event.retracted"] },
+    "created": { "type": "integer", "minimum": 1, "maximum": 253402300799 },
+    "event_count": { "type": "integer", "minimum": 1 },
+    "window_seconds": { "enum": [0, 30, 60, 300, 900] },
+    "severity": { "enum": ["medium", "high"] },
+    "risk": { "type": "integer", "minimum": 35, "maximum": 100 }
+  },
+  "required": ["schema", "channel", "handoff_key", "event_key", "operation", "event_type", "created", "event_count", "window_seconds"],
+  "allOf": [
+    {
+      "if": { "properties": { "window_seconds": { "const": 0 } } },
+      "then": { "properties": { "event_count": { "const": 1 } } }
+    },
+    {
+      "if": { "properties": { "operation": { "const": "correction" } } },
+      "then": {
+        "required": ["supersedes"],
+        "properties": {
+          "event_type": { "const": "event.retracted" },
+          "window_seconds": { "const": 0 }
+        }
+      },
+      "else": {
+        "properties": {
+          "supersedes": false,
+          "event_type": { "enum": ["alert.raised", "agent.assessment", "decoy.hit"] }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event_type": { "const": "alert.raised" } } },
+      "then": { "required": ["severity"] },
+      "else": { "properties": { "severity": false } }
+    },
+    {
+      "if": { "properties": { "event_type": { "const": "agent.assessment" } } },
+      "then": { "required": ["risk"] },
+      "else": { "properties": { "risk": false } }
+    }
+  ]
+}

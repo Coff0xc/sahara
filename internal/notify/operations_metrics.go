@@ -7,11 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
-func aggregatePayload(payload string, count int, window int64) ([]byte, error) {
+func aggregatePayload(payload string, count int, window, seconds int64) ([]byte, error) {
 	if count <= 1 {
 		return []byte(payload), nil
 	}
@@ -19,17 +20,28 @@ func aggregatePayload(payload string, count int, window int64) ([]byte, error) {
 	if err := json.Unmarshal([]byte(payload), &original); err != nil || original == nil {
 		return nil, errors.New("invalid notification envelope")
 	}
-	start := window * store.NotificationGroupWindowSeconds
+	start := window * seconds
 	raw, err := json.Marshal(struct {
 		Count int   `json:"event_count"`
 		Start int64 `json:"window_start"`
 		End   int64 `json:"window_end"`
-	}{count, start, start + store.NotificationGroupWindowSeconds})
+	}{count, start, start + seconds})
 	if err != nil {
 		return nil, err
 	}
 	original["aggregation"] = raw
 	return json.Marshal(original)
+}
+
+func recordMailOutcome(ctx context.Context, tx *sql.Tx, errorClass string) error {
+	outcome := strings.TrimPrefix(errorClass, "smtp_")
+	if outcome == "" {
+		outcome = "accepted"
+	}
+	if err := store.IncrementNotificationCounter(ctx, tx, "route:"+MailConnectorID+":mail_"+outcome, 1); err != nil {
+		return err
+	}
+	return store.IncrementNotificationCounter(ctx, tx, "mail_"+outcome, 1)
 }
 
 func recordDeliveryOutcome(ctx context.Context, tx *sql.Tx, status, errorClass string, code int, delay float64) error {
@@ -44,10 +56,18 @@ func recordDeliveryOutcome(ctx context.Context, tx *sql.Tx, status, errorClass s
 	case "dead_letter":
 		reason := "transport"
 		switch {
+		case strings.HasPrefix(errorClass, "smtp_"):
+			reason = "smtp"
+		case strings.HasPrefix(errorClass, "handoff_"):
+			reason = "handoff"
+		case strings.HasPrefix(errorClass, "wecom_"):
+			reason = "wecom"
 		case errorClass == "payload_invalid":
 			reason = "payload"
 		case errorClass == "key_unavailable":
 			reason = "key"
+		case errorClass == "unexpected_receipt":
+			reason = "receipt"
 		case code == 408 || code == 429 || code >= 500:
 			reason = "temporary_http"
 		case code != 0:
@@ -99,9 +119,11 @@ func (value *Manager) MetricLines(ctx context.Context) ([]string, error) {
 		}
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM notification_deliveries d
  JOIN connectors c ON c.id=d.connector_id AND c.status='active' AND c.version=d.connector_version
- JOIN notification_rate rate ON rate.connector_id=c.id AND rate.minute=?1 AND rate.used>=?2
- WHERE (d.status='pending' AND d.next_attempt<=?3) OR (d.status='sending' AND d.lease_until<=?3)`,
-			int64(now)/60, value.PerMinute, now).Scan(&rateDelayed); err != nil {
+ LEFT JOIN notification_rate rate ON rate.connector_id=c.id AND rate.minute=?1
+ WHERE ((d.status='pending' AND d.next_attempt<=?3) OR (d.status='sending' AND d.lease_until<=?3))
+ AND (COALESCE(rate.used,0)>=CASE WHEN c.id=?4 THEN ?5 WHEN c.id=?6 THEN ?7 ELSE ?2 END OR (c.id=?6 AND ?3<?8))`,
+			int64(now)/60, value.PerMinute, now, MailConnectorID, value.mailLimit(), WeComConnectorID, value.wecomLimit(),
+			max(value.wecomDeadline(), float64(tallies["wecom_pause_until_ms"])/1000)).Scan(&rateDelayed); err != nil {
 			return err
 		}
 		result = append(result,
@@ -115,8 +137,26 @@ func (value *Manager) MetricLines(ctx context.Context) ([]string, error) {
 			fmt.Sprintf("sahara_notification_omitted_total{reason=\"capacity\"} %d", tallies["omitted_capacity"]),
 			"# TYPE sahara_notification_dead_letters_total counter",
 		)
-		for _, reason := range []string{"lease_expired", "transport", "key", "payload", "temporary_http", "permanent_http"} {
+		for _, reason := range []string{"lease_expired", "transport", "key", "payload", "temporary_http", "permanent_http", "receipt", "smtp", "handoff", "wecom"} {
 			result = append(result, fmt.Sprintf("sahara_notification_dead_letters_total{reason=%q} %d", reason, tallies["dead_letter_"+reason]))
+		}
+		result = append(result, "# TYPE sahara_notification_handoff_total counter")
+		for _, channel := range []string{"ticket", "soar"} {
+			for _, outcome := range handoffOutcomes {
+				result = append(result, fmt.Sprintf("sahara_notification_handoff_total{channel=%q,outcome=%q} %d", channel, outcome, tallies["route:"+handoffID(channel)+":handoff_"+outcome]))
+			}
+		}
+		result = append(result, "# TYPE sahara_notification_wecom_total counter")
+		for _, outcome := range wecomOutcomes {
+			result = append(result, fmt.Sprintf("sahara_notification_wecom_total{outcome=%q} %d", outcome, tallies["route:"+WeComConnectorID+":wecom_"+outcome]))
+		}
+		result = append(result, "# TYPE sahara_notification_email_total counter")
+		for _, outcome := range []string{"accepted", "transport", "tls", "certificate", "auth", "temporary", "recipient_rejected", "rejected", "receipt_unknown", "payload_invalid"} {
+			result = append(result, fmt.Sprintf("sahara_notification_email_total{outcome=%q} %d", outcome, tallies["mail_"+outcome]))
+		}
+		result = append(result, "# TYPE sahara_notification_suppressed_total counter")
+		for _, reason := range []string{"filtered_kind", "below_threshold", "muted", "invalid_route"} {
+			result = append(result, fmt.Sprintf("sahara_notification_suppressed_total{reason=%q} %d", reason, tallies[reason]))
 		}
 		age := float64(0)
 		if oldest > 0 {

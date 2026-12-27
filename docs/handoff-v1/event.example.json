@@ -1,0 +1,1 @@
+{"schema":"sahara.handoff.v1","channel":"ticket","handoff_key":"a1d8d93dc1b9ef74cd7b09fda75e1d9ff5cbdfba3e5e2aaa0170664902252011","event_key":"86048a1f66953bc8bc4081f3ea10b2ec4724127314b06a326e15b540b9d46522","operation":"report","event_type":"alert.raised","created":1893456000,"event_count":2,"window_seconds":60,"severity":"high"}

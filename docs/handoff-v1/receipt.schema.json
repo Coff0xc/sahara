@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sahara handoff receipt v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "sahara.handoff.receipt.v1" },
+    "handoff_key": { "type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64 },
+    "request_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64 },
+    "status": { "enum": ["accepted", "retry", "rejected"] }
+  },
+  "required": ["schema", "handoff_key", "request_sha256", "status"]
+}

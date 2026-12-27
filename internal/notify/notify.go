@@ -7,7 +7,9 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,10 +19,10 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -30,27 +32,40 @@ import (
 )
 
 type Connector struct {
-	ID      string  `json:"id"`
-	Label   string  `json:"label"`
-	URL     string  `json:"url"`
-	Status  string  `json:"status"`
-	Version int     `json:"version"`
-	Created float64 `json:"created"`
-	Updated float64 `json:"updated"`
+	ID            string                    `json:"id"`
+	Label         string                    `json:"label"`
+	URL           string                    `json:"url"`
+	Status        string                    `json:"status"`
+	Version       int                       `json:"version"`
+	Created       float64                   `json:"created"`
+	Updated       float64                   `json:"updated"`
+	Fingerprint   string                    `json:"destination_sha256,omitempty"`
+	Policy        *store.NotificationPolicy `json:"policy,omitempty"`
+	Outcomes      map[string]int64          `json:"outcomes,omitempty"`
+	LegacyStorage bool                      `json:"legacy_storage,omitempty"`
+	Unavailable   bool                      `json:"unavailable,omitempty"`
 }
 type Input struct {
-	Label           string `json:"label"`
-	URL             string `json:"url"`
-	Secret          string `json:"secret"`
-	ExpectedVersion int    `json:"expected_version"`
+	HandoffProfile  string                    `json:"handoff_profile,omitempty"`
+	MailProfile     string                    `json:"mail_profile,omitempty"`
+	Label           string                    `json:"label"`
+	URL             string                    `json:"url"`
+	Secret          string                    `json:"secret"`
+	ExpectedVersion int                       `json:"expected_version"`
+	Policy          *store.NotificationPolicy `json:"policy,omitempty"`
 }
 type Manager struct {
-	Store     *store.Store
-	Client    *http.Client
-	PerMinute int
-	wrapping  string
-	mu        sync.Mutex
-	now       func() time.Time
+	handoffs   map[string]handoffTarget
+	mail       *mailRelay
+	mailDial   func(context.Context, string, string) (net.Conn, error)
+	mailRoots  *x509.CertPool
+	Store      *store.Store
+	Client     *http.Client
+	PerMinute  int
+	wecomAfter atomic.Int64
+	wrapping   string
+	mu         sync.Mutex
+	now        func() time.Time
 }
 
 func New(database *store.Store, allowedCIDRs string) (*Manager, error) {
@@ -91,7 +106,10 @@ func New(database *store.Store, allowedCIDRs string) (*Manager, error) {
 			// Dial the validated address directly so DNS cannot change between check and connect.
 			return dialer.DialContext(ctx, network, net.JoinHostPort(addresses[0].String(), port))
 		}}
-	return &Manager{Store: database, wrapping: wrapping, now: time.Now, PerMinute: 30, Client: &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	m := &Manager{Store: database, wrapping: wrapping, now: time.Now, PerMinute: 30, mailDial: transport.DialContext, Client: &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	// A previous process could have sent a message immediately before exit.
+	m.pauseWeCom(0)
+	return m, nil
 }
 func AllowedAddress(ip netip.Addr, allowed []netip.Prefix) bool {
 	ip = ip.Unmap()
@@ -117,12 +135,35 @@ func AllowedAddress(ip netip.Addr, allowed []netip.Prefix) bool {
 	return true
 }
 func Validate(input Input) error {
-	parsed, err := url.Parse(input.URL)
-	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || len(input.URL) > 2048 || strings.ContainsAny(input.URL, "\x00\r\n\t ") {
-		return errors.New("webhook requires HTTPS URL without credentials, query or fragment")
+	if input.Policy != nil && input.Policy.Validate() != nil {
+		return store.ErrNotificationPolicy
 	}
-	if input.ExpectedVersion < 0 || len(input.Secret) < 32 || len(input.Secret) > 256 || strings.ContainsAny(input.Secret, "\x00\r\n") || len(input.Label) < 1 || len(input.Label) > 64 || !utf8.ValidString(input.Label) || strings.ContainsAny(input.Label, "\x00\r\n") {
+	if input.ExpectedVersion < 0 || !utf8.ValidString(input.Secret) || strings.TrimSpace(input.Label) == "" || len(input.Label) > 64 || !utf8.ValidString(input.Label) || strings.ContainsAny(input.Label, "\x00\r\n") {
 		return errors.New("invalid connector settings")
+	}
+	if isWeCom(input.Policy) {
+		if !validWeCom(input) {
+			return store.ErrNotificationPolicy
+		}
+		return nil
+	}
+	if isHandoff(input.Policy) {
+		if _, err := hex.DecodeString(input.HandoffProfile); err != nil || len(input.HandoffProfile) != 64 || input.URL != "" || input.Secret != "" || input.MailProfile != "" {
+			return store.ErrNotificationPolicy
+		}
+		return nil
+	}
+	if input.HandoffProfile != "" {
+		return store.ErrNotificationPolicy
+	}
+	if isEmail(input.Policy) {
+		if _, err := hex.DecodeString(input.MailProfile); err != nil || len(input.MailProfile) != 64 || input.URL != "" || input.Secret != "" {
+			return store.ErrNotificationPolicy
+		}
+		return nil
+	}
+	if input.MailProfile != "" || !validDestination(input.URL, input.Policy, input.Secret) {
+		return errors.New("webhook requires HTTPS URL without credentials, query or fragment")
 	}
 	return nil
 }
@@ -137,14 +178,17 @@ func (value *Manager) Save(ctx context.Context, id string, input Input) (Connect
 	if err != nil {
 		return Connector{}, err
 	}
-	secret, err := vault.Encrypt([]byte(input.Secret))
+	route, secret, err := value.sealDestination(vault, id, input)
 	if err != nil {
 		return Connector{}, err
 	}
 	value.mu.Lock()
 	defer value.mu.Unlock()
+	if input.Policy != nil && input.Policy.ValidateSubmission(value.now()) != nil {
+		return Connector{}, store.ErrNotificationPolicy
+	}
 	now := epoch(value.now())
-	result := Connector{ID: id, Label: input.Label, URL: input.URL, Status: "pending_approval", Version: input.ExpectedVersion + 1, Created: now, Updated: now}
+	result := Connector{ID: id, Label: input.Label, URL: route.Origin, Fingerprint: route.Fingerprint, Policy: route.Policy, Status: "pending_approval", Version: input.ExpectedVersion + 1, Created: now, Updated: now}
 	err = value.Store.Write(ctx, func(tx *sql.Tx) error {
 		var version int
 		err := tx.QueryRowContext(ctx, "SELECT version,created FROM connectors WHERE id=?", id).Scan(&version, &result.Created)
@@ -165,7 +209,7 @@ func (value *Manager) Save(ctx context.Context, id string, input Input) (Connect
 			return store.ErrStateConflict
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO connectors(id,label,url,secret,status,version,created,updated) VALUES(?,?,?,?,'pending_approval',?,?,?)
- ON CONFLICT(id) DO UPDATE SET label=excluded.label,url=excluded.url,secret=excluded.secret,status='pending_approval',version=excluded.version,updated=excluded.updated`, id, input.Label, input.URL, secret, result.Version, result.Created, now); err != nil {
+ ON CONFLICT(id) DO UPDATE SET label=excluded.label,url=excluded.url,secret=excluded.secret,status='pending_approval',version=excluded.version,updated=excluded.updated`, id, input.Label, route.Encode(), secret, result.Version, result.Created, now); err != nil {
 			return err
 		}
 		// Old deliveries must never move to a newly edited destination.
@@ -176,33 +220,68 @@ func (value *Manager) Save(ctx context.Context, id string, input Input) (Connect
 		if _, err := tx.ExecContext(ctx, "UPDATE notification_deliveries SET status='canceled',updated=? WHERE connector_id=? AND status IN ('pending','sending','dead_letter','replay_approval')", now, id); err != nil {
 			return err
 		}
-		return value.Store.Audit(ctx, tx, "connector_submitted", map[string]any{"connector_id": id, "version": result.Version})
+		return value.Store.Audit(ctx, tx, "connector_submitted", connectorAudit(id, result.Version, route))
 	})
 	return result, err
 }
 func (value *Manager) List(ctx context.Context) ([]Connector, error) {
-	rows, err := value.Store.DB.QueryContext(ctx, "SELECT id,label,url,status,version,created,updated FROM connectors ORDER BY created DESC")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	items := []Connector{}
-	for rows.Next() {
-		var item Connector
-		if err := rows.Scan(&item.ID, &item.Label, &item.URL, &item.Status, &item.Version, &item.Created, &item.Updated); err != nil {
-			return nil, err
+	err := value.Store.Read(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT id,label,url,status,version,created,updated FROM connectors ORDER BY created DESC")
+		if err != nil {
+			return err
 		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+		defer rows.Close()
+		for rows.Next() {
+			var item Connector
+			if err := rows.Scan(&item.ID, &item.Label, &item.URL, &item.Status, &item.Version, &item.Created, &item.Updated); err != nil {
+				return err
+			}
+			route, legacy, err := store.ParseNotificationRoute(item.URL)
+			if legacy {
+				route, err = routeFor(item.URL, nil)
+			}
+			item.URL, item.Fingerprint, item.Policy, item.LegacyStorage, item.Unavailable = route.Origin, route.Fingerprint, route.Policy, legacy, err != nil
+			item.Outcomes = make(map[string]int64)
+			items = append(items, item)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return err
+		}
+		counters, err := tx.QueryContext(ctx, "SELECT name,total FROM notification_counters WHERE name LIKE 'route:%'")
+		if err != nil {
+			return err
+		}
+		defer counters.Close()
+		for counters.Next() {
+			var name string
+			var count int64
+			if err := counters.Scan(&name, &count); err != nil {
+				return err
+			}
+			raw, ok := strings.CutPrefix(name, "route:")
+			id, outcome, found := strings.Cut(raw, ":")
+			if !ok || !found {
+				continue
+			}
+			for i := range items {
+				if items[i].ID == id {
+					items[i].Outcomes[outcome] = count
+					break
+				}
+			}
+		}
+		return counters.Err()
+	})
+	return items, err
 }
 func (value *Manager) Transition(ctx context.Context, id, action string, expected int) error {
 	value.mu.Lock()
 	defer value.mu.Unlock()
 	return value.Store.Write(ctx, func(tx *sql.Tx) error {
 		var version int
-		var status string
-		if err := tx.QueryRowContext(ctx, "SELECT version,status FROM connectors WHERE id=?", id).Scan(&version, &status); errors.Is(err, sql.ErrNoRows) {
+		var status, descriptor, sealed string
+		if err := tx.QueryRowContext(ctx, "SELECT version,status,url,secret FROM connectors WHERE id=?", id).Scan(&version, &status, &descriptor, &sealed); errors.Is(err, sql.ErrNoRows) {
 			return store.ErrOperationMissing
 		} else if err != nil {
 			return err
@@ -211,11 +290,29 @@ func (value *Manager) Transition(ctx context.Context, id, action string, expecte
 			return store.ErrStateConflict
 		}
 		next := ""
+		detail := map[string]any{"connector_id": id, "version": version + 1}
 		switch action {
 		case "approve":
 			if status != "pending_approval" {
 				return store.ErrStateConflict
 			}
+			vault, err := fernet.ParseKey(value.wrapping)
+			if err != nil {
+				return err
+			}
+			_, key, policy, err := value.openDestination(vault, id, version, descriptor, sealed)
+			clear(key)
+			if err != nil || (policy != nil && policy.ValidateSubmission(value.now()) != nil) {
+				return store.ErrStateConflict
+			}
+			route, legacy, err := store.ParseNotificationRoute(descriptor)
+			if legacy {
+				route, err = routeFor(descriptor, nil)
+			}
+			if err != nil {
+				return store.ErrStateConflict
+			}
+			detail = connectorAudit(id, version+1, route)
 			next = "active"
 		case "reject":
 			if status != "pending_approval" {
@@ -223,6 +320,16 @@ func (value *Manager) Transition(ctx context.Context, id, action string, expecte
 			}
 			next = "rejected"
 		case "revoke":
+			next = "revoked"
+		case "mail_profile_changed":
+			if id != MailConnectorID || (status != "active" && status != "pending_approval") {
+				return store.ErrStateConflict
+			}
+			next = "revoked"
+		case "handoff_profile_changed":
+			if handoffChannel(id) == "" || (status != "active" && status != "pending_approval") {
+				return store.ErrStateConflict
+			}
 			next = "revoked"
 		default:
 			return errors.New("invalid connector transition")
@@ -239,7 +346,7 @@ func (value *Manager) Transition(ctx context.Context, id, action string, expecte
 				return err
 			}
 		}
-		return value.Store.Audit(ctx, tx, "connector_"+action, map[string]any{"connector_id": id, "version": version + 1})
+		return value.Store.Audit(ctx, tx, "connector_"+action, detail)
 	})
 }
 func (value *Manager) Start(ctx context.Context) <-chan struct{} {
@@ -264,17 +371,18 @@ func (value *Manager) Start(ctx context.Context) <-chan struct{} {
 func (value *Manager) Close() { value.Client.CloseIdleConnections() }
 
 type Delivery struct {
-	ID               string  `json:"id"`
-	ConnectorID      string  `json:"connector_id"`
-	EventID          string  `json:"event_id"`
-	Status           string  `json:"status"`
-	Attempts         int     `json:"attempts"`
-	ErrorClass       string  `json:"error_class"`
-	NextAttempt      float64 `json:"next_attempt"`
-	Updated          float64 `json:"updated"`
-	ConnectorVersion int     `json:"connector_version"`
-	RetractionOf     string  `json:"retraction_of,omitempty"`
-	EventCount       int     `json:"event_count"`
+	Handoff          *HandoffLink `json:"handoff,omitempty"`
+	ID               string       `json:"id"`
+	ConnectorID      string       `json:"connector_id"`
+	EventID          string       `json:"event_id"`
+	Status           string       `json:"status"`
+	Attempts         int          `json:"attempts"`
+	ErrorClass       string       `json:"error_class"`
+	NextAttempt      float64      `json:"next_attempt"`
+	Updated          float64      `json:"updated"`
+	ConnectorVersion int          `json:"connector_version"`
+	RetractionOf     string       `json:"retraction_of,omitempty"`
+	EventCount       int          `json:"event_count"`
 }
 
 func (value *Manager) Deliveries(ctx context.Context, statusFilter ...string) ([]Delivery, error) {
@@ -282,22 +390,66 @@ func (value *Manager) Deliveries(ctx context.Context, statusFilter ...string) ([
 	if len(statusFilter) > 0 {
 		filter = statusFilter[0]
 	}
+	items, _, err := value.DeliveryPage(ctx, filter, 200, "")
+	return items, err
+}
+
+var ErrDeliveryPage = errors.New("invalid notification delivery page")
+
+type deliveryCursor struct {
+	Status  string  `json:"status"`
+	Updated float64 `json:"updated"`
+	ID      string  `json:"id"`
+}
+
+// DeliveryPage continues after a stable (updated DESC, id ASC) pair. Newer
+// arrivals do not shift later pages. This is a live view, not a frozen export.
+func (value *Manager) DeliveryPage(ctx context.Context, filter string, limit int, cursor string) ([]Delivery, string, error) {
+	switch filter {
+	case "", "pending", "sending", "delivered", "dead_letter", "canceled", "replay_approval", "retraction_pending", "retracted", "retraction_failed":
+	default:
+		return nil, "", ErrDeliveryPage
+	}
+	if limit < 1 || limit > 200 || len(cursor) > 1024 {
+		return nil, "", ErrDeliveryPage
+	}
+	var after deliveryCursor
+	if cursor != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(cursor)
+		if err != nil || json.Unmarshal(raw, &after) != nil || after.Status != filter || after.Updated <= 0 ||
+			after.ID == "" || len(after.ID) > 200 || strings.ContainsAny(after.ID, "\x00\r\n") {
+			return nil, "", ErrDeliveryPage
+		}
+	}
 	rows, err := value.Store.DB.QueryContext(ctx, `SELECT d.id,d.connector_id,d.event_id,d.status,d.attempts,d.error_class,d.next_attempt,d.updated,d.connector_version,
  d.retraction_of,COALESCE(g.event_count,1) FROM notification_deliveries d LEFT JOIN notification_groups g ON g.delivery_id=d.id
- WHERE (?='' OR d.status=?) ORDER BY d.updated DESC,d.id LIMIT 200`, filter, filter)
+ WHERE (?1='' OR d.status=?1) AND (?2='' OR d.updated<?3 OR (d.updated=?3 AND d.id>?2))
+ ORDER BY d.updated DESC,d.id LIMIT ?4`, filter, after.ID, after.Updated, limit+1)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer rows.Close()
 	items := []Delivery{}
 	for rows.Next() {
 		var item Delivery
 		if err := rows.Scan(&item.ID, &item.ConnectorID, &item.EventID, &item.Status, &item.Attempts, &item.ErrorClass, &item.NextAttempt, &item.Updated, &item.ConnectorVersion, &item.RetractionOf, &item.EventCount); err != nil {
-			return nil, err
+			return nil, "", err
+		}
+		if channel := handoffChannel(item.ConnectorID); channel != "" {
+			link := makeHandoffLink(value.Store.AuditKey, channel, item.ID, item.EventID, item.RetractionOf)
+			item.Handoff = &link
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil || len(items) <= limit {
+		return items, "", err
+	}
+	last := items[limit-1]
+	raw, err := json.Marshal(deliveryCursor{Status: filter, Updated: last.Updated, ID: last.ID})
+	if err != nil {
+		return nil, "", err
+	}
+	return items[:limit], base64.RawURLEncoding.EncodeToString(raw), nil
 }
 func (value *Manager) Dispatch(ctx context.Context) error {
 	value.mu.Lock()
@@ -306,34 +458,64 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		var id, connector, event, payload, endpoint, sealed, retractionOf string
+		var id, connector, event, payload, endpoint, sealed, retractionOf, previousStatus string
+		var mailUncertain, wecomUncertain bool
 		leaseToken := uuid.NewString()
-		var attempts, eventCount int
+		var attempts, eventCount, connectorVersion int
 		var created float64
 		var window int64
 		now := epoch(value.now())
 		minute := int64(now) / 60
 		err := value.Store.Write(ctx, func(tx *sql.Tx) error {
 			err := tx.QueryRowContext(ctx, `SELECT d.id,d.connector_id,d.event_id,e.payload,c.url,c.secret,d.attempts,d.retraction_of,
- d.created,COALESCE(g.event_count,1),COALESCE(g.window,0)
+ d.created,COALESCE(g.event_count,1),COALESCE(g.window,0),d.connector_version,d.status
  FROM notification_deliveries d JOIN connectors c ON c.id=d.connector_id JOIN notification_events e ON e.id=d.event_id
  LEFT JOIN notification_groups g ON g.delivery_id=d.id
  LEFT JOIN notification_rate rate ON rate.connector_id=c.id AND rate.minute=?3
+ LEFT JOIN notification_counters pause ON pause.name='wecom_pause_until_ms'
  WHERE c.status='active' AND c.version=d.connector_version AND ((d.status='pending' AND d.next_attempt<=?1) OR
- (d.status='sending' AND d.lease_until<=?2)) AND COALESCE(rate.used,0)<?4
+ (d.status='sending' AND d.lease_until<=?2)) AND COALESCE(rate.used,0)<CASE WHEN c.id=?5 THEN ?6 WHEN c.id=?7 THEN ?8 ELSE ?4 END
+ AND (c.id<>?7 OR ?1>=MAX(?9,COALESCE(pause.total,0)/1000.0))
  ORDER BY CASE d.status WHEN 'sending' THEN d.lease_until ELSE d.next_attempt END,d.id LIMIT 1`,
-				now, now, minute, value.PerMinute).Scan(&id, &connector, &event, &payload, &endpoint, &sealed, &attempts,
-				&retractionOf, &created, &eventCount, &window)
+				now, now, minute, value.PerMinute, MailConnectorID, value.mailLimit(), WeComConnectorID, value.wecomLimit(), value.wecomDeadline()).Scan(&id, &connector, &event, &payload, &endpoint, &sealed, &attempts,
+				&retractionOf, &created, &eventCount, &window, &connectorVersion, &previousStatus)
 			if err != nil {
 				return err
 			}
-			if attempts >= 8 {
-				_, err := tx.ExecContext(ctx, "UPDATE notification_deliveries SET status='dead_letter',lease_until=0,lease_token='',error_class='attempts_exhausted',updated=? WHERE id=?", now, id)
+			// SMTP and WeCom may have accepted a message before a crash.
+			// With no idempotency guarantee, require manual replay.
+			mailUncertain = connector == MailConnectorID && previousStatus == "sending"
+			wecomUncertain = connector == WeComConnectorID && previousStatus == "sending"
+			if attempts >= 8 || mailUncertain || wecomUncertain {
+				class := "attempts_exhausted"
+				if mailUncertain {
+					class = "smtp_receipt_unknown"
+				}
+				if wecomUncertain {
+					class = "wecom_receipt_unknown"
+				}
+				_, err := tx.ExecContext(ctx, "UPDATE notification_deliveries SET status='dead_letter',lease_until=0,lease_token='',error_class=?,updated=? WHERE id=?", class, now, id)
 				if err == nil && retractionOf != "" {
 					_, err = tx.ExecContext(ctx, "UPDATE notification_deliveries SET status='retraction_failed',updated=? WHERE id=?", now, retractionOf)
 				}
 				if err != nil {
 					return err
+				}
+				if mailUncertain {
+					if err := recordMailOutcome(ctx, tx, class); err != nil {
+						return err
+					}
+					if err := value.Store.Audit(ctx, tx, "notification_mail_interrupted", map[string]any{"delivery_id": id, "attempt": attempts, "error_class": class}); err != nil {
+						return err
+					}
+				}
+				if wecomUncertain {
+					if err := recordWeCom(ctx, tx, class); err != nil {
+						return err
+					}
+					if err := value.Store.Audit(ctx, tx, "notification_wecom_interrupted", map[string]any{"delivery_id": id, "attempt": attempts, "error_class": class}); err != nil {
+						return err
+					}
 				}
 				return store.IncrementNotificationCounter(ctx, tx, "dead_letter_lease_expired", 1)
 			}
@@ -341,8 +523,20 @@ func (value *Manager) Dispatch(ctx context.Context) error {
  ON CONFLICT(connector_id) DO UPDATE SET used=CASE WHEN minute=excluded.minute THEN used+1 ELSE 1 END,minute=excluded.minute`, connector, minute); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, "UPDATE notification_groups SET closed=1 WHERE delivery_id=?", id); err != nil {
+			frozen, err := tx.ExecContext(ctx, "UPDATE notification_groups SET closed=1 WHERE delivery_id=? AND closed=0", id)
+			if err != nil {
 				return err
+			}
+			if eventCount > 1 {
+				changed, err := frozen.RowsAffected()
+				if err != nil {
+					return err
+				}
+				if changed > 0 {
+					if err := value.Store.Audit(ctx, tx, "notification_group_frozen", map[string]any{"connector_id": connector, "version": connectorVersion, "delivery_id": id, "event_count": eventCount, "merged": eventCount - 1}); err != nil {
+						return err
+					}
+				}
 			}
 			_, err = tx.ExecContext(ctx, "UPDATE notification_deliveries SET status='sending',attempts=attempts+1,lease_until=?,lease_token=?,updated=? WHERE id=?", now+30, leaseToken, now, id)
 			return err
@@ -353,49 +547,73 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if attempts >= 8 {
+		if attempts >= 8 || mailUncertain || wecomUncertain {
 			return nil
 		}
 		vault, err := fernet.ParseKey(value.wrapping)
 		if err != nil {
 			return err
 		}
-		key, keyErr := vault.Decrypt(sealed)
-		body, bodyErr := aggregatePayload(payload, eventCount, window)
+		endpoint, key, policy, keyErr := value.openDestination(vault, connector, connectorVersion-1, endpoint, sealed)
+		defer clear(key)
+		var link HandoffLink
+		var receipt handoffResult
+		if isHandoff(policy) {
+			link = makeHandoffLink(value.Store.AuditKey, policy.Template, id, event, retractionOf)
+		}
+		body, bodyErr := renderPayload(policy, payload, eventCount, window, link)
+		slack := policy != nil && policy.Template == "slack"
 		code := 0
 		errorClass := "key_unavailable"
 		retryAfter := 0
+		accepted, permanent := false, false
 		switch {
 		case bodyErr != nil:
 			errorClass = "payload_invalid"
+		case keyErr == nil && isHandoff(policy):
+			receipt = value.sendHandoff(ctx, connector, link, body)
+			errorClass, permanent, retryAfter = receipt.class, receipt.permanent, receipt.delay
+			accepted = errorClass == ""
+		case keyErr == nil && isEmail(policy):
+			errorClass, permanent = value.sendMail(ctx, id, created, body)
+			accepted = errorClass == ""
+		case keyErr == nil && isWeCom(policy):
+			errorClass, permanent, retryAfter = value.sendWeCom(ctx, key, body)
+			accepted = errorClass == ""
+			permanent = permanent || attempts >= 3
+		case keyErr != nil && (connector == MailConnectorID || connector == WeComConnectorID || handoffChannel(connector) != ""):
+			permanent = true
 		case keyErr == nil:
 			request, requestErr := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(body))
 			if requestErr != nil {
-				return requestErr
+				return errDestination
 			}
 			timestamp := strconv.FormatInt(value.now().Unix(), 10)
 			request.Header.Set("Content-Type", "application/json")
-			request.Header.Set("Idempotency-Key", id)
-			request.Header.Set("X-Sahara-Event-ID", event)
-			request.Header.Set("X-Sahara-Timestamp", timestamp)
-			request.Header.Set("X-Sahara-Signature", "sha256="+Signature(key, timestamp, id, body))
+			if !slack {
+				request.Header.Set("Idempotency-Key", id)
+				request.Header.Set("X-Sahara-Event-ID", event)
+				request.Header.Set("X-Sahara-Timestamp", timestamp)
+				request.Header.Set("X-Sahara-Signature", "sha256="+Signature(key, timestamp, id, body))
+			}
 			response, sendErr := value.Client.Do(request)
 			errorClass = "transport"
 			if sendErr == nil {
 				code = response.StatusCode
 				retryAfter = retryDelay(response.Header.Get("Retry-After"), value.now())
-				_, readErr := io.Copy(io.Discard, io.LimitReader(response.Body, 4097))
+				responseBody, readErr := io.ReadAll(io.LimitReader(response.Body, 4097))
 				closeErr := response.Body.Close()
 				if readErr != nil || closeErr != nil {
 					code = 0
 					errorClass = "response_read"
+				} else if slack && code >= 200 && code < 300 && (code != 200 || len(responseBody) > 4096 || strings.TrimSpace(string(responseBody)) != "ok") {
+					code = 0
+					errorClass = "unexpected_receipt"
 				} else {
 					errorClass = fmt.Sprintf("http_%d", code)
 				}
+				clear(responseBody)
 			}
-		}
-		for i := range key {
-			key[i] = 0
 		}
 		status := "pending"
 		next := epoch(value.now()) + float64(uint64(1)<<uint(attempts+1))*5
@@ -407,11 +625,18 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 				next = now + float64(retryAfter)
 			}
 		}
-		if code >= 200 && code < 300 {
+		if accepted || (code >= 200 && code < 300) {
 			status = "delivered"
 			errorClass = ""
-		} else if bodyErr != nil || attempts+1 >= 8 || (code >= 300 && code < 500 && code != 408 && code != 429) {
+		} else if permanent || bodyErr != nil || errorClass == "unexpected_receipt" || attempts+1 >= 8 || (code >= 300 && code < 500 && code != 408 && code != 429) {
 			status = "dead_letter"
+		}
+		if isEmail(policy) || isHandoff(policy) || isWeCom(policy) {
+			// Preserve a known result even if shutdown canceled the network
+			// context just after the relay's final acknowledgement.
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			defer cancel()
 		}
 		err = value.Store.Write(ctx, func(tx *sql.Tx) error {
 			result, err := tx.ExecContext(ctx, "UPDATE notification_deliveries SET status=?,next_attempt=?,lease_until=0,lease_token='',error_class=?,updated=? WHERE id=? AND status='sending' AND lease_token=?", status, next, errorClass, epoch(value.now()), id, leaseToken)
@@ -437,7 +662,30 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 			if err := recordDeliveryOutcome(ctx, tx, status, errorClass, code, epoch(value.now())-created); err != nil {
 				return err
 			}
-			return value.Store.Audit(ctx, tx, "notification_attempt", map[string]any{"delivery_id": id, "status": status, "attempt": attempts + 1, "error_class": errorClass})
+			detail := map[string]any{"delivery_id": id, "status": status, "attempt": attempts + 1, "error_class": errorClass}
+			if isWeCom(policy) {
+				detail["template"] = "wecom"
+				if errorClass == "wecom_limited" {
+					if err := value.rememberWeComPause(ctx, tx); err != nil {
+						return err
+					}
+				}
+				if err := recordWeCom(ctx, tx, errorClass); err != nil {
+					return err
+				}
+			}
+			if isHandoff(policy) {
+				if err := recordHandoff(ctx, tx, link, receipt, body, status, errorClass, detail); err != nil {
+					return err
+				}
+			}
+			if isEmail(policy) {
+				detail["template"] = "email"
+				if err := recordMailOutcome(ctx, tx, errorClass); err != nil {
+					return err
+				}
+			}
+			return value.Store.Audit(ctx, tx, "notification_attempt", detail)
 		})
 		if err != nil {
 			return err
