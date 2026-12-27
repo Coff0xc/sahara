@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 	"github.com/Coff0xc/sahara/internal/store"
 )
@@ -22,7 +23,7 @@ func ExportSchema15(ctx context.Context, baseline, snapshot, output, key string,
 		return errors.New("baseline, final snapshot, new output and original audit key required")
 	}
 	dir := filepath.Dir(output)
-	stage, err := os.MkdirTemp(dir, ".rollback-")
+	stage, err := privatefile.MkdirTemp(dir, ".rollback-")
 	if err != nil {
 		return err
 	}
@@ -198,7 +199,8 @@ func checkRollbackTables(ctx context.Context, tx *sql.Tx) error {
 			"credential_links", "credential_gaps", "recovery_pair", "workflow_revision":
 		case "workflow_handoff_revocations", "investigation_cases", "investigation_case_reviews",
 			"investigation_case_advisories", "investigation_case_advisory_events",
-			"investigation_case_advisory_evidence", "investigation_case_advisory_reviews":
+			"investigation_case_advisory_evidence", "investigation_case_advisory_reviews",
+			"investigation_case_assignments", "investigation_case_assignment_history", "evidence_access_requests":
 			requireEmpty = append(requireEmpty, name)
 		default:
 			rows.Close()

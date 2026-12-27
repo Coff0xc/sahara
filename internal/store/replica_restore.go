@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"net/url"
-	"os"
 
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 )
 
@@ -15,7 +15,10 @@ import (
 // The caller verifies evidence and audit before publishing with backup.Restore.
 func MaterializeReplica(ctx context.Context, source, destination, key string) error {
 	// Reserve a new path. Never clear tables in an existing database.
-	file, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	if err := privatefile.CheckDatabaseDirectory(destination); err != nil {
+		return err
+	}
+	file, err := privatefile.CreateExclusive(destination)
 	if err != nil {
 		return err
 	}

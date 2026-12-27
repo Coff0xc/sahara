@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 	"github.com/google/uuid"
 )
@@ -40,8 +41,11 @@ func (r *replica) available() bool {
 	if r.failed.Load() {
 		return false
 	}
-	info, err := os.Lstat(r.path)
-	return err == nil && os.SameFile(info, r.info) && info.Mode().Perm()&0077 == 0
+	if err := privatefile.CheckDatabase(r.path); err != nil {
+		return false
+	}
+	info, err := privatefile.StatRegular(r.path)
+	return err == nil && os.SameFile(info, r.info)
 }
 
 func (s *Store) ReplicaReady() bool {
@@ -189,8 +193,11 @@ func (s *Store) attach(ctx context.Context, path string) error {
 	if !filepath.IsAbs(path) {
 		return errors.New("replica requires an absolute file path")
 	}
+	if err := privatefile.CheckDatabase(path); err != nil {
+		return fmt.Errorf("replica requires a private database directory: %w", err)
+	}
 	if !s.paired {
-		file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+		file, err := privatefile.CreateExclusive(path)
 		if err != nil {
 			return err
 		}
@@ -198,9 +205,9 @@ func (s *Store) attach(ctx context.Context, path string) error {
 			return err
 		}
 	}
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-		return errors.New("replica requires a private regular file")
+	info, err := privatefile.StatRegular(path)
+	if err != nil {
+		return fmt.Errorf("replica requires a private regular file: %w", err)
 	}
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {

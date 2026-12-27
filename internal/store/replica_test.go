@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Coff0xc/sahara/internal/testutil"
 )
 
 func TestProtectedWriterAndDivergence(t *testing.T) {
@@ -191,7 +193,8 @@ func TestConcurrentCommitSavepointsAndReplicaFailure(t *testing.T) {
 							return invalid
 						}
 						if i == 3 && breakReplica {
-							return os.Rename(second, second+".offline")
+							_, err := testutil.InterruptReplica(second)
+							return err
 						}
 						return nil
 					})

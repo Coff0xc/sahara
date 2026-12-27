@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 	"github.com/Coff0xc/sahara/internal/store"
 
@@ -43,12 +44,16 @@ func Restore(ctx context.Context, source, stateDir, auditKey string) (string, er
 		return "", err
 	}
 	target := filepath.Join(stateDir, "control.db")
+	if err := privatefile.CheckDatabaseDirectory(target); err != nil {
+		return "", err
+	}
 	if filepath.Clean(sourcePath) == filepath.Clean(target) {
 		return "", errors.New("source and restored database must differ")
 	}
 
 	query := url.Values{}
 	query.Set("mode", "ro")
+	query.Add("_pragma", "trusted_schema(OFF)")
 	query.Add("_pragma", "busy_timeout(5000)")
 	dsn, err := sqliteutil.DSN(sourcePath, query)
 	if err != nil {
@@ -87,12 +92,8 @@ func Restore(ctx context.Context, source, stateDir, auditKey string) (string, er
 		os.Remove(temporaryPath)
 		return "", err
 	}
-	if err := os.Remove(temporaryPath); err != nil {
-		return "", err
-	}
 	defer os.Remove(temporaryPath)
-	escaped := strings.ReplaceAll(filepath.ToSlash(temporaryPath), "'", "''")
-	if _, err := incoming.ExecContext(ctx, "VACUUM INTO '"+escaped+"'"); err != nil {
+	if _, err := incoming.ExecContext(ctx, "VACUUM INTO ?", filepath.ToSlash(temporaryPath)); err != nil {
 		return "", fmt.Errorf("stage backup: %w", err)
 	}
 	if err := os.Chmod(temporaryPath, 0o600); err != nil {
@@ -136,7 +137,7 @@ func Restore(ctx context.Context, source, stateDir, auditKey string) (string, er
 func prepareDestination(stateDir string) error {
 	info, err := os.Stat(stateDir)
 	if errors.Is(err, os.ErrNotExist) {
-		return os.MkdirAll(stateDir, 0o700)
+		return privatefile.MkdirAll(stateDir)
 	}
 	if err != nil {
 		return err
