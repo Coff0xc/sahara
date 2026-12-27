@@ -21,6 +21,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Coff0xc/sahara/internal/aisynthetic"
 	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/google/uuid"
 )
@@ -34,6 +35,7 @@ type Event struct {
 	PlacementID      string    `json:"placement_id"`
 	CredentialID     string    `json:"credential_id"`
 	Operation        string    `json:"operation"`
+	API              string    `json:"api,omitempty"`
 	Outcome          string    `json:"outcome"`
 	RequestModel     string    `json:"request_model,omitempty"`
 	MessageCount     int       `json:"message_count"`
@@ -129,12 +131,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := r.URL.Path
-	if path != "/v1/models" && path != "/v1/chat/completions" {
+	modelID, detail := strings.CutPrefix(path, "/v1/models/")
+	modelRequest := path == "/v1/models" || (detail && modelID != "" && len(modelID) <= 96)
+	textRequest := path == "/v1/responses" || path == "/v1/embeddings"
+	if !modelRequest && path != "/v1/chat/completions" && !textRequest {
 		writeError(w, 404, "not_found", "Resource not found.")
 		return
 	}
 	method := http.MethodPost
-	if path == "/v1/models" {
+	if modelRequest {
 		method = http.MethodGet
 	}
 	if r.Method != method {
@@ -180,7 +185,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 413, "request_too_large", "Request too large.")
 		return
 	}
-	if encoding := r.Header.Get("Content-Encoding"); encoding != "" && !strings.EqualFold(encoding, "identity") {
+	if encoding := r.Header.Get("Content-Encoding"); len(r.Header.Values("Content-Encoding")) > 1 || encoding != "" && !strings.EqualFold(encoding, "identity") {
 		writeError(w, 415, "unsupported_content_encoding", "Unsupported content encoding.")
 		return
 	}
@@ -209,44 +214,61 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	digest := sha256.Sum256(raw)
-	event := Event{EventID: uuid.NewString(), ScenarioID: credential.ScenarioID, ScenarioRevision: credential.ScenarioRevision, PlacementID: credential.PlacementID, CredentialID: credential.ID, Operation: "credential_validated", Outcome: "accepted", PeerIP: peer, UserAgent: redact(r.UserAgent(), key, 256), RawRequestSHA256: hex.EncodeToString(digest[:]), OccurredAt: now}
+	event := Event{EventID: uuid.NewString(), ScenarioID: credential.ScenarioID, ScenarioRevision: credential.ScenarioRevision, PlacementID: credential.PlacementID, CredentialID: credential.ID, Operation: "credential_validated", Outcome: "accepted", PeerIP: peer, RawRequestSHA256: hex.EncodeToString(digest[:]), OccurredAt: now}
+	if !textRequest {
+		event.UserAgent = redact(r.UserAgent(), key, 256)
+	}
 	var request chatRequest
-	if path == "/v1/models" {
+	var text textInput
+	if modelRequest {
 		if len(raw) != 0 {
 			writeError(w, 400, "invalid_body", "Request body is not supported.")
 			return
 		}
+		if detail {
+			event.RequestModel = modelID
+		}
 	} else {
 		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || mediaType != "application/json" {
+		if len(r.Header.Values("Content-Type")) != 1 || err != nil || mediaType != "application/json" {
 			writeError(w, 415, "unsupported_media_type", "Content-Type must be application/json.")
 			return
 		}
-		request, err = decodeChat(raw)
-		if err != nil {
-			writeError(w, 400, "invalid_request", "Invalid chat completion request.")
-			return
-		}
-		event.Operation, event.RequestModel, event.MessageCount, event.ToolCount, event.Stream = "inference_requested", request.Model, len(request.Messages), len(request.Tools), request.Stream
-		for _, message := range request.Messages {
-			event.ToolCallCount += len(message.ToolCalls)
-		}
-		if request.Model != h.config.Scenario.ModelID {
-			event.Outcome = "model_not_found"
-			// Unrecognized names are untrusted strings and can contain keys.
-			modelDigest := sha256.Sum256([]byte(request.Model))
-			event.RequestModel = "sha256:" + hex.EncodeToString(modelDigest[:])
-		}
-		if h.config.ExcerptBytes > 0 {
-			var excerpt strings.Builder
-			for _, message := range request.Messages {
-				var text string
-				if json.Unmarshal(message.Content, &text) == nil {
-					excerpt.WriteString(message.Role + ": " + text + "\n")
-				}
+		if textRequest {
+			var valid bool
+			text, valid = decodeText(raw, path == "/v1/embeddings")
+			if !valid {
+				writeError(w, 400, "invalid_request", "Unsupported text request.")
+				return
 			}
-			event.Excerpt = redact(excerpt.String(), key, h.config.ExcerptBytes)
+			event.Operation, event.API, event.RequestModel, event.MessageCount, event.Stream = "inference_requested", text.api, text.model, text.count, text.stream
+		} else {
+			request, err = decodeChat(raw)
+			if err != nil {
+				writeError(w, 400, "invalid_request", "Invalid chat completion request.")
+				return
+			}
+			event.Operation, event.RequestModel, event.MessageCount, event.ToolCount, event.Stream = "inference_requested", request.Model, len(request.Messages), len(request.Tools), request.Stream
+			for _, message := range request.Messages {
+				event.ToolCallCount += len(message.ToolCalls)
+			}
+			if h.config.ExcerptBytes > 0 {
+				var excerpt strings.Builder
+				for _, message := range request.Messages {
+					var text string
+					if json.Unmarshal(message.Content, &text) == nil {
+						excerpt.WriteString(message.Role + ": " + text + "\n")
+					}
+				}
+				event.Excerpt = redact(excerpt.String(), key, h.config.ExcerptBytes)
+			}
 		}
+	}
+	if event.RequestModel != "" && event.RequestModel != h.config.Scenario.ModelID {
+		event.Outcome = "model_not_found"
+		// Unrecognized names are untrusted strings and can contain keys.
+		modelDigest := sha256.Sum256([]byte(event.RequestModel))
+		event.RequestModel = "sha256:" + hex.EncodeToString(modelDigest[:])
 	}
 	// A key revoked/expired while its body was being read must not receive a
 	// successful response. There is no claim that a recorded event was delivered.
@@ -274,13 +296,29 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "model_not_found", "The requested model is unavailable.")
 		return
 	}
-	if path == "/v1/models" {
-		writeJSON(w, 200, map[string]any{"object": "list", "data": []any{map[string]any{"id": h.config.Scenario.ModelID, "object": "model", "created": h.created, "owned_by": h.config.Scenario.ID}}})
+	if modelRequest {
+		model := map[string]any{"id": h.config.Scenario.ModelID, "object": "model", "created": h.created, "owned_by": h.config.Scenario.ID}
+		if detail {
+			writeJSON(w, 200, model)
+		} else {
+			writeJSON(w, 200, map[string]any{"object": "list", "data": []any{model}})
+		}
+		return
+	}
+	switch text.api {
+	case ResponsesAPI:
+		aisynthetic.Response(ctx, w, text.model, syntheticReply, now.Unix(), text.prompt, len(syntheticReply)/4+1, text.stream, func() bool {
+			active, ok := h.config.Credentials.Authenticate(key, h.config.Now())
+			return ok && active.ID == credential.ID
+		})
+		return
+	case EmbeddingsAPI:
+		writeJSON(w, 200, text.embedding.Output(text.model, false))
 		return
 	}
 	id := "chatcmpl-" + strings.ReplaceAll(event.EventID, "-", "")
 	if request.Stream {
-		h.stream(w, id, request.Model, now.Unix())
+		h.stream(ctx, w, id, request.Model, now.Unix())
 		return
 	}
 	writeJSON(w, 200, map[string]any{"id": id, "object": "chat.completion", "created": now.Unix(), "model": request.Model, "choices": []any{map[string]any{"index": 0, "message": map[string]any{"role": "assistant", "content": syntheticReply}, "finish_reason": "stop"}}})
@@ -354,7 +392,7 @@ func decodeChat(raw []byte) (chatRequest, error) {
 	return request, nil
 }
 
-func (h *Handler) stream(w http.ResponseWriter, id, model string, created int64) {
+func (h *Handler) stream(ctx context.Context, w http.ResponseWriter, id, model string, created int64) {
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("X-Accel-Buffering", "no")
 	chunks := []map[string]any{
@@ -363,6 +401,9 @@ func (h *Handler) stream(w http.ResponseWriter, id, model string, created int64)
 		{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"},
 	}
 	for _, choice := range chunks {
+		if ctx.Err() != nil {
+			return
+		}
 		data, _ := json.Marshal(map[string]any{"id": id, "object": "chat.completion.chunk", "created": created, "model": model, "choices": []any{choice}})
 		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
 			return
@@ -370,6 +411,9 @@ func (h *Handler) stream(w http.ResponseWriter, id, model string, created int64)
 		if err := http.NewResponseController(w).Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
 			return
 		}
+	}
+	if ctx.Err() != nil {
+		return
 	}
 	if _, err := io.WriteString(w, "data: [DONE]\n\n"); err != nil {
 		return

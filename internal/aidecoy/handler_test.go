@@ -132,6 +132,61 @@ func TestUnknownRevokedExpiredKeysNeverRecorded(t *testing.T) {
 	}
 }
 
+func TestModelDetailRecordedBeforeDisclosure(t *testing.T) {
+	h, _, rec, _, keys := fixture(t)
+	for _, tc := range []struct {
+		path, key string
+		want      int
+	}{
+		{"/v1/models/model-1", "", 401},
+		{"/v1/models/model-1", keys[0], 200},
+		{"/v1/models/unknown-model-name", keys[0], 404},
+	} {
+		reply := request(h, "GET", tc.path, tc.key, "")
+		if reply.Code != tc.want || strings.Contains(reply.Body.String(), "unknown-model-name") {
+			t.Fatalf("model returned %d, want %d", reply.Code, tc.want)
+		}
+		if tc.want == 200 {
+			var single struct{ ID, Object string }
+			if json.Unmarshal(reply.Body.Bytes(), &single) != nil || single.ID != "model-1" || single.Object != "model" {
+				t.Fatal("invalid model detail")
+			}
+		}
+	}
+	if len(rec.events) != 2 || rec.events[0].Operation != "credential_validated" || rec.events[0].RequestModel != "model-1" ||
+		rec.events[1].Outcome != "model_not_found" || !strings.HasPrefix(rec.events[1].RequestModel, "sha256:") {
+		t.Fatal("unexpected model detail records")
+	}
+	rec.err = ErrRecorderCapacity
+	if reply := request(h, "GET", "/v1/models/model-1", keys[0], ""); reply.Code != 503 || strings.Contains(reply.Body.String(), "model-1") {
+		t.Fatal("model returned with a full journal")
+	}
+}
+
+type cancelAfterFlush struct {
+	*httptest.ResponseRecorder
+	cancel context.CancelFunc
+}
+
+func (w *cancelAfterFlush) Flush() {
+	w.ResponseRecorder.Flush()
+	w.cancel()
+}
+
+func TestStreamCancellationAfterFirstFlush(t *testing.T) {
+	h, _, rec, _, keys := fixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	w := &cancelAfterFlush{ResponseRecorder: httptest.NewRecorder(), cancel: cancel}
+	r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"model-1","stream":true,"messages":[{"role":"user","content":"hello"}]}`)).WithContext(ctx)
+	r.Header.Set("Authorization", "Bearer "+keys[0])
+	r.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(w, r)
+	if len(rec.events) != 1 || strings.Count(w.Body.String(), "data: ") != 1 || strings.Contains(w.Body.String(), "[DONE]") {
+		t.Fatal("canceled stream emitted extra data or lost the accepted observation")
+	}
+}
+
 func TestRegistryRejectsIdentitySubstitution(t *testing.T) {
 	_, _, _, b, _ := fixture(t)
 	for _, mutate := range []func([]scenario.Credential){func(c []scenario.Credential) { c[0].ScenarioRevision++ }, func(c []scenario.Credential) { c[0].ScenarioID = "other" }, func(c []scenario.Credential) { c[0].PlacementID = "other" }, func(c []scenario.Credential) { c[0].ExpiresAt = c[0].ExpiresAt.Add(time.Hour) }, func(c []scenario.Credential) { c[1].TokenSHA256 = c[0].TokenSHA256 }, func(c []scenario.Credential) { c[1].ID = c[0].ID }, func(c []scenario.Credential) { c[0].TokenSHA256 = "plaintext-secret" }} {
