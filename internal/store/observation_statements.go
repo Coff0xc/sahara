@@ -5,7 +5,7 @@ import (
 	"database/sql"
 )
 
-const activeNodeSQL = "SELECT id,persona_seed,evidence_key,token_hash FROM nodes WHERE token_hash=? AND revoked=0"
+const activeNodeSQL = "SELECT id,persona_seed,evidence_key,token_hash,version FROM nodes WHERE token_hash=? AND revoked=0"
 
 // Prepare on the DB so Tx.StmtContext can keep a compiled program on each
 // writer connection. The paired writer has its own TEMP replication triggers.
