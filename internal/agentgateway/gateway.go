@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -51,6 +50,7 @@ type Gateway struct {
 	LastError        atomic.Value `json:"-"`
 	lastSuccess      atomic.Uint64
 	controlRefreshes atomic.Uint64
+	reportDead       atomic.Bool
 
 	operation chan struct{}
 	now       func() time.Time
@@ -77,9 +77,6 @@ func New(ctx context.Context, cfg config.Config) (*Gateway, error) {
 	if cfg.NodeID != "" && cfg.SensorID != cfg.NodeID+"-agent" {
 		return nil, errors.New("internal agent sensor identity does not belong to this node")
 	}
-	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
-		return nil, err
-	}
 	client, err := controlclient.New(cfg)
 	if err != nil {
 		return nil, err
@@ -89,6 +86,7 @@ func New(ctx context.Context, cfg config.Config) (*Gateway, error) {
 		client.CloseIdleConnections()
 		return nil, err
 	}
+	outbox.BindAgent(cfg)
 	stateKey, err := fernet.WrapKey("agent-state-v1:" + cfg.PrivacyKey)
 	if err != nil {
 		outbox.Close()
@@ -201,14 +199,7 @@ func (value *Gateway) Synchronize(ctx context.Context) error {
 		return err
 	}
 	writeHeartbeat := func(pending int) error {
-		heartbeat, err := json.Marshal(map[string]any{
-			"sensor_id": value.Config.SensorID, "pending": pending,
-		})
-		if err != nil {
-			return err
-		}
-		if _, err := controlclient.Do(ctx, value.Config, value.Client, http.MethodPost,
-			"/internal/v1/heartbeat", heartbeat, maxControlResponse); err != nil {
+		if err := value.sendHeartbeat(ctx, pending); err != nil {
 			return err
 		}
 		value.lastSuccess.Store(uint64(value.now().Unix()))
@@ -220,7 +211,7 @@ func (value *Gateway) Synchronize(ctx context.Context) error {
 	}
 	started, attempts := time.Now(), 0
 	for attempts < maxReplayAttempts && (attempts == 0 || time.Since(started) < replayStartBudget) {
-		items, err := value.Outbox.Batch(ctx)
+		items, err := value.Outbox.DeliveryBatch(ctx)
 		if err != nil {
 			return err
 		}
@@ -236,20 +227,40 @@ func (value *Gateway) Synchronize(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			_, err = controlclient.Do(ctx, value.Config, value.Client, http.MethodPost,
-				"/internal/v1/agent-actions", payload, maxControlResponse)
+			dispatch, err := value.Outbox.BeginDispatch(ctx, action)
+			if errors.Is(err, delivery.ErrAgentEventConflict) {
+				if err = value.Outbox.HoldInvalid(ctx, action.EventID); err != nil {
+					return err
+				}
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if dispatch.Manual() {
+				err = value.reviewedDelivery(ctx, dispatch, payload)
+			} else {
+				_, err = controlclient.Do(ctx, value.Config, value.Client, http.MethodPost,
+					"/internal/v1/agent-actions", payload, maxControlResponse)
+			}
 			if err != nil {
 				var status *controlclient.StatusError
 				if errors.As(err, &status) && (status.Status == http.StatusBadRequest ||
 					status.Status == http.StatusConflict || status.Status == http.StatusUnprocessableEntity) {
-					if rejectErr := value.Outbox.Reject(ctx, action, fmt.Sprintf("control_%d", status.Status)); rejectErr != nil {
+					if rejectErr := value.Outbox.RejectDispatch(ctx, dispatch, fmt.Sprintf("control_%d", status.Status)); rejectErr != nil {
+						return rejectErr
+					}
+					continue
+				}
+				if dispatch.Manual() {
+					if rejectErr := value.Outbox.RejectDispatch(ctx, dispatch, "manual_unconfirmed"); rejectErr != nil {
 						return rejectErr
 					}
 					continue
 				}
 				return err
 			}
-			if err := value.Outbox.Remove(ctx, action.EventID); err != nil {
+			if err := value.Outbox.FinishDispatch(ctx, dispatch); err != nil {
 				return err
 			}
 		}
@@ -545,7 +556,7 @@ func (value *Gateway) health(writer http.ResponseWriter, request *http.Request) 
 		api.JSON(writer, http.StatusServiceUnavailable, map[string]any{"status": "unavailable"})
 		return
 	}
-	dead, err := value.Outbox.DeadLetterCount(request.Context())
+	summary, err := value.Outbox.DeadSummary(request.Context(), value.now())
 	if err != nil {
 		api.JSON(writer, http.StatusServiceUnavailable, map[string]any{"status": "unavailable"})
 		return
@@ -557,13 +568,13 @@ func (value *Gateway) health(writer http.ResponseWriter, request *http.Request) 
 	}
 	last := value.lastSuccess.Load()
 	fresh := last > 0 && value.now().Unix()-int64(last) <= 90
-	healthy := pending == 0 && dead == 0 && fresh
+	healthy := pending == 0 && summary.Total == 0 && fresh
 	status, code := "ok", http.StatusOK
 	if !healthy {
 		status, code = "degraded", http.StatusServiceUnavailable
 	}
 	api.JSON(writer, code, map[string]any{
-		"status": status, "pending": pending, "dead_lettered": dead, "workspace": usage,
+		"status": status, "pending": pending, "dead_lettered": summary.Total, "agent_dead": summary, "workspace": usage,
 		"delivery_failures": value.Failures.Load(), "accepted": value.Accepted.Load(),
 		"last_success": last, "routes": len(routeCatalog()),
 	})
