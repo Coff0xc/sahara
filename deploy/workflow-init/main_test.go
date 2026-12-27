@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Coff0xc/sahara/internal/privatefile"
 )
 
 func TestJobPilotPrivateConfiguration(t *testing.T) {
@@ -18,9 +20,8 @@ func TestJobPilotPrivateConfiguration(t *testing.T) {
 	}
 	for role, id := range map[string]string{"control": "", "sensor": "pilot-http", "terminal": "pilot-ssh"} {
 		path := filepath.Join(dir, role, ".env")
-		st, err := os.Stat(path)
-		if err != nil || st.Mode().Perm() != 0600 {
-			t.Fatal("unsafe environment file", role)
+		if _, err := privatefile.StatRegular(path); err != nil {
+			t.Fatal("unsafe environment file", role, err)
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {

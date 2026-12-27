@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "site": "workshop",
+  "organization": "合成检修站",
+  "industry": "manufacturing",
+  "size": "small",
+  "region": "local",
+  "language": "zh-CN",
+  "template": "device-handoff",
+  "seed": 1,
+  "start_date": "2027-03-12",
+  "time_zone": "America/New_York",
+  "business_days": ["mon", "tue", "wed", "thu", "fri"],
+  "schedule_days": 1,
+  "snapshot_minutes": 5,
+  "max_events": 84,
+  "placement_until": "2027-04-11T04:00:00Z",
+  "rolling": true
+}

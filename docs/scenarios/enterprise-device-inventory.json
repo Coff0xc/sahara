@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "site": "workshop",
+  "revision": 1,
+  "workflow": {
+    "primary_asset": "asset-orders",
+    "upstream_data": "asset-reports",
+    "snapshot_asset": "asset-snapshot"
+  },
+  "assets": [
+    {"id": "asset-orders", "alias": "inspection-register", "kind": "service"},
+    {"id": "asset-reports", "alias": "inspection-records", "kind": "data"},
+    {"id": "asset-snapshot", "alias": "shift-copy", "kind": "device"}
+  ],
+  "roles": [
+    {"id": "role-inspect", "alias": "inspection-team", "permissions": ["read_metadata", "preview_object"]},
+    {"id": "role-review", "alias": "shift-review", "permissions": ["read_metadata", "review_receipt"]},
+    {"id": "role-snapshot", "alias": "snapshot-reader", "permissions": ["read_metadata"]}
+  ],
+  "assignments": [
+    {"asset": "asset-orders", "role": "role-inspect"},
+    {"asset": "asset-orders", "role": "role-review"},
+    {"asset": "asset-snapshot", "role": "role-snapshot"}
+  ],
+  "dependencies": [
+    {"from": "asset-orders", "to": "asset-reports", "kind": "reads"},
+    {"from": "asset-snapshot", "to": "asset-reports", "kind": "backs_up"}
+  ]
+}

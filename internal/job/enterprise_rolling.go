@@ -81,7 +81,9 @@ func (e Enterprise) rollingDay(day time.Time, offset, workdays int, prefix Busin
 		state.PreviewObject && state.SnapshotAvailable && state.ReviewReceipt
 	accessible := state == nil || state.UpstreamReady && state.ReadMetadata && state.PreviewObject
 	eventsPerDay := 2
-	if reviewable {
+	if e.Input.Template == DeviceHandoff {
+		eventsPerDay = deviceRevisions
+	} else if reviewable {
 		eventsPerDay = 4
 	}
 	events := make([]BusinessEvent, 0, eventsPerDay)
@@ -101,6 +103,10 @@ func (e Enterprise) rollingDay(day time.Time, offset, workdays int, prefix Busin
 			Event   BusinessEvent
 		}{identity, event})
 		events = append(events, event)
+	}
+	if e.Input.Template == DeviceHandoff {
+		e.deviceDay(day, prefix.Edition+workdays+1, state, add)
+		return events
 	}
 	minute := int((e.Input.Seed%30 + uint64(offset)*7) % 30)
 	switch {

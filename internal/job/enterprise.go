@@ -63,11 +63,12 @@ type BusinessEvent struct {
 }
 
 type BusinessRecord struct {
-	Project    string `json:"project"`
-	OwnerGroup string `json:"owner_group"`
-	Location   string `json:"location"`
-	Edition    int    `json:"edition"`
-	Permission string `json:"permission"`
+	Project     string            `json:"project"`
+	OwnerGroup  string            `json:"owner_group"`
+	Location    string            `json:"location"`
+	Edition     int               `json:"edition"`
+	Permission  string            `json:"permission"`
+	Maintenance *MaintenanceOrder `json:"maintenance,omitempty"`
 }
 
 type BusinessView struct {
@@ -82,6 +83,7 @@ type BusinessView struct {
 	MaxStalenessSecond    int                  `json:"max_staleness_seconds"`
 	ContentSHA256         string               `json:"content_sha256,omitempty"`
 	Record                *BusinessRecord      `json:"record,omitempty"`
+	PreviewAllowed        *bool                `json:"preview_allowed,omitempty"`
 	InventorySHA256       string               `json:"inventory_sha256,omitempty"`
 	InventoryRevision     int                  `json:"inventory_revision,omitempty"`
 	InventoryAccess       *world.WorkflowState `json:"inventory_access,omitempty"`
@@ -103,7 +105,7 @@ func CompileEnterpriseForInventory(input EnterpriseInput, inventory *world.Froze
 		!safeName.MatchString(input.Industry) || !safeName.MatchString(input.Region) ||
 		!slices.Contains([]string{"small", "medium", "large"}, input.Size) ||
 		!slices.Contains([]string{"en", "zh-CN"}, input.Language) ||
-		!slices.Contains([]string{"artifact-search", "data-catalog"}, input.Template) {
+		!slices.Contains([]string{"artifact-search", "data-catalog", DeviceHandoff}, input.Template) {
 		return nil, errors.New("invalid synthetic enterprise identity, template, or locale")
 	}
 	if input.ScheduleDays < 1 || input.ScheduleDays > 14 ||
@@ -164,6 +166,13 @@ func CompileEnterpriseForInventory(input EnterpriseInput, inventory *world.Froze
 	if input.Rolling {
 		enterprise.HistoryEnd = input.PlacementUntil
 	}
+	if input.Template == DeviceHandoff {
+		if inventory != nil && state == nil {
+			return nil, errors.New("device handoff requires a workflow binding for an imported inventory")
+		}
+		enterprise.Device = "unit-" + identifier[:8]
+		enterprise.Groups = []string{"inspection-team", "shift-review"}
+	}
 	revision := 0
 	appendEvent := func(at time.Time, kind string, edition int, changesObject bool, reason string) {
 		event := BusinessEvent{Source: "synthetic_schedule", Kind: kind, At: at.UTC(), Edition: edition, Reason: reason}
@@ -194,13 +203,24 @@ func CompileEnterpriseForInventory(input EnterpriseInput, inventory *world.Froze
 	if input.Template == "data-catalog" {
 		prepare, failure, success = "catalog_shift_scheduled", "ingest_failed", "ingest_succeeded"
 	}
-	add(at(start.AddDate(0, 0, -7), 9, 0), prepare, 0, false)
-	add(at(start.AddDate(0, 0, -7), 9, 20), failure, 0, false)
-	add(at(start.AddDate(0, 0, -7), 9, 30), "shift_handover", 0, false)
 	edition := 42
+	if input.Template == DeviceHandoff {
+		edition = 1
+	} else {
+		add(at(start.AddDate(0, 0, -7), 9, 0), prepare, 0, false)
+		add(at(start.AddDate(0, 0, -7), 9, 20), failure, 0, false)
+		add(at(start.AddDate(0, 0, -7), 9, 30), "shift_handover", 0, false)
+	}
 	for offset := range input.ScheduleDays {
 		day := start.AddDate(0, 0, offset)
 		if !workdays[day.Weekday()] {
+			continue
+		}
+		if input.Template == DeviceHandoff {
+			enterprise.deviceDay(day, edition, state, func(at time.Time, kind, reason string) {
+				appendEvent(at, kind, edition, true, reason)
+			})
+			edition++
 			continue
 		}
 		add(at(day, 7, 0), prepare, 0, false)
@@ -288,6 +308,11 @@ func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int
 		if e.Input.Template == "data-catalog" {
 			record.OwnerGroup = "catalog-maintainers"
 			record.Location = fmt.Sprintf("catalog/%d/dictionary.json", event.Edition)
+		} else if e.Input.Template == DeviceHandoff {
+			if view.Status == "unavailable" {
+				return view, event.Revision
+			}
+			e.deviceRecord(event, &record)
 		}
 		if access := view.InventoryAccess; access != nil {
 			if !access.ReadMetadata {
@@ -299,6 +324,12 @@ func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int
 			}
 		}
 		view.Record = &record
+		if record.Maintenance != nil {
+			// Authorization changes with observation time. Keep it out of the
+			// immutable record hash so a legitimate old snapshot stays verifiable.
+			allowed := view.CanPreview()
+			view.PreviewAllowed = &allowed
+		}
 		view.ContentSHA256 = enterpriseDigest(struct {
 			Object string
 			Event  BusinessEvent

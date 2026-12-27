@@ -16,6 +16,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/control"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/nodes"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 )
 
 func main() {
@@ -36,15 +37,17 @@ func initPilot(dir string, chain bool) error {
 	if os.Getenv("TRAP_AIDECOY_GATEWAY") != "" {
 		return errors.New("unset TRAP_AIDECOY_GATEWAY before initializing a new pilot")
 	}
-	if err := os.Mkdir(dir, 0700); err != nil {
+	if err := privatefile.Mkdir(dir); err != nil {
 		return err
 	}
 	for _, role := range []string{"control", "sensor", "terminal"} {
-		if err := os.Mkdir(filepath.Join(dir, role), 0700); err != nil {
+		if err := privatefile.Mkdir(filepath.Join(dir, role)); err != nil {
 			return err
 		}
 	}
-	write := func(role, doc string) error { return os.WriteFile(filepath.Join(dir, role, ".env"), []byte(doc), 0600) }
+	write := func(role, doc string) error {
+		return privatefile.WriteExclusive(filepath.Join(dir, role, ".env"), []byte(doc))
+	}
 	secret := func() string { return rand.Text() + rand.Text() }
 	cfg := config.Defaults()
 	cfg.AdminToken, cfg.ApproverToken, cfg.SensorToken, cfg.PrivacyKey, cfg.AuditKey = secret(), secret(), secret(), secret(), secret()

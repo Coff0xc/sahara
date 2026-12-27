@@ -1,7 +1,9 @@
 package scenario
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"testing"
@@ -11,6 +13,20 @@ import (
 )
 
 func TestSyntheticEnterpriseRelease(t *testing.T) {
+	// Measured before adding the device workflow. These include the exact
+	// serialized v1 specification, the published workflow and a served fact.
+	legacy := map[string][3]string{
+		"artifact-search": {
+			"9ef4e0cd4926f289426330710ee698fc47d85d4d974f574f8db32fb9d35eb2e3",
+			"26cb32a9b64d6f464fbbff0cea1c25e2aee43840d109d600c60ffbc377e221d3",
+			"231a5fc6c68ccd4a8ac20ed091c640877c54b8ab9ba0417d7b1a49c1bfb89889",
+		},
+		"data-catalog": {
+			"a266daf2cf1fd81111be8cf8c3570857197d0c68389bd8277e8378d7d3891e8c",
+			"b2dc1c79a3acaff66b59782e2cd027ea8c18f131d0318536e3fc94539c8d901b",
+			"50cdebe4320b0226ed4123a5df5671cd2fb0177bd3c1478efeba2b1d2bd25a44",
+		},
+	}
 	for _, template := range []string{"artifact-search", "data-catalog"} {
 		t.Run(template, func(t *testing.T) {
 			example, err := os.ReadFile("../../docs/scenarios/enterprise-" + template + ".json")
@@ -72,6 +88,9 @@ func TestSyntheticEnterpriseRelease(t *testing.T) {
 			}
 			at := approval.Add(4 * time.Minute)
 			http, revision := history.ProjectAt("http", at)
+			if got := [3]string{fmt.Sprintf("%x", sha256.Sum256(raw)), WorkflowDigest(original.Workflow), http.ContentSHA256}; got != legacy[template] {
+				t.Fatalf("published v1 spec, workflow or fact changed: %v", got)
+			}
 			mcp, mcpRevision := history.ProjectAt("mcp", at)
 			ssh, sshRevision := history.ProjectAt("ssh", at)
 			if approval.IsZero() || mcp.ContentSHA256 != http.ContentSHA256 ||
