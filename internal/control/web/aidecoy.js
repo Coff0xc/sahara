@@ -61,7 +61,8 @@ async function loadAIDecoy() {
     identity.append(node("strong", event.placement_id), node("small", event.credential_id));
     operation.append(node("strong", event.operation === "credential_validated" ? "凭据校验" : "推理请求"), node("small", event.request_model || "模型列表"));
     operation.append(node("small", `${event.outcome === 'accepted' ? '已记录' : event.outcome === 'model_not_found' ? '模型不存在' : event.outcome}${event.stream ? ' · 流式请求' : ''}`));
-    evidence.append(actionButton("核查证据", async () => {
+    if (!state.operator && state.requireEvidenceApproval) evidence.append(node("small", "需证据员申请"));
+    else evidence.append(actionButton("核查证据", async () => {
       clearAIDecoyEvidence();
       const requestGeneration = aiGeneration, requestToken = state.token;
       try {

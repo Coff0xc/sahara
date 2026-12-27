@@ -22,6 +22,11 @@ const timelineLabels = {
     window_expired: "Task expired", user_stopped: "User stopped", not_sampled: "Outside sample",
     businessRevision: "Business revision", snapshotAt: "Snapshot at", effectiveAt: "Effective at",
     approved: "Approved", reapproved: "Approved again", withdrawn: "Withdrawn", expired: "Expired",
+    inspection_due: "Awaiting inspection", inspection_ready: "Inspection report ready", inspection_missing: "Inspection report missing",
+    handoff_open: "Open for review", handoff_blocked: "Handoff on hold", recheck_due: "Recheck due",
+    recheck_blocked: "Recheck blocked", handoff_ready: "Ready after recheck", handoff_closed: "Review window closed", handoff_overdue: "Handoff overdue",
+    reviewEligible: "Order eligible at observation", reviewIneligible: "Order ineligible at observation",
+    reviewDeadline: "Order deadline", reviewCutoff: "Window closes",
     pending: "Pending", unavailable: "Unavailable", backup_snapshot: "Backup snapshot", live: "Live view",
     business_revision_changed: "Business revision changed. List the available records again.",
     business_object_unavailable: "Business object unavailable for preview.",
@@ -52,6 +57,10 @@ const timelineLabels = {
     window_expired: "任务已过期", user_stopped: "用户主动停止", not_sampled: "不在采样范围",
     businessRevision: "业务修订", snapshotAt: "快照时间", effectiveAt: "生效时间",
     approved: "已批准", reapproved: "重新批准", withdrawn: "已撤回", expired: "已过期",
+    inspection_due: "待检修", inspection_ready: "检修报告就绪", inspection_missing: "缺少检修报告",
+    handoff_open: "交接窗口开放", handoff_blocked: "交接暂缓", recheck_due: "等待复检",
+    recheck_blocked: "复检未通过", handoff_ready: "复检完成", handoff_closed: "复核窗口已关闭", handoff_overdue: "交接逾期",
+    reviewEligible: "读取时可复核", reviewIneligible: "读取时不可复核", reviewDeadline: "检修单截止", reviewCutoff: "本次窗口截止",
     pending: "等待发布", unavailable: "不可用", backup_snapshot: "备份快照", live: "实时视图",
     business_revision_changed: "业务修订已变更，请重新列出可用记录。",
     business_object_unavailable: "业务对象无法预览。",
@@ -155,6 +164,8 @@ async function openWorkflowTimeline(session = "") {
       const card = receipt && Array.from($("workflow-trace").querySelectorAll("[data-workflow-event]"))
         .find(item => item.dataset.workflowEvent === receipt.event_id);
       (card || $("workflow-detail-heading")).focus();
+      // A result from an abandoned or failed navigation cannot open a case.
+      return current() && timeline.session === session;
     }
   } catch (error) {
     if (!current()) return;
@@ -268,6 +279,18 @@ function renderWorkflowTrace(analysis) {
         if (view.effective_at) {
           metadata.append(node("small", `${workflowText("effectiveAt")} ${workflowTime(Date.parse(view.effective_at) / 1000)}`));
         }
+        // The state comes from the captured snapshot. Eligibility was
+        // evaluated at observation, never inferred from the viewer's clock.
+        const order = view.record?.maintenance;
+        if (order && typeof view.preview_allowed === "boolean") {
+          metadata.append(node("small", workflowText(view.preview_allowed ? "reviewEligible" : "reviewIneligible")));
+          const cutoff = Date.parse(order.preview_until);
+          const deadline = Date.parse(order.review_deadline);
+          if (Number.isFinite(cutoff) && cutoff < deadline)
+            metadata.append(node("small", `${workflowText("reviewCutoff")} ${workflowTime(cutoff / 1000)}`));
+          if (Number.isFinite(deadline))
+            metadata.append(node("small", `${workflowText("reviewDeadline")} ${workflowTime(deadline / 1000)}`));
+        }
       }
       card.append(heading, metadata);
       const actions = node("div", undefined, "workflow-event-actions");
@@ -296,7 +319,7 @@ function renderWorkflowTrace(analysis) {
       const provenance = node("details", undefined, "workflow-provenance");
       provenance.append(node("summary", workflowText("provenance")),
         node("small", [event.evidence_source, event.node_id, event.sensor_id, event.event_id, event.scenario_version, event.risk_rule_version].filter(Boolean).join(" · ")));
-      if (typeof openInvestigationCase === "function" && validCaseID(event.event_id)) {
+      if ((!state.operator || state.operator.role === "analyst") && typeof openInvestigationCase === "function" && validCaseID(event.event_id)) {
         provenance.append(actionButton(caseText("open"), () => openInvestigationCase(event.event_id)));
       }
       card.append(provenance);
@@ -312,7 +335,7 @@ function renderWorkflowTrace(analysis) {
     }
     trace.append(related);
   }
-  trace.append(actionButton(workflowText("session"), async () => {
+  trace.append(actionButton(state.operator ? "查看关联会话" : workflowText("session"), async () => {
     const session = analysis.session_id;
     await openTab("sessions");
     await loadDetail(session, false, false);

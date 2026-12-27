@@ -3,13 +3,37 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Sahara · 控制台</title>
-  <link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script><script src="/assets/aidecoy.js" defer></script><script src="/assets/workflow-timeline.js" defer></script><script src="/assets/cases.js" defer></script>
+  <link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script><script src="/assets/operators.js" defer></script><script src="/assets/aidecoy.js" defer></script><script src="/assets/workflow-timeline.js" defer></script>
+  <script src="/assets/event-search.js" defer></script>
+  <link rel="stylesheet" href="/assets/fleet.css">
+  <script src="/assets/fleet.js" defer></script>
+  <link rel="stylesheet" href="/assets/notification-policy.css">
+  <script src="/assets/notification-policy.js" defer></script>
+  <script src="/assets/ops-report.js" defer></script>
+  <link rel="stylesheet" href="/assets/queue-review.css">
+  <script src="/assets/queue-review.js" defer></script>
+  <link rel="stylesheet" href="/assets/terminal-replay.css">
+  <script src="/assets/terminal-replay.js" defer></script>
+  <script src="/assets/case-graph.js" defer></script>
+  <script src="/assets/cases.js" defer></script>
+  <script src="/assets/case-queue.js" defer></script>
+  <script src="/assets/scenario-management.js" defer></script>
+  <link rel="stylesheet" href="/assets/scenario-calendar.css">
 </head>
 <body>
   <a class="skip-link" href="#main-content">跳到主要内容</a>
   <section id="login" class="login-screen">
     <div class="login-intro"><div class="brand-mark" aria-hidden="true">⌁</div><p class="wordmark">Sahara</p><h1>蜜罐管理台</h1><p>查看告警、会话和诱饵使用记录。</p></div>
-    <form id="login-form" class="login-form" method="post" action="/" aria-busy="true"><h2>登录</h2><p>使用外层账号与管理令牌。令牌只保存在当前会话。</p><label for="token">管理令牌</label><input id="token" name="token" type="password" required autocomplete="off" minlength="32" placeholder="输入管理员给的令牌" disabled><button type="submit" class="primary" disabled>脚本加载中…</button><p id="login-error" role="alert"></p><small>如果打不开页面，请联系管理员检查网络或改用内网地址。</small><noscript><p>需要启用 JavaScript 才能连接控制台。</p></noscript></form>
+    <form id="login-form" class="login-form" method="post" action="/" aria-busy="true">
+      <h2>登录</h2><p>输入个人密钥后，用独立口令登录。站点所有者也可使用原有管理令牌。</p>
+      <label for="token">个人密钥或管理令牌</label>
+      <input id="token" type="password" required autocomplete="off" minlength="32" maxlength="512" placeholder="粘贴个人密钥或管理令牌" disabled>
+      <label for="operator-password" id="operator-password-label" hidden>个人口令</label>
+      <input id="operator-password" type="password" autocomplete="off" placeholder="输入个人口令" hidden disabled>
+      <button type="submit" class="primary" disabled>脚本加载中…</button><p id="login-error" role="alert"></p>
+      <a id="sso-login" href="#sso" hidden>使用组织账号登录</a>
+      <small>本页只在内存中保留会话。共用设备上使用完毕请退出。</small><noscript><p>需要启用 JavaScript 才能连接控制台。</p></noscript>
+    </form>
   </section>
   <div id="workspace" class="workspace" hidden>
     <aside class="sidebar">
@@ -21,6 +45,8 @@
         <button type="button" data-tab="sessions" class="nav-button" aria-controls="sessions-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z M8 9h8 M8 13h5"/></svg><span>会话</span></button>
         <button type="button" data-tab="workflow" class="nav-button" aria-controls="workflow-panel" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v3H4z M10 11h3v3h-3z M16 17h3v3h-3z M6 8v5h4 M12 14v5h4"/></svg><span id="workflow-nav-label">任务时间线</span></button>
         <button type="button" data-tab="aidecoy" class="nav-button" aria-controls="aidecoy-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z M8 9h8 M8 13h5"/></svg><span>诱饵命中</span></button>
+        <button type="button" data-tab="case-queue" class="nav-button" aria-controls="case-queue-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3z M7 12h9 M7 16h6"/></svg><span>案件队列</span></button>
+        <button type="button" data-tab="event-search" class="nav-button" aria-controls="event-search-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6M7 10h6M7 7.5h3"/></svg><span>事件检索</span></button>
         <p class="sidebar-caption nav-section">配置</p>
         <button type="button" data-tab="nodes" class="nav-button" aria-controls="nodes-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3z M3 14h18v6H3z M6 7h.01 M6 17h.01"/></svg><span>节点</span></button>
         <button type="button" data-tab="scenarios" class="nav-button" aria-controls="scenarios-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4z M14 4h6v6h-6z M9 7h5 M7 10v5h10v-5 M4 15h6v6H4z M14 15h6v6h-6z"/></svg><span>场景部署</span></button>
@@ -29,8 +55,15 @@
         <button type="button" data-tab="sources" class="nav-button" aria-controls="sources-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7v5c0 5 9 9 9 9s9-4 9-9V7l-9-4z M8 12l3 3 5-6"/></svg><span>忽略来源</span></button>
         <button type="button" data-tab="agents" class="nav-button" aria-controls="agents-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8v8H8z M12 3v5 M12 16v5 M3 12h5 M16 12h5"/></svg><span>内部代理</span></button>
         <button type="button" data-tab="audit" class="nav-button" aria-controls="audit-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5z M8 9h8 M8 13h8 M8 17h5"/></svg><span>审计</span></button>
+        <button type="button" data-tab="ops-report" class="nav-button" aria-controls="ops-report-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M7 16v-4m5 4V6m5 10V9"/></svg><span>运营报告</span></button>
+        <button type="button" data-tab="queue-review" class="nav-button" aria-controls="queue-review-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M3 6l9 7 9-7 M3 18l6-6m6 0 6 6"/></svg><span>死信复核</span></button>
+        <button type="button" data-tab="approvals" class="nav-button" aria-controls="approvals-panel" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z M8 12l3 3 5-6"/></svg><span>待我审批</span></button>
+        <button type="button" data-tab="evidence-access" class="nav-button" aria-controls="evidence-access-panel" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h14v10H5z M8 10V7a4 4 0 018 0v3 M12 14v2"/></svg><span>取证申请</span></button>
+        <button type="button" data-tab="operators" class="nav-button" aria-controls="operators-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 20v-2a7 5 0 0114 0v2M16 6a3 3 0 010 6m3 3a4 4 0 013 4"/></svg><span>人员权限</span></button>
       </nav>
-      <div class="sidebar-bottom"><p><span class="status-dot"></span>管理员已连接</p><small>来源读取与处置均记录审计</small><button id="logout" class="logout">退出</button><a id="outer-logout" href="/_access/logout" hidden>退出外层登录</a></div>
+      <div class="sidebar-bottom"><p><span class="status-dot"></span><span id="operator-identity">管理员已连接</span></p><small id="operator-lifetime">来源读取与处置均记录审计</small>
+        <button id="my-logins" type="button" class="logout" hidden>我的登录</button>
+        <button id="logout" class="logout">退出</button><a id="outer-logout" href="/_access/logout" hidden>退出外层登录</a></div>
     </aside>
     <main id="main-content" tabindex="-1">
       <header class="page-header">
@@ -38,17 +71,132 @@
         <div class="header-actions"><span id="last-sync">等待同步</span><button id="refresh">刷新</button><button id="export">导出事件</button></div>
       </header>
       <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+      <dialog id="operator-logins" class="evidence-request user-logins" aria-labelledby="login-list-title">
+        <div class="login-list-header"><h2 id="login-list-title">我的登录</h2><button id="login-list-close" type="button" autofocus>关闭</button></div>
+        <p id="login-list-info" role="status" aria-live="polite"></p>
+        <ul id="login-list"></ul>
+        <p>结束登录后，已提交的请求可能继续执行。停用账号可阻止再次登录。</p>
+        <div class="login-actions">
+          <button id="login-list-reload" type="button">刷新</button>
+          <button id="login-list-end" type="button" hidden>结束其他登录</button>
+        </div>
+      </dialog>
+      <dialog id="evidence-request" class="evidence-request" aria-labelledby="access-title">
+        <form id="evidence-request-form">
+          <h2 id="access-title">申请读取证据</h2>
+          <p id="access-object"></p>
+          <label for="access-purpose">用途</label>
+          <select id="access-purpose" required><option value="triage">告警核实</option><option value="case_review">案件复核</option><option value="integrity_check">证据完整性检查</option></select>
+          <p>审批后可在当前登录会话中读取这一项证据，有效期 10 分钟。不会自动显示证据内容。</p>
+          <div class="form-footer"><button id="access-cancel" type="button">取消</button><button id="access-submit" class="primary" type="submit">提交申请</button></div>
+        </form>
+      </dialog>
+      <section id="evidence-access-panel" class="tab-panel" hidden>
+        <section class="panel"><div class="section-heading"><div><h2>本次登录的取证申请</h2><p id="access-summary" aria-live="polite"></p></div></div>
+          <div class="table-scroll"><table><thead><tr><th>对象</th><th>用途</th><th>申请时间</th><th>有效期至</th><th>结果</th></tr></thead><tbody id="access-rows"></tbody></table></div>
+          <p class="muted">在会话、SSH 连接、内部代理或诱饵命中记录中请求读取，即可发起申请。批准后请回到原记录手动读取。</p>
+        </section>
+      </section>
+      <section id="case-queue-panel" class="tab-panel" hidden><div id="case-queue-content"></div></section>
+      <section id="event-search-panel" class="tab-panel" hidden><div id="event-search-content"></div></section>
+      <section id="queue-review-panel" class="tab-panel" hidden>
+        <div class="qr-context"><span id="qr-role" class="badge"></span><p id="qr-permissions" role="status"></p></div>
+        <div class="qr-sources" role="group" aria-label="选择复核队列">
+          <button type="button" id="qr-notifications" aria-controls="qr-details" aria-pressed="true">通知投递<strong>—</strong><small></small></button>
+          <button type="button" id="qr-isolated" aria-controls="qr-details" aria-pressed="false">Agent 隔离<strong>—</strong><small></small></button>
+          <button type="button" id="qr-collectors" aria-controls="qr-details" aria-pressed="false">采集待发<strong>—</strong><small></small></button>
+        </div>
+        <section id="qr-details" class="panel" aria-labelledby="qr-heading">
+          <div class="qr-heading"><h2 id="qr-heading"></h2><div id="qr-filters" class="qr-heading"></div></div>
+          <div id="qr-notes" class="qr-help"></div>
+          <p id="qr-status" role="status" class="qr-status"></p>
+          <div id="qr-items"></div>
+          <div id="qr-paging" class="qr-paging" hidden></div>
+        </section>
+      </section>
+      <section id="ops-report-panel" class="tab-panel" hidden>
+        <details id="ops-traffic" class="panel">
+          <summary>监听器流量快照</summary>
+          <div id="ops-traffic-content" aria-live="polite"></div>
+        </details>
+        <details id="ops-protocols" class="panel gateway-health">
+          <summary>协议运行状态<span class="badge">展开核查</span></summary>
+          <div id="ops-protocols-content" aria-live="polite"></div>
+        </details>
+        <details id="ops-gateway" class="panel gateway-health">
+          <summary>Agent 隔离队列<span class="badge">展开核查</span></summary>
+          <div id="ops-gateway-content" aria-live="polite"></div>
+        </details>
+        <div id="ops-report-content"></div>
+      </section>
+      <section id="operators-panel" class="tab-panel" hidden>
+        <section class="panel">
+          <div class="section-heading"><div><h2>站点操作员</h2><p id="operator-summary" aria-live="polite"></p></div></div>
+          <div class="table-scroll"><table><thead><tr><th>人员</th><th>登录方式</th><th>角色</th><th>状态</th><th>授权有效期至</th><th>修订</th><th>操作</th></tr></thead><tbody id="operator-rows"></tbody></table></div>
+          <p class="muted">由站点所有者在控制主机使用 sahara operator 管理账号。改角色、轮换、停用或撤销后，原会话不能再发起请求。</p>
+        </section>
+        <section class="panel" id="operator-history" hidden>
+          <div class="section-heading"><h2 id="operator-history-name"></h2><button id="operator-history-close" type="button">收起</button></div>
+          <div class="table-scroll"><table><thead><tr><th>修订</th><th>变更时间</th><th>操作</th><th>角色</th><th>当时状态</th></tr></thead><tbody id="operator-changes"></tbody></table></div>
+        </section>
+      </section>
+      <section id="approvals-panel" class="tab-panel" hidden>
+        <section class="panel"><div class="section-heading"><div><h2>证据读取申请</h2><p id="evidence-approval-summary" aria-live="polite"></p></div></div>
+          <div class="table-scroll"><table><thead><tr><th>申请人</th><th>对象</th><th>用途</th><th>有效期至</th><th>决定</th></tr></thead><tbody id="evidence-approval-rows"></tbody></table></div>
+          <p class="muted">仅限申请人本次登录使用。申请在 15 分钟后失效，批准后 10 分钟内可撤销。</p>
+        </section>
+        <section class="panel"><div class="section-heading"><div><h2>外送与重放申请</h2><p id="approval-summary" aria-live="polite"></p></div></div>
+          <div class="table-scroll"><table><thead><tr><th>申请类型</th><th>接收方与记录</th><th>更新时间</th><th>决定</th></tr></thead><tbody id="approval-rows"></tbody></table></div>
+          <p class="muted">批准连接器后，新事件可能发送到该接收方。批准重放将安排再次投递，接收端需要处理重复事件。</p>
+        </section>
+      </section>
       <section id="overview-panel" class="tab-panel" aria-labelledby="page-title">
         <section class="overview-brief" aria-labelledby="brief-title">
           <div class="brief-copy"><span id="brief-status" class="badge">正在同步</span><h2 id="brief-title">正在读取</h2><p id="brief-description">连接后显示最近活动。</p></div>
           <div class="brief-action"><button id="view-alerts">告警</button><button id="review-signals" class="primary">诱饵命中</button></div>
         </section>
+        <details class="walkthrough" id="local-walkthrough" hidden>
+          <summary>从一次示例访问开始<span id="walkthrough-status"></span></summary>
+          <ol>
+            <li><strong>核对服务</strong><p id="walkthrough-ready"></p>
+              <button type="button" class="text-button" id="walkthrough-nodes">查看节点</button>
+            </li>
+            <li><strong>生成一条记录</strong><p>默认个人站点保持运行。另开窗口执行 <code>sahara local --sample</code>，或在 Windows 菜单选 7。</p>
+              <p>自选目录时加 <code>--site DIR</code>。这次本机访问会写入本站并计入统计。</p>
+            </li>
+            <li><form id="walkthrough-form" autocomplete="off">
+              <label for="walkthrough-event"><strong>定位示例事件</strong></label>
+              <p>粘贴终端返回的事件 ID。找到记录后选择“查看会话”。</p>
+              <input type="text" required id="walkthrough-event" maxlength="36" placeholder="仅粘贴事件 UUID" spellcheck="false" aria-describedby="walkthrough-error">
+              <button type="submit" class="primary">检索此事件</button>
+              <p id="walkthrough-error" role="alert"></p>
+            </form></li>
+          </ol>
+        </details>
         <div class="metrics" aria-label="监测指标">
           <article><p>会话</p><strong id="sessions-count">—</strong><small>按各协议的会话规则统计</small></article>
           <article><p>事件</p><strong id="events-count">—</strong><small id="event-coverage">请求与命令</small></article>
           <article class="suspected" id="planted-metric"><p>凭据命中</p><strong id="planted-count">—</strong><small>投放凭据被使用</small></article>
           <article><p>未关闭告警</p><strong id="alerts-open-count">—</strong><small>需接手或关闭</small></article>
         </div>
+        <section class="panel control-health" id="control-health" aria-labelledby="health-heading" hidden>
+          <div class="section-heading">
+            <div><h2 id="health-heading">存储与接纳容量</h2><p id="health-storage"></p></div>
+            <span id="health-ready" class="badge" role="status"></span>
+          </div>
+          <p id="health-warning" class="health-warning" hidden></p>
+          <div id="health-readings">
+            <div id="health-capacity" class="health-capacity"></div>
+            <p id="health-queues"></p>
+            <div class="health-actions">
+              <button id="health-nodes" class="text-button">检查节点</button>
+              <button id="health-dead" class="text-button" hidden>管理死信</button>
+              <button id="health-retractions" class="text-button" hidden>查看撤回失败</button>
+              <button type="button" id="health-review" class="text-button">跨队列复核</button>
+            </div>
+          </div>
+          <p id="health-coverage"></p>
+        </section>
         <section class="panel" id="job-panel" aria-labelledby="job-heading" hidden>
           <div class="section-heading">
             <div><h2 id="job-heading">HTTP 与 SSH 只读工单</h2><p>按留存会话去重，含白名单来源。选择任一阶段可核对证据。通过预览无法证明来访者使用了 AI。</p></div>
@@ -149,7 +297,37 @@
     <label>有效期<select id="rule-ttl" name="ttl_seconds"><option value="86400">24 小时</option><option value="604800">7 天</option><option value="2592000">30 天</option></select></label>
     <button type="submit" class="primary">保存限时白名单</button>
   </form>
-</section><div id="analysis-summary" class="analysis-summary"></div><div class="investigation-actions"><button type="button" id="open-workflow-timeline" disabled>查看任务时间线</button><button id="reveal-evidence">查看原始证据</button><button id="export-report">导出调查包</button><button id="contain-source">封禁该来源 15 分钟</button><button id="release-source">解除封禁</button><button id="hide-evidence" hidden>隐藏取证数据</button></div><section id="terminal-replay" class="terminal-replay" aria-label="终端交互回放" hidden><h3>终端交互回放</h3><p class="muted">显示已留存的脱敏命令与服务端生成输出；不含逐键编辑、登录凭据或客户端接收确认。长停顿播放时最多等待 10 秒。</p><div class="replay-controls"><button id="replay-play" type="button">播放</button><button id="replay-previous" type="button">上一条</button><button id="replay-next" type="button">下一条</button><label>速度<select id="replay-speed"><option value="1">1×</option><option value="4">4×</option></select></label></div><label class="replay-position">命令位置<input id="replay-position" type="range" min="0" max="0" value="0"></label><p id="replay-meta" class="muted"></p><pre id="replay-screen" tabindex="0" aria-label="已解密终端内容"></pre></section><pre id="evidence-content" class="evidence-content" hidden></pre><p id="evidence-page" class="muted" hidden></p><button id="more-evidence" hidden>继续解密后续证据</button><h3 class="timeline-heading">按时间查看交互</h3><div id="event-list" class="event-list"></div><button id="more-events" hidden>加载后续事件</button></div></section></div>
+</section><div id="analysis-summary" class="analysis-summary"></div><div class="investigation-actions"><button type="button" id="open-workflow-timeline" disabled>查看任务时间线</button><button id="reveal-evidence">查看原始证据</button><button id="export-report">导出调查包</button><button id="contain-source">封禁该来源 15 分钟</button><button id="release-source">解除封禁</button><button id="hide-evidence" hidden>隐藏取证数据</button></div>
+<section id="terminal-replay" class="terminal-replay" aria-labelledby="replay-title" hidden>
+  <div class="replay-heading"><h3 id="replay-title">SSH 交互回放</h3><span id="replay-count" class="badge"></span></div>
+  <p id="replay-coverage" class="muted"></p>
+  <p id="replay-warning" class="replay-warning" hidden></p>
+  <div id="replay-filters" class="replay-controls">
+    <label>通道<select id="replay-channel"></select></label>
+    <label>记录<select id="replay-kind">
+      <option value="all">全部交互</option><option value="text">含终端文本</option>
+      <option value="metadata">仅元数据</option><option value="failed">失败或被拒绝</option>
+      <option value="clipped">已截断</option><option value="unknown">截断情况未知</option>
+    </select></label>
+    <label><input type="checkbox" id="replay-skip" checked>压缩长停顿</label>
+  </div>
+  <div id="replay-deck" hidden>
+    <div class="replay-controls">
+      <button id="replay-play" type="button" class="primary">播放</button>
+      <button id="replay-previous" type="button">上一条</button>
+      <button id="replay-next" type="button">下一条</button>
+      <label>速度<select id="replay-speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
+    </div>
+    <label class="replay-position">记录位置<input id="replay-position" type="range" min="0" max="0" value="0"></label>
+    <div class="replay-heading"><span id="replay-time"></span><span id="replay-pause-note" class="muted"></span></div>
+    <div id="replay-timeline" role="group" aria-label="附近交互时间线"></div>
+    <p id="replay-meta" class="muted"></p>
+    <pre id="replay-screen" tabindex="0" aria-label="已解密终端内容"></pre>
+    <p class="muted">按服务端观测偏移排列。只显示已留存的脱敏命令与合成输出，不含登录口令和逐键编辑。无法确认客户端实际接收情况。</p>
+  </div>
+  <p id="replay-empty" class="muted" hidden></p>
+</section>
+<pre id="evidence-content" class="evidence-content" hidden></pre><p id="evidence-page" class="muted" hidden></p><button id="more-evidence" hidden>继续解密后续证据</button><h3 class="timeline-heading">按时间查看交互</h3><div id="event-list" class="event-list"></div><button id="more-events" hidden>加载后续事件</button></div></section></div>
       </section>
       <section id="workflow-panel" class="tab-panel" hidden>
         <section class="panel workflow-panel">
@@ -184,6 +362,32 @@
       </section>
       <section id="policy-panel" class="tab-panel" hidden><section class="panel policy-panel"><div class="section-heading"><div><h2>决定蜜罐如何回应访问</h2><p>只影响蜜罐响应；不会修改业务网络或云防火墙。</p></div><span id="policy-version" class="badge"></span></div><label class="scope-label">策略范围<select id="policy-node"><option value="">中心默认策略</option></select></label><p class="muted">默认策略作用于未单独配置的节点。节点专属策略到期后回到观察模式；选择恢复默认可重新继承中心策略。</p><form id="policy-form"><fieldset><legend>工作模式</legend><label class="mode-option"><input type="radio" name="mode" value="observe"><span><strong>观察记录</strong><small>返回一致的仿真场景并保存访问记录。适合先建立行为基线。</small></span></label><label class="mode-option"><input type="radio" name="mode" value="adaptive"><span><strong>交互验证</strong><small>对选中的会话投放专属线索，观察是否继续跟随；模型诊断需另行配置。</small></span></label><label class="mode-option"><input type="radio" name="mode" value="paused"><span><strong>暂停诱捕</strong><small>端点返回暂时不可用，保留访问观测。</small></span></label></fieldset><div class="form-grid"><label>参与交互验证的会话比例<input id="sample-percent" type="number" min="0" max="100" required><small>0–100%。同一会话保持同一选择，避免响应反复变化。</small></label><label>策略有效期<select id="ttl"><option value="900">15 分钟</option><option value="3600">1 小时</option><option value="86400">24 小时</option></select><small>到期自动回到观察模式。</small></label><label>Web 叙事表层<select id="narrative-profile"><option value="">关闭（默认页面）</option><option value="ops-portal">ops-portal（多步运维控制台）</option></select><small>仅影响 HTTP 探针；保存后约 5 秒内热生效（节点 env 配置作兜底）。</small></label></div><label class="check-option"><input id="challenge" type="checkbox"><span>投放会话专属线索<small>在诊断响应中加入本会话专用路径，核查后续访问是否真的跟随。</small></span></label><div class="form-footer"><p id="expiry" class="muted"></p><button id="reset-node-policy" type="button" hidden>恢复默认策略</button><button type="submit" class="primary">保存策略</button></div></form></section></section>
       <section id="nodes-panel" class="tab-panel" hidden>
+        <details class="panel fleet-panel" id="fleet-panel">
+          <summary>批量接入设备 <span>分设备加密 · 最多 20 台</span></summary>
+          <p id="fleet-unavailable" class="muted">需要通过独立控制中心的 HTTPS 入口使用批量接入。</p>
+          <div id="fleet-console" hidden>
+            <p>设备管理员先在设备上运行 <code>sahara fleet keygen</code>，通过可信渠道交付公钥。私钥留在设备上。</p>
+            <form id="fleet-form" autocomplete="off">
+              <h3>1　准备加密文件</h3>
+              <p>接入地址为 <strong id="fleet-origin"></strong>。设备必须能够直接访问这一地址。</p>
+              <div class="form-grid">
+                <label>控制中心根证书（PEM）<input id="fleet-root" type="file" accept=".pem" required></label>
+                <label>首次安装期限<select id="fleet-minutes"><option value="60">1 小时</option><option value="360" selected>6 小时</option><option value="1440">24 小时</option></select></label>
+              </div>
+              <div id="fleet-inventory"></div>
+              <div class="fleet-actions"><button type="button" id="fleet-add">添加设备</button><button id="fleet-prepare" class="primary" type="submit">生成并下载批次</button></div>
+            </form>
+            <h3>2　核对并激活</h3>
+            <p>选择刚保存的批次文件，或复查此前的批次。批次文件仅供管理员保管。激活后请向每台设备单独交付对应文件和可信的 SHA-256 摘要。</p>
+            <div class="fleet-actions"><label>批次文件<input type="file" id="fleet-saved" accept=".json"></label><button type="button" id="fleet-review">核对批次</button><button type="button" id="fleet-reset">清空本页</button></div>
+            <p id="fleet-progress" role="status" aria-live="polite"></p>
+            <section id="fleet-result" hidden>
+              <div class="section-heading"><h3 id="fleet-state"></h3><button type="button" class="primary" id="fleet-activate" hidden>激活这批设备</button></div>
+              <p id="fleet-created"></p><p class="mono" id="fleet-digest"></p>
+              <div id="fleet-devices"></div>
+            </section>
+          </div>
+        </details>
         <section class="panel"><div class="section-heading"><div><h2>已接入的蜜罐节点</h2><p>检查 HTTP、SSH 和内部代理采集是否在线，确认待发送记录能否及时回传。</p></div><span id="node-capacity" class="badge"></span></div><p id="legacy-warning" class="notice" hidden>共享令牌迁移入口仍启用。完成节点迁移后，在中心关闭 TRAP_ALLOW_LEGACY_SENSORS。</p>
         <div class="table-scroll"><table><thead><tr><th>节点</th><th>探针心跳</th><th>队列 / 会话</th><th>策略</th><th>操作</th></tr></thead><tbody id="node-rows"></tbody></table></div><p id="node-empty" class="muted" hidden>尚未注册节点。填写下面的接入信息，下载该节点专用配置。</p>
         <div id="node-action" class="node-action" hidden><p id="node-action-description"></p><button id="confirm-node-action">确认操作</button><button id="cancel-node-action">取消</button></div>
@@ -191,11 +395,101 @@
         <form id="node-form" class="node-form"><h3>注册 Linux 节点</h3><div class="form-grid"><label>节点标识<input id="new-node-id" pattern="[a-z0-9][a-z0-9-]{0,31}" maxlength="32" required placeholder="shanghai-01"><small>小写字母、数字和连字符，创建后保持不变。</small></label><label>节点名称<input id="new-node-label" maxlength="64" required placeholder="上海诱捕节点"></label><label>中心接入地址<input id="new-node-url" type="url" required placeholder="https://ingest.example.com:9443"><small>填写中心 HTTPS 接入地址；本机验证可使用回环 HTTP 地址。</small></label></div><button type="submit" class="primary">注册并生成配置</button><p class="muted">配置包含独立密钥，只在本次页面内存中提供。下载为 node.env，权限设为 600，配合 deploy/compose.node.yaml 使用。</p></form></section>
       </section>
       <section id="scenarios-panel" class="tab-panel" hidden>
+        <section class="panel" id="scenario-manager">
+          <h2>发布与分配</h2>
+          <p>只在控制中心登记版本和期望状态。请通过现有部署流程分发文件，再核对节点报告。</p>
+          <details id="scenario-publish">
+            <summary>创建合成场景或校验已有规格</summary>
+            <form id="scenario-template" autocomplete="off">
+              <div class="operations-actions">
+                <label class="filter-label">来源<select id="scenario-source"><option value="artifact-search">构建制品复核</option><option value="data-catalog">数据目录复核</option><option value="device-handoff">设备检修交接</option><option value="spec">粘贴合成规格</option></select></label>
+              </div>
+              <div id="scenario-generator" class="workflow-badges">
+                <label class="filter-label">合成站点代号<input id="scenario-site" value="local" maxlength="32" required></label>
+                <label class="filter-label">修订号<input id="scenario-new-revision" type="number" min="1" max="1000000" value="1" required></label>
+                <label class="filter-label">当地起始日<input type="date" id="scenario-start" min="2020-01-01" max="2099-12-31" required></label>
+                <label class="filter-label">语言<select id="scenario-language"><option value="zh-CN">中文</option><option value="en">英文</option></select></label>
+                <label class="filter-label">合成种子<input id="scenario-seed" type="number" min="0" max="4294967295" value="1" required></label>
+                <label class="filter-label">业务时区<select id="scenario-zone"><option value="UTC">UTC</option><option value="Asia/Shanghai">上海</option><option value="Europe/Berlin">柏林</option><option value="America/New_York">纽约</option></select></label>
+                <label class="filter-label">预生成天数<input type="number" id="scenario-days" min="1" max="14" value="7" required></label>
+                <label class="filter-label">SSH 快照间隔（分钟）<input type="number" id="scenario-interval" min="2" max="15" value="5" required></label>
+                <fieldset id="scenario-workdays"><legend>工作日</legend>
+                  <label><input value="mon" type="checkbox" checked>周一</label>
+                  <label><input value="tue" type="checkbox" checked>周二</label>
+                  <label><input value="wed" type="checkbox" checked>周三</label>
+                  <label><input value="thu" type="checkbox" checked>周四</label>
+                  <label><input value="fri" type="checkbox" checked>周五</label>
+                  <label><input value="sat" type="checkbox" checked>周六</label>
+                  <label><input value="sun" type="checkbox" checked>周日</label>
+                </fieldset>
+              </div>
+              <p id="scenario-template-help" class="capability-note">站点代号以小写字母开头，可含数字和中间连字符。同一模板与代号复用场景 ID，更新时请提高修订号。起始日须是工作日，可预生成 1 到 14 天。此后按工作日推演，投放有效期至当地起始日后第 30 天零时。</p>
+              <p id="scenario-device-help" class="capability-note" hidden>每个工作日生成一张合成检修单。材料齐全时，按当地时间在 09:00 至 09:04、10:00 至 12:07 开放只读复核，到点即关闭。每五个工作日有一天缺少报告，种子决定缺件日期。不会连接或操作设备。</p>
+              <label id="scenario-custom" class="filter-label" hidden>只粘贴无密钥的合成 spec.json，最多 64 KiB。禁止粘贴 bundle、gateway 或真实配置。
+                <textarea id="scenario-spec" rows="6" maxlength="65536" spellcheck="false" disabled></textarea>
+              </label>
+              <button id="scenario-preview-button" class="primary">校验并预览</button>
+            </form>
+            <div id="scenario-preview" hidden>
+              <p id="scenario-facts" class="workflow-provenance"></p>
+              <section id="scenario-calendar" aria-label="业务日历预览" hidden></section>
+              <button id="scenario-download">下载合成规格</button>
+              <p class="capability-note">在可信本地目录生成并核验部署包。请只填入核验输出的 bundle_sha256，保管好包含合成密钥的文件。</p>
+              <p class="workflow-provenance"><code>sahara scenario generate --spec scenario.json --output release</code></p>
+              <p class="workflow-provenance"><code>sahara scenario-verify --bundle release/bundle.json --gateway release/gateway.json</code></p>
+              <label class="filter-label">部署包 SHA-256<input id="scenario-publish-digest" maxlength="64" autocomplete="off" spellcheck="false"></label>
+              <button id="scenario-publish-button">核对发布信息</button>
+            </div>
+          </details>
+          <details id="scenario-catalog">
+            <summary>已发布的工作流版本</summary>
+            <p class="capability-note">按场景 ID 和修订号排序。列表显示已登记的版本，不表示曾经在某个节点运行。选择版本可填写分配表单。</p>
+            <form id="scenario-search" class="workflow-badges" autocomplete="off"><label class="filter-label">按场景 ID 精确筛选<input id="scenario-filter" maxlength="48"></label><button>查询</button></form>
+            <div id="scenario-releases"></div>
+          </details>
+          <details id="scenario-comparison">
+            <summary id="scenario-comparison-heading">版本对比与节点核对</summary>
+            <form id="scenario-compare-form" autocomplete="off">
+              <div class="workflow-badges">
+                <label class="filter-label"><span id="scenario-comparison-lang-label">对比与分配语言 / Language</span><select id="scenario-comparison-lang"><option value="zh">简体中文</option><option value="en">English</option></select></label>
+                <label class="filter-label"><span id="scenario-compare-id-label">场景 ID</span><input id="scenario-compare-id" maxlength="48" required></label>
+                <label class="filter-label"><span id="scenario-from-label">基准修订</span><input id="scenario-compare-from" type="number" min="1" max="1000000" required></label>
+                <label class="filter-label"><span id="scenario-to-label">目标修订</span><input id="scenario-compare-to" type="number" min="1" max="1000000" required></label>
+              </div>
+              <p id="scenario-compare-help" class="capability-note">比较同一场景的两个已登记修订，或填写相同修订核对节点。此处只读。</p>
+              <button id="scenario-compare-button" class="primary">对比并核对节点</button>
+            </form>
+            <div id="scenario-compare-result" class="scenario-impact" aria-live="polite" hidden></div>
+          </details>
+          <details id="scenario-assign">
+            <summary id="scenario-assign-heading">分配、升级或回滚</summary>
+            <form id="scenario-assignment" autocomplete="off">
+              <div class="workflow-badges">
+                <label class="filter-label"><span id="scenario-target-label">目标节点</span><select id="scenario-node" required></select></label>
+                <label class="filter-label"><span id="scenario-assign-id-label">场景 ID</span><input id="scenario-id" maxlength="48" required></label>
+                <label class="filter-label"><span id="scenario-revision-label">期望修订号</span><input type="number" id="scenario-revision" min="1" max="1000000" required></label>
+              </div>
+              <label class="filter-label"><span id="scenario-digest-label">部署包 SHA-256</span><input id="scenario-digest" maxlength="64" autocomplete="off" spellcheck="false" required></label>
+              <p id="scenario-current" class="capability-note" aria-live="polite"></p>
+              <p class="capability-note" id="scenario-assignment-help">工作流场景须先发布版本。仅在使用无工作流的独立场景包时手动填写未发布的修订号。</p>
+              <label><input id="scenario-standalone" type="checkbox"> <span id="scenario-standalone-label">确认使用独立场景包</span></label>
+              <button class="primary" id="scenario-review-assignment">核对分配信息</button>
+            </form>
+          </details>
+          <div id="scenario-review" class="notice" hidden>
+            <h3 id="scenario-review-title" tabindex="-1"></h3>
+            <p id="scenario-review-detail" class="workflow-provenance"></p>
+            <div id="scenario-assignment-impact" class="scenario-impact" hidden></div>
+            <label id="scenario-rollback-label" hidden><input type="checkbox" id="scenario-rollback"> <span id="scenario-rollback-text">已核对旧版部署包，确认回滚</span></label>
+            <div class="operations-actions"><button id="scenario-cancel">取消</button><button class="primary" id="scenario-confirm">确认</button></div>
+          </div>
+          <p id="scenario-operation" tabindex="-1" role="status" aria-live="polite" class="workflow-provenance"></p>
+        </section>
         <section class="panel">
           <div class="section-heading"><div><h2>场景版本分配</h2><p>按场景和节点查看期望版本与节点自报告。</p></div><span id="scenario-verification-state" class="badge">等待读取</span></div>
-          <p class="notice">“已应用”只表示已认证节点自报告的 revision 和摘要与期望值匹配，不是远程证明。撤销 assignment 不会删除节点文件、停止 listener 或撤销已投放凭据；清理状态也来自节点报告。</p>
-          <div class="table-scroll"><table><thead><tr><th>场景 / 节点</th><th>期望 revision</th><th>节点报告</th><th>应用状态</th><th>生命周期</th></tr></thead><tbody id="scenario-rows"></tbody></table></div>
-          <div id="scenario-empty" class="empty" hidden><h3>尚无场景分配</h3><p>管理员 API 可为已登记节点分配场景 bundle。文件仍需由操作员按部署流程分发。</p></div>
+          <p class="notice">已报告匹配仅表示节点自报版本与摘要符合期望。撤销中心分配不会删除节点文件、停止监听或撤销已投放的凭据。清理状态也依赖节点报告。</p>
+          <div class="table-scroll"><table><thead><tr><th>场景 / 节点</th><th>期望修订</th><th>节点报告</th><th>应用状态</th><th>生命周期</th><th>管理操作</th></tr></thead><tbody id="scenario-rows"></tbody></table></div>
+          <div id="scenario-empty" class="empty" hidden><h3>尚无场景分配</h3><p>选择已发布的版本和已登记节点，或先从合成模板创建版本。</p></div>
           <p id="scenario-load-state" class="muted" aria-live="polite"></p>
         </section>
       </section>
@@ -206,6 +500,10 @@
           <div class="agent-metrics"><article><span>已加载事件</span><strong id="agent-events-count">0</strong><small>当前筛选结果</small></article><article><span>诱饵命中</span><strong id="agent-decoy-count">0</strong><small>当前页命中数</small></article><article><span>建议暂停</span><strong id="agent-contain-count">0</strong><small>仅给出处置建议，仍需核查行为背景</small></article><article><span>基线版本</span><strong id="agent-baseline-count">0</strong><small>已配置的匿名 Agent 引用</small></article></div>
           <p class="muted">这些结论来自合成诱饵命中、基线和频次规则。Agent ID 与调用意图可被伪造，不能单独证明模型归属、人员身份或内部威胁。</p>
         </section>
+        <details id="agent-gateway" class="panel gateway-health" hidden>
+          <summary>Agent 隔离队列<span class="badge">展开核查</span></summary>
+          <div id="agent-gateway-content" aria-live="polite"></div>
+        </details>
         <div class="agent-grid">
           <section class="panel agent-events-panel">
             <div class="section-heading agent-heading"><div><h2>资源访问记录</h2><p>查看行为是否偏离允许范围，再按需展开原始证据。</p></div><div class="agent-filters"><label class="filter-label">节点<select id="agent-node-filter"><option value="">全部节点</option></select></label><label class="filter-label">建议<select id="agent-decision-filter"><option value="">全部决策</option><option value="observed">仅观察</option><option value="review">需要复核</option><option value="contain_recommended">建议暂停</option></select></label></div></div>
@@ -240,8 +538,52 @@
 <label class="check-option decoy-publication-option"><input id="decoy-discoverable" type="checkbox" form="decoy-form" disabled><span>在业务线索中公开发现路径<small>仅 HTTP 诱饵可启用。目录会引向配置，配置再给出当前有效的诱饵地址；创建后也可单独开关。</small></span></label>
 <p class="muted decoy-count-note">访问尝试按已知诱饵地址计数，成功返回表示服务端生成了内容，不证明客户端收到或读取。HEAD 仅请求响应头；旧记录的返回结果单列为未知。生成链接统计配置响应中包含的链接次数。</p>
 <div id="decoy-list" class="compact-list operations-list"></div><section id="hit-detail" hidden><h3>访问与返回结果核查</h3><p class="muted">正常命中比例以人工标注为依据，未核查命中单列，不代表检测准确率。</p><div id="hit-list" class="compact-list"></div></section></section>
-<section class="panel"><h2>把事件发送到外部平台</h2><p class="muted">连接器提交后需要独立审批。秘密只用于签名，不会在列表或审计中显示。</p><form id="connector-form" class="agent-form-grid"><label>名称<input id="connector-label" required maxlength="64"></label><label>HTTPS 接收地址<input id="connector-url" type="url" required placeholder="https://siem.example.com/events"></label><label class="span-two">HMAC 秘密<input id="connector-secret" type="password" minlength="32" maxlength="256" autocomplete="off" required></label><button type="submit" class="primary">提交审批</button></form><p id="approver-status" class="muted"></p><label class="approval-label">独立审批令牌<input id="approval-token" type="password" autocomplete="off" placeholder="审批操作后立即清除"></label><div id="connector-list" class="compact-list operations-list"></div></section>
-</div><section class="panel"><h2>通知发送记录</h2><p id="delivery-counts" class="muted"></p><p class="muted">失败按退避策略重试；死信重放需再次审批。撤销已送达事件会发送关联撤回通知，接收端需要支持该事件。</p><div class="table-scroll"><table><thead><tr><th>事件 / 连接器</th><th>状态</th><th>尝试 / 下次</th><th>错误分类</th><th>操作</th></tr></thead><tbody id="delivery-rows"></tbody></table></div></section>
+<section class="panel" id="notification-settings">
+  <div class="section-heading"><div><h2>告警通知</h2><p>审批通过后才会对新事件生效。筛选、静默和合并均保留原始事件。</p></div></div>
+  <form id="connector-form" class="agent-form-grid" method="post" action="/" autocomplete="off">
+    <label class="span-two">接收格式<select id="route-template"><option value="webhook">HTTPS Webhook · 签名摘要 v2</option><option value="slack">Slack · 文本摘要</option><option value="wecom">企业微信 · 群机器人</option><option value="teams_card">Teams 卡片 · 签名网关</option><option value="email">电子邮件 · 受信中继</option><option value="ticket">工单交接 · 签名回执</option><option value="soar">SOAR 交接 · 签名回执</option></select><small id="route-hint"></small></label>
+    <div class="span-two" id="route-mail" role="status" hidden></div>
+    <fieldset class="span-two"><legend>事件类别</legend>
+      <label><input type="checkbox" id="route-alert" checked>告警</label>
+      <label><input type="checkbox" id="route-agent" checked>Agent 评估</label>
+      <label><input type="checkbox" id="route-decoy" checked>蜜标命中</label>
+    </fieldset>
+    <label>告警级别<select id="route-level"><option value="medium">中危及以上</option><option value="high">仅高危</option></select></label>
+    <label>Agent 最低分<input id="route-risk" type="number" min="35" max="100" required value="35"></label>
+    <label class="span-two">重复事件合并<select id="route-window"><option value="0">逐条投递</option><option value="30" selected>每 30 秒</option><option value="60">每分钟</option><option value="300">每 5 分钟</option><option value="900">每 15 分钟</option></select>
+      <small>按整段时间分组，窗口结束后才投递。告警按传感器与级别合并，Agent 按节点、分数和决策合并，蜜标按节点、标识和代次合并。</small>
+    </label>
+    <details class="span-two"><summary>限期静默（可选）</summary>
+      <p class="muted">按浏览器本地时间填写，两项留空即关闭。可提前 30 天安排，最多静默 7 天。静默期间的新事件不补发。</p>
+      <label>静默开始<input type="datetime-local" id="route-from"></label>
+      <label>恢复通知<input type="datetime-local" id="route-until"></label>
+    </details>
+    <div class="span-two"><button type="button" id="route-preview">预览模拟事件</button><p id="route-summary" class="muted" role="status">预览只使用固定样例，无需地址或密钥。</p><div id="route-examples"></div></div>
+    <h3 class="span-two" id="route-mode">新增连接器</h3>
+    <label class="span-two">名称<input id="connector-label" required maxlength="64" placeholder="例如值班通知"></label>
+    <label class="span-two" id="route-address">HTTPS 接收地址<input id="connector-url" type="password" required maxlength="2048" autocomplete="off" placeholder="完整地址，不能包含查询参数"><small>完整地址加密保存。审批时核对主机和完整地址的 SHA-256 指纹。</small></label>
+    <label class="span-two" id="route-secret"><span id="route-secret-label">HMAC 签名密钥</span><input id="connector-secret" type="password" minlength="32" maxlength="256" autocomplete="off" required placeholder="32 至 256 字节"></label>
+    <div class="span-two operations-actions"><button type="submit" id="route-save" class="primary" disabled>提交审批</button><button type="button" id="route-clear">清空表单</button></div>
+    <p id="route-feedback" class="muted span-two" role="status"></p>
+  </form>
+  <p id="approver-status" class="muted"></p><label class="approval-label">独立审批令牌<input id="approval-token" type="password" autocomplete="off" placeholder="审批操作后立即清除"></label>
+  <div id="connector-list" class="compact-list operations-list"></div>
+</section>
+</div><section class="panel">
+  <div class="section-heading delivery-heading">
+    <div><h2>通知发送记录</h2><p id="delivery-counts" class="muted"></p></div>
+    <label class="filter-label">投递状态<select id="delivery-filter">
+      <option value="">全部状态</option><option value="dead_letter">死信</option><option value="replay_approval">重放待审批</option>
+      <option value="pending">等待重试</option><option value="sending">投递中</option><option value="delivered">已送达</option>
+      <option value="canceled">已停止投递</option><option value="retraction_pending">撤回待送达</option>
+      <option value="retracted">撤回通知已送达</option><option value="retraction_failed">撤回失败</option>
+    </select></label>
+  </div>
+  <p class="muted">按最近更新时间排序。死信重放需要独立审批。撤销已送达事件会发送关联撤回通知，接收端需要支持该事件。</p>
+  <div class="table-scroll"><table><thead><tr><th>事件 / 连接器</th><th>状态</th><th>尝试 / 下次</th><th>错误分类</th><th>操作</th></tr></thead><tbody id="delivery-rows"></tbody></table></div>
+  <p id="delivery-empty" class="muted" hidden>当前页没有匹配的投递。可调整筛选条件或返回首页查看最新状态。</p>
+  <div class="pagination"><button id="delivery-first">首页</button><button id="delivery-prev">上一页</button><span id="delivery-page" role="status"></span><button id="delivery-next">下一页</button></div>
+</section>
 </section>
       <section id="sources-panel" class="tab-panel" hidden>
         <section class="panel"><div class="section-heading"><div><h2>降噪白名单</h2><p>用于隐藏已核实的测试或巡检来源。名单到期或撤销后自动恢复显示，历史记录不会删除。</p></div><label class="filter-label">规则状态<select id="source-rule-filter"><option value="active">仅当前生效</option><option value="all">包含已过期和已撤销</option></select></label></div>
@@ -251,7 +593,21 @@
           <div class="pagination"><button id="source-rules-previous">上一页</button><span id="source-rules-page">第 1 页</span><button id="source-rules-next">下一页</button></div>
         </section>
       </section>
-      <section id="audit-panel" class="tab-panel" hidden><section class="panel"><div class="section-heading"><div><h2>谁做了哪些管理操作</h2><p>策略修改、自动回退与事件导出记录，最近 100 条。</p></div><span id="audit-state" class="badge"></span></div><div class="table-scroll"><table><thead><tr><th>序号</th><th>时间</th><th>操作</th><th>详情</th></tr></thead><tbody id="audit-rows"></tbody></table></div><p class="muted">HMAC 链检查记录完整性；识别尾部截断需在外部系统保存检查点。</p></section></section>
+      <section id="audit-panel" class="tab-panel" hidden>
+        <section class="panel">
+          <div class="section-heading"><div><h2>管理操作审计</h2><p>按操作者、操作代码和本地时间筛选。点击记录中的名称可直接筛选。</p></div><span id="audit-state" class="badge"></span></div>
+          <form id="audit-filter" class="audit-filter">
+            <label class="filter-label">操作者<input id="audit-actor" placeholder="operator:alice" maxlength="48" autocomplete="off"></label>
+            <label class="filter-label">操作代码<input id="audit-action" placeholder="operator_login" maxlength="80" autocomplete="off"></label>
+            <label class="filter-label">起始时间<input id="audit-from" type="datetime-local"></label>
+            <label class="filter-label">截止时间（不含）<input id="audit-until" type="datetime-local"></label>
+            <button type="submit" class="primary">筛选</button><button type="button" id="audit-reset">重置</button>
+          </form>
+          <div class="table-scroll"><table><thead><tr><th>序号</th><th>时间</th><th>操作者</th><th>操作</th><th>详情</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
+          <div class="pagination"><button id="audit-prev" disabled>上一页</button><span id="audit-page"></span><button id="audit-next" disabled>下一页</button></div>
+          <details class="workflow-provenance"><summary>审计链检查点</summary><p id="audit-head"></p><p>全链校验与当前页读取使用同一个数据库快照。若要识别尾部截断，请在站点外独立保留并定期比对检查点。</p></details>
+        </section>
+      </section>
       <footer>Sahara <span id="footer-timezone">仅显示已采集数据；来源匿名关联；时间按浏览器时区显示</span></footer>
     </main>
   </div>

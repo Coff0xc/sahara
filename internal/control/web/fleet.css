@@ -1,0 +1,30 @@
+.fleet-panel { padding: 0; overflow-wrap: anywhere; }
+.fleet-panel summary { padding: 16px 22px; color: var(--navy); font-size: 16px; font-weight: 700; cursor: pointer; }
+.fleet-panel summary span { margin-left: 12px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.fleet-panel[open] summary { border-bottom: 1px solid var(--line); }
+#fleet-console, #fleet-unavailable { padding: 0 clamp(15px, 3vw, 24px) 14px; }
+#fleet-console h3 { font-size: 16px; margin: 20px 0 10px; }
+#fleet-console p { color: var(--muted); line-height: 1.7; }
+#fleet-console input, #fleet-console select { width: 100%; min-width: 0; margin-top: 5px; }
+#fleet-console input[type=file] { padding: 7px; font-size: 13px; }
+#fleet-console input[type=file]::file-selector-button { color: var(--blue); border: 0; background: #eaf4f8; padding: 6px 10px; margin-right: 10px; border-radius: 4px; cursor: pointer; }
+#fleet-form { border-block-end: 1px solid var(--line); padding-bottom: 20px; }
+#fleet-console label { min-width: 0; font-size: 13px; }
+#fleet-inventory fieldset { display: grid; grid-template-columns: 1fr 1fr minmax(200px, 2fr) auto; align-items: end; gap: 13px; margin: 12px 0; border: 1px solid var(--line); min-width: 0; padding: 14px; border-radius: 7px; }
+#fleet-inventory legend { font-weight: 600; padding: 0 6px; }
+#fleet-progress[data-error=true] { color: #9c3727; }
+#fleet-state { color: var(--teal); }
+#fleet-result .section-heading { flex-wrap: wrap; gap: 12px; }
+.fleet-actions { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; margin-top: 16px; }
+.fleet-actions label { flex: 1 1 15rem; }
+.fleet-device { margin: 14px 0; border-top: 1px solid var(--line); padding-top: 14px; }
+.fleet-device h4 { font-size: 15px; margin: 0; }
+.fleet-device code { display: block; margin: 6px 0 12px; color: #486078; font-size: 12px; white-space: normal; }
+@media (max-width: 1200px) {
+  #fleet-inventory fieldset { grid-template-columns: 1fr 1fr; }
+  #fleet-inventory fieldset label:last-of-type { grid-column: 1/-1; }
+}
+@media (max-width: 620px) {
+  #fleet-inventory fieldset { grid-template-columns: 1fr; }
+  .fleet-panel summary span { display: block; margin: 3px 0 0 18px; }
+}

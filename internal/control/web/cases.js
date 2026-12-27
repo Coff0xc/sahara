@@ -62,9 +62,13 @@ function caseCurrent(generation, token) {
     state.tab === "workflow" && !document.hidden;
 }
 
-async function openInvestigationCase(eventID) {
+async function openInvestigationCase(eventID, existingID = "") {
   if (!state.token || state.tab !== "workflow" || document.hidden || !validCaseID(eventID)) return;
+  if (existingID && !validCaseID(existingID)) return;
   clearCaseWorkspace();
+  // An existing case can outlive its anchor session. Its evidence-gap
+  // report must remain readable without opening a second case.
+  if (existingID) $("workflow-detail").hidden = false;
   investigationCase.anchor = eventID;
   investigationCase.status = "loading";
   renderCaseWorkspace();
@@ -72,7 +76,8 @@ async function openInvestigationCase(eventID) {
   const token = state.token;
   $("case-heading").focus();
   try {
-    const record = await json("/api/v1/cases", {method: "POST", body: JSON.stringify({event_id: eventID})});
+    const record = existingID ? {case_id: existingID} :
+      await json("/api/v1/cases", {method: "POST", body: JSON.stringify({event_id: eventID})});
     if (!caseCurrent(generation, token)) return;
     const data = await json(`/api/v1/cases/${record.case_id}`);
     if (!caseCurrent(generation, token)) return;
@@ -89,6 +94,11 @@ async function openInvestigationCase(eventID) {
 function closeInvestigationCase() {
   const anchor = investigationCase.anchor;
   clearCaseWorkspace();
+  if (!timeline.detail) {
+    $("workflow-detail").hidden = true;
+    $("workflow-back").focus();
+    return;
+  }
   const event = Array.from($("workflow-trace").querySelectorAll("[data-workflow-event]"))
     .find(item => item.dataset.workflowEvent === anchor);
   (event?.querySelector(".workflow-provenance button") || $("workflow-detail-heading")).focus();
@@ -119,8 +129,10 @@ function renderCaseWorkspace() {
   content.append(actionButton(caseText("close"), closeInvestigationCase));
   const data = investigationCase.data;
   if (!data) return;
-  if (!investigationCase.status) $("case-status").textContent = `${caseText("ready")} ${data.case.revision}`;
-  content.append(actionButton(caseText("export"), saveCaseBundle));
+  if (!investigationCase.status) $("case-status").textContent = `${caseText("ready")} ${data.case.revision} · ${data.case.case_id}`;
+  content.append(actionButton(timeline.language === "zh" ? "查看案件队列" : "View case queue", () => openTab("case-queue")));
+  if (!state.operator) content.append(actionButton(caseText("export"), saveCaseBundle));
+  if (typeof renderCaseGraph === "function") renderCaseGraph(content, data);
   const rows = (facts) => facts.map(fact => node("span",
     `${workflowProtocol(fact.protocol)} · ${fact.stages.map(workflowText).join(" / ") || workflowText("evidence")} · ${fact.event_id}`));
   caseGroup(content, "facts", rows(data.facts));

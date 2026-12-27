@@ -88,8 +88,17 @@ async function api(path, options = {}) {
     if (!response.ok) {
       if (response.status === 401) {
         const failure = await response.json();
-        const error = new Error(failure.detail?.code === "access_login_required" ? "外层登录已过期。请刷新页面完成外层验证，再连接控制台。" : "管理员令牌无效或已过期。请核对令牌后重新连接。");
+        if (state.operator && requestToken === state.token) $("logout").click();
+        const error = new Error(failure.detail?.code === "access_login_required" ? "外层登录已过期。请刷新页面完成外层验证，再连接控制台。" : "登录信息无效或会话已过期，请重新连接。");
         error.status = 401;
+        throw error;
+      }
+      if (response.status === 403) {
+        const detail = (await response.json()).detail;
+        const prompt = detail?.code === "evidence_approval_required" && detail.resource && detail.object_id && requestToken === state.token;
+        if (prompt) offerEvidenceRequest(detail);
+        const error = new Error(prompt ? "请先申请该项证据的临时读取权限。" : detail?.code === "named_evidence_required" ? "站点已启用独立审批，请用证据员账号登录后申请读取。" : "当前身份无权执行此操作。");
+        error.status = 403;
         throw error;
       }
       if (response.status === 429) {
@@ -97,9 +106,20 @@ async function api(path, options = {}) {
         error.status = 429;
         throw error;
       }
-      if (response.status === 409) { const error = await response.json(); throw new Error(error.detail?.code === "evidence_key_history_full" ? "该节点的 8 个历史证据密钥已满；本次轮换未执行，现有证据和密钥保持有效。请先完成证据备份并规划新节点迁移。" : error.detail?.code === "node_capacity_reached" ? "节点名额已满，请轮换已退役节点的凭据以复用该身份。" : error.detail?.code === "source_rule_version_conflict" ? "白名单规则已被其他操作更新，请刷新规则后重试。" : "记录已存在或数据版本已更新。请刷新后重试。"); }
-      if (response.status === 503) { const error = await response.json(); throw new Error(error.detail?.code === "evidence_integrity_failed" ? "来源证据未通过完整性或密钥校验，暂时无法读取。请核对节点证据密钥与存储状态。" : error.detail?.code === "source_rule_capacity_reached" ? "白名单已达不同来源数量上限。仍可更新已有来源；新增来源需由维护者处理容量。" : "服务暂不可用，请检查控制端磁盘空间与运行状态。"); }
-      throw new Error(`请求失败（${response.status}），请检查输入和服务状态。`);
+      if (response.status === 409) { const error = await response.json(); const conflict = new Error(error.detail?.code === "evidence_key_history_full" ? "该节点的 8 个历史证据密钥已满；本次轮换未执行，现有证据和密钥保持有效。请先完成证据备份并规划新节点迁移。" : error.detail?.code === "node_capacity_reached" ? "节点名额已满，请轮换已退役节点的凭据以复用该身份。" : error.detail?.code === "source_rule_version_conflict" ? "白名单规则已被其他操作更新，请刷新规则后重试。" : "记录已存在或数据版本已更新。请刷新后重试。"); conflict.status = 409; throw conflict; }
+      if (response.status === 503) {
+        const code = (await response.json()).detail?.code;
+        const error = new Error({
+          evidence_integrity_failed: "来源证据未通过完整性或密钥校验，暂时无法读取。请核对节点证据密钥与存储状态。",
+          source_rule_capacity_reached: "白名单已达不同来源数量上限，仍可更新已有来源。",
+          replica_unavailable: "恢复副本不可用，请检查副本路径、权限和存储。",
+        }[code] || "服务暂不可用，请检查控制端磁盘空间与运行状态。");
+        error.status = 503;
+        throw error;
+      }
+      const failure = new Error(`请求失败（${response.status}），请检查输入和服务状态。`);
+      failure.status = response.status;
+      throw failure;
     }
     if (requestToken !== state.token) throw new Error("会话已退出，请重新连接。");
     return response;
@@ -110,24 +130,47 @@ async function api(path, options = {}) {
 }
 async function json(path, options) { const token = state.token; const data = await (await api(path, options)).json(); if (!token || token !== state.token) throw new Error("会话已退出，请重新连接。"); return data; }
 function signOut() { $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.scenarioRequest++; $("scenario-rows").replaceChildren(); $("scenario-empty").hidden = true; $("scenario-load-state").textContent = ""; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); document.dispatchEvent(new Event("sahara:clear-workflow")); }
+async function overviewSnapshot() {
+  try {
+    return await json("/api/v1/overview");
+  } catch (error) {
+    if (error.status === 503 && state.token) {
+      // Reading the policy in the full overview can fail during replica loss.
+      // The diagnostic endpoint never needs the protected writer.
+      const health = await json("/api/v1/health").catch(() => null);
+      if (health?.storage) {
+        error.health = health;
+        error.message += " " + healthStorageText(health.storage);
+      }
+    }
+    throw error;
+  }
+}
 async function loginOverview() {
   const delays = [400, 800, 1600];
   for (const delay of delays) {
     try {
-      return await json("/api/v1/overview");
+      return await overviewSnapshot();
     } catch (error) {
       if (error.status !== 429) throw error;
       $("login-error").textContent = "管理端暂时限流，正在重新连接…";
       await new Promise(resolve => setTimeout(resolve, delay));
     }
   }
-  return json("/api/v1/overview");
+  return overviewSnapshot();
 }
 $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault(); const button = event.currentTarget.querySelector("button"); button.disabled = true;
-  state.token = $("token").value.trim(); $("login-error").textContent = "";
+  const key = $("token").value.trim(); $("login-error").textContent = "";
   try {
+    if (key.startsWith("op1.")) {
+      await loginOperator(key);
+      return;
+    }
+    state.token = key;
     const overview = await loginOverview();
+    state.requireEvidenceApproval = Boolean(overview.require_evidence_approval);
+    applyOperatorView(null);
     $("login-error").textContent = "";
     $("token").value = "";
     $("login").hidden = true;
@@ -137,28 +180,64 @@ $("login-form").addEventListener("submit", async (event) => {
   catch (error) { state.token = ""; $("login-error").textContent = error.message; }
   finally { button.disabled = false; }
 });
-$("logout").addEventListener("click", signOut);
-async function openTab(tab, {workflowSession = "", overview} = {}) {
+$("logout").addEventListener("click", () => {
+  const token = state.operator && state.token;
+  signOut();
+  resetOperatorView();
+  if (token) endOperatorSession(token);
+  else location.reload();
+});
+async function openTab(tab, {workflowSession = "", overview, deliveryStatus = "", deliveryCursors, eventID = ""} = {}) {
+  if (!operatorTabAllowed(tab)) return;
+  if (state.tab === "queue-review" && tab !== "queue-review") queueReview.clear();
+  if (state.tab === "case-queue" && tab !== "case-queue") clearCaseQueue();
+  if (state.tab === "operations" && tab !== "operations") clearNotificationForm();
+  if (state.tab === "event-search" && tab !== "event-search") clearEventSearch();
+  if (state.tab === "ops-report" && tab !== "ops-report") clearOpsReport();
+  if (state.tab === "scenarios" && tab !== "scenarios") clearScenarioManagement();
+  if (state.tab === "nodes" && tab !== "nodes") clearFleetView();
   if (!Object.hasOwn(workspaceTitles, tab) || (tab === "workflow" && typeof openWorkflowTimeline !== "function")) return;
   if (state.tab === "policy" || tab === "policy") invalidatePolicy();
   if (state.tab === "sessions" && tab !== "sessions") state.activityRequest++;
   if (state.tab === "sessions" && tab !== "sessions") { clearEvidence(); clearSSHConnectionEvidence(); }
-  if (state.tab === "agents" && tab !== "agents") clearAgentEvidence();
+  if (state.tab === "agents" && tab !== "agents") { clearAgentEvidence(); clearAgentQuarantine(); }
   if (state.tab === "workflow" && tab !== "workflow") {
     document.dispatchEvent(new Event("sahara:clear-workflow"));
     $("refresh").textContent = "刷新";
-    $("export").hidden = false;
+    $("export").hidden = Boolean(state.operator);
     $("last-sync").hidden = false;
     $("footer-timezone").textContent = "仅显示已采集数据；来源匿名关联；时间按浏览器时区显示";
   }
   state.tab = tab;
+  if (tab === "operations") {
+    $("delivery-filter").value = deliveryStatus;
+    resetDeliveryPage();
+    if (deliveryCursors) deliveryPages.cursors = deliveryCursors.slice();
+  }
   document.querySelectorAll(".tab-panel").forEach((el) => { el.hidden = el.id !== `${tab}-panel`; });
   document.querySelectorAll(".nav-button").forEach((el) => { el.classList.toggle("active", el.dataset.tab === tab); if (el.dataset.tab === tab) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current"); });
   const title = workspaceTitles[tab];
   $("page-title").textContent = title; $("crumb").textContent = title; $("notice").hidden = true;
   $("page-description").textContent = workspaceDescriptions[tab];
   document.title = `Sahara · ${title}`;
-  try { if (tab === "workflow") { await openWorkflowTimeline(workflowSession); return; } if (tab === "scenarios") { await loadScenarioAssignments(); return; } if (tab === "sources") { await loadSourceRules(); return; } if (["policy", "sessions", "nodes", "agents", "operations"].includes(tab)) await loadNodes(); if (tab === "operations") {await loadOperations();return;} if (tab === "nodes") return; if (tab === "agents") { await loadAgentWorkspace(); return; } if (tab === "alerts") { await loadAlerts(); return; } if (tab === "policy") await loadPolicy(); else if (tab === "audit") await loadAudit(); else if (tab === "overview" && overview) renderOverview(overview); else await refresh(); }
+  if (tab === "queue-review") return queueReview.load();
+  if (tab === "case-queue") {
+    await loadCaseQueue().catch(error => notify(error.message, true));
+    return;
+  }
+  if (tab === "event-search") {
+    await loadEventSearch(eventID).catch(error => notify(error.message, true));
+    return;
+  }
+  if (tab === "ops-report") {
+    await loadOpsReport().catch(error => notify(error.message, true));
+    return;
+  }
+  if (tab === "approvals" || tab === "operators" || tab === "evidence-access") {
+    await loadOperatorPage().catch(error => notify(error.message, true));
+    return;
+  }
+  try { if (tab === "workflow") return await openWorkflowTimeline(workflowSession); if (tab === "scenarios") { await loadScenarioAssignments(); return; } if (tab === "sources") { await loadSourceRules(); return; } if (["policy", "sessions", "nodes", "agents", "operations"].includes(tab)) await loadNodes(); if (tab === "operations") {await loadOperations();return;} if (tab === "nodes") return; if (tab === "agents") { await loadAgentWorkspace(); return; } if (tab === "alerts") { await loadAlerts(); return; } if (tab === "policy") await loadPolicy(); else if (tab === "audit") await loadAudit(); else if (tab === "overview" && overview) renderOverview(overview); else await refresh(); }
   catch (error) { notify(error.message, true); }
 }
 document.querySelectorAll(".nav-button").forEach((el) => el.addEventListener("click", () => openTab(el.dataset.tab)));
@@ -166,6 +245,17 @@ document.querySelectorAll(".table-scroll").forEach((el) => { el.tabIndex = 0; el
 $("open-policy").addEventListener("click", () => openTab("policy"));
 $("view-alerts").addEventListener("click", () => openTab("alerts"));
 $("view-nodes").addEventListener("click", () => openTab("nodes"));
+$("health-review").addEventListener("click", () => openTab("queue-review"));
+$("health-nodes").addEventListener("click", async () => {
+  await openTab("nodes");
+  if (state.tab === "nodes") $("node-rows").closest(".table-scroll").focus();
+});
+for (const [id, deliveryStatus] of [["health-dead", "dead_letter"], ["health-retractions", "retraction_failed"]]) {
+  $(id).addEventListener("click", async () => {
+    await openTab("operations", { deliveryStatus });
+    if (state.tab === "operations") $("delivery-filter").focus();
+  });
+}
 $("review-signals").addEventListener("click", () => { openTab("aidecoy"); loadAIDecoy().catch((error) => notify(error.message, true)); });
 $("outer-logout").hidden = location.protocol !== "https:";
 function renderOperationalSummary(data) {
@@ -212,7 +302,104 @@ function renderOperationalSummary(data) {
   ];
   for (const [label, description] of rows) { const row = node("div", undefined, "capability-row"); row.append(node("dt", label), node("dd", description)); capabilities.append(row); }
 }
+function healthStorageText(storage) {
+  const size = (bytes) => bytes == null ? "未知" : num(Math.floor(bytes / 1048576)) + " MiB";
+  const replica = storage.replica_configured
+    ? (storage.replica_ready ? "副本可用" : "副本不可用") + "，可用空间 " + size(storage.replica_free_bytes)
+    : "未配置副本";
+  return (storage.primary_readable ? "主库可读" : "主库不可读") + "，可用空间 " + size(storage.primary_free_bytes) +
+    " · " + replica + " · 每卷最低 " + size(storage.minimum_free_bytes);
+}
+function healthReason(storage) {
+  return { storage_unavailable: "检查主库和数据目录", disk_pressure: "磁盘空间低于阈值", replica_unavailable: "恢复副本不可用，暂停受保护写入" }[storage.reason] || "存储未就绪";
+}
+function renderControlHealth(health) {
+  $("control-health").hidden = !health;
+  if (!health) return;
+  const { storage, readings, tls } = health;
+  const badge = $("health-ready");
+  badge.textContent = storage.ready ? "存储就绪" : healthReason(storage);
+  badge.className = "badge " + (storage.ready ? "good" : "danger");
+  $("health-storage").textContent = healthStorageText(storage);
+  const notices = [];
+  const tlsLabels = { disabled: "中心未启用 TLS", unknown: "证书状态未知", expired: "证书已过期", not_yet_valid: "证书尚未生效", expires_soon: "证书将在 14 天内到期", within_window: "证书在有效期内" };
+  const tlsText = tlsLabels[tls.state] || "证书状态未知";
+  if (!["disabled", "within_window"].includes(tls.state)) notices.push(tlsText);
+  const backup = health.control_backup;
+  const rehearsal = backup?.state === "recorded" ? "最近一次中心备份试恢复 " + fmtTime(backup.verified_at) : "未收到可验证的中心备份试恢复记录";
+  if (backup?.state === "unknown") notices.push("中心备份试恢复记录无法核验");
+  if (health.retention_archive_required) notices.push("已要求归档先行，中心自动清理已停用。请运行 storage check，定期停机核验归档并执行留存维护。");
+  $("health-coverage").textContent = tlsText + (tls.not_after ? "，到期时间 " + fmtTime(tls.not_after) : "") +
+    " · 中心留存配置 " + num(health.retention_days) + " 天 · " + rehearsal + " · 检查于 " + fmtTime(health.checked_at);
+  const capacity = $("health-capacity");
+  capacity.replaceChildren();
+  $("health-readings").hidden = !readings;
+  if (!readings) {
+    notices.push("未能读取容量和队列，接纳状态未知");
+  } else {
+    const estimate = readings.events_exhaustion_seconds;
+    const trend = estimate == null ? "近 5 分钟无新增留存，暂无预测" :
+      estimate === 0 ? "新增普通事件已达上限" :
+      "按近 5 分钟速度且不清理，约 " + num(Math.ceil(estimate / 60)) + " 分钟后满";
+    for (const [label, quota, note] of [
+      ["普通事件", readings.ordinary, trend],
+      ["SSH 连接记录", readings.ssh_lifecycle, "每个节点还有独立限额"],
+      ["内部 Agent 动作", readings.agent, "与普通事件分开计数"]
+    ]) {
+      const full = quota.remaining === 0;
+      const card = node("article", undefined, full ? "full" : "");
+      const meter = node("progress");
+      meter.max = quota.capacity;
+      meter.value = Math.min(quota.retained, quota.capacity);
+      meter.setAttribute("aria-label", label + "已用容量");
+      card.append(node("strong", label + (full ? " · 已满" : " · 剩余 " + num(quota.remaining))),
+        meter, node("span", "已用 " + num(quota.retained) + " / " + num(quota.capacity)), node("small", note));
+      capacity.append(card);
+      if (full) notices.push(label + "已满");
+      else if (quota.capacity > 0 && quota.retained >= quota.capacity * 0.8) notices.push(label + "已使用 " + num(Math.floor(100 * quota.retained / quota.capacity)) + "%，请检查留存与备份");
+    }
+    const q = readings.queues;
+    const expected = q.fresh + q.stale + q.unknown;
+    $("health-queues").textContent = expected
+      ? "近 90 秒队列上报 " + num(q.fresh) + " / " + num(expected) +
+        (q.fresh ? "，有效上报中待发 " + num(q.pending) + " 条" : "，积压未知") +
+        " · 过期 " + num(q.stale) + " · 未上报 " + num(q.unknown) + " · 暂停策略 " + num(readings.paused_nodes) + " 台"
+      : "尚无有效注册节点，队列状态未知";
+    if (readings.offline_nodes) notices.push(num(readings.offline_nodes) + " 台节点心跳不全");
+    if (q.full_lanes) notices.push(num(q.full_lanes) + " 条采集队列已满");
+    if (q.unknown + q.stale) notices.push("部分队列状态未知");
+    const limited = Object.values(readings.nodes).filter((item) => item.queues && !item.ssh_lifecycle_remaining).length;
+    if (limited && readings.ssh_lifecycle.remaining) notices.push(num(limited) + " 台节点的 SSH 连接记录已达限额");
+    if (readings.dead_letters) notices.push(num(readings.dead_letters) + " 条通知进入死信");
+    const gateway = Object.values(readings.nodes).map(item => item.agent_dead).filter(r => r?.state === "fresh" && r.summary);
+    const isolated = gateway.reduce((n, r) => n + r.summary.total, 0);
+    const saturated = gateway.filter(r => r.summary.total >= r.summary.limit).length;
+    if (isolated) notices.push("已上报的 Agent 节点有 " + num(isolated) + " 条记录被隔离，请到内部代理核查");
+    if (saturated) notices.push(num(saturated) + " 台 Agent 的隔离队列已满");
+    if (readings.retraction_failed) notices.push(num(readings.retraction_failed) + " 条通知撤回失败");
+    $("health-dead").hidden = !readings.dead_letters;
+    $("health-retractions").hidden = !readings.retraction_failed;
+  }
+  $("health-warning").hidden = !notices.length;
+  $("health-warning").textContent = notices.join(" · ");
+}
+function renderQueueStatus(identity, health) {
+  if (!health?.queues) return;
+  identity.append(node("small", "SSH 连接记录可新增 " + num(health.ssh_lifecycle_remaining) + " 条"));
+  for (const protocol of ["http", "ssh"]) {
+    const report = health.queues[protocol];
+    const usage = report.usage;
+    let detail = report.state === "stale" ? "上报过期，最后收到 " + fmtTime(report.reported_at) : "未收到容量上报";
+    if (usage) {
+      const lane = (sample) => num(sample.depth) + "/" + num(usage.capacity_per_lane) + (sample.depth >= usage.capacity_per_lane ? " 已满" : "");
+      detail = "普通 " + lane(usage.ordinary);
+      if (protocol === "ssh" || usage.lifecycle.depth) detail += "，连接记录 " + lane(usage.lifecycle);
+    }
+    identity.append(node("small", protocol.toUpperCase() + " 队列 · " + detail));
+  }
+}
 function renderRuntimeStatus(status) {
+  renderControlHealth(status?.health);
   $("runtime-status").hidden = !status;
   if (!status) return;
   const { node_summary: summary, agent, decoys, notifications } = status;
@@ -227,6 +414,7 @@ function renderRuntimeStatus(status) {
     const policy = item.effective_policy, row = node("tr"), identity = node("td"), current = node("td");
     identity.append(node("strong", item.label), node("small", item.id));
     if (item.revoked) identity.append(node("span", "凭据已吊销", "badge warn"));
+    if (!item.revoked) renderQueueStatus(identity, status.health?.readings?.nodes[item.id]);
     if (item.workflow) {
       const health = ["http", "ssh", "mcp"].map((protocol) => {
         const service = item.workflow[protocol];
@@ -266,6 +454,7 @@ for (const button of restoreButtons) {
   });
 }
 function renderOverview(data) {
+  renderWalkthrough(data);
   $("handoff-panel").hidden = !(data.counters.handoff_ssh_offered || data.counters.handoff_mcp_offered || data.counters.handoff_mcp_joined);
   $("job-panel").hidden = !data.counters.job_offered;
   $("restore-panel").hidden = !data.counters.restore_offered;
@@ -358,7 +547,7 @@ async function loadDetail(id, append = false, readIdentity = true) {
   }
   $("more-events").hidden = state.nextSeq >= data.steps;
   if (!append) {
-    await Promise.all([loadAnalysis(id), readIdentity ? readSourceIdentity() : Promise.resolve(), loadSessionSourceRules()]);
+    await Promise.all([loadAnalysis(id), readIdentity && !state.operator && !state.requireEvidenceApproval ? readSourceIdentity() : Promise.resolve(), state.operator ? Promise.resolve() : loadSessionSourceRules()]);
     if (request !== state.detailRequest || state.selected !== id || !state.token || state.tab !== "sessions") return;
     if (matchMedia("(max-width: 1250px)").matches) $("investigation-title").scrollIntoView({ block: "start" });
   }
@@ -445,7 +634,7 @@ async function loadSSHConnections() {
     if (item.reason) progress.append(node("small", sshReasonLabels[item.reason] || item.reason));
     if (item.phase_missing) progress.append(node("small", "部分阶段未留存，请核对队列或保留期限"));
     if (item.handshake_complete) progress.append(node("small", item.authenticated ? "握手与仿真认证完成" : "握手完成"));
-    actions.append(actionButton("查看来源与证据", async () => {
+    if ((!state.operator && !state.requireEvidenceApproval) || state.operator?.role === "evidence") actions.append(actionButton("查看来源与证据", async () => {
       clearSSHConnectionEvidence();
       const generation = state.sshEvidenceRequest;
       const current = () => state.token && state.tab === "sessions" && $("ssh-connections").open && !document.hidden && generation === state.sshEvidenceRequest;
@@ -527,19 +716,98 @@ $("policy-form").addEventListener("submit", async (event) => {
   catch (error) { if (current()) notify(error.message, true); }
   finally { if (mutation === state.policyMutation) { state.policySaving = false; updatePolicyControls(); } }
 });
-async function loadAudit() {
-  const data = await json("/api/v1/audit"); $("audit-state").textContent = data.valid ? "审计链校验通过" : "审计链校验失败"; $("audit-state").className = `badge ${data.valid ? "good" : "warn"}`;
-  $("audit-rows").replaceChildren();
-  for (const entry of data.items) { const row = node("tr"), cell = node("td"), details = node("details"); details.append(node("summary", "查看操作详情"), node("pre", entry.detail)); cell.append(details); row.append(node("td", entry.id), node("td", fmtTime(entry.created)), node("td", labels[entry.action] || entry.action), cell); $("audit-rows").append(row); }
-  if (!data.items.length) { const row = node("tr"); const cell = node("td", "暂无操作记录。保存策略或导出事件后会自动记录。"); cell.colSpan = 4; row.append(cell); $("audit-rows").append(row); }
+let auditGeneration = 0, auditPages = [0], auditNext = 0, auditApplied = "";
+function auditCell(text, field, value) {
+  const cell = node("td");
+  if (!value) { cell.textContent = text; return cell; }
+  const button = actionButton(text, async () => { $(field).value = value; await loadAudit(); });
+  button.className = "text-button";
+  cell.append(button);
+  return cell;
 }
+async function loadAudit(pages = [0]) {
+  const generation = ++auditGeneration;
+  const query = new URLSearchParams({limit: "50"});
+  for (const field of ["actor", "action"]) {
+    const value = $("audit-" + field).value.trim();
+    if (value) query.set(field, value);
+  }
+  for (const field of ["from", "until"]) {
+    const value = $("audit-" + field).value;
+    if (value) query.set(field, String(Math.floor(new Date(value).getTime() / 1000)));
+  }
+  const applied = query.toString();
+  if (applied !== auditApplied) pages = [0];
+  if (pages.at(-1)) query.set("before", String(pages.at(-1)));
+  $("audit-prev").disabled = $("audit-next").disabled = true;
+  $("audit-state").textContent = "正在核验";
+  $("audit-state").className = "badge";
+  $("audit-rows").replaceChildren();
+  $("audit-head").textContent = $("audit-page").textContent = "";
+  let data;
+  try { data = await json("/api/v1/audit?" + query); }
+  catch (error) {
+    if (generation === auditGeneration) $("audit-state").textContent = "未完成校验";
+    if (error.status === 422) throw new Error("请核对操作者前缀、操作代码和时间范围。");
+    throw error;
+  }
+  if (generation !== auditGeneration || state.tab !== "audit") return;
+  auditPages = pages; auditNext = data.next_before || 0; auditApplied = applied;
+  $("audit-state").textContent = data.valid ? "审计链校验通过" : "审计链校验失败";
+  $("audit-state").className = "badge " + (data.valid ? "good" : "warn");
+  $("audit-head").textContent = data.valid && data.head_hash ? "#" + data.head_id + " · " + data.head_hash : "无可用检查点";
+  $("audit-page").textContent = "第 " + pages.length + " 页 · " + data.items.length + " 条";
+  $("audit-prev").disabled = pages.length === 1;
+  $("audit-next").disabled = !auditNext;
+  $("notice").hidden = true;
+  for (const entry of data.items) {
+    const row = node("tr"), cell = node("td"), details = node("details");
+    let meta;
+    try { meta = JSON.parse(entry.detail); } catch { meta = null; }
+    const actor = auditCell(meta?.actor || "系统或历史记录", "audit-actor", meta?.actor);
+    if (meta?.actor_role) actor.append(node("small", operatorRoles[meta.actor_role]?.title || meta.actor_role));
+    const action = auditCell(labels[entry.action] || entry.action, "audit-action", entry.action);
+    if (labels[entry.action]) action.append(node("small", entry.action));
+    details.append(node("summary", "查看"), node("pre", meta ? JSON.stringify(meta,null,2) : entry.detail));
+    cell.append(details);
+    row.append(node("td", entry.id), node("td", fmtTime(entry.created)), actor, action, cell);
+    $("audit-rows").append(row);
+  }
+  if (!data.items.length) {
+    const row = node("tr"), cell = node("td", "没有匹配的操作记录。");
+    cell.colSpan = 5; row.append(cell); $("audit-rows").append(row);
+  }
+}
+function queryAudit(pages) { loadAudit(pages).catch(error => notify(error.message, true)); }
+$("audit-filter").addEventListener("submit", event => { event.preventDefault(); queryAudit(); });
+$("audit-reset").addEventListener("click", () => { $("audit-filter").reset(); queryAudit(); });
+$("audit-prev").addEventListener("click", () => { if (auditPages.length > 1) queryAudit(auditPages.slice(0,-1)); });
+$("audit-next").addEventListener("click", () => { if (auditNext) queryAudit([...auditPages, auditNext]); });
+$("logout").addEventListener("click", () => {
+  auditGeneration++; auditPages = [0]; auditNext = 0; auditApplied = "";
+  $("audit-filter").reset(); $("audit-head").textContent = "";
+});
 async function refresh() {
   if (!state.token || state.refreshing) return;
   state.refreshing = true;
   try {
     if (state.tab === "overview") {
-      const data = await json("/api/v1/overview");
-      if (state.tab === "overview") renderOverview(data);
+      try {
+        const data = await overviewSnapshot();
+        if (state.tab === "overview") {
+          renderOverview(data);
+          if ($("notice").dataset.overviewError === $("notice").textContent) $("notice").hidden = true;
+          delete $("notice").dataset.overviewError;
+        }
+      } catch (error) {
+        if (state.tab !== "overview" || !state.token) return;
+        $("brief-status").textContent = "上次总览 · 同步失败";
+        $("brief-status").className = "badge warn";
+        $("runtime-status").hidden = true;
+        renderControlHealth(error.health);
+        $("notice").dataset.overviewError = error.message;
+        throw error;
+      }
     } else if (state.tab === "sessions" && !$("session-rows").contains(document.activeElement)) {
       await loadSessions();
       if (!$("ssh-connections").contains(document.activeElement)) await loadSSHConnections();
@@ -589,10 +857,17 @@ async function loadNodes() {
   syncNodeSelect("node-filter", "全部节点"); syncNodeSelect("policy-node", "中心默认策略"); syncNodeSelect("agent-baseline-node", "选择节点"); syncNodeSelect("agent-node-filter", "全部节点");
 }
 function scenarioLifecycleLabel(item) {
-  if (item.state === "revoked") return "已撤销（中心 assignment）";
+  if (item.registration_revoked===true) return "节点登记已失效";
+  if (item.state === "revoked") return "中心已撤销";
   if (item.state === "cleanup_requested") return "等待节点清理报告";
   if (item.state === "cleaned") return "节点自报告已移除";
-  return item.applied ? "活动 · 自报告与期望匹配" : "活动 · 等待版本确认";
+  if (item.state !== "active") return "状态未知，请刷新";
+  switch (scenarioReportState(item)) {
+    case "matched": return "活动 · 自报告与期望匹配";
+    case "mismatched": return "活动 · 自报告与期望不匹配";
+    case "waiting": return "活动 · 等待版本确认";
+    default: return "活动 · 报告信息不完整";
+  }
 }
 function renderScenarioAssignments(items, verificationAvailable) {
   const rows = $("scenario-rows");
@@ -604,28 +879,37 @@ function renderScenarioAssignments(items, verificationAvailable) {
   for (const item of assignments) {
     const row = node("tr"), identity = node("td"), desired = node("td"), reported = node("td"), applied = node("td"), lifecycle = node("td");
     identity.append(node("strong", item.scenario_id || "未知场景"), node("small", item.node_id || "未知节点"));
-    desired.append(node("span", `#${num(item.desired_revision || 0)}`));
-    const reportedRevision = Number(item.reported_revision || 0);
-    if (reportedRevision > 0) {
-      const hashMatches = Boolean(item.reported_sha256) && item.reported_sha256 === item.desired_sha256;
-      const revisionMatches = reportedRevision === Number(item.desired_revision);
-      reported.append(node("span", `#${num(reportedRevision)}`), node("small", revisionMatches && hashMatches ? "摘要匹配" : "与期望不匹配"));
-    } else reported.textContent = "尚无节点报告";
-    applied.append(node("span", item.applied ? "已报告匹配" : "未确认", `badge${item.applied ? " good" : " warn"}`));
+    desired.append(node("span", Number.isSafeInteger(item.desired_revision) && item.desired_revision>0 ? `#${num(item.desired_revision)}` : "未知"));
+    const result = scenarioReportState(item), matched=result==="matched";
+    if (Number.isSafeInteger(item.reported_revision) && item.reported_revision > 0) {
+      reported.append(node("span", `#${num(item.reported_revision)}`), node("small", matched ? "摘要匹配" : result==="mismatched" ? "与期望不匹配" : "无法确认"));
+    } else reported.textContent = result==="unknown" ? "报告字段缺失" : "尚无节点报告";
+    applied.append(node("span", matched ? "已报告匹配" : "未确认", `badge${matched ? " good" : " warn"}`));
     lifecycle.append(node("span", scenarioLifecycleLabel(item)));
-    row.append(identity, desired, reported, applied, lifecycle);
+    if (item.state_at) lifecycle.append(node("small", fmtTime(item.state_at)));
+    desired.append(node("small", "分配版本 " + (item.version || "未知")));
+    if (item.reported_at) reported.append(node("small", fmtTime(item.reported_at)));
+    row.append(identity, desired, reported, applied, lifecycle, scenarioManagementCell(item));
     rows.append(row);
   }
-  $("scenario-load-state").textContent = assignments.length ? `读取 ${num(assignments.length)} 个场景 / 节点分配；节点报告不代表远程证明。` : "没有已登记的场景 / 节点分配。";
+  $("scenario-load-state").textContent = assignments.length ? `读取 ${num(assignments.length)} 个场景分配。节点报告不代表远程证明。` : "没有已登记的场景分配。";
 }
 async function loadScenarioAssignments() {
   if (!state.token || state.tab !== "scenarios") return;
   const request = ++state.scenarioRequest, token = state.token;
   const current = () => request === state.scenarioRequest && token === state.token && state.tab === "scenarios";
   $("scenario-load-state").textContent = "正在读取场景部署状态…";
-  const data = await json("/api/v1/scenario-deployments");
-  if (!current()) return;
-  renderScenarioAssignments(data.items, data.verification_available === true);
+  try {
+    const data = await json("/api/v1/scenario-deployments");
+    if (!current()) return;
+    updateScenarioManagement(data.items);
+    renderScenarioAssignments(data.items, data.verification_available === true);
+  } catch (error) {
+    if (!current()) return;
+    disableScenarioChanges();
+    $("scenario-load-state").textContent = "未能刷新场景分配。请刷新后再操作。";
+    throw error;
+  }
 }
 function reviewNodeAction(item, action) {
   state.nodeAction = { id: item.id, version: item.version, action };
@@ -725,6 +1009,38 @@ $("alert-filter").addEventListener("change", () => { state.alertOffset = 0; load
 $("alert-source-filter").addEventListener("change", () => { state.alertOffset = 0; loadAlerts().catch((error) => notify(error.message, true)); });
 $("alerts-previous").addEventListener("click", () => { state.alertOffset = Math.max(0, state.alertOffset - 20); loadAlerts().catch((error) => notify(error.message, true)); });
 $("alerts-next").addEventListener("click", () => { state.alertOffset += 20; loadAlerts().catch((error) => notify(error.message, true)); });
+function techniqueReviewPanel(review, selected) {
+  const root = node("details", undefined, "assessment-disclosure technique-review");
+  const types = {self_report:"客户端自述", syntax:"语法提示", synthetic:"合成标记", request:"目标请求"};
+  root.append(node("summary", `MITRE ATT&CK® 行为复核 · ${num(review.items.length)} 类候选`));
+  root.append(node("p", `留存 ${num(review.retained)} 条，匹配 ${num(review.mapped)} 条，未映射 ${num(review.unmapped)} 条，元数据不可用 ${num(review.unreadable_metadata)} 条。另有 ${num(review.unavailable_steps)} 步未留存。`));
+  root.append(node("p", `本地规则 ${review.rule_version} · 企业知识库 ${review.catalog}。单条事件可对应多类线索。标签不能证明意图或成功，也不会改变风险等级。`));
+  if (!review.items.length) root.append(node("p", "留存事件没有命中当前规则，不能据此判定安全。"));
+  for (const group of review.items) {
+    const panel = node("section", undefined, "technique-row");
+    panel.append(node("h4", `${group.id} · ${group.label} · ${num(group.count)} 条`),
+      node("small", `${group.tactic} ${group.tactic_label} · ${types[group.evidence] || "待复核"}`),
+      node("p", group.basis), node("p", "其他解释 · " + group.alternative), node("p", "复核建议 · " + group.review));
+    const refs = node("details", undefined, "workflow-provenance");
+    refs.append(node("summary", group.truncated ? "查看最早 20 条对应事件" : "查看对应事件"));
+    for (const event of group.events) {
+      const row = node("div", undefined, "technique-reference");
+      const title = "第 " + num(event.seq) + " 步 · " + fmtTime(event.received_at);
+      if (operatorTabAllowed("event-search") && isSearchEventID(event.event_id)) {
+        row.append(actionButton("核对" + title, () => {
+          if (state.tab !== "sessions" || state.selected !== selected || !root.isConnected || !state.token || document.hidden) return;
+          return openTab("event-search", {eventID:event.event_id});
+        }));
+      } else row.append(node("span", title));
+      row.append(node("small", event.event_id));
+      refs.append(row);
+    }
+    panel.append(refs);
+    root.append(panel);
+  }
+  return root;
+}
+
 async function loadAnalysis(id) {
   const request = state.detailRequest;
   const data = await json(`/api/v1/sessions/${id}/analysis`);
@@ -804,11 +1120,14 @@ async function loadAnalysis(id) {
   if (!data.related_sessions.length) related.append(node("p", "当前留存中没有其他可关联会话。不同出口或证据缺失会影响关联结果。"));
   for (const session of data.related_sessions) related.append(actionButton(`${session.sensor_id} / ${session.transport.toUpperCase()}`, () => loadDetail(session.id)));
   summary.append(related);
+  if (data.technique_review) summary.append(techniqueReviewPanel(data.technique_review, id));
   const technical = node("details", undefined, "assessment-disclosure");
-  technical.append(node("summary", "规则、证据权重与技术映射"));
+  technical.append(node("summary", "规则与证据权重"));
   technical.append(node("p", `规则版本 ${data.rule_version}。证据权重不是使用 AI 的概率。`));
   for (const signal of data.signal_explanations || []) technical.append(node("p", `${labels[signal.signal] || signal.signal}：${signal.basis} 对应留存事件 ${signal.events.map((event) => event.seq).join("、") || "已到期清理"}${signal.events_truncated ? "等" : ""}。`));
-  for (const technique of data.techniques) technical.append(node("p", `${technique.id} ${technique.name}：${technique.basis}（行为映射）`));
+  if (!data.technique_review) {
+    for (const technique of data.techniques || []) technical.append(node("p", technique.id + " · " + technique.basis + "（历史行为映射，未逐事件复核）"));
+  }
   technical.append(node("p", (assessment?.limitations || data.limitations).join(" ")));
   summary.append(technical);
   $("source-correlation").textContent = `当前关联到 ${num(data.related_sessions.length)} 条其他会话。共享出口可能对应不同操作者，无法据此确定真实身份。`;
@@ -826,6 +1145,80 @@ function renderRuleOptions() {
   if (Array.from(select.options).some((option) => option.value === previous)) select.value = previous;
   $("source-rule-toggle").disabled = !select.options.length;
 }
+function renderSourceIndicator(result, item) {
+  const status = {
+    unavailable: "名单不可用。请核对文件、权限、摘要和时钟。",
+    stale: "整份名单已经过期，已停用查询结果。",
+    expired: "该地址的记录已经过期，不能作为当前情报。",
+    withdrawn: "该地址的记录已撤回，请停止引用旧结论。",
+    not_found: "当前名单没有匹配记录。未命中不能证明该来源安全。"
+  };
+  if (item.status !== "matched") {
+    result.append(node("p", "离线 IP 情报 · " + (status[item.status] || "未取得可用结果。")));
+  } else {
+    const labels = { automation: "自动化流量", abuse_report: "滥用报告", shared_egress: "共享出口" };
+    const levels = { low: "低", moderate: "中", high: "高" };
+    const timing = {
+      before_validity: "事件早于记录生效时间，不能用这条记录解释当次访问。",
+      before_publication: "事件在记录的标注期内，早于这版名单发布。仅供事后复核。",
+      within_window: "事件在这版名单及记录的标注期内。本站当时是否已加载仍需单独核查。"
+    };
+    result.append(node("p", "离线 IP 情报 · 当前名单命中 · " + (labels[item.category] || "未分类") +
+      " · 提供方置信度 " + (levels[item.confidence] || "未知")));
+    result.append(node("p", "记录标注期 · " + fmtTime(item.valid_from) + " 至 " + fmtTime(item.valid_until)));
+    result.append(node("p", timing[item.observation] || "无法核对事件时间，请先检查采集器时钟。"));
+  }
+  if (item.published_at && item.expires_at) {
+    result.append(node("p", "名单发布于 " + fmtTime(item.published_at) + " · 到期于 " + fmtTime(item.expires_at)));
+  }
+  result.append(node("p", "名单由本站维护。单一地址命中不证明恶意，不会改变风险分数或自动执行封禁。"));
+}
+function appendOfflineContext(entry, selected, eventID, current, indicators) {
+  const actions = node("div", undefined, "source-actions");
+  const button = node("button", indicators ? "查询离线来源情报" : "查询离线网络归属");
+  button.type = "button";
+  const result = node("div");
+  result.setAttribute("aria-live", "polite");
+  actions.append(button);
+  entry.append(actions, result);
+  button.addEventListener("click", async () => {
+    if (!current() || !entry.isConnected) return;
+    button.disabled = true;
+    result.replaceChildren(node("p", "正在重新核验来源证据…"));
+    try {
+      const data = await json(`/api/v1/sessions/${selected}/source-identity?context=offline`, {
+        method: "POST", body: JSON.stringify({ event_id: eventID })
+      });
+      if (!current() || !entry.isConnected) return;
+      const messages = {
+        disabled: "未启用离线来源查询。",
+        non_public: "私有、保留或特殊用途地址不查询归属或情报。",
+        multiple_sources: "此会话有多个来源，无法进行单一来源查询。",
+        source_changed: "来源证据已变化，请重新读取 IP。",
+        unavailable: "当前没有可核验的来源证据。"
+      };
+      if (data.status !== "checked") {
+        result.replaceChildren(node("p", messages[data.status] || "离线查询暂不可用。"));
+        return;
+      }
+      result.replaceChildren();
+      for (const [label, field] of [["国家或地区代码", data.country], ["自治系统", data.asn]]) {
+        if (!field) continue;
+        const value = field.status === "available"
+          ? field.country_code || ["AS" + field.number, field.organization].filter(Boolean).join(" · ")
+          : ({ stale: "数据库已超过 90 天，已停用结果", not_found: "库中无匹配记录" }[field.status] || "数据库不可用，请检查配置及文件");
+        const stamp = field.built_at ? " · 数据库构建于 " + fmtTime(field.built_at) : "";
+        result.append(node("p", label + " · " + value + stamp));
+      }
+      if (data.indicator) renderSourceIndicator(result, data.indicator);
+      result.append(node("p", "离线查询已审计。代理和共享出口会影响判断，无法据此认定人员身份、设备位置或行为主体。"));
+    } catch (error) {
+      if (current() && entry.isConnected) result.replaceChildren(node("p", error.message));
+    } finally {
+      if (current() && entry.isConnected) button.disabled = false;
+    }
+  });
+}
 async function readSourceIdentity() {
   const selected = state.selected, generation = state.evidenceGeneration, request = ++state.identityRequest;
   if (!selected || state.tab !== "sessions" || document.hidden) return;
@@ -840,8 +1233,10 @@ async function readSourceIdentity() {
     for (const item of data.items) {
       const entry = node("div", undefined, "source-identity");
       entry.append(node("strong", item.peer_ip), node("small", `${item.node_id || item.sensor_id} · ${item.protocol.toUpperCase()} · 第 ${item.seq} 次 · ${fmtTime(item.observed_at)}`));
+      if (data.offline_context_enabled && data.items.length === 1 && !data.truncated) appendOfflineContext(entry, selected, item.event_id, current, data.offline_indicators_enabled);
       $("source-address").append(entry);
     }
+    if (data.offline_context_enabled && data.items.length > 1) $("source-address").append(node("p", "此会话有多个来源，已停用单一来源查询。"));
     if (data.status === "unavailable") $("source-address").textContent = "没有可读取的来源地址";
     $("source-address-note").textContent = data.status === "unavailable"
       ? "当前留存中没有来源证据。旧记录、未开启采证或证据已到期时无法还原 IP。"
@@ -922,60 +1317,22 @@ $("source-rule-filter").addEventListener("change", () => { state.sourceRuleOffse
 $("source-rules-previous").addEventListener("click", () => { state.sourceRuleOffset = Math.max(0, state.sourceRuleOffset - 50); loadSourceRules().catch((error) => notify(error.message, true)); });
 $("source-rules-next").addEventListener("click", () => { state.sourceRuleOffset += 50; loadSourceRules().catch((error) => notify(error.message, true)); });
 
-function pauseReplay() { clearTimeout(state.replayTimer); state.replayTimer = null; $("replay-play").textContent = "播放"; }
-function renderReplay() {
-  const item = state.recordings[state.replayIndex];
-  $("terminal-replay").hidden = !item;
-  if (!item) return;
-  const record = item.terminal;
-  $("replay-position").max = String(state.recordings.length - 1); $("replay-position").value = String(state.replayIndex);
-  $("replay-previous").disabled = state.replayIndex === 0; $("replay-next").disabled = state.replayIndex === state.recordings.length - 1;
-  $("replay-meta").textContent = `第 ${state.replayIndex + 1} / ${state.recordings.length} 条 · 事件 ${item.seq} · 通道 ${(record.channel_id || "未记录").slice(0, 8)} · 会话 +${(record.offset_ms / 1000).toFixed(2)} 秒 · 退出码 ${record.exit_status}${record.output_truncated ? " · 输出已达上限" : ""}${record.input_rejected ? " · 输入被拒绝" : ""}`;
-  const action = { login: "认证登录", banner: "终端提示", command: "普通命令", directory: "读取服务目录", help: "查看帮助", queue: "请求工单", list: "列出候选", preview: "预览", submit: "尝试提交" };
-  const mode = { login: "登录", pty: "交互 PTY", exec: "非交互 exec", shell: "无 PTY shell" };
-  if (record.action) {
-    $("replay-meta").textContent += ` · ${mode[record.channel_mode] || "未知通道"} · ${action[record.action] || "未分类动作"} · 耗时 ${num(record.duration_ms)} 毫秒 · ${record.entry_shown ? "已展示入口" : record.entry_eligible ? "具备展示资格" : "无展示资格"}${record.continued ? " · 已尝试继续" : ""}`;
-  }
-  $("replay-screen").textContent = record.metadata_only
-    ? "此记录只保留脱敏阶段与状态。工单引用和未录制命令的输入输出不会显示。"
-    : `${record.cwd} $ ${record.stdin}\n${record.stdout}${record.stderr ? `\n[stderr]\n${record.stderr}` : ""}`;
-}
-function advanceReplay() {
-  if (state.replayIndex >= state.recordings.length - 1) { pauseReplay(); return; }
-  $("replay-play").textContent = "暂停";
-  const delay = Math.min(10000, Math.max(100, (state.recordings[state.replayIndex + 1].terminal.offset_ms - state.recordings[state.replayIndex].terminal.offset_ms) / Number($("replay-speed").value)));
-  state.replayTimer = setTimeout(() => { state.replayTimer = null; state.replayIndex++; renderReplay(); advanceReplay(); }, delay);
-}
-$("replay-play").addEventListener("click", () => { if (state.replayTimer !== null) { pauseReplay(); return; } if (state.replayIndex >= state.recordings.length - 1) state.replayIndex = 0; renderReplay(); advanceReplay(); });
-$("replay-previous").addEventListener("click", () => { pauseReplay(); state.replayIndex = Math.max(0, state.replayIndex - 1); renderReplay(); });
-$("replay-next").addEventListener("click", () => { pauseReplay(); state.replayIndex = Math.min(state.recordings.length - 1, state.replayIndex + 1); renderReplay(); });
-$("replay-position").addEventListener("input", () => { pauseReplay(); state.replayIndex = Number($("replay-position").value); renderReplay(); });
-$("replay-speed").addEventListener("change", () => { if (state.replayTimer !== null) { pauseReplay(); advanceReplay(); } });
 function clearEvidence() {
   clearAgentEvidence(); state.detailRequest++; state.evidenceGeneration++; state.identityRequest++; state.sourceIdentities = [];
   $("source-address").replaceChildren(node("span", "来源地址已隐藏"));
-  $("source-address-note").textContent = "重新读取会记录审计；来源地址可能是代理或共享出口，不能直接确定人员身份。";
+  $("source-address-note").textContent = state.requireEvidenceApproval && !state.operator ? "站点要求由证据员申请读取，管理员仅查看匿名关联。" : state.operator && state.operator.role !== "evidence" ? "当前角色仅查看匿名关联结果。" : "读取会记录审计。来源地址可能是代理或共享出口，不能直接确定人员身份。";
   $("source-read").disabled = false; $("source-rule-toggle").disabled = true;
   $("source-rule-form").hidden = true; $("source-rule-toggle").setAttribute("aria-expanded", "false");
   $("rule-source").replaceChildren(); $("rule-reason").value = "";
-  pauseReplay(); state.recordings = []; state.replayIndex = 0; $("replay-screen").textContent = ""; $("replay-meta").textContent = ""; $("terminal-replay").hidden = true; state.evidenceSeq = 0; state.reportSeq = 0; state.reportThrough = null; $("export-report").textContent = "导出调查包"; $("evidence-content").textContent = ""; $("evidence-content").hidden = true; $("hide-evidence").hidden = true; $("more-evidence").hidden = true; $("evidence-page").hidden = true;
+  window.terminalReplay?.clear();
+  state.evidenceSeq = 0; state.reportSeq = 0; state.reportThrough = null;
+  $("export-report").textContent = "导出调查包";
+  $("evidence-content").textContent = ""; $("evidence-content").hidden = true;
+  $("evidence-page").textContent = ""; $("evidence-page").hidden = true;
+  $("hide-evidence").hidden = true; $("more-evidence").hidden = true;
 }
-async function revealEvidence(append) {
-  if (!state.selected) return; const selected = state.selected, generation = state.evidenceGeneration;
-  const data = await json(`/api/v1/sessions/${selected}/evidence?after=${append ? state.evidenceSeq : 0}`, { method: "POST" });
-  if (selected !== state.selected || !state.token || generation !== state.evidenceGeneration || state.tab !== "sessions") return;
-  pauseReplay();
-  const recordings = data.items.filter((item) => item.observation.terminal).map((item) => ({ seq: item.seq, terminal: item.observation.terminal }));
-  const unique = new Map((append ? state.recordings.concat(recordings) : recordings).map((item) => [item.seq, item]));
-  state.recordings = Array.from(unique.values()).sort((a, b) => a.terminal.offset_ms - b.terminal.offset_ms || a.seq - b.seq);
-  state.replayIndex = 0; renderReplay();
-  state.evidenceSeq = data.next_seq; const output = data.items.length ? data.items.map((item) => JSON.stringify(item, null, 2)).join("\n") : "本页没有加密取证数据。旧会话或未启用取证的探针仅保存行为类别。";
-  $("evidence-content").textContent = (append ? $("evidence-content").textContent + "\n" : "") + output;
-  $("evidence-content").hidden = false; $("hide-evidence").hidden = false; $("more-evidence").hidden = data.items.length < data.limit; $("evidence-page").hidden = false;
-  $("evidence-page").textContent = `已查看至事件 ${data.next_seq}。解密读取已记录审计；来源 IP 不代表人员身份。`;
-}
-$("reveal-evidence").addEventListener("click", () => revealEvidence(false).catch((error) => notify(error.message, true)));
-$("more-evidence").addEventListener("click", () => revealEvidence(true).catch((error) => notify(error.message, true)));
+$("reveal-evidence").addEventListener("click", () => terminalReplay.load(false));
+$("more-evidence").addEventListener("click", () => terminalReplay.load(true));
 $("hide-evidence").addEventListener("click", clearEvidence);
 $("contain-source").addEventListener("click", async () => {
   const selected = state.selected; if (!selected || !confirm("下发 15 分钟蜜罐封禁指令？\n仅作用于本探针识别的来源，共享出口的其他访问者也可能受影响。实际执行取决于探针同步。")) return;
@@ -991,7 +1348,7 @@ $("release-source").addEventListener("click", async () => {
 });
 
 $("export-report").addEventListener("click", async () => {
-  if (!state.selected) return;
+  if (!state.selected || state.operator || state.requireEvidenceApproval) return;
   const selected = state.selected, button = $("export-report"), generation = state.evidenceGeneration; button.disabled = true;
   try {
     const query = `after=${state.reportSeq}${state.reportThrough === null ? "" : `&through=${state.reportThrough}`}`;
@@ -1058,7 +1415,8 @@ async function loadAgentBaselines() {
   for (const item of state.agentBaselines) {
     const row = node("div", undefined, "compact-item"), body = node("div");
     body.append(node("strong", `${item.node_id} / ${item.agent_ref.slice(0, 12)}`), node("small", `版本 ${item.version} · 上限 ${item.max_actions_per_10m} 次/10 分钟`), node("small", `允许：${item.allowed_actions.join(", ") || "无"}`), node("small", `诱饵：${item.decoy_prefixes.join(", ") || "无"}`));
-    row.append(body, actionButton("编辑", async () => editAgentBaseline(item)));
+    row.append(body);
+    if (!state.operator) row.append(actionButton("编辑", async () => editAgentBaseline(item)));
     list.append(row);
   }
 }
@@ -1079,7 +1437,8 @@ async function loadAgentEvents() {
     const decision = node("span", agentLabels[item.decision] || item.decision, `badge ${item.decision === "contain_recommended" ? "warn" : item.decision === "observed" ? "good" : ""}`);
     risk.append(decision, node("small", item.decoy ? "已触碰合成诱饵，需核对用途" : "未命中诱饵"), node("small", `规则权重 ${item.risk}/100，不是恶意概率`));
     for (const reason of item.reasons || []) reasons.append(node("small", `• ${agentLabels[reason] || reason}`));
-    evidence.append(actionButton("解密证据", async () => {
+    if (!state.operator && state.requireEvidenceApproval) evidence.append(node("small","需证据员申请"));
+    else evidence.append(actionButton("解密证据", async () => {
       const generation = state.evidenceGeneration;
       const detail = await json(`/api/v1/agent-events/${encodeURIComponent(item.id)}/evidence`, { method: "POST" });
       if (!state.token || state.tab !== "agents" || generation !== state.evidenceGeneration) return;
@@ -1092,6 +1451,7 @@ async function loadAgentEvents() {
   }
 }
 async function loadAgentWorkspace() {
+  if (!state.operator) void loadAgentQuarantine();
   await Promise.all([loadAgentBaselines(), loadAgentEvents()]);
 }
 $("agent-node-filter").addEventListener("change", () => { state.agentOffset = 0; loadAgentEvents().catch((error) => notify(error.message, true)); });
@@ -1127,8 +1487,10 @@ $("agent-baseline-form").addEventListener("submit", async (event) => {
 const operationLabels={active:"已启用",pending_approval:"待审批",rejected:"已驳回",revoked:"已撤销",deleted:"已删除",pending:"等待重试",sending:"投递中",delivered:"已送达",canceled:"已停止投递",retraction_pending:"撤回待送达",retracted:"撤回通知已送达",retraction_failed:"撤回失败",dead_letter:"死信",replay_approval:"重放待审批",unknown:"未核查",benign:"正常误触",malicious:"恶意行为"};
 const decoyOutcomeLabels = { resolved: "成功返回内容", unavailable: "资源不可用", suppressed: "策略暂停", unknown: "返回结果未知", metadata: "仅请求响应头" };
 async function loadOperations(){
+ const operationsToken=state.token;
  syncNodeSelect("decoy-node","选择节点");
- const [decoys,connectors,deliveries]=await Promise.all([json("/api/v1/decoys"),json("/api/v1/connectors"),json("/api/v1/deliveries")]);
+ const [decoys,connectors]=await Promise.all([json("/api/v1/decoys"),json("/api/v1/connectors"),loadDeliveryPage()]);
+ if(operationsToken!==state.token||state.tab!=="operations")return;
  $("decoy-list").replaceChildren();for(const item of decoys.items){
  const row=node("article",undefined,"compact-item"),body=node("div");row.dataset.decoyId=item.id;body.append(node("strong",item.label),node("code",item.locator),node("small",item.node_id+" · "+item.transport+" · v"+item.version+" · "+operationLabels[item.status]),node("small","正常误触 "+item.benign_hits+" · 恶意 "+item.malicious_hits+" · 未核查 "+item.unknown_hits+" · 已核查误触占已核查比例 "+(item.normal_touch_ratio==null?"—":(item.normal_touch_ratio*100).toFixed(1)+"%")));
  const counts=node("div",undefined,"decoy-result-counts");for(const [label,key] of [["访问尝试","hits"],["成功返回","resolved_hits"],["不可用","unavailable_hits"],["策略暂停","suppressed_hits"],["仅响应头","metadata_hits"],["结果未知","unknown_outcome_hits"],["生成链接","discovery_links"]]){const metric=node("span");metric.append(document.createTextNode(label+" "),node("strong",num(item[key]??0)));counts.append(metric);}body.append(counts);
@@ -1137,13 +1499,62 @@ async function loadOperations(){
  if(item.transport==="http"&&item.status==="active")actions.append(actionButton(item.discoverable?"关闭发现路径":"开启发现路径",async()=>{await json("/api/v1/decoys/"+item.id+"/publication",{method:"PUT",body:JSON.stringify({discoverable:!item.discoverable,expected_version:item.publication_version})});await loadOperations();notify(item.discoverable?"发现路径已关闭；既有访问记录保留。":"发现路径已开启，新配置响应将包含当前地址。");}));
  row.append(body,actions);$("decoy-list").append(row);
  }
- $("approver-status").textContent=connectors.approver_configured?"已配置独立审批身份。":"尚未配置 TRAP_APPROVER_TOKEN，连接器会保持待审批。";
- $("connector-list").replaceChildren();for(const item of connectors.items){const row=node("article",undefined,"compact-item"),body=node("div"),actions=node("div",undefined,"operations-actions");body.append(node("strong",item.label),node("small",item.url),node("small",operationLabels[item.status]+" · v"+item.version));
- if(item.status==="pending_approval"){for(const [text,action] of [["批准","approve"],["驳回","reject"]])actions.append(actionButton(text,async()=>{await approvalRequest("/api/v1/approvals/connectors/"+item.id+"/"+action,{expected_version:item.version});await loadOperations();}));}
- if(item.status!=="revoked")actions.append(actionButton("撤销连接器",async()=>{await json("/api/v1/connectors/"+item.id+"/revoke",{method:"POST",body:JSON.stringify({expected_version:item.version})});await loadOperations();}));
- row.append(body,actions);$("connector-list").append(row);}
+ $("approver-status").textContent=connectors.approver_configured?"也可使用独立审批令牌。":"请由审批员使用个人密钥登录审批。未配置备用审批令牌。";
+ renderNotificationRoutes(connectors);
+}
+const deliveryPages = { cursors: [""], next: "", request: 0 };
+function resetDeliveryPage() {
+  deliveryPages.request++;
+  deliveryPages.cursors = [""];
+  deliveryPages.next = "";
+  $("delivery-counts").textContent = "";
+  $("delivery-rows").replaceChildren();
+  $("delivery-empty").hidden = true;
+  $("delivery-page").textContent = "加载中";
+  $("delivery-first").disabled = $("delivery-prev").disabled = $("delivery-next").disabled = true;
+}
+$("delivery-filter").addEventListener("change", () => {
+  resetDeliveryPage();
+  loadDeliveryPage().catch((error) => notify(error.message, true));
+});
+for (const [id, target] of [
+  ["delivery-first", () => [""]],
+  ["delivery-prev", () => deliveryPages.cursors.slice(0, -1)],
+  ["delivery-next", () => [...deliveryPages.cursors, deliveryPages.next]]
+]) {
+  $(id).addEventListener("click", () => loadDeliveryPage(target()).catch((error) => notify(error.message, true)));
+}
+async function loadDeliveryPage(cursors = deliveryPages.cursors) {
+  const request = ++deliveryPages.request;
+  const query = new URLSearchParams({ limit: "50", status: $("delivery-filter").value, cursor: cursors.at(-1) });
+  $("delivery-first").disabled = $("delivery-prev").disabled = $("delivery-next").disabled = true;
+  try {
+    const deliveries = await json("/api/v1/deliveries?" + query);
+    if (request !== deliveryPages.request || state.tab !== "operations") return;
+    deliveryPages.cursors = cursors;
+    deliveryPages.next = deliveries.next_cursor || "";
+    $("delivery-page").textContent = "第 " + num(cursors.length) + " 页";
+    $("delivery-empty").hidden = deliveries.items.length !== 0;
+    renderDeliveryPage(deliveries);
+  } catch (error) {
+    if (request !== deliveryPages.request || state.tab !== "operations") return;
+    $("delivery-page").textContent = "加载失败";
+    $("delivery-rows").replaceChildren();
+    $("delivery-counts").textContent = "";
+    $("delivery-empty").hidden = true;
+    throw error;
+  } finally {
+    if (request === deliveryPages.request) {
+      $("delivery-first").disabled = $("delivery-prev").disabled = deliveryPages.cursors.length === 1;
+      $("delivery-next").disabled = !deliveryPages.next;
+    }
+  }
+}
+function renderDeliveryPage(deliveries) {
  $("delivery-counts").textContent=Object.entries(deliveries.counts).map(([key,count])=>(operationLabels[key]||key)+" "+count).join(" · ")||"暂无外送事件。连接器获批后，新告警会自动进入队列。";
  $("delivery-rows").replaceChildren();for(const item of deliveries.items){const row=node("tr"),identity=node("td"),actions=node("td");identity.append(node("code",item.event_id),node("small",item.connector_id));
+ queueReview.remember(row,item);
+ appendHandoffDetail(identity,item);
  if(item.event_count>1)identity.append(node("small",`聚合 ${num(item.event_count)} 条事件`));
  if(item.status==="dead_letter")actions.append(actionButton("申请重放",async()=>{await json("/api/v1/deliveries/"+encodeURIComponent(item.id)+"/replay",{method:"POST"});await loadOperations();}));
  if(item.status==="replay_approval"){for(const [label,action] of [["批准重放","replay"],["驳回重放","reject"]])actions.append(actionButton(label,async()=>{await approvalRequest("/api/v1/approvals/deliveries/"+encodeURIComponent(item.id)+"/"+action,{});await loadOperations();}));}
@@ -1154,7 +1565,6 @@ async function loadHits(id){const data=await json("/api/v1/decoys/"+id+"/hits");
 async function approvalRequest(path,body){const token=$("approval-token").value.trim();if(!token)throw new Error("请填写独立审批令牌。管理员令牌不能批准自己的外送配置。");try{return await json(path,{method:"POST",headers:{Authorization:"Bearer "+token},body:JSON.stringify(body)});}finally{$("approval-token").value="";}}
 $("decoy-transport").addEventListener("change",()=>{const http=$("decoy-transport").value==="http";$("decoy-discoverable").disabled=!http;if(!http)$("decoy-discoverable").checked=false;});
 $("decoy-form").addEventListener("submit",async event=>{event.preventDefault();const button=event.currentTarget.querySelector("button");button.disabled=true;try{await json("/api/v1/decoys",{method:"POST",body:JSON.stringify({node_id:$("decoy-node").value,transport:$("decoy-transport").value,label:$("decoy-label").value,media_type:$("decoy-media").value,body:$("decoy-body").value,discoverable:$("decoy-transport").value==="http"&&$("decoy-discoverable").checked})});$("decoy-body").value="";$("decoy-discoverable").checked=false;await loadOperations();notify("受管诱饵已创建，发现设置已保存。");}catch(error){notify(error.message,true);}finally{button.disabled=false;}});
-$("connector-form").addEventListener("submit",async event=>{event.preventDefault();const button=event.currentTarget.querySelector("button");button.disabled=true;try{const id=crypto.randomUUID();await json("/api/v1/connectors/"+id,{method:"PUT",body:JSON.stringify({label:$("connector-label").value,url:$("connector-url").value,secret:$("connector-secret").value,expected_version:0})});await loadOperations();notify("外送配置已提交，独立审批通过后启用。");}catch(error){notify(error.message,true);}finally{$("connector-secret").value="";button.disabled=false;}});
 // Keep credentials out of native form navigation until every handler is installed.
 $("token").disabled = false;
 updatePolicyControls();

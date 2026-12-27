@@ -1,0 +1,25 @@
+#scenario-workdays { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:10px 0; padding:10px 14px; border:1px solid var(--line); border-radius:7px; min-width:0; }
+#scenario-workdays label { display:flex; align-items:center; gap:6px; font-size:13px; }
+#scenario-calendar { margin:16px 0; border-top:1px solid var(--line); padding-top:18px; }
+#scenario-calendar h3 { overflow-wrap:anywhere; }
+#scenario-calendar h4 { margin:0; font-size:12px; color:var(--muted); font-weight:500; }
+#scenario-calendar select { width:100%; }
+#scenario-calendar label { max-width:100%; }
+#scenario-projections { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:12px; margin:14px 0; }
+#scenario-projections article { border-radius:8px; border:1px solid var(--line); padding:12px; display:grid; gap:5px; background:#f8fafc; }
+#scenario-projections strong { font-weight:600; font-size:17px; color:var(--blue); }
+#scenario-compare-form label { max-width:100%; }
+#scenario-compare-form input[type="number"] { width:9em; }
+.scenario-impact { margin:16px 0; color:var(--navy); overflow-wrap:anywhere; font-size:14px; }
+.scenario-impact h4 { font-size:16px; margin:14px 0 6px; }
+.scenario-impact p { margin:6px 0; }
+.scenario-impact .impact-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:12px; }
+.scenario-impact article { background:white; border:1px solid var(--line); border-radius:8px; padding:12px 14px; min-width:0; }
+.scenario-impact article h4 { margin:0 0 10px; }
+.scenario-impact dl { display:grid; grid-template-columns:minmax(5em,32%) 1fr; gap:6px 10px; margin:0; }
+.scenario-impact dt,.scenario-impact dd { padding-top:6px; margin:0; border-top:1px solid #e9edf2; min-width:0; }
+.scenario-impact dt,.scenario-impact small { color:var(--muted); }
+.scenario-impact .impact-different { font-weight:600; color:var(--blue); }
+.scenario-impact .impact-caution { color:#8d4308; }
+.scenario-impact .impact-node { padding:9px 0; display:flex; align-items:baseline; flex-wrap:wrap; gap:5px 12px; border-bottom:1px solid var(--line); }
+.scenario-impact .impact-node strong { max-width:100%; }
