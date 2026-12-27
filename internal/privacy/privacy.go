@@ -7,7 +7,9 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/persona"
@@ -25,6 +27,12 @@ var (
 // seen over SSH, HTTP or a lure protocol joins one chain.
 func CredentialRef(key, credentialID string) string {
 	return Digest(key, "credential:"+credentialID, 32)
+}
+
+// HTTPGroup identifies a half-hour window of observations for the same
+// source and User-Agent. It is a pseudonym, never an access credential.
+func HTTPGroup(key, peer, userAgent string, at time.Time) string {
+	return Digest(key, "http:"+peer+":"+userAgent+":"+strconv.FormatInt(at.Unix()/1800, 10), 64)
 }
 
 func Digest(key, value string, length int) string {

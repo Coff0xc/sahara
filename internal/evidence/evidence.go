@@ -27,9 +27,35 @@ var (
 )
 
 func Redact(value string) string {
+	return clip(redactText(value), 2048)
+}
+
+func redactText(value string) string {
 	value = credentialPattern.ReplaceAllString(value, `${1}${2}[redacted]`)
 	value = urlCredentialPattern.ReplaceAllString(value, `${1}[redacted]@`)
-	return clip(value, 2048)
+	return value
+}
+
+const (
+	captureClipped = " [capture text clipped]"
+	captureChecked = " [capture bounds checked]"
+)
+
+// TerminalExtent describes clipping of an already redacted recording. Older
+// v2 captures didn't distinguish an unreported clip from an uncut field.
+func TerminalExtent(item model.Evidence) string {
+	switch {
+	case item.Terminal == nil:
+		return "absent"
+	case item.Terminal.MetadataOnly:
+		return "metadata_only"
+	case item.Terminal.OutputTruncated || strings.HasSuffix(item.Summary, captureClipped):
+		return "clipped"
+	case strings.HasSuffix(item.Summary, captureChecked):
+		return "checked"
+	default:
+		return "unknown"
+	}
 }
 
 func clip(value string, limit int) string {
@@ -79,10 +105,27 @@ func Capture(key, peer, protocol, summary, raw string, eventID uuid.UUID, sensor
 		version = 2
 		safeSummary = clip(safeSummary, 256)
 		copy := *terminal
-		copy.CWD = clip(Redact(copy.CWD), 256)
-		copy.Stdin = clip(Redact(copy.Stdin), 1024)
-		copy.Stdout = Redact(copy.Stdout)
-		copy.Stderr = Redact(copy.Stderr)
+		clipped := false
+		bound := func(text string, limit int) string {
+			clean := redactText(text)
+			bounded := clip(clean, limit)
+			if len(bounded) < len(clean) || !utf8.ValidString(clean) {
+				clipped = true
+			}
+			return bounded
+		}
+		copy.Stdout = bound(copy.Stdout, 2048)
+		copy.Stderr = bound(copy.Stderr, 2048)
+		copy.OutputTruncated = copy.OutputTruncated || clipped
+		copy.CWD = bound(copy.CWD, 256)
+		copy.Stdin = bound(copy.Stdin, 1024)
+		if !copy.MetadataOnly {
+			marker := captureChecked
+			if clipped || copy.OutputTruncated {
+				marker = captureClipped
+			}
+			safeSummary = clip(safeSummary, 256-len(marker)) + marker
+		}
 		safeTerminal = &copy
 	}
 	sum := sha256.Sum256([]byte(raw))
@@ -117,16 +160,17 @@ func marshalBounded(value model.Evidence) ([]byte, error) {
 	// Fernet adds 57 bytes plus PKCS#7 padding before base64. A 10687-byte
 	// JSON document fits the existing 14336-byte observation envelope.
 	const maximumJSON = 10687
-	const clipped = " [capture text clipped]"
+	const clipped = captureClipped
 	body, err := json.Marshal(value)
 	if err != nil || len(body) <= maximumJSON {
 		return body, err
 	}
-	value.Summary = clip(value.Summary, 2048-len(clipped)) + clipped
 	if value.Terminal != nil {
+		value.Summary = strings.TrimSuffix(strings.TrimSuffix(value.Summary, captureChecked), captureClipped)
 		copy := *value.Terminal
 		value.Terminal = &copy
 	}
+	value.Summary = clip(value.Summary, 2048-len(clipped)) + clipped
 	for {
 		body, err = json.Marshal(value)
 		if err != nil || len(body) <= maximumJSON {

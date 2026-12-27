@@ -8,6 +8,14 @@ type QueueUsage struct {
 	Lifecycle     QueueLane `json:"lifecycle"`
 	Refused       uint64    `json:"refused"`
 	ReplayFailure uint64    `json:"replay_failures"`
+	// Optional, negotiated, durable counters. Refused above remains the
+	// process-local metric exposed by older agents.
+	Admission *AdmissionCounters `json:"admission,omitempty"`
+}
+
+type AdmissionCounters struct {
+	TrackedSinceUS   int64  `json:"tracked_since_us"`
+	CapacityRefusals *int64 `json:"capacity_refusals"`
 }
 
 type QueueLane struct {
