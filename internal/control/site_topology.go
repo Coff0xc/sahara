@@ -80,7 +80,9 @@ func (s *Server) topologyService(nodeID, name string, version int, revoked bool,
 	}
 	if sample.Workflow != nil {
 		result.Capabilities = *sample.Workflow
-		if !sample.Workflow.Listening {
+		if sample.Workflow.Listening {
+			result.State, result.Reason = "ready", "reported_listener_ready"
+		} else {
 			result.State, result.Reason = "degraded", "reported_listener_unavailable"
 		}
 	}
@@ -105,7 +107,7 @@ func (s *Server) siteTopology(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	siteNodes := make([]topologyNode, 0, len(items))
-	byState := map[string]int{"reported": 0, "degraded": 0, "revoked": 0}
+	byState := map[string]int{"ready": 0, "reported": 0, "degraded": 0, "revoked": 0}
 	scenarios := make(map[string][]store.ScenarioAssignment)
 	for _, assignment := range assignments {
 		scenarios[assignment.NodeID] = append(scenarios[assignment.NodeID], assignment)
@@ -139,7 +141,7 @@ func (s *Server) siteTopology(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			if service.Required && !revoked && (service.State != "reported" || service.PolicyStatus != "matched" && service.PolicyStatus != "not_reported") {
+			if service.Required && !revoked && (service.State != "reported" && service.State != "ready" || service.PolicyStatus != "matched" && service.PolicyStatus != "not_reported") {
 				n.State = "degraded"
 			}
 			n.Services = append(n.Services, service)
@@ -149,7 +151,11 @@ func (s *Server) siteTopology(w http.ResponseWriter, r *http.Request) {
 		} else if n.Services[0].Policy != nil || n.Services[1].Policy != nil {
 			n.PolicyReport = "incomplete_or_mismatched"
 		}
-		if n.Services[0].State == "reported" {
+		if n.State != "degraded" && !revoked && n.PolicyReport == "matched" &&
+			n.Services[0].State == "ready" && n.Services[1].State == "ready" {
+			n.State = "ready"
+		}
+		if n.Services[0].State == "reported" || n.Services[0].State == "ready" {
 			protocol := s.protocolHealth(id, version, now)
 			if protocol.State == "fresh" && protocol.Summary != nil {
 				summary := protocol.Summary
@@ -186,7 +192,15 @@ func (s *Server) siteTopology(w http.ResponseWriter, r *http.Request) {
 		api.Error(w, http.StatusServiceUnavailable, "service_account_registry_unavailable")
 		return
 	}
+	receipts, auditVerified, err := s.fleetEnrollmentReceipts(r.Context(), now)
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
 	state := "empty"
+	if byState["ready"] > 0 {
+		state = "ready"
+	}
 	if byState["reported"] > 0 {
 		state = "reported"
 	}
@@ -199,6 +213,6 @@ func (s *Server) siteTopology(w http.ResponseWriter, r *http.Request) {
 	api.JSON(w, http.StatusOK, map[string]any{
 		"generated_at": now.Unix(), "observation_scope": "current_control_center",
 		"sites":            []map[string]any{{"id": "current", "state": state, "node_counts": byState, "nodes": siteNodes}},
-		"service_accounts": accounts, "operator_sso_required": s.Config.RequireOperatorOIDC,
+		"service_accounts": accounts, "fleet_enrollments": receipts, "fleet_enrollments_audit_verified": auditVerified, "operator_sso_required": s.Config.RequireOperatorOIDC,
 	})
 }
