@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-%%style%%'; script-src 'sha256-%%script%%'; base-uri 'none'; form-action 'none'">
+<title>Sahara · 产品能力核对</title>
+<style>
+:root{--bg:#f4f6f6;--card:#fff;--ink:#152d32;--muted:#4b626b;--line:#d6dfdf;--main:#086654;--soft:#eaf4f1;--gap:#f5f7f8;--good:#075947;--part:#825200;--trial:#514099;--missing:#9d3034}
+*{box-sizing:border-box}
+html{font:16px/1.65 system-ui,"Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink)}
+body{margin:0}
+main,.hero{max-width:1320px;padding:0 32px;margin:auto}
+a{color:var(--main);text-decoration-thickness:1px;text-underline-offset:4px;overflow-wrap:anywhere}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #d98a12;outline-offset:3px}
+h1,h2,h3,p{margin:0}
+p+p{margin-top:8px}
+h1{font-size:clamp(1.65rem,4vw,2.35rem);letter-spacing:.02em;line-height:1.28;margin:14px 0}
+h2{font-size:1.25rem;margin-bottom:10px}
+h3{font-size:1rem;margin:22px 0 6px}
+p,summary,li,code,header,h2,footer,.context{overflow-wrap:anywhere}
+code{font: .9em/1.6 ui-monospace,Consolas,monospace}
+.banner{background:#0a343b;color:#f1fffd;padding:27px 0 32px}
+nav,.meta,article header,footer,.countbar{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+nav{margin-bottom:24px;font-size:.88rem}
+nav a{color:#c1ede1}
+.brand{font:700 1.1rem ui-monospace,monospace;letter-spacing:.16em;margin-right:auto}
+.brand:before{content:"";display:inline-block;width:12px;height:12px;transform:rotate(45deg);background:#f4c580;margin-right:13px}
+.context{color:#b4d7d6;font-size:.92rem}
+.hero .meta{color:#d5efec;justify-content:space-between;border-top:1px solid #427077;margin-top:20px;padding-top:15px}
+.hero .meta code{font-size:.76rem}
+.status{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:22px 0 14px}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);padding:8px 12px;border-radius:9px;min-width:0}
+button,summary,select{cursor:pointer}
+button:hover,select:hover{border-color:var(--main)}
+button{font-weight:600;color:var(--main)}
+button[aria-pressed="true"]{border-color:var(--main);box-shadow:0 0 0 2px var(--main);background:var(--soft)}
+.status button{display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap;padding:14px 18px}
+.status strong{font-size:1.65rem;font-weight:650;font-variant-numeric:tabular-nums}
+.t0,[data-filter="0"],.pass{color:var(--good)}
+.t1,[data-filter="1"],.skip{color:var(--part)}
+.t2,[data-filter="2"]{color:var(--trial)}
+.t3,[data-filter="3"]{color:var(--missing)}
+.note,.policy,article header,footer,.countbar,.papers span{color:var(--muted);font-size:.89rem}
+.policy{margin:4px 0 18px}
+.tools{display:grid;grid-template-columns:1.2fr .95fr 1fr 1fr auto;gap:12px;align-items:end;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:16px}
+.tools label{min-width:0;color:var(--muted);font-size:.85rem;font-weight:600}
+.tools input,.tools select{min-height:44px;margin-top:5px;font-size:1rem;font-weight:400;width:100%;color:var(--ink)}
+.tools button{min-height:44px}
+.countbar{justify-content:space-between;margin:18px 0}
+.countbar button{font-size:.86rem}
+#records:disabled{opacity:.78;cursor:default}
+#total{font-weight:600}
+#cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;padding-bottom:50px}
+article{padding:20px 21px 4px;border-radius:12px;background:var(--card);border:1px solid var(--line);scroll-margin-top:20px}
+article:target{box-shadow:inset 0 0 0 2px var(--main)}
+article header{justify-content:space-between;margin-bottom:10px}
+.tag{display:inline-block;font-weight:700}
+.tag:before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;background:currentColor;margin-right:6px}
+.gap{margin:14px 0 12px;padding:13px 15px;border-radius:9px;background:var(--gap)}
+.gap h3{margin:0 0 5px;color:var(--muted);font-size:.9rem}
+details{border-top:1px solid var(--line)}
+summary{padding:14px 0;font-size:.92rem;color:var(--main);font-weight:650}
+summary span+span{float:right;color:var(--muted);font-size:.85rem;font-weight:500}
+summary:after{display:block;clear:both;content:""}
+.inner{padding-top:3px}
+.inner>h3:first-child{margin-top:0}
+ul{list-style:none;padding:0;margin:0}
+.tests>li{font-size:.92rem;padding:10px 0;border-bottom:1px solid var(--line)}
+.chips,.papers{display:flex;gap:5px 10px;flex-wrap:wrap}
+.chips{font-size:.82rem;margin-top:5px}
+.absent{color:var(--muted)}
+.papers{margin:10px 0 0;font-size:.9rem}
+.gate{padding:14px;background:var(--soft);border-radius:9px;margin-bottom:12px;overflow-wrap:anywhere}
+.gate p{margin-top:6px;font-size:.94rem}
+footer{justify-content:space-between;margin:16px 0}
+#empty{border:1px solid var(--line);background:var(--card);border-radius:12px;text-align:center;padding:32px 12px;margin-bottom:30px}
+[hidden]{display:none!important}
+@media(max-width:1040px){.tools{grid-template-columns:1fr 1fr}.tools button{grid-column:1/-1}.status{gap:10px}.status button{padding:10px 12px}}
+@media(max-width:800px){main,.hero{padding:0 18px}#cards{grid-template-columns:minmax(0,1fr)}.status{grid-template-columns:repeat(2,minmax(0,1fr))}.brand{flex-basis:100%}nav{margin-bottom:12px}.banner{padding-top:20px}.hero .meta{font-size:.9rem}}
+@media(max-width:540px){main,.hero{padding:0 12px}.tools{grid-template-columns:minmax(0,1fr);padding:12px;gap:8px}.status button{font-size:.92rem;padding:10px}.status strong{font-size:1.35rem}article{padding:15px 14px 3px}.gap{padding:11px}.countbar{gap:6px}.countbar button{padding:6px 9px}summary span+span{display:block;float:none;margin-top:3px}}
+@media(prefers-color-scheme:dark){:root{--bg:#10252b;--card:#17323a;--ink:#e8f6f6;--muted:#b2c7cd;--line:#38575e;--main:#8ee3cc;--soft:#193e42;--gap:#122930;--good:#8ee3cc;--part:#f3c077;--trial:#ceb6ff;--missing:#ffaaaa}}
+@media print{html{font-size:11pt}body,.banner{background:white;color:black}.hero *{color:black!important}main,.hero{padding:0}nav,.tools,.countbar button,.permalink{display:none}#cards{display:block}article{margin-top:12px;break-inside:avoid}a{color:inherit}}
+</style>
+</head>
+<body>
+<div class="banner"><div class="hero">
+<nav aria-label="本地资料"><strong class="brand">SAHARA</strong>@@ROADMAP@@@@RESEARCH@@</nav>
+<div class="context">产品研发　/　能力清单</div>
+<h1>哪些功能已能使用，哪些还要补齐？</h1>
+<p>按原始八组需求核对实现范围、测试和下一步验收。可点击下方数量筛选。</p>
+<div class="meta"><span>@@DESCRIPTION@@</span>@@HASH@@</div>
+</div></div>
+<main>
+<div class="status" role="group" aria-label="按实现程度筛选">@@CHIPS@@</div>
+<div class="policy"><p>“已有实现”指下列范围内有可用流程。部分实现仍缺关键步骤，试验能力仅供隔离环境使用。以上均未取得正式生产验收。</p>
+<p>@@PROOF@@ 用例通过只说明所测行为。论文链接说明设计依据，不能代替产品测试。</p></div>
+<div class="tools" role="search" aria-label="搜索和筛选">
+<label>搜索<input type="search" id="query" placeholder="功能、缺口、论文编号或测试名" autocomplete="off"></label>
+<label>需求类别<select id="section"><option value="">全部类别</option>@@SECTIONS@@</select></label>
+<label>工程任务<select id="task"><option value="">全部任务</option>@@TASKS@@</select></label>
+<label>所列测试<select id="records" @@DISABLED@@><option value="">全部记录</option>@@RECORDS@@</select></label>
+<button type="button" id="reset">清空筛选</button>
+</div>
+<div class="countbar"><span id="total" role="status" aria-live="polite">共 85 项</span><button type="button" id="toggle">展开当前结果</button></div>
+<noscript>浏览器未启用脚本。仍可逐项展开阅读。</noscript>
+<div id="empty" hidden>没有匹配项。请减少关键词或清空筛选。</div>
+<div id="cards">@@CARDS@@</div>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const chips=[...document.querySelectorAll('[data-filter]')];
+const rows=[...document.querySelectorAll('article')].map(node=>({
+  node,detail:node.querySelector('details'),words:node.textContent.toLowerCase(),tasks:node.dataset.tasks.split(' ')
+}));
+let state='';
+function clear(){
+  state='';
+  for(const id of ['query','section','task','records']) $(id).value='';
+}
+function redraw(){
+  const words=$('query').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const section=$('section').value, task=$('task').value;
+  const [platform,record]=$('records').value.split('-');
+  for(const chip of chips) chip.setAttribute('aria-pressed',String(state===chip.dataset.filter));
+  let count=0;
+  for(const row of rows){
+    const v=row.node.dataset;
+    row.node.hidden=!!((state&&state!==v.state)||(section&&section!==v.section)||
+      (task&&!row.tasks.includes(task))||(platform&&v[platform]!==record)||
+      !words.every(w=>row.words.includes(w)));
+    if(!row.node.hidden)count++;
+  }
+  $('total').textContent='显示 '+count+' / '+rows.length+' 项';
+  $('empty').hidden=count!==0;
+  $('toggle').disabled=!count;
+  toggleLabel();
+}
+function toggleLabel(){
+  const all=rows.every(r=>r.node.hidden||r.detail.open);
+  $('toggle').textContent=all&&!$('toggle').disabled?'收起当前结果':'展开当前结果';
+}
+function locate(){
+  const hit=rows.find(r=>r.node.id===location.hash.slice(1));
+  if(!hit)return;
+  if(hit.node.hidden){clear();redraw();}
+  hit.detail.open=true;
+  hit.node.scrollIntoView({block:'start'});
+}
+for(const chip of chips) chip.onclick=()=>{
+  state=state===chip.dataset.filter?'':chip.dataset.filter;
+  redraw();
+};
+for(const id of ['section','task','records']) $(id).addEventListener('change',redraw);
+$('query').addEventListener('input',redraw);
+$('reset').onclick=()=>{clear();redraw();$('query').focus();};
+$('toggle').onclick=()=>{
+  const open=rows.some(r=>!r.node.hidden&&!r.detail.open);
+  rows.forEach(r=>{if(!r.node.hidden)r.detail.open=open;});
+  toggleLabel();
+};
+rows.forEach(r=>r.detail.addEventListener('toggle',toggleLabel));
+window.addEventListener('hashchange',locate);
+redraw();
+locate();
+</script>
+</body>
+</html>
