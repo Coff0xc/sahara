@@ -7,8 +7,9 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import sys
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -24,7 +25,20 @@ from sahara.models import Observation
 from sahara.store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
-GO_INTEGRATION_SCHEMA = 22
+GO_INTEGRATION_SCHEMA = 23
+
+
+@pytest.fixture(autouse=True)
+def private_sqlite_files():
+    """Python SQLite inherits the caller's umask. Do not change existing files."""
+    if os.name == "nt":
+        yield
+        return
+    previous = os.umask(0o077)
+    try:
+        yield
+    finally:
+        os.umask(previous)
 
 
 @pytest.fixture(scope="module")
@@ -44,7 +58,11 @@ def go_binary(tmp_path_factory):
 
 def environment(settings, **changes):
     values = {key: value for key, value in os.environ.items() if not key.startswith("TRAP_")}
+    # Children run in fresh empty directories. Prefer this repository's
+    # retained Python version even if a different package is installed.
+    python_path = (str(ROOT / "src"), values.get("PYTHONPATH", ""))
     values.update(
+        PYTHONPATH=os.pathsep.join(filter(None, python_path)),
         TRAP_STATE_DIR=str(settings.state_dir),
         TRAP_ADMIN_TOKEN=settings.admin_token.get_secret_value(),
         TRAP_SENSOR_TOKEN=settings.sensor_token.get_secret_value(),
@@ -69,8 +87,84 @@ def run(binary, directory, env, *args, check=True):
         env=env,
         check=check,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=30,
+    )
+
+
+def rejected(binary, directory, env, reason, *args):
+    result = run(binary, directory, env, *args, check=False)
+    if result.returncode != 1 or reason not in result.stderr:
+        pytest.fail(f"expected controlled rejection during {args[0]}")
+
+
+@contextmanager
+def checkpoint(path):
+    """No writer or committed sidecars are allowed for this fixture comparison."""
+    wal = path.with_name(path.name + "-wal")
+    assert not wal.exists() or wal.stat().st_size == 0
+    assert not path.with_name(path.name + "-journal").exists()
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        yield db
+
+
+def compare_python_rows(source, restored):
+    # Query only the twelve tables in the retained schema 2 code. Some have
+    # additional columns after migration. Never log row values or key material.
+    with checkpoint(source) as old, checkpoint(restored) as new:
+        new.row_factory = sqlite3.Row
+        for query in (
+            "SELECT * FROM sessions ORDER BY id",
+            "SELECT * FROM events ORDER BY id",
+            "SELECT * FROM requests ORDER BY event_id",
+            "SELECT * FROM policy ORDER BY id",
+            "SELECT * FROM audit ORDER BY id",
+            "SELECT * FROM budget ORDER BY day, session_id",
+            "SELECT * FROM sensors ORDER BY id",
+            "SELECT * FROM nodes ORDER BY id",
+            "SELECT * FROM node_policies ORDER BY node_id",
+            "SELECT * FROM event_evidence ORDER BY event_id",
+            "SELECT * FROM alerts ORDER BY id",
+            "SELECT * FROM containment ORDER BY session_id",
+        ):
+            rows = old.execute(query)
+            fields = [column[0] for column in rows.description]
+            migrated = [tuple(row[field] for field in fields) for row in new.execute(query)]
+            if rows.fetchall() != migrated:
+                pytest.fail(f"legacy data changed in {query.split()[3]}")
+
+
+def verify_migrated_report(settings, expected, received):
+    assert received.status_code == 200
+    report = received.json()
+    assert verify_report(settings.audit_key.get_secret_value().encode(), report)
+    original = expected["payload"]["events"][0]
+    item = report["payload"]["events"][0]
+    for field in ("id", "seq", "node_id", "target", "method", "state", "score"):
+        if original[field] != item[field]:
+            pytest.fail("legacy event mismatch")
+    for field in ("event_id", "sensor_id", "protocol", "input_sha256"):
+        if original["observation"][field] != item["observation"][field]:
+            pytest.fail("legacy evidence mismatch")
+
+
+def verify_isolated_failure(binary, directory, env, migration, stream):
+    # The audit chain can still verify if an encrypted observation is
+    # damaged. Exercise this gate on a disposable second restore only.
+    rehearsal = directory / "damaged-rehearsal"
+    database = rehearsal / "control.db"
+    isolated = env | {"TRAP_STATE_DIR": str(rehearsal)}
+    run(binary, directory, isolated, "restore", "--state-dir", str(rehearsal), str(migration))
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("SELECT uuid FROM siem_stream").fetchone()[0] != stream
+        assert db.execute("UPDATE event_evidence SET sealed='damaged'").rowcount == 1
+        db.commit()
+    run(binary, directory, isolated, "verify-audit")
+    rejected(
+        binary, directory, isolated, "restored encrypted evidence did not verify",
+        "control-recovery-verify", "--database", str(database),
     )
 
 
@@ -158,6 +252,14 @@ def test_python_schema2_data_credentials_evidence_audit_and_rollback(
     settings,
     tmp_path,
 ):
+    source = tmp_path / "python-v2"
+    settings = settings.model_copy(update={"state_dir": source})
+    env = environment(settings)
+    backup = tmp_path / "backup" / "before-go.db"
+    migration = tmp_path / "migration" / "python.db"
+    target = tmp_path / "new center"
+    for directory in (source, backup.parent, migration.parent):
+        run(go_binary, tmp_path, env, "private-dir", "create", "--dir", str(directory))
     headers = {"Authorization": "Bearer " + settings.admin_token.get_secret_value()}
     with TestClient(create_control(settings)) as old:
         node = enroll(old, headers)
@@ -169,28 +271,84 @@ def test_python_schema2_data_credentials_evidence_audit_and_rollback(
         assert reply.status_code == 200
         session_id = reply.json()["session_id"]
         old_report = old.post(f"/api/v1/sessions/{session_id}/report", headers=headers).json()
-        backup = tmp_path / "before-go.db"
         old.app.state.store.backup(backup)
         old_overview = old.get("/api/v1/overview", headers=headers).json()
+    # Preserve the native rollback snapshot. Use the original CLI to take
+    # the final, stopped checkpoint in a separate private directory.
+    rollback_bytes = backup.read_bytes()
+    run(sys.executable, tmp_path, env, "-m", "sahara", "verify-audit")
+    run(sys.executable, tmp_path, env, "-m", "sahara", "backup", str(migration))
+    migration_bytes = migration.read_bytes()
     report_path = tmp_path / "python-report.json"
     report_path.write_text(json.dumps(old_report), encoding="utf-8")
-    env = environment(settings)
     metadata = json.loads(run(go_binary, tmp_path, env, "version", "--json").stdout)
     assert metadata["control_schema"] == GO_INTEGRATION_SCHEMA
     run(go_binary, tmp_path, env, "verify-report", str(report_path))
+    original_db = source / "control.db"
+    baseline = original_db.read_bytes()
+    with checkpoint(original_db) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+        audit_count = db.execute("SELECT COUNT(*) FROM audit").fetchone()[0]
+        assert audit_count > 0
+    compare_python_rows(original_db, backup)
+    compare_python_rows(original_db, migration)
+
+    def preserved():
+        for path, expected in (
+            (original_db, baseline),
+            (backup, rollback_bytes),
+            (migration, migration_bytes),
+        ):
+            if path.read_bytes() != expected:
+                pytest.fail("schema 2 source or native snapshot was modified")
+            with checkpoint(path) as db:
+                assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+
     run(go_binary, tmp_path, env, "verify-audit")
-    with sqlite3.connect(settings.state_dir / "control.db") as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == metadata["control_schema"]
-        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
-        assert {
-            "workflow_handoff_revocations",
-            "investigation_cases",
-            "investigation_case_reviews",
-            "investigation_case_advisories",
-            "investigation_case_advisory_events",
-            "investigation_case_advisory_evidence",
-            "investigation_case_advisory_reviews",
-        } <= tables
+    preserved()
+    rejected(
+        go_binary, tmp_path, env, "control schema is incompatible",
+        "serve", "control", "--host", "127.0.0.1", "--port", str(free_port()),
+    )
+    preserved()
+
+    failed = tmp_path / "wrong-key"
+    rejected(
+        go_binary, tmp_path, env | {"TRAP_AUDIT_KEY": "e" * 48},
+        "restored audit chain does not verify",
+        "restore", "--state-dir", str(failed), str(migration),
+    )
+    assert not (failed / "control.db").exists()
+    preserved()
+    # Only restore may migrate this copy. Use a different directory from
+    # both the original center and the failed restore, then check offline.
+    env = environment(settings, TRAP_STATE_DIR=str(target))
+    run(go_binary, tmp_path, env, "private-dir", "create", "--dir", str(target))
+    run(go_binary, tmp_path, env, "restore", "--state-dir", str(target), str(migration))
+    database = target / "control.db"
+    compare_python_rows(original_db, database)
+    with checkpoint(database) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == GO_INTEGRATION_SCHEMA
+        stream = db.execute("SELECT uuid FROM siem_stream").fetchone()[0]
+        assert stream
+        assert db.execute("SELECT kind,source_id FROM siem_offsets").fetchall() == [
+            ("interaction", str(original.event_id))
+        ]
+    rejected(
+        go_binary, tmp_path, env, "restore destination must be empty",
+        "restore", "--state-dir", str(target), str(migration),
+    )
+    compare_python_rows(original_db, database)
+    recovery_command = ("control-recovery-verify", "--database", str(database))
+    verified = json.loads(run(go_binary, tmp_path, env, *recovery_command).stdout)
+    run(go_binary, tmp_path, env, "verify-audit", "--state-dir", str(target))
+    run(go_binary, tmp_path, env, "verify-report", "--state-dir", str(target), str(report_path))
+    assert verified["schema"] == GO_INTEGRATION_SCHEMA
+    assert verified["audit_key_exercised"] is True
+    assert verified["audit_entries"] == audit_count
+    assert verified["retained_events"] == verified["encrypted_evidence"] == 1
+    verify_isolated_failure(go_binary, tmp_path, env, migration, stream)
+    preserved()
     port = free_port()
     with (
         service(go_binary, tmp_path, env, "control", port),
@@ -200,6 +358,24 @@ def test_python_schema2_data_credentials_evidence_audit_and_rollback(
             timeout=10,
         ) as current,
     ):
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            assert db.execute("PRAGMA user_version").fetchone()[0] == metadata["control_schema"]
+            tables = {
+                row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")
+            }
+            assert {
+                "workflow_handoff_revocations",
+                "investigation_cases",
+                "investigation_case_reviews",
+                "investigation_case_advisories",
+                "investigation_case_advisory_events",
+                "investigation_case_advisory_evidence",
+                "investigation_case_advisory_reviews",
+                "investigation_case_assignments",
+                "investigation_case_assignment_history",
+                "evidence_access_requests",
+            } <= tables
+        run(go_binary, tmp_path, env, "verify-audit")
         assert current.get("/internal/v1/policy", headers=auth).status_code == 200
         overview = current.get("/api/v1/overview", headers=headers).json()
         expected_new = {
@@ -223,6 +399,11 @@ def test_python_schema2_data_credentials_evidence_audit_and_rollback(
         }
         for field in ("states", "protocols", "timeline", "sensors"):
             assert overview[field] == old_overview[field]
+        verify_migrated_report(
+            settings,
+            old_report,
+            current.post(f"/api/v1/sessions/{session_id}/report", headers=headers),
+        )
         replay = current.post(
             "/internal/v1/interact", headers=auth, json=original.model_dump(mode="json")
         )
@@ -259,17 +440,30 @@ def test_python_schema2_data_credentials_evidence_audit_and_rollback(
             == 200
         )
         assert current.get("/internal/v1/policy", headers=auth).status_code == 401
+    preserved()
+    checked = json.loads(run(go_binary, tmp_path, env, *recovery_command).stdout)
+    assert checked["retained_events"] == checked["encrypted_evidence"] == 2
+    assert checked["audit_entries"] > audit_count
     with pytest.raises(RuntimeError, match="Unsupported database schema"):
-        Store(settings.state_dir / "control.db", settings.audit_key.get_secret_value()).initialize()
+        Store(database, settings.audit_key.get_secret_value()).initialize()
+    # Python receives the preserved native snapshot, never the new center.
     rollback = tmp_path / "rollback"
-    rollback.mkdir()
-    with sqlite3.connect(backup) as source, sqlite3.connect(rollback / "control.db") as target:
-        source.backup(target)
     rolled = settings.model_copy(update={"state_dir": rollback})
+    old_env = environment(rolled)
+    run(go_binary, tmp_path, old_env, "private-dir", "create", "--dir", str(rollback))
+    run(sys.executable, tmp_path, old_env, "-m", "sahara", "restore", str(backup))
+    run(sys.executable, tmp_path, old_env, "-m", "sahara", "verify-audit")
+    compare_python_rows(original_db, rollback / "control.db")
     with TestClient(create_control(rolled)) as old:
         assert old.get("/internal/v1/policy", headers=auth).status_code == 200
         assert old.get("/api/v1/audit", headers=headers).json()["valid"]
-        assert old.post(f"/api/v1/sessions/{session_id}/report", headers=headers).status_code == 200
+        verify_migrated_report(
+            settings,
+            old_report,
+            old.post(f"/api/v1/sessions/{session_id}/report", headers=headers),
+        )
+        assert old.get(f"/api/v1/sessions/{ssh_id}", headers=headers).status_code == 404
+    preserved()
 
 
 def test_go_terminal_delivers_python_outbox_to_python_center(
