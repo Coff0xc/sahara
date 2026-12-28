@@ -103,7 +103,23 @@ func TestProtocolHealthRegisteredLoopback(t *testing.T) {
 	if err := v.Synchronize(ctx); err != nil {
 		t.Fatal(err)
 	}
-	h := diagnostic(t, f).Readings.Nodes["edge-01"]
+	diagnostics := diagnostic(t, f)
+	if diagnostics.ProtocolCatalog.Version != 1 || diagnostics.ProtocolCatalog.Release != Version {
+		t.Fatal("protocol catalog version missing")
+	}
+	capabilities := map[string]bool{}
+	for _, capability := range diagnostics.ProtocolCatalog.Services {
+		if capabilities[capability.Protocol] || len(capability.Versions) == 0 || len(capability.Config) == 0 || len(capability.Operations) == 0 || len(capability.Clients) == 0 || capability.Observation == "" || capability.Boundary == "" || capability.Source == "" {
+			t.Fatalf("incomplete protocol capability: %s", capability.Protocol)
+		}
+		capabilities[capability.Protocol] = true
+	}
+	for _, protocol := range []string{"http", "ssh", "mcp", "redis", "mysql", "ftp", "smtp", "status", "telnet"} {
+		if !capabilities[protocol] {
+			t.Fatalf("missing protocol capability: %s", protocol)
+		}
+	}
+	h := diagnostics.Readings.Nodes["edge-01"]
 	if h.ProtocolHealth == nil || h.ProtocolHealth.State != "fresh" || !h.ProtocolHealth.Summary.Valid() || h.Registration != 1 || len(h.ListenerTraffic["http"].Listeners) != 7 {
 		t.Fatal("fresh protocol health with pilot and traffic required")
 	}
@@ -167,7 +183,7 @@ func TestProtocolHealthRegisteredLoopback(t *testing.T) {
 	}
 	for _, path := range []string{"/api/v1/health", "/metrics", "/healthz", "/readyz"} {
 		w := f.request(t, "GET", path, f.node, nil)
-		if strings.Contains(w.Body.String(), "protocol_health") || strings.Contains(w.Body.String(), "sahara_protocol_") {
+		if strings.Contains(w.Body.String(), "protocol_catalog") || strings.Contains(w.Body.String(), "protocol_health") || strings.Contains(w.Body.String(), "sahara_protocol_") {
 			t.Fatal("protocol health outside administration", path)
 		}
 	}

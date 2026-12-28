@@ -1,0 +1,62 @@
+package control
+
+// ProtocolCatalog describes the installed server implementation. A catalog
+// entry is a support boundary, while a heartbeat is a process observation.
+// The two versions evolve independently, including for older node releases.
+type protocolCatalog struct {
+	Version  int                  `json:"version"`
+	Release  string               `json:"release"`
+	Services []protocolCapability `json:"services"`
+}
+
+type protocolCapability struct {
+	Protocol    string   `json:"protocol"`
+	Versions    []string `json:"versions"`
+	Config      []string `json:"config"`
+	Operations  []string `json:"operations"`
+	Clients     []string `json:"client_regressions"`
+	Boundary    string   `json:"boundary"`
+	Observation string   `json:"observation"`
+	Source      string   `json:"state_source"`
+}
+
+func currentProtocolCatalog() protocolCatalog {
+	return protocolCatalog{Version: 1, Release: Version, Services: []protocolCapability{
+		{"http", []string{"HTTP/1.1", "HTTPS (optional)"}, []string{"TRAP_HTTP_PORT"},
+			[]string{"synthetic portal", "public asset GET/HEAD", "ETag", "single range"},
+			[]string{"Go net/http: TestHTTPPublicAssetsETagAndSingleRanges", "Go net/http: TestDeviceHandoffLoopbackClients"},
+			"Synthetic routes; single range only", "Listener traffic and application observations", "listener:http"},
+		{"ssh", []string{"SSH-2"}, []string{"TRAP_SSH_PORT"},
+			[]string{"virtual filesystem", "exec", "PTY", "read-only workflows"},
+			[]string{"Go x/crypto/ssh: TestSSHPTYRealClientInput", "Paramiko (optional): TestSSHParamikoLoopback"},
+			"Virtual commands and bounded terminal modes", "Listener traffic and terminal lifecycle", "listener:ssh"},
+		{"mcp", []string{"2025-11-25", "2026-07-28"}, []string{"TRAP_HTTP_PORT", "TRAP_MCP_ENABLED"},
+			[]string{"resource discovery and reads", "prompts", "subscriptions", "synthetic tools (session endpoint)"},
+			[]string{"MCP SDK: TestMCPResourceFeedSDK", "MCP SDK: TestMCPReadOnlySDK"},
+			"Read-only endpoint has no tools; shared HTTP listener", "RPC, sessions, feeds and admission counters", "protocol:mcp"},
+		{"redis", []string{"RESP2", "RESP3"}, []string{"TRAP_REDIS_PORT"},
+			[]string{"database 0", "fixed synthetic keys", "bounded collection reads"},
+			[]string{"go-redis/v9 v9.11.0 (optional): TestLowInteractionClients", "TestRedisCatalogConnection"},
+			"Fixed synthetic snapshot; no write operations", "Process connection and command counters", "protocol:redis"},
+		{"mysql", []string{"MySQL protocol 4.1"}, []string{"TRAP_MYSQL_PORT"},
+			[]string{"demo database", "synthetic table metadata", "fixed read-only queries"},
+			[]string{"go-sql-driver/mysql v1.10.0 (optional): TestLowInteractionClients", "TestMySQLCatalogConnection"},
+			"Fixed query subset; no arbitrary SQL, prepared statements or writes", "Process connection and command counters", "protocol:mysql"},
+		{"ftp", []string{"FTP control channel"}, []string{"TRAP_FTP_PORT"},
+			[]string{"virtual directory navigation", "current path"},
+			[]string{"Python ftplib (optional): TestLowInteractionClients", "TestFTPAnonymousVirtualDirectory"},
+			"No data channel or filesystem transfer", "Process connection and command counters", "protocol:ftp"},
+		{"smtp", []string{"SMTP", "STARTTLS (optional)"}, []string{"TRAP_SMTP_PORT", "TRAP_SMTP_STARTTLS_ENABLED"},
+			[]string{"greeting", "capabilities", "reset", "quit"},
+			[]string{"Python smtplib (optional): TestLowInteractionClients", "Go net/smtp: TestSMTPStartTLSClient"},
+			"Control dialogue only; no mail delivery; TLS counters local", "Process connection and command counters", "protocol:smtp"},
+		{"telnet", []string{"Telnet", "status template v1/v2"}, []string{"TRAP_TELNET_PORT", "TRAP_STATUS_TEMPLATE_FILE"},
+			[]string{"negotiation", "synthetic catalog, status and navigation"},
+			[]string{"Python telnetlib (optional): TestTelnetRealClients", "TestStatusV2RealClients"},
+			"Bounded status dialogue", "Process command and navigation counters", "protocol:telnet"},
+		{"status", []string{"status template v1/v2"}, []string{"TRAP_STATUS_PORT", "TRAP_STATUS_TEMPLATE_FILE"},
+			[]string{"synthetic catalog, status and navigation"},
+			[]string{"TestStatusV2RealClients"},
+			"Bounded declarative status dialogue", "Process command and navigation counters", "protocol:status"},
+	}}
+}
