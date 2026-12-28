@@ -60,6 +60,7 @@ var publicTopics = []helpTopic{
 	{"directory-review", "人员与权限", "Access and audit", "directory-review.zh-CN.md", "离线核对目录清单与操作员授权", "Reconcile a directory export with operator grants offline"},
 	{"operator", "人员与权限", "Access and audit", "operator-access.zh-CN.md", "管理操作员、角色、登录资格和授权历史", "Manage operators, roles, enrollment and access history"},
 	{"service-account", "人员与权限", "Access and audit", "service-accounts.zh-CN.md", "管理监控或 SIEM 服务账号", "Manage monitoring and SIEM service accounts"},
+	{"backup-wizard", "备份与升级", "Backup and upgrade", "site-snapshots.zh-CN.md", "引导完成停机备份、核验和试恢复", "Walk through a stopped-site backup or recovery rehearsal"},
 	{"verify-audit", "人员与权限", "Access and audit", "recovery-operations.md", "只读复核已有主库的审计链", "Review the existing database audit chain"},
 	{"access-baseline", "人员与权限", "Access and audit", "access-baseline.zh-CN.md", "签收和复核灾备前后的授权状态", "Record and verify access before or after recovery"},
 	{"site-access-check", "人员与权限", "Access and audit", "site-access-check.zh-CN.md", "比较原站点、备份和已恢复副本的权限", "Compare access in a site, archive and restored copy"},
