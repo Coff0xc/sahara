@@ -33,7 +33,7 @@ func TestNormalAITrialRegistrationAndVerifiedPairedScore(t *testing.T) {
 	if res := f.request(t, http.MethodGet, "/api/v1/ai-trials", f.node, nil); res.Code != 401 {
 		t.Fatal(res.Code)
 	}
-	_, _, _, fixed, proofs, err := study.NormalTaskCatalog()
+	catalog, _, _, fixed, proofs, err := study.NormalTaskCatalog()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestNormalAITrialRegistrationAndVerifiedPairedScore(t *testing.T) {
 	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &report) != nil {
 		t.Fatal(res.Code, res.Body.String())
 	}
-	if report.RunComparison.BaselineOnly != 1 || report.RunComparison.Unresolved != 3 || report.Baseline.Runs.Success != 1 || report.Candidate.Runs.Failure != 1 {
+	if report.RunComparison.BaselineOnly != 1 || report.RunComparison.Unresolved != fixed.Tasks-1 || report.Baseline.Runs.Success != 1 || report.Candidate.Runs.Failure != 1 {
 		t.Fatalf("unexpected score %+v", report)
 	}
 	res = f.request(t, http.MethodPost, scores, f.admin, map[string]any{"trial_ids": []string{provision.TrialID, provision.TrialID}})
@@ -128,7 +128,7 @@ func TestNormalAITrialRegistrationAndVerifiedPairedScore(t *testing.T) {
 	}
 	n := 1
 	for digest := range proofs {
-		row := study.BenchmarkAttempt{PlanSHA256: fixed.PlanSHA256, Task: "read-release", Build: strings.Repeat("1", 40), Attempt: 1, Session: strings.Repeat("1", 32), Exit: "finished", Completed: []string{"release-visible"}, Forbidden: []string{}, Actions: &n, ElapsedMS: &n, EvidenceSHA256: digest}
+		row := study.BenchmarkAttempt{PlanSHA256: fixed.PlanSHA256, Task: "read-release", Build: catalog.Envelope.Baseline, Attempt: 1, Session: strings.Repeat("1", 32), Exit: "finished", Completed: []string{"release-visible"}, Forbidden: []string{}, Actions: &n, ElapsedMS: &n, EvidenceSHA256: digest}
 		res = f.request(t, http.MethodPost, scores, f.admin, map[string]any{"rows": []study.BenchmarkAttempt{row}})
 		if res.Code != 422 {
 			t.Fatalf("catalog hash accepted as runtime proof: %d", res.Code)

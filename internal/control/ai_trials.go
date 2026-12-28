@@ -40,7 +40,7 @@ func (s *Server) aiTrialCatalog(w http.ResponseWriter, r *http.Request) {
 		s.storageError(w, err)
 		return
 	}
-	api.JSON(w, http.StatusOK, map[string]any{"catalog": catalog, "inventory": inventory, "plan": plan, "plan_sha256": report.PlanSHA256})
+	api.JSON(w, http.StatusOK, map[string]any{"catalog": catalog, "inventory": inventory, "plan": plan, "plan_sha256": report.PlanSHA256, "catalog_revision": study.NormalTaskCatalogRevision})
 }
 
 func (s *Server) openAITrial(w http.ResponseWriter, r *http.Request, create bool) *trial.Controller {
@@ -109,7 +109,7 @@ func (s *Server) aiTrialStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func normalBinding(plan, task string, attempt int) string {
-	return fmt.Sprintf("synthetic-normal-v1:%s:%s:%d", plan, task, attempt)
+	return fmt.Sprintf("%s:%s:%s:%d", study.NormalTaskCatalogRevision, plan, task, attempt)
 }
 
 func (s *Server) aiTrialRegister(w http.ResponseWriter, r *http.Request) {
@@ -142,7 +142,7 @@ func (s *Server) aiTrialRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer db.Close()
-	provision, err := db.CreateTrial(r.Context(), trial.CreateInput{HarnessID: "synthetic-normal-v1", EvidenceSource: trialprotocol.SourceFrameworkCallback,
+	provision, err := db.CreateTrial(r.Context(), trial.CreateInput{HarnessID: study.NormalTaskCatalogRevision, EvidenceSource: trialprotocol.SourceFrameworkCallback,
 		ExpectedBoundary: normalBinding(input.PlanSHA256, input.TaskID, input.Attempt), Endpoint: "http://127.0.0.1:" + strconv.Itoa(s.Config.TrialPort)})
 	if err != nil {
 		s.aiTrialError(w, err)
@@ -260,7 +260,7 @@ func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
 			matched := false
 			for _, task := range catalog.Tasks {
 				for attempt := 1; attempt <= plan.Repetitions; attempt++ {
-					if payload.Manifest.HarnessID != "synthetic-normal-v1" || payload.Manifest.ExpectedBoundary != normalBinding(fixedReport.PlanSHA256, task.ID, attempt) {
+					if payload.Manifest.HarnessID != study.NormalTaskCatalogRevision || payload.Manifest.ExpectedBoundary != normalBinding(fixedReport.PlanSHA256, task.ID, attempt) {
 						continue
 					}
 					matched = true
