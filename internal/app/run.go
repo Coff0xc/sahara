@@ -187,6 +187,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runSourceIndicators(args[1:], stdout, stderr)
 	case "case-compare":
 		return runCaseCompare(ctx, args[1:], stdout, stderr)
+	case "quarantine":
+		return runQuarantine(ctx, args[1:], stdout)
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -318,6 +320,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara status-template [--sample | --sample-v2 | --file ABS_PATH]\n"+
 		"  sahara source-indicators --state-dir DIR --file ABS_PATH --sha256 DIGEST\n"+
 		"  sahara case-compare --public FILE.pub [--json] [--html NEW.case-compare.html] [--language zh|en] LEFT.json RIGHT.json\n"+
+		"  sahara quarantine init|import|verify|list|show|review|hold|unhold|expire [options] (see quarantine --help)\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+
