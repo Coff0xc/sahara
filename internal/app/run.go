@@ -320,6 +320,8 @@ func writeUsage(writer io.Writer) {
 		"  sahara serve terminal\n"+
 		"  sahara serve agent [--host 127.0.0.1] [--port PORT]\n"+
 		"  sahara serve access [--host 127.0.0.1] [--port 9082]\n"+
+		"  sahara serve local-dns [--port 15353]\n"+
+		"  sahara serve local-postgres [--port 15432]\n"+
 		"  sahara serve aidecoy --gateway FILE --state-dir DIR [--host HOST] [--port PORT]\n"+
 		"  sahara serve trial [--site SITE | --host 127.0.0.1 --port 9085]\n"+
 		"  sahara scenario synthesize --input FILE [--revision NUMBER]\n"+
@@ -463,6 +465,9 @@ func writeExclusiveFile(path string, body []byte) error {
 }
 
 func runServe(ctx context.Context, args []string, stderr io.Writer) error {
+	if len(args) > 0 && (args[0] == "local-dns" || args[0] == "local-postgres") {
+		return serveLocalProtocol(ctx, args[0], args[1:], stderr)
+	}
 	if len(args) > 0 && args[0] == "aidecoy" {
 		return serveAIDecoy(ctx, args[1:], stderr)
 	}
@@ -470,11 +475,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 		return serveAccess(ctx, args[1:], stderr)
 	}
 	if len(args) == 0 {
-		return errors.New("serve requires control, sensor, terminal, agent, publicai, gateway, trial, or access")
+		return errors.New("serve requires control, sensor, terminal, agent, publicai, gateway, trial, access, local-dns, or local-postgres")
 	}
 	role := args[0]
 	if role != "control" && role != "sensor" && role != "terminal" && role != "agent" && role != "publicai" && role != "gateway" && role != "trial" {
-		return errors.New("serve role must be control, sensor, terminal, agent, publicai, gateway, trial, or access")
+		return errors.New("serve role must be control, sensor, terminal, agent, publicai, gateway, trial, access, local-dns, or local-postgres")
 	}
 	flags := flag.NewFlagSet("serve "+role, flag.ContinueOnError)
 	flags.SetOutput(stderr)

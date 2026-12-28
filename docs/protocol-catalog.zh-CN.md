@@ -14,3 +14,14 @@ HTTP 采集器附带两项合成本机只读模型，用于检查正常 HTTP 客
 模型仅接受回环连接，接口范围为固定资源地址。文件内容为内置文本，云数据为内置清单。服务没有宿主文件操作、上传、共享协议或真实云资源管理能力。HTTP 监听器流量包含这些本机读取，请求不会产生访客调查事件。`/_sensor/healthz` 提供本机模型入口和版本信息。中心能力目录将本机模型的实时状态标为待本机核对。
 
 在仓库根目录运行 `go test ./internal/sensor -run '^TestNormalModelsLoopback$' -count=1 -v` 可启动临时回环服务，验证目录解析、缓存、HEAD、单段读取、正常拒绝和观测边界。
+
+## 独立本机协议模型
+
+两个独立命令运行时只绑定 IPv4 回环地址 `127.0.0.1`，使用固定合成数据，不需要站点配置、中心连接或数据库文件。终端按 Ctrl+C 停止服务。
+
+- `sahara serve local-dns --port 15353`。使用支持自定义端口的 DNS 客户端查询 `inventory.sahara.test.` 的 A 记录，将得到文档保留地址 `192.0.2.10`。其他名称返回否定结果。UDP 服务不递归、不转发，也不查询系统解析器。
+- `sahara serve local-postgres --port 15432`。使用 PostgreSQL 3.0 简单查询客户端连接 `127.0.0.1:15432`，数据库和用户名为 `demo`，本机模型不要求密码，关闭客户端 TLS。仅提供 `SELECT service, status FROM demo_inventory`，返回两行固定文本。每次会话最长五秒，最多八次查询，其余简单查询得到固定错误，其余协议操作结束连接。
+
+这些服务没有节点心跳，目录中的状态需在启动服务的本机核对。它们不会存储请求、收集密码或执行 SQL，不访问宿主数据库与网络服务。
+
+回归入口为 `go test ./internal/localproto -run '^TestDNSNormalResolver$'`。安装或已有缓存中备齐独立客户端依赖后，设置 `SAHARA_TEST_LOCAL_POSTGRES=1` 再运行 `go test ./internal/localproto -run '^TestPostgresNormalClient$' -v`，测试使用固定版本 `github.com/lib/pq v1.12.3`，仅连接临时回环端口。
