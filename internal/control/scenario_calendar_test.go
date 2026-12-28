@@ -57,8 +57,8 @@ func TestScenarioCalendarZonesAndSnapshots(t *testing.T) {
 			t.Fatal("placement did not follow calendar")
 		}
 		custom := f.request(t, "POST", path, f.admin, map[string]any{"spec": reply.Spec})
-		if custom.Code != 200 || strings.Contains(custom.Body.String(), "business_calendar") || strings.Contains(custom.Body.String(), "project_name") {
-			t.Fatal("reflected custom calendar", custom.Code)
+		if custom.Code != 200 || !strings.Contains(custom.Body.String(), "business_calendar") || strings.Contains(custom.Body.String(), "project_name") {
+			t.Fatal("custom calendar missing or spec reflected", custom.Code)
 		}
 	}
 	valid := *input.Calendar

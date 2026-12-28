@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/world"
 )
 
 func (s *Server) workflowCatalog(w http.ResponseWriter, r *http.Request) {
@@ -104,8 +106,17 @@ func (s *Server) previewScenarioWorkflow(w http.ResponseWriter, r *http.Request)
 		Template   *syntheticScenarioTemplate `json:"template,omitempty"`
 		Spec       json.RawMessage            `json:"spec,omitempty"`
 		Comparison *store.ScenarioComparison  `json:"comparison,omitempty"`
+		Inventory  *inventoryReview           `json:"inventory,omitempty"`
 	}
-	if !api.DecodeJSON(w, r, &input, scenario.MaxSpecBytes+1024) {
+	if !api.DecodeJSON(w, r, &input, 2*scenario.MaxSpecBytes+2048) {
+		return
+	}
+	if input.Inventory != nil {
+		if input.Template != nil || len(input.Spec) > 0 || input.Comparison != nil {
+			api.Error(w, 422, "validation_failed")
+			return
+		}
+		reviewScenarioInventory(w, *input.Inventory)
 		return
 	}
 	if input.Comparison != nil {
@@ -154,16 +165,86 @@ func (s *Server) previewScenarioWorkflow(w http.ResponseWriter, r *http.Request)
 		"placements": len(spec.Placements), "placement_window_valid": preview.PlacementWindowValid,
 		"spec_sha256": preview.SpecSHA256,
 	}
-	// Only freshly synthesized public specifications may be downloaded.
-	// User-supplied specifications are never reflected into the response.
-	if input.Template != nil {
-		days, err := previewCalendar(spec.Workflow.Enterprise)
+	// Custom previews return the derived calendar without maintenance labels.
+	// Only synthesized templates return their original specification.
+	if spec.Workflow.Enterprise != nil {
+		enterprise := spec.Workflow.Enterprise
+		days, err := previewCalendar(enterprise)
 		if err != nil {
 			api.Error(w, 422, "validation_failed")
 			return
 		}
 		result["business_calendar"] = days
+		result["calendar_input"] = map[string]any{"template": enterprise.Input.Template, "time_zone": enterprise.Input.TimeZone, "schedule_days": enterprise.Input.ScheduleDays, "snapshot_minutes": enterprise.Input.SnapshotMins}
+		if input.Template == nil {
+			for i := range days {
+				for j := range days[i].Points {
+					days[i].Points[j].Maintenance = nil
+				}
+			}
+		}
+		if enterprise.Inventory != nil {
+			result["inventory_revision"] = enterprise.Inventory.Inventory.Revision
+			result["inventory_sha256"] = enterprise.Inventory.SHA256
+			result["inventory_bound"] = enterprise.Inventory.Inventory.Workflow != nil
+		}
+	}
+	if input.Template != nil {
 		result["spec"] = spec
 	}
 	api.JSON(w, 200, result)
+}
+
+// A preview and import share the CLI's canonical freeze and comparison logic.
+// Import requires the operator to explicitly submit the digest they reviewed.
+type inventoryReview struct {
+	Base          json.RawMessage `json:"base"`
+	Input         json.RawMessage `json:"input"`
+	ApproveSHA256 json.RawMessage `json:"approve_sha256,omitempty"`
+}
+
+func reviewScenarioInventory(w http.ResponseWriter, request inventoryReview) {
+	base, err := scenario.DecodeSpec(request.Base)
+	if err != nil || base.Workflow == nil || base.Workflow.Enterprise == nil || len(request.Input) > scenario.MaxSpecBytes || scenario.CheckJSON(request.Input) != nil {
+		api.Error(w, 422, "validation_failed")
+		return
+	}
+	var input world.Input
+	decoder := json.NewDecoder(bytes.NewReader(request.Input))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&input) != nil {
+		api.Error(w, 422, "validation_failed")
+		return
+	}
+	site := base.Workflow.Enterprise.Input.Site
+	next, frozen, err := scenario.PrepareInventory(base, input, site)
+	if err != nil {
+		api.Error(w, 422, "validation_failed")
+		return
+	}
+	encoded, err := json.MarshalIndent(next, "", "  ")
+	if err != nil || len(encoded)+1 > scenario.MaxSpecBytes {
+		api.Error(w, 422, "validation_failed")
+		return
+	}
+	if request.ApproveSHA256 != nil {
+		var approved string
+		if json.Unmarshal(request.ApproveSHA256, &approved) != nil || !scenario.ValidTokenHash(approved) {
+			api.Error(w, 422, "validation_failed")
+			return
+		}
+		if approved != frozen.SHA256 {
+			api.Error(w, 409, "scenario_preflight_stale")
+			return
+		}
+		// Only return the approved, normalized draft; no deployment is written.
+		api.JSON(w, 200, map[string]any{"spec": string(encoded)})
+		return
+	}
+	diff, err := scenario.CompareInventories(base, next, site)
+	if err != nil {
+		api.Error(w, 422, "validation_failed")
+		return
+	}
+	api.JSON(w, 200, map[string]any{"approval": frozen, "diff": diff})
 }

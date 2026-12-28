@@ -569,11 +569,20 @@
               <p id="scenario-facts" class="workflow-provenance"></p>
               <section id="scenario-calendar" aria-label="业务日历预览" hidden></section>
               <button id="scenario-download">下载合成规格</button>
+              <details id="scenario-inventory-panel" hidden>
+                <summary>审批并导入合成资产与角色清单</summary>
+                <p class="capability-note">仅使用匿名合成资产与角色 JSON。导入继承当前规格、冻结清单并增加场景修订。导入后重新核对业务日历并生成新的部署包。</p>
+                <label class="filter-label">合成清单 JSON<textarea id="scenario-inventory" rows="6" maxlength="65536" spellcheck="false"></textarea></label>
+                <button id="scenario-inventory-review">预览变更</button>
+                <pre id="scenario-inventory-diff" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow:auto" hidden></pre>
+                <label class="filter-label">人工录入确认的清单 SHA-256<input id="scenario-inventory-approval" maxlength="64" autocomplete="off"></label>
+                <button id="scenario-inventory-import" disabled>确认导入并重新预检</button>
+              </details>
               <p class="capability-note">在可信本地目录生成并核验部署包。请只填入核验输出的 bundle_sha256，保管好包含合成密钥的文件。</p>
               <p class="workflow-provenance"><code>sahara scenario generate --spec scenario.json --output release</code></p>
               <p class="workflow-provenance"><code>sahara scenario-verify --bundle release/bundle.json --gateway release/gateway.json</code></p>
               <label class="filter-label">部署包 SHA-256<input id="scenario-publish-digest" maxlength="64" autocomplete="off" spellcheck="false"></label>
-              <button id="scenario-publish-button">核对发布信息</button>
+              <button id="scenario-publish-button">核对发布信息</button><p class="capability-note">登记后选择目标节点与修订。保留本次核验的原包，按既有站点部署方式让 HTTP/SSH/MCP 进程读取同一只读包（TRAP_SCENARIO_BUNDLE），HTTP 角色 web，SSH 角色 terminal；核对策略、监听和节点报告。回滚需要重新加载对应旧包。报告匹配后在允许的业务窗口按正常任务验收。管理员或调查员可在任务时间线按本场景 ID@修订筛选，展开事件出处创建案件。</p>
             </div>
           </details>
           <details id="scenario-catalog">
