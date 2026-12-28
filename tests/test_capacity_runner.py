@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 RUNNER = Path(__file__).resolve().parents[1] / "eval/capacity/run-acceptance.py"
-pytestmark = pytest.mark.skipif(os.name != "posix", reason="Linux acceptance fixture")
+posix_fixture = pytest.mark.skipif(os.name != "posix", reason="requires an executable shebang")
 
 
 def phase(name, rate, workers):
@@ -62,6 +62,7 @@ def fixture_report(workers, binary_sha256):
     }
     if workers == 24:
         expected.update(
+            replica_fault_mode="private_acl_check_failed" if os.name == "nt" else "path_renamed",
             scope="loopback_tls_simulated_replica_loss",
             backlog=10000,
             outage_seconds=60,
@@ -182,6 +183,7 @@ def run_fixture(directory, rc, *, workers=16, mode="valid", login=False, reuse=F
     return result.returncode
 
 
+@posix_fixture
 @pytest.mark.parametrize("rc", [0, 1, 42, -15])
 def test_login_shell_preserves_sixteen_worker_status(tmp_path, rc):
     assert run_fixture(tmp_path, rc, login=True) == (143 if rc < 0 else rc)
@@ -190,16 +192,41 @@ def test_login_shell_preserves_sixteen_worker_status(tmp_path, rc):
 @pytest.mark.parametrize(
     "mode", ["duplicate", "truncated", "failed", "foreign", "loss", "missing", "exploratory"]
 )
+@posix_fixture
 def test_program_success_alone_is_insufficient(tmp_path, mode):
     assert run_fixture(tmp_path, 0, workers=24, mode=mode) == 1
 
 
+@posix_fixture
 def test_default_baseline_requires_recovery(tmp_path):
     assert run_fixture(tmp_path, 0, workers=24) == 0
 
 
+@posix_fixture
 def test_never_reuse_results(tmp_path):
     assert run_fixture(tmp_path, 0, reuse=True) == 2
+
+
+@pytest.mark.parametrize("index", [0, 1, 2])
+def test_strict_phase_budget_is_validated_from_measurements(index):
+    runner = runpy.run_path(str(RUNNER))
+    report, expected = fixture_report(24, "a" * 64)
+    expected["max_steady_p99_ms"] = 500
+    assert not runner["matches"](report, expected)
+    report["max_steady_p99_ms"] = 500
+    phase = report["phases"][index]
+    phase["scheduled_to_ack"]["p99_ms"] = 500
+    assert runner["matches"](report, expected)
+    phase["scheduled_to_ack"]["p99_ms"] = 500.001
+    assert not runner["matches"](report, expected)
+
+
+@pytest.mark.parametrize("bad_mode", [None, "unverified", ""])
+def test_wrong_replica_fault_mode_fails(bad_mode):
+    runner = runpy.run_path(str(RUNNER))
+    report, expected = fixture_report(24, "a" * 64)
+    report["replica_fault_mode"] = bad_mode
+    assert not runner["matches"](report, expected)
 
 
 @pytest.mark.parametrize(

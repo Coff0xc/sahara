@@ -18,6 +18,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Coff0xc/sahara/internal/privatefile"
 )
 
 type productionOptions struct {
@@ -67,6 +69,7 @@ func (o *productionOptions) validate() error {
 
 type productionReport struct {
 	Scope           string              `json:"scope"`
+	FaultMode       string              `json:"replica_fault_mode,omitempty"`
 	MeasureBurst    bool                `json:"measurement_only"`
 	PhaseSeconds    float64             `json:"phase_seconds"`
 	Workers         int                 `json:"workers"`
@@ -104,6 +107,10 @@ func runProduction(o productionOptions) (r productionReport, err error) {
 	r.Scope = "loopback_tls_load_only"
 	if !o.LoadOnly {
 		r.Scope = "loopback_tls_simulated_replica_loss"
+		r.FaultMode = "path_renamed"
+		if runtime.GOOS == "windows" {
+			r.FaultMode = "private_acl_check_failed"
+		}
 		r.Backlog, r.OutageSeconds = o.Backlog, o.Outage.Seconds()
 	}
 	r.MeasureBurst, r.PhaseSeconds, r.Workers = o.MeasureBurst, o.Phase.Seconds(), o.Workers
@@ -228,7 +235,7 @@ func makeFixtureDir(root, prefix string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return os.MkdirTemp(root, prefix)
+	return privatefile.MkdirTemp(root, prefix)
 }
 
 func digestFile(path string) (string, error) {

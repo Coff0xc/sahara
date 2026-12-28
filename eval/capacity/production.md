@@ -4,12 +4,12 @@
 
 ## 固定验收入口
 
-在已授权的隔离机器上使用冻结的候选二进制，另行构建同一提交的压测器。固定 `GOMAXPROCS=4`、10 万会话、三个 60 秒阶段和 500 毫秒突发 P99 预算。基准使用 24 个并行请求、96 个队列位置、断线 60 秒和至少 1 万条补传。报告目录必须是已存在的受限目录下的新名字。
+在已授权的隔离机器上使用冻结的候选二进制，另行构建同一提交的压测器。固定 `GOMAXPROCS=4`、10 万会话、三个 60 秒阶段和 每阶段 500 毫秒 P99 预算。基准使用 24 个并行请求、96 个队列位置、断线 60 秒和至少 1 万条补传。报告目录必须是已存在的受限目录下的新名字。
 
 ```bash
 go build -trimpath -buildvcs=false -mod=readonly -o "$PRIVATE/capacity" ./eval/capacity
 exec python3 eval/capacity/run-acceptance.py --binary "$CANDIDATE" \
-  --capacity "$PRIVATE/capacity" --output "$PRIVATE/baseline-24"
+  --capacity "$PRIVATE/capacity" --all-phases --output "$PRIVATE/baseline-24"
 ```
 
 在单独的任务中运行 16 并发的纯负载对照。该组队列容量为 64，同时改变了并发和排队容量，无法仅由两次运行判定服务器瓶颈。
@@ -38,16 +38,18 @@ for dir in "${runs[@]}"; do
   test ! -e "$dir"
   rc=0
   python3 eval/capacity/run-acceptance.py --binary "$CANDIDATE" \
-    --capacity "$PRIVATE/capacity" --output "$dir" "${args[@]}" || rc=$?
+    --capacity "$PRIVATE/capacity" --all-phases --output "$dir" "${args[@]}" || rc=$?
   printf '%s\n' "$rc" > "$dir/shell-exit"
 done
 exec python3 eval/capacity/summarize-acceptance.py --all-phases --binary "$CANDIDATE" \
   --capacity "$PRIVATE/capacity" "${runs[@]}" > "$PRIVATE/summary.json"
 ```
 
-汇总器只读取文件。三个阶段分别要求 3,000、10,500 和 3,000 条全部确认。逐轮检查退出状态、程序和报告的 SHA-256、时间区间、按秒对账、延迟、读取、检查点、补传及再次恢复。突发 P99 每轮都要满足 500 毫秒预算，故障至对账最多 900 秒。以最差轮次评估，保留失败轮次。摘要可以发现文件替换或重复输入造成的不一致。原始记录和采集过程仍需受控保管，离线摘要无法证明操作员提交了全部轮次。
+汇总器只读取文件。三个阶段分别要求 3,000、10,500 和 3,000 条全部确认。逐轮检查退出状态、程序和报告的 SHA-256、时间区间、按秒对账、延迟、读取、检查点、补传及再次恢复。各阶段 P99 每轮都要满足 500 毫秒预算，故障至对账最多 900 秒。以最差轮次评估，保留失败轮次。摘要可以发现文件替换或重复输入造成的不一致。原始记录和采集过程仍需受控保管，离线摘要无法证明操作员提交了全部轮次。
 
-发布验收使用上面的 `--all-phases`，分别限制每轮首段稳态、突发和突发后稳态的端到端 P99，任一阶段超过 500 毫秒即返回非零。单轮入口和不带此参数的历史对照只限制突发 P99。核验汇总中的 `latency_scope`、`over_budget_phases` 和各阶段的队列峰值，不能用单轮入口的成功状态替代发布判定。逐秒分位数只用于定位尖峰。
+发布验收使用上面的 `--all-phases`，分别限制每轮首段稳态、突发和突发后稳态的端到端 P99，任一阶段超过 500 毫秒即返回非零。单轮和汇总入口均支持该参数。为兼容历史对照，不带参数时只限制突发 P99。核验汇总中的 `latency_scope`、`over_budget_phases` 和各阶段的队列峰值，不能用单轮入口的成功状态替代发布判定。逐秒分位数只用于定位尖峰。
+
+新轮次还要核对程序、单轮回执和汇总中的 `replica_fault_mode`。Windows 用私有权限检查失败模拟副本不可用，标为 `private_acl_check_failed`。Unix 在隔离目录中改名，标为 `path_renamed`。同一组三轮必须使用同种故障。历史数据缺该字段时汇总保留 `null`，不能与明确标记的轮次混用。两者都不能证明物理硬盘故障时的表现。
 
 每一阶段至少要有两次管理采样。检查控制端写入、调度和检查点计数器的完整性、单调性与写入进展，跨阶段重置计数器也会阻断验收。两卷的后台和锁内补写超时按首段第一条至末段最后一条样本的差值分别列出。软预算超时供排查，检查点错误或副本拒写会阻断验收。
 

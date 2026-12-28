@@ -12,6 +12,8 @@ import sys
 import time
 from pathlib import Path
 
+FAULT_MODES = ("private_acl_check_failed", "path_renamed")
+
 
 def digest(path):
     with path.open("rb") as stream:
@@ -76,6 +78,8 @@ def check_phase(phase, name, rate, expected):
     require(count(rejected["n"]) == 0 and not any(percentiles(rejected, tail=True)))
     if name == "burst":
         require(phase["scheduled_to_ack"]["p99_ms"] <= expected["max_burst_p99_ms"])
+    elif "max_steady_p99_ms" in expected:
+        require(phase["scheduled_to_ack"]["p99_ms"] <= expected["max_steady_p99_ms"])
 
     for name in ("metrics", "overview", "workflow"):
         read = phase["reads"][name]
@@ -152,7 +156,9 @@ def matches(report, expected):
         for phase, (name, rate) in zip(phases, profile, strict=True):
             check_phase(phase, name, rate, expected)
         if expected["workers"] == 16:
-            return "recovery" not in report
+            return "recovery" not in report and "replica_fault_mode" not in report
+        if "replica_fault_mode" in report:
+            require(report["replica_fault_mode"] in FAULT_MODES)
         check_recovery(report["recovery"], expected, sum(p["confirmed"] for p in phases))
         return True
     except (KeyError, TypeError, ValueError, OverflowError):
@@ -202,9 +208,15 @@ def run(args):
         "-max-burst-p99",
         "500ms",
     ]
+    if args.all_phases:
+        expected["max_steady_p99_ms"] = 500
+        command.extend(["-max-steady-p99", "500ms"])
     if args.compare_16:
         command.append("-production-load-only")
     else:
+        expected["replica_fault_mode"] = (
+            "private_acl_check_failed" if os.name == "nt" else "path_renamed"
+        )
         command.extend(
             [
                 "-production-backlog",
@@ -232,10 +244,13 @@ def run(args):
     raw = args.output / "report.json"
     status = {
         "workers": workers,
+        "latency_scope": "all_phases" if args.all_phases else "burst",
         "capacity_sha256": digest(capacity),
         "binary_sha256": expected["binary_sha256"],
         "passed": False,
     }
+    if not args.compare_16:
+        status["replica_fault_mode"] = expected["replica_fault_mode"]
     with raw.open("xb") as out, (args.output / "progress.log").open("xb") as log:
         status["started_utc_ns"] = time.time_ns()
         with subprocess.Popen(  # noqa: S603 - local operator-selected executables
@@ -294,6 +309,10 @@ def main():
     parser.add_argument("--capacity", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="new private run directory")
     parser.add_argument("--compare-16", action="store_true", help="16-worker load-only comparison")
+    parser.add_argument(
+        "--all-phases", action="store_true",
+        help="enforce a 500 ms scheduled-to-acknowledged P99 in all three phases",
+    )
     parser.add_argument(
         "--host-metrics",
         metavar="DEVICE",

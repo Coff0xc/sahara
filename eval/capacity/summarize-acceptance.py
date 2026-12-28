@@ -252,6 +252,21 @@ def inspect_run(folder, expected, capacity_digest, result, *, all_phases):
     if (outer.exists() or outer.is_symlink()) and read(outer, 32).strip() != b"0":
         issues.append("outer_shell_failed")
     report = decode(raw)
+    mode = report.get("replica_fault_mode")
+    result["replica_fault_mode"] = mode if mode in RUNNER["FAULT_MODES"] else None
+    if "replica_fault_mode" in status and (
+        mode not in RUNNER["FAULT_MODES"] or mode != status["replica_fault_mode"]
+    ):
+        issues.append("replica_fault_mode_mismatch")
+    # A fresh strict runner receipt must also match the actual child gate.
+    # Historical burst-only receipts are independently rechecked below.
+    if "latency_scope" in status:
+        if status["latency_scope"] not in ("burst", "all_phases"):
+            issues.append("invalid_latency_scope")
+        elif status["latency_scope"] == "all_phases":
+            expected = {**expected, "max_steady_p99_ms": 500}
+        if "replica_fault_mode" not in status:
+            issues.append("missing_replica_fault_mode")
     if not RUNNER["matches"](report, expected):
         issues.append("inconsistent_or_failed_drill")
         try:
@@ -349,6 +364,9 @@ def summarize(args):
         except INVALID:
             item["failures"].append("invalid_or_missing_evidence")
     independence(runs)
+    modes = {item.get("replica_fault_mode") for item in runs}
+    if len(modes) > 1:
+        failures.append("inconsistent_replica_fault_modes")
     for item in runs:
         item["passed"] = not item["failures"]
     if not all(item["passed"] for item in runs):
@@ -365,6 +383,7 @@ def summarize(args):
         "version": 1,
         "passed": not failures,
         "scope": expected["scope"],
+        "replica_fault_mode": next(iter(modes)) if len(modes) == 1 else None,
         "latency_scope": "all_phases" if all_phases else "burst",
         "p99_budget_ms": expected["max_burst_p99_ms"],
         **binaries,

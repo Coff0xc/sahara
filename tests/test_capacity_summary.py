@@ -146,6 +146,45 @@ def test_all_runs_and_worst_not_average(bundle):
     assert report["worst"] is None and not report["runs"][-1]["passed"]
 
 
+def test_fault_types_and_legacy_receipts_remain_distinct(bundle):
+    folders = bundle[-1]
+    for folder in folders:
+        report, status = info(folder)
+        report["replica_fault_mode"] = status["replica_fault_mode"] = "path_renamed"
+        report["max_steady_p99_ms"] = 500
+        status["latency_scope"] = "all_phases"
+        save(folder, report, status)
+    result = run(bundle, all_phases=True)
+    assert result["passed"] and result["replica_fault_mode"] == "path_renamed"
+    folder = folders[-1]
+    report, status = info(folder)
+    status["replica_fault_mode"] = "private_acl_check_failed"
+    save(folder, report, status)
+    result = run(bundle)
+    assert "replica_fault_mode_mismatch" in result["runs"][-1]["failures"]
+    report["replica_fault_mode"] = status["replica_fault_mode"]
+    save(folder, report, status)
+    assert "inconsistent_replica_fault_modes" in run(bundle)["failures"]
+    for folder in folders:
+        report, status = info(folder)
+        report.pop("replica_fault_mode")
+        status.pop("replica_fault_mode")
+        status.pop("latency_scope")
+        save(folder, report, status)
+    result = run(bundle, all_phases=True)
+    assert result["passed"] and result["replica_fault_mode"] is None
+
+
+def test_strict_receipt_must_match_child_budget(bundle):
+    folder = bundle[-1][1]
+    report, status = info(folder)
+    status["latency_scope"] = "all_phases"
+    status["replica_fault_mode"] = report["replica_fault_mode"]
+    report["max_steady_p99_ms"] = 0
+    save(folder, report, status)
+    assert "inconsistent_or_failed_drill" in run(bundle)["runs"][1]["failures"]
+
+
 @pytest.mark.parametrize(("index", "phase"), [(0, "steady"), (2, "after_burst")])
 def test_steady_excursions_are_visible_and_fail_all_phases_gate(bundle, index, phase):
     limit = run(bundle, all_phases=True)

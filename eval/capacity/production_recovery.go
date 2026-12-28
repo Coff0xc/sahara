@@ -22,6 +22,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/sensor"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
+	"github.com/Coff0xc/sahara/internal/testutil"
 )
 
 type productionRecovery struct {
@@ -168,9 +169,11 @@ func (r *productionRig) recover(ctx context.Context) (*productionRecovery, error
 	}
 	result.InFlight = boundaryCount
 	interrupted := time.Now()
-	parked := r.replica + ".offline"
-	if err = os.Rename(r.replica, parked); err != nil {
-		return result, fmt.Errorf("simulate lost replica path: %w", err)
+	// Open SQLite files cannot in general be renamed on Windows. Exercise
+	// the same readiness gate through the test-only private ACL fixture.
+	restoreReplica, err := testutil.InterruptReplica(r.replica)
+	if err != nil {
+		return result, fmt.Errorf("simulate unavailable replica: %w", err)
 	}
 	beforeReplay := make(map[string]bool)
 	for range events {
@@ -276,7 +279,7 @@ func (r *productionRig) recover(ctx context.Context) (*productionRecovery, error
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return result, err
 	}
-	if err = os.Rename(parked, r.replica); err != nil {
+	if err = restoreReplica(); err != nil {
 		return result, err
 	}
 	result.HeldMS = time.Since(interrupted).Milliseconds()
