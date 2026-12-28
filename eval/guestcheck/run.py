@@ -401,6 +401,7 @@ EXAMPLES = {
     "artifact-search.json": "c5da3c734e59100d7b472560793558eea38a2a976d3607be48d94de95c4ac11b",
     "enterprise-device-handoff.json": "050688eb779f839f8c0ef3ec05c2913986d670e5d195ab2ef1be15c4c232d7a2",
     "enterprise-device-inventory.json": "cdbf249565d0b56d4c80ffebd195da8cc79970c4ab2e1e65fb0d4ebcf412db28",
+    "enterprise-inventory-r1.json": "9e20107f5948c3601d6d33ba7bf9fe77906988d064b0f74847b308dba75ac2d3",
 }
 
 
