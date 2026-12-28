@@ -28,6 +28,8 @@ func permits(role, method, pattern string) bool {
 		return role == operator.Analyst || role == operator.Approver || role == operator.Auditor
 	case "POST /api/v1/defense-regressions":
 		return role == operator.Analyst
+	case "GET /api/v1/ai-trials/{trial_id}/labels", "POST /api/v1/ai-trials/{trial_id}/labels", "GET /api/v1/ai-trials/catalog", "GET /api/v1/ai-trials", "GET /api/v1/ai-trials/{trial_id}", "GET /api/v1/model-audit", "POST /api/v1/ai-trials/{trial_id}/verify", "POST /api/v1/ai-trials/score":
+		return role == operator.Auditor
 	case "GET /api/v1/operator/session", "GET /api/v1/operator/sessions", "POST /api/v1/operator/sessions/revoke":
 		return operator.ValidRole(role)
 	case "GET /api/v1/health":

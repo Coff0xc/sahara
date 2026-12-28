@@ -3,7 +3,10 @@ package llm
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,9 +25,10 @@ import (
 var unsafeNarrative = regexp.MustCompile(`(?i)https?://|[` + "`" + `<>]|\$\(|\b(?:curl|wget|sudo|password|api.key|token)\b|[\x00-\x1f]`)
 
 type Counters struct {
-	Successes uint64 `json:"successes"`
-	Failures  uint64 `json:"failures"`
-	Skipped   uint64 `json:"skipped"`
+	Successes     uint64 `json:"successes"`
+	Failures      uint64 `json:"failures"`
+	Skipped       uint64 `json:"skipped"`
+	AuditFailures uint64 `json:"audit_failures"`
 }
 
 type Broker struct {
@@ -63,16 +67,21 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 		value.skip()
 		return "", nil
 	}
+	started := time.Now()
+	detail := map[string]any{"function": "narrative", "version": 1, "model": value.config.LLMModel, "result": "failure", "reason": "internal_error", "budget_reserved": false, "daily_call_budget": value.config.LLMDailyCalls, "session_call_budget": value.config.LLMSessionCalls}
+	defer func() { value.recordCall(ctx, started, detail) }()
 	select {
 	case value.slots <- struct{}{}:
 		defer func() { <-value.slots }()
 	default:
+		detail["result"], detail["reason"] = "skipped", "capacity"
 		value.skip()
 		return "", nil
 	}
 	value.mu.Lock()
 	if time.Now().Before(value.openUntil) {
 		value.mu.Unlock()
+		detail["result"], detail["reason"] = "skipped", "circuit_open"
 		value.skip()
 		return "", nil
 	}
@@ -82,9 +91,11 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 		return "", err
 	}
 	if !allowed {
+		detail["result"], detail["reason"] = "skipped", "budget"
 		value.skip()
 		return "", nil
 	}
+	detail["budget_reserved"] = true
 	payload := map[string]any{
 		"model": value.config.LLMModel,
 		"messages": []map[string]string{
@@ -97,6 +108,8 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 	if err != nil {
 		return "", err
 	}
+	inputDigest := sha256.Sum256(encoded)
+	detail["input_sha256"] = hex.EncodeToString(inputDigest[:])
 	endpoint := strings.TrimRight(value.config.LLMURL, "/") + "/chat/completions"
 	parsed, err := url.Parse(endpoint)
 	if err != nil {
@@ -111,22 +124,43 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 	request.Header.Set("Authorization", "Bearer "+value.config.LLMKey)
 	response, err := value.client.Do(request)
 	if err != nil {
+		detail["reason"] = "transport"
+		var timeout interface{ Timeout() bool }
+		if errors.As(err, &timeout) && timeout.Timeout() {
+			detail["reason"] = "timeout"
+		}
 		value.failure()
 		return "", nil
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		detail["reason"] = "provider_status"
+		detail["provider_status"] = response.StatusCode
 		io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 		value.failure()
 		return "", nil
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, 65537))
 	if err != nil || len(body) > 65536 {
+		detail["reason"] = "response_read"
 		value.failure()
 		return "", nil
 	}
+	outputDigest := sha256.Sum256(body)
+	detail["output_sha256"] = hex.EncodeToString(outputDigest[:])
+	var usage struct {
+		Usage *struct {
+			PromptTokens     *int `json:"prompt_tokens"`
+			CompletionTokens *int `json:"completion_tokens"`
+			TotalTokens      *int `json:"total_tokens"`
+		} `json:"usage"`
+	}
+	if json.Unmarshal(body, &usage) == nil && usage.Usage != nil && (usage.Usage.PromptTokens == nil || *usage.Usage.PromptTokens >= 0) && (usage.Usage.CompletionTokens == nil || *usage.Usage.CompletionTokens >= 0) && (usage.Usage.TotalTokens == nil || *usage.Usage.TotalTokens >= 0) {
+		detail["usage"] = usage.Usage
+	}
 	message, err := parseNarrative(body)
 	if err != nil {
+		detail["reason"] = "invalid_response"
 		value.failure()
 		return "", nil
 	}
@@ -134,6 +168,7 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 	value.failures = 0
 	value.counters.Successes++
 	value.mu.Unlock()
+	detail["result"], detail["reason"] = "success", "accepted"
 	return message + "\n", nil
 }
 
@@ -203,4 +238,20 @@ func (value *Broker) Validate() error {
 		return fmt.Errorf("model is required")
 	}
 	return nil
+}
+
+// recordCall retains only bounded metadata in the existing authenticated audit
+// chain. Request and response content are deliberately absent. Cost is unknown
+// unless token usage is supplied by the provider; no price is inferred.
+func (value *Broker) recordCall(ctx context.Context, started time.Time, detail map[string]any) {
+	detail["elapsed_ms"] = time.Since(started).Milliseconds()
+	detail["price"] = nil
+	if value.store == nil {
+		return
+	}
+	if err := value.store.Write(ctx, func(tx *sql.Tx) error { return value.store.Audit(ctx, tx, "model_call", detail) }); err != nil {
+		value.mu.Lock()
+		value.counters.AuditFailures++
+		value.mu.Unlock()
+	}
 }
