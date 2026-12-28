@@ -43,12 +43,13 @@ const telemetry = (() => {
     }
     output.replaceChildren(node("h3","全站请求完成情况 · " + scope[m.coverage]),
       node("p", "进程计数从 " + m.tracked_since + " 开始，覆盖全站，不受节点和协议筛选影响。重试可能跨窗口。"));
-    if (m.coverage !== "unavailable") output.append(opsReportTable(["收到","新增接纳","重复","拒收","失败","确认","容量拒收"],
-      [[m.received,m.accepted,m.duplicates,m.refused,m.failed,m.acknowledged,m.capacity_refusals]]));
+    if (m.coverage !== "unavailable") output.append(opsReportTable(["收到","新增接纳","重复","拒收","失败","确认","其中容量拒收","其中副本拒收"],
+      [[m.received,m.accepted,m.duplicates,m.refused,m.failed,m.acknowledged,m.capacity_refusals,m.replica_refusals]]));
     output.append(node("p", "最新队列心跳 · 有效 " + q.fresh + " · 过期 " + q.stale + " · 未知 " + q.unknown + " · 已知待发 " + q.pending),
       node("h3", "窗口内可查记录 " + num(data.totals.records) + " 条"),
-      node("p", "站点流 " + data.site_id + " · 全历史不可查序号 " + num(data.unavailable_sequences) +
-        " · 已清理交互 " + num(data.pruned_interactions) + " · 其中已归档 " + num(data.archive_backed_pruned_interactions), "muted"),
+      node("p", "站点流 " + data.site_id + " · 当前流不可查序号 " + num(data.unavailable_sequences), "muted"),
+      node("p", "现存审计记载清理交互 " + num(data.pruned_interactions) + " 条，其中带归档摘要 " + num(data.archive_backed_pruned_interactions) +
+        " 条。审计可能包含迁移前的清理，无法逐项对应当前流的缺口。", "muted"),
       distribution("协议",data.by_protocol),trend,review,
       actionButton("下载本站摘要", async () => {
         const seq = version;

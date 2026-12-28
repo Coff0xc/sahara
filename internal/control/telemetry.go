@@ -10,10 +10,12 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/analytics"
 	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/store"
 )
 
 const (
 	refusedIngress = iota
+	replicaRefusedIngress
 	failedIngress
 	admittedIngress
 	replayIngress
@@ -37,9 +39,13 @@ func (r *ingressReceipt) accept(replayed, stream bool, observed float64) {
 	r.late = r.timed && float64(time.Now().UnixNano())/1e9-observed >= analytics.LateSeconds
 }
 
-func (r *ingressReceipt) storageError() {
+func (r *ingressReceipt) storageError(err error) {
 	if r.state == admittedIngress || r.state == replayIngress {
 		r.ackFailed = true
+		return
+	}
+	if errors.Is(err, store.ErrReplica) {
+		r.state = replicaRefusedIngress
 		return
 	}
 	r.state = failedIngress
@@ -77,6 +83,7 @@ type ingressTotals struct {
 	Duplicates int       `json:"duplicates"`
 	Refused    int       `json:"refused"`
 	Capacity   int       `json:"capacity_refusals"`
+	Replica    int       `json:"replica_refusals"`
 	Failed     int       `json:"failed"`
 	Ack        int       `json:"acknowledged"`
 	Timed      int       `json:"observed_time_available"`
@@ -101,8 +108,11 @@ func (m *ingressMeter) snapshot(w analytics.Window) ingressTotals {
 		}
 		v.Received++
 		switch r.state {
-		case refusedIngress:
+		case refusedIngress, replicaRefusedIngress:
 			v.Refused++
+			if r.state == replicaRefusedIngress {
+				v.Replica++
+			}
 			if r.capacity {
 				v.Capacity++
 			}

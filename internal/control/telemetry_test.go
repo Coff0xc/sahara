@@ -2,6 +2,8 @@ package control
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +11,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/analytics"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/operator"
+	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -138,6 +141,25 @@ func TestTelemetryRollupRequiresDistinctConsistentSites(t *testing.T) {
 	}
 	if !permits(operator.Administrator, "GET", "GET "+telemetryPath) || permits(operator.Analyst, "GET", "GET "+telemetryPath) {
 		t.Fatal("telemetry operator scope")
+	}
+}
+
+func TestTelemetryStorageFailureBeforeAndAfterAdmission(t *testing.T) {
+	w := analytics.Window{From: time.Now().Add(-time.Hour), Until: time.Now().Add(time.Minute)}
+	m := ingressMeter{since: w.From.UnixNano()}
+	var failed, refused, committed, replayed ingressReceipt
+	failed.storageError(errors.New("synthetic database error"))
+	refused.storageError(fmt.Errorf("paired writer: %w", store.ErrReplica))
+	committed.accept(false, true, 0)
+	committed.storageError(store.ErrReplica)
+	replayed.accept(true, true, 0)
+	replayed.storageError(errors.New("response failed"))
+	for _, r := range []ingressReceipt{failed, refused, committed, replayed} {
+		m.record(r)
+	}
+	i := m.snapshot(w)
+	if i.Received != 4 || i.Refused != 1 || i.Replica != 1 || i.Failed != 1 || i.Duplicates != 1 || i.Accepted != 1 || i.Stream != 1 || i.Ack != 0 {
+		t.Fatalf("admission/response failure classification: %+v", i)
 	}
 }
 

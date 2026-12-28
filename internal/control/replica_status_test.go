@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/model"
@@ -53,11 +54,24 @@ func TestReplicaLossAdvisesRetryAndCountsRefusals(t *testing.T) {
 		!strings.Contains(metrics.Body.String(), "sahara_control_replica_ready 0\n") {
 		t.Fatal("metrics did not expose the reason for refused writes")
 	}
+	// Use the same half-open window for both reads. Two adjacent requests
+	// may share a clock tick, especially on Windows.
+	window := "?until=" + time.Now().UTC().Add(time.Minute).Format(time.RFC3339Nano)
+	beforeRetry := readTelemetry(t, f, window)
+	i := beforeRetry.Stages.Ingress
+	if i.Received != 1 || i.Refused != 1 || i.Replica != 1 || i.Failed != 0 || i.Capacity != 0 || i.Ack != 0 || beforeRetry.High != 0 {
+		t.Fatalf("replica rejection was not reconciled: %+v", i)
+	}
 	if err := restore(); err != nil {
 		t.Fatal(err)
 	}
 	restored := f.request(t, http.MethodPost, "/internal/v1/interact", f.node, o)
 	if restored.Code != 200 {
 		t.Fatalf("retry after replica path restored: %d %s", restored.Code, restored.Body.String())
+	}
+	afterRetry := readTelemetry(t, f, window)
+	i = afterRetry.Stages.Ingress
+	if i.Received != 2 || i.Refused != 1 || i.Replica != 1 || i.Failed != 0 || i.Accepted != 1 || i.Ack != 1 || afterRetry.High != 1 {
+		t.Fatalf("recovered delivery was not reconciled: %+v", i)
 	}
 }
