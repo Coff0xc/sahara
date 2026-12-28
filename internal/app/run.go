@@ -119,6 +119,20 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runServe(ctx, args[1:], stderr)
 	case "backup":
 		return runBackup(ctx, args[1:], stdout, stderr)
+	case "checkpoint":
+		return runCheckpoint(ctx, args[1:], stdout, stderr)
+	case "site-access-check":
+		return runSiteAccessCheck(ctx, args[1:], stdout, stderr)
+	case "site-access-proof":
+		return runSiteAccessProof(ctx, args[1:], stdout, stderr)
+	case "site-snapshot":
+		return runSiteSnapshot(ctx, args[1:], stdout, stderr)
+	case "site-backups":
+		return runSiteBackups(ctx, args[1:], stdout, stderr)
+	case "site-upgrade":
+		return runSiteUpgrade(ctx, args[1:], stdout, stderr)
+	case "site-retire":
+		return runSiteRetire(ctx, args[1:], stdout, stderr)
 	case "site-recover":
 		return runRecoverSite(ctx, args[1:], stdout, stderr)
 	case "rollback-export":
@@ -156,7 +170,16 @@ func writeUsage(writer io.Writer) {
 		"  sahara status --site DIR [--json]\n"+
 		"  sahara setup [--site NEW_DIR] [--node-id ID] [--control-port N] [--http-port N] [--ssh-port N] [--enable-mcp] [--sensor-https] [--require-evidence-approval] [--interactive | --json]\n"+
 		"  sahara doctor [--site DIR] [--json]\n"+
+		"  sahara site-upgrade --site OLD_DIR --output NEW_DIR --key FILE --backup NEW.tar.age\n"+
+		"  sahara site-retire check|disable|verify|enable --site DIR --archive FILE.tar.age --key FILE.key [--confirm]\n"+
 		"  sahara site-recover --site DIR\n"+
+		"  "+siteBackupsUsage+"\n"+
+		"  sahara site-snapshot keygen --key FILE\n"+
+		"  sahara site-snapshot create --site DIR --key FILE --output FILE\n"+
+		"  sahara site-snapshot verify --input FILE --key FILE [--renew-sensor-https]\n"+
+		"  sahara site-snapshot restore --input FILE --key FILE --restore-to NEW_DIR --accept-identity-rollback [--renew-sensor-https]\n"+
+		"  sahara site-access-check --current DIR --restored DIR --archive FILE.tar.age --key FILE.key [--sensor-https-receipt HEX] [--json] [--strict]\n"+
+		"  sahara site-access-proof keygen|issue|verify [options]  (verify supports --sensor-https-receipt HEX)\n"+
 		"  sahara serve control|sensor|terminal --site DIR\n"+
 		"  sahara serve control [--host HOST] [--port PORT]\n"+
 		"  sahara serve sensor  [--host HOST] [--port PORT]\n"+
@@ -194,6 +217,8 @@ func writeUsage(writer io.Writer) {
 		"  sahara verify-archive --archive DIR --checkpoint FILE\n"+
 		"  sahara scenario-verify --bundle FILE --gateway FILE\n"+
 		"  sahara backup [--state-dir DIR] DESTINATION\n"+
+		"  sahara checkpoint [--site DIR | --state-dir DIR] --directory DIR [--interval 24h --keep 7] [--record-status]\n"+
+		"  sahara checkpoint [--site DIR | --state-dir DIR] --verify FILE [--restore-to NEW_DIR]\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+

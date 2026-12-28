@@ -16,3 +16,12 @@ func updateWrite(t *testing.T, path string, data []byte) {
 		t.Fatal(err)
 	}
 }
+
+func updateRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

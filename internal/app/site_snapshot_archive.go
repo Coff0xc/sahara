@@ -1,11 +1,12 @@
 package app
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"github.com/Coff0xc/sahara/internal/privatefile"
-	"github.com/Coff0xc/sahara/internal/storage"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,6 +14,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"filippo.io/age"
+	"github.com/Coff0xc/sahara/internal/canonical"
+	"github.com/Coff0xc/sahara/internal/privatefile"
+	"github.com/Coff0xc/sahara/internal/storage"
 )
 
 const (
@@ -152,6 +158,189 @@ func inspectSiteFiles(ctx context.Context, root string, recovery bool) (siteMani
 	defer db.Close()
 	if db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&m.Schema) != nil || !supportedSiteSchema(m.Schema) {
 		return siteManifest{}, errSnapshotScope
+	}
+	return m, nil
+}
+
+func encodeSiteArchive(ctx context.Context, root, path, pass string, m siteManifest) error {
+	raw, err := json.Marshal(m)
+	if err != nil || len(raw) > maxSnapshotManifest {
+		return errSnapshotScope
+	}
+	free, err := storage.Available(filepath.Dir(path))
+	if err != nil {
+		return errSnapshotIO
+	}
+	for _, entry := range m.Files {
+		if entry.Size > free {
+			return errSnapshotIO
+		}
+		free -= entry.Size
+	}
+	if free < 64<<20 {
+		return errSnapshotIO
+	}
+	f, err := privatefile.CreateExclusive(path)
+	if err != nil {
+		return errSnapshotIO
+	}
+	defer f.Close()
+	recipient, err := age.NewScryptRecipient(pass)
+	if err != nil {
+		return errSnapshotIO
+	}
+	recipient.SetWorkFactor(snapshotWorkFactor)
+	encrypted, err := age.Encrypt(f, recipient)
+	if err != nil {
+		return errSnapshotIO
+	}
+	tarOut := tar.NewWriter(encrypted)
+	header := func(name string, size int64) error {
+		return tarOut.WriteHeader(&tar.Header{Name: name, Size: size, Typeflag: tar.TypeReg, Mode: 0600, Format: tar.FormatPAX})
+	}
+	if header("manifest.json", int64(len(raw))) != nil {
+		return errSnapshotIO
+	}
+	if _, err := tarOut.Write(raw); err != nil {
+		return errSnapshotIO
+	}
+	for _, entry := range m.Files {
+		if err := header(entry.Name, entry.Size); err != nil {
+			return errSnapshotIO
+		}
+		src, err := storage.OpenPrivate(filepath.Join(root, filepath.FromSlash(entry.Name)))
+		if err != nil {
+			return errSnapshotChanged
+		}
+		digest, err := copySiteBytes(ctx, tarOut, src, entry.Size)
+		_ = src.Close()
+		if err != nil {
+			return err
+		}
+		if digest != entry.Hash {
+			return errSnapshotChanged
+		}
+	}
+	if tarOut.Close() != nil || encrypted.Close() != nil || f.Sync() != nil || f.Close() != nil {
+		return errSnapshotIO
+	}
+	return nil
+}
+
+func readSnapshotManifest(tr *tar.Reader, cipherBytes int64) (siteManifest, error) {
+	var m siteManifest
+	hdr, err := tr.Next()
+	if err != nil || hdr.Name != "manifest.json" || hdr.Typeflag != tar.TypeReg || hdr.Size < 1 || hdr.Size > maxSnapshotManifest {
+		return m, errSnapshotVerify
+	}
+	raw, err := io.ReadAll(tr)
+	if err != nil || int64(len(raw)) != hdr.Size || canonical.ValidateUniqueJSONKeys(raw) != nil {
+		return m, errSnapshotVerify
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&m) != nil || m.Format != snapshotFormat || !supportedSiteSchema(m.Schema) || m.Created.IsZero() || m.Created.After(time.Now().Add(5*time.Minute)) || len(m.Files) == 0 || len(m.Files) > maxSnapshotFiles {
+		return m, errSnapshotVerify
+	}
+	canonicalBytes, err := json.Marshal(m)
+	if err != nil || !bytes.Equal(canonicalBytes, raw) {
+		return m, errSnapshotVerify
+	}
+	previous := ""
+	seen := map[string]bool{}
+	for _, e := range m.Files {
+		key := strings.ToLower(e.Name)
+		if e.Name <= previous || !safeSnapshotName(e.Name) || seen[key] || len(e.Hash) != 64 || e.Size < 0 || e.Size > cipherBytes {
+			return m, errSnapshotVerify
+		}
+		seen[key] = true
+		previous = e.Name
+		cipherBytes -= e.Size
+	}
+	return m, nil
+}
+
+// An empty stage checks the encrypted stream against the already validated
+// source manifest. A private stage is used for independent recovery rehearsals.
+func decodeSiteArchive(ctx context.Context, path, stage, pass string) (siteManifest, error) {
+	return decodeScopedArchive(ctx, path, stage, pass, nil)
+}
+
+// Additional consumers of the same age container can constrain the file
+// inventory before any plaintext file is created. The stage is disposable
+// until the entire ciphertext has been authenticated through EOF.
+func decodeScopedArchive(ctx context.Context, path, stage, pass string, scope func(siteManifest) error) (siteManifest, error) {
+	var empty siteManifest
+	f, err := storage.OpenPrivate(path)
+	if err != nil {
+		return empty, errSnapshotPath
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return empty, errSnapshotIO
+	}
+	if stage != "" {
+		free, err := storage.Available(stage)
+		if err != nil || free-info.Size() < 64<<20 {
+			return empty, errSnapshotIO
+		}
+	}
+	identity, err := age.NewScryptIdentity(pass)
+	if err != nil {
+		return empty, errSnapshotVerify
+	}
+	identity.SetMaxWorkFactor(snapshotWorkFactor)
+	plaintext, err := age.Decrypt(f, identity)
+	if err != nil {
+		return empty, errSnapshotVerify
+	}
+	tr := tar.NewReader(plaintext)
+	m, err := readSnapshotManifest(tr, info.Size())
+	if err != nil {
+		return empty, errSnapshotVerify
+	}
+	if scope != nil {
+		if err := scope(m); err != nil {
+			return empty, err
+		}
+	}
+	for _, entry := range m.Files {
+		if err := ctx.Err(); err != nil {
+			return empty, err
+		}
+		h, err := tr.Next()
+		if err != nil || h.Name != entry.Name || h.Size != entry.Size || h.Typeflag != tar.TypeReg || h.Linkname != "" || h.Mode != 0600 {
+			return empty, errSnapshotVerify
+		}
+		var dest io.Writer = io.Discard
+		var out *os.File
+		if stage != "" {
+			name := filepath.Join(stage, filepath.FromSlash(entry.Name))
+			if privatefile.MkdirAll(filepath.Dir(name)) != nil {
+				return empty, errSnapshotIO
+			}
+			out, err = privatefile.CreateExclusive(name)
+			if err != nil {
+				return empty, errSnapshotIO
+			}
+			dest = out
+		}
+		digest, err := copySiteBytes(ctx, dest, tr, entry.Size)
+		if out != nil && out.Close() != nil {
+			return empty, errSnapshotIO
+		}
+		if err != nil || digest != entry.Hash {
+			return empty, errSnapshotVerify
+		}
+	}
+	if _, err := tr.Next(); err != io.EOF {
+		return empty, errSnapshotVerify
+	}
+	// The tar end marker alone cannot authenticate the final age chunk. Reject
+	// both trailing plaintext and any error reported while reaching true EOF.
+	if n, err := io.ReadFull(plaintext, make([]byte, 1)); n != 0 || err != io.EOF {
+		return empty, errSnapshotVerify
 	}
 	return m, nil
 }

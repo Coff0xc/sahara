@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Coff0xc/sahara/internal/privatefile"
 	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Coff0xc/sahara/internal/privatefile"
 )
 
 func testPrivateParent(t *testing.T) string {
@@ -144,4 +145,52 @@ func TestPrivateDirRejectsLinks(t *testing.T) {
 	if names, err := os.ReadDir(target); err != nil || len(names) > 0 {
 		t.Fatal("link target changed")
 	}
+}
+
+func TestPrivateDirPreparesExports(t *testing.T) {
+	root := testPrivateParent(t)
+	newDir := func(name string) string {
+		t.Helper()
+		p := filepath.Join(root, name)
+		testPrivateDir(t, "create", p, "created")
+		testPrivateDir(t, "check", p, "checked")
+		return p
+	}
+	reports := newDir("报告")
+	// A cancelled self-test still persists its real redacted diagnostic.
+	// Never recursively launch a test executable as a product child.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var report bytes.Buffer
+	path := filepath.Join(reports, "check.self-test.json")
+	err := executeSelfTest(ctx, "", path, true, &report)
+	var r selfTestReport
+	if err == nil || json.Unmarshal(report.Bytes(), &r) != nil || !r.Saved || r.Failure != "cancelled" || !bytes.Equal(report.Bytes(), updateRead(t, path)) {
+		t.Fatal("private self-test diagnostic was not persisted")
+	}
+	if _, err := privatefile.StatRegular(path); err != nil {
+		t.Fatal(err)
+	}
+
+	keys, archives, outputs := newDir("密钥"), newDir("备份"), newDir("迁移")
+	src := previousTestSite(t)
+	before := storageFiles(t, src)
+	key := filepath.Join(keys, "legacy.key")
+	backup := filepath.Join(archives, "old.tar.age")
+	target := filepath.Join(outputs, "new")
+	runSnapshotTest(t, true, "keygen", "--key", key)
+	if err := Run(t.Context(), []string{"site-upgrade", "--site", src, "--key", key, "--backup", backup, "--output", target}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if verified := runSnapshotTest(t, true, "verify", "--input", backup, "--key", key); verified.Schema != 22 {
+		t.Fatal("unexpected backup")
+	}
+	testDoctor(t, target, true)
+	if !maps.Equal(before, storageFiles(t, src)) {
+		t.Fatal("edited old site")
+	}
+	for _, p := range []string{reports, keys, archives, outputs} {
+		testPrivateDir(t, "check", p, "checked")
+	}
+	testPrivateDir(t, "create", filepath.Join(target, "extra"), "managed")
 }
