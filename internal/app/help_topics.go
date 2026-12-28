@@ -71,6 +71,7 @@ var publicTopics = []helpTopic{
 	{"pilot", "运行与巡检", "Operate sites", "pilot-acceptance.zh-CN.md", "登记、签收和复核授权试点", "Register, witness and review field acceptance"},
 	{"support-report", "运行与巡检", "Operate sites", "support-report.zh-CN.md", "生成脱敏排障报告", "Create a redacted diagnostic report"},
 	{"update", "备份与升级", "Backup and upgrade", "offline-updates.zh-CN.md", "核对离线签名版本、预检、安装和选版", "Check signed offline updates, preflight, install and select a version"},
+	{"status-template", "场景与通知", "Scenarios and notifications", "status-template-v2/README.zh-CN.md", "生成样例或校验只读状态模板", "Generate or check a read-only status template"},
 	{"verify-audit", "人员与权限", "Access and audit", "recovery-operations.md", "只读复核已有主库的审计链", "Review the existing database audit chain"},
 	{"access-baseline", "人员与权限", "Access and audit", "access-baseline.zh-CN.md", "签收和复核灾备前后的授权状态", "Record and verify access before or after recovery"},
 	{"site-access-check", "人员与权限", "Access and audit", "site-access-check.zh-CN.md", "比较原站点、备份和已恢复副本的权限", "Compare access in a site, archive and restored copy"},

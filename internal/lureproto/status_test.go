@@ -100,6 +100,43 @@ func TestStatusTemplateValidation(t *testing.T) {
 			t.Fatal("invalid file accepted or path leak")
 		}
 	}
+	t.Run("private path and redirected ancestors", func(t *testing.T) {
+		base, err := privatefile.MkdirTemp(t.TempDir(), "paths")
+		if err != nil {
+			t.Fatal(err)
+		}
+		real := filepath.Join(base, "private source")
+		leaf := filepath.Join(real, "状态 数据")
+		if privatefile.Mkdir(real) != nil || privatefile.Mkdir(leaf) != nil {
+			t.Fatal("cannot prepare private test directories")
+		}
+		for name, raw := range map[string]string{"v1": sampleStatus, "v2": sampleStatusV2} {
+			path := filepath.Join(leaf, name+".status.json")
+			if err := privatefile.WriteExclusive(path, []byte(raw)); err != nil {
+				t.Fatal(err)
+			}
+			want, err := CheckStatusTemplate([]byte(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := CheckStatusFile(path); err != nil || got != want {
+				t.Fatal("regular private path rejected", err)
+			}
+		}
+		link := filepath.Join(base, "redirect")
+		if err := os.Symlink(real, link); err != nil {
+			t.Skip("symbolic link creation not available on this test host")
+		}
+		for _, name := range []string{"v1", "v2"} {
+			redirected := filepath.Join(link, filepath.Base(leaf), name+".status.json")
+			if privatefile.CheckDirectory(filepath.Dir(redirected)) != nil {
+				t.Fatal("expected a real private immediate parent beyond the test link")
+			}
+			if got, err := CheckStatusFile(redirected); err != ErrStatusTemplate || got != (StatusSummary{}) {
+				t.Fatal("redirected ancestor accepted or exposed template summary")
+			}
+		}
+	})
 	runtime, _ := lureRuntime(t)
 	if s, err := Open(runtime, Bind{Status: "127.0.0.1:0"}); err != ErrStatusTemplate {
 		if s != nil {

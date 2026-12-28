@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -75,10 +76,47 @@ func CheckStatusFile(path string) (StatusSummary, error) {
 	return t.summary, err
 }
 
-func loadStatusTemplate(path string) (statusTemplate, error) {
+// Validate ancestors from the volume root outwards before inspecting the
+// private directory or file. Checking only the last component would follow
+// a link or junction higher in the path.
+func localStatusPath(path string) (string, bool) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || strings.HasPrefix(filepath.FromSlash(path), `\\`) ||
-		strings.Contains(path[len(filepath.VolumeName(path)):], ":") || !strings.HasSuffix(path, ".status.json") ||
-		privatefile.CheckDirectory(filepath.Dir(path)) != nil {
+		strings.Contains(path[len(filepath.VolumeName(path)):], ":") || !strings.HasSuffix(path, ".status.json") {
+		return "", false
+	}
+	path, ok := statusLocalVolume(path)
+	if !ok {
+		return "", false
+	}
+	var dirs []string
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		dirs = append(dirs, dir)
+		if dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	for i := len(dirs) - 1; i >= 0; i-- {
+		dir := dirs[i]
+		if !statusDirectDirectory(dir) {
+			return "", false
+		}
+	}
+	return path, privatefile.CheckDirectory(filepath.Dir(path)) == nil
+}
+
+func loadStatusTemplate(request string) (statusTemplate, error) {
+	path, ok := localStatusPath(request)
+	if !ok {
+		return statusTemplate{}, ErrStatusTemplate
+	}
+	parent := filepath.Dir(path)
+	root, err := os.OpenRoot(parent)
+	if err != nil {
+		return statusTemplate{}, ErrStatusTemplate
+	}
+	defer root.Close()
+	parentInfo, err := root.Stat(".")
+	if err != nil {
 		return statusTemplate{}, ErrStatusTemplate
 	}
 	f, err := storage.OpenPrivate(path)
@@ -86,9 +124,25 @@ func loadStatusTemplate(path string) (statusTemplate, error) {
 		return statusTemplate{}, ErrStatusTemplate
 	}
 	defer f.Close()
+	info, err := f.Stat()
+	entry, entryErr := root.Lstat(filepath.Base(path))
+	if err != nil || entryErr != nil || !entry.Mode().IsRegular() || !os.SameFile(info, entry) {
+		return statusTemplate{}, ErrStatusTemplate
+	}
 	raw, err := io.ReadAll(io.LimitReader(f, MaxStatusBytes+1))
 	defer clear(raw)
 	if err != nil {
+		return statusTemplate{}, ErrStatusTemplate
+	}
+	currentPath, ok := localStatusPath(request)
+	if !ok || currentPath != path {
+		return statusTemplate{}, ErrStatusTemplate
+	}
+	currentParent, parentErr := os.Stat(parent)
+	current, fileErr := privatefile.StatRegular(path)
+	after, statErr := f.Stat()
+	if parentErr != nil || fileErr != nil || statErr != nil || !os.SameFile(parentInfo, currentParent) || !os.SameFile(info, current) ||
+		info.Size() != after.Size() || !info.ModTime().Equal(after.ModTime()) {
 		return statusTemplate{}, ErrStatusTemplate
 	}
 	return parseStatusTemplate(raw)
