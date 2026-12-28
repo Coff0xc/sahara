@@ -77,14 +77,36 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runWizard(ctx, args[1:], stdout, stderr)
 	case "private-dir":
 		return runPrivateDir(ctx, args[1:], stdout, stderr)
+	case "local":
+		return runPersonal(ctx, args[1:], stdout, stderr)
 	case "start":
 		return runStartSite(ctx, args[1:], stdout, stderr)
+	case "site-autostart":
+		return runSiteAutostart(ctx, args[1:], stdout, stderr)
 	case "status":
 		return runSiteStatus(ctx, args[1:], stdout, stderr)
+	case "support-report":
+		return runSupportReport(ctx, args[1:], stdout, stderr)
+	case "sites-status":
+		return runSitesStatus(ctx, args[1:], stdout, stderr)
+	case "sites-history":
+		return runSitesHistory(ctx, args[1:], stdout, stderr)
+	case "pilot":
+		return runPilot(ctx, args[1:], stdout, stderr)
+	case "status-template":
+		return runStatusTemplate(args[1:], os.Stdin, stdout, stderr)
+	case "source-indicators":
+		return runSourceIndicators(args[1:], stdout, stderr)
+	case "quarantine":
+		return runQuarantine(ctx, args[1:], stdout)
+	case "study-baseline":
+		return runBehaviorStudy(ctx, args[1:], stdout)
 	case "_site-role":
 		return runSiteChild(ctx, args[1:], os.Stdin, stdout)
 	case "doctor":
 		return runDoctor(ctx, args[1:], stdout, stderr)
+	case "self-test":
+		return runSelfTest(ctx, args[1:], stdout, stderr)
 	case "scenario":
 		return runScenario(args[1:], stdout, stderr)
 	case "world":
@@ -95,12 +117,16 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runDefenseLab(ctx, args[1:], stdout, stderr)
 	case "advise":
 		return runAdvice(ctx, args[1:], stdout, stderr)
+	case "ai-journal":
+		return runAIJournal(ctx, args[1:], stdout, stderr)
 	case "ai-backup":
 		return runAIBackup(ctx, args[1:], stdout, stderr)
 	case "ai-migrate":
 		return runAIMigrate(ctx, args[1:], stdout, stderr)
 	case "ai-verify":
 		return runAIVerify(ctx, args[1:], stdout, stderr)
+	case "agent-deadletter":
+		return runAgentDeadletter(ctx, args[1:], stdout, stderr)
 	case "outbox-verify":
 		return runOutboxVerify(ctx, args[1:], stdout, stderr)
 	case "control-recovery-verify":
@@ -133,6 +159,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runSiteSnapshot(ctx, args[1:], stdout, stderr)
 	case "site-backups":
 		return runSiteBackups(ctx, args[1:], stdout, stderr)
+	case "backup-wizard":
+		return runBackupWizard(ctx, args[1:], stdout)
+	case "upgrade-wizard":
+		return runUpgradeWizard(ctx, args[1:], stdout)
 	case "control-upgrade":
 		return runControlUpgrade(ctx, args[1:], stdout, stderr)
 	case "site-upgrade":
@@ -141,24 +171,28 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runSiteRetire(ctx, args[1:], stdout, stderr)
 	case "site-recover":
 		return runRecoverSite(ctx, args[1:], stdout, stderr)
+	case "update":
+		return runUpdate(ctx, args[1:], stdout, stderr)
 	case "service-account":
 		return runServiceAccount(ctx, args[1:], stdout, stderr)
 	case "operator":
 		return runOperator(ctx, args[1:], os.Stdin, stdout, stderr)
 	case "directory-review":
 		return runDirectoryReview(ctx, args[1:], stdout, stderr)
+	case "notification-preview":
+		return runNotificationPreview(args[1:], os.Stdin, stdout, stderr)
+	case "notification-fingerprint":
+		return runNotificationFingerprint(args[1:], os.Stdin, stdout, stderr)
 	case "storage":
 		return runStorage(ctx, args[1:], stdout, stderr)
 	case "capacity-plan":
 		return runCapacityPlan(args[1:], stdout)
-	case "backup-wizard":
-		return runBackupWizard(ctx, args[1:], stdout)
-	case "upgrade-wizard":
-		return runUpgradeWizard(ctx, args[1:], stdout)
-	case "self-test":
-		return runSelfTest(ctx, args[1:], stdout, stderr)
-	case "local":
-		return runPersonal(ctx, args[1:], stdout, stderr)
+	case "report":
+		return runOpsReport(ctx, args[1:], stdout, stderr)
+	case "analytics":
+		return runAnalytics(ctx, args[1:], stdout, stderr)
+	case "siem":
+		return runSIEM(ctx, args[1:], stdout, stderr)
 	case "fleet":
 		if len(args) < 2 {
 			return errors.New("fleet requires keygen, prepare, activate, status, install, doctor or serve")
@@ -169,42 +203,6 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		default:
 			return runFleetNode(ctx, args[1:], stdout, stderr)
 		}
-	case "site-autostart":
-		return runSiteAutostart(ctx, args[1:], stdout, stderr)
-	case "sites-status":
-		return runSitesStatus(ctx, args[1:], stdout, stderr)
-	case "sites-history":
-		return runSitesHistory(ctx, args[1:], stdout, stderr)
-	case "pilot":
-		return runPilot(ctx, args[1:], stdout, stderr)
-	case "support-report":
-		return runSupportReport(ctx, args[1:], stdout, stderr)
-	case "update":
-		return runUpdate(ctx, args[1:], stdout, stderr)
-	case "status-template":
-		return runStatusTemplate(args[1:], os.Stdin, stdout, stderr)
-	case "source-indicators":
-		return runSourceIndicators(args[1:], stdout, stderr)
-	case "case-compare":
-		return runCaseCompare(ctx, args[1:], stdout, stderr)
-	case "quarantine":
-		return runQuarantine(ctx, args[1:], stdout)
-	case "ai-journal":
-		return runAIJournal(ctx, args[1:], stdout, stderr)
-	case "agent-deadletter":
-		return runAgentDeadletter(ctx, args[1:], stdout, stderr)
-	case "notification-preview":
-		return runNotificationPreview(args[1:], os.Stdin, stdout, stderr)
-	case "notification-fingerprint":
-		return runNotificationFingerprint(args[1:], os.Stdin, stdout, stderr)
-	case "report":
-		return runOpsReport(ctx, args[1:], stdout, stderr)
-	case "siem":
-		return runSIEM(ctx, args[1:], stdout, stderr)
-	case "analytics":
-		return runAnalytics(ctx, args[1:], stdout, stderr)
-	case "study-baseline":
-		return runBehaviorStudy(ctx, args[1:], stdout)
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -217,6 +215,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runDefenseReview(ctx, args[1:], stdout, stderr)
 	case "case-verify":
 		return runCaseVerify(args[1:], stdout, stderr)
+	case "case-compare":
+		return runCaseCompare(ctx, args[1:], stdout, stderr)
 	case "verify-report":
 		return runVerifyReport(ctx, args[1:], stdout, stderr)
 	case "terminal-health":
@@ -235,21 +235,67 @@ func writeUsage(writer io.Writer) {
 		"  sahara init [--output .env]\n"+
 		"  sahara wizard --install-dir NEW_ABS_DIR --program-sha256 HEX\n"+
 		"  sahara wizard --site NEW_DIR\n"+
+		"  sahara local [--site DIR] [--show-path | --status | --doctor | --sample]\n"+
+		"  sahara self-test [--json] [--output NEW.self-test.json]\n"+
 		"  sahara private-dir check --dir ABS_DIR [--json]\n"+
 		"  sahara private-dir create --dir NEW_ABS_DIR [--json]\n"+
+		"  sahara site-autostart plan|status|enable|remove --site DIR [--confirm] [--json]  (current user only)\n"+
+		"  sahara status-template [--sample | --sample-v2 | --file ABS_PATH]\n"+
+		"  sahara source-indicators --state-dir DIR --file ABS_PATH --sha256 DIGEST\n"+
+		"  sahara quarantine init|import|verify|list|show|review|hold|unhold|expire [options] (see quarantine --help)\n"+
+		"  sahara study-baseline example|register|predict|score [options] (see study-baseline --help)\n"+
 		"  sahara start --site DIR [--restart-limit 0..5 [--recover-wal]]\n"+
+		"  sahara sites-status --config FILE.sites.json [--json] [--html NEW.html]\n"+
+		"  sahara sites-history init|sample|report [options] (see sites-history --help)\n"+
+		"  sahara pilot keygen|plan|witness|sample|verify [options] (see pilot --help)\n"+
 		"  sahara status --site DIR [--json]\n"+
+		"  "+supportUsage+"\n"+
 		"  sahara setup [--site NEW_DIR] [--node-id ID] [--control-port N] [--http-port N] [--ssh-port N] [--enable-mcp] [--sensor-https] [--require-evidence-approval] [--interactive | --json]\n"+
 		"  sahara doctor [--site DIR] [--json]\n"+
 		"  sahara storage report "+storageScopeUsage+"\n"+
 		"  sahara capacity-plan --offline DURATION --disk-mib M --sensor RATE,BURST,CONTROL,QUEUE [--json]  (see capacity-plan --help)\n"+
 		"  sahara storage check "+storageScopeUsage+" [--warn-percent 80] [--critical-percent 95] [--queue-age 15m] [--warn-days 7] [--min-free-mib 256] [--backup-age DURATION] [--format json|prometheus] (backup age check off by default)\n"+
 		"  "+storageRetainUsage+"\n"+
+		"  sahara report [--site DIR | --state-dir DIR] --directory DIR [--timezone Asia/Shanghai] [--end YYYY-MM-DD] [--days 7] [--format both|json|html] [--interval 24h]\n"+
+		"  sahara report (--site DIR | --state-dir DIR) --directory DIR --timezone ZONE --period day|week|month [--week-start WEEKDAY (required for week)] [--period-start YYYY-MM-DD | --follow] [--format both|json|html]\n"+
+		"  sahara report verify [--site DIR | --state-dir DIR] --directory REPORT_DIR\n"+
+		"  sahara analytics plan --source ECS_DIR --store DIR [--from-page N --through-page N]\n"+
+		"  sahara analytics ingest --source ECS_DIR --store DIR --from-page N --through-page N --approve-sha256 HEX\n"+
+		"  sahara analytics status --store DIR\n"+
+		"  sahara analytics query --store DIR --from DATE --to DATE [--bucket hour|day|month] [--protocol NAME]\n"+
+		"  sahara analytics retain --store DIR --before YYYY-MM-01 [--approve-sha256 HEX]\n"+
+		"  sahara siem pull --url URL --token-file FILE --directory DIR [--format ecs|elastic|splunk] [--follow]\n"+
+		"  sahara siem status --directory DIR\n"+
+		"  sahara siem deliver --directory DIR --url HTTPS_ORIGIN --credential-file FILE.token [--receiver-ip IP] [--ca-file FILE.pem]\n"+
+		"  sahara siem delivery-status --directory DIR\n"+
+		"  sahara siem wazuh (--site SITE | --state-dir DIR) --directory ECS_DIR --output PRIVATE_DIR [--continue-from OLD_PRIVATE_DIR] [--rotate-bytes N] [--max-bytes N] [--max-files N] [--min-free-bytes N] [--interval 30s]\n"+
+		"  sahara siem wazuh-status (--site SITE | --state-dir DIR) --directory ECS_DIR --output PRIVATE_DIR\n"+
+		"  sahara fleet keygen --key NEW.key\n"+
+		"  sahara fleet prepare --origin HTTPS_ORIGIN --ca-file FILE.pem --token-file ADMIN.token --plan PLAN.json --output NEW_DIR\n"+
+		"  sahara fleet activate --origin HTTPS_ORIGIN --ca-file FILE.pem --token-file ADMIN.token --directory DIR --confirm-sha256 SHA256\n"+
+		"  sahara fleet status --origin HTTPS_ORIGIN --ca-file FILE.pem --token-file ADMIN.token --directory DIR\n"+
+		"  sahara fleet install --bundle FILE --sha256 HEX --id ID --origin HTTPS_ORIGIN --key FILE.key --node NEW_DIR [--http-port 8080 --ssh-port 2222]\n"+
+		"  sahara fleet doctor --node DIR --key FILE.key [--recover]\n"+
+		"  sahara fleet serve sensor|terminal --node DIR --key FILE.key\n"+
+		"  sahara fleet witness --origin HTTPS_ORIGIN --ca-file CA.pem --token-file ADMIN.token --directory BATCH --output NEW.fleet.json\n"+
+		"  sahara fleet backup --key DEVICE.key --node OLD_DIR --archive NEW.tar.age\n"+
+		"  sahara fleet verify-backup --origin HTTPS_ORIGIN --ca-file CA.pem --directory BATCH --key DEVICE.key --archive FILE.tar.age --confirm-sha256 HEX --id ID\n"+
+		"  sahara fleet restore|finish --origin HTTPS_ORIGIN --ca-file CA.pem --directory BATCH --key DEVICE.key --archive FILE.tar.age --confirm-sha256 HEX --id ID --token-file ADMIN.token --node NEW_OR_PENDING --witness FILE.fleet.json --witness-sha256 HEX --confirm-isolated-current\n"+
 		"  sahara site-upgrade --site OLD_DIR --output NEW_DIR --key FILE --backup NEW.tar.age\n"+
+		"  sahara upgrade-wizard [--site ABS_DIR]  interactive offline setup site upgrade from schema 22 to 23\n"+
 		"  sahara control-upgrade --state-dir OLD_DIR --output NEW_DIR --key FILE.key --backup NEW.tar.age [--apply]\n"+
 		"  sahara control-upgrade --state-dir AUTH_DIR --backup FILE.tar.age --key FILE.key --verify --backup-sha256 HEX [--restore-to NEW_DIR --accept-identity-rollback]\n"+
 		"  sahara site-retire check|disable|verify|enable --site DIR --archive FILE.tar.age --key FILE.key [--confirm]\n"+
 		"  sahara site-recover --site DIR\n"+
+		"  "+updatePreflightUsage+"\n"+
+		"  sahara update prepare --bundle DIR --trust FILE --trust-sha256 HEX --sequence N --expires UTC\n"+
+		"  sahara update verify|stage --bundle DIR --cache DIR --trust FILE --trust-sha256 HEX\n"+
+		"  sahara update status --cache DIR --trust FILE --trust-sha256 HEX\n"+
+		"  sahara update install|activate|rollback --root DIR --site DIR --cache DIR --trust FILE --trust-sha256 HEX --head new|HEX --sequence N --program-sha256 HEX --snapshot ARCHIVE --key FILE [--confirm]\n"+
+		"  sahara update installed --root DIR --site DIR --cache DIR --trust FILE --trust-sha256 HEX --head HEX\n"+
+		"  sahara notification-preview [--sample]\n"+
+		"  "+notificationFingerprintUsage+"\n"+
+		"  sahara backup-wizard [--site ABS_DIR]   interactive offline backup, verify or restore rehearsal\n"+
 		"  "+siteBackupsUsage+"\n"+
 		"  sahara site-snapshot keygen --key FILE\n"+
 		"  sahara site-snapshot create --site DIR --key FILE --output FILE\n"+
@@ -259,6 +305,13 @@ func writeUsage(writer io.Writer) {
 		"  sahara site-access-proof keygen|issue|verify [options]  (verify supports --sensor-https-receipt HEX)\n"+
 		"  sahara access-baseline keygen|capture|verify|inspect [options]  (see access-baseline --help)\n"+
 		"  sahara control-snapshot create|verify|restore [options]  (see control-snapshot --help)\n"+
+		"  sahara directory-review --state-dir ABS_DIR --input ABS.directory.json --sha256 HEX [--max-age 24h] [--json] [--local-details]\n"+
+		"  sahara operator create [--site DIR | --state-dir DIR] --id ID --role ROLE --output NEW.token [--ttl 720h] [--password-stdin]\n"+
+		"  sahara operator rotate [--site DIR | --state-dir DIR] --id ID --revision N --output NEW.token [--ttl 720h] [--password-stdin]\n"+
+		"  sahara operator oidc-check --state-dir ABS_DIR [--oidc-file ABS.oidc.json]\n"+
+		"  sahara operator enroll --state-dir DIR --id ID --role ROLE --subject-stdin [--ttl 720h]\n"+
+		"  sahara operator renew --state-dir DIR --id ID --revision N [--ttl 720h]\n"+
+		"  sahara operator list|history|role|suspend|resume|revoke [--site DIR | --state-dir DIR] [--id ID] [--role ROLE] [--revision N]\n"+
 		"  sahara serve control|sensor|terminal --site DIR\n"+
 		"  sahara serve control [--host HOST] [--port PORT]\n"+
 		"  sahara serve sensor  [--host HOST] [--port PORT]\n"+
@@ -287,7 +340,14 @@ func writeUsage(writer io.Writer) {
 		"  sahara defense-lab workspace --help\n"+
 		"  sahara advise --input FILE [--endpoint LOOPBACK_URL --model NAME]\n"+
 		"  sahara ai-backup --database FILE --output FILE\n"+
+		"  sahara ai-journal archive --state-dir DIR --archive NEW.ai-journal.age --key FILE.key\n"+
+		"  sahara ai-journal verify --archive FILE.ai-journal.age --key FILE.key --sha256 HEX [--state-dir DIR]\n"+
+		"  sahara ai-journal restore --archive FILE.ai-journal.age --key FILE.key --sha256 HEX --restore-to NEW_DIR [--max-events N]\n"+
 		"  sahara ai-migrate --database FILE --output NEW_FILE --max-events N\n"+
+		"  sahara agent-deadletter list|audit --state-dir DIR [--after CURSOR] [--limit 1..50]\n"+
+		"  sahara agent-deadletter archive --state-dir DIR --item REF --archive NEW.agent.age --key FILE.key\n"+
+		"  sahara agent-deadletter verify --archive FILE.agent.age --key FILE.key\n"+
+		"  sahara agent-deadletter resolve --state-dir DIR --item REF --archive FILE.agent.age --key FILE.key --confirm-sha256 HEX --decision retire|requeue --approval-file FILE.token\n"+
 		"  sahara ai-verify --database FILE\n"+
 		"  sahara outbox-verify --database FILE\n"+
 		"  sahara archive-outbox --database FILE --output DIR --checkpoint FILE [--segment-bytes N] [--capacity N]\n"+
@@ -298,69 +358,8 @@ func writeUsage(writer io.Writer) {
 		"  sahara backup [--state-dir DIR] DESTINATION\n"+
 		"  sahara checkpoint [--site DIR | --state-dir DIR] --directory DIR [--interval 24h --keep 7] [--record-status]\n"+
 		"  sahara checkpoint [--site DIR | --state-dir DIR] --verify FILE [--restore-to NEW_DIR]\n"+
-		"  sahara directory-review --state-dir ABS_DIR --input ABS.directory.json --sha256 HEX [--max-age 24h] [--json] [--local-details]\n"+
-		"  sahara operator create [--site DIR | --state-dir DIR] --id ID --role ROLE --output NEW.token [--ttl 720h] [--password-stdin]\n"+
-		"  sahara operator rotate [--site DIR | --state-dir DIR] --id ID --revision N --output NEW.token [--ttl 720h] [--password-stdin]\n"+
-		"  sahara operator oidc-check --state-dir ABS_DIR [--oidc-file ABS.oidc.json]\n"+
-		"  sahara operator enroll --state-dir DIR --id ID --role ROLE --subject-stdin [--ttl 720h]\n"+
-		"  sahara operator renew --state-dir DIR --id ID --revision N [--ttl 720h]\n"+
-		"  sahara operator list|history|role|suspend|resume|revoke [--site DIR | --state-dir DIR] [--id ID] [--role ROLE] [--revision N]\n"+
 		"  sahara service-account issue [--site DIR | --state-dir DIR] --id ID --role monitor|siem --output FILE [--ttl 720h]\n"+
 		"  sahara service-account list|revoke [--site DIR | --state-dir DIR] [--id ID]\n"+
-		"  sahara backup-wizard [--site ABS_DIR]   interactive offline backup, verify or restore rehearsal\n"+
-		"  sahara upgrade-wizard [--site ABS_DIR]  interactive offline setup site upgrade from schema 22 to 23\n"+
-		"  sahara self-test [--json] [--output NEW.self-test.json]\n"+
-		"  sahara local [--site DIR] [--show-path | --status | --doctor | --sample]\n"+
-		"  sahara fleet keygen --key NEW.key\n"+
-		"  sahara fleet prepare --origin HTTPS_ORIGIN --ca-file FILE.pem --token-file ADMIN.token --plan PLAN.json --output NEW_DIR\n"+
-		"  sahara fleet activate --origin HTTPS_ORIGIN --ca-file FILE.pem --token-file ADMIN.token --directory DIR --confirm-sha256 SHA256\n"+
-		"  sahara fleet status --origin HTTPS_ORIGIN --ca-file FILE.pem --token-file ADMIN.token --directory DIR\n"+
-		"  sahara fleet install --bundle FILE --sha256 HEX --id ID --origin HTTPS_ORIGIN --key FILE.key --node NEW_DIR [--http-port 8080 --ssh-port 2222]\n"+
-		"  sahara fleet doctor --node DIR --key FILE.key [--recover]\n"+
-		"  sahara fleet serve sensor|terminal --node DIR --key FILE.key\n"+
-		"  sahara fleet witness --origin HTTPS_ORIGIN --ca-file CA.pem --token-file ADMIN.token --directory BATCH --output NEW.fleet.json\n"+
-		"  sahara fleet backup --key DEVICE.key --node OLD_DIR --archive NEW.tar.age\n"+
-		"  sahara fleet verify-backup --origin HTTPS_ORIGIN --ca-file CA.pem --directory BATCH --key DEVICE.key --archive FILE.tar.age --confirm-sha256 HEX --id ID\n"+
-		"  sahara fleet restore|finish --origin HTTPS_ORIGIN --ca-file CA.pem --directory BATCH --key DEVICE.key --archive FILE.tar.age --confirm-sha256 HEX --id ID --token-file ADMIN.token --node NEW_OR_PENDING --witness FILE.fleet.json --witness-sha256 HEX --confirm-isolated-current\n"+
-		"  sahara site-autostart plan|status|enable|remove --site DIR [--confirm] [--json]  (current user only)\n"+
-		"  sahara sites-status --config FILE.sites.json [--json] [--html NEW.html]\n"+
-		"  sahara sites-history init|sample|report [options] (see sites-history --help)\n"+
-		"  sahara pilot keygen|plan|witness|sample|verify [options] (see pilot --help)\n"+
-		"  "+supportUsage+"\n"+
-		"  sahara update prepare --bundle DIR --trust FILE --trust-sha256 HEX --sequence N --expires UTC\n"+
-		"  sahara update verify|stage --bundle DIR --cache DIR --trust FILE --trust-sha256 HEX\n"+
-		"  sahara update status --cache DIR --trust FILE --trust-sha256 HEX\n"+
-		"  sahara update install|activate|rollback --root DIR --site DIR --cache DIR --trust FILE --trust-sha256 HEX --head new|HEX --sequence N --program-sha256 HEX --snapshot ARCHIVE --key FILE [--confirm]\n"+
-		"  sahara update installed --root DIR --site DIR --cache DIR --trust FILE --trust-sha256 HEX --head HEX\n"+
-		"  "+updatePreflightUsage+"\n"+
-		"  sahara status-template [--sample | --sample-v2 | --file ABS_PATH]\n"+
-		"  sahara source-indicators --state-dir DIR --file ABS_PATH --sha256 DIGEST\n"+
-		"  sahara case-compare --public FILE.pub [--json] [--html NEW.case-compare.html] [--language zh|en] LEFT.json RIGHT.json\n"+
-		"  sahara quarantine init|import|verify|list|show|review|hold|unhold|expire [options] (see quarantine --help)\n"+
-		"  sahara ai-journal archive --state-dir DIR --archive NEW.ai-journal.age --key FILE.key\n"+
-		"  sahara ai-journal verify --archive FILE.ai-journal.age --key FILE.key --sha256 HEX [--state-dir DIR]\n"+
-		"  sahara ai-journal restore --archive FILE.ai-journal.age --key FILE.key --sha256 HEX --restore-to NEW_DIR [--max-events N]\n"+
-		"  sahara agent-deadletter list|audit --state-dir DIR [--after CURSOR] [--limit 1..50]\n"+
-		"  sahara agent-deadletter archive --state-dir DIR --item REF --archive NEW.agent.age --key FILE.key\n"+
-		"  sahara agent-deadletter verify --archive FILE.agent.age --key FILE.key\n"+
-		"  sahara agent-deadletter resolve --state-dir DIR --item REF --archive FILE.agent.age --key FILE.key --confirm-sha256 HEX --decision retire|requeue --approval-file FILE.token\n"+
-		"  sahara notification-preview [--sample]\n"+
-		"  "+notificationFingerprintUsage+"\n"+
-		"  sahara report [--site DIR | --state-dir DIR] --directory DIR [--timezone Asia/Shanghai] [--end YYYY-MM-DD] [--days 7] [--format both|json|html] [--interval 24h]\n"+
-		"  sahara report (--site DIR | --state-dir DIR) --directory DIR --timezone ZONE --period day|week|month [--week-start WEEKDAY (required for week)] [--period-start YYYY-MM-DD | --follow] [--format both|json|html]\n"+
-		"  sahara report verify [--site DIR | --state-dir DIR] --directory REPORT_DIR\n"+
-		"  sahara siem pull --url URL --token-file FILE --directory DIR [--format ecs|elastic|splunk] [--follow]\n"+
-		"  sahara siem status --directory DIR\n"+
-		"  sahara siem deliver --directory DIR --url HTTPS_ORIGIN --credential-file FILE.token [--receiver-ip IP] [--ca-file FILE.pem]\n"+
-		"  sahara siem delivery-status --directory DIR\n"+
-		"  sahara siem wazuh (--site SITE | --state-dir DIR) --directory ECS_DIR --output PRIVATE_DIR [--continue-from OLD_PRIVATE_DIR] [--rotate-bytes N] [--max-bytes N] [--max-files N] [--min-free-bytes N] [--interval 30s]\n"+
-		"  sahara siem wazuh-status (--site SITE | --state-dir DIR) --directory ECS_DIR --output PRIVATE_DIR\n"+
-		"  sahara analytics plan --source ECS_DIR --store DIR [--from-page N --through-page N]\n"+
-		"  sahara analytics ingest --source ECS_DIR --store DIR --from-page N --through-page N --approve-sha256 HEX\n"+
-		"  sahara analytics status --store DIR\n"+
-		"  sahara analytics query --store DIR --from DATE --to DATE [--bucket hour|day|month] [--protocol NAME]\n"+
-		"  sahara analytics retain --store DIR --before YYYY-MM-01 [--approve-sha256 HEX]\n"+
-		"  sahara study-baseline example|register|predict|score [options] (see study-baseline --help)\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+
@@ -368,6 +367,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara verify-report REPORT.json\n"+
 		"  sahara case-key --private FILE --public FILE\n"+
 		"  sahara case-verify --public FILE CASE.json\n"+
+		"  sahara case-compare --public FILE.pub [--json] [--html NEW.case-compare.html] [--language zh|en] LEFT.json RIGHT.json\n"+
 		"  sahara defense-review plan|audit|verify|queue\n"+
 		"  sahara terminal-health [--check-banner] [--host 127.0.0.1] [--port PORT]\n"+
 		"  sahara health --url URL\n"+
