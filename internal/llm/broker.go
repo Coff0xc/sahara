@@ -124,11 +124,7 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 	request.Header.Set("Authorization", "Bearer "+value.config.LLMKey)
 	response, err := value.client.Do(request)
 	if err != nil {
-		detail["reason"] = "transport"
-		var timeout interface{ Timeout() bool }
-		if errors.As(err, &timeout) && timeout.Timeout() {
-			detail["reason"] = "timeout"
-		}
+		detail["reason"] = callFailureReason(err, "transport")
 		value.failure()
 		return "", nil
 	}
@@ -142,7 +138,7 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, 65537))
 	if err != nil || len(body) > 65536 {
-		detail["reason"] = "response_read"
+		detail["reason"] = callFailureReason(err, "response_read")
 		value.failure()
 		return "", nil
 	}
@@ -240,6 +236,17 @@ func (value *Broker) Validate() error {
 	return nil
 }
 
+func callFailureReason(err error, fallback string) string {
+	if errors.Is(err, context.Canceled) {
+		return "canceled"
+	}
+	var timeout interface{ Timeout() bool }
+	if errors.As(err, &timeout) && timeout.Timeout() {
+		return "timeout"
+	}
+	return fallback
+}
+
 // recordCall retains only bounded metadata in the existing authenticated audit
 // chain. Request and response content are deliberately absent. Cost is unknown
 // unless token usage is supplied by the provider; no price is inferred.
@@ -249,6 +256,10 @@ func (value *Broker) recordCall(ctx context.Context, started time.Time, detail m
 	if value.store == nil {
 		return
 	}
+	// A timed-out call still consumes its reservation. Preserve that outcome
+	// even when the request context can no longer write to the ledger.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
 	if err := value.store.Write(ctx, func(tx *sql.Tx) error { return value.store.Audit(ctx, tx, "model_call", detail) }); err != nil {
 		value.mu.Lock()
 		value.counters.AuditFailures++

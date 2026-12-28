@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -78,5 +79,38 @@ func TestNarrativeBoundsAndTrailingDocuments(t *testing.T) {
 	}
 	if _, err := parseNarrative([]byte(`{"choices":[]} {}`)); err == nil {
 		t.Fatal("trailing envelope accepted")
+	}
+}
+
+func TestCanceledModelCallStillHasReceipt(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Error(err)
+		}
+		cancel()
+		<-r.Context().Done()
+	}))
+	defer provider.Close()
+	cfg := config.Defaults()
+	cfg.LLMURL, cfg.LLMModel, cfg.LLMAllowHTTP = provider.URL, "synthetic", true
+	cfg.LLMDailyCalls, cfg.LLMSessionCalls = 2, 1
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "control.db"), strings.Repeat("b", 48))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	broker := New(cfg, db)
+	if text, err := broker.Narrative(ctx, "demo", "http"); err != nil || text != "" {
+		t.Fatalf("unexpected result: %q %v", text, err)
+	}
+	page, err := db.AuditPage(t.Context(), store.AuditQuery{Action: "model_call", Limit: 10})
+	if err != nil || !page.Valid || len(page.Items) != 1 {
+		t.Fatalf("missing receipt: %+v %v", page, err)
+	}
+	var detail map[string]any
+	if json.Unmarshal([]byte(page.Items[0]["detail"].(string)), &detail) != nil || detail["reason"] != "canceled" || detail["budget_reserved"] != true || detail["result"] != "failure" {
+		t.Fatal("incorrect cancellation record", detail)
 	}
 }
