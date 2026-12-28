@@ -171,6 +171,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 	case "site-autostart":
 		return runSiteAutostart(ctx, args[1:], stdout, stderr)
+	case "sites-status":
+		return runSitesStatus(ctx, args[1:], stdout, stderr)
+	case "sites-history":
+		return runSitesHistory(ctx, args[1:], stdout, stderr)
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -289,6 +293,8 @@ func writeUsage(writer io.Writer) {
 		"  sahara fleet verify-backup --origin HTTPS_ORIGIN --ca-file CA.pem --directory BATCH --key DEVICE.key --archive FILE.tar.age --confirm-sha256 HEX --id ID\n"+
 		"  sahara fleet restore|finish --origin HTTPS_ORIGIN --ca-file CA.pem --directory BATCH --key DEVICE.key --archive FILE.tar.age --confirm-sha256 HEX --id ID --token-file ADMIN.token --node NEW_OR_PENDING --witness FILE.fleet.json --witness-sha256 HEX --confirm-isolated-current\n"+
 		"  sahara site-autostart plan|status|enable|remove --site DIR [--confirm] [--json]  (current user only)\n"+
+		"  sahara sites-status --config FILE.sites.json [--json] [--html NEW.html]\n"+
+		"  sahara sites-history init|sample|report [options] (see sites-history --help)\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+

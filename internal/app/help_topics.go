@@ -66,6 +66,8 @@ var publicTopics = []helpTopic{
 	{"local", "基础与安装", "Get started", "setup-wizard.zh-CN.md", "首次安装、启动、查询或向本机提交示例", "Create or start a personal site, check it or submit a local sample"},
 	{"fleet", "运行与巡检", "Operate sites", "fleet.zh-CN.md", "批量登记、设备交付、状态和冷恢复", "Enroll devices, check a batch or perform cold recovery"},
 	{"site-autostart", "运行与巡检", "Operate sites", "site-autostart.zh-CN.md", "检查或管理当前用户登录后的自启", "Manage startup for the current user"},
+	{"sites-status", "运行与巡检", "Operate sites", "sites-status.zh-CN.md", "按配置查询已授权的多个中心", "Check authorized centers using a monitoring profile"},
+	{"sites-history", "运行与巡检", "Operate sites", "sites-status.zh-CN.md", "采样并离线比较多站点历史趋势", "Sample and compare site status history offline"},
 	{"verify-audit", "人员与权限", "Access and audit", "recovery-operations.md", "只读复核已有主库的审计链", "Review the existing database audit chain"},
 	{"access-baseline", "人员与权限", "Access and audit", "access-baseline.zh-CN.md", "签收和复核灾备前后的授权状态", "Record and verify access before or after recovery"},
 	{"site-access-check", "人员与权限", "Access and audit", "site-access-check.zh-CN.md", "比较原站点、备份和已恢复副本的权限", "Compare access in a site, archive and restored copy"},
