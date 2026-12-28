@@ -275,6 +275,9 @@ func (state *connectionState) execute(ctx context.Context, shell *Shell, command
 func (state *connectionState) handleChannel(channel ssh.Channel, requests <-chan *ssh.Request) {
 	channelCtx, cancelChannel := context.WithCancel(state.ctx)
 	var pty *virtualPTY
+	var windows chan chan ptySize
+	var snapshot chan ptySize
+	queued := 0
 	started := false
 	var running <-chan CommandResult
 	execChannel := false
@@ -288,8 +291,18 @@ func (state *connectionState) handleChannel(channel ssh.Channel, requests <-chan
 		}
 	}()
 	for {
+		if snapshot != nil && queued == 0 {
+			snapshot <- pty.size()
+			snapshot = nil
+		}
 		var request *ssh.Request
 		select {
+		case snapshot = <-windows:
+			// Channel data and requests are delivered separately by the
+			// SSH library. Handle requests already buffered at the line
+			// boundary. Do not wait for subsequent packets or an ACK.
+			queued = len(requests)
+			continue
 		case result := <-running:
 			running = nil
 			state.finishChannel(channel, result)
@@ -302,6 +315,9 @@ func (state *connectionState) handleChannel(channel ssh.Channel, requests <-chan
 				return
 			}
 			request = value
+			if queued > 0 {
+				queued--
+			}
 		case <-state.ctx.Done():
 			state.close()
 			return
@@ -334,7 +350,10 @@ func (state *connectionState) handleChannel(channel ssh.Channel, requests <-chan
 			_ = request.Reply(true, nil)
 			done := make(chan CommandResult, 1)
 			running = done
-			go func() { done <- state.runShell(channelCtx, channel, pty) }()
+			if pty != nil {
+				windows = make(chan chan ptySize)
+			}
+			go func() { done <- state.runShell(channelCtx, channel, pty, windows) }()
 		case "exec":
 			if started || len(request.Payload) > InputBytes+128 {
 				_ = request.Reply(false, nil)
@@ -351,14 +370,24 @@ func (state *connectionState) handleChannel(channel ssh.Channel, requests <-chan
 			_ = request.Reply(true, nil)
 			done := make(chan CommandResult, 1)
 			running = done
+			var size ptySize
+			if pty != nil {
+				size = pty.size()
+			}
 			go func() {
 				shell := NewShell(state.server.Persona, state.tree, state.username, state.fetch)
 				shell.channelMode = "exec"
 				if pty != nil {
-					pty.applyEnvironment(shell)
+					if err := pty.applyEnvironment(shell, size); err != nil {
+						state.server.Runtime.Increment("rejected")
+						result := CommandResult{Stderr: "bash: terminal environment limit reached\n", Status: 2}
+						_ = writeTerminalResult(channel, pty, result)
+						done <- result
+						return
+					}
 				}
 				result := state.execute(channelCtx, shell, execRequest.Command)
-				writeTerminalResult(channel, pty, result)
+				_ = writeTerminalResult(channel, pty, result)
 				done <- result
 			}()
 		case "subsystem":
@@ -375,18 +404,22 @@ func (state *connectionState) handleChannel(channel ssh.Channel, requests <-chan
 	}
 }
 
-func writeTerminalResult(channel ssh.Channel, pty *virtualPTY, result CommandResult) {
+func writeTerminalResult(channel ssh.Channel, pty *virtualPTY, result CommandResult) error {
 	if pty != nil {
-		_ = pty.write(channel, result.Stdout)
+		if err := pty.write(channel, result.Stdout); err != nil {
+			return err
+		}
 		// Both streams belong to the same virtual terminal when a PTY is used.
-		_ = pty.write(channel, result.Stderr)
-		return
+		return pty.write(channel, result.Stderr)
 	}
-	_, _ = io.WriteString(channel, result.Stdout)
-	_, _ = io.WriteString(channel.Stderr(), result.Stderr)
+	if _, err := io.WriteString(channel, result.Stdout); err != nil {
+		return err
+	}
+	_, err := io.WriteString(channel.Stderr(), result.Stderr)
+	return err
 }
 
-func (state *connectionState) runShell(ctx context.Context, channel ssh.Channel, pty *virtualPTY) CommandResult {
+func (state *connectionState) runShell(ctx context.Context, channel ssh.Channel, pty *virtualPTY, windows chan<- chan ptySize) CommandResult {
 	shell := NewShell(state.server.Persona, state.tree, state.username, state.fetch)
 	shell.channelMode = "shell"
 	if pty != nil {
@@ -406,6 +439,7 @@ func (state *connectionState) runShell(ctx context.Context, channel ssh.Channel,
 		}
 	}
 	reader := bufio.NewReaderSize(channel, InputBytes+2)
+	size := make(chan ptySize, 1)
 	for inputs := 0; inputs < maxSSHCommands && state.commands.Load() < maxSSHCommands; inputs++ {
 		if ctx.Err() != nil {
 			return CommandResult{Status: 130}
@@ -420,14 +454,13 @@ func (state *connectionState) runShell(ctx context.Context, channel ssh.Channel,
 		var err error
 		if pty != nil {
 			command, oversized, err = pty.readLine(reader, channel, state.touch)
-			pty.applyEnvironment(shell)
 		} else {
 			command, oversized, err = readSSHLine(reader)
 		}
 		if oversized {
 			state.server.Runtime.Increment("rejected")
 			result := CommandResult{Stderr: "bash: input limit or encoding rejected\n", Status: 2, Close: true}
-			writeTerminalResult(channel, pty, result)
+			_ = writeTerminalResult(channel, pty, result)
 			return result
 		}
 		if err != nil {
@@ -440,15 +473,38 @@ func (state *connectionState) runShell(ctx context.Context, channel ssh.Channel,
 			}
 			return CommandResult{Stderr: "Connection closed.\n", Status: 1, Close: true}
 		}
+		if pty != nil {
+			select {
+			case windows <- size:
+			case <-ctx.Done():
+				return CommandResult{Status: 130}
+			}
+			select {
+			case current := <-size:
+				if err := pty.applyEnvironment(shell, current); err != nil {
+					state.server.Runtime.Increment("rejected")
+					result := CommandResult{Stderr: "bash: terminal environment limit reached\n", Status: 2, Close: true}
+					_ = writeTerminalResult(channel, pty, result)
+					return result
+				}
+			case <-ctx.Done():
+				return CommandResult{Status: 130}
+			}
+		}
 		result := state.execute(ctx, shell, command)
-		writeTerminalResult(channel, pty, result)
+		if err := writeTerminalResult(channel, pty, result); err != nil {
+			if ctx.Err() != nil {
+				return CommandResult{Status: 130}
+			}
+			return CommandResult{Status: 1}
+		}
 		if result.Close {
 			return result
 		}
 	}
 	state.server.Runtime.Increment("rejected")
 	result := CommandResult{Stderr: "Command quota reached.\n", Status: 1, Close: true}
-	writeTerminalResult(channel, pty, result)
+	_ = writeTerminalResult(channel, pty, result)
 	return result
 }
 

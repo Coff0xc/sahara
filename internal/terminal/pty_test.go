@@ -41,8 +41,18 @@ func ptyPayload(modes string, columns, rows uint32) []byte {
 	}{"xterm", columns, rows, 0, 0, modes})
 }
 
+type failedTerminalOutput struct {
+	ssh.Channel
+	writes int
+}
+
+func (f *failedTerminalOutput) Write([]byte) (int, error) {
+	f.writes++
+	return 0, io.ErrClosedPipe
+}
+
 func TestPTYModeParsingAndBounds(t *testing.T) {
-	for _, modes := range []string{"\x35", "\x35\x00\x00\x00", encodedModes(ssh.ECHO, 2), encodedModes(ssh.VEOF, 256), "\x00trailing", strings.Repeat("a", 257)} {
+	for _, modes := range []string{"\x35", "\x35\x00\x00\x00", encodedModes(ssh.ECHO, 2), encodedModes(ssh.VEOF, 256), encodedModes(ssh.IEXTEN, 2), encodedModes(ssh.VWERASE, 256), "\x00trailing", strings.Repeat("a", 257)} {
 		if _, err := parsePTY(ptyPayload(modes, 80, 24)); err == nil {
 			t.Errorf("accepted malformed modes %q", modes)
 		}
@@ -68,6 +78,32 @@ func TestPTYModeParsingAndBounds(t *testing.T) {
 	if !p.resize(ssh.Marshal(struct{ A, B, C, D uint32 }{132, 50, 0, 0})) || !p.resize(ssh.Marshal(struct{ A, B, C, D uint32 }{})) || p.columns.Load() != 132 || p.rows.Load() != 50 {
 		t.Fatal("resize or zero-dimension semantics failed")
 	}
+	t.Run("atomic_virtual_environment", func(t *testing.T) {
+		shell := &Shell{Env: map[string]string{"TERM": "xterm", "COLUMNS": "1", "LINES": "1000"}}
+		remaining := EnvBytes
+		for key, value := range shell.Env {
+			remaining -= len(key) + len(value)
+		}
+		for _, key := range []string{"A", "B", "C", "D"} {
+			if remaining == 0 {
+				break
+			}
+			count := min(EnvValueBytes, remaining-len(key))
+			if err := shell.setEnv(key, strings.Repeat("x", count)); err != nil {
+				t.Fatal("could not set bounded virtual environment", err)
+			}
+			remaining -= len(key) + count
+		}
+		if remaining != 0 {
+			t.Fatal("did not reach environment limit")
+		}
+		if err := p.applyEnvironment(shell, ptySize{1000, 1}); err != nil || shell.Env["COLUMNS"] != "1000" || shell.Env["LINES"] != "1" {
+			t.Fatal("equal-size changes were not applied coherently", err)
+		}
+		if err := p.applyEnvironment(shell, ptySize{1000, 1000}); err == nil || shell.Env["COLUMNS"] != "1000" || shell.Env["LINES"] != "1" || shell.Env["TERM"] != "xterm" {
+			t.Fatal("failed resize changed a subset of the environment")
+		}
+	})
 }
 
 func TestPTYCanonicalInputAndEcho(t *testing.T) {
@@ -77,6 +113,13 @@ func TestPTYCanonicalInputAndEcho(t *testing.T) {
 		{"erase", "echo markex\x7fr\r", encodedModes(ssh.ECHO, 0), "echo marker", ""},
 		{"erase-utf8", "echo 文字\x7f章\n", encodedModes(ssh.ECHO, 0), "echo 文章", ""},
 		{"kill", "echo discarded\x15echo kept\n", encodedModes(ssh.ECHO, 0), "echo kept", ""},
+		{"word-erase", "echo before discarded\x17kept\n", encodedModes(ssh.ECHO, 0), "echo before kept", ""},
+		{"word-erase-utf8", "echo 词语 废弃\x17保留\n", encodedModes(ssh.ECHO, 0), "echo 词语 保留", ""},
+		{"word-erase-whitespace", "echo old   \x17new\n", encodedModes(ssh.ECHO, 0), "echo new", ""},
+		{"word-erase-echo", "echo old\x17new\n", "\x00", "echo new", "echo old\b \b\b \b\b \bnew\r\n"},
+		{"word-erase-custom", "echo old~new\n", encodedModes(ssh.ECHO, 0, ssh.VWERASE, '~'), "echo new", ""},
+		{"word-erase-extended-disabled", "echo x\x17y\n", encodedModes(ssh.ECHO, 0, ssh.IEXTEN, 0), "echo x\x17y", ""},
+		{"word-erase-raw", "echo x\x17y\n", encodedModes(ssh.ECHO, 0, ssh.ICANON, 0), "echo x\x17y", ""},
 		{"eof-after-text", "echo ready\x04", encodedModes(ssh.ECHO, 0), "echo ready", ""},
 		{"raw-keeps-erase", "echo x\x7f\n", encodedModes(ssh.ECHO, 0, ssh.ICANON, 0), "echo x\x7f", ""},
 		{"configured-erase", "echo xy~z\n", encodedModes(ssh.ECHO, 0, ssh.VERASE, '~'), "echo xz", ""},
@@ -106,6 +149,45 @@ func TestPTYCanonicalInputAndEcho(t *testing.T) {
 	if _, _, err := p.readLine(r, io.Discard, nil); !errors.Is(err, io.EOF) {
 		t.Fatal("Ctrl-D on empty line did not end input")
 	}
+	t.Run("configured_interrupt_echo", func(t *testing.T) {
+		p, err := parsePTY(ptyPayload(encodedModes(ssh.VINTR, '~'), 80, 24))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		r := bufio.NewReader(strings.NewReader("echo discarded~echo kept\r"))
+		if _, over, err := p.readLine(r, &out, nil); over || !errors.Is(err, errTerminalInterrupt) || out.String() != "echo discarded~\r\n" {
+			t.Fatal("configured interrupt did not discard only the pending line")
+		}
+		if got, over, err := p.readLine(r, &out, nil); over || err != nil || got != "echo kept" {
+			t.Fatal("virtual editing did not resume after interrupt")
+		}
+	})
+	t.Run("output_newlines", func(t *testing.T) {
+		for _, tc := range []struct{ modes, want string }{
+			{"\x00", "one\r\ntwo\r\nthree"},
+			{encodedModes(ssh.ONLCR, 0), "one\r\ntwo\nthree"},
+			{encodedModes(ssh.OPOST, 0), "one\r\ntwo\nthree"},
+		} {
+			p, err := parsePTY(ptyPayload(tc.modes, 80, 24))
+			var out bytes.Buffer
+			if err != nil || p.write(&out, "one\r\ntwo\nthree") != nil || out.String() != tc.want {
+				t.Fatal("incorrect virtual output newline conversion", out.String(), err)
+			}
+		}
+	})
+	t.Run("closed_output", func(t *testing.T) {
+		pty, err := parsePTY(ptyPayload("\x00", 80, 24))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, current := range []*virtualPTY{nil, pty} {
+			channel := &failedTerminalOutput{}
+			if err := writeTerminalResult(channel, current, CommandResult{Stdout: "synthetic output\n", Stderr: "synthetic diagnostic\n"}); !errors.Is(err, io.ErrClosedPipe) || channel.writes != 1 {
+				t.Fatal("a closed output stream did not terminate the write", err)
+			}
+		}
+	})
 }
 
 func TestPTYRejectsUnboundedOrInvalidInput(t *testing.T) {
@@ -167,7 +249,7 @@ func newPTYClientWithControl(t *testing.T, control http.Handler) (*ssh.Client, c
 			t.Error("server shutdown timed out")
 		}
 	})
-	client, err := ssh.Dial("tcp", addr.String(), &ssh.ClientConfig{User: "root", Auth: []ssh.AuthMethod{ssh.Password("synthetic-pty-test")}, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 3 * time.Second})
+	client, err := ssh.Dial("tcp", addr.String(), &ssh.ClientConfig{User: "root", Auth: []ssh.AuthMethod{ssh.Password("synthetic-pty-test")}, HostKeyCallback: ssh.FixedHostKey(server.signers[0].PublicKey()), Timeout: 3 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,6 +278,7 @@ func TestSSHPTYRealClientInput(t *testing.T) {
 	}{
 		{"carriage-erase-eof", "echo markex\x7fr\r\x04", "marker\r\n", false},
 		{"interrupt-recover", "echo discarded\x03echo survived\rexit\r", "survived\r\n", false},
+		{"word-erase", "echo before discarded\x17kept\rexit\r", "before kept\r\n", false},
 		{"half-close", "echo half-close\n", "half-close\r\n", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -278,6 +361,28 @@ func TestSSHPTYResizeDuringShell(t *testing.T) {
 			t.Fatalf("%s blocked while shell was running", request.name)
 		}
 	}
+	sibling, err := client.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sibling.Close()
+	if err = sibling.RequestPty("vt100", 12, 40, ssh.TerminalModes{ssh.ECHO: 0}); err != nil {
+		t.Fatal(err)
+	}
+	var siblingOutput bytes.Buffer
+	sibling.Stdout = &siblingOutput
+	sibling.Stdin = strings.NewReader("echo $COLUMNS $LINES $TERM\rexit\r")
+	if err = sibling.Shell(); err != nil {
+		t.Fatal(err)
+	}
+	if err = waitSession(t, sibling); err != nil || !strings.Contains(siblingOutput.String(), "40 12 vt100\r\n") {
+		t.Fatal("sibling did not keep its own virtual window", err)
+	}
+	// Normal window-change requests do not wait for a server reply. The
+	// input-boundary snapshot still sees both new dimensions together.
+	if _, err = channel.SendRequest("window-change", false, ssh.Marshal(struct{ Columns, Rows, Width, Height uint32 }{96, 32, 0, 0})); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = io.WriteString(channel, "echo $COLUMNS $LINES $TERM\rexit\r"); err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +390,7 @@ func TestSSHPTYResizeDuringShell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(out), "132 50 xterm\r\n") {
+	if !strings.Contains(string(out), "96 32 xterm\r\n") {
 		t.Fatalf("resize not reflected: %q", out)
 	}
 }

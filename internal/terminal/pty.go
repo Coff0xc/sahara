@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"maps"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -18,8 +19,8 @@ var errTerminalInterrupt = errors.New("terminal input interrupted")
 
 // virtualPTY provides bounded line discipline for the virtual shell. It never
 // allocates a host PTY, starts a process, or changes the host terminal settings.
-// Modes are immutable once the channel starts; dimensions are updated by the
-// request reader while the shell reads input on another goroutine.
+// The channel request loop owns window changes and sends the shell one
+// coherent snapshot per accepted input. The worker owns newline state.
 type virtualPTY struct {
 	term          string
 	columns, rows atomic.Uint32
@@ -27,16 +28,19 @@ type virtualPTY struct {
 	skipLF        bool
 }
 
+type ptySize struct{ columns, rows uint32 }
+
 type terminalModes struct {
 	echo, canonical, echoErase, echoKill, echoNL, signals bool
 	ignoreCR, crToNL, nlToCR, outputPost, outputNLCR      bool
-	erase, kill, eof, interrupt                           byte
+	extended                                              bool
+	erase, kill, eof, interrupt, wordErase                byte
 }
 
 func parseTerminalModes(encoded string) (terminalModes, error) {
 	m := terminalModes{echo: true, canonical: true, echoErase: true, echoKill: true,
 		signals: true, crToNL: true, outputPost: true, outputNLCR: true,
-		erase: 127, kill: 21, eof: 4, interrupt: 3}
+		extended: true, erase: 127, kill: 21, eof: 4, interrupt: 3, wordErase: 23}
 	if len(encoded) > 256 {
 		return m, errors.New("terminal modes too long")
 	}
@@ -75,6 +79,8 @@ func parseTerminalModes(encoded string) (terminalModes, error) {
 			flag = &m.echoNL
 		case ssh.ISIG:
 			flag = &m.signals
+		case ssh.IEXTEN:
+			flag = &m.extended
 		case ssh.IGNCR:
 			flag = &m.ignoreCR
 		case ssh.ICRNL:
@@ -93,6 +99,8 @@ func parseTerminalModes(encoded string) (terminalModes, error) {
 			character = &m.eof
 		case ssh.VINTR:
 			character = &m.interrupt
+		case ssh.VWERASE:
+			character = &m.wordErase
 		}
 		if flag != nil {
 			if value > 1 {
@@ -164,15 +172,42 @@ func (p *virtualPTY) resize(payload []byte) bool {
 	return true
 }
 
-func (p *virtualPTY) applyEnvironment(shell *Shell) {
+// Read the pair in the request loop, never concurrently with resize.
+func (p *virtualPTY) size() ptySize {
+	return ptySize{p.columns.Load(), p.rows.Load()}
+}
+
+func (p *virtualPTY) applyEnvironment(shell *Shell, size ptySize) error {
 	// These bounded values belong only to this channel's virtual shell.
-	_ = shell.setEnv("TERM", p.term)
-	_ = shell.setEnv("COLUMNS", strconv.FormatUint(uint64(p.columns.Load()), 10))
-	_ = shell.setEnv("LINES", strconv.FormatUint(uint64(p.rows.Load()), 10))
+	columns := strconv.FormatUint(uint64(size.columns), 10)
+	rows := strconv.FormatUint(uint64(size.rows), 10)
+	if shell.Env["TERM"] == p.term && shell.Env["COLUMNS"] == columns && shell.Env["LINES"] == rows {
+		return nil
+	}
+	// Remove all three old bindings from the staged map first, so equal-size
+	// changes remain possible at the byte limit. Restore the previous map on
+	// any failure instead of applying half of a new window size.
+	original := shell.Env
+	shell.Env = maps.Clone(original)
+	for _, name := range []string{"TERM", "COLUMNS", "LINES"} {
+		delete(shell.Env, name)
+	}
+	for _, field := range []struct{ name, text string }{
+		{"TERM", p.term},
+		{"COLUMNS", columns},
+		{"LINES", rows},
+	} {
+		if err := shell.setEnv(field.name, field.text); err != nil {
+			shell.Env = original
+			return err
+		}
+	}
+	return nil
 }
 
 func (p *virtualPTY) write(w io.Writer, text string) error {
 	if p.modes.outputPost && p.modes.outputNLCR {
+		text = strings.ReplaceAll(text, "\r\n", "\n")
 		text = strings.ReplaceAll(text, "\n", "\r\n")
 	}
 	_, err := io.WriteString(w, text)
@@ -191,8 +226,31 @@ func (p *virtualPTY) echoByte(w io.Writer, b byte) error {
 
 func terminalCharacter(b, want byte) bool { return want != 255 && b == want }
 
+// Canonical word erase is defined here as trailing whitespace followed by
+// the preceding non-whitespace run. Operate on UTF-8 boundaries and never
+// modify data outside the current bounded input line.
+func wordEraseStart(line []byte) int {
+	end := len(line)
+	for end > 0 {
+		r, n := utf8.DecodeLastRune(line[:end])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		end -= n
+	}
+	for end > 0 {
+		r, n := utf8.DecodeLastRune(line[:end])
+		if unicode.IsSpace(r) {
+			break
+		}
+		end -= n
+	}
+	return end
+}
+
 func (p *virtualPTY) readLine(reader *bufio.Reader, w io.Writer, touch func()) (string, bool, error) {
 	line := make([]byte, 0, 128)
+	defer func() { clear(line) }()
 	inputEOF := false
 	// Bound work even if input repeatedly erases or ignores characters.
 	for consumed := 0; consumed < InputBytes*8; consumed++ {
@@ -237,7 +295,10 @@ func (p *virtualPTY) readLine(reader *bufio.Reader, w io.Writer, touch func()) (
 		}
 		if p.modes.signals && terminalCharacter(b, p.modes.interrupt) {
 			if p.modes.echo {
-				if err := p.write(w, "^C\n"); err != nil {
+				if err := p.echoByte(w, b); err != nil {
+					return "", false, err
+				}
+				if err := p.write(w, "\n"); err != nil {
 					return "", false, err
 				}
 			}
@@ -256,6 +317,7 @@ func (p *virtualPTY) readLine(reader *bufio.Reader, w io.Writer, touch func()) (
 			if terminalCharacter(b, p.modes.erase) || (p.modes.erase == 127 && b == 8) {
 				if len(line) > 0 {
 					_, size := utf8.DecodeLastRune(line)
+					clear(line[len(line)-size:])
 					line = line[:len(line)-size]
 					if p.modes.echo {
 						if p.modes.echoErase {
@@ -270,7 +332,26 @@ func (p *virtualPTY) readLine(reader *bufio.Reader, w io.Writer, touch func()) (
 				}
 				continue
 			}
+			if p.modes.extended && terminalCharacter(b, p.modes.wordErase) {
+				start := wordEraseStart(line)
+				if start < len(line) {
+					if p.modes.echo {
+						if p.modes.echoErase {
+							err = p.write(w, strings.Repeat("\b \b", utf8.RuneCount(line[start:])))
+						} else {
+							err = p.echoByte(w, b)
+						}
+						if err != nil {
+							return "", false, err
+						}
+					}
+					clear(line[start:])
+					line = line[:start]
+				}
+				continue
+			}
 			if terminalCharacter(b, p.modes.kill) {
+				clear(line)
 				line = line[:0]
 				if p.modes.echo {
 					if err = p.echoByte(w, b); err != nil {
