@@ -135,7 +135,7 @@ function renderCaseWorkspace() {
   if (typeof defense !== "undefined" && operatorTabAllowed("defense")) {
     const id = data.case.case_id, generation = investigationCase.generation;
     const coverage = node("div");
-    content.append(actionButton(timeline.language === "zh" ? "防御验证" : "Defense regression", () => defense.fromCase(id)),
+    content.append(actionButton(timeline.language === "zh" ? "防御验证" : "Defense regression", () => defense.fromCase(id, data.facts)),
       actionButton(timeline.language === "zh" ? "证据覆盖" : "Evidence coverage", async () => {
         const result = await json("/api/v1/cases/" + id + "/coverage");
         if (generation !== investigationCase.generation) return;

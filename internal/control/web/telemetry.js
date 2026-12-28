@@ -79,7 +79,7 @@ const telemetry = (() => {
   panel.addEventListener("toggle", () => {
     if (!panel.open) return clear();
     if (!active()) return;
-    const until = Math.ceil(Date.now()/60000)*60000;
+    const until = Math.floor(Date.now()/60000)*60000;
     form.elements.until.value = new Date(until).toISOString().slice(0,16);
     form.elements.from.value = new Date(until - 86400000).toISOString().slice(0,16);
     load();

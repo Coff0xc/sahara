@@ -109,3 +109,7 @@ coverage.out
 *.swp
 .DS_Store
 Thumbs.db
+*.provision.json
+*.seed
+*.identity.journal
+*.identity

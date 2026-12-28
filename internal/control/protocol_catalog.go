@@ -66,5 +66,13 @@ func currentProtocolCatalog() protocolCatalog {
 			[]string{"synthetic namespace inventory", "desired and ready instance counts", "GET/HEAD and ETag"},
 			[]string{"Go net/http: TestNormalModelsLoopback"},
 			"Loopback-only fixed data; no cloud provider operations", "Shared HTTP listener traffic; local model response", "local:http"},
+		{"dns", []string{"DNS IPv4 UDP"}, []string{"serve local-dns --port 15353"},
+			[]string{"inventory.sahara.test. A", "fixed TTL", "negative answer for missing name"},
+			[]string{"Go net.Resolver: TestDNSNormalResolver"},
+			"Loopback-only fixed synthetic record; no recursive resolution, forwarding or TCP listener", "Local standalone client response", "local:standalone"},
+		{"postgresql", []string{"PostgreSQL protocol 3.0 simple query"}, []string{"serve local-postgres --port 15432"},
+			[]string{"fixed demo catalog", "text result set", "normal query rejection"},
+			[]string{"lib/pq v1.12.3 (optional): TestPostgresNormalClient"},
+			"Loopback-only fixed user and catalog; no passwords, TLS, prepared statements, arbitrary SQL or real database", "Local standalone client response", "local:standalone"},
 	}}
 }

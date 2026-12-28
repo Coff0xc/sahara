@@ -21,7 +21,7 @@ import (
 
 func runTrial(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("trial requires run, create, adapter, status, list, seal, export, backup, restore, abort, or verify")
+		return errors.New("trial requires run, create, adapter, normal-observations, status, list, seal, export, backup, restore, abort, or verify")
 	}
 	switch args[0] {
 	case "run":
@@ -30,6 +30,8 @@ func runTrial(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		return runVerifyReport(ctx, args[1:], stdout, stderr)
 	case "create":
 		return runTrialCreate(ctx, args[1:], stdout, stderr)
+	case "normal-observations":
+		return runTrialNormalObservations(ctx, args[1:], stdout, stderr)
 	case "adapter":
 		return runTrialAdapter(ctx, args[1:], stdout, stderr)
 	case "status":
@@ -47,7 +49,7 @@ func runTrial(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	case "abort":
 		return runTrialAbort(ctx, args[1:], stdout, stderr)
 	default:
-		return errors.New("trial requires run, create, adapter, status, list, seal, export, backup, restore, abort, or verify")
+		return errors.New("trial requires run, create, adapter, normal-observations, status, list, seal, export, backup, restore, abort, or verify")
 	}
 }
 

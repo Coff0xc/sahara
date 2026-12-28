@@ -75,3 +75,7 @@ sahara-local/
 *.pem
 deploy/certs/
 deploy/node-certs/
+**/*.provision.json
+**/*.seed
+**/*.identity.journal
+**/*.identity

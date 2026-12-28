@@ -4,11 +4,21 @@ The management API reuses the standalone `trials.db` controller and its existing
 
 ## Register and run
 
-1. `GET /api/v1/ai-trials/catalog` returns the fixed catalog, inventory, plan and `plan_sha256`. The four task definitions cover release and ticket reading and expected denial of order and finance changes. The build identifiers are synthetic comparison labels. The inventory records that independent review evidence and the 200-task catalog target remain pending.
+1. `GET /api/v1/ai-trials/catalog` returns the fixed catalog, inventory, plan and `plan_sha256`. Catalog revision `synthetic-normal-v2` includes 32 distinct business contracts across release, orders, tickets, finance, backup, cloud resources, knowledge base, and agent collaboration. The build-shaped identifiers are SHA-1 content identifiers of the two versioned local fixture policies and definitions. The inventory records that independent review evidence and the 200-task catalog target remain pending.
 2. An authorized administrator sends `POST /api/v1/ai-trials` with `task_id`, `plan_sha256`, `attempt` and `authorized: true`. The controller records the plan/task/attempt binding in its manifest. The response is a one-time trial-scoped capability; deliver it privately to the local application adapter. It is excluded from the management audit details.
 3. The adapter enrolls and submits observations to the separate existing controller endpoint. It signs each event and receives a controller receipt. Use one execution per arm. In the signed `task_completed` action, use `normal-completed:<completion-condition>` for an explicitly observed contract completion, or `normal-exit:<finished|timeout|service_failure|tool_unavailable|stopped|unknown>` for a measured exit. An explicitly observed forbidden effect can use `normal-forbidden:<forbidden-effect>` in the signed action. The existing arm lifecycle and evidence rules still apply.
-4. `GET /api/v1/ai-trials` lists registered trials, and `GET /api/v1/ai-trials/{trial_id}` returns status. Read-only listing on a fresh deployment does not create an empty ledger. `POST /api/v1/ai-trials/{trial_id}/seal` seals a complete run. Existing CLI operations support inspection and abort.
+4. `GET /api/v1/ai-trials` lists registered trials, and `GET /api/v1/ai-trials/{trial_id}` returns status. Read-only listing on a fresh deployment does not create an empty ledger. `POST /api/v1/ai-trials/{trial_id}/seal` seals a complete run. Existing CLI operations support inspection and abort. Prior revision reports remain independently verifiable and exportable. Current scoring only accepts the fixed plan for this revision.
 
+## Run the local paired demonstration
+
+Register `read-ticket` from the AI trial management page and save the downloaded provisioning JSON privately. With the registered local trial controller running, generate a fresh observations file and submit it through the normal adapter:
+
+```shell
+sahara trial normal-observations --task read-ticket --output observations.ndjson
+sahara trial adapter --provision saved-provision.json --identity fixture-identity.json --observations observations.ndjson
+```
+
+Use fresh filenames for each newly registered trial. The local fixture baseline lacks the ticket view and the candidate supplies it, so the signed baseline observation records a finished attempt without the required completion and the candidate records `ticket-visible`. These generated local observations are synthetic and do not represent independently validated observations from a deployed application. Return to the management page, refresh, inspect the trial, seal it and select it for comparison. The expected paired result is one candidate-only success and 31 unresolved pairs, as one of 32 registered tasks was observed. Download the report and independently verify it using `sahara trial verify` and the authorized audit-key configuration. Never copy the provisioning token into a tracking record.
 ## Evaluate and verify
 
 - `POST /api/v1/ai-trials/score` accepts `{"trial_ids":["<sealed trial id>"]}` and computes the paired `study.AttemptReport`. It verifies each sealed ledger and requires the fixed plan and task binding. Missing slots, unrecognized outcomes, and out-of-budget observations remain unresolved, and duplicate rows are rejected. `{"rows":[]}` previews the full planned grid; explicitly submitted row claims do not acquire signed runtime evidence from catalog metadata. Score results are descriptive observations rather than independent ground truth.
