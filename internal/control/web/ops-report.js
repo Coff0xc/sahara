@@ -568,6 +568,7 @@ function renderOpsReport(root, report) {
     title.append(node("span", name + (calendar.week_start ? " · " + opsWeekday(calendar.week_start) + t("起", " start") : ""), "badge"));
   }
   overview.append(title);
+  if (report.site_stream_id) overview.append(node("p", t("站点流 ", "Site stream ") + report.site_stream_id, "muted"));
   const intervals = node("div", undefined, "ops-intervals");
   for (const [label, start, end, seconds] of [
     [t("本期", "Period"), w.start, w.end_exclusive, diff?.duration_seconds],
