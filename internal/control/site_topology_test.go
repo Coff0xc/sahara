@@ -51,7 +51,7 @@ func TestSiteTopologyCurrentRegistration(t *testing.T) {
 	sendPolicy := func(role string, receipt model.PolicyReceipt, want int) {
 		t.Helper()
 		got := f.request(t, http.MethodPost, "/internal/v1/heartbeat", f.node, heartbeatInput{
-			SensorID: "edge-01-" + role, PolicyReceipt: &receipt,
+			SensorID: "edge-01-" + role, PolicyReceipt: &receipt, Workflow: &model.WorkflowCapabilities{Version: "1", Listening: true},
 		})
 		if got.Code != want {
 			t.Fatalf("policy report: %d %s", got.Code, got.Body.String())
@@ -61,8 +61,18 @@ func TestSiteTopologyCurrentRegistration(t *testing.T) {
 	for _, role := range []string{"http", "ssh"} {
 		sendPolicy(role, model.PolicyReceipt{Policy: desired, State: "live"}, http.StatusOK)
 	}
-	if out := read(); out.PolicyReport != "matched" || out.Services[0].Policy == nil || out.Services[0].PolicyStatus != "matched" {
+	if out := read(); out.State != "ready" || out.PolicyReport != "matched" || out.Services[0].State != "ready" || out.Services[0].Policy == nil || out.Services[0].PolicyStatus != "matched" {
 		t.Fatalf("policy match not established: %+v", out)
+	}
+	got := f.request(t, http.MethodPost, "/internal/v1/heartbeat", f.node, heartbeatInput{
+		SensorID: "edge-01-http", Workflow: &model.WorkflowCapabilities{Version: "1", Listening: false},
+		PolicyReceipt: &model.PolicyReceipt{Policy: desired, State: "live"},
+	})
+	if got.Code != http.StatusOK {
+		t.Fatalf("unavailable listener report: %d", got.Code)
+	}
+	if out := read(); out.State != "degraded" || out.Services[0].Reason != "reported_listener_unavailable" {
+		t.Fatalf("listener fault not visible: %+v", out)
 	}
 	wrong := desired
 	wrong.Version++

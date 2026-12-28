@@ -15,9 +15,9 @@ async function loadNodeTopology() {
   try {
     const result = await json("/api/v1/site-topology");
     if (!current()) return;
-    const names = {reported:"已报告", degraded:"存在待核查服务", stale:"报告已过期", unknown:"等待当前登记凭据报告",
+    const names = {ready:"自报告监听及策略就绪", reported:"已报告", degraded:"存在待核查服务", stale:"报告已过期", unknown:"等待当前登记凭据报告",
       revoked:"已撤销", disabled:"自报告未启用", empty:"尚无节点"};
-    const reasons = {awaiting_current_registration_heartbeat:"等待当前登记凭据上报", registration_revoked:"登记撤销", heartbeat_expired:"超过心跳时效", authenticated_heartbeat:"已认证的心跳", reported_listener_unavailable:"节点报告监听未就绪", reported_disabled:"节点报告未启用", reported_enabled:"节点报告已启用", no_current_protocol_report:"缺少当前协议快照"};
+    const reasons = {awaiting_current_registration_heartbeat:"等待当前登记凭据上报", registration_revoked:"登记撤销", heartbeat_expired:"超过心跳时效", authenticated_heartbeat:"已认证的心跳", reported_listener_ready:"节点报告监听就绪", reported_listener_unavailable:"节点报告监听未就绪", reported_disabled:"节点报告未启用", reported_enabled:"节点报告已启用", no_current_protocol_report:"缺少当前协议快照"};
     const policyStates = {matched:"策略匹配", mismatched:"与期望策略不同", incomplete_or_mismatched:"设备回执未完全匹配",
       not_reported:"尚无设备策略回执", cached:"使用保守缓存", paused:"关闭策略执行", expired:"策略已过期", stale:"策略回执已过期"};
     const accountStates = {active:"有效", expired:"已过期", revoked:"已撤销", not_yet_valid:"尚未生效"};
@@ -32,7 +32,7 @@ async function loadNodeTopology() {
         group.append(node("p", `中心期望策略 #${policy.version} · ${labels[policy.mode] || policy.mode} · ${policy.expires_at ? "有效期至 " + fmtTime(policy.expires_at) : "未设有效期"} · ${policyStates[item.policy_report] || item.policy_report}`));
         const serviceList = node("ul");
         for (const service of item.services) {
-          const entry = node("li", `${service.name.toUpperCase()}：${names[service.state] || service.state} · ${reasons[service.reason] || service.reason}${service.reported_at ? " · " + fmtTime(service.reported_at) : ""}`);
+          const entry = node("li", `${service.name.toUpperCase()}：${(service.state === "ready" ? "自报告监听就绪" : names[service.state] || service.state)} · ${reasons[service.reason] || service.reason}${service.reported_at ? " · " + fmtTime(service.reported_at) : ""}`);
           if (service.policy_status) entry.append(node("small", policyStates[service.policy_status] || service.policy_status));
           if (service.policy_receipt) {
             const actual = service.policy_receipt.policy;
