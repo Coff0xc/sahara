@@ -90,3 +90,53 @@ func TestRejectUnapprovedAndRawExport(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRetentionPreservesReferencesAndOldLedger(t *testing.T) {
+	ctx := t.Context()
+	dir := filepath.Join(t.TempDir(), "ledger")
+	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	source := "a1000000-0000-4000-8000-000000000001"
+	auth := "a1000000-0000-4000-8000-000000000002"
+	id := "a1000000-0000-4000-8000-000000000003"
+	b := Batch{Version: Version, Source: source, Authorization: auth, First: 1, Through: 2,
+		Events: []Event{{ID: id, Sequence: 1, Observed: now, Protocol: "http", Outcome: "success"}}}
+	raw, _ := json.Marshal(b)
+	r, err := Import(ctx, dir, source, auth, bytes.NewReader(raw), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := open(ctx, dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "DROP TABLE retired_records; PRAGMA user_version=1;"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if status, err := Status(ctx, dir); err != nil || status.Sources[0].Retained != 1 {
+		t.Fatal(status, err)
+	}
+	if page, err := Sources(ctx, dir, "", 1); err != nil || page.Items[0].Pruned != 0 {
+		t.Fatal(page, err)
+	}
+	if ref, err := Lookup(ctx, dir, source, id); err != nil || ref.State != "retained" {
+		t.Fatal(ref, err)
+	}
+	prepared := 0
+	result, err := Prune(ctx, dir, now.AddDate(0, 0, 8), 7, func(v RetentionResult) error { prepared = v.Records; return nil })
+	if err != nil || result.Records != 1 || prepared != 1 {
+		t.Fatal(result, err)
+	}
+	ref, err := Lookup(ctx, dir, source, id)
+	if err != nil || ref.State != "retention_pruned" || ref.Observation != nil || ref.Receipt.SHA256 != r.SHA256 {
+		t.Fatal(ref, err)
+	}
+	status, err := Status(ctx, dir)
+	if err != nil || status.Sources[0].Pruned != 1 || status.Sources[0].Missing != 1 || status.Receipts[0].Verification != "records_pruned" {
+		t.Fatal(status, err)
+	}
+	replay, err := Import(ctx, dir, source, auth, bytes.NewReader(raw), now.AddDate(0, 0, 8))
+	if err != nil || !replay.Replay || replay.Pruned != 1 || replay.SHA256 != r.SHA256 {
+		t.Fatal(replay, err)
+	}
+}
