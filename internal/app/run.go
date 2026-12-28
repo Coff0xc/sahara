@@ -129,6 +129,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runSiteSnapshot(ctx, args[1:], stdout, stderr)
 	case "site-backups":
 		return runSiteBackups(ctx, args[1:], stdout, stderr)
+	case "control-upgrade":
+		return runControlUpgrade(ctx, args[1:], stdout, stderr)
 	case "site-upgrade":
 		return runSiteUpgrade(ctx, args[1:], stdout, stderr)
 	case "site-retire":
@@ -179,6 +181,8 @@ func writeUsage(writer io.Writer) {
 		"  sahara storage check "+storageScopeUsage+" [--warn-percent 80] [--critical-percent 95] [--queue-age 15m] [--warn-days 7] [--min-free-mib 256] [--backup-age DURATION] [--format json|prometheus] (backup age check off by default)\n"+
 		"  "+storageRetainUsage+"\n"+
 		"  sahara site-upgrade --site OLD_DIR --output NEW_DIR --key FILE --backup NEW.tar.age\n"+
+		"  sahara control-upgrade --state-dir OLD_DIR --output NEW_DIR --key FILE.key --backup NEW.tar.age [--apply]\n"+
+		"  sahara control-upgrade --state-dir AUTH_DIR --backup FILE.tar.age --key FILE.key --verify --backup-sha256 HEX [--restore-to NEW_DIR --accept-identity-rollback]\n"+
 		"  sahara site-retire check|disable|verify|enable --site DIR --archive FILE.tar.age --key FILE.key [--confirm]\n"+
 		"  sahara site-recover --site DIR\n"+
 		"  "+siteBackupsUsage+"\n"+

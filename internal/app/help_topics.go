@@ -53,6 +53,7 @@ var publicTopics = []helpTopic{
 	{"control-recovery-verify", "备份与升级", "Backup and upgrade", "recovery-operations.md", "复核已恢复主库的完整性、审计及证据", "Verify a recovered database, audit chain and evidence"},
 	{"site-recover", "备份与升级", "Backup and upgrade", "site-runtime.zh-CN.md", "停机验证后将 WAL 写回原站点", "Rehearse recovery, then replay WAL into the stopped site"},
 	{"site-upgrade", "备份与升级", "Backup and upgrade", "site-upgrade.zh-CN.md", "备份并升级受管站点的副本", "Back up and upgrade a copy of a managed site"},
+	{"control-upgrade", "备份与升级", "Backup and upgrade", "control-upgrade.zh-CN.md", "独立中心的停机预检、迁移与回退", "Check, migrate or roll back a standalone center offline"},
 	{"rollback-export", "备份与升级", "Backup and upgrade", "recovery-operations.md", "按指定的 15 版基准生成兼容回退副本", "Prepare a rollback database using a schema 15 baseline"},
 	{"service-account", "人员与权限", "Access and audit", "service-accounts.zh-CN.md", "管理监控或 SIEM 服务账号", "Manage monitoring and SIEM service accounts"},
 	{"verify-audit", "人员与权限", "Access and audit", "recovery-operations.md", "只读复核已有主库的审计链", "Review the existing database audit chain"},
