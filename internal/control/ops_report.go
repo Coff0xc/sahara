@@ -86,7 +86,7 @@ func (s *Server) operationsReport(w http.ResponseWriter, r *http.Request) {
 	var report opsreport.Report
 	err := s.Store.Read(ctx, func(tx *sql.Tx) error {
 		var e error
-		report, e = opsreport.Generate(ctx, tx, window, now, s.Config.RetentionDays)
+		report, e = opsreport.Generate(ctx, tx, window, now, s.Config.RetentionDays, []byte(s.Config.AuditKey))
 		return e
 	})
 	if err != nil {

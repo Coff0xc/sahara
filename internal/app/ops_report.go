@@ -127,7 +127,7 @@ func readLeasedOpsReport(ctx context.Context, cfg config.Config, w opsreport.Win
 	var r opsreport.Report
 	err := withOpsSnapshot(ctx, cfg, scope, func(tx *sql.Tx) error {
 		var err error
-		r, err = opsreport.Generate(ctx, tx, w, now, cfg.RetentionDays)
+		r, err = opsreport.Generate(ctx, tx, w, now, cfg.RetentionDays, []byte(cfg.AuditKey))
 		return err
 	})
 	if err != nil {

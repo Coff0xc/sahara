@@ -25,15 +25,34 @@ func TestRegressionWindowAndMissingLedger(t *testing.T) {
 	}
 	generate := func() Report {
 		var r Report
-		err := db.Read(ctx, func(tx *sql.Tx) error { var e error; r, e = Generate(ctx, tx, w, now, 7); return e })
+		err := db.Read(ctx, func(tx *sql.Tx) error {
+			var e error
+			r, e = Generate(ctx, tx, w, now, 7, []byte("12345678901234567890123456789012"))
+			return e
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return r
 	}
-	if r := generate(); r.RegressionLedger || r.SiteStream == "" {
+	r1 := generate()
+	if r := generate(); r.RegressionLedger || len(r.SiteReference) != 32 || r.SiteReference != r1.SiteReference {
 		t.Fatal(r)
 	}
+	var raw string
+	if err := db.DB.QueryRow("SELECT uuid FROM siem_stream WHERE id=1").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	wire, err := json.Marshal(r1)
+	if err != nil || strings.Contains(string(wire), raw) {
+		t.Fatal("report contained raw stream identifier", err)
+	}
+	firstWindow := w
+	w, err = NewWindow("UTC", "2026-12-13", 7, now)
+	if err != nil || generate().SiteReference == r1.SiteReference {
+		t.Fatal("different windows must not reuse an identifier", err)
+	}
+	w = firstWindow
 	if err := db.EnsureRegressions(ctx); err != nil {
 		t.Fatal(err)
 	}

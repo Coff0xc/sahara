@@ -2,16 +2,20 @@ package opsreport
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
-	"github.com/google/uuid"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // operationalMetrics uses the same read transaction as all other report
 // figures. A site without the optional regression ledger still has a valid
 // historical report with an explicit coverage flag.
-func operationalMetrics(ctx context.Context, tx *sql.Tx, r *Report, cur, prev, snap counts) error {
+func operationalMetrics(ctx context.Context, tx *sql.Tx, r *Report, cur, prev, snap counts, auditKey []byte) error {
 	var stream string
 	if err := tx.QueryRowContext(ctx, "SELECT uuid FROM siem_stream WHERE id=1").Scan(&stream); err != nil {
 		return err
@@ -19,7 +23,14 @@ func operationalMetrics(ctx context.Context, tx *sql.Tx, r *Report, cur, prev, s
 	if id, err := uuid.Parse(stream); err != nil || id == uuid.Nil || id.String() != stream {
 		return ErrSchema
 	}
-	r.SiteStream = stream
+	// Public reports can be reconciled within this window without exposing
+	// the internal stream UUID or a stable identifier across reporting periods.
+	if len(auditKey) < 32 {
+		return ErrSchema
+	}
+	mac := hmac.New(sha256.New, auditKey)
+	mac.Write([]byte("sahara:ops-report-window:v1\n" + stream + "\n" + r.Window.Start.UTC().Format(time.RFC3339Nano) + "\n" + r.Window.End.UTC().Format(time.RFC3339Nano)))
+	r.SiteReference = hex.EncodeToString(mac.Sum(nil)[:16])
 	for _, p := range []struct {
 		from, to time.Time
 		into     counts

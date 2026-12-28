@@ -68,7 +68,7 @@ type Comparison struct {
 }
 
 type Report struct {
-	SiteStream        string      `json:"site_stream_id,omitempty"`
+	SiteReference     string      `json:"site_period_ref,omitempty"`
 	RegressionLedger  bool        `json:"regression_ledger_available"`
 	Version           int         `json:"schema_version"`
 	Generated         time.Time   `json:"generated_at"`
@@ -321,7 +321,7 @@ func snapshot(ctx context.Context, tx *sql.Tx, now time.Time, c counts) error {
 	return nil
 }
 
-func Generate(ctx context.Context, tx *sql.Tx, window Window, now time.Time, retentionDays int) (Report, error) {
+func Generate(ctx context.Context, tx *sql.Tx, window Window, now time.Time, retentionDays int, auditKey []byte) (Report, error) {
 	var schema int
 	if tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&schema) != nil || schema != store.SchemaVersion {
 		return Report{}, ErrSchema
@@ -366,7 +366,7 @@ func Generate(ctx context.Context, tx *sql.Tx, window Window, now time.Time, ret
 	if err := snapshot(ctx, tx, now, snap); err != nil {
 		return Report{}, err
 	}
-	if err := operationalMetrics(ctx, tx, &r, cur, prev, snap); err != nil {
+	if err := operationalMetrics(ctx, tx, &r, cur, prev, snap, auditKey); err != nil {
 		return Report{}, err
 	}
 	r.ObservedDays = cur["observed_days"]

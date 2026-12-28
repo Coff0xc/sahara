@@ -128,7 +128,7 @@ func TestCalendarSQLDailyDiscontinuityAndComparison(t *testing.T) {
 	}
 	var r Report
 	if err := db.Read(ctx, func(tx *sql.Tx) error {
-		r, err = Generate(ctx, tx, w, now, 3)
+		r, err = Generate(ctx, tx, w, now, 3, []byte("12345678901234567890123456789012"))
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -174,7 +174,7 @@ func TestCalendarSQLDailyDiscontinuityAndComparison(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.Read(ctx, func(tx *sql.Tx) error {
-		r, err = Generate(ctx, tx, w, now, 30)
+		r, err = Generate(ctx, tx, w, now, 30, []byte("12345678901234567890123456789012"))
 		return err
 	}); err != nil {
 		t.Fatal(err)

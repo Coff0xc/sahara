@@ -250,7 +250,7 @@ func (c opsOptions) writeCalendar(ctx context.Context, out io.Writer, w opsrepor
 		if exists {
 			return nil
 		}
-		r, err = opsreport.Generate(request, tx, w, now, cfg.RetentionDays)
+		r, err = opsreport.Generate(request, tx, w, now, cfg.RetentionDays, []byte(cfg.AuditKey))
 		return err
 	})
 	if err != nil {

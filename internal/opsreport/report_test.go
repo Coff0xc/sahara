@@ -73,7 +73,7 @@ func TestRetainedSamplesAndCurrentSnapshot(t *testing.T) {
 	var r Report
 	if err := db.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		r, err = Generate(ctx, tx, w, now, 7)
+		r, err = Generate(ctx, tx, w, now, 7, []byte("12345678901234567890123456789012"))
 		return err
 	}); err != nil {
 		t.Fatal(err)
