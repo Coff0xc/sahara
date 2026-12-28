@@ -153,6 +153,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runCapacityPlan(args[1:], stdout)
 	case "backup-wizard":
 		return runBackupWizard(ctx, args[1:], stdout)
+	case "upgrade-wizard":
+		return runUpgradeWizard(ctx, args[1:], stdout)
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -256,6 +258,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara service-account issue [--site DIR | --state-dir DIR] --id ID --role monitor|siem --output FILE [--ttl 720h]\n"+
 		"  sahara service-account list|revoke [--site DIR | --state-dir DIR] [--id ID]\n"+
 		"  sahara backup-wizard [--site ABS_DIR]   interactive offline backup, verify or restore rehearsal\n"+
+		"  sahara upgrade-wizard [--site ABS_DIR]  interactive offline setup site upgrade from schema 22 to 23\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+
