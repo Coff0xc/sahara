@@ -125,6 +125,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runSiteAccessCheck(ctx, args[1:], stdout, stderr)
 	case "site-access-proof":
 		return runSiteAccessProof(ctx, args[1:], stdout, stderr)
+	case "access-baseline":
+		return runAccessBaseline(ctx, args[1:], stdout, stderr)
 	case "site-snapshot":
 		return runSiteSnapshot(ctx, args[1:], stdout, stderr)
 	case "site-backups":
@@ -194,6 +196,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara site-snapshot restore --input FILE --key FILE --restore-to NEW_DIR --accept-identity-rollback [--renew-sensor-https]\n"+
 		"  sahara site-access-check --current DIR --restored DIR --archive FILE.tar.age --key FILE.key [--sensor-https-receipt HEX] [--json] [--strict]\n"+
 		"  sahara site-access-proof keygen|issue|verify [options]  (verify supports --sensor-https-receipt HEX)\n"+
+		"  sahara access-baseline keygen|capture|verify|inspect [options]  (see access-baseline --help)\n"+
 		"  sahara serve control|sensor|terminal --site DIR\n"+
 		"  sahara serve control [--host HOST] [--port PORT]\n"+
 		"  sahara serve sensor  [--host HOST] [--port PORT]\n"+
