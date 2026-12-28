@@ -47,6 +47,7 @@ var publicTopics = []helpTopic{
 	{"site-retire", "运行与巡检", "Operate sites", "site-retirement.zh-CN.md", "在验证备份后停用、检查或恢复使用", "Disable, check or re-enable a site with a verified backup"},
 	{"site-snapshot", "备份与升级", "Backup and upgrade", "site-snapshots.zh-CN.md", "加密备份、核验或整站恢复到新目录", "Back up, verify or restore an encrypted site snapshot"},
 	{"site-backups", "备份与升级", "Backup and upgrade", "site-snapshots.zh-CN.md", "清点多份备份并复核可用恢复点", "Review backup history and available recovery points"},
+	{"control-snapshot", "备份与升级", "Backup and upgrade", "control-snapshot.zh-CN.md", "备份、核验或恢复独立控制中心", "Back up, verify or restore a standalone center"},
 	{"backup", "备份与升级", "Backup and upgrade", "recovery-operations.md", "生成中心主库的一致备份", "Create a consistent control database backup"},
 	{"checkpoint", "备份与升级", "Backup and upgrade", "checkpoints.zh-CN.md", "定期生成主库检查点或演练恢复", "Run periodic database checkpoints or verify recovery"},
 	{"restore", "备份与升级", "Backup and upgrade", "recovery-operations.md", "将主库备份恢复到独立目录", "Restore a database backup into a separate directory"},
