@@ -7,11 +7,13 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/privatefile"
+	"github.com/Coff0xc/sahara/internal/storage"
 )
 
 // Build a minimal, synthetic IPv4 MMDB with a single TEST-NET-2 prefix.
@@ -164,5 +166,88 @@ func TestOfflineContextRejectUnsafeInputs(t *testing.T) {
 	}
 	if !Managed(filepath.Dir(country)) || Open(state, country, "").country.reader != nil {
 		t.Fatal("managed path accepted")
+	}
+}
+
+func TestOfflineReferenceFinalFileCheck(t *testing.T) {
+	path := mmdbFile(t, syntheticDatabase("Country", "", time.Now().UTC()))
+	f, err := storage.OpenPrivate(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	before, err := f.Stat()
+	if err != nil || !referenceUnchanged(path, f, before) {
+		t.Fatal("unchanged private file rejected")
+	}
+	t.Run("added_link", func(t *testing.T) {
+		link := filepath.Join(filepath.Dir(path), "second.mmdb")
+		if err := os.Link(path, link); err != nil {
+			t.Skip("local filesystem does not permit this hard link")
+		}
+		defer os.Remove(link)
+		if referenceUnchanged(path, f, before) {
+			t.Fatal("new hard link passed the final check")
+		}
+	})
+	t.Run("changed_permissions", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("POSIX permission change case")
+		}
+		if err := os.Chmod(path, 0644); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(path, 0600)
+		if referenceUnchanged(path, f, before) {
+			t.Fatal("changed permissions passed the final check")
+		}
+	})
+	if !referenceUnchanged(path, f, before) {
+		t.Fatal("restored private file rejected")
+	}
+}
+
+func TestOfflineReferenceFinalDirectoryCheck(t *testing.T) {
+	state := t.TempDir()
+	path := mmdbFile(t, syntheticDatabase("Country", "", time.Now().UTC()))
+	dir := referenceDirectory(state, path)
+	if dir == "" {
+		t.Fatal("private reference directory rejected")
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	before, err := f.Stat()
+	if err != nil || referenceDirectoryAfter(state, path, before) == "" {
+		t.Fatal("unchanged directory rejected")
+	}
+	t.Run("changed_alias", func(t *testing.T) {
+		other := mmdbFile(t, syntheticDatabase("Country", "", time.Now().UTC()))
+		otherDir := referenceDirectory(state, other)
+		if otherDir == "" {
+			t.Fatal("second private reference directory rejected")
+		}
+		alias := filepath.Join(t.TempDir(), "reference-parent")
+		if err := os.Symlink(filepath.Dir(dir), alias); err != nil {
+			t.Skip("local filesystem does not permit this symbolic link")
+		}
+		aliasPath := filepath.Join(alias, filepath.Base(dir), filepath.Base(path))
+		if err := os.Remove(alias); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Dir(otherDir), alias); err != nil {
+			t.Fatal(err)
+		}
+		if referenceDirectoryAfter(state, aliasPath, before) != "" {
+			t.Fatal("changed directory alias passed the final check")
+		}
+	})
+	if err := privatefile.WriteExclusive(filepath.Join(dir, "site.json"), []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if referenceDirectoryAfter(state, path, before) != "" {
+		t.Fatal("new managed state marker passed the final check")
 	}
 }

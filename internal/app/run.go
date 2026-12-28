@@ -183,6 +183,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runUpdate(ctx, args[1:], stdout, stderr)
 	case "status-template":
 		return runStatusTemplate(args[1:], os.Stdin, stdout, stderr)
+	case "source-indicators":
+		return runSourceIndicators(args[1:], stdout, stderr)
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -312,6 +314,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara update installed --root DIR --site DIR --cache DIR --trust FILE --trust-sha256 HEX --head HEX\n"+
 		"  "+updatePreflightUsage+"\n"+
 		"  sahara status-template [--sample | --sample-v2 | --file ABS_PATH]\n"+
+		"  sahara source-indicators --state-dir DIR --file ABS_PATH --sha256 DIGEST\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+

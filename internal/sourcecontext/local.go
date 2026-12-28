@@ -83,23 +83,74 @@ func OpenWithIndicators(state, country, asn, file, pin string) *Local {
 	return local
 }
 
-func referenceBytes(state, path, suffix string, max int64) []byte {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path || !strings.HasSuffix(path, suffix) ||
-		strings.HasPrefix(filepath.FromSlash(path), `\\`) || strings.Contains(path[len(filepath.VolumeName(path)):], ":") {
-		return nil
-	}
+func referenceDirectory(state, path string) string {
 	dir, err := storage.CanonicalDirectory(filepath.Dir(path))
 	if err != nil || Managed(dir) {
-		return nil
+		return ""
 	}
 	local, err := filepath.Abs(state)
 	if err != nil {
-		return nil
+		return ""
 	}
 	if resolved, err := filepath.EvalSymlinks(local); err == nil {
 		local = resolved
 	}
 	if rel, err := filepath.Rel(local, dir); err == nil && filepath.IsLocal(rel) {
+		return ""
+	}
+	return dir
+}
+
+func referenceUnchanged(file string, opened *os.File, before os.FileInfo) bool {
+	current, err := opened.Stat()
+	if err != nil || !os.SameFile(before, current) || before.Size() != current.Size() || !before.ModTime().Equal(current.ModTime()) {
+		return false
+	}
+	// A new hard link or changed ACL need not affect the file identity,
+	// length or modification time. Repeat the private open at the currently
+	// resolved location as well as checking the handle that supplied bytes.
+	f, err := storage.OpenPrivate(file)
+	if err != nil {
+		return false
+	}
+	after, err := f.Stat()
+	return f.Close() == nil && err == nil && os.SameFile(before, after) && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime())
+}
+
+// Keep canonical local paths, including system aliases, but require the
+// requested path to continue resolving to the same private directory.
+func referenceDirectoryAfter(state, path string, before os.FileInfo) string {
+	dir := referenceDirectory(state, path)
+	if dir == "" {
+		return ""
+	}
+	current, err := os.Open(dir)
+	if err != nil {
+		return ""
+	}
+	after, err := current.Stat()
+	if current.Close() != nil || err != nil || !os.SameFile(before, after) {
+		return ""
+	}
+	return dir
+}
+
+func referenceBytes(state, path, suffix string, max int64) []byte {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || !strings.HasSuffix(path, suffix) ||
+		strings.HasPrefix(filepath.FromSlash(path), `\\`) || strings.Contains(path[len(filepath.VolumeName(path)):], ":") {
+		return nil
+	}
+	dir := referenceDirectory(state, path)
+	if dir == "" {
+		return nil
+	}
+	folder, err := os.Open(dir)
+	if err != nil {
+		return nil
+	}
+	defer folder.Close()
+	beforeDir, err := folder.Stat()
+	if err != nil || !beforeDir.IsDir() {
 		return nil
 	}
 	file := filepath.Join(dir, filepath.Base(path))
@@ -114,10 +165,12 @@ func referenceBytes(state, path, suffix string, max int64) []byte {
 	}
 	data := make([]byte, info.Size())
 	if _, err := io.ReadFull(f, data); err != nil {
+		clear(data)
 		return nil
 	}
-	after, err := os.Lstat(file)
-	if err != nil || !os.SameFile(info, after) || info.Size() != after.Size() || !info.ModTime().Equal(after.ModTime()) {
+	currentDir := referenceDirectoryAfter(state, path, beforeDir)
+	if currentDir == "" || !referenceUnchanged(filepath.Join(currentDir, filepath.Base(path)), f, info) {
+		clear(data)
 		return nil
 	}
 	return data
