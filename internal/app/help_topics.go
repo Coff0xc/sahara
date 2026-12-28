@@ -38,6 +38,7 @@ var publicTopics = []helpTopic{
 	{"wizard", "基础与安装", "Get started", "setup-wizard.zh-CN.md", "用浏览器安装已核验的程序或配置新站点", "Install a verified program or configure a new site in a browser"},
 	{"setup", "基础与安装", "Get started", "setup.zh-CN.md", "创建本机三角色站点，暂不启动", "Set up a local site without starting services"},
 	{"init", "基础与安装", "Get started", "configuration.md", "为独立部署新建私有配置文件", "Initialize a private standalone configuration file"},
+	{"capacity-plan", "基础与安装", "Get started", "capacity-plan.zh-CN.md", "估算容量、离线积压及磁盘预算", "Estimate offline backlog and disk space"},
 	{"start", "运行与巡检", "Operate sites", "site-runtime.zh-CN.md", "在前台启动已配置的受管站点", "Run a configured site in the foreground"},
 	{"serve", "运行与巡检", "Operate sites", "cli.md", "启动一个指定的服务角色", "Start one selected service role"},
 	{"status", "运行与巡检", "Operate sites", "site-runtime.zh-CN.md", "查看本机站点的运行状态", "Read the local site status"},
