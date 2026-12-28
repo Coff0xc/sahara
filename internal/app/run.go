@@ -321,7 +321,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara serve agent [--host 127.0.0.1] [--port PORT]\n"+
 		"  sahara serve access [--host 127.0.0.1] [--port 9082]\n"+
 		"  sahara serve aidecoy --gateway FILE --state-dir DIR [--host HOST] [--port PORT]\n"+
-		"  sahara serve trial [--host 127.0.0.1] [--port 9085]\n"+
+		"  sahara serve trial [--site SITE | --host 127.0.0.1 --port 9085]\n"+
 		"  sahara scenario synthesize --input FILE [--revision NUMBER]\n"+
 		"  sahara world preview|import --site SITE --spec FILE --input FILE [--approve-sha256 DIGEST]\n"+
 		"  sahara world diff --site SITE --before FILE --after FILE\n"+
@@ -368,6 +368,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara control-recovery-verify --database DB\n"+
 		"  sahara verify-report REPORT.json\n"+
 		"  sahara case-key --private FILE --public FILE\n"+
+		"  sahara case-key --site STOPPED_SITE --public FILE\n"+
 		"  sahara case-verify --public FILE [--coverage] CASE.json\n"+
 		"  sahara case-verify --public FILE --manifest FILE [--sign-seed FILE [--sources FILE]] [--attachment FILE ...] CASE.json ...\n"+
 		"  sahara case-compare --public FILE.pub [--json] [--html NEW.case-compare.html] [--language zh|en] LEFT.json RIGHT.json\n"+
@@ -496,6 +497,9 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 	if siteSet {
 		if flags.NFlag() != 1 || *site == "" {
 			return errors.New("serve --site requires a directory and cannot be combined with overrides")
+		}
+		if role == "trial" {
+			return serveSiteTrial(ctx, *site)
 		}
 		return serveLocalRole(ctx, *site, role)
 	}

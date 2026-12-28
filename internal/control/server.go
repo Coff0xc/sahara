@@ -83,6 +83,7 @@ type Server struct {
 	queues                map[string]queueSample
 	listenerSamples       map[string]listenerSample
 	protocolSamples       map[string]protocolSample
+	topologySamples       map[string]topologySample
 	agentDeadSamples      map[string]agentDeadSample
 	agentRejections       agentRejectionCache
 	controlTraffic        traffic.Meter
@@ -367,6 +368,7 @@ func (value *Server) buildHandler() {
 	mux.Handle("GET /api/v1/policy", value.admin(http.HandlerFunc(value.policy)))
 	mux.Handle("PUT /api/v1/policy", value.admin(http.HandlerFunc(value.changePolicy)))
 	mux.Handle("GET /api/v1/nodes", value.admin(http.HandlerFunc(value.listNodes)))
+	mux.Handle("GET /api/v1/site-topology", value.admin(http.HandlerFunc(value.siteTopology)))
 	mux.Handle("POST /api/v1/nodes", value.admin(http.HandlerFunc(value.createNode)))
 	for _, action := range []string{"prepare", "activate", "status", "witness", "recover"} {
 		mux.Handle("POST /api/v1/fleet/"+action, value.admin(http.HandlerFunc(value.fleetOperation)))
@@ -391,6 +393,7 @@ func (value *Server) buildHandler() {
 	mux.Handle("GET /api/v1/activity-groups", value.admin(http.HandlerFunc(value.activityGroups)))
 	value.sshLifecycleRoutes(mux)
 	value.aiDecoyRoutes(mux)
+	value.aiTrialRoutes(mux)
 	mux.HandleFunc("GET /", value.index)
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", uiHandler()))
 

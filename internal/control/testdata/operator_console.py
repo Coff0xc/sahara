@@ -20,7 +20,7 @@ async def verify(url: str, password: str, keys: list[str]) -> None:
             page.on("response", lambda r: errors.append((r.status,r.url)) if r.status >= 400 and "/api/" in r.url else None)
             await page.goto(url)
             for key, tabs in zip(keys, [
-                ["audit", "operators", "ops-report", "queue-review", "defense"], ["alerts", "sessions", "workflow", "case-queue", "event-search", "defense"],
+                ["audit", "operators", "ops-report", "queue-review", "defense", "ai-trials"], ["alerts", "sessions", "workflow", "case-queue", "event-search", "defense"],
                 ["sessions", "workflow", "aidecoy", "agents", "evidence-access"], ["approvals", "queue-review", "defense"], ["scenarios"]
             ], strict=True):
                 await page.locator("#token").fill(key)
@@ -40,6 +40,19 @@ async def verify(url: str, password: str, keys: list[str]) -> None:
                 await expect(page.locator("#operator-password")).to_have_value("")
                 await expect(page.locator("#export")).to_be_hidden()
                 await expect(page.locator(".nav-button:visible")).to_have_count(len(tabs))
+                # Workbench search follows the same role matrix as the sidebar.
+                await page.locator("#workspace-search").click()
+                await expect(page.locator("#workspace-search-dialog")).to_be_visible()
+                await page.locator("#workspace-query").fill("nodes")
+                await expect(page.locator("#workspace-search-status")).to_contain_text("没有符合")
+                await page.locator("#workspace-query").fill(tabs[0])
+                await expect(page.locator("#workspace-results button").first).to_be_visible()
+                await page.keyboard.press("Escape")
+                await expect(page.locator("#workspace-search-dialog")).to_be_hidden()
+                assert await page.locator(".nav-region:visible").evaluate_all(
+                    "(regions) => regions.every(r => [...r.querySelectorAll('.nav-button')].some(b => !b.hidden))"
+                )
+
                 assert await page.evaluate("!localStorage.length && !sessionStorage.length")
                 await page.locator("#my-logins").click()
                 dialog = page.locator("#operator-logins")
@@ -69,6 +82,11 @@ async def verify(url: str, password: str, keys: list[str]) -> None:
                         await expect(page.locator("#login-list button")).to_have_count(0)
                         await page.keyboard.press("Escape")
                         await expect(dialog).to_be_hidden()
+                    if tab == "ai-trials":
+                        await expect(page.locator("#trial-register")).to_be_hidden()
+                        await expect(page.locator("#trial-catalog")).to_contain_text("读取工单")
+                        await page.locator("#trial-score").click()
+                        await expect(page.locator("#trial-scores")).to_contain_text("未解决 4")
                     if tab == "approvals":
                         await expect(page.locator("#approval-summary")).to_contain_text("待审批连接器")
                     for width, height in [(390, 844), (1440, 1000)]:

@@ -130,7 +130,7 @@ const defense = (() => {
       if (!current()) return;
       if (list.signing_available === false) {
         form.hidden = true;
-        status.textContent = "本站尚未配置案件签名。请由管理员使用 sahara case-key 生成密钥，配置 TRAP_CASE_SIGNING_KEY_FILE并重启中心。";
+        status.textContent = "本站尚未配置案件签名。请管理员停机后运行 sahara case-key --site 站点目录 --public 站外公钥文件，再启动站点。独立中心请配置 TRAP_CASE_SIGNING_KEY_FILE。";
         return;
       }
       items = list.items.slice(0,20);

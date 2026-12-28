@@ -165,6 +165,38 @@ async function loadListenerTraffic(sharedHealth) {
 }
 
 const protocolNames = {redis:"Redis", ftp:"FTP", mysql:"MySQL", smtp:"SMTP", telnet:"Telnet", status:"只读状态"};
+function renderProtocolCatalog(root, health) {
+  const catalog = health.protocol_catalog;
+  if (catalog?.version !== 1 || !Array.isArray(catalog.services)) return;
+  const fresh = report => report?.state === "fresh" &&
+    Number.isFinite(report.reported_at) && health.checked_at >= report.reported_at &&
+    health.checked_at - report.reported_at < 90;
+  const runtime = (item, entry) => {
+    const [source, key] = entry.state_source.split(":");
+    if (source === "local") return "在节点本机核对";
+    if (source === "listener") {
+      const report = item.listener_traffic?.[key];
+      if (!fresh(report)) return report?.state === "stale" ? "已过期" : "未核实";
+      return report.listeners?.some(listener => listener.protocol === key) ? "监听已上报" : "未核实";
+    }
+    const report = item.protocol_health;
+    if (!fresh(report)) return report?.state === "stale" ? "已过期" : "未核实";
+    if (report.summary?.version !== 1) return "未核实";
+    const service = key === "mcp" ? report.summary.mcp : report.summary.services?.find(s => s.protocol === key);
+    return typeof service?.enabled === "boolean" ? (service.enabled ? "已启用" : "未启用") : "未核实";
+  };
+  const list = value => Array.isArray(value) ? value.join(" · ") : "—";
+  const details = node("details");
+  details.open = true;
+  details.append(node("summary", "协议能力目录 v" + catalog.version + " · " + catalog.release));
+  details.append(node("p", "客户端列列出对应回归入口与已固定的依赖版本。运行状态来自节点最近的上报，兼容性须按实际测试记录核验。", "muted"));
+  details.append(opsReportTable(["协议", "协议版本 / 配置", "正常操作 / 边界", "客户端回归", "观测范围", "节点状态"],
+    catalog.services.map(entry => [protocolNames[entry.protocol] || entry.protocol.toUpperCase(),
+      [list(entry.versions), list(entry.config)].join(" · "),
+      [list(entry.operations), entry.boundary].join(" · "), list(entry.client_regressions), entry.observation,
+      Object.entries(health.readings.nodes).map(([id,item]) => id + " · " + runtime(item,entry)).join("；") || "暂无节点"])));
+  root.append(details);
+}
 function renderProtocolSummary(root, summary) {
   const count = n => Number.isSafeInteger(n) && n >= 0 ? num(n) : "—";
   const values = (...items) => items.map(count).join(" / ");
@@ -259,6 +291,11 @@ async function loadProtocolHealth(sharedHealth) {
     const available = [], stale = [], unknown = [];
     let seconds = 90;
     for (const [name, item] of Object.entries(health.readings.nodes)) {
+      for (const report of Object.values(item.listener_traffic || {})) {
+        const listenerAge = health.checked_at - report.reported_at;
+        if (report.state === "fresh" && Number.isFinite(listenerAge) && listenerAge >= 0 && listenerAge < 90)
+          seconds = Math.min(seconds, 90-listenerAge);
+      }
       const v = item.protocol_health, s = v?.summary;
       const age = health.checked_at - v?.reported_at;
       if (v?.state === "stale" || (v?.state === "fresh" && age >= 90)) {
@@ -275,6 +312,7 @@ async function loadProtocolHealth(sharedHealth) {
     badge.textContent = available.length ? num(available.length) + " 台已上报" : "暂无有效上报";
     badge.className = "badge" + (available.length ? " good" : "");
     root.replaceChildren(node("p", "仅显示最近 90 秒收到的 HTTP 采集器运行状态，独立于历史日期，不计入下载的报告。", "muted"));
+    renderProtocolCatalog(root, health);
     const actions = node("div", undefined, "operations-actions");
     root.append(actions);
     if (available.length) {

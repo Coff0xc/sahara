@@ -64,13 +64,14 @@ type Metrics struct {
 }
 
 type heartbeatInput struct {
-	SensorID  string                      `json:"sensor_id"`
-	Pending   int                         `json:"pending"`
-	Terminal  *Metrics                    `json:"terminal,omitempty"`
-	Workflow  *model.WorkflowCapabilities `json:"workflow,omitempty"`
-	Queue     *model.QueueUsage           `json:"queue,omitempty"`
-	Traffic   traffic.Snapshot            `json:"listener_traffic,omitempty"`
-	Protocols *model.ProtocolHealth       `json:"protocol_health,omitempty"`
+	SensorID      string                      `json:"sensor_id"`
+	Pending       int                         `json:"pending"`
+	Terminal      *Metrics                    `json:"terminal,omitempty"`
+	Workflow      *model.WorkflowCapabilities `json:"workflow,omitempty"`
+	Queue         *model.QueueUsage           `json:"queue,omitempty"`
+	Traffic       traffic.Snapshot            `json:"listener_traffic,omitempty"`
+	PolicyReceipt *model.PolicyReceipt        `json:"policy_receipt,omitempty"`
+	Protocols     *model.ProtocolHealth       `json:"protocol_health,omitempty"`
 }
 
 // ScenarioRoute is a declared downstream target. Virtual clients may only
@@ -96,6 +97,7 @@ type Runtime struct {
 	Traffic                    traffic.Meter
 	reportTraffic              bool // protected by operation
 	reportPilot                bool // negotiated on the same serialized heartbeat
+	reportPolicyReceipt        bool
 	reportProtocols            bool // registered HTTP role only
 	Failures                   atomic.Uint64
 	replayFailures             atomic.Uint64
@@ -872,17 +874,31 @@ func (value *Runtime) BlockedRef(peerRef string) bool {
 func (value *Runtime) Policy() (model.Policy, bool) {
 	value.stateMu.RLock()
 	defer value.stateMu.RUnlock()
-	age := value.now().Sub(value.seen)
+	policy, state := value.policyAt(value.now())
+	return policy, state != "paused"
+}
+
+// Called with stateMu held so the reported source and effective policy refer
+// to the same cached value and clock reading.
+func (value *Runtime) policyAt(now time.Time) (model.Policy, string) {
+	age := now.Sub(value.seen)
 	if value.policySource == "control" && age >= 0 && age <= policyStaleAfter {
-		if value.policy.ExpiresAt == nil || *value.policy.ExpiresAt > float64(value.now().Unix()) {
-			return value.policy, true
+		if value.policy.ExpiresAt == nil || *value.policy.ExpiresAt > float64(now.Unix()) {
+			return value.policy, "live"
 		}
 	}
 	if value.cachedPolicyValid && age >= 0 && age <= policyCacheMaxAge &&
-		(value.policy.ExpiresAt == nil || *value.policy.ExpiresAt > float64(value.now().Unix())) {
-		return conservativePolicy(value.policy), true
+		(value.policy.ExpiresAt == nil || *value.policy.ExpiresAt > float64(now.Unix())) {
+		return conservativePolicy(value.policy), "cached"
 	}
-	return model.Policy{Version: max(1, value.policy.Version), Mode: "paused"}, false
+	return model.Policy{Version: max(1, value.policy.Version), Mode: "paused"}, "paused"
+}
+
+func (value *Runtime) policyReceipt() *model.PolicyReceipt {
+	value.stateMu.RLock()
+	defer value.stateMu.RUnlock()
+	policy, state := value.policyAt(value.now())
+	return &model.PolicyReceipt{Policy: policy, State: state}
 }
 
 func (value *Runtime) Paused() bool {

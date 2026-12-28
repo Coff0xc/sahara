@@ -54,6 +54,16 @@ func TestProviderEnvelopeBudgetAndRestart(t *testing.T) {
 	if calls != 2 {
 		t.Fatalf("provider calls=%d", calls)
 	}
+	page, err := database.AuditPage(context.Background(), store.AuditQuery{Action: "model_call", Limit: 100})
+	if err != nil || !page.Valid || len(page.Items) != 4 {
+		t.Fatalf("model audit: %+v %v", page, err)
+	}
+	for _, item := range page.Items {
+		detail := item["detail"].(string)
+		if strings.Contains(detail, "Service maintenance") || strings.Contains(detail, "session-a") {
+			t.Fatalf("plaintext retained: %s", detail)
+		}
+	}
 }
 
 func TestNarrativeBoundsAndTrailingDocuments(t *testing.T) {
