@@ -69,6 +69,15 @@ func runtimeTLSFixture(t *testing.T, root string) {
 	}
 }
 
+type startedSiteWriter struct{ ready chan struct{} }
+
+func (w *startedSiteWriter) Write(b []byte) (int, error) {
+	if bytes.Contains(b, []byte("Ctrl+C")) {
+		close(w.ready)
+	}
+	return len(b), nil
+}
+
 func waitSiteStopped(t *testing.T, root string, site localSite) {
 	t.Helper()
 	deadline := time.Now().Add(35 * time.Second)

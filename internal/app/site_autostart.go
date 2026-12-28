@@ -1,15 +1,22 @@
 package app
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/Coff0xc/sahara/internal/storage"
 )
 
 const (
@@ -43,6 +50,28 @@ type loginManager struct {
 	read         func(name string) (loginEntry, error)
 	change       func(name string, old, next loginEntry) error
 	checkProgram func(program, root string) error
+}
+
+type loginReport struct {
+	Action       string `json:"action"`
+	Scope        string `json:"scope"`
+	Manager      string `json:"manager"`
+	Name         string `json:"name"`
+	State        string `json:"registration"`
+	Site         string `json:"site"`
+	Preflight    bool   `json:"offline_preflight_passed"`
+	Preview      bool   `json:"preview"`
+	Changed      bool   `json:"changed"`
+	RestartLimit int    `json:"role_restart_limit"`
+	Notice       string `json:"notice"`
+}
+
+func (r loginReport) output(w io.Writer, asJSON bool) error {
+	if asJSON {
+		return json.NewEncoder(w).Encode(r)
+	}
+	_, err := fmt.Fprintf(w, "范围  当前用户登录启动 · %s\n登记项  %s\n登记状态  %s    站点  %s\n停机预检通过  %t    仅预览  %t    本次变更  %t\n%s\n", r.Manager, r.Name, r.State, r.Site, r.Preflight, r.Preview, r.Changed, r.Notice)
+	return err
 }
 
 func loginName(kind, root string) string {
@@ -126,6 +155,29 @@ func ownedLoginEntry(kind, root string, entry loginEntry) bool {
 	return err == nil && expected.body == entry.body && (entry.linked || kind == loginUnit)
 }
 
+// This truncated digest detects changed inputs, not code authenticity.
+// Only fixed local files are read. Neither their paths nor individual
+// digests are placed in the journal or the login manager.
+func boundLoginEntry(kind, root, program, programHash string) (loginEntry, error) {
+	h := sha256.New()
+	fmt.Fprintf(h, "sahara-login-v1\x00%s\x00%s\x00%s\x00%s", kind, root, program, programHash)
+	for _, name := range []string{"site.json", "control/.env", "sensor/.env", "terminal/.env"} {
+		data, err := readUpdateFile(filepath.Join(root, name), 64<<10)
+		if err != nil {
+			return loginEntry{}, errRestartProfile
+		}
+		sum := sha256.Sum256(data)
+		clear(data)
+		h.Write(sum[:])
+	}
+	return loginRegistration(kind, root, program, hex.EncodeToString(h.Sum(nil)[:16]))
+}
+
+func runSiteAutostart(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	program, _ := os.Executable()
+	return siteAutostart(ctx, args, stdout, stderr, program, platformLoginManager())
+}
+
 // Site retirement never changes the user's login manager. A known
 // registration must be removed before reactivating a retired site.
 func retirementLoginState(m loginManager, root string) string {
@@ -146,4 +198,200 @@ func retirementLoginState(m loginManager, root string) string {
 		return "incomplete"
 	}
 	return "registered"
+}
+
+func siteAutostart(ctx context.Context, args []string, stdout, stderr io.Writer, program string, m loginManager) error {
+	if len(args) == 0 {
+		return errLoginUsage
+	}
+	op := args[0]
+	switch op {
+	case "plan", "enable", "remove", "status", "launch":
+	default:
+		return errLoginUsage
+	}
+	fs := flag.NewFlagSet("site-autostart", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	path := fs.String("site", "", "existing local setup site")
+	confirm := fs.Bool("confirm", false, "apply enable or remove for this user only")
+	asJSON := fs.Bool("json", false, "print a machine-readable registration report")
+	binding := fs.String("binding", "", "internal registration binding")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	// Never accept ambiguous targets or a repeated mutation flag.
+	if fs.NFlag() == 0 || fs.NArg() != 0 {
+		return errLoginUsage
+	}
+	options := 0
+	for _, value := range args[1:] {
+		if strings.HasPrefix(value, "-") {
+			options++
+		}
+	}
+	if options != fs.NFlag() {
+		return errLoginUsage
+	}
+	if fs.NArg() != 0 || strings.TrimSpace(*path) == "" || strings.HasPrefix(filepath.ToSlash(*path), "//") || (*confirm && op != "enable" && op != "remove") ||
+		(*binding != "") != (op == "launch") || op == "launch" && (*asJSON || !filepath.IsAbs(*path)) {
+		return errLoginUsage
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if m.read == nil {
+		return errLoginUnsupported
+	}
+	root, err := filepath.Abs(*path)
+	if err != nil || !safeLoginPath(root) {
+		return errLoginPath
+	}
+	// Removal does not need any site secrets or a working installation.
+	// A missing directory may still have an exactly matching OS entry.
+	siteState := "unknown"
+	if resolved, err := storage.CanonicalDirectory(root); err == nil && safeLoginPath(resolved) &&
+		(resolved == root || m.kind == loginWindows && strings.EqualFold(resolved, root)) {
+		root = resolved
+		_, profileErr := readLocalSite(root)
+		if marker, err := siteRetirementMarker(root); err == nil && profileErr == nil {
+			siteState = "active"
+			if marker != "" {
+				siteState = "retired"
+			}
+		}
+	}
+	name := loginName(m.kind, root)
+	report := loginReport{Action: op, Scope: "current_user", Manager: m.kind, Name: name, Site: siteState, State: "unknown", RestartLimit: loginRestarts, Preview: op == "plan" || (op == "remove" || op == "enable") && !*confirm}
+	fail := func(cause error) error {
+		if op == "launch" {
+			return cause
+		}
+		if errors.Is(cause, errLoginConflict) {
+			report.State = "conflict"
+		}
+		if errors.Is(cause, errLoginIO) {
+			report.State = "unknown"
+		}
+		report.Notice = "未确认可用，请检查当前用户的登记项与站点状态。"
+		return errors.Join(cause, report.output(stdout, *asJSON))
+	}
+	install := op == "plan" || op == "enable"
+	if install {
+		if siteState == "unknown" {
+			return fail(errLoginPath)
+		}
+		release, err := lockSupervisor(root, true)
+		if err != nil {
+			return fail(errSiteBusy)
+		}
+		defer release()
+		unlock, err := lockSiteManifest(root, true)
+		if err != nil {
+			return fail(err)
+		}
+		defer unlock()
+	}
+	current, err := m.read(name)
+	if err != nil {
+		return fail(err)
+	}
+	report.State = "absent"
+	if current != (loginEntry{}) {
+		if !ownedLoginEntry(m.kind, root, current) {
+			report.State = "conflict"
+			return fail(errLoginConflict)
+		}
+		report.State = "registered"
+		if !current.linked {
+			report.State = "incomplete"
+		}
+	}
+	if op == "remove" {
+		report.Notice = "仅移除当前用户的这一个登记项，保留站点、备份、程序及正在运行的进程。"
+		if !*confirm || current == (loginEntry{}) {
+			return report.output(stdout, *asJSON)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := m.change(name, current, loginEntry{}); err != nil {
+			return fail(err)
+		}
+		report.Changed = true
+		report.State = "absent"
+		return report.output(stdout, *asJSON)
+	}
+	if op == "status" && current == (loginEntry{}) {
+		if siteState == "unknown" {
+			return fail(errLoginPath)
+		}
+		report.Notice = "当前用户没有该目录的 Sahara 登录启动登记。"
+		return report.output(stdout, *asJSON)
+	}
+	if siteState == "retired" {
+		return fail(errSiteRetired)
+	}
+	if siteState != "active" || !safeLoginPath(program) {
+		return fail(errLoginPath)
+	}
+	if err := checkLocalEnvironment(); err != nil {
+		return fail(err)
+	}
+	if err := m.checkProgram(program, root); err != nil {
+		return fail(err)
+	}
+	expected := func(hash string) (loginEntry, error) {
+		return boundLoginEntry(m.kind, root, program, hash)
+	}
+	if op == "launch" {
+		passed, err := loginRegistration(m.kind, root, program, *binding)
+		if err != nil || passed != current || *path != root {
+			return errLoginStale
+		}
+		restart := &restartPolicy{limit: loginRestarts, checkLogin: func(hash string) error {
+			wanted, err := expected(hash)
+			actual, readErr := m.read(name)
+			if err != nil || readErr != nil || wanted != passed || actual != passed {
+				return errLoginStale
+			}
+			return nil
+		}}
+		runner := localSupervisor{root: root, executable: program, restart: restart}
+		return runner.run(ctx, stdout)
+	}
+	p := &restartPolicy{limit: loginRestarts, preflightOnly: true}
+	if install {
+		if err := p.prepare(ctx, root, program, io.Discard); err != nil {
+			return fail(err)
+		}
+		report.Preflight = true
+	} else if err := p.verifyProgram(ctx, program); err != nil {
+		return fail(err)
+	}
+	wanted, err := expected(p.programHash)
+	if err != nil {
+		return fail(err)
+	}
+	if current != (loginEntry{}) && current != wanted {
+		if current.linked {
+			report.State = "stale"
+		}
+		return fail(errLoginStale)
+	}
+	if op == "enable" && *confirm && current == (loginEntry{}) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := m.change(name, current, wanted); err != nil {
+			return fail(err)
+		}
+		report.Changed = true
+		report.State = "registered"
+	}
+	report.Notice = "仅服务当前用户。登录时显示 Sahara 窗口，按 Ctrl+C 可停止。系统可延迟或禁止登录启动。"
+	if m.kind == loginUnit {
+		report.Notice = "仅服务当前用户。下次 systemd 用户管理器启动时生效，当前会话可手动重新加载。"
+	}
+	report.Notice += " 登记状态不代表就绪，请用 sahara status 检查。"
+	return report.output(stdout, *asJSON)
 }
