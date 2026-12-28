@@ -191,6 +191,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runQuarantine(ctx, args[1:], stdout)
 	case "ai-journal":
 		return runAIJournal(ctx, args[1:], stdout, stderr)
+	case "agent-deadletter":
+		return runAgentDeadletter(ctx, args[1:], stdout, stderr)
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -326,6 +328,10 @@ func writeUsage(writer io.Writer) {
 		"  sahara ai-journal archive --state-dir DIR --archive NEW.ai-journal.age --key FILE.key\n"+
 		"  sahara ai-journal verify --archive FILE.ai-journal.age --key FILE.key --sha256 HEX [--state-dir DIR]\n"+
 		"  sahara ai-journal restore --archive FILE.ai-journal.age --key FILE.key --sha256 HEX --restore-to NEW_DIR [--max-events N]\n"+
+		"  sahara agent-deadletter list|audit --state-dir DIR [--after CURSOR] [--limit 1..50]\n"+
+		"  sahara agent-deadletter archive --state-dir DIR --item REF --archive NEW.agent.age --key FILE.key\n"+
+		"  sahara agent-deadletter verify --archive FILE.agent.age --key FILE.key\n"+
+		"  sahara agent-deadletter resolve --state-dir DIR --item REF --archive FILE.agent.age --key FILE.key --confirm-sha256 HEX --decision retire|requeue --approval-file FILE.token\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+
