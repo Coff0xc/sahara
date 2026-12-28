@@ -119,19 +119,20 @@ CREATE INDEX IF NOT EXISTS agent_events_node ON agent_events(node_id, created DE
 `
 
 type Store struct {
-	DB             *sql.DB
-	Path           string
-	AuditKey       []byte
-	paired         bool
-	replica        *replica
-	ingest         ingestQueue
-	observations   observationStatements
-	summary        summaryCache
-	writeMu        sync.Mutex
-	lockWaitNanos  atomic.Uint64
-	beginWaitNanos atomic.Uint64
-	writeStarts    atomic.Uint64
-	writeStats     writeStats
+	DB               *sql.DB
+	Path             string
+	AuditKey         []byte
+	paired           bool
+	replica          *replica
+	ingest           ingestQueue
+	observations     observationStatements
+	summary          summaryCache
+	writeMu          sync.Mutex
+	regressionsReady atomic.Bool
+	lockWaitNanos    atomic.Uint64
+	beginWaitNanos   atomic.Uint64
+	writeStarts      atomic.Uint64
+	writeStats       writeStats
 }
 
 type Session struct {

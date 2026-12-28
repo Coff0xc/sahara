@@ -61,6 +61,15 @@ func MaterializeReplica(ctx context.Context, source, destination, key string) er
 	if err = s.checkManifest(ctx, tx, false); err != nil {
 		return err
 	}
+	var ledger bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM recovery.copy_audit WHERE action='regression_ledger_enabled')").Scan(&ledger); err != nil {
+		return err
+	}
+	if ledger {
+		if _, err := tx.ExecContext(ctx, regressionSchema); err != nil {
+			return err
+		}
+	}
 	tables, err := mirrorTables(ctx, tx)
 	if err != nil {
 		return err
