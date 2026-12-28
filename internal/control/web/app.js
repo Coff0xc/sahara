@@ -129,7 +129,7 @@ async function api(path, options = {}) {
   } finally { clearTimeout(timeout); }
 }
 async function json(path, options) { const token = state.token; const data = await (await api(path, options)).json(); if (!token || token !== state.token) throw new Error("会话已退出，请重新连接。"); return data; }
-function signOut() { $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.scenarioRequest++; $("scenario-rows").replaceChildren(); $("scenario-empty").hidden = true; $("scenario-load-state").textContent = ""; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); document.dispatchEvent(new Event("sahara:clear-workflow")); }
+function signOut() { if ($("workspace-search-dialog").open) $("workspace-search-dialog").close(); $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.scenarioRequest++; $("scenario-rows").replaceChildren(); $("scenario-empty").hidden = true; $("scenario-load-state").textContent = ""; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); document.dispatchEvent(new Event("sahara:clear-workflow")); }
 async function overviewSnapshot() {
   try {
     return await json("/api/v1/overview");
@@ -221,6 +221,7 @@ async function openTab(tab, {workflowSession = "", overview, deliveryStatus = ""
   document.querySelectorAll(".nav-button").forEach((el) => { el.classList.toggle("active", el.dataset.tab === tab); if (el.dataset.tab === tab) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current"); });
   const title = workspaceTitles[tab];
   $("page-title").textContent = title; $("crumb").textContent = title; $("notice").hidden = true;
+  syncWorkspaceNavigation();
   $("page-description").textContent = workspaceDescriptions[tab];
   document.title = `Sahara · ${title}`;
   if (tab === "defense") return defense.load();
@@ -293,15 +294,16 @@ function renderOperationalSummary(data) {
     row.append(node("span", undefined, `attention-marker ${tone}`), body, actionButton(buttonLabel, callback || (() => openTab(tab))));
     attention.append(row);
   }
+  item(data.counters.alerts_open ? `未关闭告警 ${num(data.counters.alerts_open)} 条` : "暂无未关闭告警", "核对当前待处理的告警与来源。", "告警", "alerts", data.counters.alerts_open ? "warn" : "good");
   item(planted || uses ? `诱饵命中 ${num(uses || planted)}` : "尚无凭据命中", planted || uses ? "查看被使用的投放凭据。" : "投放凭据尚未被用于认证或调用。", "诱饵命中", "aidecoy", planted || uses ? "warn" : "good", () => { openTab("aidecoy"); loadAIDecoy().catch((error) => notify(error.message, true)); });
   item(data.counters.sessions ? `会话 ${num(data.counters.sessions)}` : "尚无会话", "按时间查看请求与命令。", "会话", "sessions", data.counters.sessions ? "good" : "");
   const summary = data.runtime_status?.node_summary;
   item(summary ? `${num(summary.online)} / ${num(summary.registered)} 节点在线` : offline.length ? `${num(offline.length)} 个探针心跳超时` : data.sensors.length ? `${num(data.sensors.length)} 个探针在线` : "尚未收到心跳",
-    pending ? `${num(pending)} 条事件待发送，中心计数可能滞后。` : "心跳超时则总览不可用。", "节点", "nodes", offline.length || pending ? "warn" : "good");
+    pending ? `${num(pending)} 条事件待发送，中心计数可能滞后。` : "心跳正常的节点可继续上报。", "节点", "nodes", offline.length || pending ? "warn" : "good");
   const capabilities = $("capability-list"); capabilities.replaceChildren();
   const rows = [
     ["策略", summary ? `观察 ${num(summary.modes.observe)}，交互验证 ${num(summary.modes.adaptive)}，暂停 ${num(summary.modes.paused)}` : `默认：${labels[data.policy.mode]}`],
-    ["节点", summary ? `${num(summary.online)} 在线 / ${num(summary.registered)} 已注册` : (data.sensors.length ? `${num(data.sensors.length)} 路心跳正常` : "无心跳")],
+    ["节点", summary ? `${num(summary.online)} 在线 / ${num(summary.registered)} 已注册` : (data.sensors.length ? `${num(data.sensors.length - offline.length)} / ${num(data.sensors.length)} 路心跳正常` : "无心跳")],
     ["处置", "可在会话页限时封禁来源，或加入忽略名单"]
   ];
   for (const [label, description] of rows) { const row = node("div", undefined, "capability-row"); row.append(node("dt", label), node("dd", description)); capabilities.append(row); }

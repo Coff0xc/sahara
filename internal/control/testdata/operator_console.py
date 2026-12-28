@@ -40,6 +40,19 @@ async def verify(url: str, password: str, keys: list[str]) -> None:
                 await expect(page.locator("#operator-password")).to_have_value("")
                 await expect(page.locator("#export")).to_be_hidden()
                 await expect(page.locator(".nav-button:visible")).to_have_count(len(tabs))
+                # Workbench search follows the same role matrix as the sidebar.
+                await page.locator("#workspace-search").click()
+                await expect(page.locator("#workspace-search-dialog")).to_be_visible()
+                await page.locator("#workspace-query").fill("nodes")
+                await expect(page.locator("#workspace-search-status")).to_contain_text("没有符合")
+                await page.locator("#workspace-query").fill(tabs[0])
+                await expect(page.locator("#workspace-results button").first).to_be_visible()
+                await page.keyboard.press("Escape")
+                await expect(page.locator("#workspace-search-dialog")).to_be_hidden()
+                assert await page.locator(".nav-region:visible").evaluate_all(
+                    "(regions) => regions.every(r => [...r.querySelectorAll('.nav-button')].some(b => !b.hidden))"
+                )
+
                 assert await page.evaluate("!localStorage.length && !sessionStorage.length")
                 await page.locator("#my-logins").click()
                 dialog = page.locator("#operator-logins")
