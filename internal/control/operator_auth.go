@@ -24,6 +24,8 @@ func permits(role, method, pattern string) bool {
 		return administratorRoute(pattern)
 	}
 	switch pattern {
+	case "GET /api/v1/external-observations/sources", "GET /api/v1/external-observations/{source}/records", "GET /api/v1/external-observations/{source}/records/{event}":
+		return role == operator.Analyst || role == operator.Auditor
 	case "GET /api/v1/defense-regressions", "GET /api/v1/defense-regressions/{id}", "POST /api/v1/defense-regressions/{id}":
 		return role == operator.Analyst || role == operator.Approver || role == operator.Auditor
 	case "POST /api/v1/defense-regressions":

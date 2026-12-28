@@ -349,6 +349,7 @@ func (value *Server) buildHandler() {
 	value.caseAssignmentRoutes(mux)
 	value.eventSearchRoutes(mux)
 	value.opsReportRoutes(mux)
+	value.externalObservationRoutes(mux)
 	mux.Handle("GET /api/v1/workflow-timeline", value.admin(http.HandlerFunc(value.workflowTimeline)))
 	mux.Handle("GET /api/v1/sessions", value.admin(http.HandlerFunc(value.sessions)))
 	mux.Handle("GET /api/v1/sessions/{session_id}", value.admin(http.HandlerFunc(value.session)))
@@ -528,6 +529,7 @@ func (value *Server) maintenanceTick(ctx context.Context, now time.Time) {
 	if _, err := value.Store.Prune(ctx, value.Config.RetentionDays); err != nil {
 		slog.Error("maintenance_failed", "component", "control", "error_class", "storage")
 	}
+	value.maintainExternalObservations(ctx, now)
 }
 
 func (value *Server) storageInterrupted(err error) bool {

@@ -23,6 +23,8 @@
   <script src="/assets/telemetry.js" defer></script>
   <script src="/assets/defense.js" defer></script>
   <script src="/assets/ai-trials.js" defer></script>
+  <link rel="stylesheet" href="/assets/external-observations.css">
+  <script src="/assets/external-observations.js" defer></script>
   <link rel="stylesheet" href="/assets/workspace.css">
   <script src="/assets/workspace.js" defer></script>
 </head>
@@ -58,6 +60,7 @@
         </section>
         <section class="nav-region" id="nav-investigation" aria-labelledby="nav-investigation-label">
           <h2 id="nav-investigation-label" class="nav-region-heading">调查</h2>
+          <button type="button" data-tab="external-observations" class="nav-button" aria-controls="external-observations-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v7H3z M3 13h18v7H3z M7 7h10 M7 16h10"/></svg><span>外部观测</span></button>
           <button type="button" data-tab="case-queue" class="nav-button" aria-controls="case-queue-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3z M7 12h9 M7 16h6"/></svg><span>案件队列</span></button>
           <button type="button" data-tab="sessions" class="nav-button" aria-controls="sessions-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z M8 9h8 M8 13h5"/></svg><span>会话</span></button>
           <button type="button" data-tab="workflow" class="nav-button" aria-controls="workflow-panel" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v3H4z M10 11h3v3h-3z M16 17h3v3h-3z M6 8v5h4 M12 14v5h4"/></svg><span id="workflow-nav-label">任务时间线</span></button>
@@ -191,6 +194,39 @@
           <p id="qr-status" role="status" class="qr-status"></p>
           <div id="qr-items"></div>
           <div id="qr-paging" class="qr-paging" hidden></div>
+        </section>
+      </section>
+      <section id="external-observations-panel" class="tab-panel" hidden>
+        <section class="panel">
+          <div class="section-heading"><div><h2>来源与接纳覆盖</h2><p>查看授权脱敏来源的声明序列、留存记录与不可用序列。</p></div><button id="external-refresh" type="button">刷新来源</button></div>
+          <p id="external-retention" class="muted"></p>
+          <div id="external-sources"></div>
+          <div class="pagination"><button id="external-source-first" type="button">首页</button><button id="external-source-next" type="button" disabled>下一页</button></div>
+        </section>
+        <section class="panel" id="external-import-panel" hidden>
+          <h2>导入已授权的脱敏批次</h2>
+          <form id="external-import" class="audit-filter">
+            <label class="filter-label">来源 UUID<input name="source" required maxlength="36" autocomplete="off"></label>
+            <label class="filter-label">授权 UUID<input name="authorization" required maxlength="36" autocomplete="off"></label>
+            <label class="filter-label">契约 v1 JSON<input name="file" type="file" accept=".json,application/json" required></label>
+            <label><input name="approved" type="checkbox" required>我已核实该来源授权，且文件已脱敏。</label>
+            <button class="primary" type="submit">导入</button><button id="external-prune" type="button">应用站点留存策略</button>
+          </form>
+          <p id="external-import-status" role="status" class="muted"></p>
+        </section>
+        <section class="panel">
+          <h2>留存观测记录</h2><p id="external-record-source" class="muted">请选择来源。</p>
+          <div id="external-records"></div>
+          <div class="pagination"><button id="external-record-first" type="button" disabled>首页</button><button id="external-record-next" type="button" disabled>下一页</button></div>
+        </section>
+        <section class="panel">
+          <h2>精确记录引用</h2>
+          <form id="external-reference-form" class="audit-filter">
+            <label class="filter-label">来源 UUID<input name="source" required maxlength="36" autocomplete="off"></label>
+            <label class="filter-label">事件 UUID<input name="event" required maxlength="36" autocomplete="off"></label>
+            <button class="primary" type="submit">核对引用</button>
+          </form>
+          <div id="external-reference" role="status"></div>
         </section>
       </section>
       <section id="ops-report-panel" class="tab-panel" hidden>

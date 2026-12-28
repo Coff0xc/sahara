@@ -25,11 +25,12 @@ import (
 )
 
 const (
-	Version     = 1
-	MaxBytes    = 4 << 20
-	maxRecords  = 10000
-	maxSequence = int64(1 << 52)
-	ledgerFile  = "external-observations.db"
+	Version       = 1
+	ledgerVersion = 2
+	MaxBytes      = 4 << 20
+	maxRecords    = 10000
+	maxSequence   = int64(1 << 52)
+	ledgerFile    = "external-observations.db"
 )
 
 var (
@@ -58,6 +59,8 @@ type Batch struct {
 }
 
 type Receipt struct {
+	Verification  string    `json:"verification,omitempty"`
+	Pruned        int       `json:"pruned"`
 	Version       int       `json:"schema_version"`
 	Source        string    `json:"source_id"`
 	Authorization string    `json:"authorization_id"`
@@ -71,6 +74,8 @@ type Receipt struct {
 }
 
 type Source struct {
+	Retained      int64            `json:"retained"`
+	Pruned        int64            `json:"pruned"`
 	ID            string           `json:"source_id"`
 	Authorization string           `json:"authorization_id"`
 	Through       int64            `json:"through_sequence"`
@@ -166,6 +171,18 @@ CREATE TABLE records(source TEXT NOT NULL REFERENCES sources(id), sequence INTEG
  observed TEXT NOT NULL, protocol TEXT NOT NULL, outcome TEXT NOT NULL, PRIMARY KEY(source,sequence), UNIQUE(source,id));
 PRAGMA user_version=1;`
 
+const retirementSchema = `CREATE TABLE retired_records(
+ source TEXT NOT NULL REFERENCES sources(id), sequence INTEGER NOT NULL, id TEXT NOT NULL,
+ retired_at TEXT NOT NULL, PRIMARY KEY(source,sequence), UNIQUE(source,id)
+);
+PRAGMA user_version=2;`
+
+func hasRetired(ctx context.Context, tx *sql.Tx) (bool, error) {
+	var exists bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='retired_records')").Scan(&exists)
+	return exists, err
+}
+
 func open(ctx context.Context, dir string, write bool) (*sql.DB, error) {
 	if dir == "" {
 		return nil, ErrLedger
@@ -192,7 +209,7 @@ func open(ctx context.Context, dir string, write bool) (*sql.DB, error) {
 	if privatefile.CheckDatabase(path) != nil {
 		return nil, ErrLedger
 	}
-	q := url.Values{"mode": {"rw"}, "_txlock": {"immediate"}, "_pragma": {"busy_timeout(2500)", "synchronous(FULL)", "trusted_schema(OFF)", "foreign_keys(ON)"}}
+	q := url.Values{"mode": {"rw"}, "_txlock": {"immediate"}, "_pragma": {"busy_timeout(2500)", "synchronous(FULL)", "trusted_schema(OFF)", "foreign_keys(ON)", "secure_delete(ON)"}}
 	if !write {
 		q.Set("mode", "ro")
 		q.Del("_txlock")
@@ -218,7 +235,11 @@ func open(ctx context.Context, dir string, write bool) (*sql.DB, error) {
 				version = Version
 			}
 		}
-		if err == nil && version == Version {
+		if err == nil && version == Version && write {
+			_, err = tx.ExecContext(ctx, retirementSchema)
+			version = ledgerVersion
+		}
+		if err == nil && (version == Version || version == ledgerVersion) {
 			var check string
 			if tx.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&check) != nil || check != "ok" {
 				err = ErrLedger
@@ -246,7 +267,7 @@ func Import(ctx context.Context, dir, source, authorization string, input io.Rea
 		return Receipt{}, ErrInput
 	}
 	sum := sha256.Sum256(raw)
-	receipt := Receipt{Version: Version, Source: source, Authorization: authorization, First: b.First, Through: b.Through,
+	receipt := Receipt{Version: Version, Verification: "retained_digest_verified", Source: source, Authorization: authorization, First: b.First, Through: b.Through,
 		Accepted: len(b.Events), Missing: b.Through - b.First + 1 - int64(len(b.Events)), SHA256: hex.EncodeToString(sum[:]), AcceptedAt: now.UTC()}
 	db, err := open(ctx, dir, true)
 	if err != nil {
@@ -283,12 +304,33 @@ func Import(ctx context.Context, dir, source, authorization string, input io.Rea
 			return Receipt{}, ErrLedger
 		}
 		receipt.Replay = true
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM retired_records WHERE source=? AND sequence BETWEEN ? AND ?", source, b.First, b.Through).Scan(&receipt.Pruned); err != nil {
+			return Receipt{}, ErrLedger
+		}
+		if receipt.Pruned > 0 {
+			if receipt.Pruned != receipt.Accepted {
+				return Receipt{}, ErrLedger
+			}
+			receipt.Verification = "records_pruned"
+		} else {
+			stored, err := batchRecords(ctx, tx, receipt)
+			if err != nil || len(stored.Events) != receipt.Accepted || !digestMatches(stored, receipt.SHA256) {
+				return Receipt{}, ErrLedger
+			}
+		}
 		return receipt, nil
 	}
 	if b.First != cursor+1 {
 		return Receipt{}, ErrConflict
 	}
 	for _, e := range b.Events {
+		var retired bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM retired_records WHERE source=? AND (id=? OR sequence=?))", source, e.ID, e.Sequence).Scan(&retired); err != nil {
+			return Receipt{}, ErrLedger
+		}
+		if retired {
+			return Receipt{}, ErrConflict
+		}
 		result, err := tx.ExecContext(ctx, "INSERT INTO records VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING", source, e.Sequence, e.ID, e.Observed.Format(time.RFC3339Nano), e.Protocol, e.Outcome)
 		if err != nil {
 			return Receipt{}, ErrLedger
@@ -374,43 +416,83 @@ func reconcile(ctx context.Context, tx *sql.Tx, s *Source, receipts *[]Receipt) 
 	if rows.Err() != nil || rows.Close() != nil || cursor != s.Through {
 		return ErrLedger
 	}
+	retired, err := hasRetired(ctx, tx)
+	if err != nil {
+		return ErrLedger
+	}
 	for _, r := range own {
-		b := Batch{Version: Version, Source: s.ID, Authorization: s.Authorization, First: r.First, Through: r.Through, Events: []Event{}}
-		recs, err := tx.QueryContext(ctx, "SELECT id,sequence,observed,protocol,outcome FROM records WHERE source=? AND sequence BETWEEN ? AND ? ORDER BY sequence", s.ID, r.First, r.Through)
+		b, err := batchRecords(ctx, tx, r)
 		if err != nil {
+			return err
+		}
+		if retired {
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM retired_records WHERE source=? AND sequence BETWEEN ? AND ?", s.ID, r.First, r.Through).Scan(&r.Pruned); err != nil {
+				return ErrLedger
+			}
+		}
+		if len(b.Events)+r.Pruned != r.Accepted {
 			return ErrLedger
 		}
-		for recs.Next() {
-			var e Event
-			var stamp string
-			if recs.Scan(&e.ID, &e.Sequence, &stamp, &e.Protocol, &e.Outcome) != nil {
-				recs.Close()
+		if r.Pruned > 0 {
+			if r.Pruned != r.Accepted {
 				return ErrLedger
 			}
-			e.Observed, err = time.Parse(time.RFC3339Nano, stamp)
-			if err != nil || !validEvent(e) || len(b.Events) >= maxRecords {
-				recs.Close()
-				return ErrLedger
-			}
-			b.Events = append(b.Events, e)
+			r.Verification = "records_pruned"
+		} else if !digestMatches(b, r.SHA256) {
+			return ErrLedger
+		} else {
+			r.Verification = "retained_digest_verified"
+		}
+		for _, e := range b.Events {
 			s.Protocols[e.Protocol]++
 			s.Outcomes[e.Outcome]++
 		}
-		if recs.Err() != nil || recs.Close() != nil || len(b.Events) != r.Accepted {
-			return ErrLedger
-		}
-		raw, err := json.Marshal(b)
-		digest := sha256.Sum256(raw)
-		if err != nil || hex.EncodeToString(digest[:]) != r.SHA256 {
-			return ErrLedger
-		}
 		s.Accepted += int64(r.Accepted)
+		s.Retained += int64(len(b.Events))
+		s.Pruned += int64(r.Pruned)
 		s.Missing += r.Missing
 		*receipts = append(*receipts, r)
 	}
 	var count int64
-	if tx.QueryRowContext(ctx, "SELECT count(*) FROM records WHERE source=?", s.ID).Scan(&count) != nil || count != s.Accepted {
+	if tx.QueryRowContext(ctx, "SELECT count(*) FROM records WHERE source=?", s.ID).Scan(&count) != nil || count != s.Retained {
+		return ErrLedger
+	}
+	if retired && (tx.QueryRowContext(ctx, "SELECT count(*) FROM retired_records WHERE source=?", s.ID).Scan(&count) != nil || count != s.Pruned) {
 		return ErrLedger
 	}
 	return nil
+}
+
+func batchRecords(ctx context.Context, tx *sql.Tx, r Receipt) (Batch, error) {
+	b := Batch{Version: Version, Source: r.Source, Authorization: r.Authorization, First: r.First, Through: r.Through, Events: []Event{}}
+	rows, err := tx.QueryContext(ctx, "SELECT id,sequence,observed,protocol,outcome FROM records WHERE source=? AND sequence BETWEEN ? AND ? ORDER BY sequence", r.Source, r.First, r.Through)
+	if err != nil {
+		return Batch{}, ErrLedger
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e Event
+		var stamp string
+		if rows.Scan(&e.ID, &e.Sequence, &stamp, &e.Protocol, &e.Outcome) != nil {
+			return Batch{}, ErrLedger
+		}
+		e.Observed, err = time.Parse(time.RFC3339Nano, stamp)
+		if err != nil || !validEvent(e) || len(b.Events) >= maxRecords {
+			return Batch{}, ErrLedger
+		}
+		b.Events = append(b.Events, e)
+	}
+	if rows.Err() != nil {
+		return Batch{}, ErrLedger
+	}
+	return b, nil
+}
+
+func digestMatches(b Batch, want string) bool {
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return false
+	}
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:]) == want
 }

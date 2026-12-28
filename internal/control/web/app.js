@@ -192,6 +192,7 @@ $("logout").addEventListener("click", () => {
 async function openTab(tab, {workflowSession = "", overview, deliveryStatus = "", deliveryCursors, eventID = ""} = {}) {
   if (!operatorTabAllowed(tab)) return;
   if (state.tab === "ai-trials" && tab !== "ai-trials") aiTrials.clear();
+  if (state.tab === "external-observations" && tab !== "external-observations") externalObservations.clear();
   if (state.tab === "defense" && tab !== "defense") defense.clear();
   if (state.tab === "queue-review" && tab !== "queue-review") queueReview.clear();
   if (state.tab === "case-queue" && tab !== "case-queue") clearCaseQueue();
@@ -226,6 +227,7 @@ async function openTab(tab, {workflowSession = "", overview, deliveryStatus = ""
   $("page-description").textContent = workspaceDescriptions[tab];
   document.title = `Sahara · ${title}`;
   if (tab === "ai-trials") return aiTrials.load();
+  if (tab === "external-observations") return externalObservations.load();
   if (tab === "defense") return defense.load();
   if (tab === "queue-review") return queueReview.load();
   if (tab === "case-queue") {
@@ -800,6 +802,7 @@ async function refresh() {
   state.refreshing = true;
   try {
     if (state.tab === "ai-trials") return await aiTrials.load();
+    if (state.tab === "external-observations") return await externalObservations.load();
     if (state.tab === "defense") return await defense.load();
     if (state.tab === "overview") {
       try {
