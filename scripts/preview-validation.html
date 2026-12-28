@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-@@STYLE@@'; base-uri 'none'; form-action 'none'">
+<title>Sahara · 本地验收报告</title>
+<style>
+*{box-sizing:border-box}
+html{color-scheme:light;scroll-padding-top:1rem}
+body{margin:0;background:#f5f6f2;color:#152f32;font:16px/1.65 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div,footer{max-width:1140px;width:92%;margin:auto}
+header{color:#f5fffb;background:#10383a;border-bottom:5px solid #c6a06d}
+header>div{padding:26px 0 36px}
+header a{color:#d8eae5} a{color:#066962;text-decoration-thickness:1px;text-underline-offset:4px}
+nav,.line,summary{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+nav{justify-content:space-between;font-size:.88rem}
+nav strong{letter-spacing:.18em;font-size:1rem}
+nav div{display:flex;gap:1.4em;flex-wrap:wrap}
+h1{margin:32px 0 14px;line-height:1.23;letter-spacing:.012em;font-size:clamp(1.8rem,3.8vw,2.85rem)}
+h2{margin:0;font-size:1.42rem;line-height:1.45}
+h3{font-size:1rem;margin:0 0 .35rem}
+p{margin:7px 0;max-width:78ch}
+header p{color:#cee6df;max-width:66ch}
+aside{padding:16px 20px;background:#fff3dc;border-left:4px solid #9e661e;color:#583b18}
+.cards,.capacity,.duo{display:grid;gap:14px;margin:22px 0;grid-template-columns:repeat(3,minmax(0,1fr))}
+.cards section{padding:18px 22px}
+.cards strong{display:block;color:#11695f;font-size:clamp(1.5rem,3vw,2.1rem);line-height:1.5}
+.cards h3{font-weight:550;color:#365b5c}
+section,.measure{background:white;border:1px solid #d8e1df;border-radius:12px;min-width:0}
+main>section{padding:clamp(16px,3vw,32px);margin:22px 0}
+.kicker{color:#12655e;font:600 .875rem/1.3 system-ui;letter-spacing:.08em;margin-bottom:9px}
+.duo{grid-template-columns:repeat(2,minmax(0,1fr))}
+.box{background:#f1f7f4;padding:14px 18px;border-radius:8px}
+small,.muted,caption,footer{font-size:.9rem;color:#496164;line-height:1.65}
+code,.hash{font-family:Consolas,monospace;font-size:.9rem;overflow-wrap:anywhere;white-space:normal}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:.95rem;margin:18px 0}
+th,td{padding:10px 12px;border-bottom:1px solid #dce5e3;overflow-wrap:anywhere}
+th{font-weight:600;background:#f1f5f3}
+td:first-child{font-weight:600}
+.num{text-align:right}
+caption{padding-bottom:8px;text-align:left}
+details{border-top:1px solid #d8e1df;margin-top:18px;padding-top:14px}
+summary{display:list-item;cursor:pointer;font-weight:650;color:#076963}
+.measure{padding:14px 18px}
+.stat{display:grid;grid-template-columns:minmax(6em,1fr) auto;gap:5px;margin:10px 0;font-size:.92rem}
+meter{width:100%;height:11px;display:block;grid-column:1/-1;border:0;background:transparent;appearance:none}
+meter::-webkit-meter-bar{background:#deece8;border:none;border-radius:5px}
+meter::-webkit-meter-optimum-value{background:#168172;border-radius:5px}
+meter::-moz-meter-bar{background:#168172;border-radius:5px}
+dt{font-weight:600;margin:8px 0 3px}dd{margin:0}
+footer{padding:0 0 40px}
+a:focus-visible,summary:focus-visible{outline:3px solid #bd7218;outline-offset:4px}
+@media screen and (max-width:820px){
+.cards,.capacity,.duo{grid-template-columns:1fr;gap:8px}
+.cards section{padding:12px 16px}
+nav div{gap:.85em}
+table,tbody,tr,td{display:block}
+caption{display:block}
+thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+tr{margin-top:14px;border:1px solid #e1e9e7;border-radius:8px}
+td,.num{display:flex;justify-content:space-between;align-items:baseline;gap:12px;text-align:right;padding:7px 10px}
+td::before{content:attr(data-label);color:#496164;font-size:.86rem;text-align:left;flex:0 0 35%}
+td:last-child{border:0}
+td:first-child{background:#eff6f4}
+}
+@media print{
+body{background:#fff;font-size:10pt}header{color:#162c2c;background:white}header p{color:#334d4a}
+header>div{padding:0 0 8px}h1{font-size:20pt;margin:8px 0}main,header>div,footer{width:100%}
+main>section{padding:12px;border:0}nav div{display:none}h2,h3,caption,summary{break-after:avoid}
+details::details-content{display:block;content-visibility:visible}
+summary{display:block;color:inherit}td,th{padding:5px 6px}table{font-size:9pt}
+.cards,.capacity,.duo{margin:8px 0}.cards,.capacity{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cards section,.measure,tr,.box{break-inside:avoid}a{text-decoration:none;color:inherit}
+}
+</style>
+</head>
+<body>
+<header><div>
+<nav><strong>SAHARA</strong><div><a href="#recover">中断恢复</a><a href="#latency">响应时间</a><a href="#tests">代码与客户端</a><a href="#pin">构建核对</a></div></nav>
+<h1>本地验收报告</h1>
+<p>@@VERSION@@　·　控制库 @@SCHEMA@@　·　@@COMPILER@@</p>
+<p>仅汇总同一批候选的本机合成试验。包含 Windows 原生环境与两种架构的无网卡 Linux 模拟机。</p>
+</div></header>
+<main>
+<div class="cards">@@CARDS@@</div>
+<aside><strong>仅供隔离试用。</strong> 预览未签名。尚无授权站点连续 30 天观测、独立正常任务误报率、真人调查收益或外部平台联调结论。请勿用本报告批准正式上线。</aside>
+<section id="recover">
+<div class="kicker">01　/　解包后的程序</div>
+<h2>中心中断 30 分钟后，积压事件是否找得回来？</h2>
+<p>每台采集器每 10 秒访问一次合成状态页。先按持久化记录核对中断期间的积压，再验证重启后的新事件。每个平台单独测试三种恢复方式。</p>
+@@LONG@@
+<p class="muted">三角色整站恢复从开始恢复计到完成对账。两种双节点测试从重新启动计到新事件核验完成。三者都另报中心实际离线时长。此处的缺失数只统计已持久接纳的编号。采集范围之外的事件无法对账。</p>
+<details><summary>查看 40 秒流程预演</summary>@@SHORT@@</details>
+</section>
+<section id="latency">
+<div class="kicker">02　/　Windows amd64　·　回环 TLS</div>
+<h2>10 万历史会话下的端到端 P99</h2>
+<p>24 个并行请求，常态、高峰与回落分别按每秒 50、175、50 条计划到达，各 60 秒。每条横条的右端为 500 毫秒预算。条形越短，等待越少。</p>
+<div class="capacity">@@PHASES@@</div>
+@@CAPACITY@@
+<p class="muted">每轮另含 60 秒中断与补传。使用本机权限变化模拟副本不可用。上述数据不能推算独立物理盘、跨网传输或其他硬件的容量。</p>
+</section>
+<section id="tests">
+<div class="kicker">03　/　测试覆盖</div>
+<h2>实际执行的检查</h2>
+@@SUITES@@
+<p>两次 Go 回归分别核对普通和竞态构建，计数包含有独立结果的子用例。跳过项未计入通过。另行计时的恢复验收见上表。</p>
+@@SKIPS@@
+<div class="duo">@@MATRIX@@</div>
+<p class="muted">Linux 使用 2 GiB 内存、UID 65534 和回环网络。矩阵按顶层用例计数，与 Windows 全量回归分母不同。</p>
+<details><summary>核对客户端、版本及源码级用例</summary>@@CLIENTS@@</details>
+<details><summary>核对旧版程序与控制库版本</summary>
+<p>11 至 21 使用仓库历史中的程序，19 有两条不同的开发线。22 来自上轮预览。各版均使用新建的合成数据。没有对真实站点执行迁移。未取得版本 7 的原程序。</p>
+@@HISTORY@@</details>
+</section>
+<section id="pin">
+<div class="kicker">04　/　可复核材料</div>
+<h2>构建与记录摘要</h2>
+<p>请通过独立可信渠道取得校验表摘要。下面的散列用于比对文件是否一致，不能证明发行身份、测试机器可信或现场批准。</p>
+<dl>@@PINS@@</dl>
+<p>打开 <a href="evidence.json">完整计数和摘要</a> 或 <a href="SHA256SUMS">本报告文件清单</a>。复核需要受控保管的原始记录。本页未收录原始日志、站点密钥和测试目录。</p>
+</section>
+</main>
+<footer>试验范围限本次源清单与指定二进制程序。其余交叉编译目标未作原生验收。</footer>
+</body></html>
