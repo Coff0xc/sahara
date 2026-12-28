@@ -4,6 +4,7 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import sys
@@ -141,6 +142,130 @@ class BackupTests(unittest.TestCase):
             writer.execute(f"PRAGMA user_version={support.MAX_CONTROL_SCHEMA + 1}")
             with self.assertRaisesRegex(support.BackupError, "unsupported_control_schema"):
                 support.db_summary(path, "control")
+
+    def go_control_23_layout(self):
+        # Use the authoritative Go declarations for the fixture. The Python
+        # validation must independently recognize their indexes and schema.
+        store = Path(__file__).resolve().parents[1] / "internal" / "store"
+        ddl = []
+        for file, name in (("case_assignments.go", "caseAssignmentSchema"),
+                           ("evidence_access.go", "evidenceAccessSchema")):
+            source = (store / file).read_text(encoding="utf-8")
+            match = re.search(r"const " + name + r" = `([^`]+)`", source, re.DOTALL)
+            self.assertIsNotNone(match, name)
+            ddl.append(match[1])
+        return "\n".join(ddl)
+
+    def control_layout_fixture(self, name, version=23, layout=None):
+        path = self.root / (name + ".db")
+        with closing(sqlite3.connect(path)) as writer:
+            # The legacy inventory is intentionally skeletal. These are
+            # backup metadata fixtures, not runnable control applications.
+            writer.executescript("""
+                CREATE TABLE audit(id);
+                CREATE TABLE events(id);
+                CREATE TABLE nodes(id);
+                CREATE TABLE node_evidence_key_history(node_id);
+                CREATE TABLE requests(id);
+                CREATE TABLE event_evidence(id);
+                CREATE TABLE recovery_pair(id);
+                CREATE TABLE siem_stream(id);
+                CREATE TABLE siem_offsets(id);
+                CREATE TABLE credential_links(id);
+                CREATE TABLE workflow_revision(id);
+                CREATE TABLE workflow_handoff_revocations(id);
+                CREATE TABLE investigation_cases(id TEXT PRIMARY KEY);
+                CREATE TABLE investigation_case_advisory_reviews(id);
+                INSERT INTO audit VALUES (1);
+                INSERT INTO events VALUES (1),(2);
+                INSERT INTO nodes VALUES (1);
+            """)
+            if version >= 23:
+                writer.executescript(self.go_control_23_layout() if layout is None else layout)
+            writer.execute(f"PRAGMA user_version={version}")
+            writer.commit()
+        return path
+
+    def test_control_schema22_predecessor_remains_supported(self):
+        path = self.control_layout_fixture("predecessor", version=22)
+        self.assertEqual(support.db_summary(path, "control"), {
+            "user_version": 22, "counts": {"audit": 1, "events": 2, "nodes": 1},
+        })
+
+    def test_control_schema23_snapshot_preserves_new_layout_and_rows(self):
+        source = self.control_layout_fixture("complete")
+        with closing(sqlite3.connect(source)) as writer:
+            writer.executescript("""
+                INSERT INTO investigation_cases VALUES ('case-synthetic');
+                INSERT INTO investigation_case_assignments VALUES ('case-synthetic',1,'operator-a','open',1);
+                INSERT INTO investigation_case_assignment_history VALUES (
+                    'case-synthetic',1,'operation-synthetic','operator-a','claim','operator-a','open',1);
+                INSERT INTO evidence_access_requests
+                    (id,requester,session_ref,resource,object_id,reason,state,requested,expires,version)
+                    VALUES ('request-synthetic','operator-a','session-synthetic','session','event-synthetic',
+                            'synthetic review','pending',1,2,1);
+            """)
+            writer.commit()
+        expected = {"user_version": 23, "counts": {"audit": 1, "events": 2, "nodes": 1}}
+        before = source.read_bytes()
+        self.assertEqual(support.db_summary(source, "control"), expected)
+        target = self.root / "complete-snapshot.db"
+        self.assertEqual(support.snapshot(source, target, "control"), expected)
+        self.assertEqual(source.read_bytes(), before)
+        with closing(sqlite3.connect(target)) as copied:
+            self.assertEqual(copied.execute("SELECT owner,version FROM investigation_case_assignments").fetchall(),
+                             [("operator-a", 1)])
+            self.assertEqual(copied.execute("SELECT action,version FROM investigation_case_assignment_history").fetchall(),
+                             [("claim", 1)])
+            self.assertEqual(copied.execute("SELECT state,version FROM evidence_access_requests").fetchall(),
+                             [("pending", 1)])
+
+    def test_control_schema23_requires_new_and_baseline_tables(self):
+        for table in ("investigation_case_assignments", "investigation_case_assignment_history",
+                      "evidence_access_requests", "workflow_revision"):
+            with self.subTest(table=table):
+                path = self.control_layout_fixture("missing-" + table)
+                with closing(sqlite3.connect(path)) as writer:
+                    writer.execute("DROP TABLE " + table)
+                    writer.commit()
+                with self.assertRaisesRegex(support.BackupError, "incomplete_control_schema"):
+                    support.db_summary(path, "control")
+
+    def test_control_schema23_requires_new_explicit_indexes(self):
+        for index in ("case_assignments_owner", "evidence_access_expiry"):
+            with self.subTest(index=index):
+                path = self.control_layout_fixture("missing-" + index)
+                with closing(sqlite3.connect(path)) as writer:
+                    writer.execute("DROP INDEX " + index)
+                    writer.commit()
+                with self.assertRaisesRegex(support.BackupError, "incomplete_control_schema"):
+                    support.db_summary(path, "control")
+
+    def test_control_schema23_rejects_changed_keys_columns_and_index_definitions(self):
+        layout = self.go_control_23_layout()
+        replacements = (
+            ("assignment-pk", "case_id TEXT PRIMARY KEY REFERENCES", "case_id TEXT REFERENCES"),
+            ("history-pk", "\n PRIMARY KEY(case_id,version),", ""),
+            ("history-unique", ",\n UNIQUE(case_id,operation_id)", ""),
+            ("request-pk", " id TEXT PRIMARY KEY,", " id TEXT,"),
+            ("request-unique", ",\n UNIQUE(session_ref,resource,object_id)", ""),
+            ("request-column", "object_id TEXT NOT NULL, reason TEXT NOT NULL,", "object_id TEXT NOT NULL,"),
+            ("assignment-check", "version INTEGER NOT NULL CHECK(version>=1)", "version INTEGER NOT NULL"),
+            ("owner-index", "investigation_case_assignments(owner,status)", "investigation_case_assignments(status,owner)"),
+            ("expiry-index", "evidence_access_requests(expires)", "evidence_access_requests(requested)"),
+        )
+        for name, expected, replacement in replacements:
+            with self.subTest(name=name):
+                self.assertIn(expected, layout)
+                altered = layout.replace(expected, replacement, 1)
+                path = self.control_layout_fixture("wrong-" + name, layout=altered)
+                with self.assertRaisesRegex(support.BackupError, "incomplete_control_schema"):
+                    support.db_summary(path, "control")
+
+    def test_future_schema_rejects_even_complete_23_layout(self):
+        path = self.control_layout_fixture("future", version=24)
+        with self.assertRaisesRegex(support.BackupError, "unsupported_control_schema"):
+            support.db_summary(path, "control")
 
     def test_outbox_without_evidence_does_not_claim_key_pairing(self):
         for observations in (0, 3):

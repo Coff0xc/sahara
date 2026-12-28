@@ -19,7 +19,49 @@ class BackupError(Exception):
 
 
 # The release builder checks this ceiling against the shipped executable.
-MAX_CONTROL_SCHEMA = 22
+MAX_CONTROL_SCHEMA = 23
+# Match the new objects in the stock Go schema 23 (case_assignments.go and
+# evidence_access.go). This narrow check complements the existing baseline
+# inventory. The Go standalone migrator still verifies the complete installed
+# layout; never recreate an untrusted database's DDL in the reference.
+CONTROL_23_TABLES = (
+    "investigation_case_assignments",
+    "investigation_case_assignment_history",
+    "evidence_access_requests",
+)
+CONTROL_23_LAYOUT = """
+CREATE TABLE IF NOT EXISTS investigation_case_assignments (
+ case_id TEXT PRIMARY KEY REFERENCES investigation_cases(id),
+ version INTEGER NOT NULL CHECK(version>=1),
+ owner TEXT NOT NULL CHECK(length(owner)<=32),
+ status TEXT NOT NULL CHECK(status IN ('open','closed')),
+ updated_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS case_assignments_owner ON investigation_case_assignments(owner,status);
+CREATE TABLE IF NOT EXISTS investigation_case_assignment_history (
+ case_id TEXT NOT NULL REFERENCES investigation_case_assignments(case_id),
+ version INTEGER NOT NULL CHECK(version>=1),
+ operation_id TEXT NOT NULL,
+ actor TEXT NOT NULL,
+ action TEXT NOT NULL CHECK(action IN ('claim','assign','release','close','reopen')),
+ owner TEXT NOT NULL,
+ status TEXT NOT NULL CHECK(status IN ('open','closed')),
+ changed_ms INTEGER NOT NULL,
+ PRIMARY KEY(case_id,version),
+ UNIQUE(case_id,operation_id)
+);
+CREATE TABLE IF NOT EXISTS evidence_access_requests(
+ id TEXT PRIMARY KEY,
+ requester TEXT NOT NULL, session_ref TEXT NOT NULL,
+ resource TEXT NOT NULL, object_id TEXT NOT NULL, reason TEXT NOT NULL,
+ state TEXT NOT NULL CHECK (state IN ('pending','approved','rejected','revoked')),
+ requested INTEGER NOT NULL, expires INTEGER NOT NULL,
+ decided INTEGER NOT NULL DEFAULT 0, reviewer TEXT NOT NULL DEFAULT '',
+ version INTEGER NOT NULL,
+ UNIQUE(session_ref,resource,object_id)
+);
+CREATE INDEX IF NOT EXISTS evidence_access_expiry ON evidence_access_requests(expires);
+"""
 CORE_SERVICES = frozenset({"sensor", "terminal", "aidecoy", "control"})
 OPTIONAL_SERVICES = frozenset({"public-ai"})
 DATABASES = {
@@ -157,6 +199,16 @@ def sqlite_ro(path: Path) -> sqlite3.Connection:
     return db
 
 
+def require_control_23_layout(db: sqlite3.Connection) -> None:
+    query = """SELECT type,name,tbl_name,coalesce(sql,'') FROM sqlite_schema
+               WHERE tbl_name IN (?,?,?) ORDER BY type,name"""
+    with closing(sqlite3.connect(":memory:")) as reference:
+        reference.executescript(CONTROL_23_LAYOUT)
+        want = reference.execute(query, CONTROL_23_TABLES).fetchall()
+    have = db.execute(query, CONTROL_23_TABLES).fetchall()
+    require(have == want, "incomplete_control_schema")
+
+
 def db_summary(path: Path, service: str) -> dict:
     with closing(sqlite_ro(path)) as db:
         require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "database_integrity_failed")
@@ -174,6 +226,8 @@ def db_summary(path: Path, service: str) -> dict:
                     "credential_links", "workflow_revision", "workflow_handoff_revocations",
                     "investigation_cases", "investigation_case_advisory_reviews",
                 } <= tables, "incomplete_control_schema")
+            if version >= 23:
+                require_control_23_layout(db)
             counts = {name: db.execute("SELECT count(*) FROM " + name).fetchone()[0] for name in ("audit", "events", "nodes")}
         elif service == "aidecoy":
             require({"journal_meta", "journal_events"} <= tables, "unsupported_ai_schema")
