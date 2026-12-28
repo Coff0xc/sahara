@@ -157,7 +157,7 @@ def reviewed_source(path: PurePosixPath) -> bool:
             and (ext in {".css", ".js"} or path.name == "browser.py")
             or parent in {"internal/app/testdata", "internal/control/testdata", "internal/lureproto/testdata"}
             and ext == ".py"
-            or parent == "internal/lureproto/testdata/clientcheck" and path.name in {"go.mod", "go.sum"}
+            or parent in {"internal/lureproto/testdata/clientcheck", "internal/localproto/testdata/clientcheck"} and path.name in {"go.mod", "go.sum"}
         )
     if top == "scripts":
         return ext in {".py", ".ps1", ".cjs", ".sh"} or name in {

@@ -17,12 +17,12 @@ except ImportError:  # Keep the offline kit browsable in a standard-library-only
 HOME = "START-HERE.zh-CN.md"
 OFFLINE_EDITORS = {"docs/status-template-v2/editor.html", "docs/scenarios/editor.html"}
 GROUPS = (
-    ("开始使用", "setup-wizard wizard-install self-test capacity-plan private-dir first-investigation local-preview setup site-runtime event-search case-queue"),
+    ("开始使用", "setup-wizard wizard-install self-test capacity-plan private-dir first-investigation product-acceptance local-preview setup site-runtime event-search case-queue"),
     ("运行与恢复", "health-operations support-report storage-operations site-snapshots control-snapshot site-upgrade control-upgrade "
                  "site-autostart site-retirement offline-updates checkpoints ai-journal agent-deadletter "
                  "managed-outage-acceptance split-outage-acceptance pilot-acceptance"),
     ("人员与权限", "operator-access operator-sso directory-review service-accounts access-baseline site-access-check site-access-proof"),
-    ("事件与运营", "case-comparison operations-reports protocol-health terminal-replay listener-traffic offline-source-context technique-review quarantine notification-policy "
+    ("事件与运营", "case-comparison operations-reports operations-integration protocol-health protocol-catalog terminal-replay listener-traffic offline-source-context technique-review quarantine notification-policy "
                  "notification-mail notification-wecom notification-handoff siem-delivery siem-receivers siem-wazuh analytics"),
     ("部署与场景", "scenarios/README scenario-management http-review device-handoff-acceptance fleet fleet-cli fleet-device fleet-cold-recovery sites-status"),
     ("离线评测", "behavior-study"),

@@ -76,7 +76,8 @@ def allowed(name: str) -> bool:
         if path.parent.as_posix() in {"internal/control/testdata", "internal/lureproto/testdata",
                                      "internal/app/testdata"}:
             return path.suffix == ".py"
-        return name in {"internal/lureproto/testdata/clientcheck/go.mod", "internal/lureproto/testdata/clientcheck/go.sum"}
+        return name in {"internal/lureproto/testdata/clientcheck/go.mod", "internal/lureproto/testdata/clientcheck/go.sum",
+                        "internal/localproto/testdata/clientcheck/go.mod", "internal/localproto/testdata/clientcheck/go.sum"}
     if name.startswith("third_party/"):
         return path.name in NOTICE_FILES
     if path.parent.as_posix() in PUBLIC_EXAMPLES:

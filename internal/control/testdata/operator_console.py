@@ -20,7 +20,7 @@ async def verify(url: str, password: str, keys: list[str]) -> None:
             page.on("response", lambda r: errors.append((r.status,r.url)) if r.status >= 400 and "/api/" in r.url else None)
             await page.goto(url)
             for key, tabs in zip(keys, [
-                ["audit", "operators", "ops-report", "queue-review", "defense", "ai-trials"], ["alerts", "sessions", "workflow", "case-queue", "event-search", "defense"],
+                ["audit", "operators", "ops-report", "queue-review", "defense", "ai-trials", "external-observations"], ["alerts", "sessions", "workflow", "case-queue", "event-search", "defense", "external-observations"],
                 ["sessions", "workflow", "aidecoy", "agents", "evidence-access"], ["approvals", "queue-review", "defense"], ["scenarios"]
             ], strict=True):
                 await page.locator("#token").fill(key)
@@ -86,7 +86,9 @@ async def verify(url: str, password: str, keys: list[str]) -> None:
                         await expect(page.locator("#trial-register")).to_be_hidden()
                         await expect(page.locator("#trial-catalog")).to_contain_text("读取工单")
                         await page.locator("#trial-score").click()
-                        await expect(page.locator("#trial-scores")).to_contain_text("未解决 4")
+                        tasks = await page.locator("#trial-catalog tbody tr").count()
+                        assert tasks >= 32
+                        await expect(page.locator("#trial-scores")).to_contain_text(f"未解决 {tasks}")
                     if tab == "approvals":
                         await expect(page.locator("#approval-summary")).to_contain_text("待审批连接器")
                     for width, height in [(390, 844), (1440, 1000)]:
