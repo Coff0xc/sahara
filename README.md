@@ -13,7 +13,7 @@ Sahara is an **open-source honeypot and defense lab for AI agent security**. Sec
 
 Consider a read-only review that starts in HTTP, continues in SSH and ends with an MCP receipt. An analyst can trace both handoffs back from the receipt, check which revision each service showed, and see where the evidence ends. A shared IP address alone never establishes a verified handoff.
 
-**The main branch runs 2.14.0-dev with control schema 22.** This is an unreleased pilot. Opening an older control database starts migration even when workflows are disabled. [Check backups and rollback first](#deployment-and-upgrades).
+**The current development tree reports 2.14.0-dev with control schema 23.** This is an unreleased pilot. Stop sites created by `setup` with the previous database version (22) and [upgrade into a new directory](docs/site-upgrade.zh-CN.md). Do not start a new standalone controller against your old database before checking [staged migration](docs/control-upgrade.zh-CN.md). This version blocks startup of a controller or gateway with an older database. Earlier programs can still modify the original. `verify-audit` is read-only. [Check backups and rollback first](#deployment-and-upgrades).
 
 > Use only on isolated systems you own or have written permission to operate. Treat `suspected_agent` as an investigative lead. People and scripts can produce the same signals. See [legal constraints](LEGAL.md) and [security policy](SECURITY.md).
 
@@ -60,7 +60,7 @@ go build -o dist/sahara ./cmd/sahara
 ./dist/sahara version --json
 ```
 
-Expect `{"version":"2.14.0-dev","control_schema":22}` on this revision. [Published releases](https://github.com/Coff0xc/sahara/releases) can be older.
+Expect `{"version":"2.14.0-dev","control_schema":23}` on this revision. [Published releases](https://github.com/Coff0xc/sahara/releases) can be older.
 
 ### Explore a disposable workbench
 

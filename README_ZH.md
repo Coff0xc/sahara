@@ -13,7 +13,7 @@ Sahara 是面向安全运营、事件调查和 AI Agent 评测团队的**开源�
 
 例如，一张只读工单从 HTTP 发出，在 SSH 中完成预览，最后由 MCP 返回回执。调查员可以从回执反查两次交接，核对每一步看到的版本、权限决定和缺失的证据。即使多个会话共用一个 IP，系统也只把有交接证据的步骤标为已验证。
 
-**当前主干为 2.14.0-dev，控制库使用 schema 22。** 这是尚未正式发布的试点版本。打开旧控制库就会触发迁移，即使关闭了工作流。升级前请先[验证备份与回退](#部署与升级)。
+**当前开发源码版本为 2.14.0-dev，控制库使用 schema 23。** 这是尚未正式发布的试点版本。用 `setup` 建立的上一版站点（控制库 22）须停机后[升级到新目录](docs/site-upgrade.zh-CN.md)。本版中心和网关启动时会拒绝旧库，混用历史程序仍可能改写原库。先按[独立中心停机迁移](docs/control-upgrade.zh-CN.md)预检。`verify-audit` 只读核验。升级前请先[验证备份与回退](#部署与升级)。
 
 > 仅限自有或已获书面授权的隔离环境。`suspected_agent` 是调查线索，人和脚本也可能产生相同行为。请遵守[使用边界](LEGAL.md)与[安全策略](SECURITY.md)。
 
@@ -60,7 +60,7 @@ go build -o dist/sahara ./cmd/sahara
 ./dist/sahara version --json
 ```
 
-预期输出为 `{"version":"2.14.0-dev","control_schema":22}`。[正式发布包](https://github.com/Coff0xc/sahara/releases)可能对应更早的版本。
+预期输出为 `{"version":"2.14.0-dev","control_schema":23}`。[正式发布包](https://github.com/Coff0xc/sahara/releases)可能对应更早的版本。
 
 ### 打开临时工作台
 

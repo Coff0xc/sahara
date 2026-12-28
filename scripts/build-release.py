@@ -21,6 +21,7 @@ ROLLBACK = (ROOT / "scripts/schema-15.commit").read_text(encoding="ascii").strip
 MODULE = "github.com/Coff0xc/sahara"
 SOURCE = "https://github.com/Coff0xc/sahara"
 IMAGE_TARGET = "linux/amd64"
+HELPERS = ("sahara-hivm", "sahara-guest")
 
 
 def run(*args, cwd=ROOT, env=None, capture=False):
@@ -187,6 +188,98 @@ def write_sbom(output, version, revision, builds, helpers, image, packages):
     })
 
 
+def release_notes(revision, metadata, image):
+    version, schema = metadata["version"], metadata["control_schema"]
+    guides = f"{SOURCE}/blob/{revision}/docs"
+    return (
+        f"# Sahara {version}\n\n"
+        f"Built from `{revision}`. Control schema **{schema}**. Use `sahara version --json` to confirm both. "
+        "Cross-build checks do not certify operation on the target device. "
+        "Development and prerelease builds are for isolated evaluation only.\n\n"
+        "## Native installation / 原生安装\n\n"
+        "Select one standalone file for your operating system and CPU. "
+        "The local preview kit and its START-HERE.html are separate from this delivery.\n\n"
+        "| Platform | amd64 | arm64 |\n| --- | --- | --- |\n"
+        "| Windows | `sahara-windows-amd64.exe` | `sahara-windows-arm64.exe` |\n"
+        "| Linux | `sahara-linux-amd64` | `sahara-linux-arm64` |\n"
+        "| macOS | `sahara-darwin-amd64` | `sahara-darwin-arm64` |\n\n"
+        "Verify the file against an independently authenticated digest. Copy it to a new, user-owned "
+        "application directory as `sahara.exe` or `sahara`. Keep existing programs and state separate. "
+        "On Linux and macOS, grant execute permission to the owner of this verified copy. "
+        "Run `.\\sahara.exe self-test` or `./sahara self-test` first. "
+        "For a new personal site, use `local` with the same command path.\n\n"
+        "正式渠道按平台提供单独程序。先独立核对来源和摘要，再把适用程序复制到全新的个人程序目录，"
+        "命名为 `sahara.exe` 或 `sahara`。保留原版和独立站点目录。先运行 `self-test`，"
+        "全新站点再运行 `local`。已有站点先核对备份、版本和迁移方案，切勿覆盖旧程序或数据。\n\n"
+        f"[离线安装向导]({guides}/wizard-install.zh-CN.md) · [首次设置与登录]({guides}/setup-wizard.zh-CN.md) · "
+        f"[站点迁移]({guides}/site-upgrade.zh-CN.md) · "
+        f"[独立中心迁移]({guides}/control-upgrade.zh-CN.md) · [离线更新]({guides}/offline-updates.zh-CN.md)\n\n"
+        "## Verification / 交付核对\n\n"
+        "`SHA256SUMS` covers the 12 release assets and `release-provenance.json`. "
+        "A checksum list alone does not establish publisher identity. Signed offline updates require "
+        "separate issuer approval, trust material and a detached signature. "
+        "The source archive contains `SOURCE-SHA256SUMS`, the operating guides in `docs/`, "
+        "`docs/scenarios/editor.html`, `docs/status-template-v2/editor.html` and third-party notices in `third_party/`. "
+        "源码包内附逐文件清单、操作手册、离线场景与模板编辑器和依赖许可。请先核验源码包再打开其中的文件。\n\n"
+        f"The Linux amd64 image contains the verified executable. Image config digest `{image['config_digest']}`. "
+        "The two Linux amd64 Firecracker helpers are separate. Verify isolation and capacity on the approved host.\n\n"
+        f"The schema 15 rollback drill uses `{ROLLBACK}` and its verified backup. "
+        "Rehearse recovery into a separate state directory before resuming traffic. "
+        f"See the [production acceptance runbook]({guides}/production-acceptance.md).\n"
+    )
+
+
+def write_release_inventory(stage, revision, tree, metadata, image, builds, helpers):
+    """Mirror the fixed inventory consumed by internal/updates/release.go."""
+    if not all(re.fullmatch(r"[0-9a-f]{40}", value) for value in (revision, tree)):
+        raise ValueError("unsupported release commit or source tree identity")
+    # Rehearsals may be prereleases. A numeric tag must also be usable by
+    # the strict offline updater (three canonical, nonnegative 31-bit parts).
+    version = metadata["version"]
+    if "-" not in version and (
+        not re.fullmatch(r"(?:0|[1-9][0-9]{0,9})(?:\.(?:0|[1-9][0-9]{0,9})){2}", version)
+        or any(int(n) > 2**31 - 1 for n in version.split("."))
+    ):
+        raise ValueError("stable version incompatible with the offline updater")
+    programs = {f"{system}/{arch}": f"sahara-{system}-{arch}" + (".exe" if system == "windows" else "")
+                for system, arch in TARGETS}
+    helper_names = {name: f"{name}-linux-amd64" for name in HELPERS}
+    if ({key: path.name for key, (path, _) in builds.items()} != programs
+            or {key: path.name for key, (path, _) in helpers.items()} != helper_names
+            or image.get("target") != IMAGE_TARGET or image.get("archive") != "sahara-image-linux-amd64.tar"
+            or image.get("control_schema") != metadata["control_schema"]):
+        raise ValueError("unexpected release target inventory")
+    toolchain = builds[IMAGE_TARGET][1]["GoVersion"]
+    if not toolchain.startswith("go1.") or len(toolchain) > 32:
+        raise ValueError("unsupported Go toolchain identity")
+    expected = {
+        *programs.values(), *helper_names.values(), "sahara-source.tar.gz",
+        "sahara.sbom.cdx.json", "sahara-image-linux-amd64.tar", "release-notes.md",
+    }
+    files = {}
+    if {path.name for path in stage.iterdir()} != expected:
+        raise ValueError("missing or additional release assets")
+    for name in sorted(expected):
+        path = stage / name
+        limit = 256 << 20 if name in programs.values() else 4 << 30
+        if (path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1
+                or not 0 < path.stat().st_size <= limit):
+            raise ValueError("release assets must be regular files within the offline update limits")
+        files[name] = sha256(path)
+    if image.get("binary_sha256") != files[programs[IMAGE_TARGET]]:
+        raise ValueError("release binary differs from the verified image")
+    write_json(stage / "release-provenance.json", {
+        "format": 1, "source": SOURCE, "commit": revision, "tree": tree, "version": metadata["version"],
+        "control_schema": metadata["control_schema"],
+        "built_at": dt.datetime.now(dt.UTC).isoformat(), "go_version": toolchain,
+        "programs": programs, "helpers": helper_names, "image": image, "sha256": files,
+        "rollback": {"tested_commit": ROLLBACK, "schema": 15, "requires_its_verified_backup": True},
+    })
+    files["release-provenance.json"] = sha256(stage / "release-provenance.json")
+    checksums = "".join(f"{digest}  {name}\n" for name, digest in sorted(files.items()))
+    (stage / "SHA256SUMS").write_bytes(checksums.encode("ascii"))
+
+
 def build(output, expected_version):
     if run("git", "status", "--porcelain", "--untracked-files=no", capture=True):
         raise ValueError("release requires a clean tracked checkout")
@@ -202,55 +295,28 @@ def build(output, expected_version):
         stage.mkdir()
         archive = stage / "sahara-source.tar.gz"
         run("go", "mod", "download")
-        run("python3", ROOT / "scripts/package-source.py", "--output", archive)
+        run("python3", ROOT / "scripts/package-source.py", "--release", "--output", archive)
         source = workspace / "source"
         with tarfile.open(archive) as package:
             package.extractall(source, filter="data")
+        run("sha256sum", "--quiet", "--strict", "--check", "SOURCE-SHA256SUMS", cwd=source)
         run("bash", ROOT / "scripts/check-release-source.sh", archive)
         builds = {f"{system}/{arch}": build_program(source, stage, "sahara", system, arch) for system, arch in TARGETS}
-        helpers = {name: build_program(source, stage, name, "linux", "amd64")
-                   for name in ("sahara-hivm", "sahara-guest")}
+        helpers = {name: build_program(source, stage, name, "linux", "amd64") for name in HELPERS}
         run("python3", source / "scripts/check-release-notices.py",
             *[binary for binary, _ in [*builds.values(), *helpers.values()]])
         if "preview-case|request-case" not in run(helpers["sahara-hivm"][0], "pool", "--help", capture=True):
             raise ValueError("high-interaction pool helper command is missing")
         binary = builds[IMAGE_TARGET][0]
         metadata = candidate_metadata(source, binary, expected_version)
-        version, schema = metadata["version"], metadata["control_schema"]
+        version = metadata["version"]
         image, packages = validate_image(source, binary, stage, revision, metadata, workspace)
         write_sbom(stage, version, revision, builds, helpers, image, packages)
         if (run("git", "rev-parse", "HEAD", capture=True) != revision
                 or run("git", "status", "--porcelain", "--untracked-files=no", capture=True)):
             raise ValueError("tracked source changed during release verification")
-        (stage / "release-notes.md").write_text(
-            f"# Sahara {version}\n\n"
-            f"Built from `{revision}`. Verified an independent source archive and all six Linux, macOS and Windows "
-            f"programs (amd64 and arm64). The Linux amd64 image contains the identical verified executable.\n\n"
-            f"The control database uses schema **{schema}**. The binary reports its version and schema with "
-            "`sahara version --json`. Validate any required migration on a verified backup in a separate "
-            "state directory before cutover.\n\n"
-            "The separate Linux amd64 Firecracker pool and guest programs provide the reviewed case handoff. "
-            "Hardware isolation, guest input and capacity must be verified on the approved host.\n\n"
-            f"Image config digest `{image['config_digest']}`. Verify all files using `SHA256SUMS`. "
-            "See `release-provenance.json`, the CycloneDX inventory and `third_party/` in the source archive.\n\n"
-            f"The rollback drill uses `{ROLLBACK}` and its schema 15 backup. Restore a matching checkpoint "
-            "to a separate state directory before resuming traffic.\n\n"
-            "Deployment scope, pilot features, evaluation gaps and operator sign-off are documented in the "
-            f"[production acceptance runbook]({SOURCE}/blob/{revision}/docs/production-acceptance.md).\n",
-            encoding="utf-8",
-        )
-        files = {path.name: sha256(path) for path in sorted(stage.iterdir())}
-        write_json(stage / "release-provenance.json", {
-            "format": 1, "source": SOURCE, "commit": revision, "tree": tree, "version": version,
-            "control_schema": schema,
-            "built_at": dt.datetime.now(dt.UTC).isoformat(), "go_version": builds[IMAGE_TARGET][1]["GoVersion"],
-            "programs": {target: path.name for target, (path, _) in builds.items()},
-            "helpers": {name: path.name for name, (path, _) in helpers.items()}, "image": image, "sha256": files,
-            "rollback": {"tested_commit": ROLLBACK, "schema": 15, "requires_its_verified_backup": True},
-        })
-        files["release-provenance.json"] = sha256(stage / "release-provenance.json")
-        checksums = "".join(f"{digest}  {name}\n" for name, digest in sorted(files.items()))
-        (stage / "SHA256SUMS").write_text(checksums, encoding="ascii")
+        (stage / "release-notes.md").write_text(release_notes(revision, metadata, image), encoding="utf-8")
+        write_release_inventory(stage, revision, tree, metadata, image, builds, helpers)
         run("sha256sum", "--strict", "--check", "SHA256SUMS", cwd=stage)
         stage.rename(output)
     print(f"Verified candidate {version} at {revision} ({len(builds)} runtime programs, {len(helpers)} isolation helpers, {IMAGE_TARGET} image)")

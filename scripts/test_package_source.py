@@ -9,7 +9,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location(
@@ -32,39 +32,146 @@ GIT = shutil.which("git")
 
 class ReleaseReadmeTests(unittest.TestCase):
     def test_backup_schema_ceiling_must_match_built_candidate(self):
-        identity = {"version": "2.14.0-dev", "control_schema": 22}
+        identity = {"version": "2.14.0-dev", "control_schema": 23}
         with tempfile.TemporaryDirectory() as root:
             source = Path(root)
             (source / "deploy").mkdir()
             helper = source / "deploy" / "backup_support.py"
             for name in ("README.md", "README_ZH.md"):
-                (source / name).write_text("**Candidate 2.14.0-dev** uses schema 22.\n", encoding="utf-8")
-            for ceiling in (8, 22, 23):
+                (source / name).write_text("**Candidate 2.14.0-dev** uses schema 23.\n", encoding="utf-8")
+            for ceiling in (8, 22, 23, 24):
                 helper.write_text(f"MAX_CONTROL_SCHEMA = {ceiling}\n", encoding="utf-8")
                 with self.subTest(ceiling=ceiling), mock.patch.object(
                     release, "run", side_effect=[json.dumps(identity), "sahara 2.14.0-dev"]
                 ):
-                    if ceiling == 22:
+                    if ceiling == 23:
                         self.assertEqual(release.candidate_metadata(source, "sahara", None), identity)
                     else:
                         with self.assertRaisesRegex(ValueError, "production backup"):
                             release.candidate_metadata(source, "sahara", None)
 
     def test_stale_schema_or_version_in_either_readme_blocks_candidate(self):
-        identity = {"version": "2.14.0-dev", "control_schema": 22}
-        header = "**Candidate 2.14.0-dev** uses schema 22.\n"
+        identity = {"version": "2.14.0-dev", "control_schema": 23}
+        header = "**Candidate 2.14.0-dev** uses schema 23.\n"
         with tempfile.TemporaryDirectory() as root:
             source = Path(root)
             for name in ("README.md", "README_ZH.md"):
                 (source / name).write_text(header, encoding="utf-8")
             release.validate_readmes(source, identity)
             for name in ("README.md", "README_ZH.md"):
-                for stale in (header.replace("2.14.0-dev", "2.13.0-dev"), header.replace("22", "21")):
+                for stale in (header.replace("2.14.0-dev", "2.13.0-dev"), header.replace("23", "22")):
                     with self.subTest(name=name, stale=stale):
                         (source / name).write_text(stale, encoding="utf-8")
                         with self.assertRaisesRegex(ValueError, name):
                             release.validate_readmes(source, identity)
                         (source / name).write_text(header, encoding="utf-8")
+
+
+class ReleaseAssetTests(unittest.TestCase):
+    """No real builds, container engine, tags or network access."""
+
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.stage = Path(root.name)
+        self.metadata = {"version": "7.0.1", "control_schema": 23}
+        self.revision = "a" * 40
+        self.tree = "b" * 40
+        self.programs = {
+            "linux/amd64": "sahara-linux-amd64",
+            "linux/arm64": "sahara-linux-arm64",
+            "darwin/amd64": "sahara-darwin-amd64",
+            "darwin/arm64": "sahara-darwin-arm64",
+            "windows/amd64": "sahara-windows-amd64.exe",
+            "windows/arm64": "sahara-windows-arm64.exe",
+        }
+        self.helper_names = {
+            "sahara-guest": "sahara-guest-linux-amd64", "sahara-hivm": "sahara-hivm-linux-amd64",
+        }
+        self.assets = {
+            *self.programs.values(), *self.helper_names.values(),
+            "sahara-image-linux-amd64.tar", "sahara.sbom.cdx.json", "sahara-source.tar.gz",
+            "release-notes.md",
+        }
+        for name in self.assets:
+            (self.stage / name).write_bytes(b"synthetic " + name.encode("ascii"))
+        self.image = {
+            "config_digest": "sha256:" + "c" * 64, "target": "linux/amd64",
+            "binary_sha256": release.sha256(self.stage / self.programs["linux/amd64"]),
+            "archive": "sahara-image-linux-amd64.tar", "control_schema": 23,
+        }
+        self.info = {"GoVersion": "go1.26.0"}
+        self.builds = {k: (self.stage / v, self.info) for k, v in self.programs.items()}
+        self.helpers = {k: (self.stage / v, self.info) for k, v in self.helper_names.items()}
+        notes = release.release_notes(self.revision, self.metadata, self.image)
+        (self.stage / "release-notes.md").write_bytes(notes.encode())
+
+    def finish(self):
+        release.write_release_inventory(
+            self.stage, self.revision, self.tree, self.metadata, self.image,
+            self.builds, self.helpers,
+        )
+
+    def test_exact_go_updater_inventory_and_platform_instructions(self):
+        self.finish()
+        files = {p.name for p in self.stage.iterdir()}
+        self.assertEqual(files, self.assets | {"release-provenance.json", "SHA256SUMS"})
+        p = json.loads((self.stage / "release-provenance.json").read_bytes())
+        self.assertEqual(p["programs"], self.programs)
+        self.assertEqual(p["helpers"], self.helper_names)
+        self.assertEqual(p["control_schema"], 23)
+        self.assertEqual(p["commit"], self.revision)
+        self.assertEqual(p["tree"], self.tree)
+        self.assertEqual(len(p["sha256"]), 12)
+        digests = {n: hashlib.sha256((self.stage / n).read_bytes()).hexdigest() for n in self.assets}
+        self.assertEqual(p["sha256"], digests)
+        digests["release-provenance.json"] = release.sha256(self.stage / "release-provenance.json")
+        expected = "".join(f"{digest}  {name}\n" for name, digest in sorted(digests.items()))
+        self.assertEqual((self.stage / "SHA256SUMS").read_bytes(), expected.encode("ascii"))
+        notes = (self.stage / "release-notes.md").read_text(encoding="utf-8")
+        for filename in (*self.programs.values(), "SOURCE-SHA256SUMS", "self-test", "local",
+                         "docs/status-template-v2/editor.html", "docs/scenarios/editor.html", "setup-wizard.zh-CN.md",
+                         "wizard-install.zh-CN.md",
+                         "control-upgrade.zh-CN.md", "offline-updates.zh-CN.md"):
+            self.assertIn(filename, notes)
+
+    def test_extra_source_sidecar_and_unknown_files_block_inventory(self):
+        for name in ("sahara-source.tar.gz.json", "operations.html", "receipt.json", "unexpected.dat"):
+            with self.subTest(name=name):
+                path = self.stage / name
+                path.write_bytes(b"synthetic unapproved data")
+                with self.assertRaisesRegex(ValueError, "additional"):
+                    self.finish()
+                self.assertFalse((self.stage / "release-provenance.json").exists())
+                self.assertFalse((self.stage / "SHA256SUMS").exists())
+                self.assertTrue(path.exists())
+                path.unlink()
+
+    def test_incomplete_or_inconsistent_inventory_is_rejected(self):
+        with mock.patch.object(self, "tree", "b" * 64):
+            with self.assertRaisesRegex(ValueError, "source tree identity"):
+                self.finish()
+        with mock.patch.dict(self.info, GoVersion="devel"):
+            with self.assertRaisesRegex(ValueError, "Go toolchain"):
+                self.finish()
+        for bad in ("01.2.3", "1.0.2147483648", "1.0.01"):
+            with self.subTest(version=bad), mock.patch.dict(self.metadata, version=bad):
+                with self.assertRaisesRegex(ValueError, "stable version"):
+                    self.finish()
+        with mock.patch.dict(self.image, binary_sha256="d" * 64):
+            with self.assertRaisesRegex(ValueError, "verified image"):
+                self.finish()
+        with mock.patch.dict(self.builds, {"darwin/arm64": self.builds["linux/arm64"]}):
+            with self.assertRaisesRegex(ValueError, "target inventory"):
+                self.finish()
+        missing = self.stage / "sahara-guest-linux-amd64"
+        missing.unlink()
+        with self.assertRaisesRegex(ValueError, "missing"):
+            self.finish()
+        missing.touch()
+        with self.assertRaisesRegex(ValueError, "regular files"):
+            self.finish()
+        self.assertFalse((self.stage / "release-provenance.json").exists())
 
 
 @unittest.skipUnless(GIT, "Git is required for release inventory tests")
@@ -129,10 +236,201 @@ class PackageSourceTests(unittest.TestCase):
         self.assertEqual(result["sha256"], hashlib.sha256(self.output.read_bytes()).hexdigest())
         self.assertEqual(manifest["archive_sha256"], result["sha256"])
 
+    def test_source_archive_is_independent_of_output_name_and_header_time(self):
+        other = self.output.with_name("second-source.tar.gz")
+        first = packager.package(self.root, self.output)
+        second = packager.package(self.root, other)
+        self.assertEqual(first, second)
+        self.assertEqual(self.output.read_bytes(), other.read_bytes())
+        self.assertEqual(self.manifest.read_bytes(), other.with_suffix(".gz.json").read_bytes())
+        # A gzip header has a fixed timestamp and no original filename.
+        header = self.output.read_bytes()[:10]
+        self.assertEqual(header[4:8], bytes(4))
+        self.assertFalse(header[3] & 0x08)
+
+    def test_portable_namespace_rejects_file_directory_and_parent_case_collisions(self):
+        for first, second in (("docs/A", "docs/a/example.md"),
+                              ("docs/a/example.md", "docs/A"),
+                              ("docs/Guide/one.md", "docs/guide/two.md")):
+            with self.subTest(first=first, second=second):
+                files, directories = set(), {}
+                self.assertTrue(packager.register_portable_path(first, files, directories))
+                self.assertFalse(packager.register_portable_path(second, files, directories))
+        files, directories = set(), {}
+        self.assertTrue(packager.register_portable_path("docs/Guide/one.md", files, directories))
+        self.assertTrue(packager.register_portable_path("docs/Guide/two.md", files, directories))
+
+    def test_offline_study_embeds_only_public_fixtures(self):
+        accepted = {"eval/study/main.go", "eval/study/attribution.md", *packager.STUDY_FILES}
+        excluded = {
+            "eval/study/participants.jsonl", "eval/study/testdata/attribution/notes.json",
+            "eval/study/testdata/private/plan.json", "eval/study/extra/debug.go",
+            "eval/recovery/field-report.md", "eval/recovery/pins.json", "eval/other/tool.go",
+        }
+        for name in accepted | excluded:
+            self.write(name, "synthetic\n")
+        self.git("add", "--", "eval")
+        packager.package(self.root, self.output)
+        with tarfile.open(self.output) as archive:
+            self.assertEqual({n for n in archive.getnames() if n.startswith("eval/")}, accepted)
+
+    def test_offline_acceptance_tools_ship_with_only_fixed_public_inputs(self):
+        accepted = set(packager.ACCEPTANCE_FILES)
+        excluded = {
+            "eval/clientcheck/session.jsonl", "eval/clientcheck/local.directory.json",
+            "eval/guestcheck/results/guest.log", "eval/guestcheck/drill.json",
+            "eval/capacity/run-01/status.json", "eval/capacity/participant.directory.json",
+            "tests/actual-report.json",
+        }
+        for name in accepted | excluded:
+            self.write(name, "synthetic\n")
+        self.git("add", "--", "eval", "tests")
+        packager.package(self.root, self.output)
+        with tarfile.open(self.output) as archive:
+            inventory = {name for name in archive.getnames() if name.startswith(("eval/", "tests/"))}
+            self.assertEqual(inventory, accepted)
+
+    def release_sources(self):
+        for name in packager.REQUIRED_RELEASE_FILES:
+            self.write(name, "synthetic approved fixture\n")
+        for name, prefix in packager.WEB_PAGES.items():
+            if not prefix:
+                self.write(name, "<script>/* inline editor */</script>\n")
+                continue
+            self.write(name, f'<link rel="stylesheet" href="{prefix}style.css">'
+                             f'<script src="{prefix}app.js" defer></script>\n')
+            for asset in ("style.css", "app.js"):
+                self.write(str(PurePosixPath(name).parent / asset), "/* local */\n")
+        self.git("add", "--", ".")
+
+    def test_release_embeds_file_checksums_without_a_thirteenth_asset(self):
+        self.release_sources()
+        self.write("eval/corpus/v1/private.jsonl", "not a release fixture")
+        self.write("eval/agent-lab/results/private.jsonl", "not a release fixture")
+        self.write("docs/evidence/operations.json", "not a public guide")
+        self.git("add", "--", "eval", "docs")
+        packager.package(self.root, self.output, release=True)
+        self.assertFalse(self.manifest.exists())
+        with tarfile.open(self.output) as archive:
+            names = archive.getnames()
+            self.assertEqual(len(names), len(set(names)))
+            self.assertNotIn("eval/corpus/v1/private.jsonl", names)
+            self.assertNotIn("eval/agent-lab/results/private.jsonl", names)
+            self.assertNotIn("docs/evidence/operations.json", names)
+            for name in ("LEGAL.md", "SECURITY.md", "docs/status-template-v2/editor.html",
+                         "internal/app/wizardweb/install.html", "internal/app/wizardweb/install_browser.py",
+                         "docs/wizard-install.zh-CN.md",
+                         "docs/directory-review.schema.json", "docs/directory-review.zh-CN.md",
+                         "docs/scenarios/editor.html", "docs/scenarios/README.zh-CN.md", "docs/scenarios/test_editor.py",
+                         "docs/status-template-v2/schema.json", "docs/setup-wizard.zh-CN.md",
+                         "docs/recovery-operations.md", "docs/production-acceptance.md",
+                         "docs/handoff-v1/receipt.example.json", "eval/corpus/v1/samples.jsonl",
+                         "eval/agent-lab/results/trials.jsonl", "eval/defense-lab/history.json"):
+                self.assertIn(name, names)
+            expected = b""
+            for name in sorted(set(names) - {"SOURCE-SHA256SUMS"}):
+                member = archive.extractfile(name)
+                digest = hashlib.sha256(member.read()).hexdigest()
+                expected += f"{digest}  {name}\n".encode()
+            self.assertEqual(archive.extractfile("SOURCE-SHA256SUMS").read(), expected)
+
+    def test_incomplete_offline_documentation_blocks_release(self):
+        self.release_sources()
+        for name in ("docs/scenarios/editor.html", "docs/scenarios/README.zh-CN.md",
+                     "docs/status-template-v2/editor.html", "docs/setup.zh-CN.md",
+                     "docs/site-upgrade.zh-CN.md", "docs/offline-updates.zh-CN.md",
+                     "docs/status-template-v2/print-queue.example.json"):
+            with self.subTest(name=name):
+                self.git("rm", "--cached", "--", name)
+                with self.assertRaisesRegex(packager.PackageError, "Missing release documentation"):
+                    packager.package(self.root, self.output, release=True)
+                self.assertFalse(self.output.exists())
+                self.assertFalse(self.manifest.exists())
+                self.git("add", "--", name)
+
+    def test_missing_or_out_of_scope_ui_resources_block_release(self):
+        self.release_sources()
+        for asset in ("internal/control/web/app.js", "internal/access/web/style.css",
+                      "internal/app/wizardweb/app.js"):
+            with self.subTest(asset=asset):
+                self.git("rm", "--cached", "--", asset)
+                with self.assertRaisesRegex(packager.PackageError, "scripts or stylesheets"):
+                    packager.package(self.root, self.output, release=True)
+                self.assertFalse(self.output.exists())
+                self.assertFalse(self.manifest.exists())
+                self.git("add", "--", asset)
+        for page, dependency in (
+            ("internal/app/wizardweb/install.html", '<script src="https://example.invalid/new.js"></script>'),
+            ("docs/scenarios/editor.html", '<script src="workbench.js"></script>'),
+            ("docs/status-template-v2/editor.html", '<script src="offline.js"></script>'),
+            ("internal/control/web/index.html", '<script src="/assets/../extra.js"></script>'),
+            ("internal/app/wizardweb/index.html", '<link rel="stylesheet" href="https://example.invalid/w.css">'),
+        ):
+            with self.subTest(page=page):
+                original = (self.root / page).read_text(encoding="utf-8")
+                self.write(page, original + dependency)
+                with self.assertRaisesRegex(packager.PackageError, "self-contained|location"):
+                    packager.package(self.root, self.output, release=True)
+                self.assertFalse(self.output.exists())
+                self.write(page, original)
+        self.write("internal/control/web/old.js", "/* stray file */\n")
+        self.git("add", "--", "internal")
+        with self.assertRaisesRegex(packager.PackageError, "scripts or stylesheets"):
+            packager.package(self.root, self.output, release=True)
+        self.assertFalse(self.output.exists())
+
+    def test_unreviewed_local_documents_and_runtime_data_cannot_ship(self):
+        for name in (
+            "docs/status-template-v2/another.example.json", "docs/status-template-v2/editor.old.html",
+            "docs/handoff-v1/receipt.json", "docs/scenarios/site.json", "docs/vps-access.md.bak",
+            "docs/vps-access.md", "docs/VPS-access.md", "docs/.local/operator.md",
+            "docs/agent-pilot/my-report.pdf", "docs/screenshots/staff.png",
+            "scripts/artifacts/weekly.py", "deploy/var/state.conf", "internal/data/site.go",
+            "deploy/operations.html", "scripts/operations.json", "internal/receipt.json",
+            "internal/terminal-health.json", "internal/policy-cache.json", "internal/site.json",
+            "internal/enrollment.age", "internal/fleet-node.json", "internal/ssh_host_ed25519_key",
+            "internal/sensor/role.lock", "internal/app/testdata/actual.jsonl",
+            "scripts/reports/weekly.json", "docs/reports/operators.csv", "scripts/customer.log",
+        ):
+            with self.subTest(name=name):
+                self.assertFalse(packager.reviewed_source(PurePosixPath(name)))
+        self.write("docs/status-template-v2/other.example.json", "synthetic local template")
+        self.git("add", "--", "docs")
+        with self.assertRaisesRegex(packager.PackageError, "Unreviewed release input"):
+            packager.package(self.root, self.output)
+        self.assertFalse(self.output.exists())
+
     def test_tracked_sensitive_and_generated_paths_are_rejected(self):
         names = (
             "deploy/.env.backup", "deploy/access.env.old", "internal/state.db-wal",
             "internal/state.db-shm", "deploy/server.key.backup", "deploy/ca.pem.old",
+            "deploy/monitor.token", "deploy/siem.token.old", "internal/service-accounts/account-local.json",
+            "deploy/site.tar.age", "internal/data/part-0000000000000001.ndjson",
+            "docs/scenarios/test.directory.json", "deploy/access.DIRECTORY.JSON.old",
+            "deploy/management.oidc.json", "scripts/staff.oidc.json.old",
+            "deploy/notifications.mail.json", "scripts/relay.mail.json.bak",
+            "docs/scenarios/internal.indicators.json", "scripts/reports.INDICATORS.JSON.old",
+            "internal/batch.fleet.json", "scripts/demo.fleet.age", "deploy/integration.handoff.json",
+            "deploy/template.status.json", "deploy/private.status.json.old",
+            "deploy/centers.sites.json", "internal/status.sites.json.bak",
+            "deploy/latest.access.json", "internal/results.self-test.json.old",
+            "deploy/sahara-update.history", "deploy/sahara-update.history.old",
+            "internal/retained.agent.age", "deploy/archive.agent.age.old",
+            "internal/today.pilot.key.old", "deploy/other.pilot.pub", "scripts/mine.pilot.json",
+            "internal/weather.pilot.ndjson.old", "internal/ai.ai-journal.age.part",
+            "internal/check.baseline.key.old", "deploy/other.baseline.pub", "scripts/mine.baseline.json",
+            "internal/private.qkey", "deploy/a.sample", "scripts/a.sample.bak", "internal/quarantine.db-wal",
+            "internal/x.quarantine.json", "internal/old.quarantine.html.bak",
+            "internal/local.sites-history.json", "deploy/old.sites-history.key.backup",
+            "internal/report.case-compare.json", "deploy/a.case-compare.html.old",
+            "internal/truth.behavior.json", "scripts/test.behavior.html.save",
+            "internal/control/web/site.support.html", "docs/history.support.html.old",
+            "internal/change-0032.json", "deploy/change-0100.json.bak",
+            "deploy/candidate-00000000000000000012/manifest.json",
+            "deploy/release-00000000000000000012/sahara",
+            "deploy/asn.mmdb", "deploy/country.MMDB.gz", "scripts/user.subject", "scripts/user.subject.old",
+            "deploy/operators.db-journal", "internal/siem-export.db-journal",
+            "internal/control-backup-rehearsal.json",
             "deploy/secrets/credentials.json", "scripts/__pycache__/generated.pyc",
         )
         for name in names:
@@ -150,6 +448,15 @@ class PackageSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(packager.PackageError, "missing"):
             packager.package(self.root, self.output)
         self.assertFalse(self.output.exists())
+
+    def test_source_checksums_use_unambiguous_cross_platform_names(self):
+        for name in ("docs/PRN.md", "docs/Aux/README.md", "docs/NUL", "docs/CON",
+                     "internal/COM1.go", "scripts/Lpt2.py", "docs/alias./text.md",
+                     "docs/alias /text.md", "docs/new\nline.md", "docs/a?b.md", "docs/a\\b.md"):
+            with self.subTest(name=name):
+                self.assertFalse(packager.portable_name(name))
+        for name in packager.REQUIRED_RELEASE_FILES | packager.REVIEWED_MEDIA:
+            self.assertTrue(packager.portable_name(name))
 
     def test_git_symlink_entry_is_rejected_even_without_native_symlink_support(self):
         blob = self.git("hash-object", "README.md").decode().strip()

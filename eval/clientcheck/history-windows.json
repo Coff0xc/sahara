@@ -1,0 +1,68 @@
+{
+  "executed": false,
+  "format": "sahara-schema-history-v1",
+  "go": "go1.27.5",
+  "programs": {
+    "11": {
+      "commit": "aab68d747287cee8fd7dbe6f2c4227a2982af60b",
+      "sha256": "4141ccaca75299f8506c948e095cd84314688cd9c1d931da2c79f700e540e608",
+      "source_sha256": "37ff53648560e1e97c5ff9c9750a6de6c7195976da7dbb68fce29202bfb687df"
+    },
+    "12": {
+      "commit": "307064312b584f7ab322b2e59e6f6056ad65f2da",
+      "sha256": "b575d434004b2f891698a27f6d2a5fabdb040330cc14af37ab87696437ee978e",
+      "source_sha256": "264977b48852eeeb5f6da265e05ef280a0522329f28dc3ac87daac92722319b6"
+    },
+    "13": {
+      "commit": "89ae44030c7ad7c3a51a418acb3d7c0038003845",
+      "sha256": "d50eb1936c4f348e0d0de55e79aa60614dbb29ffe8aeb2a71ed4cef54486e21c",
+      "source_sha256": "14c10519cad9e1aa5e00d3ecca920a29bdc4f1acf8df32abf9bbedc6b78c3f37"
+    },
+    "14": {
+      "commit": "222860bbb61d4c2f79e9603118bb430975fbb449",
+      "sha256": "756347f980e05a7bad8e378ed866844857995545009899113f24e6c3fb95d455",
+      "source_sha256": "78ea4f9e49d0931fa40844b8d26e69086e945595295c8a92ccfd7cbde363aed9"
+    },
+    "15": {
+      "commit": "d4b0888b5e06a9b5a60089bf1ad1ae385ed4e891",
+      "sha256": "76d6d38974b19463bbb780584b9ae8207968d4f90a47a2f3fb88ccf73b9542dc",
+      "source_sha256": "dc4f6a2db365f740bf8bf86b1feae635367216741feca28150f5428a9373fb32"
+    },
+    "16": {
+      "commit": "d8c99a10bf0c82fb00cfd5ccfe1e605ac157edcf",
+      "sha256": "037efc00a635d7b15a3f476fb84f4059b4109ce14142e32c275fdc6d4bfe940f",
+      "source_sha256": "964a6ec1ff12cf65815c0aa934792d638129308b3e6462abae2a66cf5176cc89"
+    },
+    "17": {
+      "commit": "989f3f1eaa4a2925e0a230c9bba307012576ec97",
+      "sha256": "4dfa54bc315a227fcf4c157b80e90e45d468e413fbdec0b169b244ec4236add4",
+      "source_sha256": "56dc57fe5a13b15ca7e2a1f8ce307c988631b0f4b4708f3a18815fb53312ec06"
+    },
+    "18": {
+      "commit": "294600aad1852837040854895c56906fa02b6ebc",
+      "sha256": "7b7a7a930dd5ab958c6ff3d9af6bbbdf760dadf0f6126f2c4e432e45e4340434",
+      "source_sha256": "bcd9a7185a2ce30115c4b4d43a8c9db085854defde2c9e39a253e0870cfd0dad"
+    },
+    "19": {
+      "commit": "e84fa1853a78c3267d9852104f0e12779849b097",
+      "sha256": "41297f6c97353bcdf5deb8839923c9a0ddff331903ccf9e053ab2df0c066ed02",
+      "source_sha256": "b426cff4a56bcab6f8cf959d962d1a0e75a3ce80f1c12015d5c3fb4d2a92db1d"
+    },
+    "19_alt": {
+      "commit": "9bf8c0f1ed2ce3b8312a9fa3f1728c77179bd663",
+      "sha256": "3110d2f117c28e905905a39c4671ccb8fc94ef2c49092ad4e2dd402ba4f45b77",
+      "source_sha256": "6081e0c05e4dadcb2b571b1d4262066a456b808cdfb2ff0da7845e4274ebd5d8"
+    },
+    "20": {
+      "commit": "553705aaa5851bac76570068bcc5c16e71ce13d5",
+      "sha256": "e33836ba7143c84fbc74fc150bf829a21594b796539afa67566aafc3c9980aa2",
+      "source_sha256": "67f5d2409f18d6a35b8cbdb50966488478491620cfecceb4f707f544cd57d9a4"
+    },
+    "21": {
+      "commit": "f965bd1cb50ff8f496fcc6d3e74379fa441c38c7",
+      "sha256": "72c5f4bdb2f88ce38bc829e5f60275fc527dfa6ea0d8b880d961bbd5d77b8854",
+      "source_sha256": "021170c4adf5336fb3fb8548b1e644eac2dd294a41b6772184ea564233eb77dc"
+    }
+  },
+  "target": "windows/amd64"
+}

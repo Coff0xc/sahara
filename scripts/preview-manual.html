@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; connect-src 'none'; form-action 'none'; img-src 'none'; style-src 'sha256-@@STYLE_HASH@@'; script-src 'sha256-@@SCRIPT_HASH@@'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Sahara · 离线使用手册</title>
+<style>
+:root{color-scheme:light;--ink:#1c312f;--sub:#4d6263;--line:#d5ddd8;--paper:#fffefa;--teal:#09695b;--side:#122e31;--nav:300px;--gold:#fbcc77}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.8 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--paper)}
+a{color:var(--teal);text-underline-offset:.24em;text-decoration-thickness:.07em}
+a:hover{color:#934305}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #cf731e;outline-offset:3px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+aside{position:fixed;display:flex;flex-direction:column;left:0;top:0;width:var(--nav);height:100vh;height:100dvh;background:var(--side);color:#ecf3f0;z-index:4}
+.brand{display:flex;gap:11px;align-items:center;padding:25px 22px 21px;color:white;text-decoration:none;line-height:1.25}
+.brand:hover{color:var(--gold)}
+.brand strong{font-size:22px;letter-spacing:.5px}
+.brand span{font-size:12px;color:#c3d5ce;padding-left:11px;border-left:1px solid #6d8885}
+.brand svg{color:var(--gold);flex-shrink:0}
+#catalog{display:flex;flex-direction:column;min-height:0}
+.find{padding:0 18px}
+input{width:100%;padding:10px 12px;border-radius:7px;background:#203e41;font-size:15px;line-height:1.45;border:1px solid #567477}
+input::placeholder{color:#c4d6d5}
+#count{font-size:12px;color:#b6ccca;line-height:1.5;margin:9px 1px 8px;min-height:18px}
+nav{overflow:auto;scrollbar-color:#597676 var(--side);padding:0 12px 36px;scrollbar-width:thin}
+nav h3{font-size:13px;letter-spacing:.1em;margin:22px 11px 6px;color:var(--gold)}
+nav h3:first-child{margin-top:9px}
+nav a{display:block;color:#dfebe9;padding:8px 12px;border-radius:6px;font-size:14px;line-height:1.55;overflow-wrap:anywhere;text-decoration:none}
+nav a:hover{background:#274649;color:#fff}
+nav a[aria-current]{background:#305254;color:white;box-shadow:inset 3px 0 var(--gold)}
+#toggle{display:none}
+main{margin-left:var(--nav);min-width:0}
+.page{max-width:1030px;margin:0 auto;padding:32px clamp(25px,5vw,83px) 85px}
+.top,.bottom{display:flex;gap:10px 18px;align-items:center;justify-content:space-between;flex-wrap:wrap;color:var(--sub);font-size:13px}
+.top{padding-bottom:16px;border-bottom:1px solid var(--line)}
+.platform{font-family:Consolas,monospace;color:#0b645a;font-weight:bold}
+.scope{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.tag{display:inline-block;font-weight:600;color:#804109;background:#fff0d9;border-radius:5px;padding:2px 8px}
+#group{color:var(--teal);letter-spacing:.09em;font-weight:600}
+#path{font-size:12px;overflow-wrap:anywhere}
+.context{margin:23px 0 7px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 17px;font-size:13px;color:var(--sub)}
+h1,h2,h3,h4{line-height:1.45;color:#172f2c}
+h1{font-size:clamp(27px,3vw,40px);letter-spacing:-.02em;margin:9px 0 17px}
+h1:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
+h2{margin:1.75em 0 .65em;font-size:1.43em}
+h3{margin:1.55em 0 .45em;font-size:1.14em}
+p{margin:.8em 0 1em}
+article{overflow-wrap:anywhere}
+article>h1:first-child+p{font-size:1.055em;color:#415958}
+article ol,article ul{padding-left:1.5em}
+article ol>li::marker{font-variant-numeric:tabular-nums;color:var(--teal);font-weight:bold}
+article li{margin:.55em 0;padding-left:.16em}
+article li p{margin:.22em 0}
+blockquote{margin:1.3em 0;border-left:4px solid #d6a250;background:#fff6e7;padding:.2em 1em}
+hr{border:none;border-top:1px solid var(--line)}
+pre,code{font: .92em/1.65 Consolas,ui-monospace,"Courier New",monospace}
+code{background:#eaf2ef;color:#124f45;border:1px solid #d9e7e2;border-radius:4px;padding:.1em .29em}
+pre{background:#162e32;max-width:100%;font-size:14px;overflow:auto;border-radius:8px;padding:16px 18px;tab-size:4}
+pre code{display:block;background:none;color:#e6f4ef;border:0;border-radius:0;padding:0;font-size:inherit}
+table{display:block;width:max-content;max-width:100%;overflow:auto;font-size:14px;border-collapse:collapse;margin:1.4em 0}
+td,th{min-width:7em;border:1px solid var(--line);vertical-align:top;text-align:left;padding:9px 12px}
+th{background:#edf3ef}
+tr:nth-child(even){background:#f8faf8}
+.external:after{content:" · 外部参考";font-size:.78em;color:#697572}
+.bottom{border-top:1px solid var(--line);padding:16px 0;margin-top:50px}
+.bottom button,#toggle{background:none;border:1px solid currentColor;padding:4px 11px;border-radius:6px}
+.footnote{font-size:13px;color:var(--sub)}
+#start h2:first-of-type{border-top:1px solid var(--line);padding-top:1.1em;margin-top:1.15em}
+#start ol{list-style:none;padding:0;counter-reset:steps}
+#start ol>li{counter-increment:steps;position:relative;padding:5px 3px 6px 45px;margin:7px 0}
+#start ol>li:before{content:counter(steps);position:absolute;left:0;top:6px;font-weight:bold;border:1px solid #b9d5cf;color:var(--teal);background:#f2f9f5;height:27px;width:27px;line-height:27px;text-align:center;border-radius:50%;font-size:14px}
+.js #articles>article:not(.reading){display:none}
+@media (min-width:1550px){:root{--nav:340px}}
+@media (max-width:940px){:root{--nav:263px}.page{padding:26px 28px 62px}}
+@media (max-width:760px){
+aside{position:sticky;top:0;width:100%;height:auto;max-height:87vh;max-height:87dvh}
+.brand{width:max-content;padding:15px 16px;min-height:63px;gap:8px}
+.brand strong{font-size:20px}.brand span{font-size:11px;padding-left:8px}.brand svg{width:28px}
+.js #toggle{display:block;position:absolute;top:14px;right:15px;font-size:14px}
+.js aside:not(.expanded) #catalog{display:none}
+main{margin:0}
+.page{padding:19px 18px 57px}.context{margin-top:18px}
+.top{gap:7px;font-size:12px}.scope{gap:7px}
+h1{font-size:26px}
+body{font-size:15.5px}
+#start ol>li{padding-left:37px}#start ol>li:before{height:24px;width:24px;line-height:24px}
+table{font-size:13px}
+}
+@media print{
+aside,.bottom button,.footnote{display:none}
+main{margin:0}.page{padding:0;max-width:none}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}pre code{color:#142f31}
+table{display:table;width:100%;table-layout:fixed}td,th{min-width:0}
+}
+</style>
+</head>
+<body>
+<aside aria-label="文档导航">
+<a class="brand" href="#start"><svg width="34" height="30" viewBox="0 0 34 30" aria-hidden="true"><circle fill="currentColor" cx="23" cy="7" r="5"/><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M2 19Q10 6 19 17T32 18M3 25Q9 17 16 22T31 25"/></svg><strong>Sahara</strong><span>离线手册</span></a>
+<button id="toggle" aria-controls="catalog" aria-expanded="false">目录</button>
+<div id="catalog">
+<div class="find">
+<input type="search" id="query" autocomplete="off" spellcheck="false" maxlength="120" placeholder="搜索标题、正文或命令" aria-label="搜索标题、正文或命令">
+<p role="status" id="count">共 @@TOTAL@@ 份文件</p>
+</div>
+<nav aria-label="手册章节">@@NAV@@</nav>
+</div>
+</aside>
+<main>
+<div class="page">
+<header class="top"><div class="scope"><span class="tag">未签名预览 @@NUMBER@@</span><span>@@VERSION@@</span></div><span class="platform">@@TARGET@@ · schema @@SCHEMA@@</span></header>
+<div class="context"><span id="group">开始使用</span><span id="path">START-HERE.zh-CN.md</span></div>
+<div id="articles">@@DOCS@@</div>
+<footer class="bottom"><a href="#start">回到首次使用</a><span>源码快照 · @@SOURCE@@</span><button type="button" id="up">回到页首 ↑</button></footer>
+<p class="footnote">本地只读手册。示例中的路径和名称需按站点替换。外部参考仅展示标题，完整链接见对应的原始文档。旧版本记录仅供参考。</p>
+</div>
+</main>
+<script>
+"use strict";
+const one = id => document.getElementById(id);
+const menu = document.querySelector("aside");
+const nav = document.querySelector("nav");
+const links = Array.from(nav.querySelectorAll("a"));
+const pages = new Map(links.map(a => [a.dataset.guide, {a, article: one(a.dataset.guide)}]));
+const input = one("query");
+let previous = null;
+function openMenu(show) {
+  menu.classList.toggle("expanded", show);
+  one("toggle").setAttribute("aria-expanded", String(show));
+  one("toggle").textContent = show ? "收起" : "目录";
+  if (show) input.focus();
+}
+function read() {
+  const focusHeading = Boolean(previous);
+  const page = pages.get(location.hash.slice(1)) || pages.get("start");
+  if (previous) {
+    previous.article.classList.remove("reading");
+    previous.a.removeAttribute("aria-current");
+  }
+  page.article.classList.add("reading");
+  page.a.setAttribute("aria-current", "page");
+  one("path").textContent = page.article.dataset.path;
+  one("group").textContent = page.article.dataset.section;
+  document.title = page.a.textContent + " · Sahara 离线手册";
+  previous = page;
+  openMenu(false);
+  if (!page.a.hidden) {
+    const top = page.a.offsetTop - nav.offsetTop;
+    if (top < nav.scrollTop || top + page.a.offsetHeight > nav.scrollTop + nav.clientHeight)
+      nav.scrollTop = Math.max(0, top - 62);
+  }
+  window.scrollTo(0, 0);
+  const lead = page.article.querySelector("h1");
+  if (lead && focusHeading) { lead.tabIndex = -1; lead.focus({preventScroll:true}); }
+}
+function filter() {
+  const terms = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  let matches = 0;
+  for (const [id, page] of pages) {
+    const {a, article} = page;
+    if (terms.length && !page.index)
+      page.index = [article.dataset.path, article.dataset.section, a.textContent, article.textContent].join(" ").toLowerCase();
+    a.hidden = !terms.every(t => page.index.includes(t));
+    if (!a.hidden) matches++;
+  }
+  for (const heading of nav.querySelectorAll("h3")) {
+    let next = heading.nextElementSibling;
+    while (next && next.tagName === "A" && next.hidden) next = next.nextElementSibling;
+    heading.hidden = !next || next.tagName !== "A";
+  }
+  one("count").textContent = !terms.length ? "共 " + pages.size + " 份文件" :
+    (matches ? "匹配 " + matches + " 份文件，按回车打开第一项" : "没有匹配项，请缩短关键词");
+  nav.scrollTop = 0;
+}
+one("toggle").addEventListener("click", () => openMenu(!menu.classList.contains("expanded")));
+one("up").addEventListener("click", () => window.scrollTo(0, 0));
+input.addEventListener("input", filter);
+input.addEventListener("keydown", ev => {
+  if (ev.key === "Enter") {
+    const first = links.find(link => !link.hidden);
+    if (first) first.click();
+  }
+});
+document.addEventListener("keydown", ev => {
+  if (ev.key === "Escape") {
+    if (input.value) { input.value = ""; filter(); }
+    else { openMenu(false); one("toggle").focus(); }
+  }
+  if (ev.key === "/" && !ev.altKey && !ev.ctrlKey && !ev.metaKey && ev.target !== input) {
+    ev.preventDefault(); openMenu(true);
+  }
+});
+document.addEventListener("click", ev => {
+  const a = ev.target.closest("a");
+  if (!a) return;
+  if (a.hash === location.hash) { ev.preventDefault(); read(); }
+});
+document.documentElement.classList.add("js");
+window.addEventListener("hashchange", read);
+read();
+</script>
+</body>
+</html>
