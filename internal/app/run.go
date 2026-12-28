@@ -203,6 +203,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runSIEM(ctx, args[1:], stdout, stderr)
 	case "analytics":
 		return runAnalytics(ctx, args[1:], stdout, stderr)
+	case "study-baseline":
+		return runBehaviorStudy(ctx, args[1:], stdout)
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -358,6 +360,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara analytics status --store DIR\n"+
 		"  sahara analytics query --store DIR --from DATE --to DATE [--bucket hour|day|month] [--protocol NAME]\n"+
 		"  sahara analytics retain --store DIR --before YYYY-MM-01 [--approve-sha256 HEX]\n"+
+		"  sahara study-baseline example|register|predict|score [options] (see study-baseline --help)\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+
