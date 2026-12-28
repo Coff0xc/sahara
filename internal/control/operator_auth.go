@@ -36,7 +36,7 @@ func permits(role, method, pattern string) bool {
 	case "GET /api/v1/audit", "GET /api/v1/operators", "GET /api/v1/operators/{id}/history", "GET /api/v1/operators/{id}/sessions",
 		"GET /api/v1/reports/operations":
 		return role == operator.Auditor
-	case "GET /api/v1/scenario-deployments", "POST /api/v1/scenario-workflow-releases",
+	case "GET /api/v1/scenario-deployments", "GET /api/v1/scenario-templates", "POST /api/v1/scenario-workflow-releases",
 		"GET /api/v1/scenario-workflow-releases", "POST /api/v1/scenario-workflow-preview",
 		"PUT /api/v1/scenarios/{scenario_id}/nodes/{node_id}/deployment",
 		"POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/revoke",

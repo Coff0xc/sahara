@@ -6,7 +6,7 @@ Object.assign(labels, {
   scenario_cleanup_confirmed: "节点自报已移除"
 });
 const releasePath = "/api/v1/scenario-workflow-releases";
-const scenarioUI = {generation: 0, assignments: null, preview: null, pending: null, busy: false, catalogRequest: 0, nodeRequest: 0};
+const scenarioUI = {generation: 0, assignments: null, templates: null, preview: null, pending: null, busy: false, catalogRequest: 0, nodeRequest: 0};
 const validScenarioID = value => typeof value==="string" && /^[a-z0-9][a-z0-9-]{0,47}$/.test(value);
 const validScenarioDigest = value => typeof value==="string" && /^[0-9a-f]{64}$/.test(value);
 const knownScenarioState = item => ["active", "revoked", "cleanup_requested", "cleaned"].includes(item.state);
@@ -44,6 +44,7 @@ function clearScenarioManagement() {
   ++scenarioUI.catalogRequest;
   ++scenarioUI.nodeRequest;
   scenarioUI.assignments = null;
+  scenarioUI.templates = null;
   scenarioUI.busy = false;
   $("scenario-manager").inert = false;
   resetScenarioPreview();
@@ -96,6 +97,7 @@ function updateScenarioManagement(items) {
   if (first) {
     loadScenarioNodes();
     loadScenarioCatalog();
+    loadScenarioTemplates();
   }
 }
 
@@ -199,8 +201,22 @@ async function loadScenarioCatalog(offset = 0) {
   }
 }
 
+async function loadScenarioTemplates() {
+  const generation = scenarioUI.generation;
+  try {
+    const catalog = await json("/api/v1/scenario-templates");
+    if (!scenarioCurrent(generation)) return;
+    scenarioUI.templates = catalog.items;
+    syncScenarioSource();
+  } catch (error) {
+    if (scenarioCurrent(generation)) $("scenario-template-contract").textContent = "目录读取失败：" + error.message;
+  }
+}
+
 function syncScenarioSource() {
   const custom = $("scenario-source").value === "spec";
+  const item = scenarioUI.templates?.find(entry => entry.name === $("scenario-source").value);
+  $("scenario-template-contract").textContent = item ? `模板 v${item.version} · ${item.roles.map(role => `${role.protocol.toUpperCase()} ${role.task} (${role.capabilities.join(", ")})`).join(" · ")}` : "";
   $("scenario-device-help").hidden = $("scenario-source").value !== "device-handoff";
   $("scenario-generator").hidden = $("scenario-template-help").hidden = custom;
   for (const field of $("scenario-generator").querySelectorAll("input,select")) field.disabled = custom;
@@ -336,11 +352,11 @@ async function previewScenario(generation) {
   if (!scenarioCurrent(generation)) return;
   if (data.placement_window_valid !== true) throw new Error("投放到期时间须在未来 365 天内，请调整模板起始日或合成规格中的到期时间。");
   if (!spec) spec = JSON.stringify(data.spec);
-  if (!spec || !validScenarioDigest(data.workflow_sha256)) throw new Error("未能取得有效的场景预览。");
+  if (!spec || !validScenarioDigest(data.workflow_sha256) || !validScenarioDigest(data.spec_sha256)) throw new Error("未能取得有效的场景预览。");
   if (source!=="spec") renderScenarioCalendar(data.business_calendar,data.spec.workflow.enterprise.input);
   scenarioUI.preview = {data, spec};
   $("scenario-facts").textContent = data.scenario_id + " · 修订 " + data.revision + " · " + data.roles + " 个角色 · " +
-    data.stages + " 个步骤 · " + data.links + " 条关联 · " + data.placements + " 处投放。工作流 SHA-256 为 " + data.workflow_sha256;
+    data.stages + " 个步骤 · " + data.links + " 条关联 · " + data.placements + " 处投放。工作流 SHA-256 为 " + data.workflow_sha256 + " · 规格 SHA-256 为 " + data.spec_sha256;
   $("scenario-download").hidden = source === "spec";
   $("scenario-preview").hidden = false;
   scenarioMessage("规格校验通过。尚未发布或分配。");
@@ -744,7 +760,7 @@ $("scenario-publish-button").addEventListener("click", () => {
   }
   reviewScenario({id:preview.data.scenario_id,revision:preview.data.revision,digest,operation:"publish",title:"发布版本",
     text:"同一场景和修订号登记后不可覆盖。请核对规格和本地部署包一致。",
-    body:'{"spec":' + preview.spec + ',"bundle_sha256":"' + digest + '"}'});
+    body:'{"spec":' + preview.spec + ',"bundle_sha256":"' + digest + '","spec_sha256":"' + preview.data.spec_sha256 + '"}'});
 });
 $("scenario-search").addEventListener("submit", event => { event.preventDefault(); loadScenarioCatalog(); });
 $("scenario-assign").addEventListener("toggle", () => { if ($("scenario-assign").open) loadScenarioNodes(); });

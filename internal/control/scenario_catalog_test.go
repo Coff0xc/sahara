@@ -41,6 +41,24 @@ func TestScenarioWorkflowCatalogAndPreview(t *testing.T) {
 	call("POST", preview, other, nil, 403, nil)
 	call("GET", catalog, other, nil, 403, nil)
 	call("GET", catalog, f.node, nil, 401, nil)
+	const templates = "/api/v1/scenario-templates"
+	call("GET", templates, other, nil, 403, nil)
+	call("GET", templates, f.node, nil, 401, nil)
+	call("GET", templates+"?unknown=1", publisher, nil, 422, nil)
+	var templateCatalog struct {
+		Items      []scenarioTemplateEntry `json:"items"`
+		Permission string                  `json:"permission"`
+	}
+	call("GET", templates, publisher, nil, 200, &templateCatalog)
+	if len(templateCatalog.Items) != 3 || templateCatalog.Permission != "preview_only" {
+		t.Fatalf("unexpected catalog: %+v", templateCatalog)
+	}
+	for _, item := range templateCatalog.Items {
+		if item.Version != 1 || len(item.Roles) != 3 || len(item.Tasks) != 3 {
+			t.Fatalf("incomplete catalog entry: %+v", item)
+		}
+	}
+
 	for _, query := range []string{"?limit=101", "?revision=3", "?offset=-1", "?scenario_id=a&revision=0", "?limit=1&limit=2", "?unknown=1"} {
 		call("GET", catalog+query, publisher, nil, 422, nil)
 	}
@@ -51,9 +69,10 @@ func TestScenarioWorkflowCatalogAndPreview(t *testing.T) {
 		firstID := ""
 		for rev := 1; rev <= 2; rev++ {
 			var generated struct {
-				ID     string          `json:"scenario_id"`
-				Digest string          `json:"workflow_sha256"`
-				Spec   json.RawMessage `json:"spec"`
+				ID         string          `json:"scenario_id"`
+				Digest     string          `json:"workflow_sha256"`
+				SpecDigest string          `json:"spec_sha256"`
+				Spec       json.RawMessage `json:"spec"`
 			}
 			input := map[string]any{"template": syntheticScenarioTemplate{Name: template, Site: "demo", Language: "zh-CN", Revision: rev, Seed: 1, StartDate: time.Now().UTC().Format(time.DateOnly)}}
 			raw := call("POST", preview, publisher, input, 200, &generated)
@@ -77,7 +96,15 @@ func TestScenarioWorkflowCatalogAndPreview(t *testing.T) {
 			if before.Total != rev-1 {
 				t.Fatal("preview wrote a release")
 			}
-			release := map[string]any{"spec": generated.Spec, "bundle_sha256": strings.Repeat("a", 64)}
+			release := map[string]any{"spec": generated.Spec, "bundle_sha256": strings.Repeat("a", 64), "spec_sha256": generated.SpecDigest}
+			changed := spec.Clone()
+			changed.ProjectName = "Revised synthetic project"
+			release["spec"] = changed
+			call("POST", catalog, publisher, release, 409, nil)
+			release["spec"] = generated.Spec
+			release["spec_sha256"] = nil
+			call("POST", catalog, publisher, release, 422, nil)
+			release["spec_sha256"] = generated.SpecDigest
 			call("POST", catalog, publisher, release, 200, nil)
 			call("POST", catalog, publisher, release, 200, nil)
 			release["bundle_sha256"] = strings.Repeat("b", 64)

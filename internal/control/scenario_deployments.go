@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/job"
@@ -38,6 +39,7 @@ type scenarioCleanupReportInput struct {
 }
 
 func (value *Server) scenarioDeploymentRoutes(mux *http.ServeMux) {
+	mux.Handle("GET /api/v1/scenario-templates", value.admin(http.HandlerFunc(value.scenarioTemplateCatalog)))
 	mux.Handle("GET /api/v1/scenario-workflow-releases", value.admin(http.HandlerFunc(value.workflowCatalog)))
 	mux.Handle("POST /api/v1/scenario-workflow-preview", value.admin(http.HandlerFunc(value.previewScenarioWorkflow)))
 	mux.Handle("POST /api/v1/scenario-workflow-releases", value.admin(http.HandlerFunc(value.publishScenarioWorkflow)))
@@ -141,14 +143,16 @@ func (value *Server) reportScenarioDeployment(writer http.ResponseWriter, reques
 
 func (value *Server) publishScenarioWorkflow(writer http.ResponseWriter, request *http.Request) {
 	var input struct {
-		Spec         scenario.Spec `json:"spec"`
-		BundleSHA256 string        `json:"bundle_sha256"`
+		Spec         scenario.Spec   `json:"spec"`
+		BundleSHA256 string          `json:"bundle_sha256"`
+		SpecSHA256   json.RawMessage `json:"spec_sha256,omitempty"`
 	}
 	if !api.DecodeJSON(writer, request, &input, scenario.MaxSpecBytes+1024) {
 		return
 	}
 	if input.Spec.Workflow != nil {
-		if err := input.Spec.Validate(); err != nil {
+		preflight, err := scenario.PreflightRelease(input.Spec, time.Now().UTC())
+		if err != nil {
 			var field *job.DefinitionError
 			if errors.As(err, &field) {
 				api.JSON(writer, http.StatusUnprocessableEntity, map[string]any{"error": "validation_failed", "detail": field})
@@ -156,6 +160,17 @@ func (value *Server) publishScenarioWorkflow(writer http.ResponseWriter, request
 				api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 			}
 			return
+		}
+		if input.SpecSHA256 != nil {
+			var expected string
+			if json.Unmarshal(input.SpecSHA256, &expected) != nil || expected == "" {
+				api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+				return
+			}
+			if expected != preflight.SpecSHA256 || !preflight.PlacementWindowValid {
+				api.Error(writer, http.StatusConflict, "scenario_preflight_stale")
+				return
+			}
 		}
 	}
 	release, err := value.Store.PublishWorkflow(request.Context(), input.Spec, input.BundleSHA256)

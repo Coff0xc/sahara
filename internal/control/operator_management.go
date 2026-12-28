@@ -37,7 +37,7 @@ func administratorRoute(pattern string) bool {
 		return true
 	case "GET /api/v1/decoys", "POST /api/v1/decoys", "POST /api/v1/decoys/{id}/{action}", "DELETE /api/v1/decoys/{id}",
 		"GET /api/v1/decoys/{id}/hits", "PUT /api/v1/decoys/{id}/publication", "PUT /api/v1/decoy-hits/{id}",
-		"GET /api/v1/scenario-deployments", "POST /api/v1/scenario-workflow-releases", "GET /api/v1/scenario-workflow-releases",
+		"GET /api/v1/scenario-deployments", "GET /api/v1/scenario-templates", "POST /api/v1/scenario-workflow-releases", "GET /api/v1/scenario-workflow-releases",
 		"POST /api/v1/scenario-workflow-preview", "PUT /api/v1/scenarios/{scenario_id}/nodes/{node_id}/deployment",
 		"POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/revoke", "POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/cleanup",
 		"GET /api/v1/connectors", "PUT /api/v1/connectors/{id}", "POST /api/v1/connectors/preview",
