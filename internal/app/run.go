@@ -159,6 +159,16 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runSelfTest(ctx, args[1:], stdout, stderr)
 	case "local":
 		return runPersonal(ctx, args[1:], stdout, stderr)
+	case "fleet":
+		if len(args) < 2 {
+			return errors.New("fleet requires keygen, prepare, activate, status, install, doctor or serve")
+		}
+		switch args[1] {
+		case "prepare", "activate", "status":
+			return runFleetAdmin(ctx, args[1:], stdout, stderr)
+		default:
+			return runFleetNode(ctx, args[1:], stdout, stderr)
+		}
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -265,6 +275,17 @@ func writeUsage(writer io.Writer) {
 		"  sahara upgrade-wizard [--site ABS_DIR]  interactive offline setup site upgrade from schema 22 to 23\n"+
 		"  sahara self-test [--json] [--output NEW.self-test.json]\n"+
 		"  sahara local [--site DIR] [--show-path | --status | --doctor | --sample]\n"+
+		"  sahara fleet keygen --key NEW.key\n"+
+		"  sahara fleet prepare --origin HTTPS_ORIGIN --ca-file FILE.pem --token-file ADMIN.token --plan PLAN.json --output NEW_DIR\n"+
+		"  sahara fleet activate --origin HTTPS_ORIGIN --ca-file FILE.pem --token-file ADMIN.token --directory DIR --confirm-sha256 SHA256\n"+
+		"  sahara fleet status --origin HTTPS_ORIGIN --ca-file FILE.pem --token-file ADMIN.token --directory DIR\n"+
+		"  sahara fleet install --bundle FILE --sha256 HEX --id ID --origin HTTPS_ORIGIN --key FILE.key --node NEW_DIR [--http-port 8080 --ssh-port 2222]\n"+
+		"  sahara fleet doctor --node DIR --key FILE.key [--recover]\n"+
+		"  sahara fleet serve sensor|terminal --node DIR --key FILE.key\n"+
+		"  sahara fleet witness --origin HTTPS_ORIGIN --ca-file CA.pem --token-file ADMIN.token --directory BATCH --output NEW.fleet.json\n"+
+		"  sahara fleet backup --key DEVICE.key --node OLD_DIR --archive NEW.tar.age\n"+
+		"  sahara fleet verify-backup --origin HTTPS_ORIGIN --ca-file CA.pem --directory BATCH --key DEVICE.key --archive FILE.tar.age --confirm-sha256 HEX --id ID\n"+
+		"  sahara fleet restore|finish --origin HTTPS_ORIGIN --ca-file CA.pem --directory BATCH --key DEVICE.key --archive FILE.tar.age --confirm-sha256 HEX --id ID --token-file ADMIN.token --node NEW_OR_PENDING --witness FILE.fleet.json --witness-sha256 HEX --confirm-isolated-current\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+
