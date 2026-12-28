@@ -18,7 +18,7 @@ jobs:
           cache: true
       - name: Format and module consistency
         run: |
-          test -z "$(gofmt -l cmd internal eval)"
+          test -z "$(gofmt -l cmd internal pkg eval)"
           go mod tidy -diff
       - name: Unit, race, and vet
         run: |
@@ -171,6 +171,15 @@ jobs:
           name: protocol-check-result
           path: ${{ runner.temp }}/protocol-result.json
           if-no-files-found: ignore
+      - name: Offline guides, preview and test record verification
+        run: |
+          python -B scripts/check_guides.py
+          python -B scripts/check_guides.py --round2
+          tests=()
+          for file in scripts/test_*.py; do
+            if [ "$file" != scripts/test_backup.py ]; then tests+=("$file"); fi
+          done
+          python -B -m unittest "${tests[@]}" eval/guestcheck/test_*.py eval/clientcheck/test_*.py
       - name: Offline scenario and deployment checks
         run: |
           # Backup tests assert the production invariant that backup files
@@ -179,7 +188,7 @@ jobs:
           # setup-python interpreter is used. PYTHONDONTWRITEBYTECODE keeps
           # the sudo run from leaving root-owned __pycache__ behind for the
           # compileall step that follows.
-          sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s scripts -p 'test_*.py'
+          sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 python -m unittest scripts.test_backup
           python scripts/verify-deployment.py --self-test
           python deploy/check-production.py --self-test
           python -m compileall -q scripts deploy .github/scripts
@@ -278,9 +287,13 @@ jobs:
           path: coverage.out
           if-no-files-found: error
 
-  windows-defense-lab:
-    runs-on: windows-2025
-    timeout-minutes: 15
+  native-platforms:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -289,8 +302,16 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Test offline defense replay and audit on Windows
-        run: go test ./internal/defenselab ./internal/defensereview ./internal/hivm ./internal/sqliteutil -count=1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Test all packages with a private Windows temporary directory
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/test-windows.ps1
+      - name: Test all packages on macOS
+        if: runner.os == 'macOS'
+        run: go test -count=1 -timeout=20m ./...
 
   release-rehearsal:
     runs-on: ubuntu-24.04
