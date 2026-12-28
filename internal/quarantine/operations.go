@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/casework"
 	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/storage"
 	"github.com/google/uuid"
@@ -17,7 +18,7 @@ import (
 // Request describes one operation. Clients must refresh the head before
 // modifying state, and reuse it when following a paginated listing.
 type Request struct {
-	Action, Directory, Key                   string
+	Action, Directory, Key, Custodian        string
 	CapacityMiB, RetentionDays               int
 	Head, ID, EventID, Input, SHA256, Review string
 	Filter                                   string
@@ -47,15 +48,30 @@ func (q Request) validate() error {
 			return ErrRequest
 		}
 		want.CapacityMiB, want.RetentionDays = q.CapacityMiB, q.RetentionDays
-	case "import":
-		if !absolute(q.Input) || !strings.HasSuffix(q.Input, ".sample") || !separate(q.Directory, filepath.Dir(q.Input)) ||
+	case "import", "analysis":
+		suffix := ".sample"
+		if q.Action == "analysis" {
+			suffix = ".analysis.json"
+		}
+		if !absolute(q.Input) || !strings.HasSuffix(q.Input, suffix) || !separate(q.Directory, filepath.Dir(q.Input)) ||
 			!separate(filepath.Dir(q.Key), filepath.Dir(q.Input)) {
 			return ErrPrivate
 		}
-		if !id(q.EventID) || !pin(q.SHA256) {
+		if !pin(q.SHA256) || q.Custodian != "" && !id(q.Custodian) {
 			return ErrRequest
 		}
-		want.Input, want.EventID, want.SHA256 = q.Input, q.EventID, q.SHA256
+		if q.Action == "analysis" {
+			if !id(q.ID) || !id(q.Custodian) {
+				return ErrRequest
+			}
+			want.ID = q.ID
+		} else {
+			if !id(q.EventID) {
+				return ErrRequest
+			}
+			want.EventID = q.EventID
+		}
+		want.Input, want.SHA256, want.Custodian = q.Input, q.SHA256, q.Custodian
 	case "list":
 		if q.Offset < 0 || q.Offset > MaxSamples || q.Limit < 1 || q.Limit > 100 ||
 			q.Offset > 0 && q.AsOf.IsZero() || !q.AsOf.IsZero() && !pin(q.Head) {
@@ -237,10 +253,21 @@ func (q Request) prepare(ctx context.Context) (keys, os.FileInfo, error) {
 
 func (q Request) record(k keys, l *ledger, now time.Time) (receipt, string, error) {
 	r := l.next(q.Action, now)
-	r.ID, r.Review = q.ID, q.Review
+	r.ID, r.Review, r.Custodian = q.ID, q.Review, q.Custodian
 	switch q.Action {
 	case "init":
 		r.CapacityMiB, r.Retention, r.KeyPin = q.CapacityMiB, q.RetentionDays, k.fingerprint
+	case "analysis":
+		raw, err := readBounded(q.Input, 4096)
+		if err != nil {
+			return receipt{}, "", err
+		}
+		defer clear(raw)
+		report, err := casework.ParseAnalysis(raw)
+		if err != nil || digest(raw) != q.SHA256 {
+			return receipt{}, "", ErrDigest
+		}
+		r.Analysis = &Analysis{Report: report, SHA256: q.SHA256}
 	case "import":
 		data, err := readBounded(q.Input, MaxFile)
 		if err != nil {

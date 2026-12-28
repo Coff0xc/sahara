@@ -55,7 +55,7 @@ func permits(role, method, pattern string) bool {
 	case "GET /api/v1/alerts", "PATCH /api/v1/alerts/{alert_id}",
 		"POST /api/v1/event-search",
 		"GET /api/v1/case-queue", "GET /api/v1/cases/{id}/assignments", "POST /api/v1/cases/{id}/assignments",
-		"GET /api/v1/cases", "GET /api/v1/cases/{id}", "POST /api/v1/cases",
+		"GET /api/v1/cases", "GET /api/v1/cases/{id}", "GET /api/v1/cases/{id}/coverage", "POST /api/v1/cases",
 		"POST /api/v1/cases/{id}/reviews", "GET /api/v1/cases/{id}/advisories",
 		"GET /api/v1/cases/{id}/advisories/{sample}/history",
 		"POST /api/v1/cases/{id}/advisories/{sample}/reviews":

@@ -21,7 +21,7 @@ func administratorRoute(pattern string) bool {
 		"POST /api/v1/workflow-handoffs/{event_id}/revoke":
 		return true
 	case "GET /api/v1/case-queue", "GET /api/v1/cases/{id}/assignments", "POST /api/v1/cases/{id}/assignments",
-		"GET /api/v1/cases", "POST /api/v1/cases", "GET /api/v1/cases/{id}", "POST /api/v1/cases/{id}/reviews",
+		"GET /api/v1/cases", "POST /api/v1/cases", "GET /api/v1/cases/{id}", "GET /api/v1/cases/{id}/coverage", "POST /api/v1/cases/{id}/reviews",
 		"POST /api/v1/cases/{id}/export", "POST /api/v1/case-shadow", "POST /api/v1/case-advisories",
 		"GET /api/v1/cases/{id}/advisories", "POST /api/v1/cases/{id}/advisories",
 		"GET /api/v1/cases/{id}/advisories/{sample}/history", "POST /api/v1/cases/{id}/advisories/{sample}/reviews":

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Coff0xc/sahara/internal/casework"
 	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/quarantine"
 	"github.com/google/uuid"
@@ -88,6 +89,17 @@ func TestQuarantineExecutable(t *testing.T) {
 	run(false, "verify", "--head", held.Head)
 	run(false, "list", "--offset", "1", "--head", fresh.Head)
 	run(false, "expire", "--id", id, "--head", clear.Head)
+	analysis := casework.AnalysisReport{Format: "sahara-static-analysis-v1", ID: uuid.NewString(), Case: uuid.NewString(), Event: event, Analyst: uuid.NewString(), At: add.Sample.Imported.UnixMilli(), Sample: digest, Result: "benign"}
+	reportPath := filepath.Join(siteSnapshotFolder(t), "approved.analysis.json")
+	reportRaw, err := json.Marshal(analysis)
+	if err != nil || privatefile.WriteExclusive(reportPath, reportRaw) != nil {
+		t.Fatal("analysis fixture")
+	}
+	reportSum := sha256.Sum256(reportRaw)
+	attached := run(true, "analysis", "--id", id, "--head", fresh.Head, "--file", reportPath, "--sha256", hex.EncodeToString(reportSum[:]), "--custodian", uuid.NewString())
+	if attached.Sample.LatestAnalysis == nil || attached.Sample.LatestAnalysis.Report != analysis || attached.Sample.Review != "suspicious" {
+		t.Fatal("analysis overrode review or was lost")
+	}
 	if b, err := os.ReadFile(input); err != nil || !bytes.Equal(b, fixture) {
 		t.Fatal("intake file changed")
 	}

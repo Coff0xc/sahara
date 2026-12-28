@@ -3,6 +3,7 @@ package app
 import (
 	"crypto/ed25519"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -54,15 +55,36 @@ func runCaseVerify(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("case-verify", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	publicPath := flags.String("public", "", "trusted public key supplied by the site")
+	coverage := flags.Bool("coverage", false, "print retained evidence coverage for one signed case")
+	manifest := flags.String("manifest", "", "verify an ordered case manifest against all input files")
+	seed := flags.String("sign-seed", "", "create a new signed manifest using this private seed")
+	sources := flags.String("sources", "", "authorized JSON source references for a new manifest")
+	var attachments []string
+	flags.Func("attachment", "redacted local JSON document, repeat in source order", func(s string) error {
+		if s == "" || len(attachments) >= casework.MaxSources {
+			return errArchivePath
+		}
+		attachments = append(attachments, s)
+		return nil
+	})
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 1 || *publicPath == "" {
+	if *manifest != "" {
+		if *coverage || flags.NArg() < 1 || flags.NArg() > casework.MaxSegments || *publicPath == "" || *sources != "" && *seed == "" {
+			return errors.New("invalid manifest options")
+		}
+		return runCaseManifest(stdout, *publicPath, *manifest, *seed, *sources, flags.Args(), attachments)
+	}
+	if flags.NArg() != 1 || *publicPath == "" || *seed != "" || *sources != "" || len(attachments) > 0 {
 		return errors.New("case-verify requires --public FILE and one case bundle")
 	}
 	bundle, err := readVerifiedCase(flags.Arg(0), *publicPath)
 	if err != nil {
 		return err
+	}
+	if *coverage {
+		return json.NewEncoder(stdout).Encode(casework.Coverage(bundle.Snapshot))
 	}
 	_, err = fmt.Fprintf(stdout, "Verified %s revision %d, %d events, %d evidence gaps, %d shadow findings\n",
 		bundle.Snapshot.Case.ID, bundle.Snapshot.Case.Revision, len(bundle.Snapshot.Facts),
