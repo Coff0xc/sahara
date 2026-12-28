@@ -198,7 +198,7 @@
           <summary>遥测对账与跨站汇总</summary>
           <form id="telemetry-query" class="defense-fields">
             <label>起点（UTC）<input type="datetime-local" name="from" required></label>
-            <label>终点（UTC，不含）<input type="datetime-local" name="until" required></label>
+            <label>终点（UTC，不含，默认截至上个完整分钟）<input type="datetime-local" name="until" required></label>
             <label>分组时区<input name="timezone" value="UTC" maxlength="70" required></label>
             <label>粒度<select name="bucket"><option value="hour">小时</option><option value="day">天</option></select></label>
             <label>节点<input name="node_id" placeholder="全站" maxlength="100"></label>
