@@ -55,12 +55,13 @@ func (s *Store) VisitTelemetry(ctx context.Context, from, until time.Time, visit
 		if h.Missing < 0 {
 			return ErrSIEMCursor
 		}
-		if h.Missing > 0 {
-			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(json_extract(detail,'$.events')),0),
+		// SIEM backfill assigns offsets only to retained records. The audit
+		// trail can include earlier cleanups even when this stream has no gaps.
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(json_extract(detail,'$.events')),0),
  COALESCE(SUM(CASE WHEN length(json_extract(detail,'$.archive_sha256'))=64 THEN json_extract(detail,'$.events') ELSE 0 END),0)
- FROM audit WHERE action='retention_pruned'`).Scan(&h.Pruned, &h.Archived); err != nil {
-				return err
-			}
+ FROM audit WHERE action='retention_pruned' AND json_type(detail,'$.events')='integer'
+ AND json_extract(detail,'$.events')>0`).Scan(&h.Pruned, &h.Archived); err != nil {
+			return err
 		}
 		rows, err := tx.QueryContext(ctx, telemetrySQL, model.Epoch(from), model.Epoch(until))
 		if err != nil {

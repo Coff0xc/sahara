@@ -59,7 +59,7 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 	} else {
 		owned, err := value.Registry.SensorIsRegistered(request.Context(), observation.SensorID)
 		if err != nil {
-			receipt.storageError()
+			receipt.storageError(err)
 			value.storageError(writer, err)
 			return
 		}
@@ -83,7 +83,7 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 			opened, err = value.Registry.OpenEvidence(request.Context(), identity.ID, observation.Evidence)
 		}
 		if err != nil && !errors.Is(err, nodes.ErrInvalidEvidence) {
-			receipt.storageError()
+			receipt.storageError(err)
 			value.storageError(writer, err)
 			return
 		}
@@ -124,7 +124,7 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		case errors.Is(err, store.ErrSSHLifecycleConflict):
 			api.Error(writer, http.StatusConflict, "connection_conflict")
 		case err != nil:
-			receipt.storageError()
+			receipt.storageError(err)
 			value.storageError(writer, err)
 		default:
 			receipt.accept(replayed, observation.Lifecycle.Stage == "closed", observedAt)
@@ -151,7 +151,7 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 			receipt.state = failedIngress
 			api.Error(writer, http.StatusRequestTimeout, "request_timeout")
 		default:
-			receipt.storageError()
+			receipt.storageError(err)
 			value.storageError(writer, err)
 		}
 		return
@@ -160,7 +160,7 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 	if narrate {
 		reply, err = value.resolveNarrative(request.Context(), observation.EventID.String(), observation.Transport, reply)
 		if err != nil {
-			receipt.storageError()
+			receipt.storageError(err)
 			value.storageError(writer, err)
 			return
 		}
