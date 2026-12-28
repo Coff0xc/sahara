@@ -1,35 +1,140 @@
 # Sahara 命令行参考
 
-本文覆盖 `cmd/sahara` 的全部命令和 `cmd/sahara-gateway` 的主要参数。依据 `internal/app/run.go` 及 aidecoy、trial、backup/verify 实现核对。统一配置和环境变量完整表见[配置参考](configuration.md)；运维流程见[操作手册](usage.md)。Windows 使用 `sahara.exe`。
+本页列出 `sahara` 的公开命令，按任务链接到操作手册。后半部分补充服务、备份、试验和独立网关的参数示例。Windows 使用 `sahara.exe`。配置见[配置参考](configuration.md)，运维流程见[操作手册](usage.md)。
 
 ## 通用调用规则
 
 ```text
-sahara COMMAND [SUBCOMMAND] [FLAGS] [POSITIONAL_ARGUMENTS]
+sahara help --list
+sahara help --find 备份
+sahara help site-snapshot
+sahara help --find recovery --json
+sahara version --json
 ```
 
-没有全局 `--config`、`--env-file` 或 `--state-dir`。每条命令只接受后文列出的参数。Go flag 支持 `--name value` 或 `--name=value`。**第一个位置参数会停止后续 flag 解析**；正确写法为 `sahara restore --state-dir DIR SOURCE`，不能把 flag 放在 SOURCE 后。可用 `--` 显式结束参数解析。
-
-时长使用 Go 格式，如 `500ms`、`3s`、`1m`、`24h`，不支持 `1d`。成功通常退出 `0`；参数、校验、存储或网络错误写入 stderr 并退出 `1`。服务日志写 stderr，CLI 结果写 stdout。顶层 `help`、`-h`、`--help` 输出帮助；当前子命令的 flag parser 对 `--help` 返回非零，不要用帮助退出状态做健康检测。
-
-统一配置加载器从内建默认值开始，进程环境优先，再读取状态目录 `.env`，最后尝试当前目录 `.env`；已存在的键不会被文件覆盖。不是所有命令都调用这个加载器：下文特别标注直接读取进程环境的命令。详见[配置参考](configuration.md)。
-
-“读取”不一定代表底层数据库以只读模式打开：部分查询/校验会调用正常数据库打开，可能初始化目录/空库或执行支持的 schema 迁移。保全原始数据库时先制作副本。明确说明的 AI/outbox 验证入口以 SQLite `mode=ro` 打开源库。
+- 查看全部用法可执行 `sahara help`。`help COMMAND` 只列这个命令的摘要、参数和手册位置。`--find` 在命令名、分组、用途和手册名中按中英文关键词查找。加 `--json` 可获取 `sahara-command-index-v1` 结构。无匹配时退出码非零。帮助不会启动命令、读取现场配置、获取凭据或联系服务。
+- 先写命令和子命令，再写选项，最后写位置参数。没有全局 `--config`、`--env-file` 或 `--state-dir`。例如 `sahara restore --state-dir DIR SOURCE` 中的选项必须在 `SOURCE` 前。路径含空格时加双引号。请勿把口令、令牌或其他秘密放进参数。
+- 时长通常使用 Go 格式，如 `500ms`、`3s`、`1m`、`24h`。成功通常退出 0，错误写到标准错误。具体命令可能在非零退出时同时提供部分诊断结果。部分子命令的 `--help` 也会返回非零，不能据此判断服务健康。
+- 通用配置从默认值开始。进程环境优先，然后是状态目录的 `.env` 和当前目录的 `.env`。已有的键不会被文件覆盖。站点专用与离线命令有各自的配置范围，按对应手册执行。
+- 先确定站点类型，再选备份和恢复命令。原生主库备份只涵盖中心数据库。单机三角色站点、独立控制中心、外部采集节点和独立试验要分别核查。保留原件、匹配程序及独立的授权记录。验证审计链后仍需复核证据。
 
 ## 命令概览
 
-| 命令 | 用途 |
-|---|---|
-| `help`、`version`、`init` | 帮助、版本、创建初始密钥文件 |
-| `serve` | 控制端、节点、网关或独立 Trial 服务 |
-| `scenario generate`、`scenario-verify` | 生成场景；校验 bundle/gateway |
-| `backup`、`restore`、`verify-audit` | 中心备份、恢复和审计链校验 |
-| `verify-report`、`trial verify` | 调查包或 Trial 报告校验 |
-| `ai-backup`、`ai-verify`、`ai-migrate` | AI journal 快照、证据校验和离线容量迁移 |
-| `outbox-verify` | 节点待发队列及其密钥校验 |
-| `archive-outbox`、`verify-archive`、`prune-archived-outbox`、`restore-archived-outbox` | 节点 outbox 加密分段归档、外部检查点、验证后清理与原子恢复 |
-| `terminal-health`、`health` | 终端快照/SSH banner 或 HTTP 探活 |
-| `trial` | 创建、适配器、查看、封存、中止、备份恢复、自检 |
+### 基础与安装
+
+| 命令 | 作用与操作说明 |
+| --- | --- |
+| `help` | [查看所有用法，按命令或关键词查找手册](cli.md) |
+| `version` | [核对程序与控制库版本](local-preview.zh-CN.md) |
+| `self-test` | [在独立临时站点测试设备](self-test.zh-CN.md) |
+| `private-dir` | [检查或创建私有目录](private-dir.zh-CN.md) |
+| `local` | [首次安装、启动、查询或向本机提交示例](setup-wizard.zh-CN.md) |
+| `wizard` | [用浏览器安装已核验的程序或配置新站点](setup-wizard.zh-CN.md) |
+| `setup` | [创建本机三角色站点，暂不启动](setup.zh-CN.md) |
+| `init` | [为独立部署新建私有配置文件](configuration.md) |
+| `capacity-plan` | [估算容量、离线积压及磁盘预算](capacity-plan.zh-CN.md) |
+
+程序安装使用 `wizard --install-dir NEW_ABS_DIR --program-sha256 HEX`，见[离线程序安装](wizard-install.zh-CN.md)。站点设置使用 `wizard --site NEW_DIR`。
+
+### 运行与巡检
+
+| 命令 | 作用与操作说明 |
+| --- | --- |
+| `start` | [在前台启动已配置的受管站点](site-runtime.zh-CN.md) |
+| `serve` | [启动一个指定的服务角色](cli.md) |
+| `site-autostart` | [检查或管理当前用户登录后的自启](site-autostart.zh-CN.md) |
+| `status` | [查看本机站点的运行状态](site-runtime.zh-CN.md) |
+| `doctor` | [检查停机站点、配置和端口](site-runtime.zh-CN.md) |
+| `health` | [对指定服务执行 HTTP 健康检查](health-operations.zh-CN.md) |
+| `terminal-health` | [核实 SSH 终端快照或本机服务标识](terminal.md) |
+| `support-report` | [生成脱敏排障报告](support-report.zh-CN.md) |
+| `sites-status` | [按配置查询已授权的多个中心](sites-status.zh-CN.md) |
+| `sites-history` | [采样并离线比较多站点历史趋势](sites-status.zh-CN.md) |
+| `pilot` | [登记、签收和复核授权试点](pilot-acceptance.zh-CN.md) |
+| `fleet` | [批量登记、设备交付、状态和冷恢复](fleet.zh-CN.md) |
+| `site-retire` | [在验证备份后停用、检查或恢复使用](site-retirement.zh-CN.md) |
+
+### 备份与升级
+
+| 命令 | 作用与操作说明 |
+| --- | --- |
+| `backup-wizard` | [引导完成停机备份、核验和试恢复](site-snapshots.zh-CN.md) |
+| `site-snapshot` | [加密备份、核验或整站恢复到新目录](site-snapshots.zh-CN.md) |
+| `site-backups` | [清点多份备份并复核可用恢复点](site-snapshots.zh-CN.md) |
+| `control-snapshot` | [备份、核验或恢复独立控制中心](control-snapshot.zh-CN.md) |
+| `backup` | [生成中心主库的一致备份](recovery-operations.md) |
+| `checkpoint` | [定期生成主库检查点或演练恢复](checkpoints.zh-CN.md) |
+| `restore` | [将主库备份恢复到独立目录](recovery-operations.md) |
+| `control-recovery-verify` | [复核已恢复主库的完整性、审计及证据](recovery-operations.md) |
+| `site-recover` | [停机验证后将 WAL 写回原站点](site-runtime.zh-CN.md) |
+| `upgrade-wizard` | [引导将旧站点迁移到新目录](site-upgrade.zh-CN.md) |
+| `site-upgrade` | [备份并升级受管站点的副本](site-upgrade.zh-CN.md) |
+| `control-upgrade` | [独立中心的停机预检、迁移与回退](control-upgrade.zh-CN.md) |
+| `rollback-export` | [按指定的 15 版基准生成兼容回退副本](recovery-operations.md) |
+| `update` | [核对离线签名版本、预检、安装和选版](offline-updates.zh-CN.md) |
+
+### 人员与权限
+
+| 命令 | 作用与操作说明 |
+| --- | --- |
+| `directory-review` | [离线核对目录清单与操作员授权](directory-review.zh-CN.md) |
+| `operator` | [管理操作员、角色、登录资格和授权历史](operator-access.zh-CN.md) |
+| `service-account` | [管理监控或 SIEM 服务账号](service-accounts.zh-CN.md) |
+| `verify-audit` | [只读复核已有主库的审计链](recovery-operations.md) |
+| `access-baseline` | [签收和复核灾备前后的授权状态](access-baseline.zh-CN.md) |
+| `site-access-check` | [比较原站点、备份和已恢复副本的权限](site-access-check.zh-CN.md) |
+| `site-access-proof` | [为指定站点备份签发或核对授权证明](site-access-proof.zh-CN.md) |
+
+### 留存和队列
+
+| 命令 | 作用与操作说明 |
+| --- | --- |
+| `storage` | [核查容量、留存、存储告警和归档清理](storage-operations.zh-CN.md) |
+| `outbox-verify` | [核对节点待发队列及配套密钥](outbox-archive.md) |
+| `archive-outbox` | [分段加密归档已持久化的待发队列](outbox-archive.md) |
+| `verify-archive` | [用外部检查点核验分段归档](outbox-archive.md) |
+| `prune-archived-outbox` | [复核归档后清理已覆盖的待发记录](outbox-archive.md) |
+| `restore-archived-outbox` | [从已核验归档重建待发队列](outbox-archive.md) |
+| `agent-deadletter` | [审查、封存或经审批处理 Agent 隔离队列](agent-deadletter.zh-CN.md) |
+| `ai-journal` | [加密归档、核验或恢复独立 AI 日志](ai-journal.zh-CN.md) |
+| `ai-backup` | [创建 AI 日志数据库快照](ai-journal.zh-CN.md) |
+| `ai-verify` | [核验 AI 日志数据库及证据](ai-journal.zh-CN.md) |
+| `ai-migrate` | [迁移 AI 日志容量到新文件](ai-journal.zh-CN.md) |
+
+### 场景与通知
+
+| 命令 | 作用与操作说明 |
+| --- | --- |
+| `scenario` | [合成、预览、比较和生成业务场景](scenario-management.zh-CN.md) |
+| `world` | [预览、比较或批准导入合成资产关系](world-inventory.md) |
+| `scenario-verify` | [核验场景部署包及网关配置](scenario-compiler.md) |
+| `status-template` | [生成样例或校验只读状态模板](status-template-v2/README.zh-CN.md) |
+| `source-indicators` | [查看已批准离线来源情报的摘要和范围](offline-source-context.zh-CN.md) |
+| `notification-preview` | [预览脱敏告警通知](notification-policy.zh-CN.md) |
+| `notification-fingerprint` | [在本机计算通知目标的核对摘要](notification-policy.zh-CN.md) |
+
+### 调查与交付
+
+| 命令 | 作用与操作说明 |
+| --- | --- |
+| `case-key` | [新建独立的案件签名密钥和公钥](investigation-cases.md) |
+| `case-verify` | [离线验签并复算案件导出](investigation-cases.md) |
+| `case-compare` | [离线对照同案的两份签名导出](case-comparison.zh-CN.md) |
+| `quarantine` | [对批准的本地样本做加密检疫、复核和到期管理](quarantine.zh-CN.md) |
+| `report` | [生成日周月运营报告或验证已发布报告](operations-reports.zh-CN.md) |
+| `verify-report` | [核验调查或独立试验报告](cli.md) |
+| `analytics` | [汇总脱敏事件并按时段和协议查询趋势](analytics.zh-CN.md) |
+| `siem` | [拉取、核对或交付脱敏 SIEM 数据](siem-delivery.zh-CN.md) |
+
+### 独立研究
+
+| 命令 | 作用与操作说明 |
+| --- | --- |
+| `study-baseline` | [用授权的正常任务汇总做离线行为评测](behavior-study.zh-CN.md) |
+| `trial` | [登记、接纳、封存及核验独立签名试验](agent-boundary-trials.zh-CN.md) |
+| `defense-lab` | [在隔离材料上复核防御策略和历史](defense-lab.md) |
+| `defense-review` | [准备人工复核、检查队列及审计](defense-review.md) |
+| `advise` | [为授权的本机候选建议排序](operator-advice.md) |
 
 ## 基础命令
 
@@ -47,6 +152,7 @@ sahara init [--output FILE]
 
 ```text
 sahara serve ROLE [--host HOST] [--port PORT] [--state-dir DIR]
+sahara serve ROLE --site DIR
 ```
 
 ROLE 为 control、sensor、terminal、agent、publicai、gateway 或 trial。
@@ -61,7 +167,7 @@ ROLE 为 control、sensor、terminal、agent、publicai、gateway 或 trial。
 | gateway | `9099` | 共享 `control.db` | Envoy ext_proc gRPC 决策入口 |
 | trial | `TRAP_TRIAL_PORT`，默认 `9085` | 独立 `trials.db`；审计密钥 | 独立 Trial 协议 |
 
-`--host` 默认读进程环境 `SAHARA_BIND`，空时为 `127.0.0.1`。`--port` 默认 `0`，表示选择表中端口；实际值须为 `1–65535`。`--state-dir` 默认空，沿用统一配置。没有位置参数。Compose 发布端口与进程内监听端口是不同配置层。
+`--host` 默认读进程环境 `SAHARA_BIND`，空时为 `127.0.0.1`。`--port` 默认 `0`，表示选择表中端口；实际值须为 `1–65535`。`--state-dir` 默认空，沿用统一配置。没有位置参数。已有受管站点仅支持 `control`、`sensor`、`terminal` 三个角色使用 `--site`，该选项必须单独使用。日常启动整个站点请用 `start --site DIR`。Compose 发布端口与进程内监听端口是不同配置层。
 
 中心要求至少 32 字符且互不相同的管理员、审计、sensor、privacy secret。节点 runtime 需要 sensor/privacy/evidence secret；注册节点还要求匹配 node/sensor ID 和 Persona seed。不要给探针中心管理员/审计密钥。完整约束见[配置参考](configuration.md)。
 
@@ -114,7 +220,9 @@ sahara scenario-verify --bundle FILE --gateway FILE
 ```text
 sahara backup [--state-dir DIR] DESTINATION
 sahara restore [--state-dir DIR] SOURCE
-sahara verify-audit [--state-dir DIR]
+sahara verify-audit [--site DIR | --state-dir DIR]
+sahara control-recovery-verify --database DB
+sahara control-upgrade --state-dir OLD --output NEW --key FILE.key --backup NEW.tar.age [--apply]
 sahara verify-report [--state-dir DIR] REPORT.json
 ```
 
@@ -122,13 +230,23 @@ sahara verify-report [--state-dir DIR] REPORT.json
 
 | 命令 | 操作 |
 |---|---|
-| `backup` | 在线生成全新的中心 DB 一致快照，拒绝覆盖目标。只备份 control.db，不含节点 outbox、Trial/AI 数据库、env、证书、host key。源库由正常 store 打开，不是只读取证模式。 |
+| `backup` | 只读打开已有私有控制库，生成新的原生一致快照。拒绝覆盖，不初始化或迁移源库。只包含 control.db，节点队列、Trial/AI 数据库、配置、证书和主机密钥需另行备份。 |
 | `restore` | 校验源后恢复；目标状态目录应为空且不得已有 control.db，拒绝覆盖；须用匹配的审计密钥。 |
-| `verify-audit` | 打开指定状态目录控制库校验审计链；数据库正常打开可能初始化/迁移。它不能检测整个尾部删除或旧库回滚，需独立外部检查点。 |
+| `verify-audit` | 只读校验已有私有控制库的审计链，不初始化或迁移。完整尾部删除或旧库回滚仍需独立外部检查点检测。 |
+| `control-recovery-verify` | 在隔离的已恢复库核对当前版本、完整性、外键、审计、证据等，直接使用进程环境中的 `TRAP_AUDIT_KEY`。 |
+| `control-upgrade` | 标准未配对 22 版独立中心的停机迁移。默认预检，`--apply` 创建加密备份并在新目录中迁移。核验和回退见[独立中心迁移](control-upgrade.zh-CN.md)。 |
 
 完整灾备见[备份恢复说明](backup-recovery-v2.4.md)。
 
 `verify-report` 要求一个报告位置参数，读取统一配置中的 `TRAP_AUDIT_KEY`（至少 32 字符），不打开数据库。报告必须非空且不超过 `64 MiB`；拒绝重复 JSON key、未知外层字段和尾随内容。它校验 HMAC/SHA-256；若格式是 Trial，则还校验事件签名、回执、顺序和摘要。完整性通过不证明运行时诚实或观测覆盖完整。Trial 别名 `trial verify` 见下文。
+
+## 通知接收地址核对
+
+```text
+sahara notification-fingerprint webhook|slack|teams_card|wecom [--stdin]
+```
+
+选择一个模板。默认在终端隐藏输入，填写完整 HTTPS 地址，企业微信只填机器人 key。自动核对仅通过受保护的非交互管道传入一行并加 `--stdin`。普通文件重定向及非管道设备会被拒绝。不要把地址或 key 写成参数。命令只输出接收地址的 SHA-256 摘要，不联网。详见[通知策略与独立审批](notification-policy.zh-CN.md)。
 
 ## AI journal 和 outbox 离线校验
 
@@ -221,6 +339,8 @@ sahara trial verify [--state-dir DIR] REPORT.json
 以下不是 sahara 子命令，也不会由 `go build ./cmd/sahara` 生成。
 
 ### sahara-gateway
+
+服务模式和 `sahara serve gateway` 都会检查共享控制库版本。独立中心有本地 `.env` 时共享该文件的维护锁，受管站点使用站点清单锁。没有本地 `.env` 的历史环境变量部署仍需人工保证停写。遇到旧库应先按[升级说明](control-upgrade.zh-CN.md)迁移，渲染模式不打开数据库。
 
 ```text
 sahara-gateway [FLAGS]

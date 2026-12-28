@@ -1,8 +1,8 @@
 # 脱敏事件导出 / SIEM event export
 
-管理员通过 `GET /api/v1/events/siem` 拉取留存事件。响应为版本 1 页，每条记录采用 Elastic Common Schema 8.17 字段和 `sahara.*` 扩展。现有 JSONL 导出和签名调查包保留各自的格式与用途。
+管理员或具有 `siem` 角色的[独立服务账号](service-accounts.zh-CN.md)通过 `GET /api/v1/events/siem` 拉取留存事件。响应为版本 1 页，每条记录采用 Elastic Common Schema 8.17 字段和 `sahara.*` 扩展。现有 JSONL 导出和签名调查包保留各自的格式与用途。
 
-Administrators can poll the retained event feed. The response is a versioned page of ECS documents. Index the objects in `events[]` individually. The existing NDJSON and signed investigation endpoints retain their contracts.
+Authorized administrators and dedicated `siem` service accounts can poll the retained event feed. The response is a versioned page of ECS documents. Index the objects in `events[]` individually. The existing NDJSON and signed investigation endpoints have separate authorization requirements and formats.
 
 | 字段 / Field | 口径 / Meaning |
 |---|---|
@@ -42,6 +42,8 @@ python3 eval/siem/receiver.py --database /tmp/sahara-local-siem.db < /tmp/sahara
 版本 1 允许添加可选字段，接收端应忽略未知字段。改名、移除字段、修改枚举语义或改变游标解释时使用新的 schema 版本并并行提供迁移期。保留原事件 ID 与旧导出兼容。
 
 ## 通知策略与处置 / Notification policy and response
+
+以下默认聚合和签名规则适用于未指定策略的兼容 v1 接收端。控制台新建连接器提供按类别与门槛筛选、限期静默、可选合并窗口、签名摘要 v2、Slack 文本与 Teams 网关卡片，详见[告警通知策略与独立审批](notification-policy.zh-CN.md)。
 
 - 同连接器版本、同节点、同一诱饵及发布代次的命中在 30 秒 UTC 窗口聚合。首个通知保留原投递 ID，窗口结束后尝试发送。多条命中时，原 v1 通知信封增加可选 `aggregation.event_count`、`window_start` 和 `window_end`。一旦开始投递，聚合内容冻结。权限告警、Agent 评估和撤回不参加此聚合。
 - 每个连接器每 UTC 分钟默认最多 30 次尝试，`TRAP_NOTIFICATION_PER_MINUTE` 可调。暂缓工作仍在原队列中，连接器之间独立计额。后台每秒最多发起一次投递，应按全中心速率配置目标。限频、先前失败及窗口结束时间都可能使发出顺序与事件顺序不同。

@@ -6,6 +6,17 @@
 
 | 目标 | 文档 | 适用范围 |
 | --- | --- | --- |
+| 双击或命令行首次启动 | [离线程序安装](wizard-install.zh-CN.md) · [个人模式与向导](setup-wizard.zh-CN.md) · [运行与恢复](site-runtime.zh-CN.md) · [停用与恢复](site-retirement.zh-CN.md) | 本机个人目录、三个回环服务、停机核对 |
+| 从安装到首次调查 | [目录权限](private-dir.zh-CN.md) · [示例事件与第一宗案件](first-investigation.zh-CN.md) · [协议状态](protocol-health.zh-CN.md) | 验证单机采集、案件流转及实时读数 |
+| 选择升级路线 | [本机三角色站点](site-upgrade.zh-CN.md) · [独立控制中心](control-upgrade.zh-CN.md) | 从控制库 22 升级到 23，保留原库及回退资料 |
+| 恢复与独立留存 | [本机演练](managed-outage-acceptance.zh-CN.md) · [双节点中断](split-outage-acceptance.zh-CN.md) · [设备冷恢复](fleet-cold-recovery.zh-CN.md) · [异常队列](agent-deadletter.zh-CN.md) · [AI 证据](ai-journal.zh-CN.md) | 核对已确认记录、积压、隔离与恢复后的新接纳 |
+| 确认试点结果 | [管理台健康](health-operations.zh-CN.md) · [多站巡检](sites-status.zh-CN.md) · [30 天试点](pilot-acceptance.zh-CN.md) · [本轮交付说明](production-readiness-research/round2.zh-CN.md) | 监控采样、证据和现场验证范围 |
+| 管理设备与站点数据 | [批量接入](fleet.zh-CN.md) · [存储](storage-operations.zh-CN.md) · [全站备份](site-snapshots.zh-CN.md) · [独立中心备份](control-snapshot.zh-CN.md) · [授权基线](access-baseline.zh-CN.md) · [离线更新](offline-updates.zh-CN.md) | 独立 HTTPS 中心的设备登记、本机站点维护 |
+| 团队审查与取证 | [角色及审批](operator-access.zh-CN.md) · [组织登录](operator-sso.zh-CN.md) · [离线目录复核](directory-review.zh-CN.md) · [分派](case-queue.zh-CN.md) · [检索](event-search.zh-CN.md) · [案件对照](case-comparison.zh-CN.md) · [回放](terminal-replay.zh-CN.md) · [离线来源](offline-source-context.zh-CN.md) · [样本检疫](quarantine.zh-CN.md) | 个人身份、权限、审批、证据及可见范围 |
+| 告警、报告与外部平台 | [策略和消息](notification-policy.zh-CN.md) · [邮件](notification-mail.zh-CN.md) · [企业微信](notification-wecom.zh-CN.md) · [工单和 SOAR](notification-handoff.zh-CN.md) · [SIEM](siem-receivers.zh-CN.md) · [Wazuh](siem-wazuh.zh-CN.md) · [运营报告](operations-reports.zh-CN.md) · [离线统计](analytics.zh-CN.md) | 已实现的交接方式、重试和确认边界 |
+| 场景与其他协议 | [图形管理](scenario-management.zh-CN.md) · [企业门户](http-review.zh-CN.md) · [Ollama](ollama-compatibility.zh-CN.md) · [低交互协议](low-interaction-compatibility.zh-CN.md) | 受支持的协议、业务操作和状态 |
+| 安装和运营单机站点 | [本机安装](setup.zh-CN.md) · [容量规划](capacity-plan.zh-CN.md) · [本机排障](support-report.zh-CN.md) · [健康与通知](health-operations.zh-CN.md) · [备份演练](checkpoints.zh-CN.md) · [服务账号](service-accounts.zh-CN.md) | 原生回环部署、独立监控和导出、中心恢复与故障排查 |
+| 确认当前协议支持范围 | [HTTP](http-compatibility.zh-CN.md) · [SSH](ssh-compatibility.zh-CN.md) · [MCP](mcp-compatibility.zh-CN.md) · [AI API](ai-api-compatibility.zh-CN.md) | 已验证的客户端操作、错误处理和剩余限制 |
 | 查找版本路线与试点资料 | [GitHub 路线图](https://github.com/Coff0xc/sahara/issues/13) · [资料索引](agent-pilot/README.md) | 各批次里程碑、功能清单、PDF、合成截图与复验包 |
 | 判断专项蜜罐能否扩大部署 | [AI Agent 蜜罐能力评审](agent-capability-assessment.zh-CN.md) | 试点分支 2e0e6e8 的实测、代码质量、发布风险、11 个同类项目与验收建议 |
 | 复核跨协议入口的可用性 | [入口与观测复验](../eval/protocol-chain/review/README.zh-CN.md) | SSH 通道差异、灰度采样、错误配置和计数分母 |
@@ -72,7 +83,7 @@ Agent 边界试验使用独立可选服务与账本，不属于管理 API。其�
 | v2.5 历史评估 | [综合评估](research-v2.5/assessment.md)、[功能覆盖](research-v2.5/function-coverage.md)、[厂商与项目对照](research-v2.5/vendor-landscape.md)、[蜜罐指纹审查](research-v2.5/fingerprint-review.md) |
 | 设计参考 | [研究与模块对应](reference-integration.md)、[早期研究](research.md)、[日期化研究记录](research-2026-11-25.md) |
 | 离线行为评测 | [评测器用法与边界](../eval/README.md#offline-scorer)、[行为对照集 v1](../eval/corpus/README.md) |
-| 升级与回退 | [当前试点与 schema 22](recovery-operations.md) · [历史构建从 schema 11 到 12](upgrade-2.10.1.md) |
+| 升级与回退 | [当前试点与 schema 23](recovery-operations.md) · [本机站点升级](site-upgrade.zh-CN.md) · [历史构建从 schema 11 到 12](upgrade-2.10.1.md) |
 | 后续计划 | [下一轮迭代](next-iterations.md) |
 | 可靠性与归档 | [节点 outbox 加密归档](outbox-archive.md)、[早期可靠性 v2.4](reliability-v2.4.md)、[部署验收记录](deploy-acceptance.md)、[验证记录](verification.md) |
 | v2.4 记录 | [发布](release-v2.4.md)、[验收](acceptance-v2.4.md)、[AI 质量](quality-ai-v2.4-review.md)、[生产复核](production-review-v2.4.md) |

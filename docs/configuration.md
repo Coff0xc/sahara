@@ -8,7 +8,7 @@
 
 有些组件不调用统一加载器，而直接用 os.Getenv 读取变量。这类值必须放在进程环境或容器 environment 中；只写 .env 不会使消费者看到这些值。它们列于最后一节。
 
-sahara serve control、sensor、terminal、agent、publicai、gateway、trial 使用 SAHARA_BIND 作为默认 host，空值时为 127.0.0.1；命令行 --host、--port 优先。各角色没有统一端口环境变量：默认分别是 control 9000、sensor TRAP_HTTP_PORT、terminal TRAP_SSH_PORT、agent TRAP_AGENT_PORT、publicai 9084、gateway 9099、trial TRAP_TRIAL_PORT。serve access 有独立 flags，默认 loopback 127.0.0.1:9082，不调用 config.Load。
+sahara serve control、sensor、terminal、agent、publicai、gateway、trial 使用 SAHARA_BIND 作为默认 host，空值时为 127.0.0.1；命令行 --host、--port 优先。各角色没有统一端口环境变量：默认分别是 control 9000、sensor TRAP_HTTP_PORT、terminal TRAP_SSH_PORT、agent TRAP_AGENT_PORT、publicai 9084、gateway 9099、trial TRAP_TRIAL_PORT。已有受管站点的 control、sensor、terminal 可单独使用 `--site` 读取该站点的对应配置。`serve access` 和 `serve aidecoy` 使用独立 flags 与进程环境，默认分别为 127.0.0.1:9082 和 127.0.0.1:9083，不调用 config.Load。
 
 ## 通用身份、密钥与状态目录
 
@@ -18,6 +18,15 @@ sahara serve control、sensor、terminal、agent、publicai、gateway、trial �
 | TRAP_STATE_DIR | data | 目录路径；--state-dir 可覆盖 | SQLite、outbox 等持久状态目录；使用受限持久卷。 |
 | TRAP_ADMIN_TOKEN | 空，control 必须提供 | control 角色要求至少 32 字符，且与同角色其他密钥不同 | 管理 API Bearer，只给管理员。 |
 | TRAP_APPROVER_TOKEN | 空，可选 | 设置时至少 32 字符，且不同于 admin/sensor token | 独立通知审批认证。 |
+| TRAP_REQUIRE_EVIDENCE_APPROVAL | false | bool，control | 为 true 时禁止管理员令牌直接读取五类原始证据和导出会话调查报告。按[双人审批](operator-access.zh-CN.md)创建证据员和审批员。 |
+| TRAP_OPERATOR_OIDC_FILE | 空 | 独立的 TLS 控制中心，现有私有目录下以 `.oidc.json` 结尾的绝对路径 | 可选[组织身份登录](operator-sso.zh-CN.md)。文件含客户端秘密，不能放入发行物。受管回环站点不启用。 |
+| TRAP_REQUIRE_OPERATOR_OIDC | false | `true` 或 `false`，仅独立 HTTPS control；为 true 时须配置上述 OIDC 文件 | 强制人员使用组织登录，停用兼容管理员、审批令牌和本地个人会话的认证路径。服务账号、已登记节点继续使用各自专用接口。 |
+| TRAP_NOTIFICATION_MAIL_FILE | 空 | 独立 control，私有目录内以 `.mail.json` 结尾的绝对路径 | [固定收件人与 SMTP over TLS 中继](notification-mail.zh-CN.md)。不随数据库备份。 |
+| TRAP_NOTIFICATION_HANDOFF_FILE | 空 | 独立 control，私有目录内以 `.handoff.json` 结尾的绝对路径 | [工单与 SOAR 交接](notification-handoff.zh-CN.md)。分别审批并验证接收方签收。 |
+| TRAP_GEOIP_COUNTRY_DB | 空 | 独立 control，私有本地目录下的绝对 `.mmdb` 路径，每库最多 64 MiB | 可选[离线来源归属](offline-source-context.zh-CN.md)。仅按已授权单一来源读取国家或地区代码。 |
+| TRAP_GEOIP_ASN_DB | 空 | 独立 control，另一份私有本地 `.mmdb` 文件的绝对路径，每库最多 64 MiB | 可独立启用，按已授权单一来源读取 ASN 和组织。两个库均不随安装包提供。 |
+| TRAP_SOURCE_INDICATORS_FILE | 空 | 独立 control 下私有 `.indicators.json` 绝对路径，最多 4 MiB、10,000 项 | 单一来源经审计查询[离线 IP 情报](offline-source-context.zh-CN.md)。与国家及 ASN 库分别启用。 |
+| TRAP_SOURCE_INDICATORS_SHA256 | 空 | 64 位小写十六进制，和上一项同时设置 | 对照获准加载的整份文件原始字节。更改要重启中心。缺失、冲突或失效的记录不应用于处置。 |
 | TRAP_SENSOR_TOKEN | 空 | sensor/terminal/agent 角色要求至少 32 字符并与其他所需密钥不同 | 节点到中心认证；优先使用逐节点凭据。 |
 | TRAP_PRIVACY_KEY | 空 | sensor/terminal/agent/control 对应角色要求至少 32 字符且不可与本角色其他密钥复用 | 隐私关联/HMAC 派生用途。 |
 | TRAP_CORRELATION_KEY | 空 | 若设置，至少 32 字符；多节点配置需一致 | 跨节点及协议关联投放凭据。不设置时可能退回 per-node 关联并使链不完整。 |
@@ -47,7 +56,9 @@ Config.RequireSecrets 还会按角色要求 control 具备互不相同的 sensor
 
 | 变量 | 默认 | 格式/范围 | 使用范围和说明 |
 |---|---|---|---|
-| TRAP_HTTP_PORT | 8080 | 整数 1–65535 | HTTP sensor listener。 |
+| TRAP_HTTP_PORT | 8080 | 整数 1–65535 | sensor 的 Web 监听端口。默认 HTTP，选配证书后原端口只接收 HTTPS。 |
+| TRAP_SENSOR_TLS_CERT、TRAP_SENSOR_TLS_KEY | 都为空 | 独立 sensor 使用两个不同的规范绝对路径，PEM 证书链和私钥须成对配置 | 同一入口上的网页、MCP 与本机健康检查一起切换，最低 TLS 1.2。启动时核验私有文件、有效期、证书用途和密钥匹配，失败停止，不回落到 HTTP。 |
+| TRAP_SENSOR_TLS_CA | 空 | 用于验证上述服务端证书的单张自签根 CA，独立 sensor 可选，使用独立的私有 PEM 文件 | 仅配 CA 会被拒绝。该信任根不用于客户端认证，也不改变 `TRAP_CONTROL_CA` 或系统信任。新建受管站点用 `setup --sensor-https` 生成三份专用文件。详见[HTTPS 预检与更新](http-compatibility.zh-CN.md)。 |
 | TRAP_SSH_PORT | 2222 | 整数 1–65535 | SSH terminal listener。 |
 | TRAP_AGENT_PORT | 9090 | 整数 1–65535 | Agent gateway listener。 |
 | TRAP_AGENT_ENABLED | true | bool | 是否启动/允许节点 Agent gateway。该服务默认只接受回环连接，以单独 `agent_outbox` 重放；待发队列与死信各自最多 `TRAP_SPOOL_LIMIT` 行，满载时保留源证据并施加背压；死信详情没有管理 API。 |
@@ -67,10 +78,15 @@ Config.RequireSecrets 还会按角色要求 control 具备互不相同的 sensor
 | TRAP_FTP_PORT | 0，未启用 | 整数 0–65535 | 非零时启用虚拟 FTP 诱饵监听。 |
 | TRAP_MYSQL_PORT | 0，未启用 | 整数 0–65535 | 非零时启用虚拟 MySQL 诱饵监听。 |
 | TRAP_SMTP_PORT | 0，未启用 | 整数 0–65535 | 非零时启用虚拟 SMTP 诱饵监听。 |
+| TRAP_SMTP_STARTTLS_ENABLED | false | 布尔值 | 独立 sensor 的[只读 SMTP STARTTLS](smtp-starttls.zh-CN.md)。需非零 SMTP 端口及通过预检的传感器证书、私钥和 CA。该监听器只汇总拒绝，无登录证据。 |
+| TRAP_TELNET_PORT | 0，未启用 | 整数 0–65535，独立 sensor | 只读 Telnet 合成状态监听。可选用下列模板。 |
+| TRAP_STATUS_PORT | 0，未启用 | 整数 0–65535，独立 sensor | 只读状态服务，启用时必须配置模板。 |
+| TRAP_STATUS_TEMPLATE_FILE | 空 | 私有本机目录下规范绝对 `*.status.json` 路径，需启用 Telnet 或状态端口 | [只读状态模板](status-template-v2/README.zh-CN.md)及离线编辑器。 |
 | TRAP_PUBLICAI_LATENCY_MS | 0 | 整数 0–15000 | publicai 合成响应延迟中位数设置；0 不额外增加该延迟。 |
+| TRAP_PUBLICAI_OLLAMA | false | bool，publicai | 开启[回环 Ollama 兼容接口](ollama-compatibility.zh-CN.md)，复用合成场景与请求预算。 |
 | TRAP_NARRATIVE_PROFILE | 空 | 空或 ops-portal | 受限叙事 profile 名；代码只允许列出的值。 |
 
-HTTP、SSH、Agent、Trial 四个主应用端口必须两两不同。非零 Redis/FTP/MySQL/SMTP 诱饵端口也必须与其他监听不冲突。Compose 发布到宿主的端口可能另有值，应和容器内监听端口分开检查。
+HTTP、SSH、Agent、Trial 四个主应用端口必须两两不同。非零 Redis、FTP、MySQL、SMTP、Telnet 和状态服务诱饵端口也必须与其他监听不冲突。Compose 发布到宿主的端口可能另有值，应和容器内监听端口分开检查。
 
 ## Trial 服务
 
@@ -87,12 +103,14 @@ Trial 使用审计密钥保护账本/报告；独立协议和运维流程见 [Tr
 | 变量 | 默认 | 格式/范围 | 使用范围和说明 |
 |---|---|---|---|
 | TRAP_RETENTION_DAYS | 7 | 整数 1–365 | 中心事件保留天数。 |
+| TRAP_RETENTION_ARCHIVE_REQUIRED | false | bool，control | 启用后停用中心自动清理。受管站点和未配对的独立中心需按[归档先行维护](storage-operations.zh-CN.md)定期停机创建并核验对应归档，再清理到期中心记录。 |
+| TRAP_PILOT_COUNTERS | false | bool，control | [拆分站点观测试点](pilot-acceptance.zh-CN.md)可选择启用。中心通过既有心跳协商，由已登记的 HTTP、SSH 角色附加持久队列拒收计数和起算时间，受保护的健康接口同时报告中心版本、架构版本和节点登记版本。旧节点缺少持久计数时按未知处理。 |
 | TRAP_MAX_EVENTS | 100000 | 整数 100–10000000 | 中心事件容量；满时会拒绝新事件。 |
 | TRAP_SPOOL_LIMIT | 10000 | 整数 10–100000 | 节点本地交付队列容量，多个组件各自使用配置值；Agent 待发队列和死信分别受此上限约束。增大前评估磁盘和恢复耗时。 |
 | TRAP_SSH_LIFECYCLE_MAX_EVENTS | 100000 | 整数 3–10000000 | 中心 SSH lifecycle 全局容量。 |
 | TRAP_SSH_LIFECYCLE_MAX_EVENTS_PER_NODE | 100000 | 整数 3 到全局容量，且不能超过全局值 | 单节点 SSH lifecycle 容量。 |
 | TRAP_REQUESTS_PER_MINUTE | 120 | 整数 1–10000 | 基准请求限流；仍受路径/节点限流和并发闸门约束。 |
-| TRAP_MINIMUM_DISK_MB | 64 | 整数；Config.Validate 未设置边界 | control readyz 最低磁盘剩余阈值，单位按 MiB 计算。设置正值并留恢复空间。 |
+| TRAP_MINIMUM_DISK_MB | 64 | 非负整数，换算字节后须在 int64 范围内 | control readyz 最低磁盘剩余阈值，单位按 MiB 计算。使用[存储巡检](storage-operations.zh-CN.md)提前检查容量并预留恢复空间。 |
 | TRAP_SSH_CONNECTIONS | 64 | 整数 1–1024 | SSH 并发连接上限。 |
 | TRAP_SSH_IDLE_SECONDS | 300 | 整数，至少 1 | SSH idle 超时秒。 |
 | TRAP_SSH_SESSION_SECONDS | 1800 | 整数，至少 1 | SSH session 超时秒。 |

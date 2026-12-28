@@ -33,7 +33,7 @@
 | `accepted`、`active`、`rejected` | TCP 接入累计数、当前活动连接数、连接容量或策略拒绝次数。已接入后才拒绝的连接也计入接入累计。 |
 | `commands`、`refused` | 完成基本分帧和策略检查的命令数，以及本地协议拒绝数。MySQL 在首条命令前处理问候，因此存在零命令但有拒绝或登录记录的连接。 |
 | `limited`、`malformed`、`timed_out`、`io_errors` | 因协议预算、帧错误、截止时间、其他读写错误而结束的交互。与普通命令拒绝分别统计。 |
-| `login_records` | Redis、FTP、MySQL、SMTP 的既有合成登录观察路径。只有这四项使用下文的登录记录结果。普通只读操作不会创建登录事件。 |
+| `login_records` | v1 表示 Redis、FTP、MySQL、SMTP 这四类协议有登录计数字段。普通只读操作不创建登录事件。单独开启 [SMTP STARTTLS](smtp-starttls.zh-CN.md) 后认证拒绝只计汇总，登录记录列保持零。TLS 升级结果仅在本机 `lure_protocols.smtp_starttls` 查看。 |
 | `catalog`、`negotiations` | Telnet 和状态服务的只读目录能力。协商次数仅适用于 Telnet。 |
 | `help`、`status`、`list`、`show`、`version`、`quit` | 只读查询分类。这里的 `version` 是版本查询次数，未包含模板版本值。 |
 | `navigation`、`phase`、`next`、`prev`、`boundary` | 是否支持有限状态导航、阶段查询、前进、后退、触及边界。边界拒绝也计入 `refused`，不能再相加。 |

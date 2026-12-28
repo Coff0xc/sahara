@@ -32,7 +32,7 @@ SSH 传输采用 Go `golang.org/x/crypto/ssh`，自有 `Shell` / `VirtualTree` �
 
 每条观测带 UUID event_id；相同 ID 重试返回已有响应，内容或身份冲突被拒绝。会话以 sensor_id 和探针生成的 session_key 关联。状态为 observed → probing → engaged → canary；会话专属收据不能跨会话复用。
 
-可选 MCP `/mcp` 与 HTTP 共用探针身份和可靠交付管道，使用 HMAC 签名、绑定节点及源地址、有效期 30 分钟的随机会话标识；普通 Web 与 MCP 会话分开。四种工具映射到已有目标和状态机，工具参数仅参与输入散列与离线信号提取，不写入证据摘要。默认关闭，节点独立启用。原生 JSON 响应模式的协议范围、错误和回退见 [MCP 入口](mcp.md)。
+可选 MCP `/mcp` 与 HTTP 共用探针身份和可靠交付管道，使用 HMAC 签名、绑定节点及源地址、有效期 30 分钟的随机会话标识。普通 Web 与 MCP 会话分开。四种工具映射到已有目标和状态机，工具参数仅参与输入散列与离线信号提取，不写入证据摘要。默认关闭，节点独立启用。有状态 2025-11-25 入口的 JSON、只读 POST SSE 和受限资源订阅 GET SSE 见 [MCP 入口](mcp.md)与[兼容范围](mcp-compatibility.zh-CN.md)。独立 [`/mcp/readonly`](mcp-readonly.zh-CN.md) 采用 2026-07-28 的无状态合成目录与订阅契约。
 
 节点保存来源 IP、观察时间、输入 SHA-256、受限脱敏摘要及 URL 主机线索，用每节点 Fernet 密钥加密后进入 SQLite outbox。中心核对证据的事件、协议和节点身份，并基于源地址计算中心 HMAC 进行跨节点关联。SSH 用户名/密码和 HTTP Authorization/Cookie 不采集；HTTP 表单正文不保存。任意命令或路径的脱敏不能保证完全去除敏感信息，故证据仍受加密、鉴权和审计保护。
 

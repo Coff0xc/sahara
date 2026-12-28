@@ -2,15 +2,23 @@
 
 本文依据当前 Go 路由与 handler 整理控制端接口，版本基线为 `2.14.0-dev`。路由注册见 internal/control/server.go。额外路由实现在 source_rules.go、ssh_lifecycle.go、operations.go、aidecoy.go、scenario_deployments.go。请求字段和响应语义以当前源码为准，不构成长期兼容承诺。
 
-Schema 12 增加了场景期望部署与节点加载报告表。管理员可以通过 API 按已登记节点分配版本/摘要；管理台“场景部署”页提供只读 desired/reported/applied/lifecycle 状态和刷新。UI 不提供分配、撤销或清理写操作，`verified` 仍不可用。
+控制库 23 新增案件分派、分派历史和原始证据审批。管理台现支持[场景预览、发布、分配、撤销与清理](scenario-management.zh-CN.md)。中心登记期望版本，实际应用仍需按节点报告与业务操作核对。
+
+| 管理流程 | 主要入口及契约 |
+| --- | --- |
+| 人员、登录及证据审批 | [会话与授权 API](operator-access.zh-CN.md) · [组织登录](operator-sso.zh-CN.md) |
+| 批量接入 | `POST /api/v1/fleet/prepare`、`status`、`activate`，见[设备交付](fleet.zh-CN.md) |
+| 调查协作 | [案件队列](case-queue.zh-CN.md) · [脱敏搜索](event-search.zh-CN.md) · [SSH 回放](terminal-replay.zh-CN.md) · [离线来源](offline-source-context.zh-CN.md) |
+| 运营 | [运营报告](operations-reports.zh-CN.md) · [告警配置与预览](notification-policy.zh-CN.md) · [邮件](notification-mail.zh-CN.md) · [签收](notification-handoff.zh-CN.md) |
 
 本文仅涵盖控制端的 /api/v1、/internal/v1、健康检查和指标接口。Agent boundary trial 使用独立服务，见 [试验协议 v1](trial-protocol-v1.md)；原生 MCP 是探针端 /mcp，见 [MCP 文档](mcp.md)；OpenAI-compatible AI decoy 是探针端业务 API，见 [AI 诱饵说明](ai-decoy-v2.4.md)。这些接口不属于本页管理 API。
 
 ## 认证与边界
 
-- GET /healthz、GET /readyz 不要求 Bearer。healthz 只表示进程可响应；readyz 还检查 SQLite 查询和状态目录剩余空间。探活成功不证明节点或业务功能已经验证。
-- /api/v1 管理接口要求 Authorization: Bearer <TRAP_ADMIN_TOKEN>，但审批端点使用独立 approver token。缺失或错误管理员 token 返回 401 unauthorized 和 WWW-Authenticate: Bearer。应通过 TLS 管理入口或受保护的本机通道访问；部署边界见 [架构说明](architecture.md)。
-- /api/v1/approvals 及其子路由使用 TRAP_APPROVER_TOKEN。未配置返回 503 approver_not_configured；普通管理员 Bearer 不能代替审批身份。
+- `GET /healthz` 和 `GET /readyz` 无需令牌。前者验证进程响应，后者检查主库存储、已配置的恢复副本与磁盘空间。探针不写测试事件。就绪时仍可能因配额、身份或策略拒收。
+- `/api/v1` 管理路由使用兼容管理员令牌或已授权角色的短期个人会话。具名组织管理员与兼容管理员令牌的取证权限不同。开启严格审批时须由具名证据员完成逐对象申请和独立审批。开启 `TRAP_REQUIRE_OPERATOR_OIDC` 后，人员管理与审批接口要求组织会话，兼容管理员及审批令牌停用。缺少或错误身份返回 401，角色不允许的操作返回 403。应通过 TLS 或受保护的本机通道访问。见[架构说明](architecture.md)和[权限矩阵](operator-access.zh-CN.md)。
+- 通知审批支持具名 `approver` 会话，并在允许旧认证的部署兼容 `TRAP_APPROVER_TOKEN`。使用旧认证路径且未配置令牌时返回 `503 approver_not_configured`。`/api/v1/approvals/evidence` 及其子路由只接受具名审批员会话。普通管理员令牌不能代替审批身份。
+- [服务账号](service-accounts.zh-CN.md)仅在对应的 GET 集成接口有效。可传单个 `X-Sahara-Service-Role` 指定 `monitor` 或 `siem`，要求服务账号验证并检查响应同名头。指定后不再接受管理员或人员会话，重复或不匹配的头返回 401。
 - /internal/v1 使用已登记节点的 Bearer token。身份由凭据映射确定，handler 会核对节点所有权。旧式共享 token 仅在显式兼容配置启用时供部分请求使用，生产节点应采用逐节点凭据。不要对浏览器或普通管理员客户端开放内部接口。
 - JSON 写请求需要 Content-Type: application/json，拒绝未知字段、重复 key、非法 UTF-8 以及额外尾随 JSON 值。多数管理文档请求上限 16 KiB，节点事件上限 512 KiB；实际大小由 handler 使用的解码器决定。
 - 有界并发与限流可能返回 503 concurrency_limit 或 429 rate_limited（带 Retry-After）。统一错误格式为 {"detail":{"code":"..."}}；默认响应带 Cache-Control: no-store。
@@ -20,10 +28,12 @@ Schema 12 增加了场景期望部署与节点加载报告表。管理员可以�
 | 方法与路径 | 认证 | 用途 |
 |---|---|---|
 | GET /healthz | 无 | 进程活性，返回 status=ok。 |
-| GET /readyz | 无 | 检查数据库和磁盘余量；失败为 503 storage_unavailable 或 503 disk_pressure。 |
+| GET /readyz | 无 | 主库和计数可读、已配置的恢复副本可用、各卷可用空间达标时返回 200。失败返回 503，原因有 `storage_unavailable`、`replica_unavailable` 和 `disk_pressure`。 |
 | GET /、GET /assets/... | 静态文件 | 内嵌管理台 HTML/资源，不是数据 API。公网场景可再加外层 HTTPS 门禁。 |
-| GET /api/v1/events/siem | 管理员 | 带版本的 ECS 事件增量页。支持稳定游标、脱敏字段及留存缺口。见 [SIEM 导出](siem-export.md)。 |
-| GET /metrics | 管理员 | Prometheus 文本指标：留存计数、认证/限流/存储失败、节点在线/待发、SSH 生命周期容量与通知队列等。不是持久审计导出。 |
+| GET /api/v1/events/siem | 管理员或 `siem` 服务账号 | 带版本的 ECS 事件增量页。支持稳定游标、脱敏字段及留存缺口。见 [SIEM 导出](siem-export.md)。 |
+| GET /metrics | 管理员或 `monitor` 服务账号 | Prometheus 文本指标覆盖留存计数、认证及存储失败、节点在线与待发、SSH 生命周期容量和通知队列等。不能代替持久审计。 |
+| GET /api/v1/health | 管理员、审计员或 `monitor` 服务账号 | [受保护的健康诊断](health-operations.zh-CN.md)。HTTP 200 时仍需检查 `storage.ready` 和 `readings`，`readings=null` 表示诊断不完整。 |
+| GET /api/v1/reports/operations | 管理员或审计员 | [运营报告](operations-reports.zh-CN.md)支持滚动天数、完整日历周期及上期对照，可取 JSON 或 HTML。须先写入读取审计。需要独立签名清单时使用该手册中的离线命令。 |
 
 ## 会话、调查与导出
 
@@ -34,12 +44,13 @@ Schema 12 增加了场景期望部署与节点加载报告表。管理员可以�
 | 方法与路径 | 用途、主要参数与边界 |
 |---|---|
 | GET /api/v1/overview | 总览、runtime status、模型调用计数。配置状态不等于部署版本确认。 |
-| GET /api/v1/sessions | 会话摘要。limit 默认 50，范围 1–200；offset 默认 0，范围 0–10000。可用 classification=unknown|automation|suspected_agent、node_id、source_filter=all|exclude|only 筛选；来源过滤在分页前执行。 |
+| GET /api/v1/sessions | 会话摘要。limit 默认 50，范围 1–200；offset 默认 0，范围 0–10000。可用 `classification`（`unknown`、`automation` 或 `suspected_agent`）、`node_id`、`source_filter`（`all`、`exclude` 或 `only`）筛选；来源过滤在分页前执行。 |
 | GET /api/v1/sessions/{session_id} | 单会话/事件页；after 序号游标默认 0，允许 0–1,000,000,000。 |
 | GET /api/v1/sessions/{session_id}/analysis | 规则型调查结果与依据，不直接返回解密证据，不确认 AI 身份。 |
-| POST /api/v1/sessions/{session_id}/source-identity | 审计后解密最多八个代表来源地址，并绑定节点、sensor、protocol、event、序号和时间；完整性校验失败整体返回 503 evidence_integrity_failed。 |
-| POST /api/v1/sessions/{session_id}/evidence?after=N | 按序号游标获取受控原始证据；审计解密读取。响应按敏感取证材料保护。 |
-| POST /api/v1/sessions/{session_id}/report?after=N&through=M | 下载调查包 JSON；包含的受限证据/IOC 可能敏感，需限制存储与传递。 |
+| POST /api/v1/sessions/{session_id}/source-identity | 兼容管理员令牌须允许旧取证路径，具名证据员须获得对应会话的取证授权。审计后解密最多八个代表来源地址，并绑定节点、sensor、protocol、event、序号和时间；完整性校验失败整体返回 503 evidence_integrity_failed。 |
+| POST /api/v1/sessions/{session_id}/source-identity?context=offline | [离线来源查询](offline-source-context.zh-CN.md)沿用同一会话的证据读取权限与审计要求。启用时正文只接受代表事件 `event_id`，仅核对该会话当前唯一可确认来源。 |
+| POST /api/v1/sessions/{session_id}/evidence?after=N | 具名证据员按对象审批，或使用获准的旧取证路径，按序号游标获取受控原始证据；审计解密读取。响应按敏感取证材料保护。 |
+| POST /api/v1/sessions/{session_id}/report?after=N&through=M | 仅兼容管理员令牌可下载含受限证据的调查包 JSON。启用严格审批或强制组织登录后应按对象申请读取，此整包入口关闭。 |
 | POST /api/v1/sessions/{session_id}/containment | 以 JSON ttl_seconds 下发本探针来源封禁，允许 60–86400 秒；成功只表示中心保存了指令，不表示节点已经执行。 |
 | DELETE /api/v1/sessions/{session_id}/containment | 撤销该会话设置的封禁指令；不修改业务网或第三方防火墙。 |
 | GET /api/v1/events/{event_id}/chain | 由登录事件查询凭据使用链摘要；无链时 404 event_not_found。 |
@@ -65,9 +76,9 @@ curl --fail --silent --show-error \
 
 | 方法与路径 | 用途和写入要求 |
 |---|---|
-| GET /api/v1/alerts?status=...&source_filter=...&limit=N&offset=N | 告警列表；status 为空或 open|acknowledged|closed。limit 默认 50、1–200；offset 默认 0、0–10000。 |
+| GET /api/v1/alerts?status=...&source_filter=...&limit=N&offset=N | 告警列表；`status` 为空或 `open`、`acknowledged`、`closed`。limit 默认 50、1–200；offset 默认 0、0–10000。 |
 | PATCH /api/v1/alerts/{alert_id} | 校验后更新告警状态、处理字段等；状态冲突为 409 record_conflict。 |
-| GET /api/v1/policy、PUT /api/v1/policy | 读取/更改全局策略。PUT 字段包括 expected_version、mode、challenge_enabled、sample_percent、ttl_seconds 和可选 narrative_profile。mode 为 observe|adaptive|paused；TTL 60–86400 秒、sample 0–100。并发版本不符返回 409 policy_version_conflict。 |
+| GET /api/v1/policy、PUT /api/v1/policy | 读取/更改全局策略。PUT 字段包括 expected_version、mode、challenge_enabled、sample_percent、ttl_seconds 和可选 narrative_profile。`mode` 可选 `observe`、`adaptive` 或 `paused`。TTL 60–86400 秒、sample 0–100。并发版本不符返回 409 policy_version_conflict。 |
 | GET /api/v1/nodes、POST /api/v1/nodes | 列出或注册节点；创建体为 id、label、control_url。成功时一次性返回 provisioning/节点凭据材料，立即安全保存；列表不再返回明文 token。 |
 | POST /api/v1/nodes/{node_id}/credentials | JSON body 带 expected_version 轮换节点凭据；成功响应含新的一次性 provisioning 材料。 |
 | DELETE /api/v1/nodes/{node_id}/credentials?expected_version=N | 版本匹配时撤销节点凭据。 |
@@ -99,7 +110,7 @@ curl --fail-with-body -X PUT 'https://control.example/api/v1/policy' \
 |---|---|
 | GET /api/v1/gateway/rules、POST /api/v1/gateway/rules、DELETE /api/v1/gateway/rules/{id} | 管理网关规则；保存体含规则字段与 expected_updated，版本冲突返回 409 version_conflict。删除不存在项返回 404。 |
 | GET /api/v1/gateway/decisions?limit=N | 最近决策，limit 默认 200、范围 1–1000；没有 offset 游标。 |
-| GET /api/v1/source-rules?status=active|all&limit=N&offset=N | 来源规则列表，limit 默认 50、范围 1–200；offset 默认 0、范围 0–10000。 |
+| GET /api/v1/source-rules?status=...&limit=N&offset=N | 来源规则列表，`status` 可选 `active`、`all`。limit 默认 50、范围 1–200；offset 默认 0、范围 0–10000。 |
 | GET /api/v1/sessions/{session_id}/source-rules | 单会话来源规则状态、抑制状态和未知来源事件数。 |
 | PUT /api/v1/sessions/{session_id}/source-rules/{source_ref} | 为在会话中已观察来源创建/更新规则；JSON 提供 reason、ttl_seconds、expected_version。 |
 | DELETE /api/v1/source-rules/{source_ref}?expected_version=N | 撤销指定版本并保留历史；未观察来源或 CAS 冲突为 409 source_not_observed/source_rule_version_conflict。 |
@@ -113,7 +124,7 @@ curl --fail-with-body -X PUT 'https://control.example/api/v1/policy' \
 | GET /api/v1/ssh-connections?node_id=...&source_filter=...&limit=N&offset=N | SSH lifecycle 列表；limit 默认 50、范围 1–200；offset 默认 0、范围 0–10000。 |
 | POST /api/v1/ssh-connections/{connection_id}/evidence | 审计并解密连接阶段证据，校验 event/节点/sensor/protocol/来源绑定；完整性错误为 503 evidence_integrity_failed。 |
 | GET /api/v1/agent-baselines、PUT /api/v1/agent-baselines/{agent_id}、PUT /api/v1/agent-baselines/refs/{agent_ref} | 列出或更新节点 Agent 基线；body 含 node_id、基线限制字段和 expected_version。冲突为 409 agent_baseline_conflict。 |
-| GET /api/v1/agent-events?node_id=...&decision=...&limit=N&offset=N | Agent 动作评估列表；decision 为 observed|review|contain_recommended；limit 默认 50、1–200；offset 默认 0、0–100000。 |
+| GET /api/v1/agent-events?node_id=...&decision=...&limit=N&offset=N | Agent 动作评估列表；`decision` 可选 `observed`、`review` 或 `contain_recommended`。limit 默认 50、1–200；offset 默认 0、0–100000。 |
 | POST /api/v1/agent-events/{event_id}/evidence | 审计后解密并返回绑定校验的 Agent 观测。 |
 | GET /api/v1/ai-decoy | AI-decoy 配置状态、容量警告与最近最多 100 条脱敏事件；脱敏列表省去来源 IP、摘录和 User-Agent。deployment_confirmation 固定为 unknown。 |
 | POST /api/v1/ai-decoy/events/{event_id}/evidence | 审计后读取单条 AI-decoy 原始 journal 事件。 |
@@ -128,13 +139,16 @@ curl --fail-with-body -X PUT 'https://control.example/api/v1/policy' \
 | POST /api/v1/decoys/{id}/{action}（action=rotate 或 revoke）、DELETE /api/v1/decoys/{id} | 管理员 | 生命周期变更；JSON body 要有当前 expected_version。 |
 | GET /api/v1/decoys/{id}/hits、PUT /api/v1/decoy-hits/{id} | 管理员 | 查询命中，并将 disposition 标记为 benign、malicious 或 unknown。 |
 | PUT /api/v1/decoys/{id}/publication | 管理员 | body 含 discoverable 布尔值和 expected_version。 |
-| GET /api/v1/connectors、PUT /api/v1/connectors/{id}、POST /api/v1/connectors/{id}/revoke | 管理员 | 查看/保存/撤销通知连接器；受输入校验与允许 CIDR 策略限制。 |
-| GET /api/v1/deliveries、POST /api/v1/deliveries/{id}/{action}（action=replay 或 cancel） | 管理员 | 查看队列、聚合事件数 `event_count`、统计、重放或取消。写调用成功不表示目标系统已经接收。 |
-| GET /api/v1/approvals、POST /api/v1/approvals/connectors/{id}/{action}（action=approve 或 reject） | 审批 token | 查询待审批并批准/拒绝连接器操作。 |
-| POST /api/v1/approvals/deliveries/{id}/{action}（action=replay 或 reject） | 审批 token | 批准/拒绝通知重放。 |
-| GET /api/v1/audit | 管理员 | 校验 HMAC 审计链并返回审计条目；属于敏感元数据读取。 |
+| POST /api/v1/connectors/preview | 管理员 | 只接收通知策略，用合成事件生成预览并审计。无投递和外部请求。 |
+| GET /api/v1/connectors、PUT /api/v1/connectors/{id}、POST /api/v1/connectors/{id}/revoke | 管理员 | 查看、保存或撤销通知连接器。创建时 `expected_version` 为 0，更新及撤销使用当前版本。保存后需独立审批。 |
+| GET /api/v1/deliveries、POST /api/v1/deliveries/{id}/{action}（action=replay 或 cancel） | 管理员 | 查看投递及聚合事件数 `event_count`，申请重放或取消。重放要另行审批。接口成功不表示目标系统已经接收。 |
+| GET /api/v1/approvals、POST /api/v1/approvals/connectors/{id}/{action}（action=approve 或 reject） | 具名审批员或旧审批令牌 | 查看待审连接器与重放申请。批准或拒绝连接器时提交当前 `expected_version`。 |
+| POST /api/v1/approvals/deliveries/{id}/{action}（action=replay 或 reject） | 具名审批员或旧审批令牌 | 批准或拒绝通知重放。 |
+| GET /api/v1/audit | 管理员或审计员 | 同一快照中核验完整 HMAC 审计链并返回当页敏感元数据。无参数时只返回 `valid` 及最多 100 条 `items`。带筛选或分页时另有链头和可选 `next_before`，见[审计查询](operator-access.zh-CN.md)。 |
 
-decoys、connectors、deliveries 当前没有统一 limit/offset 参数，不能假定支持分页。运营容量错误可能为 503 operation_capacity，状态冲突为 409 operation_conflict。连接器保存时要求 HTTPS URL 和 32–256 字符 secret；连接器目标受 DNS/IP allow policy 限制，保存后进入待审批状态。通知相关能力边界见 [产品能力说明](product-capabilities.md)。告警通知的容量、去重及失败恢复见 [SIEM 与通知运维](siem-export.md)。
+`decoys` 和 `connectors` 列表没有通用分页。`GET /api/v1/deliveries` 无参数时返回最多 200 条 `items` 和全局 `counts`。带 `status`、`limit` 或 `cursor` 时另有 `next_cursor`。例如 `?status=dead_letter&limit=50` 可查死信，单页 1 至 200 条。下一页原样传回游标并保持同一状态筛选，空游标表示结束。按更新时间降序、同时间按 ID 升序浏览实时队列，状态变化可能影响后续页。运营容量错误可能为 `503 operation_capacity`，状态冲突为 `409 operation_conflict`。
+
+[通知策略](notification-policy.zh-CN.md)按模板校验。通用 Webhook 和 Teams 卡片网关要求 HTTPS 地址及 32 至 256 字节的 `secret`。Slack 使用专用 HTTPS 地址，`secret` 留空。[企业微信](notification-wecom.zh-CN.md)只在 `secret` 传机器人 key，`url` 留空。[邮件](notification-mail.zh-CN.md)与[工单或 SOAR 交接](notification-handoff.zh-CN.md)分别引用中心的 `mail_profile` 和 `handoff_profile`，不提交地址或密钥。通知目标受相应的出口策略约束。容量、去重及失败恢复见 [SIEM 与通知运维](siem-export.md)。
 
 ## 节点内部 API
 
@@ -147,7 +161,7 @@ decoys、connectors、deliveries 当前没有统一 limit/offset 参数，不能
 | GET /internal/v1/policy | 节点拉取自身有效策略。 |
 | GET /internal/v1/directives | 节点拉取作用于自身的处置指令。 |
 | POST /internal/v1/agent-actions | 登记节点报告 Agent 动作并取得受限仿真回复/风险判断；legacy token 返回 403 registered_node_required。 |
-| POST /internal/v1/delivery | 节点回报通知交付状态，只允许回报属于该节点的任务。 |
+| POST /internal/v1/delivery | 已登记节点回报本节点受管诱饵命中的 `event_id` 和 `delivery_state`（`write_attempted` 或 `write_succeeded`）。成功返回 202 和 `updated`。这只记录写入状态，不能证明客户端已读或告警通知已签收。 |
 
 错误包括 401 unauthorized、403 node_identity_mismatch/registered_node_required、409 资源或事件冲突、422 validation_failed、429 rate_limited、503 capacity_reached/storage_unavailable。429/503 不应直接被解释成事件未接纳；调用方要按事件 ID 和对应重试契约处理。
 
@@ -172,15 +186,15 @@ CAS 字段因资源而异：策略、节点凭据/密钥、诱饵、Agent baseli
 
 v2.12.0 开发版在会话分析、调查包、事件导出和告警列表中提供 `permission_risk`。新告警通知附带同一判定。版本 `permission-risk-v1` 记录等级、处置优先级、原因、证据事件及可核实的操作结果。只有中心确认的越权写入拒绝且业务状态未改变才进入高优先级。诊断回执和只读完成保留行为证据，匿名操作者保持未知。旧字段 `classification` 和告警 `severity` 继续用于兼容查询，缺少新版判定的旧告警显示历史来源。
 
-数据库升级到 schema 14，增加事件与告警判定表。升级前应备份数据和保留审计配置，回退须恢复升级前备份。
+历史版本在 schema 14 增加事件与告警判定表。当前控制库采用 schema 23。升级前应备份数据和保留审计配置，回退须恢复升级前备份。
 
 ### Workflow investigation workspace
 
-`GET /api/v1/workflow-timeline` requires the center administrator token. The response contains up to 20 task summaries, the retained scenario versions and `has_more`. The optional `offset`, `stage`, `risk`, `version` and `gap` filters run before pagination. Stages include `selection`, `revision`, `issuance`, `redemption`, `receipt` and `denial`. Risk levels are `low`, `medium`, `high` and `unknown`. The gap filter accepts `any`, `none`, `retention_gap`, `origin_unavailable` and `retained_destination_missing`.
+`GET /api/v1/workflow-timeline` accepts the center administrator token or an authorized analyst or evidence operator session. The response contains up to 20 task summaries, the retained scenario versions and `has_more`. The optional `offset`, `stage`, `risk`, `version` and `gap` filters run before pagination. Stages include `selection`, `revision`, `issuance`, `redemption`, `receipt` and `denial`. Risk levels are `low`, `medium`, `high` and `unknown`. The gap filter accepts `any`, `none`, `retention_gap`, `origin_unavailable` and `retained_destination_missing`.
 
 `GET /api/v1/sessions/{id}/analysis` provides retained task events, event and session identifiers, sensor identity, permission-risk rule version and scenario version where available. A verified edge requires retained issuance and redemption records. A shared-source session appears as a weak association and never supplies an upstream event. The signed investigation report preserves this provenance and rule version. The workspace downloads the original signed response only while the originating view remains active. Verify the report with `sahara verify-report` and the original center audit configuration.
 
-The current development branch uses schema 22. It reconciles two earlier schema 19 layouts and retains event-level credential links, workflow summary revisions, signed cases and optional control replica pairing. Schema 17 introduces the retained ECS sequence and schema 18 adds notification grouping, rate accounting and delivery measurements. For the tested return to schema 15, use the [verified terminal export](recovery-operations.md) after quiescing all writers. The v2.14 milestone introduced schema 16 and retained risk-assessment coverage under `overview.coverage`. The v2.13 development build advances the database to schema 15 for immutable workflow releases. Use the matching version to open an upgraded database. Scenario rollback changes the assigned revision and is separate from database restore.
+The current development tree uses schema 23 for case assignments, assignment history and evidence access requests. It reconciles two earlier schema 19 layouts and retains event-level credential links, workflow summary revisions, signed cases and optional control replica pairing. Schema 17 introduces the retained ECS sequence and schema 18 adds notification grouping, rate accounting and delivery measurements. The historical schema 15 rollback rehearsal is recorded in the [recovery guide](recovery-operations.md). For the current build, observe the verified export's applicability and rehearse the intended rollback after quiescing all writers. The v2.14 milestone introduced schema 16 and retained risk-assessment coverage under `overview.coverage`. The v2.13 development build advances the database to schema 15 for immutable workflow releases. Use the matching version to open an upgraded database. Scenario rollback changes the assigned revision and is separate from database restore.
 
 ## 凭据调查与记录状态
 

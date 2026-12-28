@@ -17,6 +17,11 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ### v2.14.0 development
 
+- Add local site setup, offline preflight, scoped monitoring and SIEM accounts, verified control checkpoints and an optional rehearsal receipt.
+- Check Windows file and directory permissions for control state, replica storage and collector queues. Add native Windows and macOS CI jobs.
+- Show storage, queue coverage, retention, certificate and capacity diagnostics. Filter and page through delivery failures in the console.
+- Extend synthetic HTTP asset handling, virtual SSH file reading, MCP resources, prompts and session termination, and synthetic model details and response streaming.
+
 - Preregister independent protocol comparisons and add signed outcome scoring plus bilingual analyst trial materials.
 - Split metrics from the overview and maintain normal event and dashboard counts transactionally in schema 16.
 - Publish collector queue and capacity telemetry and add reproducible synthetic load and recovery checks.

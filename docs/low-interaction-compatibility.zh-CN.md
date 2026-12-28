@@ -18,11 +18,11 @@ Redis、MySQL、FTP、SMTP 是 HTTP 传感器内的四个可选 TCP 监听器。
 | 协议 | 可用操作 | 拒绝及边界 |
 | --- | --- | --- |
 | Redis | 行命令与 RESP 数组。支持 HELLO 2/3、PING、QUIT、CLIENT SETINFO 的库名和版本、INFO server、SELECT 0、DBSIZE 和下文的固定只读目录。原 `demo:status` 仍为 `ready` | 每连接最多一次独立 AUTH，只有有效的既有合成标记匹配时返回成功，权限始终只读。未匹配即结束会话。修改、其他数据库及未支持命令返回错误 |
-| MySQL | 协议 4.1，用户名仅 `demo`，认证数据长度必须为零，不指定数据库。支持 COM_PING、COM_QUIT、COM_QUERY。固定查询为 `SELECT 1`、`SELECT VERSION()`、`SELECT DATABASE()` 和 `SHOW DATABASES`，分别返回 1、合成版本、NULL 和 demo | 仅接受约定长度的无密码握手，不读取其他认证负载，不支持连接属性、TLS、认证切换、预处理或事务。非访客握手拒绝后断开。非白名单命令返回 1290，连接仍可使用。没有 SQL 引擎 |
+| MySQL | 协议 4.1，用户名仅 `demo`，认证数据长度必须为零。连接可不选库或选择固定 `demo` 库，另有选库、探活、重置和关闭命令。固定文本查询可读取工单、工位两张合成表的目录、列定义、行数和有界分页，保留 SQL NULL 与空字符串的区别。完整范围见[MySQL 合成只读目录](mysql-compatibility.zh-CN.md) | 仅接受约定的无密码握手，不读取其他认证负载，不支持连接属性、TLS、认证切换、预处理或事务。非访客握手拒绝后断开。未选库、未知库和未支持命令分别返回相应的错误，按协议状态允许后续合法读取。没有通用 SQL 引擎 |
 | FTP | 控制通道支持 FEAT、OPTS UTF8 ON、HELP、SYST、NOOP、QUIT。发送 `USER anonymous` 后直接返回 230，支持 TYPE A/I、PWD、CWD、CDUP，目录仅有 `/` 和 `/public`，会话之间彼此独立 | 禁用 PASS 和其他账号。没有数据通道，不接受主动或被动传输，不提供目录列表、上传、下载或宿主机文件访问 |
-| SMTP | HELO、EHLO、HELP、NOOP、RSET、QUIT。EHLO 仅声明 HELP | 不宣告 AUTH 或 STARTTLS。拒绝发件及收件操作。AUTH、DATA、BDAT 立即拒绝并结束会话，不切入认证或正文读取状态，不排队或转发邮件 |
+| SMTP | HELO、EHLO、HELP、NOOP、RSET、QUIT。默认 EHLO 仅声明 HELP，独立传感器可额外启用 [STARTTLS](smtp-starttls.zh-CN.md) | 不宣告 AUTH。拒绝发件及收件操作。AUTH、DATA、BDAT 立即拒绝并结束会话，不切入认证或正文读取状态，不排队或转发邮件 |
 
-会话上限为所有附属协议合计 64 个。每条连接从建立起最多 8 秒、最多处理 32 条命令，达到任一上限即关闭。文本行须以 CRLF 结束、含结束符不超过 512 字节。RESP 数组最多 16 项，每个值最多 512 字节，整个请求最多 8192 字节。MySQL 单包负载最多 8192 字节，校验序号。畸形或超限帧结束连接，回复错误以协议状态及链路允许为限。以上协议均不提供 TLS。
+会话上限为所有附属协议合计 64 个。每条连接从建立起最多 8 秒、最多处理 32 条命令，达到任一上限即关闭。文本行须以 CRLF 结束、含结束符不超过 512 字节。RESP 数组最多 16 项，每个值最多 512 字节，整个请求最多 8192 字节。MySQL 单包负载最多 8192 字节，校验序号。畸形或超限帧结束连接，回复错误以协议状态及链路允许为限。仅 SMTP 可选 STARTTLS，切换前后共享时间和命令预算。
 
 ## Redis 合成队列
 
@@ -57,7 +57,7 @@ Redis、MySQL、FTP、SMTP 是 HTTP 传感器内的四个可选 TCP 监听器。
 | Limited、Malformed、TimedOut、IOErrors | 用满命令预算的会话、帧格式错误、会话超时、其他连接读写错误 |
 | Recorded、Queued、RecordErrors | 登录事件提交时已到中心、仅在本地排队、未能记录的次数。Queued 为累计入队量，不表示当前积压 |
 
-登录类交互沿用控制面 login 事件。只读命令不伪造登录事件。登录证据摘要和输入摘要值仅由协议与固定结果派生，合成标记命中沿用场景 ID 关联。原始用户名、认证字段、命令、键名、SQL、邮件地址及正文不进入证据、日志或指标。原有加密证据仍按传感器策略包含对端 IP，按既有权限和留存规则管理。停机时取消会话、关闭空闲连接并等待处理协程退出，再关闭共享传感器运行时。
+默认情况下，登录类交互沿用控制面 login 事件。只读命令不伪造登录事件。登录证据摘要和输入摘要值仅由协议与固定结果派生，合成标记命中沿用场景 ID 关联。原始用户名、认证字段、命令、键名、SQL、邮件地址及正文不进入证据、日志或指标。原有加密证据仍按传感器策略包含对端 IP，按既有权限和留存规则管理。显式启用 SMTP STARTTLS 后，该监听器在升级前后均只汇总拒绝次数，AUTH 不再生成登录事件、证据或来源地址记录。停机时取消会话、关闭空闲连接并等待处理协程退出，再关闭共享传感器运行时。
 
 ## 本机复验
 
@@ -70,4 +70,4 @@ $env:SAHARA_TEST_LURE_CLIENTS = '1'
 go test ./internal/lureproto -run TestLowInteractionClients -v -count=1
 ```
 
-本次 Windows 回环验证覆盖 go-redis v9.11.0 的 RESP2/3、go-sql-driver/mysql v1.10.0、Python 3.12 的 ftplib 和 smtplib。Redis 在两种协议版本下均用真实客户端核对批量读取、五类返回值、三个固定分页、类型过滤和拒绝后的恢复。默认测试 `TestRedisCatalogValues`、`TestRedisCatalogPagesAndBounds` 和 `TestRedisCatalogConnection` 另行核对线上的字节格式、空位、范围和请求预算。未验证其他版本、跨网部署或持续高负载。
+回归入口固定 go-redis v9.11.0 与 go-sql-driver/mysql v1.10.0，并记录测试时 Python 标准库的实际版本。Redis 两种协议版本下核对批量读取、五类返回值、三个固定分页、类型过滤和拒绝后的恢复。MySQL 核对选库、列定义、空值、分页及回收结果集后复用连接，SMTP 另行核对默认控制对话和启用 STARTTLS 的回环协商。默认测试 `TestRedisCatalogValues`、`TestRedisCatalogPagesAndBounds`、`TestRedisCatalogConnection`、`TestMySQLCatalogResults`、`TestMySQLCatalogConnection` 和 `TestSMTPStartTLSClient` 可定位线上的字节格式、边界与连接行为。具体通过情况与版本以同一候选的运行记录为准。其他版本、跨网部署及持续高负载仍需单独验收。

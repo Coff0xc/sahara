@@ -4,14 +4,18 @@
 
 2026-11-29 的逐项能力审计和当时改进见 [2.5 综合评估](research-v2.5/assessment.md)、[22 项功能矩阵](research-v2.5/function-coverage.md) 与 [发布说明](release-v2.5.md)；它们先于 2.10.1 Agent 边界试验，不包含该试验平面的功能。当前试验能力、代码入口和限制见本文开头的 [Agent 边界试验](agent-boundary-trials.md) 概述及[完整中文指南](agent-boundary-trials.zh-CN.md)。其他历史验收记录不替代本机和目标部署的实际验证。
 
-此工作区追加了四项窄修复与运维切片：
+## 当前开发版的操作范围
 
-- Agent outbox 的坏 JSON 或 SQL/JSON ID 不一致行会在事务中按原字节移到 dead-letter，核对死信内容后才删除源行，并继续返回健康队列项；见 `internal/delivery/agent_outbox_test.go`。死信仍无容量、保留或管理清理入口。
-- AI journal 满载返回 503 `journal_capacity_reached`，其他落盘故障仍是 `recording_unavailable`；既有事件不会被逐出。
-- 已满 AI journal 可由离线 `ai-migrate` 经验证后复制到更大容量新库，保留源库并由运维另行停写切换。
-- 公开 AI SSE usage 帧带 completion chunk 元数据和 `choices: []`；逐帧测试通过，Python `openai` 3.60.0 通过，Node SDK 当前未安装、跳过。
+控制库 schema 23 仍处于预览阶段。下表给出当前入口，后文保留研究依据与历次验收。跨平台、现场容量和第三方平台的结果需要分别核对。完整进展见[工程交付说明](production-readiness-research/round2.zh-CN.md)。
 
-这些修复没有完成死信运营、journal 归档/到期清理、自动切换或目标部署验收；离线扩容命令也不提供外部检查点和数据库防回滚。
+| 目标 | 可执行的操作 | 验收边界 |
+|---|---|---|
+| 个人设备 | [离线程序安装](wizard-install.zh-CN.md)、[首次自检和向导](setup-wizard.zh-CN.md)、[升级到新目录](site-upgrade.zh-CN.md)、[离线更新与选版](offline-updates.zh-CN.md)、[正常停用](site-retirement.zh-CN.md) | 三角色回环站点。预览包无正式签名，无法直接充当可信更新。 |
+| 受控站点 | [操作员和审批](operator-access.zh-CN.md)、[SSO](operator-sso.zh-CN.md)、[离线目录复核](directory-review.zh-CN.md)、[节点登记](fleet.zh-CN.md)、[多站巡检](sites-status.zh-CN.md) | 单站点身份和本地授权。跨站巡检只读，无自动故障切换和租户隔离。 |
+| 留存与恢复 | [控制库和队列](storage-operations.zh-CN.md)、[设备冷恢复](fleet-cold-recovery.zh-CN.md)、[Agent 异常记录](agent-deadletter.zh-CN.md)、[AI 独立日志](ai-journal.zh-CN.md) | 分域备份。归档验证失败时保留原数据。身份库、外部密钥和其他独立状态有各自的恢复边界。 |
+| 调查与通知 | [事件精确检索及案件关系图](event-search.zh-CN.md)、[案件队列](case-queue.zh-CN.md)、[案件对照](case-comparison.zh-CN.md)、[SSH 回放](terminal-replay.zh-CN.md)、[告警](notification-policy.zh-CN.md)、[SIEM](siem-delivery.zh-CN.md)、[离线统计](analytics.zh-CN.md) | 以实际留存事件、签名导出及经确认交付的分页为限。独立 SMTP、协作平台、工单、SOAR 和 SIEM 的真实接收需要站点单独验证。 |
+| 授权材料保管 | [离线样本检疫](quarantine.zh-CN.md) | 人工导入经批准的本地文件，加密保管、复核、留置和到期管理。范围限于材料保管及元数据复核。 |
+| 协议范围 | [HTTP](http-compatibility.zh-CN.md)、[SSH](ssh-compatibility.zh-CN.md)、[MCP](mcp-compatibility.zh-CN.md)、[OpenAI 兼容](ai-api-compatibility.zh-CN.md)、[Ollama](ollama-compatibility.zh-CN.md)、[其他受限服务](low-interaction-compatibility.zh-CN.md) | 每项以客户端矩阵为准。AI 服务返回合成内容，固定向量只能检验接口，不能衡量语义或模型质量。 |
 
 ## Agent 边界试验
 
@@ -35,11 +39,11 @@
 | --- | --- | --- |
 | [T-Pot](https://github.com/telekom-security/tpotce/blob/9c3ae4aea976a63ef1f655598a4383c0cb7e140c/README.md) | Hive/Sensor、HTTPS 日志接入、Elastic 检索、NSM、维护恢复、多蜜罐 | 中心与节点分离、节点生命周期和状态；没有接入默认社区外传，也未实现完整 NSM 或 Elastic 检索 |
 | [Cowrie](https://github.com/cowrie/cowrie/blob/183a3b1bc361bb941e1d54874922399baac42af0/README.rst) | SSH/Telnet、虚拟文件系统、命令记录、TTY 回放、样本下载、LLM/代理模式 | 1.1 曾嵌入其内核；1.2 已替换为独立仿真层与通用 SSH 组件。支持命令级加密回放，未提供逐键 TTY 录像、真实代理、下载或 SFTP |
-| [OpenCanary](https://github.com/thinkst/opencanary/blob/ece4a855587de1127d76b0d6188916908361b7cd/README.md) | 多协议内网诱捕、低资源、事件告警 | 借鉴事件优先、默认低权限；目前仅 HTTP/SSH，没有假称已实现其全部协议 |
-| [Dionaea](https://github.com/DinoTools/dionaea/blob/4e459f1b672a5b4c1e8335c0bff1b93738019215/README.md) | 多协议、libemu shellcode 识别、JSON/SQLite/hpfeeds/fail2ban 输出 | 将样本检疫和网络取证列入后续独立发布；当前没有下载或执行攻击载荷。GPL 等许可证不能默认为商业闭源可直接复制 |
+| [OpenCanary](https://github.com/thinkst/opencanary/blob/ece4a855587de1127d76b0d6188916908361b7cd/README.md) | 多协议内网诱捕、低资源、事件告警 | 借鉴事件优先、默认低权限。早期版本以 HTTP/SSH 为主，当前另有[受限低交互服务](low-interaction-compatibility.zh-CN.md)，各协议以已实现的指令和客户端范围为限 |
+| [Dionaea](https://github.com/DinoTools/dionaea/blob/4e459f1b672a5b4c1e8335c0bff1b93738019215/README.md) | 多协议、libemu shellcode 识别、JSON/SQLite/hpfeeds/fail2ban 输出 | 本机离线检疫接收获准的文件并进行加密保管、复核。网络取证、自动样本采集及隔离执行仍需单独建设和验收。GPL 等许可证不能默认为商业闭源可直接复制 |
 | [Galah](https://github.com/0x4D31/galah/blob/8f77b85e892731cf1402963d8121c79fef0e59c7/README.md) | 生成 HTTP、响应缓存、多模型供应商、Suricata HTTP 规则匹配、成本与指纹提示 | 保留规则优先、有状态响应、持久化预算、熔断；模型现阶段仅生成受限诊断文本，尚非完整生成式业务仿真 |
-| [Canarytokens](https://github.com/thinkst/canarytokens/blob/61f3e0c7790f08f1be09a947cb0d68e6152cde6a/README.md) | Token 触发、告警节流、Webhook 失败限制 | 使用会话专属诊断收据、重复事件去重；已追加独立审批的 Webhook 队列；没有集成邮件或 AWS key 基础设施 |
-| [Beelzebub](https://github.com/beelzebub-labs/beelzebub/blob/3f20be5355c7d6f144329e39c478cdd7ff98184c/README.md) | YAML 场景、静态/LLM 响应、会话证据、RabbitMQ、Prometheus、SSH/HTTP/TCP/Telnet/MCP | 借鉴场景与证据分层，增加原生 MCP 工具入口与会话收据；场景编辑和消息集成尚待实现；未复制 GPLv3 运行时代码 |
+| [Canarytokens](https://github.com/thinkst/canarytokens/blob/61f3e0c7790f08f1be09a947cb0d68e6152cde6a/README.md) | Token 触发、告警节流、Webhook 失败限制 | 使用会话专属诊断收据、重复事件去重和独立审批的通知队列。独立中心可配置受信邮件中继；AWS key 基础设施仍未集成 |
+| [Beelzebub](https://github.com/beelzebub-labs/beelzebub/blob/3f20be5355c7d6f144329e39c478cdd7ff98184c/README.md) | YAML 场景、静态/LLM 响应、会话证据、RabbitMQ、Prometheus、SSH/HTTP/TCP/Telnet/MCP | 借鉴场景与证据分层，增加原生 MCP 工具入口、会话收据、图形场景管理及有限消息交接。未复制 GPLv3 运行时代码 |
 
 2.0 追加内部 Agent 网关、可管理诱饵和审批式 HTTPS 通知队列；2.1 增加来源地址读取、限时降噪白名单、行为链研判和会话维护流程，具体实现与验证入口见 [重构记录](refactor.md)。下面的 Python 测试是保留的 1.2 兼容基准，Go 运行测试位于 `internal/`。
 
@@ -58,10 +62,10 @@
 | 场景 | 节点独立稳定种子，节点内 Web/SSH 文件内容一致 | 真实 SSH 读取配置与 HTTP 配置对照 |
 | 独立 SSH 内核 | Go `x/crypto/ssh` 传输；自有命令与内存文件系统；连接内虚拟写入、连接间隔离；不可修改共享业务场景或访问宿主 | `tests/test_shell.py`、`tests/test_ssh.py`；镜像/wheel 无旧内核；[回归矩阵](terminal.md) |
 | 终端交互取证 | 命令级时间、通道、工作目录、受限脱敏输入/生成输出、退出码、截断标记；加密、回放、导出和保留期清理 | 真实 PTY/exec、调查包 HMAC、浏览器播放/定位/清除；不记录逐键编辑、登录凭据或客户端接收确认 |
-| MCP 诱捕 | 默认关闭；HTTP 探针 `/mcp`，四种只读合成工具，签名会话、发现/调用记录、诊断收据；仅 2025-11-25 JSON 响应模式 | `tests/test_mcp.py`；双节点 Compose 测试；[协议与运维](mcp.md) |
+| MCP 诱捕 | 默认关闭。Go HTTP 探针 `/mcp` 支持 2025-11-25 JSON、合成工具、签名会话及诊断收据。只读资源、模板、提示和 `ping` 支持可选 POST SSE、进度及取消，资源变更支持受限 GET SSE；独立 `/mcp/readonly` 提供 2026-07-28 合成目录和订阅 | `internal/sensor/mcp*_test.go`、[客户端复验](mcp-compatibility.zh-CN.md)、[独立只读入口](mcp-readonly.zh-CN.md)、[协议与运维](mcp.md) |
 | 取证 | 来源 IP、观察时间、请求/命令摘要、输入摘要散列、URL 主机线索；Fernet 加密；节点取证密钥由中心审计密钥派生的包装密钥保护 | 密文完整性、跨节点错密钥、输入归属、无明文入库测试 |
 | 调查 | 入库时间与节点观察时间分开；同一来源 IP 的中心 HMAC 关联；规则版本、命中依据、ATT&CK 行为映射 | 跨节点相同 IP 测试；管理台调查视图 |
-| 来源地址 | 管理员读取来源 IP 前记录审计；每次最多解密八个来源的最新代表证据；切页、隐藏和退出清除页面明文 | `internal/investigation/identity_test.go`、`tests/test_ui.py`；损坏或归属不符时整体拒绝 |
+| 来源地址 | 获准的兼容管理员或经对象审批的具名证据员读取来源 IP 前记录审计；每次最多解密八个来源的最新代表证据；切页、隐藏和退出清除页面明文 | `internal/investigation/identity_test.go`、`tests/test_ui.py`；损坏或归属不符时整体拒绝 |
 | 降噪白名单 | 已观测来源可限时隐藏、续期和撤销；未知或混合未核实来源继续显示；采集、告警、通知及证据不停止 | `internal/store/source_rules_test.go`、`internal/control/source_rules_test.go`；[使用和回退](source-investigation.md) |
 | 重复活动分组 | 近 24 小时按中心入库时间统计来源、连接、交互与命令；以 HMAC 关联完全相同的原始命令输入，节点和白名单筛选先于分页；原始证据和计数保留 | `internal/control/activity_test.go`；`tests/test_ui.py`；分组不表示攻击者身份，不合并语义相似命令 |
 | 运行能力状态 | 节点实际继承或覆盖策略、交互验证、HTTP 诱饵发现数量、模型配置、Agent 网关与通知接入状态 | `internal/control/runtime_status_test.go`；`internal/nodes/registry_test.go`；未配置项显示实际缺口 |
@@ -87,11 +91,14 @@
 
 - 来源 IP 和同出口关联是网络层线索。NAT、VPN、代理、跳板和 Docker NAT 会改变或混合同一来源，无法据此认定人员、组织或模型供应商。
 - URL 主机只做离线字符串提取，不访问攻击者 URL、不执行载荷；它是未经核实的 IOC 候选。
-- 调查包的每个 IOC 候选关联本页事件 ID。摘要与源地址可能敏感，导出需管理员认证并记审计；HMAC 需要原中心审计密钥校验，不向分析人员分发密钥。
+- 调查包的每个 IOC 候选关联本页事件 ID。摘要与源地址可能敏感，整份调查包仅在允许兼容管理员取证时导出并记审计。严格取证审批按对象授权。HMAC 需要原中心审计密钥校验，不向分析人员分发密钥。
 - ATT&CK ID 是规则行为映射，不证明漏洞利用、凭据泄露或命令执行成功。
 - 来源封禁只影响相应蜜罐探针，不能当作业务网阻断。它按来源标识执行，会影响同出口的其他来访者；到期自动失效，可主动解除。
-- 支持审批后的通用 HTTPS Webhook；尚未提供各 SIEM/SOAR 专用适配、本地 GeoIP/ASN、WAF/防火墙、样本沙箱或真实攻击基础设施调查。
+- 通知支持经审批的 [Webhook 与消息模板](notification-policy.zh-CN.md)、[邮件中继](notification-mail.zh-CN.md)和[工单或 SOAR 签收](notification-handoff.zh-CN.md)。另可按[接收端契约](siem-receivers.zh-CN.md)投递，或[写入 Wazuh 所读的本机文件](siem-wazuh.zh-CN.md)。需要核对每种接收方的确认含义、去重和重试条件。真实供应商联调须另行验收。
+- 允许在独立中心对获准读取的单一来源做[离线归属查询](offline-source-context.zh-CN.md)。自行准备数据库。归属结果不能证明攻击者的所在地、身份或组织。
 
 ## 后续独立发布项
 
-以下都不能算本次已经完成：完整 Linux/Bash 仿真和开放集指纹评估、逐键 TTY 录像、HTTP 业务场景编辑器、MCP 流与异步任务及更多协议、隔离样本检疫、可信数据集上的 AI 判定评估、离线完整仿真、租户与 RBAC/SSO、更多通知连接器、HA、多主机容量与持续运行认证。当前回归矩阵覆盖已实现协议与命令，不能证明无法识别为蜜罐。优先级由真实捕获质量与运行可靠性决定。
+本版已提供[人员权限和独立审批](operator-access.zh-CN.md)、[组织账号登录](operator-sso.zh-CN.md)、[SSH 事件回放](terminal-replay.zh-CN.md)、[场景图形管理](scenario-management.zh-CN.md)、[MCP 流式响应](mcp-compatibility.zh-CN.md)和[批量加密登记](fleet.zh-CN.md)。这些能力各有支持范围。组织登录需要独立 HTTPS 控制中心，审批策略默认关闭。SSH 回放基于保留事件，不能还原从未采集的每个按键。批量激活确认注册状态，不能代替逐台核对心跳。
+
+后续项目还包括完整 shell 兼容性、开放集指纹评估、MCP 异步任务、隔离的样本分析设施及自动采集、独立标注上的 Agent 判定、租户隔离、分布式高可用、多主机容量与持续运行验收。优先级由授权站点的捕获质量与运行可靠性决定。

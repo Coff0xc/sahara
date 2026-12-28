@@ -39,7 +39,7 @@
 | `write_succeeded` | 节点（`/internal/v1/delivery`） | 节点写完响应字节且无错误 |
 | `unknown` | 默认 / 旧数据 | 无法证明 |
 
-单向：只允许 `generated → write_attempted → write_succeeded`，不允许回退或重复计数。节点只能上报自己节点名下命中的事件。回执是尽力而为：控制面不可用时丢失，不影响响应。
+状态单向推进。节点可从 `generated` 直接上报 `write_succeeded`，也可先记录 `write_attempted`。不允许回退或重复计数。节点只能上报自己节点名下命中的事件。回执是尽力而为：控制面不可用时丢失，不影响响应。
 
 ## 3. 会话与关联（`sessions`）
 
@@ -53,7 +53,7 @@
 
 HTTP 采集点：`internal/sensor/http.go`。命中种植凭据时写 `correlation_key`；否则留空。
 SSH：`internal/terminal/session.go` 登录成功且命中种植凭据时写同一键。
-Lure（Redis/FTP/SMTP）：`internal/lureproto/server.go` 命中时写同一键。
+低交互服务中仅 Redis 保留既有合成标记的命中记录。FTP 和 SMTP 不请求口令，也不再提供口令命中指标。各服务的观测范围见[低交互协议兼容性](low-interaction-compatibility.zh-CN.md)。
 
 ### 关联键的密钥来源（阶段 1 补）
 
@@ -104,7 +104,7 @@ Agent gateway 默认只允许回环客户端，分布式 Compose 还允许指定
 | `sahara_collector_queue_refusals_total`, `sahara_collector_replay_failures_total` | 采集器进程的满额拒绝与补传失败尝试次数。重启会重置，重复失败可多次计入。 Process counters count attempts and reset on collector restart. |
 | `sahara_collector_queue_reporting` | 90 秒内上报容量数据的采集器数。旧版与暂时离线的采集器没有细分队列样本，已有心跳待发计数保持原语义。 Number of fresh queue reporters. Prior builds and stale collectors lack the detailed lane samples. |
 
-新队列指标仅使用已注册节点 ID、`http`/`ssh` 和 `ordinary`/`lifecycle` 标签，不使用会话、事件、来源或用户输入。按 20 个注册节点计算，单项分 lane 指标最多 80 条活动时间序列。指标使用管理员凭据。先升级控制面再滚动升级采集器。详见 [容量复现与证据](../eval/capacity/RESULTS.md)。
+新队列指标仅使用已注册节点 ID、`http`/`ssh` 和 `ordinary`/`lifecycle` 标签，不使用会话、事件、来源或用户输入。按 20 个注册节点计算，单项分 lane 指标最多 80 条活动时间序列。使用获准的管理员凭据或独立的 [`monitor` 服务账号](service-accounts.zh-CN.md)读取指标。先升级控制面再滚动升级采集器。详见 [容量复现与证据](../eval/capacity/RESULTS.md)。
 
 ## 8. 通知投递与恢复 / Notification delivery and recovery
 
@@ -134,3 +134,18 @@ Agent gateway 默认只允许回环客户端，分布式 Compose 还允许指定
 | `sahara_control_replica_refusals_total` | 当前进程因副本不可用或配对不一致而拒绝的请求。 |
 
 长时间打开的读事务会限制检查点进度。发现待写回页数持续增加时，同时检查卷空间、读取请求的持续时间和 I/O 延迟。恢复或复制期间须保留可用 WAL。
+
+## 控制中心运行错误（开发版，控制库 23）
+
+以下 `GET /metrics` 计数随控制进程重启清零。多个来源都可能报告同一次请求。排查时先按操作区分，再对照[就绪状态和接纳容量](health-operations.zh-CN.md)、具体事件和接收回执。
+
+| 指标 | 含义与操作建议 |
+|---|---|
+| `sahara_control_operation_failures_total{operation="storage"}` | 进入通用存储错误处理的操作，包括副本失败。同步核对 `sahara_control_replica_refusals_total`。两者有重叠。 |
+| `sahara_control_operation_failures_total{operation="investigation"}` | 调查与证据读取路径中未能归入权限、缺失或版本冲突的错误。可能需要核查密钥、存储和完整性。仅凭这个数不能断定证据被修改。 |
+| `sahara_control_operation_failures_total{operation="narrative_preparation"}` | 可选合成回复的调用准备失败，例如预算预留失败。服务仍会尝试保存本地回复。相同事件重试命中已保存的回复时不会再请求生成。 |
+| `sahara_storage_failures_total` | 兼容既有监控，按同一时刻读取的上述三项求和。原先把单一请求取消和超时也计入该总数，现单列这两类。 |
+| `sahara_storage_interruptions_total{reason="canceled"}` 或 `{reason="deadline"}` | 唯一原因可追溯到上下文取消或期限已到。例如关闭页面时取消了在途查询。若同时含存储错误，仍按相应操作错误分类。 |
+| `sahara_narrative_results_total{outcome="accepted"}`、`{outcome="failed"}`、`{outcome="skipped"}` | 进程内回复组件接受一条合规文本、调用或返回校验失败、配置或并发或预算等条件使调用跳过。这里不含准备失败及缓存重放。成功接收文本仍需单独验证落库和送达。 |
+
+调用方收到 `503 storage_interrupted` 或因连接中断无法获得响应时，写入结果可能未知。先以事件或操作标识核对实际持久化结果。继续提交时须遵守原接口的幂等和修订要求。仅凭重试成功次数不能推断事件总数。

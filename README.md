@@ -50,6 +50,18 @@ Consider a read-only review that starts in HTTP, continues in SSH and ends with 
 
 ## Quick start
 
+Check the complete local preview against a separately retained digest using the [verification guide](docs/local-preview.zh-CN.md). These unsigned development packages are intended for isolated evaluation. Keep the previous program and data.
+
+Use the verification guide to extract the matching program archive into a user-owned directory. The local preview targets Windows amd64, Linux amd64 and Linux arm64. Open `START-HERE.html` for offline instructions. In that directory use `.\sahara.exe` in PowerShell or `./sahara` on Linux for the `sahara` commands below. Keep the state directory outside the application directory. To copy a verified program to a new private directory, use the [offline installation wizard](docs/wizard-install.zh-CN.md).
+
+1. Run `sahara self-test` (Windows menu 4). To inspect the default data location without creating a site, run `sahara local --show-path`.
+2. Run `sahara local` (menu 1). Open the time-limited [setup wizard](docs/setup-wizard.zh-CN.md), confirm creation and wait for all three loopback services. In another window check `sahara local --status` (menu 5) for the management address.
+3. On an authorized test site, `sahara local --sample` (menu 7) writes one example to the event stream. Paste its ID into [event search](docs/event-search.zh-CN.md) to find the session. Try the [first case](docs/first-investigation.zh-CN.md) walkthrough.
+4. Press Ctrl+C in the startup window. Once all services have stopped, run `sahara local --doctor` (menu 6). For an existing custom, restored or upgraded directory use menu 8, or `sahara start --site DIR`. Menu items 1, 5, 6 and 7 always target the default site.
+5. With the site stopped, use `sahara backup-wizard` (menu 9) to create, check and rehearse restoring a backup. For a compatible schema 22 managed site, use `sahara upgrade-wizard` (menu 10). Retain an independent [access baseline](docs/access-baseline.zh-CN.md) and reconcile changed accounts and nodes before restarting restored services.
+
+The [delivery notes](docs/production-readiness-research/round2.zh-CN.md) cover the supported scope and outstanding field tests. See [site operations](docs/site-runtime.zh-CN.md), [backups](docs/site-snapshots.zh-CN.md), [operator access](docs/operator-access.zh-CN.md) and [batch enrollment](docs/fleet.zh-CN.md). For setup without starting services, use `sahara wizard --site NEW_DIR` and `sahara doctor --site NEW_DIR`. On Windows, run `./scripts/test-windows.ps1` in PowerShell 7.2 or later for private test directories.
+
 Use a Git checkout and [Go 1.27.5 or later](go.mod). The commands below use Bash. Both demos use synthetic data and run without a model API key.
 
 ```bash

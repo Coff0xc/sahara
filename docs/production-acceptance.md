@@ -8,7 +8,7 @@ Current status is **pilot**. Automated evidence comes from isolated runs with sy
 
 | 角色 / Role | 最小边界 / Required boundary |
 | --- | --- |
-| 中心 / Hub | Only the control process receives the admin, approver and audit credentials. Publish the direct control port on loopback. The split ingress proxies only the exact node API routes over TLS and uses a read-only certificate mount. The hub has a dedicated state volume. |
+| 中心 / Hub | Restrict the admin and approver credentials to the control service. An explicitly deployed shared-state gateway also requires the matching audit and privacy keys and belongs inside the hub's trust boundary. Publish the direct control port on loopback. The split ingress proxies only the exact node API routes over TLS and uses a read-only certificate mount. The hub has a dedicated state volume. |
 | 节点 / Node | Use a unique registered node token, evidence key, privacy key and state volumes. The correlation key is intentionally shared across this hub's cohort. Send each generated `node.env` once over a restricted channel and store it with mode `0600`. Install the trusted hub CA and keep hostname verification enabled. |
 | 管理入口 / Management | Set `TRAP_ADMIN_BIND` in `admin.env` to a management interface or loopback behind a private gateway. The host health check follows that bind on 443. The access service receives the login verifier. Management login and the control API bearer token are separate checks. Keep 9000, 9080, 9081 and 9082 off public interfaces. Plan certificate issuance before using a private bind. The shared public ACME policy requires certificate reachability. Use corporate TLS termination or a site-issued certificate for a private management endpoint. |
 | 独立 AI 日志 / AI journal | The standalone journal gets its own writable volume and evidence key. The control process mounts the journal read-only. Port 8443 routes the allowed AI API paths to loopback 9083 by default. Select 9084 via `TRAP_PUBLIC_AI_UPSTREAM_PORT` only when the independent `public-ai` profile is deliberately deployed. |
@@ -56,9 +56,30 @@ python3 scripts/build-release.py --output dist/candidate
 (cd dist/candidate && sha256sum --strict --check SHA256SUMS)
 ```
 
-源码包解包后独立构建全部五个 Go 入口。发行二进制覆盖 Linux、macOS、Windows 的 amd64 和 arm64。Linux amd64 镜像内的程序与发布二进制逐字节匹配，检查容器用户和版本。`release-provenance.json` 记录提交、源树、镜像配置摘要、产物摘要和已演练的回退提交。CycloneDX 清单涵盖各目标链接的 Go 模块和镜像中的 Debian 包。各非本机目标完成交叉构建和依赖通知检查，仍需目标系统上的启动验证。
+发行候选构建流程从解包的源码独立构建全部五个 Go 入口。主程序目标为 Linux、macOS、Windows 的 amd64 和 arm64。流程要求核对 Linux amd64 镜像内程序与发行主程序逐字节一致，并检查容器用户和版本。`release-provenance.json` 记录提交、源树、镜像配置摘要、产物摘要和历史回退提交。CycloneDX 清单涵盖各目标链接的 Go 模块和镜像中的 Debian 包。各非本机目标的交叉构建和依赖通知检查通过后，仍需目标系统上的启动验证。当前源码版本为 `2.14.0-dev`，控制库 23；历史演练不代替该候选树的验证。
 
-The candidate ships the source archive and file inventory, six Sahara runtime programs, a separate Linux amd64 Firecracker pool helper, a Linux amd64 image archive, CycloneDX inventory, provenance, notes and checksums. Version is measured from the candidate program and image. The current development build reports `2.14.0-dev`. The v3.0.0 milestone tracks acceptance. The explicit stable release workflow requires a matching stable tag on `main` and a separate publish request after sign-off.
+### 核对发行候选目录
+
+`release-provenance.json` 的 `sha256` 应恰有 12 个文件。`SHA256SUMS` 还包含来源记录本身，共 13 行。整个发布目录共 14 个文件。额外的报告、签名、运行数据或源码包旁的 JSON 清单均不能混进这个目录。签署人应保留一份原始交付目录，另按[离线更新说明](offline-updates.zh-CN.md)准备签名交付件。仅核对同一渠道下载的校验和无法证实发行方身份。
+
+| 交付内容 | 文件名 |
+|---|---|
+| Windows 主程序 | `sahara-windows-amd64.exe`、`sahara-windows-arm64.exe` |
+| Linux 主程序 | `sahara-linux-amd64`、`sahara-linux-arm64` |
+| macOS 主程序 | `sahara-darwin-amd64`、`sahara-darwin-arm64` |
+| Linux amd64 隔离辅助程序 | `sahara-guest-linux-amd64`、`sahara-hivm-linux-amd64` |
+| 配套文件 | `sahara-image-linux-amd64.tar`、`sahara.sbom.cdx.json`、`sahara-source.tar.gz`、`release-notes.md` |
+
+先通过独立可信渠道核对源码包摘要，再解压到新的空目录。在解压目录内用 GNU `sha256sum --strict --check SOURCE-SHA256SUMS` 检查清单所列文件。该清单不校验自身，也不检查额外文件。包内有 `LEGAL.md`、`SECURITY.md`、`third_party/` 许可、`docs/` 运行手册、[离线场景编辑器](scenarios/editor.html)、[离线状态模板编辑器](status-template-v2/editor.html)及其公开样例。[单独打包源码](source-maintenance.md)时默认生成的外置 `.tar.gz.json` 仅供单独制包使用。
+
+### 从已核验的发行候选主程序开始
+
+1. 按操作系统和处理器选择上表中的一个主程序。单文件发行程序可以直接独立运行。先独立核对来源与摘要，保留原始文件名和交付件。可用[离线安装向导](wizard-install.zh-CN.md)将核实后的主程序复制到全新、当前用户专用的程序目录，Windows 副本命名为 `sahara.exe`，Linux 和 macOS 副本命名为 `sahara`。站点数据放在程序目录外。
+2. 在该目录打开终端。Windows 运行 `.\sahara.exe self-test`。Linux 和 macOS 先对已核实的副本执行 `chmod 700 ./sahara`，再运行 `./sahara self-test`。这一步只在临时站点[自检](self-test.zh-CN.md)。
+3. 用 `.\sahara.exe local --show-path` 或 `./sahara local --show-path` 核对默认数据目录。首次创建时按[安装与登录](setup-wizard.zh-CN.md)执行 `.\sahara.exe local` 或 `./sahara local`。无浏览器设备使用[终端安装](setup.zh-CN.md)。
+4. 已有站点先保留旧程序和[经核验的整站备份](site-snapshots.zh-CN.md)，再做[更新预检](offline-updates.zh-CN.md)。旧控制库按[受管站点迁移](site-upgrade.zh-CN.md)或[独立中心迁移](control-upgrade.zh-CN.md)操作，切勿覆盖原目录。上线前独立演练[恢复流程](recovery-operations.md)。
+
+The current release process requires six standalone native programs, two Linux amd64 Firecracker helpers, a Linux amd64 image archive, CycloneDX inventory, source with embedded `SOURCE-SHA256SUMS`, and release notes. The 13-line `SHA256SUMS` also covers `release-provenance.json`. Verify provenance independently before copying the correct program to a fresh user-owned directory. Run `self-test` before creating a new site. Review the migration and recovery plan first for existing sites. The explicit stable release workflow requires a matching stable tag on `main` and a separate publish request after sign-off. Signed offline updates require a separate trust and signing process.
 
 ## 上线判定 / Cutover decision
 

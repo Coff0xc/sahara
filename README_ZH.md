@@ -50,6 +50,23 @@ Sahara 是面向安全运营、事件调查和 AI Agent 评测团队的**开源�
 
 ## 快速开始
 
+使用本地开发预览前，请先按[预览包核验指南](docs/local-preview.zh-CN.md)从独立记录核对完整交付目录。当前开发包未作正式签名。请在隔离设备上评估，保留旧程序和原有数据。
+
+本机预览包提供 Windows amd64、Linux amd64 和 Linux arm64。按核验指南将对应程序包取出到自己管理的目录，打开 `START-HERE.html` 即可离线查阅操作手册。以下 `sahara` 在解压目录的 PowerShell 中写成 `.\sahara.exe`，Linux 终端中写成 `./sahara`。站点数据放在程序目录之外。需要将核验后的程序复制至新私有目录时，可使用[离线安装向导](docs/wizard-install.zh-CN.md)。
+
+1. 运行 `sahara self-test` 做设备自检，Windows 也可双击后选 4。用 `sahara local --show-path` 查看默认数据目录。
+2. 执行 `sahara local` 或选 1，打开限时链接，在[向导](docs/setup-wizard.zh-CN.md)创建并启动站点。三个服务就绪后，在另一个窗口用 `sahara local --status` 或选 5 确认管理台地址。
+3. 在有授权的测试站点，可用 `sahara local --sample` 或选 7 写入一条示例访问记录。将返回的 ID 粘贴到[事件检索](docs/event-search.zh-CN.md)，查看关联会话，按[首次调查](docs/first-investigation.zh-CN.md)演练分派和审批。
+4. 在启动窗口按 Ctrl+C。站点完全停止后，用 `sahara local --doctor` 或选 6 检查。升级、恢复及自选目录请用菜单 8 或 `sahara start --site DIR`。菜单 1、5、6、7 只操作默认目录。
+
+5. 停机后可以用 `sahara backup-wizard` 或选 9 备份、核验和试恢复。符合迁移范围的 22 版受管站点可用 `sahara upgrade-wizard` 或选 10 升级。保管好[授权基线](docs/access-baseline.zh-CN.md)，在恢复后重新开放服务前核对账户和节点变更。
+
+本次支持范围、试点条件和未完成的现场验收见[第二轮工程交付说明](docs/production-readiness-research/round2.zh-CN.md)。
+
+如需分步安装，先用 `sahara wizard --site NEW_DIR` 创建并预检，再从终端运行 `sahara start --site NEW_DIR`。详见[站点运维](docs/site-runtime.zh-CN.md)、[全站备份恢复](docs/site-snapshots.zh-CN.md)、[人员权限](docs/operator-access.zh-CN.md)和[批量节点接入](docs/fleet.zh-CN.md)。Windows 本机测试可在 PowerShell 7.2 及以上版本运行 `./scripts/test-windows.ps1`。
+
+[健康与通知死信](docs/health-operations.zh-CN.md) · [备份与试恢复](docs/checkpoints.zh-CN.md) · [监控与导出服务账号](docs/service-accounts.zh-CN.md) · [HTTP](docs/http-compatibility.zh-CN.md) · [SSH](docs/ssh-compatibility.zh-CN.md) · [MCP](docs/mcp-compatibility.zh-CN.md) · [合成 AI API](docs/ai-api-compatibility.zh-CN.md)
+
 在 Git 检出目录使用 [Go 1.27.5 或更高版本](go.mod)。下列命令适用于 Bash，两个演示都使用合成数据，无需真实模型密钥。
 
 ```bash

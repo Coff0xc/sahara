@@ -6,6 +6,10 @@ The [root README](../README.md) explains the product and quick start. The [Chine
 
 | Goal | Document | Scope |
 | --- | --- | --- |
+| Check permissions and investigate | [Private directory](private-dir.zh-CN.md) · [First case](first-investigation.zh-CN.md) · [Protocol status](protocol-health.zh-CN.md) · [Access baseline](access-baseline.zh-CN.md) | Local setup, operations and recovery checks (Chinese) |
+| Start a personal site | [Install a verified program](wizard-install.zh-CN.md) · [Wizard](setup-wizard.zh-CN.md) · [Supervisor](site-runtime.zh-CN.md) · [Snapshots](site-snapshots.zh-CN.md) · [Retirement](site-retirement.zh-CN.md) | Local sites, recovery and offline checks |
+| Administer a site | [Operators](operator-access.zh-CN.md) · [SSO](operator-sso.zh-CN.md) · [Offline directory review](directory-review.zh-CN.md) · [Batch enrollment](fleet.zh-CN.md) · [Storage](storage-operations.zh-CN.md) · [Updates](offline-updates.zh-CN.md) | Privileged operations, trust and boundaries |
+| Investigate and deliver | [Assignments](case-queue.zh-CN.md) · [Search](event-search.zh-CN.md) · [Case comparison](case-comparison.zh-CN.md) · [Quarantine](quarantine.zh-CN.md) · [SSH playback](terminal-replay.zh-CN.md) · [Notifications](notification-policy.zh-CN.md) · [Mail](notification-mail.zh-CN.md) · [Handoff](notification-handoff.zh-CN.md) · [SIEM](siem-receivers.zh-CN.md) · [Wazuh](siem-wazuh.zh-CN.md) · [Reports](operations-reports.zh-CN.md) · [Offline analytics](analytics.zh-CN.md) | Team workflows and delivery semantics |
 | Understand what is implemented and what remains an investigation lead | [Product capabilities](product-capabilities.md) | Current scope, comparisons, evidence limits |
 | Get oriented in the code and runtime boundaries | [Architecture](architecture.md) | Hub, sensors, data flow and trust boundaries |
 | Install one host or a split hub/node deployment | [Standalone deployment](../deploy/standalone.md); [hub Compose](../deploy/compose.hub.yaml); [node Compose](../deploy/compose.node.yaml); [node egress boundary](../deploy/node-egress.md) | Deployment topology, host firewall, and distributed-node egress allowlist |
@@ -18,7 +22,7 @@ The [root README](../README.md) explains the product and quick start. The [Chine
 | Document | Contents |
 | --- | --- |
 | [Configuration reference](configuration.md) | Environment variables, defaults, role and loading boundaries |
-| [Complete CLI reference](cli.md) | Commands, flags, key sources, output and write boundaries |
+| [CLI reference and command index](cli.md) | Commands, flags, key sources, output and write boundaries |
 | [Control management API](management-api.md) | Authenticated control API, node-internal API, pagination and sensitive operations |
 | [Metrics](metrics.md) | Prometheus metrics and chain fields |
 | [MCP decoy](mcp.md) | Optional probe-side MCP protocol |
@@ -68,7 +72,7 @@ Trial reports attest to the signed observations and controller receipts represen
 | Historical v2.5 assessment | [Assessment](research-v2.5/assessment.md), [function coverage](research-v2.5/function-coverage.md), [vendor landscape](research-v2.5/vendor-landscape.md), [fingerprint review](research-v2.5/fingerprint-review.md) |
 | Design references | [Research-to-module mapping](reference-integration.md), [research overview](research.md), [dated research](research-2026-11-25.md) |
 | Offline evaluation | [Evaluator usage and limits](../eval/README.md#offline-scorer), [labeled corpus v1](../eval/corpus/README.md) |
-| Upgrades and rollback | [Current pilot and schema 22](recovery-operations.md) · [Historical schema 11 to 12 transition](upgrade-2.10.1.md) |
+| Upgrades and rollback | [Current pilot and schema 23](recovery-operations.md) · [Managed site migration](site-upgrade.zh-CN.md) · [Historical schema 11 to 12 transition](upgrade-2.10.1.md) |
 | Planned delivery | [Next iterations](next-iterations.md) |
 | Earlier reliability and verification | [Reliability v2.4](reliability-v2.4.md), [deploy acceptance history](deploy-acceptance.md), [verification record](verification.md) |
 | v2.4 records | [Release](release-v2.4.md), [acceptance](acceptance-v2.4.md), [AI quality](quality-ai-v2.4-review.md), [production review](production-review-v2.4.md) |

@@ -6,6 +6,8 @@ This runbook covers one Sahara control hub, one or more collectors, and optional
 
 ## 1. 拓扑与密钥配对 / Inventory and key pairing
 
+本机站点可使用[控制库检查点与自动试恢复](checkpoints.zh-CN.md)。在 Windows 上，中心、采集队列及副本应使用本机专用私有目录。程序创建新目录时只授权当前运行身份、本机管理员组及 SYSTEM。已有目录或 SQLite 附属文件权限过宽会导致启动失败。请先停机并保留原数据和密钥，核对服务实际身份与目录继承权限，在新建私有目录完成独立恢复验证。程序不会替用户重置现有 Windows 目录的访问控制。独立副本所在父目录应提前准备，备份及还原目标需支持同卷硬链接。
+
 | 角色 / Role | 同批保留 / Preserve together | 隔离校验 / Isolated verification |
 |---|---|---|
 | 控制中心 / Control hub | `control.db`、`hub.env` 中原审计及隐私密钥、与备份配套的镜像及 TLS 配置 | `sahara backup`、`sahara restore`、`sahara control-recovery-verify`。检查审计、普通事件、SSH 生命周期、Agent 证据和任务交接。 |
@@ -49,6 +51,51 @@ sahara trial restore --input "$TRIAL_BACKUP" --state-dir "$TRIAL_RESTORE_DIR"
 
 A failed schema, key, integrity or evidence-binding check blocks cutover. Keep both recovery and original state available for human review. Measure RTO until the restored system accepts traffic and its queues reconcile. Measure RPO from the verified checkpoint and account for acknowledged events absent after rollback. A short lab result does not establish a production service objective. For an independently captured event cohort, check the restored backup against the [offline receipt ledger](../eval/recovery/README.md).
 
+### 3.1 从 Python 1.2 的独立中心迁移 / Python schema 2
+
+适用于原版 Python 1.2、`user_version=2` 的独立控制库。**先在原版备份，再让当前版 `restore` 迁移副本。** 直接把新版 `serve control` 或共享网关指向旧库会被启动保护拒绝。不要改写 `user_version`。`control-upgrade` 和 `site-upgrade` 有各自的 22 版适用范围，不能用于这个库。
+
+1. 确认旧程序、原密钥和节点配置都可恢复。独立保存审计尾部检查点、节点代次、事件和证据数。冻结接入、节点补传和全部写入，正常停止旧服务。保留原目录及 SQLite 旁文件，切勿只复制正在写入的主文件。迁移与回退均先在禁止对外通信的环境中演练。
+2. 使用已核准的 Python 1.2 解释器环境和 Go 工具。下例中 `PY12` 指向装有原版 `sahara` 包的解释器，`GO_SAHARA` 指向新程序。`PY_STATE` 是原站点，其他目录均为不同的全新本机绝对路径，父目录已存在且受信任。工作目录不得混入其他站点的 `.env`。通过受控进程环境加载原版所需的四项秘密 `TRAP_ADMIN_TOKEN`、`TRAP_SENSOR_TOKEN`、`TRAP_PRIVACY_KEY`、`TRAP_AUDIT_KEY`。不要在命令行输入这些值，也不要运行 `init` 重新生成它们。
+
+以下 POSIX shell 示例仅创建新目录和备份。每条命令都要检查退出状态，失败时保留现场，换新路径重试。Windows 同样可用原版 `python.exe -m sahara` 和新版 `sahara.exe`。在独立终端为对应进程设置 `TRAP_STATE_DIR`，使用本地私有 ACL 和支持硬链接的卷。见[私有目录说明](private-dir.zh-CN.md)。
+
+```sh
+umask 077
+"$GO_SAHARA" private-dir create --dir "$ARCHIVE_DIR"
+"$GO_SAHARA" private-dir create --dir "$WORK_DIR"
+TRAP_STATE_DIR="$PY_STATE" "$PY12" -m sahara verify-audit
+TRAP_STATE_DIR="$PY_STATE" "$PY12" -m sahara backup "$ARCHIVE_DIR/before-go.db"
+TRAP_STATE_DIR="$PY_STATE" "$PY12" -m sahara backup "$WORK_DIR/migration.db"
+```
+
+将两份原生备份分别与停机检查点核对。不同备份的文件字节可能不同，应分别记录、独立保护并复核各自摘要。原生 SQLite 快照未做整库加密，须另行加密保管。保留回退件，迁移只用工作件。备份不含独立配置、TLS 私钥或边缘节点队列。
+
+```sh
+"$GO_SAHARA" private-dir create --dir "$GO_STATE"
+"$GO_SAHARA" restore --state-dir "$GO_STATE" "$WORK_DIR/migration.db"
+"$GO_SAHARA" control-recovery-verify --database "$GO_STATE/control.db"
+"$GO_SAHARA" verify-audit --state-dir "$GO_STATE"
+```
+
+`restore` 在空目录暂存副本、执行迁移并核对审计链。原生备份上限 8 GiB。`control-recovery-verify` 直接读取进程环境中的原审计密钥，再检查外键、证据解密和事件绑定。即使审计有效，也可能存在损坏的证据。检查 `schema=23`，并逐项对照 `audit_entries`、`retained_events`、`encrypted_evidence` 与原始检查点。`audit_key_exercised=false` 或没有可验证证据时，应明确记录未验证项目，不能据此宣布密钥或证据可用。恢复会新建 SIEM 流，外部接收方须单独记录新起点，按原事件 ID 去重。
+
+在隔离环境仅向新目录启动中心。核对已获授权节点的策略读取、原会话和签名报告。可用 `verify-report --state-dir "$GO_STATE" "$REPORT"` 验证旧版报告文件。待核准后再切换接入和节点队列，避免两个中心同时接受写入。
+
+**回退演练** 使用原 Python 版本还原保留件。确认新中心已停、写入及补传已冻结，并另行封存新中心状态。不要用 Go 的普通 `restore` 制作旧版库。
+
+```sh
+"$GO_SAHARA" private-dir create --dir "$ROLLBACK_STATE"
+TRAP_STATE_DIR="$ROLLBACK_STATE" "$PY12" -m sahara restore "$ARCHIVE_DIR/before-go.db"
+TRAP_STATE_DIR="$ROLLBACK_STATE" "$PY12" -m sahara verify-audit
+```
+
+回退只恢复原检查点。之后的事件及凭据轮换不会自动合入，旧凭据可能重新有效。重新开放前须独立核对授权、吊销和轮换记录，并确认缺失事件及可接受的损失窗口。不可让 Python 直接打开新版库继续写入。
+
+可在已安装开发依赖的隔离环境用 `python -m pytest tests/test_go_migration.py` 复核。[合成回归](../tests/test_go_migration.py)比对 Python 12 张表的原字段及行值，验证原件不变、重复事件、审计与报告、凭据轮换、损坏证据拒绝及旧版回退。逐表对账由测试执行，普通 `restore` 不会代替现场对账。
+
+For the original Python schema 2, stop writers and keep an independent native backup. Migrate only a working backup into a separate empty Go directory. Verify the restored evidence and audit chain before cutover. Roll back with the Python release and the retained checkpoint in a third directory. Account for subsequent events and credential changes before reconnecting.
+
 ## 4. 值班验收清单 / Cutover checklist
 
 - [ ] 已记录原版和恢复版构建、schema、UTC 检查点、启用角色及备份清单。
@@ -75,13 +122,17 @@ sahara control-recovery-verify --database "$RESTORE_DIR/control.db"
 
 5. 校验后用新的独立副本路径重新配对。原副本保留到核对结束。若仅副本故障且主库经核对完整，停写后在主库执行 `backup`，按第 3 节用该终态快照恢复到空目录，再配对。恢复会更换 SIEM 流 ID，重新建立游标并按事件 ID 去重。逐节点核对退避、积压、拒收和已确认事件清单。此处没有自动主备切换。
 
-## 合并分支后升级至 schema 22
+## 独立中心升级至 schema 23
+
+通过 `setup` 建立的旧版站点按[整站升级步骤](site-upgrade.zh-CN.md)迁移到新目录。未配对的标准 22 版独立中心优先使用[独立中心停机迁移](control-upgrade.zh-CN.md)生成可验证的加密归档和新目录。当前控制中心和两个网关写入口都拒绝原地启动旧库。`verify-audit` 可对已经存在的私有控制库执行只读核验。
+
+较早的独立中心和旧版已配对主库需要先用原程序制作一致主库备份，再在新版私有空目录用 `restore` 恢复。用原始审计密钥执行 `control-recovery-verify --database "$RESTORE_DIR/control.db"`，对照独立记录核对版本、审计、证据和接纳量。保留原库及原生备份，任何不一致都应暂停切换。
 
 两条开发线曾复用 schema 19。凭据归属、签名案件和工作流索引需按实际表结构补齐。先停写，记录节点积压并用原版备份。旧版已配对的主库会拒绝直接升级。使用新版 `restore` 把经过验证的主库备份恢复到空目录，旧配对保护仅在私有还原副本上解除。仅有旧版同步副本时，先用配套旧版还原并校验，再生成主库备份。保留原始两卷和匹配的旧二进制。确认审计、证据、会话与确认清单一致，再为新主库指定全新副本目录，检查就绪状态，最后恢复节点补传。禁止让旧写入进程连接新库。
 
 ## 6. 计划回退到 schema 15
 
-适用范围为源 schema 22 和已演练的 schema 15 旧版。升级前保留真实的旧库检查点。回退前关闭外部接入，停止任务调度与网关，等待通知完结，核对每个节点的积压、死信、确认 ID 和密钥。排空或隔离新版队列，尤其是旧版无法解析的 `disclosures`。停止中心进程后取得终态快照。在受限目录执行，原 `TRAP_AUDIT_KEY` 通过环境注入。
+当前导出器使用源 schema 23 和 schema 15 的原始基线。案件分派、分派历史或取证申请存在记录时，旧版无法表示这些数据，导出器将拒绝转换。此前在 schema 22 上完成的回退演练不能证明本次构建已完成现场回退。升级前保留真实的旧库检查点。回退前关闭外部接入，停止任务调度与网关，等待通知完结，核对每个节点的积压、死信、确认 ID 和密钥。排空或隔离新版队列，尤其是旧版无法解析的 `disclosures`。停止中心进程后取得终态快照。在受限目录执行，原 `TRAP_AUDIT_KEY` 通过环境注入。
 
 ```sh
 sahara backup --state-dir "$QUIESCED_STATE" "$FINAL_NATIVE"
