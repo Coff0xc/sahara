@@ -1,0 +1,87 @@
+package app
+
+const supportLimits = "仅反映本次已核项目。检查工具版本不能证明运行中程序版本。停机检查不代表已经备份、恢复成功或允许切换。"
+
+var supportCatalog = []struct{ key, name string }{
+	{"site", "站点清单"}, {"access", "检查条件"}, {"profile", "角色配置"}, {"tls", "控制中心证书"},
+	{"sensor_tls", "Web 采集端证书"}, {"journal", "托管记录"},
+	{"control", "控制中心"}, {"sensor", "HTTP 采集器"}, {"terminal", "SSH 采集器"}, {"delivery", "实时投递"},
+	{"ports", "停机端口检查"}, {"schema", "控制库兼容性"}, {"audit", "中心审计链"}, {"registration", "节点注册"},
+	{"disk", "可用空间"}, {"storage", "停库存储检查"}, {"quota", "配额压力"}, {"backlog", "积压与死信"}, {"retention", "归档留存"},
+	{"checkpoint", "中心检查点回执"},
+}
+var supportModes = map[string]string{
+	"online": "在线检查", "offline": "停机检查", "unknown": "运行状态未确认", "retired": "存在停用标记",
+}
+var supportRank = map[string]int{"skipped": 0, "disabled": 0, "ok": 0, "warning": 1, "unknown": 2, "critical": 3}
+var supportLabels = map[string]string{
+	"ok": "正常", "warning": "关注", "unknown": "未核验", "critical": "需处理", "skipped": "未执行", "disabled": "未启用",
+}
+
+type supportConclusion struct{ level, text, advice string }
+
+var supportText = map[string]supportConclusion{
+	"not_run":              {"skipped", "不适用于本模式或前置检查未通过", ""},
+	"unverified":           {"unknown", "无法确认结果", "保留原始目录，核对程序与站点是否匹配，稍后重试。"},
+	"timeout":              {"unknown", "检查超时", "请先排查设备负载和磁盘状态。确认正常停机后分别运行 doctor 和 storage check。"},
+	"site_unavailable":     {"unknown", "无法确认受管站点", "确认选择了正确的当前用户和受管目录，检查私有权限。保留原目录，不要重复初始化。"},
+	"site_verified":        {"ok", "本机私有清单有效", ""},
+	"retired":              {"warning", "检测到停用标记", "留存原站，使用 site-retire verify 复核原归档与停用状态，不要手工移除标记。"},
+	"marker_invalid":       {"critical", "停用状态异常", "保持停机，核对停用记录和原归档，不要移除标记或直接启动。"},
+	"busy":                 {"unknown", "启动、维护或并发操作未排除", "查看原启动窗口和维护任务，等待操作结束后复查。未确认停机时不要迁移或重复启动。"},
+	"mixed":                {"unknown", "三个角色的占用状态不一致", "先用 status 核对三个角色，等待启动或关停完成。不要把单个未响应的角色当作整站停机。"},
+	"changed":              {"unknown", "检查时材料或状态发生变化", "暂停配置改动，等待服务稳定后重新检查。"},
+	"online":               {"ok", "三角色本机运行锁一致", ""},
+	"offline":              {"ok", "已独占站点，回环端口可用", ""},
+	"profile_ok":           {"ok", "角色配置和节点材料一致", ""},
+	"profile_invalid":      {"critical", "角色配置、权限或标识不一致", "在本机核对三份角色配置及私有权限，确认属于同一站点。不要粘贴配置或密钥给维护者。"},
+	"environment":          {"critical", "启动环境含冲突设置", "请按本机站点说明检查启动环境，使用干净终端重新预检。"},
+	"tls_disabled":         {"disabled", "本机控制通道未配置证书", ""},
+	"tls_ok":               {"ok", "控制中心证书及两个采集器的信任链通过", ""},
+	"tls_due":              {"warning", "控制中心证书将在 30 天内到期", "核对本机时钟，安排控制中心证书及两个采集器所用信任材料同步更新。"},
+	"tls_invalid":          {"critical", "控制中心证书、信任材料或路径不适用", "核对本机时钟、控制中心证书、两个采集器信任的控制中心根证书和私有权限。不要关闭证书验证。"},
+	"sensor_tls_disabled":  {"disabled", "Web 采集端使用回环 HTTP", ""},
+	"sensor_tls_ok":        {"ok", "Web 采集端证书和本机信任链通过", ""},
+	"sensor_tls_due":       {"warning", "Web 采集端证书链将在 30 天内到期", "核对本机时钟，安排更新采集端证书，并同步更新专用客户端的信任材料。"},
+	"sensor_tls_invalid":   {"critical", "Web 采集端证书、信任材料或路径不适用", "核对本机时钟、采集端证书、配套私钥、专用根证书及私有权限。不要关闭证书验证。"},
+	"journal_absent":       {"skipped", "没有可核验的托管重启记录", ""},
+	"journal_ok":           {"ok", "最近一条受管记录已核验", ""},
+	"journal_invalid":      {"unknown", "托管记录无法验证", "保留托管记录及原始配置，停机复核审计材料，勿删除历史文件。"},
+	"journal_interrupted":  {"warning", "最近记录含异常或中途停止", "在本机用 status 查看最近托管状态。排查程序变更、端口占用和关停失败，避免反复启动。"},
+	"ready":                {"ok", "就绪", ""},
+	"degraded":             {"warning", "服务受限", "用 status 检查各角色状态和上游接纳情况，确认中心可用后再复查。"},
+	"stale":                {"unknown", "本地状态已过期", "检查系统时钟及服务是否仍在刷新状态，稍等后复查。"},
+	"probe_unknown":        {"unknown", "未得到可信的就绪信息", "检查启动窗口和本机状态，稍后重试。连接失败不能证明服务已停机。"},
+	"no_pending":           {"ok", "本次未见采集积压", ""},
+	"pending":              {"warning", "采集器存在未确认记录", "先恢复中心接纳和投递确认，等待队列排空后复测。不要清空队列。"},
+	"pending_incomplete":   {"unknown", "已观测到采集积压，仍有投递状态未核验", "核对两个采集器，恢复中心接纳并等待队列排空。不要清空队列。"},
+	"queue_unknown":        {"unknown", "未取得完整投递状态", "核对两个采集器的就绪状态和系统时间，等待新状态后复测。"},
+	"ports_free":           {"ok", "三个回环端口可用", ""},
+	"ports_busy":           {"critical", "端口占用或不可用", "核对其他启动窗口及端口冲突，确认所有角色已正常停止后再做停机检查。"},
+	"sidecars":             {"critical", "控制库存在未处理日志", "保留主库及全部附属日志，按 site-recover 说明进行隔离恢复预检。不要手动删除日志。"},
+	"database_invalid":     {"critical", "控制库无法只读核验", "保持停机，检查库文件及私有权限，保留原件并核对可用备份。"},
+	"upgrade_required":     {"critical", "控制库需要分阶段升级", "保留匹配的旧程序和原站。核验旧版备份后，按 site-upgrade 说明迁移到新目录。"},
+	"schema_incompatible":  {"critical", "控制库版本无法匹配", "确认程序和备份对应的版本。不要对原库强行升级、回退或直接启动。"},
+	"schema_ok":            {"ok", "控制库与检查工具兼容", ""},
+	"audit_ok":             {"ok", "审计链核验通过", ""},
+	"audit_invalid":        {"critical", "审计链未通过核验", "保留原始数据库、审计材料和备份，停机检查密钥是否配套，不要重建记录。"},
+	"registration_ok":      {"ok", "站内注册与采集配置一致", ""},
+	"registration_invalid": {"critical", "注册材料不匹配或不可用", "核对节点的注册、撤销与轮换记录，先查明原因，勿直接重新注册。"},
+	"disk_ok":              {"ok", "高于本次保留线", ""},
+	"disk_low":             {"critical", "可用空间达到保留线", "先为站点卷腾出受控空间或扩容。不要直接删除数据库、日志、待发记录或备份。"},
+	"disk_unknown":         {"unknown", "无法确认卷空间", "检查本机磁盘及可用空间，稍后重新检查。"},
+	"storage_ok":           {"ok", "已识别的存储域可读", ""},
+	"storage_unknown":      {"unknown", "部分存储域无法完整核验", "保留附属日志及原始文件。确认所有写入已停止，使用 storage check 复核版本、权限和范围。"},
+	"below_limits":         {"ok", "已测配额未触线", ""},
+	"quota_warning":        {"warning", "部分配额接近上限", "用 storage check 核对配额和留存策略，提前规划扩容。"},
+	"quota_critical":       {"critical", "部分配额压力较高", "先核查存储配额和接纳情况，安排扩容或经过核验的归档，勿直接清理未确认数据。"},
+	"backlog_clear":        {"ok", "本次未见长时间积压或死信", ""},
+	"backlog":              {"warning", "存在长期积压或死信", "核对上游接纳、投递回执和隔离记录，不要盲目重放或丢弃。"},
+	"retention_clear":      {"ok", "未发现需归档的到期记录", ""},
+	"retention_disabled":   {"disabled", "未要求先归档再清理", ""},
+	"archive_due":          {"warning", "存在到期归档工作", "先做备份并核验，停机执行 storage retain 预览，核对范围后另行决定。"},
+	"checkpoint_missing":   {"skipped", "未登记中心检查点试恢复", ""},
+	"checkpoint_recent":    {"ok", "近七天有中心试恢复回执", ""},
+	"checkpoint_old":       {"warning", "中心试恢复回执已超过七天", "核对中心检查点计划及介质，按 checkpoint 说明重新试恢复并登记。"},
+	"checkpoint_unknown":   {"unknown", "中心试恢复回执无法核验", "核对系统时钟和中心检查点登记。请另用 backup-wizard 独立核验整站备份。"},
+}
