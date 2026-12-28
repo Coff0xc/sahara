@@ -6,18 +6,19 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/app"
 	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/gateway"
 	"github.com/Coff0xc/sahara/internal/gatewayext"
@@ -83,7 +84,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	database, err := store.OpenWriter(context.Background(), controlDBPath(loaded.StateDir), loaded.AuditKey, loaded.RecoveryReplica)
+	path := controlDBPath(loaded.StateDir)
+	release, err := app.HoldGatewayControl(context.Background(), filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer release()
+	database, err := store.OpenWriter(context.Background(), path, loaded.AuditKey, loaded.RecoveryReplica)
 	if err != nil {
 		return err
 	}
@@ -165,7 +172,7 @@ func controlDBPath(stateDir string) string {
 	if stateDir == "" {
 		stateDir = "data"
 	}
-	return fmt.Sprintf("%s/control.db", stateDir)
+	return filepath.Join(stateDir, "control.db")
 }
 
 var _ = strconv.Itoa
