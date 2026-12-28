@@ -24,6 +24,14 @@ func permits(role, method, pattern string) bool {
 		return administratorRoute(pattern)
 	}
 	switch pattern {
+	case "GET /api/v1/external-observations/sources", "GET /api/v1/external-observations/{source}/records", "GET /api/v1/external-observations/{source}/records/{event}":
+		return role == operator.Analyst || role == operator.Auditor
+	case "GET /api/v1/defense-regressions", "GET /api/v1/defense-regressions/{id}", "POST /api/v1/defense-regressions/{id}":
+		return role == operator.Analyst || role == operator.Approver || role == operator.Auditor
+	case "POST /api/v1/defense-regressions":
+		return role == operator.Analyst
+	case "GET /api/v1/ai-trials/{trial_id}/labels", "POST /api/v1/ai-trials/{trial_id}/labels", "GET /api/v1/ai-trials/catalog", "GET /api/v1/ai-trials", "GET /api/v1/ai-trials/{trial_id}", "GET /api/v1/model-audit", "POST /api/v1/ai-trials/{trial_id}/verify", "POST /api/v1/ai-trials/score":
+		return role == operator.Auditor
 	case "GET /api/v1/operator/session", "GET /api/v1/operator/sessions", "POST /api/v1/operator/sessions/revoke":
 		return operator.ValidRole(role)
 	case "GET /api/v1/health":
@@ -36,7 +44,7 @@ func permits(role, method, pattern string) bool {
 	case "GET /api/v1/audit", "GET /api/v1/operators", "GET /api/v1/operators/{id}/history", "GET /api/v1/operators/{id}/sessions",
 		"GET /api/v1/reports/operations":
 		return role == operator.Auditor
-	case "GET /api/v1/scenario-deployments", "POST /api/v1/scenario-workflow-releases",
+	case "GET /api/v1/scenario-deployments", "GET /api/v1/scenario-templates", "POST /api/v1/scenario-workflow-releases",
 		"GET /api/v1/scenario-workflow-releases", "POST /api/v1/scenario-workflow-preview",
 		"PUT /api/v1/scenarios/{scenario_id}/nodes/{node_id}/deployment",
 		"POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/revoke",
@@ -51,7 +59,7 @@ func permits(role, method, pattern string) bool {
 	case "GET /api/v1/alerts", "PATCH /api/v1/alerts/{alert_id}",
 		"POST /api/v1/event-search",
 		"GET /api/v1/case-queue", "GET /api/v1/cases/{id}/assignments", "POST /api/v1/cases/{id}/assignments",
-		"GET /api/v1/cases", "GET /api/v1/cases/{id}", "POST /api/v1/cases",
+		"GET /api/v1/cases", "GET /api/v1/cases/{id}", "GET /api/v1/cases/{id}/coverage", "POST /api/v1/cases",
 		"POST /api/v1/cases/{id}/reviews", "GET /api/v1/cases/{id}/advisories",
 		"GET /api/v1/cases/{id}/advisories/{sample}/history",
 		"POST /api/v1/cases/{id}/advisories/{sample}/reviews":

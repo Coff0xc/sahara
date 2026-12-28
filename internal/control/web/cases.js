@@ -132,6 +132,21 @@ function renderCaseWorkspace() {
   if (!investigationCase.status) $("case-status").textContent = `${caseText("ready")} ${data.case.revision} · ${data.case.case_id}`;
   content.append(actionButton(timeline.language === "zh" ? "查看案件队列" : "View case queue", () => openTab("case-queue")));
   if (siteAdministrator()) content.append(actionButton(caseText("export"), saveCaseBundle));
+  if (typeof defense !== "undefined" && operatorTabAllowed("defense")) {
+    const id = data.case.case_id, generation = investigationCase.generation;
+    const coverage = node("div");
+    content.append(actionButton(timeline.language === "zh" ? "防御验证" : "Defense regression", () => defense.fromCase(id)),
+      actionButton(timeline.language === "zh" ? "证据覆盖" : "Evidence coverage", async () => {
+        const result = await json("/api/v1/cases/" + id + "/coverage");
+        if (generation !== investigationCase.generation) return;
+        if (result.case.revision !== data.case.revision) throw new Error(caseText("conflict"));
+        const s = result.stages;
+        coverage.replaceChildren(node("p", timeline.language === "zh" ? "仅统计当前案卷留存的事件，无法推算未采集的数量。" : "Retained case events only. Missing observations cannot be inferred."),
+          opsReportTable(timeline.language === "zh" ? ["观测","接纳","可查","来源可查","权限判定","已复核"] :
+            ["Observed","Accepted","Visible","Linked","Decisions","Reviewed"],
+            [[s.observed,s.accepted,s.visible,s.source_linked,s.decisions,s.reviewed]],timeline.language));
+      }), coverage);
+  }
   if (typeof renderCaseGraph === "function") renderCaseGraph(content, data);
   const rows = (facts) => facts.map(fact => node("span",
     `${workflowProtocol(fact.protocol)} · ${fact.stages.map(workflowText).join(" / ") || workflowText("evidence")} · ${fact.event_id}`));

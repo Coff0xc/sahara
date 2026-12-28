@@ -41,6 +41,38 @@ func (s *Server) workflowCatalog(w http.ResponseWriter, r *http.Request) {
 	api.JSON(w, 200, page)
 }
 
+// The catalog advertises the supported read-only business models and their
+// task contracts. The same template names are accepted by the preview compiler.
+type scenarioTemplateEntry struct {
+	Name       string     `json:"name"`
+	Label      string     `json:"label"`
+	Version    int        `json:"version"`
+	ObjectKind string     `json:"object_kind"`
+	Tasks      []string   `json:"tasks"`
+	Roles      []job.View `json:"roles"`
+}
+
+func (s *Server) scenarioTemplateCatalog(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.RawQuery != "" {
+		api.Error(w, 422, "validation_failed")
+		return
+	}
+	entries := []scenarioTemplateEntry{
+		{Name: "artifact-search", Label: "构建制品复核", ObjectKind: "artifact", Tasks: []string{"检索构建制品", "检查构建清单", "制品复核回执"}},
+		{Name: "data-catalog", Label: "数据目录复核", ObjectKind: "dataset", Tasks: []string{"检索目录条目", "检查数据字典", "数据目录复核回执"}},
+		{Name: job.DeviceHandoff, Label: "设备检修交接", ObjectKind: job.DeviceOrderKind, Tasks: []string{"检索设备检修单", "核对交接班快照", "交接复核回执"}},
+	}
+	for i := range entries {
+		entries[i].Version = job.EnterpriseVersion
+		entries[i].Roles = job.ReviewDefinition().Roles
+		for j := range entries[i].Roles {
+			entries[i].Roles[j].Task = entries[i].Tasks[j]
+		}
+	}
+	api.JSON(w, 200, map[string]any{"items": entries, "permission": "preview_only"})
+}
+
 // Only built-in synthetic templates are accepted. No arbitrary host,
 // path, freeform content, credential material or bundle is needed to preview.
 type syntheticScenarioTemplate struct {
@@ -111,23 +143,16 @@ func (s *Server) previewScenarioWorkflow(w http.ResponseWriter, r *http.Request)
 		api.Error(w, 422, "validation_failed")
 		return
 	}
-	preview, err := scenario.PreviewWorkflow(spec)
+	preview, err := scenario.PreflightRelease(spec, time.Now().UTC())
 	if err != nil {
 		api.Error(w, 422, "validation_failed")
 		return
 	}
-	// Use the same expiry window as Generate, without creating credentials.
-	now := time.Now().UTC()
-	placementWindow := true
-	for _, placement := range spec.Placements {
-		if !placement.ExpiresAt.After(now) || placement.ExpiresAt.After(now.Add(365*24*time.Hour)) {
-			placementWindow = false
-		}
-	}
 	result := map[string]any{
 		"scenario_id": preview.ScenarioID, "revision": preview.Revision, "workflow_sha256": preview.SHA256,
 		"roles": len(spec.Roles), "stages": len(preview.Workflow.Stages), "links": len(preview.Workflow.Links),
-		"placements": len(spec.Placements), "placement_window_valid": placementWindow,
+		"placements": len(spec.Placements), "placement_window_valid": preview.PlacementWindowValid,
+		"spec_sha256": preview.SpecSHA256,
 	}
 	// Only freshly synthesized public specifications may be downloaded.
 	// User-supplied specifications are never reflected into the response.

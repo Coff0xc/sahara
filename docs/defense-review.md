@@ -93,3 +93,63 @@ binary to inspect results after rollback. A cleared audit is eligible for offlin
 | Auditor | 从原案卷重建前五步，核对范围、替代解释与覆盖度，以独立密钥签名 | 含 `challenges` 的签名结论及否决理由 |
 
 这套调查在单份已验证的案卷内确定性运行。一次被拒的提交不足以证明恶意意图；共享出口不能证明操作者相同。补证需要新的站点签名案卷。模型推理、跨案件学习、在线策略更改和外部处置不在这项授权内。升级前停止旧工作进程并备份队列。新版只为 v2 提案签名。待处理的 v1 交接须先核对旧摘要，再从原件重算新版。历史放行仍须满足当前证据门槛。
+
+
+## Control regression records
+
+The center needs the existing case signing seed. A fresh center without the
+seed returns `signing_available: false` and an empty queue. Configure the
+seed before creating records. An analyst or administrator submits
+`POST /api/v1/defense-regressions` with `case_id`, optional `event_id` and
+optional `candidate` (default `access-control`, or `agent-permissions` or
+`terminal-isolation`). A repeated definition returns its existing record.
+A new case snapshot, selected event, candidate, rule version or catalog
+creates a separate definition. A missing business view or insufficient
+coverage produces an unapprovable `unknown` record.
+
+Use `GET /api/v1/defense-regressions?case_id=UUID&limit=20&offset=0` to
+find records. Append `/{id}` to the collection path for the JSON report.
+POST to that detail path with the current `revision` and one `action`.
+
+1. A named approver independent of the creator approves or vetoes the
+   fixed inputs with `approve` or `reject`.
+2. An analyst or administrator uses `run`. A retry after interruption
+   starts from the last committed revision. Repeating a completed run
+   adds another numbered result and requires a new signoff.
+3. Use `verify` to independently recompute all recorded outcomes. Analysts,
+   administrators, approvers and auditors may verify. A named approver
+   independent of the creator and runners records `signoff` after replay.
+4. A separate `release` action by an approver requires a passing signed
+   run and a `release_id` UUID referencing the human release decision.
+   This endpoint never changes a live rule. After rollout an analyst or
+   administrator records `followup` with `observation` set to `confirmed`,
+   `ineffective` or `unknown`. This human observation stays separate
+   from the synthetic verdict.
+
+A case revision, including a withdrawn association, blocks further
+approval, running, signoff and release on the old record. You can still
+verify its frozen report. Recreate against the new case revision.
+Each record permits up to 64 runs and 256 decisions.
+
+The report separates the retained read and denial controls from three
+registered synthetic tasks (inventory lookup, invoice approval, shipment
+booking) and six independently labeled permissions. The control and
+synthetic comparisons each repeat the original policy. A normal task
+loss or permission mismatch fails the candidate. An incomplete historical
+comparison yields unknown. All comparisons use disposable local copies.
+
+Download the report as `report.json`. An administrator can retrieve the
+exact signed case from `GET /api/v1/defense-regressions/{id}/case`. Use
+the trusted site public key distributed separately and the matching
+software version for an offline check.
+
+```sh
+sahara defense-review verify-regression --case case.json --case-public site.pub --report report.json
+```
+
+The site signs the case and report in separate signing domains. Named
+human decisions are authenticated through the operator session and
+recorded in the control audit log. The separate auditor-key workflow
+described above remains available for independently signed proposals.
+A successful report verification authenticates and reproduces the recorded
+verdict, including a failure or unknown result.

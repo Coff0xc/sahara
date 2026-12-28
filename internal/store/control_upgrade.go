@@ -26,6 +26,18 @@ func CheckControlUpgradeLayout(ctx context.Context, db *sql.DB, version int) err
 		return unsupported
 	}
 
+	if version == 23 {
+		var ledger bool
+		if db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='defense_regressions')").Scan(&ledger) != nil {
+			return unsupported
+		}
+		if ledger {
+			if _, err := reference.ExecContext(ctx, regressionSchema); err != nil {
+				return unsupported
+			}
+		}
+	}
+
 	// This covers indexes (including implicit ones), triggers and views, not
 	// just column names. Exclude the three new tables *and their indexes*
 	// on the trusted side only. Extra objects in a mixed layout must fail.

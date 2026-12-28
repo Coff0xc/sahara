@@ -275,6 +275,10 @@ func Compare(ctx context.Context, input CaseInput, scratch string) (Comparison, 
 }
 
 func CompareWithHistory(ctx context.Context, input CaseInput, history *HistoryReport, scratch string) (Comparison, error) {
+	return compareBranches(ctx, input, history, scratch, false)
+}
+
+func compareBranches(ctx context.Context, input CaseInput, history *HistoryReport, scratch string, registered bool) (Comparison, error) {
 	principals, err := input.validate()
 	if err != nil {
 		return Comparison{}, err
@@ -331,6 +335,19 @@ func CompareWithHistory(ctx context.Context, input CaseInput, history *HistoryRe
 		}
 		report.Branches = append(report.Branches, branch)
 	}
+	if registered {
+		report.Source = CatalogVersion
+	} else {
+		checkObservations(&report, input, history, principals)
+	}
+	if report.Branches[0].ReceiptsSHA256 != report.BaselineRepeatSHA256 {
+		report.Reasons = append(report.Reasons, "repeat_baseline_diverged")
+	}
+	report.Comparable = len(report.Reasons) == 0
+	return report, nil
+}
+
+func checkObservations(report *Comparison, input CaseInput, history *HistoryReport, principals map[string]Principal) {
 	evidenceUsed := make(map[string]bool, len(input.Operations))
 	lastSequence := make(map[string]int)
 	for index, operation := range input.Operations {
@@ -353,17 +370,12 @@ func CompareWithHistory(ctx context.Context, input CaseInput, history *HistoryRe
 			report.HistoricalMismatch = append(report.HistoricalMismatch, operation.ID)
 		}
 	}
-	if report.Branches[0].ReceiptsSHA256 != report.BaselineRepeatSHA256 {
-		report.Reasons = append(report.Reasons, "repeat_baseline_diverged")
-	}
 	if len(report.MissingObservations) != 0 {
 		report.Reasons = append(report.Reasons, "historical_observations_missing")
 	}
 	if len(report.HistoricalMismatch) != 0 {
 		report.Reasons = append(report.Reasons, "historical_replay_differed")
 	}
-	report.Comparable = len(report.Reasons) == 0
-	return report, nil
 }
 
 func compareEffects(branch *BranchResult, original BranchResult) {

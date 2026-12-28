@@ -98,31 +98,37 @@ func narrow(e siem.Event, origin string) item {
 	t := e.Timestamp.UTC()
 	i := item{month: monthKey(t), hour: t.Unix() / 3600, protocol: e.Network.Protocol,
 		ref: sha256.Sum256([]byte("sahara-analytics-v1:event\n" + origin + "\n" + e.Event.ID))}
+	i.values = eventCounts(e)
+	return i
+}
+
+func eventCounts(e siem.Event) Counts {
+	var c Counts
 	if e.Sahara.Source == "ssh_lifecycle" {
-		i.values.Closures = 1
+		c.Closures = 1
 	} else {
-		i.values.Interactions = 1
+		c.Interactions = 1
 	}
 	if risk := e.Sahara.Risk; risk != nil {
 		switch risk.Level {
 		case "low":
-			i.values.Low = 1
+			c.Low = 1
 		case "medium":
-			i.values.Medium = 1
+			c.Medium = 1
 		case "high":
-			i.values.High = 1
+			c.High = 1
 		}
 		if risk.Outcome == "rejected_unchanged" {
-			i.values.Denied = 1
+			c.Denied = 1
 		}
 	}
 	if len(e.Sahara.EvidenceGaps) > 0 {
-		i.values.Gaps = 1
+		c.Gaps = 1
 	}
 	if slices.Contains(e.Sahara.EvidenceGaps, "capture_unavailable") {
-		i.values.NoCapture = 1
+		c.NoCapture = 1
 	}
-	return i
+	return c
 }
 
 func segmentUnchanged(path string, opened *os.File, before os.FileInfo) bool {

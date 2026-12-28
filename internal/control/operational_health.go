@@ -122,6 +122,7 @@ func (value *Server) certificateStatus(now time.Time) certificateStatus {
 }
 
 type healthSnapshot struct {
+	ProtocolCatalog protocolCatalog        `json:"protocol_catalog"`
 	PilotVersion    string                 `json:"pilot_version,omitempty"`
 	PilotSchema     int                    `json:"pilot_schema,omitempty"`
 	ControlBackup   backup.RehearsalStatus `json:"control_backup"`
@@ -171,8 +172,9 @@ func capacity(retained, limit int) capacityStatus {
 
 func (value *Server) healthSnapshot(ctx context.Context, now time.Time) healthSnapshot {
 	s := healthSnapshot{
-		ControlBackup: backup.LastRehearsal(value.Config.StateDir, value.Config.AuditKey, now),
-		CheckedAt:     now.Unix(), RetentionDays: value.Config.RetentionDays,
+		ProtocolCatalog: currentProtocolCatalog(),
+		ControlBackup:   backup.LastRehearsal(value.Config.StateDir, value.Config.AuditKey, now),
+		CheckedAt:       now.Unix(), RetentionDays: value.Config.RetentionDays,
 		ArchiveRequired: value.Config.RetentionArchiveRequired,
 		Storage:         value.storageStatus(ctx), TLS: value.certificateStatus(now),
 	}

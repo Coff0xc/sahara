@@ -65,6 +65,18 @@ type SSHLifecycleRecord struct {
 }
 
 func (value *Store) RecordSSHLifecycle(ctx context.Context, nodeID, sourceRef string, observation model.Observation, observedAt float64, maximum int, nodeMaximum ...int) error {
+	_, err := value.RecordSSHLifecycleDelivery(ctx, nodeID, sourceRef, observation, observedAt, maximum, nodeMaximum...)
+	return err
+}
+
+// RecordSSHLifecycleDelivery reports a replay only for an identical committed record.
+func (value *Store) RecordSSHLifecycleDelivery(ctx context.Context, nodeID, sourceRef string, observation model.Observation, observedAt float64, maximum int, nodeMaximum ...int) (bool, error) {
+	var replayed bool
+	err := value.recordLifecycle(ctx, nodeID, sourceRef, observation, observedAt, maximum, &replayed, nodeMaximum...)
+	return replayed && err == nil, err
+}
+
+func (value *Store) recordLifecycle(ctx context.Context, nodeID, sourceRef string, observation model.Observation, observedAt float64, maximum int, replayed *bool, nodeMaximum ...int) error {
 	if err := observation.Validate(); err != nil {
 		return err
 	}
@@ -99,6 +111,7 @@ func (value *Store) RecordSSHLifecycle(ctx context.Context, nodeID, sourceRef st
 			if existing != fingerprint {
 				return ErrSSHLifecycleConflict
 			}
+			*replayed = true
 			return nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {

@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -164,6 +165,11 @@ func TestCaseQueueBrowser(t *testing.T) {
 	}
 	f := newControlFixture(t)
 	record := queueCase(t, f)
+	_, keypair, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.server.caseSigningKey = keypair
 	key := provisionTestOperator(t, f, operator.Analyst)
 	hub := httptest.NewServer(f.server.Handler)
 	defer hub.Close()

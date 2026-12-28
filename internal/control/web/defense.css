@@ -1,0 +1,22 @@
+.defense-fields, .defense-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 16px 0; }
+.defense-fields label { flex: 1 1 190px; min-width: 0; display: grid; gap: 6px; }
+.defense-grid { display: grid; grid-template-columns: minmax(270px, 1fr) minmax(0, 2fr); gap: 18px; align-items: start; }
+.defense-grid:has(#defense-detail[hidden]) { grid-template-columns: minmax(0,1fr); }
+#defense-list { display: grid; gap: 8px; max-height: 65vh; overflow-y: auto; padding: 4px; }
+#defense-filter { width: 100%; margin: 10px 0; }
+.defense-item { display: grid; gap: 4px; text-align: left; padding: 14px; overflow-wrap: anywhere; }
+.defense-item .badge { justify-self: start; }
+.defense-item[aria-current] { background: #eff8fc; border-color: var(--blue); }
+#defense-detail p, #defense-status { overflow-wrap: anywhere; margin-bottom: 10px; }
+#defense-detail summary { cursor: pointer; padding: 12px 0; color: var(--blue); font-weight: 600; }
+#defense-detail h3 { margin-top: 18px; }
+@media (max-width: 1000px) {
+  .defense-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  #defense-list { max-height: 32vh; }
+}
+
+#ai-trials-panel :is(button,p,h2) { overflow-wrap: anywhere; max-width: 100%; }
+#trial-register, #trial-detail > *, #trial-labels, #trial-audit { margin-top: 14px; }
+#trial-register > label { display: block; margin-bottom: 14px; }
+#trial-list { max-height: 50vh; overflow-y: auto; padding: 4px; }
+#trial-search { max-width: 100%; }

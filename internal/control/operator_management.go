@@ -5,6 +5,18 @@ package control
 // accepts the legacy credentials. New routes are denied until classified.
 func administratorRoute(pattern string) bool {
 	switch pattern {
+	case "GET /api/v1/external-observations/sources", "GET /api/v1/external-observations/{source}/records", "GET /api/v1/external-observations/{source}/records/{event}",
+		"POST /api/v1/external-observations/import", "POST /api/v1/external-observations/prune":
+		return true
+	case "GET /api/v1/defense-regressions", "POST /api/v1/defense-regressions",
+		"GET /api/v1/defense-regressions/{id}", "POST /api/v1/defense-regressions/{id}",
+		"GET /api/v1/defense-regressions/{id}/case":
+		return true
+	case "GET /api/v1/telemetry", "POST /api/v1/telemetry/aggregate":
+		return true
+	case "GET /api/v1/ai-trials/{trial_id}/labels", "GET /api/v1/ai-trials/catalog", "GET /api/v1/ai-trials", "POST /api/v1/ai-trials", "GET /api/v1/ai-trials/{trial_id}",
+		"GET /api/v1/ai-trials/{trial_id}/report", "POST /api/v1/ai-trials/{trial_id}/verify", "POST /api/v1/ai-trials/{trial_id}/seal", "POST /api/v1/ai-trials/score", "GET /api/v1/model-audit":
+		return true
 	case "GET /api/v1/operator/session", "GET /api/v1/operator/sessions", "POST /api/v1/operator/sessions/revoke",
 		"GET /api/v1/operators", "GET /api/v1/operators/{id}/history", "GET /api/v1/operators/{id}/sessions",
 		"POST /api/v1/operators/{id}/sessions/revoke",
@@ -17,7 +29,7 @@ func administratorRoute(pattern string) bool {
 		"POST /api/v1/workflow-handoffs/{event_id}/revoke":
 		return true
 	case "GET /api/v1/case-queue", "GET /api/v1/cases/{id}/assignments", "POST /api/v1/cases/{id}/assignments",
-		"GET /api/v1/cases", "POST /api/v1/cases", "GET /api/v1/cases/{id}", "POST /api/v1/cases/{id}/reviews",
+		"GET /api/v1/cases", "POST /api/v1/cases", "GET /api/v1/cases/{id}", "GET /api/v1/cases/{id}/coverage", "POST /api/v1/cases/{id}/reviews",
 		"POST /api/v1/cases/{id}/export", "POST /api/v1/case-shadow", "POST /api/v1/case-advisories",
 		"GET /api/v1/cases/{id}/advisories", "POST /api/v1/cases/{id}/advisories",
 		"GET /api/v1/cases/{id}/advisories/{sample}/history", "POST /api/v1/cases/{id}/advisories/{sample}/reviews":
@@ -37,7 +49,7 @@ func administratorRoute(pattern string) bool {
 		return true
 	case "GET /api/v1/decoys", "POST /api/v1/decoys", "POST /api/v1/decoys/{id}/{action}", "DELETE /api/v1/decoys/{id}",
 		"GET /api/v1/decoys/{id}/hits", "PUT /api/v1/decoys/{id}/publication", "PUT /api/v1/decoy-hits/{id}",
-		"GET /api/v1/scenario-deployments", "POST /api/v1/scenario-workflow-releases", "GET /api/v1/scenario-workflow-releases",
+		"GET /api/v1/scenario-deployments", "GET /api/v1/scenario-templates", "POST /api/v1/scenario-workflow-releases", "GET /api/v1/scenario-workflow-releases",
 		"POST /api/v1/scenario-workflow-preview", "PUT /api/v1/scenarios/{scenario_id}/nodes/{node_id}/deployment",
 		"POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/revoke", "POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/cleanup",
 		"GET /api/v1/connectors", "PUT /api/v1/connectors/{id}", "POST /api/v1/connectors/preview",

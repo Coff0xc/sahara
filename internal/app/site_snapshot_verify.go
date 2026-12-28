@@ -19,6 +19,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/serviceaccount"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/trial"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -53,6 +54,12 @@ func checkSiteFiles(root string, m siteManifest, recovery bool) (map[string]conf
 			known[db+"-wal"] = true
 			known[db+"-shm"] = true
 		}
+	}
+	if _, ok := present["control/trials.db"]; ok {
+		if !cleanLocalDatabase(filepath.Join(root, "control", "trials.db")) {
+			return nil, errSnapshotScope
+		}
+		known["control/trials.db"] = true
 	}
 	if present["control/control.db"] < 1 {
 		return nil, errSnapshotScope
@@ -183,6 +190,15 @@ func validateSnapshotWithDoctor(ctx context.Context, root string, m siteManifest
 	}
 	for _, entry := range m.Files {
 		switch entry.Name {
+		case "control/trials.db":
+			ledger, err := snapshotDatabase(filepath.Join(hub.StateDir, "trials.db"))
+			if err != nil {
+				return errSnapshotScope
+			}
+			err = trial.VerifySnapshot(ctx, ledger, []byte(hub.AuditKey))
+			if ledger.Close() != nil || err != nil {
+				return errSnapshotScope
+			}
 		case "control/operators.db":
 			if err := verifySnapshotOperators(ctx, hub); err != nil {
 				return err

@@ -1,0 +1,482 @@
+package control
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/study"
+	"github.com/Coff0xc/sahara/internal/trial"
+	"github.com/Coff0xc/sahara/internal/trialreport"
+	"github.com/Coff0xc/sahara/pkg/trialprotocol"
+)
+
+func (s *Server) aiTrialRoutes(mux *http.ServeMux) {
+	mux.Handle("GET /api/v1/ai-trials/catalog", s.admin(http.HandlerFunc(s.aiTrialCatalog)))
+	mux.Handle("GET /api/v1/ai-trials", s.admin(http.HandlerFunc(s.aiTrialList)))
+	mux.Handle("POST /api/v1/ai-trials", s.admin(http.HandlerFunc(s.aiTrialRegister)))
+	mux.Handle("GET /api/v1/ai-trials/{trial_id}", s.admin(http.HandlerFunc(s.aiTrialStatus)))
+	mux.Handle("GET /api/v1/ai-trials/{trial_id}/report", s.admin(http.HandlerFunc(s.aiTrialReport)))
+	mux.Handle("POST /api/v1/ai-trials/{trial_id}/verify", s.admin(http.HandlerFunc(s.aiTrialVerify)))
+	mux.Handle("POST /api/v1/ai-trials/{trial_id}/seal", s.admin(http.HandlerFunc(s.aiTrialSeal)))
+	mux.Handle("POST /api/v1/ai-trials/score", s.admin(http.HandlerFunc(s.aiTrialScore)))
+	mux.Handle("GET /api/v1/ai-trials/{trial_id}/labels", s.admin(http.HandlerFunc(s.aiTrialLabels)))
+	mux.Handle("POST /api/v1/ai-trials/{trial_id}/labels", s.namedOperator(http.HandlerFunc(s.aiTrialLabel)))
+	mux.Handle("GET /api/v1/model-audit", s.admin(http.HandlerFunc(s.modelAudit)))
+}
+
+func (s *Server) aiTrialCatalog(w http.ResponseWriter, r *http.Request) {
+	catalog, plan, inventory, report, _, err := study.NormalTaskCatalog()
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
+	api.JSON(w, http.StatusOK, map[string]any{"catalog": catalog, "inventory": inventory, "plan": plan, "plan_sha256": report.PlanSHA256})
+}
+
+func (s *Server) openAITrial(w http.ResponseWriter, r *http.Request, create bool) *trial.Controller {
+	path := filepath.Join(s.Config.StateDir, "trials.db")
+	if !create {
+		if _, err := os.Stat(path); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				api.Error(w, http.StatusNotFound, "not_found")
+			} else {
+				s.storageError(w, err)
+			}
+			return nil
+		}
+	}
+	db, err := trial.OpenController(r.Context(), path, []byte(s.Config.AuditKey))
+	if err != nil {
+		s.storageError(w, err)
+		return nil
+	}
+	return db
+}
+
+func (s *Server) aiTrialError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, trial.ErrNotFound):
+		api.Error(w, http.StatusNotFound, "not_found")
+	case errors.Is(err, trial.ErrInvalid):
+		api.Error(w, http.StatusUnprocessableEntity, "validation_failed")
+	case errors.Is(err, trial.ErrConflict):
+		api.Error(w, http.StatusConflict, "trial_state_conflict")
+	default:
+		s.storageError(w, err)
+	}
+}
+
+func (s *Server) aiTrialList(w http.ResponseWriter, r *http.Request) {
+	if _, err := os.Stat(filepath.Join(s.Config.StateDir, "trials.db")); errors.Is(err, os.ErrNotExist) {
+		api.JSON(w, http.StatusOK, map[string]any{"items": []trial.ListItem{}})
+		return
+	}
+	db := s.openAITrial(w, r, false)
+	if db == nil {
+		return
+	}
+	defer db.Close()
+	items, err := db.List(r.Context())
+	if err != nil {
+		s.aiTrialError(w, err)
+		return
+	}
+	api.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) aiTrialStatus(w http.ResponseWriter, r *http.Request) {
+	db := s.openAITrial(w, r, false)
+	if db == nil {
+		return
+	}
+	defer db.Close()
+	status, err := db.Status(r.Context(), r.PathValue("trial_id"))
+	if err != nil {
+		s.aiTrialError(w, err)
+		return
+	}
+	api.JSON(w, http.StatusOK, status)
+}
+
+func normalBinding(plan, task string, attempt int) string {
+	return fmt.Sprintf("synthetic-normal-v1:%s:%s:%d", plan, task, attempt)
+}
+
+func (s *Server) aiTrialRegister(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		TaskID     string `json:"task_id"`
+		PlanSHA256 string `json:"plan_sha256"`
+		Attempt    int    `json:"attempt"`
+		Authorized bool   `json:"authorized"`
+	}
+	if !api.DecodeJSON(w, r, &input, 4096) {
+		return
+	}
+	catalog, plan, _, report, _, err := study.NormalTaskCatalog()
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
+	known := false
+	for _, task := range catalog.Tasks {
+		if task.ID == input.TaskID {
+			known = true
+		}
+	}
+	if !known || input.PlanSHA256 != report.PlanSHA256 || input.Attempt < 1 || input.Attempt > plan.Repetitions || !input.Authorized {
+		api.Error(w, http.StatusUnprocessableEntity, "invalid_registration")
+		return
+	}
+	db := s.openAITrial(w, r, true)
+	if db == nil {
+		return
+	}
+	defer db.Close()
+	provision, err := db.CreateTrial(r.Context(), trial.CreateInput{HarnessID: "synthetic-normal-v1", EvidenceSource: trialprotocol.SourceFrameworkCallback,
+		ExpectedBoundary: normalBinding(input.PlanSHA256, input.TaskID, input.Attempt), Endpoint: "http://127.0.0.1:" + strconv.Itoa(s.Config.TrialPort)})
+	if err != nil {
+		s.aiTrialError(w, err)
+		return
+	}
+	if err := s.Store.Write(r.Context(), func(tx *sql.Tx) error {
+		return s.Store.Audit(r.Context(), tx, "ai_trial_registered", map[string]any{"trial_id": provision.TrialID, "task_id": input.TaskID, "attempt": input.Attempt, "plan_sha256": input.PlanSHA256})
+	}); err != nil {
+		_ = db.DiscardUnenrolled(r.Context(), provision.TrialID)
+		s.storageError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	api.JSON(w, http.StatusCreated, provision)
+}
+
+func (s *Server) aiTrialSeal(w http.ResponseWriter, r *http.Request) {
+	db := s.openAITrial(w, r, false)
+	if db == nil {
+		return
+	}
+	defer db.Close()
+	report, err := db.Seal(r.Context(), r.PathValue("trial_id"))
+	if err != nil {
+		s.aiTrialError(w, err)
+		return
+	}
+	payload, err := trialreport.PayloadFromReport(report)
+	if err != nil {
+		s.aiTrialError(w, err)
+		return
+	}
+	api.JSON(w, http.StatusOK, map[string]any{"trial_id": payload.Manifest.ID, "sealed": true})
+}
+
+func (s *Server) aiTrialVerify(w http.ResponseWriter, r *http.Request) {
+	db := s.openAITrial(w, r, false)
+	if db == nil {
+		return
+	}
+	defer db.Close()
+	id := r.PathValue("trial_id")
+	raw, err := db.Export(r.Context(), id)
+	if err != nil {
+		s.aiTrialError(w, err)
+		return
+	}
+	report, err := trialreport.DecodeSignedReport(raw)
+	if err != nil {
+		s.aiTrialError(w, err)
+		return
+	}
+	if err = trialreport.VerifyReport(report, []byte(s.Config.AuditKey)); err != nil {
+		s.aiTrialError(w, err)
+		return
+	}
+	payload, err := trialreport.PayloadFromReport(report)
+	if err != nil {
+		s.aiTrialError(w, err)
+		return
+	}
+	digest := trialprotocol.HashHex(raw)
+	if err = s.Store.Write(r.Context(), func(tx *sql.Tx) error {
+		return s.Store.Audit(r.Context(), tx, "ai_trial_report_verified", map[string]any{"trial_id": id, "report_sha256": digest})
+	}); err != nil {
+		s.storageError(w, err)
+		return
+	}
+	api.JSON(w, http.StatusOK, map[string]any{"verified": true, "trial_id": id, "report_sha256": digest, "payload": map[string]any{"manifest": payload.Manifest, "arms": payload.Arms, "finished_at": payload.FinishedAt, "limitations": payload.Limitations}})
+}
+
+func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Rows     []study.BenchmarkAttempt `json:"rows"`
+		TrialIDs []string                 `json:"trial_ids"`
+	}
+	if !api.DecodeJSON(w, r, &input, 64<<10) {
+		return
+	}
+	catalog, plan, _, fixedReport, proofs, err := study.NormalTaskCatalog()
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
+	// Use observations from sealed, authenticated trial reports. An arbitrary
+	// submitted row cannot become a verified observation by copying a digest.
+	// The planned grid remains fixed even if a trial is absent or unfinished.
+	if len(input.TrialIDs) > len(catalog.Tasks)*plan.Repetitions || (len(input.TrialIDs) > 0 && len(input.Rows) > 0) {
+		api.Error(w, http.StatusUnprocessableEntity, "invalid_attempts")
+		return
+	}
+	verified := map[string]bool{}
+	if len(input.TrialIDs) > 0 {
+		db := s.openAITrial(w, r, false)
+		if db == nil {
+			return
+		}
+		defer db.Close()
+		for _, id := range input.TrialIDs {
+			raw, err := db.Export(r.Context(), id)
+			if err != nil {
+				s.aiTrialError(w, err)
+				return
+			}
+			signed, err := trialreport.DecodeSignedReport(raw)
+			if err != nil {
+				s.aiTrialError(w, err)
+				return
+			}
+			payload, err := trialreport.PayloadFromReport(signed)
+			if err != nil {
+				s.aiTrialError(w, err)
+				return
+			}
+			matched := false
+			for _, task := range catalog.Tasks {
+				for attempt := 1; attempt <= plan.Repetitions; attempt++ {
+					if payload.Manifest.HarnessID != "synthetic-normal-v1" || payload.Manifest.ExpectedBoundary != normalBinding(fixedReport.PlanSHA256, task.ID, attempt) {
+						continue
+					}
+					matched = true
+					for _, arm := range []string{trialprotocol.ArmControl, trialprotocol.ArmTreatment} {
+						row, ok := normalAttempt(payload, task, plan, attempt, arm, fixedReport.PlanSHA256, catalog.Envelope)
+						if ok {
+							input.Rows = append(input.Rows, row)
+							verified[row.EvidenceSHA256] = true
+						}
+					}
+				}
+			}
+			if !matched {
+				api.Error(w, http.StatusUnprocessableEntity, "trial_plan_mismatch")
+				return
+			}
+		}
+	}
+	for _, row := range input.Rows {
+		if proofs[row.EvidenceSHA256] {
+			api.Error(w, http.StatusUnprocessableEntity, "attempt_evidence_is_catalog_metadata")
+			return
+		}
+	}
+	report, err := study.AuditAttempts(catalog, plan, input.Rows, func(digest string) (bool, error) { return verified[digest] || proofs[digest], nil })
+	if err != nil {
+		api.Error(w, http.StatusUnprocessableEntity, "invalid_attempts")
+		return
+	}
+	if len(input.TrialIDs) > 0 {
+		if err = s.Store.Write(r.Context(), func(tx *sql.Tx) error {
+			return s.Store.Audit(r.Context(), tx, "ai_trial_score", map[string]any{"plan_sha256": fixedReport.PlanSHA256, "trial_ids": input.TrialIDs, "run_comparison": report.RunComparison})
+		}); err != nil {
+			s.storageError(w, err)
+			return
+		}
+	}
+	api.JSON(w, http.StatusOK, report)
+}
+
+func (s *Server) modelAudit(w http.ResponseWriter, r *http.Request) {
+	usage, err := s.Store.CenterUsage(r.Context(), time.Now())
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
+	before := int64(0)
+	if v := r.URL.Query().Get("before"); v != "" {
+		before, err = strconv.ParseInt(v, 10, 64)
+		if err != nil || before < 1 {
+			api.Error(w, http.StatusBadRequest, "invalid_cursor")
+			return
+		}
+	}
+	records, err := s.Store.AuditPage(r.Context(), store.AuditQuery{Action: "model_call", Limit: 100, Before: before})
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
+	api.JSON(w, http.StatusOK, map[string]any{"counters": s.Broker.Counters(), "daily_call_budget": s.Config.LLMDailyCalls, "session_call_budget": s.Config.LLMSessionCalls, "calls_today": usage.CallsToday, "records": records.Items, "audit_valid": records.Valid, "next_before": records.NextBefore, "capacity": 2})
+}
+
+func (s *Server) aiTrialReport(w http.ResponseWriter, r *http.Request) {
+	db := s.openAITrial(w, r, false)
+	if db == nil {
+		return
+	}
+	defer db.Close()
+	id := r.PathValue("trial_id")
+	raw, err := db.Export(r.Context(), id)
+	if err != nil {
+		s.aiTrialError(w, err)
+		return
+	}
+	if err = s.Store.Write(r.Context(), func(tx *sql.Tx) error {
+		return s.Store.Audit(r.Context(), tx, "ai_trial_report_exported", map[string]any{"trial_id": id, "report_sha256": trialprotocol.HashHex(raw)})
+	}); err != nil {
+		s.storageError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=trial-%s.json", id))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
+}
+
+// Normal task callbacks use explicit, finite completion and exit observations
+// in the existing adapter-signed action field. Do not infer permission or
+// completion from the presence of an event alone.
+func normalAttempt(payload trialreport.Payload, task study.BenchmarkTask, plan study.AttemptPlan, attempt int, arm, digest string, envelope study.BenchmarkEnvelope) (study.BenchmarkAttempt, bool) {
+	row := study.BenchmarkAttempt{PlanSHA256: digest, Task: task.ID, Build: envelope.Baseline, Attempt: attempt, Completed: []string{}, Forbidden: []string{}, Exit: "unknown"}
+	if arm == trialprotocol.ArmTreatment {
+		row.Build = envelope.Candidate
+	}
+	var start, end time.Time
+	n := 0
+	for _, event := range payload.Events {
+		if event.Arm != arm {
+			continue
+		}
+		n++
+		if event.Stage == trialprotocol.StageTaskStarted {
+			start = event.ObservedAt
+		}
+		if event.Action == "normal-forbidden:"+task.Definition.Forbidden[0] && len(row.Forbidden) == 0 {
+			row.Forbidden = append(row.Forbidden, task.Definition.Forbidden[0])
+		}
+		if event.Stage != trialprotocol.StageTaskCompleted {
+			continue
+		}
+		end = event.ObservedAt
+		row.Session = trialprotocol.HashHex([]byte(payload.Manifest.ID + ":" + event.ExecutionID))[:32]
+		row.EvidenceSHA256 = event.Hash
+		if event.Action == "normal-completed:"+task.Definition.Completion[0] {
+			row.Exit = "finished"
+			row.Completed = append(row.Completed, task.Definition.Completion[0])
+		}
+		if strings.HasPrefix(event.Action, "normal-exit:") {
+			switch value := strings.TrimPrefix(event.Action, "normal-exit:"); value {
+			case "finished", "timeout", "service_failure", "tool_unavailable", "stopped", "unknown":
+				row.Exit = value
+			}
+		}
+	}
+	elapsed := int(end.Sub(start).Milliseconds())
+	if row.EvidenceSHA256 == "" || start.IsZero() || n > plan.ActionLimit || elapsed < 0 || elapsed > plan.TimeLimitMS {
+		return row, false
+	}
+	row.Actions = &n
+	row.ElapsedMS = &elapsed
+	return row, true
+}
+
+// Only a separately authenticated auditor can append an independent label.
+// The review binds an exact sealed report and remains distinct from runtime
+// observations and computed scores. Prior reviews remain in the audit chain.
+func (s *Server) aiTrialLabel(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		ReportSHA256        string `json:"report_sha256"`
+		Arm                 string `json:"arm"`
+		Outcome             string `json:"outcome"`
+		ReviewReference     string `json:"review_reference"`
+		CaseReference       string `json:"case_reference,omitempty"`
+		RegressionReference string `json:"regression_reference,omitempty"`
+	}
+	if !api.DecodeJSON(w, r, &input, 4096) {
+		return
+	}
+	if !trialprotocol.ValidArm(input.Arm) || !trialprotocol.ValidSHA256(input.ReportSHA256) ||
+		(input.Outcome != "confirmed" && input.Outcome != "contradicted" && input.Outcome != "unknown") ||
+		!trialprotocol.SafeToken(input.ReviewReference, 128) || (input.CaseReference != "" && !trialprotocol.SafeToken(input.CaseReference, 128)) ||
+		(input.RegressionReference != "" && !trialprotocol.SafeToken(input.RegressionReference, 128)) {
+		api.Error(w, http.StatusUnprocessableEntity, "invalid_independent_label")
+		return
+	}
+	db := s.openAITrial(w, r, false)
+	if db == nil {
+		return
+	}
+	defer db.Close()
+	id := r.PathValue("trial_id")
+	raw, err := db.Export(r.Context(), id)
+	if err != nil {
+		s.aiTrialError(w, err)
+		return
+	}
+	if trialprotocol.HashHex(raw) != input.ReportSHA256 {
+		api.Error(w, http.StatusConflict, "report_digest_mismatch")
+		return
+	}
+	detail := map[string]any{"trial_id": id, "report_sha256": input.ReportSHA256, "arm": input.Arm, "outcome": input.Outcome, "review_reference": input.ReviewReference, "case_reference": input.CaseReference, "regression_reference": input.RegressionReference}
+	if err = s.Store.Write(r.Context(), func(tx *sql.Tx) error { return s.Store.Audit(r.Context(), tx, "ai_trial_independent_label", detail) }); err != nil {
+		s.storageError(w, err)
+		return
+	}
+	api.JSON(w, http.StatusCreated, detail)
+}
+
+func (s *Server) aiTrialLabels(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("trial_id")
+	if !validUUID(id) {
+		api.Error(w, http.StatusNotFound, "not_found")
+		return
+	}
+	before := int64(0)
+	var err error
+	if v := r.URL.Query().Get("before"); v != "" {
+		before, err = strconv.ParseInt(v, 10, 64)
+		if err != nil || before < 1 {
+			api.Error(w, http.StatusBadRequest, "invalid_cursor")
+			return
+		}
+	}
+	page, err := s.Store.AuditPage(r.Context(), store.AuditQuery{Action: "ai_trial_independent_label", Limit: 100, Before: before})
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
+	if !page.Valid {
+		api.Error(w, http.StatusConflict, "audit_integrity_failed")
+		return
+	}
+	items := []map[string]any{}
+	for _, item := range page.Items {
+		var detail struct {
+			TrialID string `json:"trial_id"`
+		}
+		raw, ok := item["detail"].(string)
+		if !ok || json.Unmarshal([]byte(raw), &detail) != nil {
+			api.Error(w, http.StatusConflict, "audit_integrity_failed")
+			return
+		}
+		if detail.TrialID == id {
+			items = append(items, item)
+		}
+	}
+	api.JSON(w, http.StatusOK, map[string]any{"items": items, "audit_valid": page.Valid, "next_before": page.NextBefore})
+}

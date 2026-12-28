@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Coff0xc/sahara/internal/casework"
 	"github.com/Coff0xc/sahara/internal/fernet"
 	"github.com/google/uuid"
 )
@@ -26,37 +27,47 @@ const (
 )
 
 var (
-	ErrRequest     = errors.New("quarantine: invalid request")
-	ErrPrivate     = errors.New("quarantine: private local files in separate directories required")
-	ErrUnavailable = errors.New("quarantine: storage unavailable or busy")
-	ErrInvalid     = errors.New("quarantine: key, ledger or content verification failed")
-	ErrChanged     = errors.New("quarantine: inventory head changed; inspect before retrying")
-	ErrTime        = errors.New("quarantine: clock precedes last recorded operation")
-	ErrCapacity    = errors.New("quarantine: configured capacity or journal limit reached")
-	ErrDuplicate   = errors.New("quarantine: this file is already retained for the event")
-	ErrDigest      = errors.New("quarantine: input file or digest mismatch")
-	ErrState       = errors.New("quarantine: sample absent, expired or incompatible with requested action")
-	ErrRetain      = errors.New("quarantine: review, hold or retention prevents expiry")
+	ErrRequest           = errors.New("quarantine: invalid request")
+	ErrPrivate           = errors.New("quarantine: private local files in separate directories required")
+	ErrUnavailable       = errors.New("quarantine: storage unavailable or busy")
+	ErrInvalid           = errors.New("quarantine: key, ledger or content verification failed")
+	ErrChanged           = errors.New("quarantine: inventory head changed; inspect before retrying")
+	ErrTime              = errors.New("quarantine: clock precedes last recorded operation")
+	ErrCapacity          = errors.New("quarantine: configured capacity or journal limit reached")
+	ErrDuplicate         = errors.New("quarantine: this file is already retained for the event")
+	ErrAnalysisDuplicate = errors.New("quarantine: analysis report ID already recorded")
+	ErrDigest            = errors.New("quarantine: input file or digest mismatch")
+	ErrState             = errors.New("quarantine: sample absent, expired or incompatible with requested action")
+	ErrRetain            = errors.New("quarantine: review, hold or retention prevents expiry")
 )
 
 // Review and EventID are supplied by the operator. Neither is proof of
 // provenance, attribution, an external analysis or a threat determination.
 type Sample struct {
-	ID       string    `json:"id"`
-	EventID  string    `json:"event_id"`
-	SHA256   string    `json:"sha256"`
-	Bytes    int64     `json:"bytes"`
-	Shape    string    `json:"shape"`
-	Imported time.Time `json:"imported_at"`
-	Due      time.Time `json:"due_at"`
-	Review   string    `json:"review"`
-	Hold     bool      `json:"hold"`
-	Expired  bool      `json:"expired"`
-	Eligible bool      `json:"eligible_for_expiry"`
-	Revision int       `json:"revision"`
+	Custodian      string    `json:"custodian_id,omitempty"`
+	LatestAnalysis *Analysis `json:"latest_analysis,omitempty"`
+	ID             string    `json:"id"`
+	EventID        string    `json:"event_id"`
+	SHA256         string    `json:"sha256"`
+	Bytes          int64     `json:"bytes"`
+	Shape          string    `json:"shape"`
+	Imported       time.Time `json:"imported_at"`
+	Due            time.Time `json:"due_at"`
+	Review         string    `json:"review"`
+	Hold           bool      `json:"hold"`
+	Expired        bool      `json:"expired"`
+	Eligible       bool      `json:"eligible_for_expiry"`
+	Revision       int       `json:"revision"`
+}
+
+type Analysis struct {
+	Report casework.AnalysisReport `json:"report"`
+	SHA256 string                  `json:"report_sha256"`
 }
 
 type Change struct {
+	Custodian string    `json:"custodian_id,omitempty"`
+	Analysis  *Analysis `json:"analysis,omitempty"`
 	Sequence  int       `json:"sequence"`
 	Operation string    `json:"operation"`
 	At        time.Time `json:"at"`
@@ -203,11 +214,12 @@ type ledger struct {
 	items          map[string]*entry
 	live           map[int]*entry
 	hashes         map[[2]string]bool
+	analyses       map[string]bool
 	held, pending  int
 }
 
 func newLedger(vault string) *ledger {
-	return &ledger{vault: vault, items: make(map[string]*entry), live: make(map[int]*entry), hashes: make(map[[2]string]bool)}
+	return &ledger{vault: vault, analyses: make(map[string]bool), items: make(map[string]*entry), live: make(map[int]*entry), hashes: make(map[[2]string]bool)}
 }
 
 func (l *ledger) next(action string, at time.Time) receipt {
@@ -245,6 +257,10 @@ func (l *ledger) apply(r receipt, head string) error {
 		expected.KeyPin = r.KeyPin
 		expected.CapacityMiB, expected.Retention = r.CapacityMiB, r.Retention
 	case "import":
+		if r.Custodian != "" && !id(r.Custodian) {
+			return ErrRequest
+		}
+		expected.Custodian = r.Custodian
 		if l.sequence == 0 || !r.validImport() || l.items[r.ID] != nil {
 			return ErrInvalid
 		}
@@ -258,15 +274,27 @@ func (l *ledger) apply(r receipt, head string) error {
 		used += r.Bytes
 		live++
 		pending++
-		item = &entry{seq: r.Sequence, cipher: r.Cipher, Sample: Sample{ID: r.ID, EventID: r.EventID, SHA256: r.SHA256, Bytes: r.Bytes, Shape: r.Shape,
+		item = &entry{seq: r.Sequence, cipher: r.Cipher, Sample: Sample{Custodian: r.Custodian, ID: r.ID, EventID: r.EventID, SHA256: r.SHA256, Bytes: r.Bytes, Shape: r.Shape,
 			Imported: r.At, Due: r.At.AddDate(0, 0, l.retention), Review: "pending"}}
-	case "hold", "unhold", "review", "expire":
+	case "hold", "unhold", "review", "expire", "analysis":
 		expected.ID = r.ID
 		item = l.items[r.ID]
 		if item == nil || item.Expired {
 			return ErrState
 		}
 		switch r.Operation {
+		case "analysis":
+			if !id(r.Custodian) || item.Custodian != "" && item.Custodian != r.Custodian || r.Analysis == nil || !pin(r.Analysis.SHA256) {
+				return ErrRequest
+			}
+			a := r.Analysis.Report
+			if !a.Valid() || a.Event != item.EventID || a.Sample != item.SHA256 || a.Analyst == r.Custodian || a.At > r.At.UnixMilli() {
+				return ErrDigest
+			}
+			if l.analyses[a.ID] {
+				return ErrAnalysisDuplicate
+			}
+			expected.Analysis, expected.Custodian = r.Analysis, r.Custodian
 		case "hold":
 			if item.Hold {
 				return ErrState
@@ -313,6 +341,9 @@ func (l *ledger) apply(r receipt, head string) error {
 			l.items[item.ID] = item
 			l.live[item.seq] = item
 			l.hashes[[2]string{item.EventID, item.SHA256}] = true
+		case "analysis":
+			item.Custodian, item.LatestAnalysis = r.Custodian, r.Analysis
+			l.analyses[r.Analysis.Report.ID] = true
 		case "review":
 			item.Review = r.Review
 		case "hold", "unhold":

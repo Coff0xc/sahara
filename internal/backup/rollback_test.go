@@ -25,7 +25,7 @@ func TestRollbackRefusesUnrepresentableHistory(t *testing.T) {
 		}
 	}
 	exec("ATTACH DATABASE ':memory:' AS latest; CREATE TABLE main.requests(id); CREATE TABLE latest.requests(id); CREATE TABLE latest.workflow_revision(id); INSERT INTO latest.workflow_revision VALUES (1)")
-	for _, table := range []string{"workflow_handoff_revocations", "investigation_cases", "investigation_case_reviews", "investigation_case_advisories", "investigation_case_advisory_events", "investigation_case_advisory_reviews", "investigation_case_advisory_evidence"} {
+	for _, table := range []string{"workflow_handoff_revocations", "investigation_cases", "investigation_case_reviews", "investigation_case_advisories", "investigation_case_advisory_events", "investigation_case_advisory_reviews", "investigation_case_advisory_evidence", "defense_regressions"} {
 		exec("CREATE TABLE latest." + table + "(id)")
 		if err := checkRollbackTables(ctx, tx); err != nil {
 			t.Fatal(err)

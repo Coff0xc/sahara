@@ -183,12 +183,26 @@ func validateTrialBackup(ctx context.Context, path string, auditKey []byte) erro
 	return closeErr
 }
 
+// VerifySnapshot checks a stopped, immutable site copy without opening a
+// writer, migrating its schema or creating journal sidecars.
+func VerifySnapshot(ctx context.Context, db *sql.DB, auditKey []byte) error {
+	if err := checkTrialSchema(ctx, db); err != nil {
+		return err
+	}
+	c := Controller{db: db, auditKey: auditKey}
+	return c.VerifyLedger(ctx)
+}
+
 func inspectTrialDatabase(ctx context.Context, path string) error {
 	database, err := openTrialDatabase(ctx, path, true)
 	if err != nil {
 		return err
 	}
 	defer database.Close()
+	return checkTrialSchema(ctx, database)
+}
+
+func checkTrialSchema(ctx context.Context, database *sql.DB) error {
 	var integrity string
 	if err := database.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil {
 		return err

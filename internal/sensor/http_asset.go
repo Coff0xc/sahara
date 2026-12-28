@@ -33,10 +33,16 @@ func prepareAsset(req *http.Request, match narrative.Match) *assetReply {
 	default:
 		return nil
 	}
-	sum := sha256.Sum256([]byte(match.Body))
+	return prepareStaticRepresentation(req, match.Body, match.ContentType, match.CacheControl)
+}
+
+// prepareStaticRepresentation also serves bounded, synthetic local fixtures.
+// It has no filesystem access and does not forward arbitrary request headers.
+func prepareStaticRepresentation(req *http.Request, body, contentType, cacheControl string) *assetReply {
+	sum := sha256.Sum256([]byte(body))
 	reply := &assetReply{header: make(http.Header)}
-	reply.header.Set("Content-Type", match.ContentType)
-	reply.header.Set("Cache-Control", match.CacheControl)
+	reply.header.Set("Content-Type", contentType)
+	reply.header.Set("Cache-Control", cacheControl)
 	reply.header.Set("ETag", `"`+hex.EncodeToString(sum[:])+`"`)
 	// Do not carry user identifiers into the asset selector. A single byte
 	// range keeps the staged payload bounded by one full representation.
@@ -51,7 +57,7 @@ func prepareAsset(req *http.Request, match narrative.Match) *assetReply {
 		selected.Header.Set("Range", ranges[0])
 		selected.Header.Set("If-Range", req.Header.Get("If-Range"))
 	}
-	http.ServeContent(reply, selected, "", time.Time{}, strings.NewReader(match.Body))
+	http.ServeContent(reply, selected, "", time.Time{}, strings.NewReader(body))
 	if reply.status >= 400 {
 		reply.header.Set("Cache-Control", "no-store")
 		reply.header.Del("ETag")

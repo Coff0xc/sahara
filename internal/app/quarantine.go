@@ -22,7 +22,8 @@ All actions require --directory ABS_PRIVATE_VAULT --key ABS_FILE.qkey
 Use separate local folders for the vault, the key and the input.
   init    [--capacity-mib 1..256] [--retain-days 1..365]    (new paths, defaults 64 and 30)
   verify  [--head SHA256]                                  (verify every retained item)
-  import  --head SHA256 --file ABS_FILE.sample --sha256 SHA256 --event-id UUID
+  import  --head SHA256 --file ABS_FILE.sample --sha256 SHA256 --event-id UUID [--custodian UUID]
+  analysis --id UUID --head SHA256 --file ABS_FILE.analysis.json --sha256 REPORT_SHA256 --custodian UUID
   list    [--head SHA256] [--event-id UUID] [--sha256 SHA256] [--limit 1..100]
           [--filter all|retained|pending|held|due|eligible|expired]
           [--offset N --as-of UTC_TIMESTAMP --head SHA256]
@@ -64,11 +65,17 @@ func quarantineArgs(args []string, html *string) (quarantine.Request, error) {
 		fs.IntVar(&q.CapacityMiB, "capacity-mib", 64, "max retained bytes in MiB")
 		fs.IntVar(&q.RetentionDays, "retain-days", 30, "retention in UTC days")
 	case "verify":
+	case "analysis":
+		fs.StringVar(&q.ID, "id", "", "retained sample identifier")
+		fs.StringVar(&q.Input, "file", "", "authorized static analysis JSON")
+		fs.StringVar(&q.SHA256, "sha256", "", "independent digest of report")
+		fs.StringVar(&q.Custodian, "custodian", "", "responsible custodian UUID")
 	case "import", "list":
 		fs.StringVar(&q.EventID, "event-id", "", "operator supplied event ID")
 		fs.StringVar(&q.SHA256, "sha256", "", "digest of the approved file")
 		if q.Action == "import" {
 			fs.StringVar(&q.Input, "file", "", "approved local file")
+			fs.StringVar(&q.Custodian, "custodian", "", "responsible custodian UUID")
 		} else {
 			fs.StringVar(&q.Filter, "filter", "retained", "selection")
 			fs.IntVar(&q.Limit, "limit", 25, "page length")

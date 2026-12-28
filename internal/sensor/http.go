@@ -33,6 +33,10 @@ func (value *Runtime) Handler() http.Handler {
 func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 	clean := path.Clean("/" + request.URL.Path)
 	peer := api.Peer(request)
+	if clean == normalModelsPath || strings.HasPrefix(clean, normalModelsPath+"/") {
+		serveNormalModel(writer, request, clean, peer)
+		return
+	}
 	if clean == "/_sensor/healthz" {
 		if loopbackPeer(peer) {
 			value.health(writer, request)
@@ -418,6 +422,7 @@ func (value *Runtime) health(writer http.ResponseWriter, request *http.Request) 
 	}
 	report := map[string]any{"status": status, "pending": pending, "queue": stats,
 		"policy_source": value.PolicySource(), "control_fresh": value.ControlFresh(),
+		"local_readonly_models": map[string]any{"version": 1, "path": normalModelsPath, "scope": "loopback"},
 		"http_passive": map[string]uint64{
 			"queued": value.HTTPPassiveQueued.Load(), "queue_failures": value.HTTPPassiveQueueFailures.Load(),
 			"queue_full": value.HTTPPassiveQueueFull.Load(), "capture_failures": value.HTTPPassiveCaptureFailures.Load(),

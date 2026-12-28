@@ -200,7 +200,7 @@ func checkRollbackTables(ctx context.Context, tx *sql.Tx) error {
 		case "workflow_handoff_revocations", "investigation_cases", "investigation_case_reviews",
 			"investigation_case_advisories", "investigation_case_advisory_events",
 			"investigation_case_advisory_evidence", "investigation_case_advisory_reviews",
-			"investigation_case_assignments", "investigation_case_assignment_history", "evidence_access_requests":
+			"investigation_case_assignments", "investigation_case_assignment_history", "evidence_access_requests", "defense_regressions":
 			requireEmpty = append(requireEmpty, name)
 		default:
 			rows.Close()

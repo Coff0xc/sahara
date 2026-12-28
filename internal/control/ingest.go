@@ -36,6 +36,8 @@ type heartbeatInput struct {
 
 func (value *Server) interact(writer http.ResponseWriter, request *http.Request) {
 	var observation model.Observation
+	receipt := ingressReceipt{state: refusedIngress}
+	defer func() { value.telemetryMeter.record(receipt) }()
 	if !api.DecodeJSON(writer, request, &observation, api.MaxEventBody) {
 		return
 	}
@@ -57,6 +59,7 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 	} else {
 		owned, err := value.Registry.SensorIsRegistered(request.Context(), observation.SensorID)
 		if err != nil {
+			receipt.storageError()
 			value.storageError(writer, err)
 			return
 		}
@@ -80,6 +83,7 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 			opened, err = value.Registry.OpenEvidence(request.Context(), identity.ID, observation.Evidence)
 		}
 		if err != nil && !errors.Is(err, nodes.ErrInvalidEvidence) {
+			receipt.storageError()
 			value.storageError(writer, err)
 			return
 		}
@@ -109,18 +113,21 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 			api.Error(writer, http.StatusBadRequest, "registered_evidence_required")
 			return
 		}
-		err := value.Store.RecordSSHLifecycle(request.Context(), identity.ID, sourceRef, observation, observedAt,
+		replayed, err := value.Store.RecordSSHLifecycleDelivery(request.Context(), identity.ID, sourceRef, observation, observedAt,
 			value.Config.SSHLifecycleMaxEvents, value.Config.SSHLifecycleMaxEventsPerNode)
 		switch {
 		case errors.Is(err, store.ErrSSHLifecycleCapacity):
+			receipt.capacity = true
 			value.lifecycleCapacity.Add(1)
 			writer.Header().Set("Retry-After", "60")
 			api.Error(writer, http.StatusServiceUnavailable, "capacity_reached")
 		case errors.Is(err, store.ErrSSHLifecycleConflict):
 			api.Error(writer, http.StatusConflict, "connection_conflict")
 		case err != nil:
+			receipt.storageError()
 			value.storageError(writer, err)
 		default:
+			receipt.accept(replayed, observation.Lifecycle.Stage == "closed", observedAt)
 			api.JSON(writer, http.StatusOK, model.Reply{Status: http.StatusOK, MediaType: "text/plain", Source: "rules"})
 		}
 		return
@@ -130,25 +137,30 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		selected = &engine.Engine{Store: value.Store, MaxEvents: value.Config.MaxEvents, NodeID: identity.ID, HandoffFailure: value.workflowHandoffFailure,
 			Persona: persona.FromSeed(identity.PersonaSeed, value.Config.SSHPort, value.Config.HTTPPort).WithProject(value.ScenarioProject)}
 	}
-	reply, narrate, err := selected.InteractWithNarrative(request.Context(), observation, sourceRef, value.Config.LLMURL != "")
+	reply, narrate, replayed, err := selected.InteractDelivery(request.Context(), observation, sourceRef, value.Config.LLMURL != "")
 	if err != nil {
 		switch {
 		case errors.Is(err, engine.ErrCapacity):
+			receipt.capacity = true
 			value.eventCapacity.Add(1)
 			writer.Header().Set("Retry-After", "60")
 			api.Error(writer, http.StatusServiceUnavailable, "capacity_reached")
 		case errors.Is(err, engine.ErrConflict), errors.Is(err, engine.ErrDuplicateContent):
 			api.Error(writer, http.StatusConflict, "session_conflict")
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			receipt.state = failedIngress
 			api.Error(writer, http.StatusRequestTimeout, "request_timeout")
 		default:
+			receipt.storageError()
 			value.storageError(writer, err)
 		}
 		return
 	}
+	receipt.accept(replayed, true, observedAt)
 	if narrate {
 		reply, err = value.resolveNarrative(request.Context(), observation.EventID.String(), observation.Transport, reply)
 		if err != nil {
+			receipt.storageError()
 			value.storageError(writer, err)
 			return
 		}

@@ -330,11 +330,11 @@ func Generate(s Spec, now time.Time) (*Bundle, error) {
 	if now.IsZero() {
 		return nil, errors.New("generation time is required")
 	}
+	if !s.validPlacementWindow(now) {
+		return nil, errors.New("credential expiry must be within the next 365 days")
+	}
 	b := &Bundle{Spec: cloneSpec(s), CreatedAt: now, Credentials: []Credential{}, Artifacts: []Artifact{}}
 	for _, p := range s.Placements {
-		if !p.ExpiresAt.After(now) || p.ExpiresAt.After(now.Add(365*24*time.Hour)) {
-			return nil, errors.New("credential expiry must be within the next 365 days")
-		}
 		var secret [32]byte
 		if _, err := rand.Read(secret[:]); err != nil {
 			return nil, errors.New("credential generation failed")
