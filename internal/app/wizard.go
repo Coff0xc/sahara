@@ -28,14 +28,15 @@ import (
 	"github.com/Coff0xc/sahara/internal/config"
 )
 
-//go:embed wizardweb/index.html wizardweb/site.css wizardweb/wizard.js
+//go:embed wizardweb/index.html wizardweb/site.css wizardweb/wizard.js wizardweb/install.html wizardweb/install.js
 var wizardAssets embed.FS
 
 const wizardLifetime = 10 * time.Minute
 
 // A wizard is bound to one CLI-selected destination and one loopback origin.
 // It accepts a bounded number of unique signed requests and creates at most
-// one site. The launch key is never placed in an HTTP response or a cookie.
+// one site or one program copy. The launch key is never placed in an HTTP
+// response or a cookie. The two modes have disjoint API and asset routes.
 type setupWizard struct {
 	root, host string
 	parent     os.FileInfo
@@ -48,6 +49,7 @@ type setupWizard struct {
 	finished bool
 	passed   bool
 	personal bool
+	install  *wizardInstallSession
 }
 
 type wizardRequest struct {
@@ -70,8 +72,26 @@ func runWizardMode(ctx context.Context, args []string, stdout, stderr io.Writer,
 	flags := flag.NewFlagSet("wizard", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	site := flags.String("site", "", "new site directory under an existing parent")
+	var target, digest string
+	installOptions := func(dest *string) func(string) error {
+		return func(s string) error {
+			if *dest != "" || s == "" {
+				return errWizardInstallUsage
+			}
+			*dest = s
+			return nil
+		}
+	}
+	flags.Func("install-dir", "new absolute directory for the current program only", installOptions(&target))
+	flags.Func("program-sha256", "independently approved SHA-256 of the program", installOptions(&digest))
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if target != "" || digest != "" {
+		if personal || flags.NFlag() != 2 || flags.NArg() != 0 || target == "" || digest == "" {
+			return errWizardInstallUsage
+		}
+		return runWizardInstall(ctx, target, digest, stdout)
 	}
 	if flags.NArg() != 0 || strings.TrimSpace(*site) == "" || strings.IndexFunc(*site, unicode.IsControl) >= 0 || strings.HasPrefix(filepath.ToSlash(*site), "//") {
 		return errors.New("wizard requires --site NEW_DIR")
@@ -100,11 +120,6 @@ func runWizardMode(ctx context.Context, args []string, stdout, stderr io.Writer,
 	defer listener.Close()
 	wizard := newSetupWizard(root, parent, listener.Addr().String())
 	wizard.personal = personal
-	server := &http.Server{
-		Handler: wizard, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second,
-		WriteTimeout: 30 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192,
-		BaseContext: func(net.Listener) context.Context { return ctx },
-	}
 	command := portableProgram(runtime.GOOS == "windows") + " setup --interactive"
 	if setupInsideProgram(root) {
 		if _, err := fmt.Fprintln(stdout, setupLocationNotice+" 可在确认创建前按 Ctrl+C 退出，重新指定目录。"); err != nil {
@@ -114,29 +129,7 @@ func runWizardMode(ctx context.Context, args []string, stdout, stderr io.Writer,
 	if _, err = fmt.Fprintf(stdout, "新站点目录  %s\n请在本机浏览器中打开完整链接，包含 # 后的校验信息。10 分钟内有效，请勿分享。\nhttp://%s/#%x\n没有可用浏览器时，确认创建前可按 Ctrl+C 退出。在程序目录运行 %s，按提示填写上方目录，路径含空格也无需加引号。\n", root, wizard.host, wizard.key, command); err != nil {
 		return err
 	}
-	result := make(chan error, 1)
-	go func() { result <- server.Serve(listener) }()
-	timer := time.NewTimer(time.Until(wizard.expires))
-	defer timer.Stop()
-	select {
-	case err = <-result:
-		return err
-	case <-wizard.done:
-	case <-ctx.Done():
-		err = ctx.Err()
-	case <-timer.C:
-		err = errors.New("wizard expired; run wizard again if the site does not exist")
-	}
-	drain, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if stopErr := server.Shutdown(drain); stopErr != nil {
-		_ = server.Close()
-		err = errors.Join(err, stopErr)
-	}
-	if serveErr := <-result; !errors.Is(serveErr, http.ErrServerClosed) {
-		err = errors.Join(err, serveErr)
-	}
-	if err != nil {
+	if err := wizard.serve(ctx, listener); err != nil {
 		return err
 	}
 	if !wizard.passed {
@@ -151,6 +144,46 @@ func runWizardMode(ctx context.Context, args []string, stdout, stderr io.Writer,
 		return err
 	}
 	return showSetupNext(stdout, root, true)
+}
+
+func (wizard *setupWizard) serve(ctx context.Context, listener net.Listener) error {
+	server := &http.Server{
+		Handler: wizard, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second,
+		WriteTimeout: 30 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192,
+		BaseContext: func(net.Listener) context.Context { return ctx },
+	}
+	if wizard.install != nil {
+		// A validated program may need more time to copy, sync and reread on
+		// a slow local disk. Installation remains bounded by the session deadline.
+		server.WriteTimeout = wizardLifetime
+	}
+	var err error
+	result := make(chan error, 1)
+	go func() { result <- server.Serve(listener) }()
+	timer := time.NewTimer(time.Until(wizard.expires))
+	defer timer.Stop()
+	select {
+	case err = <-result:
+		return err
+	case <-wizard.done:
+	case <-ctx.Done():
+		err = ctx.Err()
+	case <-timer.C:
+		err = errors.New("wizard expired; run wizard again if the site does not exist")
+		if wizard.install != nil {
+			err = errors.New("安装链接已过期。请先检查安装目标，必要时用全新目录重试。")
+		}
+	}
+	drain, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if stopErr := server.Shutdown(drain); stopErr != nil {
+		_ = server.Close()
+		err = errors.Join(err, stopErr)
+	}
+	if serveErr := <-result; !errors.Is(serveErr, http.ErrServerClosed) {
+		err = errors.Join(err, serveErr)
+	}
+	return err
 }
 
 func newSetupWizard(root string, parent os.FileInfo, host string) *setupWizard {
@@ -181,7 +214,7 @@ func (w *setupWizard) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		out.WriteHeader(http.StatusGone)
 		return
 	}
-	if r.URL.Path == "/api/site" {
+	if w.install == nil && r.URL.Path == "/api/site" || w.install != nil && r.URL.Path == "/api/install" {
 		if r.Method != "POST" {
 			h.Set("Allow", "POST")
 			out.WriteHeader(http.StatusMethodNotAllowed)
@@ -204,10 +237,17 @@ func (w *setupWizard) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/":
 		name, mime = "index.html", "text/html"
+		if w.install != nil {
+			name = "install.html"
+		}
 	case "/site.css":
 		name, mime = "site.css", "text/css"
-	case "/wizard.js":
-		name, mime = "wizard.js", "text/javascript"
+	case "/wizard.js", "/install.js":
+		if (r.URL.Path == "/install.js") != (w.install != nil) {
+			out.WriteHeader(http.StatusNotFound)
+			return
+		}
+		name, mime = r.URL.Path[1:], "text/javascript"
 	default:
 		out.WriteHeader(http.StatusNotFound)
 		return
@@ -256,6 +296,10 @@ func (w *setupWizard) action(out http.ResponseWriter, r *http.Request) {
 	var fields map[string]json.RawMessage
 	if canonical.ValidateUniqueJSONKeys(raw) != nil || json.Unmarshal(raw, &fields) != nil {
 		out.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if w.install != nil {
+		w.installAction(out, r, fields)
 		return
 	}
 	for key, value := range fields {

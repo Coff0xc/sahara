@@ -2,6 +2,8 @@
 
 本文适用于原生 Sahara 可执行文件。从下载包解压后，始终在**程序所在目录**打开终端。Windows 用 PowerShell，Linux 和 macOS 用本机终端。下方按系统分列的命令无需安装到 `PATH`。使用同一个操作系统账号完成安装、预检和启动。
 
+如果希望将已核验的当前程序装到新私有目录，可先使用[离线安装程序向导](wizard-install.zh-CN.md)。需要独立批准的程序摘要。向导不会替换已有文件，安装完成后切换到新程序所在目录继续自检和配置。
+
 首次使用推荐在 Windows 运行 `.\sahara.exe self-test`，通过后执行 `.\sahara.exe local`。Linux 或 macOS 对应 `./sahara self-test` 和 `./sahara local`。这会使用与程序分开的默认个人目录，详见[向导和双击菜单](setup-wizard.zh-CN.md)。若需分步创建、自选目录或无浏览器安装，使用以下流程。
 
 ## 一、创建站点

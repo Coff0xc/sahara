@@ -24,6 +24,13 @@ li b { display: grid; width: 33px; height: 33px; place-items: center; border-rad
 li[aria-current] { color: white; font-weight: 700; }
 li[aria-current] b { color: #14364e; background: #8be6d3; border-color: #8be6d3; }
 li.complete b { color: #8be6d3; border-color: #8be6d3; }
+#installer ul { margin: 22px 0; padding: 0; }
+#installer ul li { display: list-item; list-style-position: inside; color: #24445a; font-weight: 400; margin-top: 9px; }
+#installer ul li::marker { color: var(--teal); }
+#installer ul li::after { display: none; }
+#installer .detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+#installer .detail dd, #installer #next code { text-align: left; white-space: pre-wrap; font-size: 14px; color: #1d535c; user-select: all; }
+#installer #next code { display: block; margin: 16px 0; padding: 14px; background: #eff6f7; border-radius: 9px; }
 article { padding: 44px clamp(30px, 5vw, 60px); min-width: 0; }
 .scope { gap: 12px; font-size: 13px; margin-bottom: 22px; color: var(--muted); }
 .scope span { display: flex; align-items: center; gap: 7px; color: var(--teal); font-weight: 600; }

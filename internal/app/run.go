@@ -167,6 +167,7 @@ func writeUsage(writer io.Writer) {
 		"Usage:\n"+
 		"  sahara help [COMMAND | --list | --find WORD] [--json]\n"+
 		"  sahara init [--output .env]\n"+
+		"  sahara wizard --install-dir NEW_ABS_DIR --program-sha256 HEX\n"+
 		"  sahara wizard --site NEW_DIR\n"+
 		"  sahara private-dir check --dir ABS_DIR [--json]\n"+
 		"  sahara private-dir create --dir NEW_ABS_DIR [--json]\n"+

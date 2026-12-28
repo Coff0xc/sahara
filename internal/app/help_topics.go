@@ -35,7 +35,7 @@ var publicTopics = []helpTopic{
 	{"help", "基础与安装", "Get started", "cli.md", "查看所有用法，按命令或关键词查找手册", "List commands and find examples by topic or keyword"},
 	{"version", "基础与安装", "Get started", "local-preview.zh-CN.md", "核对程序与控制库版本", "Check the build and control schema"},
 	{"private-dir", "基础与安装", "Get started", "private-dir.zh-CN.md", "检查或创建私有目录", "Inspect or create a private directory"},
-	{"wizard", "基础与安装", "Get started", "setup-wizard.zh-CN.md", "用浏览器引导配置新站点", "Configure a new site in a browser"},
+	{"wizard", "基础与安装", "Get started", "setup-wizard.zh-CN.md", "用浏览器安装已核验的程序或配置新站点", "Install a verified program or configure a new site in a browser"},
 	{"setup", "基础与安装", "Get started", "setup.zh-CN.md", "创建本机三角色站点，暂不启动", "Set up a local site without starting services"},
 	{"init", "基础与安装", "Get started", "configuration.md", "为独立部署新建私有配置文件", "Initialize a private standalone configuration file"},
 	{"start", "运行与巡检", "Operate sites", "site-runtime.zh-CN.md", "在前台启动已配置的受管站点", "Run a configured site in the foreground"},
