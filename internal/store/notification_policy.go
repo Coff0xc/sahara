@@ -1,12 +1,17 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
+	"unicode/utf8"
+
+	"github.com/Coff0xc/sahara/internal/canonical"
 )
 
 const (
@@ -48,6 +53,35 @@ CREATE TRIGGER IF NOT EXISTS notification_backlog_changed AFTER UPDATE OF status
  UPDATE notification_counters SET total=total+(NEW.status NOT IN ('delivered','canceled','retracted'))-
   (OLD.status NOT IN ('delivered','canceled','retracted')) WHERE name='backlog'; END;
 `
+
+// UnmarshalJSON uses exact policy member names so that offline previews,
+// connector submissions and stored policies all interpret the same object.
+func (p *NotificationPolicy) UnmarshalJSON(raw []byte) error {
+	var fields map[string]json.RawMessage
+	if !utf8.Valid(raw) || canonical.ValidateUniqueJSONKeys(raw) != nil || json.Unmarshal(raw, &fields) != nil || fields == nil {
+		return ErrNotificationPolicy
+	}
+	for name, value := range fields {
+		switch name {
+		case "template", "kinds", "minimum_severity", "minimum_agent_risk", "window_seconds", "mute_from", "mute_until":
+		default:
+			return ErrNotificationPolicy
+		}
+		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return ErrNotificationPolicy
+		}
+	}
+	// Preserve the standard object's omitted-field behaviour, while refusing
+	// malformed input without partially mutating an established policy.
+	type wire NotificationPolicy
+	next := wire(*p)
+	next.Kinds = slices.Clone(p.Kinds)
+	if json.Unmarshal(raw, &next) != nil {
+		return ErrNotificationPolicy
+	}
+	*p = NotificationPolicy(next)
+	return nil
+}
 
 type notificationTarget struct {
 	id      string

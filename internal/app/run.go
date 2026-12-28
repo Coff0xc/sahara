@@ -193,6 +193,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runAIJournal(ctx, args[1:], stdout, stderr)
 	case "agent-deadletter":
 		return runAgentDeadletter(ctx, args[1:], stdout, stderr)
+	case "notification-preview":
+		return runNotificationPreview(args[1:], os.Stdin, stdout, stderr)
+	case "notification-fingerprint":
+		return runNotificationFingerprint(args[1:], os.Stdin, stdout, stderr)
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -332,6 +336,8 @@ func writeUsage(writer io.Writer) {
 		"  sahara agent-deadletter archive --state-dir DIR --item REF --archive NEW.agent.age --key FILE.key\n"+
 		"  sahara agent-deadletter verify --archive FILE.agent.age --key FILE.key\n"+
 		"  sahara agent-deadletter resolve --state-dir DIR --item REF --archive FILE.agent.age --key FILE.key --confirm-sha256 HEX --decision retire|requeue --approval-file FILE.token\n"+
+		"  sahara notification-preview [--sample]\n"+
+		"  "+notificationFingerprintUsage+"\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+

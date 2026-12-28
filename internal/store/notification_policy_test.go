@@ -3,11 +3,51 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestNotificationPolicyStrictJSON(t *testing.T) {
+	const valid = `{"kinds":["alert.raised","decoy.hit"],"minimum_agent_risk":70,"window_seconds":60,"template":"webhook","minimum_severity":"high"}`
+	want := NotificationPolicy{Template: "webhook", Kinds: []string{"alert.raised", "decoy.hit"}, MinimumSeverity: "high", MinimumAgentRisk: 70, WindowSeconds: 60}
+	var policy NotificationPolicy
+	if err := json.Unmarshal([]byte(valid), &policy); err != nil || !reflect.DeepEqual(want, policy) || policy.Validate() != nil {
+		t.Fatal("legal policy did not decode")
+	}
+	for _, invalid := range []string{
+		`null`, `[]`, `{"Template":"webhook"}`, `{"template":"webhook","Template":"slack"}`,
+		`{"template":"webhook","template":"slack"}`, `{"url":"synthetic-private-value"}`,
+		`{"window_seconds":null}`, `{"mute_from":null}`, `{"kinds":["agent.assessment"],"window_seconds":"wrong"}`,
+	} {
+		if err := json.Unmarshal([]byte(invalid), &policy); !errors.Is(err, ErrNotificationPolicy) || !reflect.DeepEqual(want, policy) {
+			t.Fatal("ambiguous input changed the established policy or escaped its fixed error")
+		}
+	}
+	if err := json.Unmarshal([]byte(`{"window_seconds":0}`), &policy); err != nil {
+		t.Fatal("compatible partial decoding failed")
+	}
+	want.WindowSeconds = 0
+	if !reflect.DeepEqual(want, policy) || policy.Validate() != nil {
+		t.Fatal("omitted fields were lost")
+	}
+	route := NotificationRoute{Origin: "https://example.invalid", Fingerprint: strings.Repeat("a", 64), Policy: &policy}
+	decoded, legacy, err := ParseNotificationRoute(route.Encode())
+	if err != nil || legacy || decoded.Policy == nil || !reflect.DeepEqual(decoded, route) {
+		t.Fatal("persisted policy round trip failed")
+	}
+	// A caller that omits the optional policy remains on the legacy route.
+	var envelope struct {
+		Policy *NotificationPolicy `json:"policy"`
+	}
+	if err := json.Unmarshal([]byte(`{"policy":null}`), &envelope); err != nil || envelope.Policy != nil {
+		t.Fatal("optional legacy policy was rejected")
+	}
+}
 
 func TestNotificationOverflowPreservesEvidenceAndDuplicateInput(t *testing.T) {
 	ctx := context.Background()
