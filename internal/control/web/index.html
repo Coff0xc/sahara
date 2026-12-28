@@ -151,10 +151,10 @@
       <section id="defense-panel" class="tab-panel" hidden>
         <form class="panel" id="defense-create" hidden>
           <h2>从案件创建回归</h2>
-          <p>固定案件修订和业务检查点。留空事件编号时，使用案件的锚点事件。</p>
+          <p>固定案件修订和业务检查点。留空时从案件锚点开始。如需对照正常读取和后续拒绝，请选择拒绝之前、已绑定资产清单的成功读取事件。</p>
           <div class="defense-fields">
             <label>案件编号<input name="case_id" placeholder="案件 UUID" required maxlength="36"></label>
-            <label>业务事件编号（可选）<input name="event_id" placeholder="事件 UUID" maxlength="36"></label>
+            <label>业务事件编号（可选）<input name="event_id" list="defense-starts" placeholder="事件 UUID" maxlength="36"></label><datalist id="defense-starts"></datalist>
             <label>候选策略<select name="candidate"><option value="access-control">访问控制</option><option value="agent-permissions">代理权限</option><option value="terminal-isolation">终端隔离</option></select></label>
             <button class="primary" type="submit">创建回归</button>
           </div>

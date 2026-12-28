@@ -2,17 +2,21 @@ package engine
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/defensereview"
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/nodes"
+	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/Coff0xc/sahara/internal/world"
@@ -61,10 +65,14 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 	}
 	seedDay := time.Now().In(location).AddDate(0, 0, -21)
 	start := time.Date(seedDay.Year(), seedDay.Month(), seedDay.Day(), 9, 0, 0, 0, location)
+	seed := uint64(42)
+	if template == "artifact-search" {
+		seed = 37
+	} // Inventory review falls at 09:04 local time.
 	spec, err := scenario.SynthesizeEnterprise(job.EnterpriseInput{
 		Version: job.EnterpriseVersion, Site: "parallel-review", Organization: "Synthetic Enterprise",
 		Industry: "software", Size: "medium", Region: "test", Language: language,
-		Template: template, Seed: 42, StartDate: start.Format(time.DateOnly), TimeZone: zone,
+		Template: template, Seed: seed, StartDate: start.Format(time.DateOnly), TimeZone: zone,
 		BusinessDays: []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"},
 		ScheduleDays: 1, SnapshotMins: 6, MaxEvents: 10, PlacementUntil: start.AddDate(0, 0, 28), Rolling: true,
 	}, 1)
@@ -72,6 +80,22 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 		t.Fatal(err)
 	}
 	var approvedInventory string
+	if template == "artifact-search" {
+		raw, err := os.ReadFile("../../docs/scenarios/enterprise-inventory-r1.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var inventory world.Input
+		if err = json.Unmarshal(raw, &inventory); err != nil {
+			t.Fatal(err)
+		}
+		inventory.Site = "parallel-review"
+		updated, approval, err := scenario.PrepareInventory(spec, inventory, inventory.Site)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec, approvedInventory = updated, approval.SHA256
+	}
 	if template == "data-catalog" {
 		updated, approval, err := scenario.PrepareInventory(spec, world.Input{
 			Version: world.Version, Site: "parallel-review", Revision: 1,
@@ -403,6 +427,45 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 		t.Fatal(err)
 	}
 
+	// Exercise the same signed export used by the management API, from
+	// persisted three-protocol observations and their exact business revisions.
+	record, err := db.OpenCase(ctx, lastEvent.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence, err := db.ExportCase(ctx, record.ID, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := defensereview.Decision{Actor: "operator:analyst", Role: operator.Analyst, Action: "create", At: 1}
+	regression, err := defensereview.NewRegression(evidence, http.EventID.String(), "access-control", uuid.NewString(), create, key)
+	if template == "data-catalog" {
+		if err != nil || regression.Status != "unknown" {
+			t.Fatal("inventory without workflow binding must remain inconclusive", err)
+		}
+	} else {
+		if err != nil || regression.Status != "pending" {
+			t.Fatalf("export to regression: %v %s %v", err, regression.Status, regression.Reasons)
+		}
+		for _, decision := range []defensereview.Decision{
+			{Actor: "operator:approver", Role: operator.Approver, Action: "approve", At: 2},
+			{Actor: create.Actor, Role: create.Role, Action: "run", At: 3},
+			{Actor: create.Actor, Role: create.Role, Action: "run", At: 4},
+		} {
+			regression, err = regression.Advance(ctx, evidence, decision, key)
+			if err != nil {
+				t.Fatalf("%s: %v", decision.Action, err)
+			}
+		}
+		if err := regression.Verify(ctx, evidence, public); err != nil || regression.Verdict != "pass" {
+			t.Fatalf("signed replay %s: %v %v", regression.Verdict, err, regression.Reasons)
+		}
+
+	}
 	// Issue a second handoff against the 09:00 snapshot for revocation at 09:06.
 	revokeSource := observation("ssh", "9", job.Open)
 	revokeTicket := send(revokeSource, 200).Ticket

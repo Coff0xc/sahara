@@ -9,6 +9,8 @@ const defense = (() => {
     create: "创建", approve: "批准运行", reject: "驳回", run: "运行比较", verify: "核验结果",
     signoff: "签收结果", release: "登记已批准的发布", followup: "记录现场复核",
     "access-control": "访问控制", "agent-permissions": "代理权限", "terminal-isolation": "终端隔离",
+    missing_positive_or_denied_control: "缺少有先后关系的正常读取和拒绝记录，请检查回放起点",
+    single_business_source: "只有一个业务来源", case_coverage_gap: "案件覆盖有缺口", history_incomplete: "历史记录不完整",
     business_history_unavailable: "缺少业务检查点或历史记录", unsupported_control_scope: "本次对照不支持该业务范围"
   };
   const label = x => names[x] || x;
@@ -22,6 +24,7 @@ const defense = (() => {
     selected = scope = status.textContent = filter.value = "";
     items = [];
     form.reset();
+    $("defense-starts").replaceChildren();
     form.elements.case_id.readOnly = false;
     rows.replaceChildren();
     detail.replaceChildren();
@@ -165,11 +168,19 @@ const defense = (() => {
   }
   filter.addEventListener("input", renderList);
   $("defense-all").addEventListener("click", () => {clear(); load();});
-  return {load, clear, fromCase(id) {
+  return {load, clear, fromCase(id, facts) {
     clear();
     scope = id;
     form.elements.case_id.value = id;
     form.elements.case_id.readOnly = true;
+    const starts = facts.filter(f => f.business?.reply_status === 200)
+      .sort((a,b) => a.received_unix_ms - b.received_unix_ms || a.sequence - b.sequence);
+    for (const f of starts) {
+      const option = node("option");
+      option.value = f.event_id;
+      option.label = [fmtTime(f.received_unix_ms/1000), f.protocol, f.action, f.business.asset, "v" + f.business.business_revision].join(" · ");
+      $("defense-starts").append(option);
+    }
     return openTab("defense");
   }};
 })();
