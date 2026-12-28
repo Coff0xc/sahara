@@ -186,6 +186,11 @@ func (s *Server) siteTopology(w http.ResponseWriter, r *http.Request) {
 		api.Error(w, http.StatusServiceUnavailable, "service_account_registry_unavailable")
 		return
 	}
+	receipts, auditVerified, err := s.fleetEnrollmentReceipts(r.Context(), now)
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
 	state := "empty"
 	if byState["reported"] > 0 {
 		state = "reported"
@@ -199,6 +204,6 @@ func (s *Server) siteTopology(w http.ResponseWriter, r *http.Request) {
 	api.JSON(w, http.StatusOK, map[string]any{
 		"generated_at": now.Unix(), "observation_scope": "current_control_center",
 		"sites":            []map[string]any{{"id": "current", "state": state, "node_counts": byState, "nodes": siteNodes}},
-		"service_accounts": accounts, "operator_sso_required": s.Config.RequireOperatorOIDC,
+		"service_accounts": accounts, "fleet_enrollments": receipts, "fleet_enrollments_audit_verified": auditVerified, "operator_sso_required": s.Config.RequireOperatorOIDC,
 	})
 }

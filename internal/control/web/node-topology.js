@@ -47,6 +47,16 @@ async function loadNodeTopology() {
         target.append(group);
       }
     }
+    target.append(node("h3", "设备登记回执"));
+    if (result.fleet_enrollments_audit_verified) {
+      const statusLabels = {awaiting_activation:"待激活核对", activated:"已有激活回执", expired:"登记批次已过期"};
+      for (const receipt of result.fleet_enrollments) {
+        target.append(node("p", `批次 ${receipt.batch_id} · ${statusLabels[receipt.state] || receipt.state} · ${receipt.node_ids.join("、")} · 首次安装截止 ${fmtTime(receipt.expires_at)}${receipt.installation_expired ? "（已过期）" : ""}${receipt.prepared_by ? " · 准备人 " + receipt.prepared_by : ""}${receipt.activated_at ? " · 激活回执 " + fmtTime(receipt.activated_at) : ""}${receipt.activated_by ? " · 激活人 " + receipt.activated_by : ""}`));
+      }
+      if (!result.fleet_enrollments.length) target.append(node("p", "尚无批次准备记录。"));
+    } else {
+      target.append(node("p", "未能验证批次审核记录的完整性。"));
+    }
     target.append(node("h3", "访问治理"));
     target.append(node("p", `组织登录${result.operator_sso_required ? "必需" : "未强制"} · 服务账号 ${result.service_accounts.length} 个`));
     const accounts = node("ul");
