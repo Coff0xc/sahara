@@ -1,6 +1,7 @@
 package lureproto
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"os"
@@ -45,8 +46,14 @@ func TestLowInteractionClients(t *testing.T) {
 		if _, err := exec.LookPath(python); err != nil {
 			python = "python3"
 		}
-		cmd := exec.CommandContext(ctx, python, "-I", "-B", "testdata/clients.py", s.Addr("ftp"), s.Addr("smtp"))
+		secure := startSMTPFixture(t, readDeadline)
+		cmd := exec.CommandContext(ctx, python, "-I", "-S", "-B", "testdata/clients.py", s.Addr("ftp"), s.Addr("smtp"), secure.Addr("smtp"))
+		cmd.Stdin = bytes.NewReader(secure.rootPEM)
 		standardClientVersion(t, cmd)
+		p, u := secure.totals(t)
+		if p.Accepted != 1 || p.Commands != 7 || p.Refused != 0 || u.Started != 1 || u.Failed != 0 {
+			t.Fatal("unexpected Python SMTP TLS control dialogue")
+		}
 	})
 }
 

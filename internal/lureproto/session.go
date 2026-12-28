@@ -35,6 +35,8 @@ func (s *Server) handle(parent context.Context, kind string, conn net.Conn) {
 	deadline := time.Now().Add(s.timeout)
 	ctx, cancel := context.WithDeadline(parent, deadline)
 	defer cancel()
+	// A caller's shorter deadline also bounds the underlying socket reads.
+	deadline, _ = ctx.Deadline()
 	host, _, err := net.SplitHostPort(conn.RemoteAddr().String())
 	if err != nil || host == "" {
 		return
@@ -179,22 +181,31 @@ func (c *session) hostname() string {
 	return "localhost"
 }
 
-// ReadSlice has a hard memory bound even if a client never sends LF.
 func readLine(reader *bufio.Reader) (string, error) {
+	line, err := readFrameLine(reader)
+	return string(line), err
+}
+
+// ReadSlice has a hard memory bound even if a client never sends LF. The
+// returned bytes are only valid until the next read from this reader.
+func readFrameLine(reader *bufio.Reader) ([]byte, error) {
 	line, err := reader.ReadSlice('\n')
 	if errors.Is(err, bufio.ErrBufferFull) || len(line) > maxLine {
-		return "", errMalformed
+		clear(line)
+		return nil, errMalformed
 	}
 	if err != nil {
+		clear(line)
 		if len(line) > 0 && errors.Is(err, io.EOF) {
-			return "", io.ErrUnexpectedEOF
+			return nil, io.ErrUnexpectedEOF
 		}
-		return "", err
+		return nil, err
 	}
 	if !bytes.HasSuffix(line, []byte("\r\n")) || bytes.ContainsAny(line[:len(line)-2], "\r\x00") {
-		return "", errMalformed
+		clear(line)
+		return nil, errMalformed
 	}
-	return string(line[:len(line)-2]), nil
+	return line[:len(line)-2], nil
 }
 
 // Text protocols share framing, accounting and bounded session lifetime.
@@ -202,17 +213,37 @@ func (c *session) serveText(banner string, handle func(string, string) (string, 
 	if err := c.reply(banner); err != nil {
 		return err
 	}
+	return c.textStage(func(line []byte, _ bool) (string, bool) {
+		verb, arg, _ := strings.Cut(string(line), " ")
+		return handle(strings.ToUpper(verb), strings.TrimSpace(arg))
+	})
+}
+
+// A TLS upgrade starts a new reader without resetting the command budget.
+// A callback may inspect pending framing but never retain the input slice.
+func (c *session) textStage(handle func([]byte, bool) (string, bool)) error {
 	reader := bufio.NewReaderSize(c.conn, maxLine)
+	defer func() {
+		// Discard only bytes already present in this bounded parser. Do not
+		// read any further authentication, submission, or post-upgrade data.
+		if buffered := reader.Buffered(); buffered != 0 {
+			line, err := reader.Peek(buffered)
+			if err == nil {
+				clear(line)
+			}
+		}
+	}()
 	for c.commands < maxCommands {
-		line, err := readLine(reader)
+		line, err := readFrameLine(reader)
 		if err != nil {
 			return c.malformed(err, "500 Invalid command line.\r\n")
 		}
 		if err = c.command(); err != nil {
+			clear(line)
 			return err
 		}
-		verb, arg, _ := strings.Cut(line, " ")
-		response, done := handle(strings.ToUpper(verb), strings.TrimSpace(arg))
+		response, done := handle(line, reader.Buffered() != 0)
+		clear(line)
 		if response[0] >= '4' {
 			c.refused()
 		}

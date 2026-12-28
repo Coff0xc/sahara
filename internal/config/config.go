@@ -103,6 +103,7 @@ type Config struct {
 	FTPPort                      int
 	MySQLPort                    int
 	SMTPPort                     int
+	SMTPStartTLS                 bool
 	TelnetPort                   int
 	StatusPort                   int
 	StatusTemplateFile           string
@@ -246,6 +247,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_PILOT_COUNTERS":             &value.PilotCounters,
 		"TRAP_REQUIRE_EVIDENCE_APPROVAL":  &value.RequireEvidenceApproval,
 		"TRAP_PUBLICAI_OLLAMA":            &value.PublicAIOllama,
+		"TRAP_SMTP_STARTTLS_ENABLED":      &value.SMTPStartTLS,
 		"TRAP_ALLOW_LEGACY_SENSORS":       &value.AllowLegacy,
 		"TRAP_CONTROL_ALLOW_HTTP":         &value.ControlAllowHTTP,
 		"TRAP_WORKFLOW_CHAIN_ENABLED":     &value.WorkflowChainEnabled,
@@ -533,6 +535,10 @@ func (value Config) validateIndicators(role string) error {
 // ValidateSensorTLS checks references without opening any files. A managed
 // site resolves role-local file names before the sensor reads the contents.
 func (value Config) ValidateSensorTLS() error {
+	if value.SMTPStartTLS && (value.SMTPPort < 1 || value.SMTPPort > 65535 ||
+		value.SensorTLSCert == "" || value.SensorTLSKey == "" || value.SensorTLSCA == "") {
+		return errors.New("TRAP_SMTP_STARTTLS_ENABLED requires TRAP_SMTP_PORT and TRAP_SENSOR_TLS_CERT, TRAP_SENSOR_TLS_KEY, TRAP_SENSOR_TLS_CA")
+	}
 	if (value.SensorTLSCert == "") != (value.SensorTLSKey == "") || (value.SensorTLSCA != "" && value.SensorTLSCert == "") {
 		return errors.New("TRAP_SENSOR_TLS_CERT and TRAP_SENSOR_TLS_KEY must be set together before TRAP_SENSOR_TLS_CA")
 	}
@@ -561,7 +567,7 @@ func (value Config) RequireSecrets(role string) error {
 	if value.RequireOperatorOIDC && role != "control" {
 		return errors.New("required organization login is only available for standalone control")
 	}
-	if role != "sensor" && (value.SensorTLSCert != "" || value.SensorTLSKey != "" || value.SensorTLSCA != "") {
+	if role != "sensor" && (value.SMTPStartTLS || value.SensorTLSCert != "" || value.SensorTLSKey != "" || value.SensorTLSCA != "") {
 		return errors.New("sensor TLS settings require the sensor role")
 	}
 	if err := value.validateIndicators(role); err != nil {

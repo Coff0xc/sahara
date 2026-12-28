@@ -588,7 +588,7 @@ func serveSensor(ctx context.Context, cfg config.Config, address string) error {
 	if err != nil {
 		return err
 	}
-	lures, err := lureproto.ListenHost(runtime, host)
+	lures, err := lureproto.ListenHostTLS(runtime, host, certificate)
 	if err != nil {
 		_ = runtime.Close()
 		return err

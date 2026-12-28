@@ -4,6 +4,7 @@ package lureproto
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -39,11 +40,13 @@ type Server struct {
 	closeErr  error
 	workers   sync.WaitGroup
 
-	mu     sync.Mutex
-	cancel context.CancelFunc
-	active map[net.Conn]struct{}
-	stats  map[string]*ProtocolStats
-	status statusTemplate
+	mu           sync.Mutex
+	cancel       context.CancelFunc
+	active       map[net.Conn]struct{}
+	stats        map[string]*ProtocolStats
+	status       statusTemplate
+	smtpTLS      *tls.Config
+	smtpUpgrades smtpUpgradeStats
 }
 
 // ProtocolStats are process-lifetime counts. Active is a point-in-time gauge.
@@ -62,7 +65,12 @@ func (s *Server) Report() map[string]any {
 	if len(s.bound) == 0 {
 		return nil
 	}
-	report := map[string]any{"listeners": s.Stats()}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	report := map[string]any{"listeners": s.statsLocked()}
+	if s.smtpTLS != nil {
+		report["smtp_starttls"] = s.smtpUpgrades
+	}
 	if s.status.Schema != "" {
 		report["status_template"] = s.status.summary
 	}
@@ -72,6 +80,10 @@ func (s *Server) Report() map[string]any {
 func (s *Server) Stats() map[string]ProtocolStats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.statsLocked()
+}
+
+func (s *Server) statsLocked() map[string]ProtocolStats {
 	snapshot := make(map[string]ProtocolStats, len(s.stats))
 	for k, counters := range s.stats {
 		snapshot[k] = *counters
@@ -92,6 +104,12 @@ func Listen(runtime *sensor.Runtime) (*Server, error) {
 // ListenHost uses the same explicit host as the parent sensor. Never silently
 // widen an empty host to a wildcard.
 func ListenHost(runtime *sensor.Runtime, host string) (*Server, error) {
+	return ListenHostTLS(runtime, host, nil)
+}
+
+// ListenHostTLS accepts only the sensor's already verified in-memory server
+// certificate. HTTPS does not implicitly enable STARTTLS on a separate port.
+func ListenHostTLS(runtime *sensor.Runtime, host string, certificate *tls.Certificate) (*Server, error) {
 	if runtime == nil || host == "" {
 		return nil, errors.New("lure runtime and host are required")
 	}
@@ -102,20 +120,34 @@ func ListenHost(runtime *sensor.Runtime, host string) (*Server, error) {
 		return net.JoinHostPort(host, strconv.Itoa(port))
 	}
 	cfg := runtime.Config
-	return Open(runtime, Bind{
+	return open(runtime, Bind{
 		Redis: address(cfg.RedisPort), FTP: address(cfg.FTPPort),
 		MySQL: address(cfg.MySQLPort), SMTP: address(cfg.SMTPPort),
 		Telnet: address(cfg.TelnetPort), Status: address(cfg.StatusPort),
-	})
+	}, certificate)
 }
 
 func Open(runtime *sensor.Runtime, bind Bind) (*Server, error) {
+	return open(runtime, bind, nil)
+}
+
+func open(runtime *sensor.Runtime, bind Bind, certificate *tls.Certificate) (*Server, error) {
 	if runtime == nil {
 		return nil, errors.New("lure runtime is required")
 	}
 	s := &Server{
 		Runtime: runtime, timeout: readDeadline, stop: make(chan struct{}),
 		active: make(map[net.Conn]struct{}), stats: make(map[string]*ProtocolStats),
+	}
+	if runtime.Config.SMTPStartTLS {
+		if bind.SMTP == "" || runtime.Config.ValidateSensorTLS() != nil || certificate == nil ||
+			certificate.Leaf == nil || len(certificate.Certificate) == 0 || certificate.PrivateKey == nil {
+			return nil, errors.New("SMTP STARTTLS requires the verified sensor certificate and SMTP listener")
+		}
+		s.smtpTLS = &tls.Config{
+			MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS13,
+			Certificates: []tls.Certificate{*certificate}, SessionTicketsDisabled: true,
+		}
 	}
 	if bind.Telnet != "" || bind.Status != "" {
 		var err error
