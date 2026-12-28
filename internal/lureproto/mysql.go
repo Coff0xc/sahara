@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"io"
-	"strings"
 
 	"github.com/Coff0xc/sahara/internal/scenario"
 )
@@ -12,17 +11,19 @@ import (
 const (
 	mysqlVersion          = "8.0.36-demo"
 	mysqlPlugin           = "mysql_native_password\x00"
+	mysqlConnectWithDB    = 0x0008
 	mysqlProtocol41       = 0x0200
 	mysqlSecureConnection = 0x8000
 	mysqlPluginAuth       = 0x00080000
-	mysqlCapabilities     = 1 | mysqlProtocol41 | mysqlSecureConnection | mysqlPluginAuth
+	mysqlCapabilities     = 1 | mysqlConnectWithDB | mysqlProtocol41 | mysqlSecureConnection | mysqlPluginAuth
 )
 
 func (c *session) serveMySQL() error {
 	if _, err := c.conn.Write(mysqlHandshake()); err != nil {
 		return err
 	}
-	guest, err := mysqlGuest(c.conn)
+	var state mysqlSession
+	guest, err := state.guest(c.conn)
 	if err != nil {
 		return err
 	}
@@ -52,37 +53,26 @@ func (c *session) serveMySQL() error {
 		}
 		body := make([]byte, n)
 		if _, err = io.ReadFull(c.conn, body); err != nil {
+			clear(body)
 			return err
 		}
 		if err = c.command(); err != nil {
+			clear(body)
 			return err
 		}
-		var reply []byte
-		switch body[0] {
-		case 0x01: // COM_QUIT
-			if len(body) == 1 {
-				return nil
-			}
-		case 0x0e: // COM_PING
-			if len(body) == 1 {
-				reply = mysqlOK(1)
-			}
-		case 0x03: // COM_QUERY. Only literal fixtures, no SQL engine.
-			sql := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(string(body[1:])), ";"))
-			switch strings.ToUpper(sql) {
-			case "SELECT 1":
-				reply = mysqlRow("1", "1")
-			case "SELECT VERSION()":
-				reply = mysqlRow("VERSION()", mysqlVersion)
-			case "SELECT DATABASE()":
-				reply = mysqlRow("DATABASE()", "")
-			case "SHOW DATABASES":
-				reply = mysqlRow("Database", "demo")
-			}
+		if len(body) == 1 && body[0] == 0x01 { // COM_QUIT
+			return nil
 		}
-		if reply == nil {
-			c.refused()
+		reply := state.command(body)
+		clear(body)
+		if len(reply) < 5 {
 			reply = mysqlError(1, 1290, "HY000", "Only fixed read-only queries are supported")
+		}
+		if reply[4] == 0xff { // ERR_Packet as the first response
+			c.refused()
+		}
+		if err = c.allowed(); err != nil {
+			return err
 		}
 		if _, err = c.conn.Write(reply); err != nil {
 			return err
@@ -91,17 +81,18 @@ func (c *session) serveMySQL() error {
 	return errLimit
 }
 
-// mysqlGuest accepts exactly a protocol-4.1 demo greeting with zero-length
-// authentication data. Reject other lengths before reading a variable payload.
+// Accept only a protocol-4.1 demo greeting with zero-length authentication
+// data and an optional literal demo database. Reject other lengths up front.
 // No password exchange, challenge verification, attributes or plugin switching.
-func mysqlGuest(r io.Reader) (bool, error) {
+func (s *mysqlSession) guest(r io.Reader) (bool, error) {
 	n, err := mysqlHeader(r, 1)
 	if err != nil {
 		return false, err
 	}
 	const guest = "demo\x00\x00"
+	const database = "demo\x00"
 	const short = 32 + len(guest)
-	if n != short && n != short+len(mysqlPlugin) {
+	if n != short && n != short+len(mysqlPlugin) && n != short+len(database) && n != short+len(database)+len(mysqlPlugin) {
 		return false, nil
 	}
 	var fixed [32]byte
@@ -110,10 +101,13 @@ func mysqlGuest(r io.Reader) (bool, error) {
 	}
 	flags := binary.LittleEndian.Uint32(fixed[:])
 	if flags&(mysqlProtocol41|mysqlSecureConnection) != (mysqlProtocol41|mysqlSecureConnection) ||
-		flags&(0x0008|0x0800|0x00100000) != 0 {
+		flags&(0x0800|0x00100000) != 0 {
 		return false, nil
-	} // DB, TLS or attributes
+	} // TLS or attributes
 	expected := guest
+	if flags&mysqlConnectWithDB != 0 {
+		expected += database
+	}
 	if flags&mysqlPluginAuth != 0 {
 		expected += mysqlPlugin
 	}
@@ -131,6 +125,7 @@ func mysqlGuest(r io.Reader) (bool, error) {
 			return false, nil
 		}
 	}
+	s.selected = flags&mysqlConnectWithDB != 0
 	return true, nil
 }
 
@@ -173,22 +168,4 @@ func mysqlOK(seq byte) []byte {
 
 func mysqlError(seq byte, code uint16, state, message string) []byte {
 	return mysqlPacket(seq, append([]byte{0xff, byte(code), byte(code >> 8)}, "#"+state+message...))
-}
-
-// mysqlRow emits a single column text result. All fields are short fixed
-// strings; an empty value is the SQL NULL marker (no database selected).
-func mysqlRow(name, value string) []byte {
-	column := []byte{3, 'd', 'e', 'f', 0, 0, 0, byte(len(name))}
-	column = append(column, name...)
-	column = append(column, 0, 0x0c, 33, 0, 64, 0, 0, 0, 0xfd, 0, 0, 0, 0, 0)
-	row := append([]byte{byte(len(value))}, value...)
-	if value == "" {
-		row = []byte{0xfb}
-	}
-	eof := []byte{0xfe, 0, 0, 2, 0}
-	var result []byte
-	for i, payload := range [][]byte{{1}, column, eof, row, eof} {
-		result = append(result, mysqlPacket(byte(i+1), payload)...)
-	}
-	return result
 }

@@ -239,7 +239,7 @@ func TestBoundedFraming(t *testing.T) {
 	}
 	// An unexpected header is refused before any variable-length fields.
 	body := strings.NewReader("\x2a\x00\x00\x01ignored")
-	if ok, err := mysqlGuest(body); ok || err != nil || body.Len() != 7 {
+	if ok, err := new(mysqlSession).guest(body); ok || err != nil || body.Len() != 7 {
 		t.Fatal("read unexpected payload")
 	}
 }

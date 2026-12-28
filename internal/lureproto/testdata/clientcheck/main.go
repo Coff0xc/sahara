@@ -131,5 +131,5 @@ func checkMySQL(ctx context.Context, addr string) error {
 	if err = db.QueryRowContext(ctx, "SELECT 2").Scan(new(int)); err == nil {
 		return errors.New("unsupported query accepted")
 	}
-	return db.PingContext(ctx)
+	return checkMySQLCatalog(ctx, db, addr)
 }
