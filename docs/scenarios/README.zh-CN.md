@@ -35,7 +35,7 @@
 
 ## 逐项交回本地编译器
 
-以下按设备交接示例、新建 `workshop` 场景、初始关系清单 r1 演示。请使用已独立核验的本地 Sahara 程序和新的私有工作目录。将两份下载副本分别命名为 `enterprise.json` 和 `inventory.json`。仅在目标不存在时写入。以下重定向要求保留 UTF-8 原始字节，可用 PowerShell 7.4 或更新版本。旧版 Windows PowerShell 的默认重定向可能写成 UTF-16。
+以下按设备交接示例、新建 `workshop` 场景、初始关系清单 r1 演示。若要立即部署运行，把示例 `start_date` 调整到当前当地工作日，并把 `placement_until` 调为覆盖排班且在未来 365 天内的 UTC 时间。请使用已独立核验的本地 Sahara 程序和新的私有工作目录。将两份下载副本分别命名为 `enterprise.json` 和 `inventory.json`。仅在目标不存在时写入。以下重定向要求保留 UTF-8 原始字节，可用 PowerShell 7.4 或更新版本。旧版 Windows PowerShell 的默认重定向可能写成 UTF-16。
 
 每条命令单独执行。退出码非零、出现错误、输出为空或与预期不符时停止，不复用失败的输出。在 PowerShell 可于每步后查看 `$LASTEXITCODE`。
 

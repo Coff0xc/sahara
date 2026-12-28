@@ -32,6 +32,8 @@ function cancelScenarioReview() {
 function resetScenarioPreview() {
   cancelScenarioReview();
   scenarioUI.preview = null;
+  $("scenario-inventory").value = "";
+  resetInventoryReview();
   $("scenario-preview").hidden = true;
   $("scenario-facts").replaceChildren();
   $("scenario-calendar").replaceChildren();
@@ -259,9 +261,8 @@ function renderScenarioCalendar(days, input) {
       explanation.textContent="本日没有安排新变更。上一工作日的状态仍可能可见。";
       return;
     }
-    if (device) {
+    if (device && point.maintenance) {
       const m=point.maintenance;
-      if (!m) throw new Error("未取得完整的合成检修单，请重新校验。");
       order.hidden=false;
       order.textContent="实时检修单 "+m.number+" · 设备 "+m.equipment+" · 当地 "+local.format(new Date(m.shift_start))+
         " 开班，"+local.format(new Date(m.review_deadline))+" 截止。"+
@@ -277,7 +278,12 @@ function renderScenarioCalendar(days, input) {
       card.append(node("h4",key.toUpperCase()+(key==="ssh"?" 快照":" 实时")),
         node("strong",status),node("small",view.revision?(device?"检修单 "+view.edition:"第 "+view.edition+" 版")+" · 修订 "+view.revision:"暂无修订"),
         node("small",view.snapshot.replace("T"," ").replace("Z"," UTC")));
-      if (device) card.append(node("small",view.preview_allowed?(key==="mcp"?"可凭有效引用读取回执":"可只读复核"):"此刻不可复核"));
+      if (typeof view.preview_allowed === "boolean") card.append(node("small",view.preview_allowed?(key==="mcp"?"可凭有效引用读取回执":"可只读复核"):"此刻不可复核"));
+      if (view.inventory_access) {
+        const access = view.inventory_access;
+        card.append(node("small", `清单授权 · 元数据 ${access.read_metadata ? "允许" : "拒绝"} · 复核 ${access.preview_object ? "允许" : "拒绝"} · 回执 ${access.review_receipt ? "允许" : "拒绝"}`),
+          node("small", `上游 ${access.upstream_ready ? "就绪" : "缺失"} · 快照 ${access.snapshot_available ? "可用" : "缺失"}`));
+      }
       comparison.append(card);
     }
     explanation.textContent=point.http.revision!==point.ssh.revision ?
@@ -353,11 +359,12 @@ async function previewScenario(generation) {
   if (data.placement_window_valid !== true) throw new Error("投放到期时间须在未来 365 天内，请调整模板起始日或合成规格中的到期时间。");
   if (!spec) spec = JSON.stringify(data.spec);
   if (!spec || !validScenarioDigest(data.workflow_sha256) || !validScenarioDigest(data.spec_sha256)) throw new Error("未能取得有效的场景预览。");
-  if (source!=="spec") renderScenarioCalendar(data.business_calendar,data.spec.workflow.enterprise.input);
+  if (data.business_calendar) renderScenarioCalendar(data.business_calendar,data.calendar_input);
+  $("scenario-inventory-panel").hidden = !data.business_calendar;
   scenarioUI.preview = {data, spec};
   $("scenario-facts").textContent = data.scenario_id + " · 修订 " + data.revision + " · " + data.roles + " 个角色 · " +
-    data.stages + " 个步骤 · " + data.links + " 条关联 · " + data.placements + " 处投放。工作流 SHA-256 为 " + data.workflow_sha256 + " · 规格 SHA-256 为 " + data.spec_sha256;
-  $("scenario-download").hidden = source === "spec";
+    data.stages + " 个步骤 · " + data.links + " 条关联 · " + data.placements + " 处投放。工作流 SHA-256 为 " + data.workflow_sha256 + " · 规格 SHA-256 为 " + data.spec_sha256 + (data.inventory_sha256 ? ` · 清单修订 ${data.inventory_revision} · ${data.inventory_bound ? "已绑定" : "未绑定"} · ${data.inventory_sha256}` : "");
+  $("scenario-download").hidden = false;
   $("scenario-preview").hidden = false;
   scenarioMessage("规格校验通过。尚未发布或分配。");
 }
@@ -744,13 +751,52 @@ $("scenario-template").addEventListener("input", () => {
 });
 $("scenario-template").addEventListener("submit", event => { event.preventDefault(); scenarioTask(previewScenario); });
 $("scenario-download").addEventListener("click", () => {
-  if (!scenarioUI.preview?.data.spec) return;
+  if (!scenarioUI.preview?.spec) return;
   const link = node("a");
   link.download = "scenario.json";
   link.href = URL.createObjectURL(new Blob([scenarioUI.preview.spec], {type:"application/json"}));
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
+function resetInventoryReview() {
+  $("scenario-inventory-diff").hidden = true;
+  $("scenario-inventory-diff").textContent = "";
+  $("scenario-inventory-approval").value = "";
+  $("scenario-inventory-import").disabled = true;
+  $("scenario-publish-button").disabled = Boolean($("scenario-inventory").value.trim());
+}
+
+async function reviewInventory(generation, importing) {
+  const current = scenarioUI.preview;
+  const raw = $("scenario-inventory").value.trim();
+  if (!current || !raw) throw new Error("请先校验当前企业规格并填写合成清单。");
+  try { JSON.parse(raw); } catch { throw new Error("清单 JSON 格式错误。"); }
+  let body = '{"inventory":{"base":' + current.spec + ',"input":' + raw;
+  if (importing) {
+    const digest = $("scenario-inventory-approval").value.trim();
+    if (!validScenarioDigest(digest)) throw new Error("请人工录入已核准的清单摘要。");
+    body += ',"approve_sha256":"' + digest + '"';
+  }
+  const result = await json("/api/v1/scenario-workflow-preview", {method:"POST",body:body+'}}'});
+  if (!scenarioCurrent(generation) || scenarioUI.preview !== current) return;
+  if (importing) {
+    $("scenario-source").value = "spec";
+    $("scenario-spec").value = result.spec;
+    syncScenarioSource();
+    await previewScenario(generation);
+    return;
+  }
+  $("scenario-inventory-diff").textContent = JSON.stringify(result, null, 2);
+  $("scenario-inventory-diff").hidden = false;
+  $("scenario-inventory-import").disabled = false;
+}
+$("scenario-inventory").addEventListener("input", () => {
+  resetInventoryReview();
+  cancelScenarioReview();
+  $("scenario-publish-digest").value = "";
+});
+$("scenario-inventory-review").addEventListener("click", () => scenarioTask(g => reviewInventory(g, false)));
+$("scenario-inventory-import").addEventListener("click", () => scenarioTask(g => reviewInventory(g, true)));
 $("scenario-publish-digest").addEventListener("input", cancelScenarioReview);
 $("scenario-publish-button").addEventListener("click", () => {
   const digest = $("scenario-publish-digest").value.trim(), preview = scenarioUI.preview;

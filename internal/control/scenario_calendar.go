@@ -41,11 +41,20 @@ type calendarPoint struct {
 }
 
 type calendarState struct {
-	Status         string    `json:"status"`
-	Edition        int       `json:"edition"`
-	Revision       int       `json:"revision"`
-	Snapshot       time.Time `json:"snapshot"`
-	PreviewAllowed *bool     `json:"preview_allowed,omitempty"`
+	Status          string          `json:"status"`
+	Edition         int             `json:"edition"`
+	Revision        int             `json:"revision"`
+	Snapshot        time.Time       `json:"snapshot"`
+	PreviewAllowed  *bool           `json:"preview_allowed,omitempty"`
+	InventoryAccess *calendarAccess `json:"inventory_access,omitempty"`
+}
+
+type calendarAccess struct {
+	ReadMetadata      bool `json:"read_metadata"`
+	PreviewObject     bool `json:"preview_object"`
+	ReviewReceipt     bool `json:"review_receipt"`
+	UpstreamReady     bool `json:"upstream_ready"`
+	SnapshotAvailable bool `json:"snapshot_available"`
 }
 
 type calendarDay struct {
@@ -53,7 +62,7 @@ type calendarDay struct {
 	Points []calendarPoint `json:"points"`
 }
 
-// Only freshly generated templates have a publishable calendar preview. Each
+// Each
 // state is evaluated at the event instant with the installed job projector.
 func previewCalendar(e *job.Enterprise) ([]calendarDay, error) {
 	location, err := time.LoadLocation(e.Input.TimeZone)
@@ -83,8 +92,13 @@ func previewCalendar(e *job.Enterprise) ([]calendarDay, error) {
 			if protocol == "http" && view.Record != nil {
 				point.Maintenance = view.Record.Maintenance
 			}
+			var access *calendarAccess
+			if a := view.InventoryAccess; a != nil {
+				access = &calendarAccess{a.ReadMetadata, a.PreviewObject, a.ReviewReceipt, a.UpstreamReady, a.SnapshotAvailable}
+			}
 			return calendarState{
-				Status: view.Status, Edition: view.Edition, Revision: revision, Snapshot: view.SnapshotAt,
+				InventoryAccess: access,
+				Status:          view.Status, Edition: view.Edition, Revision: revision, Snapshot: view.SnapshotAt,
 				PreviewAllowed: view.PreviewAllowed,
 			}
 		}

@@ -16,6 +16,10 @@ sahara scenario-verify --bundle release/bundle.json --gateway release/gateway.js
 4. 只将核验输出中的 `bundle_sha256` 填入“部署包 SHA-256”。这是程序对已验证部署包内容计算的摘要，和规格文件、工作流定义或格式化 JSON 文件字节的摘要不同。中心只接收工作流规格和声明的部署包摘要，无法核实未上传的部署包。妥善保管本地部署文件及其中的合成密钥。
 5. 核对并确认发布。相同场景 ID、修订号、部署包摘要和工作流摘要重复提交会返回已有版本。已登记的修订号不能覆盖。发生冲突时请先查版本清单，保留原始部署包，避免重复生成导致摘要变化。
 
+## 在管理台审批资产清单
+
+完成模板或已有企业规格预检后，展开“审批并导入合成资产与角色清单”。填入仅含合成标识的清单 JSON，预览归一化清单、冻结摘要及差异。核对权限、资产依赖、绑定、父版本和场景修订，人工录入已核准的摘要，再确认导入。中心复用 `world preview`、`world import` 的冻结与比较逻辑，生成下一场景修订并重新预检。后续清单必须基于已核准的完整前版规格。界面显示清单修订、摘要、绑定状态及各协议的权限和快照可用性。导入不会登记发布，仍需下载规格、生成和核验新的部署包。
+
 ## 用业务日历核对发布计划
 
 模板默认按 UTC 连续 7 天预生成，SSH 每 5 分钟刷新。可切换为上海、纽约或柏林，按当地日期选择 1 至 14 天，指定每周的工作日，并把 SSH 快照间隔改为 2 至 15 分钟。起始日必须包含在工作日中。预生成阶段后按相同工作日规则推演，到期日为起始日后第 30 天的当地零时。跨夏令时的自然日可能不满或超过 24 小时。
@@ -119,7 +123,7 @@ sahara scenario-verify --bundle reviewed-release/bundle.json --gateway reviewed-
 | 接口 | 合约 |
 | --- | --- |
 | `GET /api/v1/scenario-workflow-releases` | 接受精确 `scenario_id` 筛选，可结合 `revision` 定位版本。默认 offset 为 0、limit 为 20，每次最多 100 条。只返回场景 ID、修订号、两类摘要和分页数据 |
-| `POST /api/v1/scenario-workflow-preview` | 接收 template、spec 或 comparison 三选一。模板参数为 name、site、revision、start_date、language 和 seed，可选 calendar 对象含 time_zone、business_days、schedule_days 及 snapshot_minutes。仅模板模式返回合成规格和 business_calendar。校验已有规格时不回显原始内容。原规格上限 64 KiB。预览不写入版本、不生成密钥、不访问目标主机 |
+| `POST /api/v1/scenario-workflow-preview` | 接收 template、spec 或 comparison 三选一。模板参数为 name、site、revision、start_date、language 和 seed，可选 calendar 对象含 time_zone、business_days、schedule_days 及 snapshot_minutes。模板返回合成规格。所有企业规格均返回脱敏 business_calendar 和 calendar_input，已有规格不回显原始内容。原规格上限 64 KiB。预览不写入版本、不生成密钥、不访问目标主机 |
 
 ### 对比与单节点预览
 
