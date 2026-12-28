@@ -205,7 +205,7 @@ func TestSiteSnapshotExcludesActiveSites(t *testing.T) {
 }
 
 func TestSiteSnapshotRejectsUnexpectedOrUnsafeData(t *testing.T) {
-	for _, name := range []string{"credentials.token", "control/trials.db", "control/control.db-wal", "sensor/outbox.db-journal", "control/control.db-shm", "control/service-accounts/account-alone.json.revoked"} {
+	for _, name := range []string{"credentials.token", "control/trials.db", "control/external-observations/unexpected.token", "control/external-observations/external-observations.db", "control/control.db-wal", "sensor/outbox.db-journal", "control/control.db-shm", "control/service-accounts/account-alone.json.revoked"} {
 		t.Run(name, func(t *testing.T) {
 			root, _ := testLocalSite(t)
 			target := filepath.Join(root, name)

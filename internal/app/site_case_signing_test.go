@@ -4,16 +4,21 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/casework"
+	"github.com/Coff0xc/sahara/internal/siemimport"
+	"github.com/Coff0xc/sahara/internal/sqliteutil"
 	"github.com/Coff0xc/sahara/internal/trial"
 	"github.com/Coff0xc/sahara/pkg/trialprotocol"
 )
@@ -72,6 +77,33 @@ func TestSiteCaseSigningRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	verify(root)
+	// Import normal de-identified observations through the production ledger.
+	now := time.Now().UTC()
+	batch := siemimport.Batch{Version: siemimport.Version, Source: "a1000000-0000-4000-8000-000000000001",
+		Authorization: "a1000000-0000-4000-8000-000000000002", First: 1, Through: 2,
+		Events: []siemimport.Event{{ID: "a1000000-0000-4000-8000-000000000003", Sequence: 1, Observed: now, Protocol: "http", Outcome: "success"}}}
+	raw, err := json.Marshal(batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observations := filepath.Join(cfg.StateDir, "external-observations")
+	receipt, err := siemimport.Import(t.Context(), observations, batch.Source, batch.Authorization, bytes.NewReader(raw), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := inventorySite(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixed, _, _ := restartInputs(m)
+	for _, entry := range fixed {
+		if entry.Name == snapshotExternalLedger || entry.Name == "control/trials.db" {
+			t.Fatal("mutable ledger treated as static restart input", entry.Name)
+		}
+	}
+	if err = validateSnapshotSite(t.Context(), root, m); err != nil {
+		t.Fatal("site preflight:", err)
+	}
 	key, archive, restore := filepath.Join(siteSnapshotFolder(t), "archive.key"), filepath.Join(folder, "site.tar.age"), filepath.Join(t.TempDir(), "restored")
 	runSnapshotTest(t, true, "keygen", "--key", key)
 	runSnapshotTest(t, true, "create", "--site", root, "--key", key, "--output", archive)
@@ -81,9 +113,40 @@ func TestSiteCaseSigningRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer copyDB.Close()
 	if status, err := copyDB.Status(t.Context(), provision.TrialID); err != nil || status.Status != "open" {
 		t.Fatal("trial not restored", err)
+	}
+	restoredLedger := filepath.Join(restore, "control", "external-observations")
+	report, err := siemimport.Status(t.Context(), restoredLedger)
+	if err != nil || len(report.Receipts) != 1 || report.Receipts[0].SHA256 != receipt.SHA256 ||
+		report.Receipts[0].Accepted != 1 || report.Receipts[0].Missing != 1 {
+		t.Fatalf("external receipt not restored: %+v %v", report, err)
+	}
+	ref, err := siemimport.Lookup(t.Context(), restoredLedger, batch.Source, batch.Events[0].ID)
+	if err != nil || ref.Observation == nil || ref.Observation.Outcome != "success" {
+		t.Fatalf("external record not restored: %+v %v", ref, err)
+	}
+	if err := copyDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dsn, err := sqliteutil.DSN(filepath.Join(restore, filepath.FromSlash(snapshotExternalLedger)), url.Values{"mode": {"rw"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec("UPDATE records SET outcome='denied'")
+	if err != nil || db.Close() != nil {
+		t.Fatal("tamper fixture:", err)
+	}
+	m, err = inventorySite(t.Context(), restore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if validateSnapshotSite(t.Context(), restore, m) == nil {
+		t.Fatal("tampered external ledger accepted")
 	}
 }
 
