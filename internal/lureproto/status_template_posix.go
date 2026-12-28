@@ -4,7 +4,6 @@ package lureproto
 
 import (
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 )
