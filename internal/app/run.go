@@ -139,6 +139,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runRecoverSite(ctx, args[1:], stdout, stderr)
 	case "service-account":
 		return runServiceAccount(ctx, args[1:], stdout, stderr)
+	case "operator":
+		return runOperator(ctx, args[1:], os.Stdin, stdout, stderr)
 	case "storage":
 		return runStorage(ctx, args[1:], stdout, stderr)
 	case "rollback-export":
@@ -231,6 +233,12 @@ func writeUsage(writer io.Writer) {
 		"  sahara backup [--state-dir DIR] DESTINATION\n"+
 		"  sahara checkpoint [--site DIR | --state-dir DIR] --directory DIR [--interval 24h --keep 7] [--record-status]\n"+
 		"  sahara checkpoint [--site DIR | --state-dir DIR] --verify FILE [--restore-to NEW_DIR]\n"+
+		"  sahara operator create [--site DIR | --state-dir DIR] --id ID --role ROLE --output NEW.token [--ttl 720h] [--password-stdin]\n"+
+		"  sahara operator rotate [--site DIR | --state-dir DIR] --id ID --revision N --output NEW.token [--ttl 720h] [--password-stdin]\n"+
+		"  sahara operator oidc-check --state-dir ABS_DIR [--oidc-file ABS.oidc.json]\n"+
+		"  sahara operator enroll --state-dir DIR --id ID --role ROLE --subject-stdin [--ttl 720h]\n"+
+		"  sahara operator renew --state-dir DIR --id ID --revision N [--ttl 720h]\n"+
+		"  sahara operator list|history|role|suspend|resume|revoke [--site DIR | --state-dir DIR] [--id ID] [--role ROLE] [--revision N]\n"+
 		"  sahara service-account issue [--site DIR | --state-dir DIR] --id ID --role monitor|siem --output FILE [--ttl 720h]\n"+
 		"  sahara service-account list|revoke [--site DIR | --state-dir DIR] [--id ID]\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+

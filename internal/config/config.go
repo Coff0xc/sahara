@@ -46,9 +46,12 @@ type Config struct {
 	AllowLegacy             bool
 	RequireEvidenceApproval bool
 	OperatorOIDCFile        string
-	MaxNodes                int
-	ControlURL              string
-	ControlCA               string
+	RequireOperatorOIDC     bool
+	// Removing the option must not silently unlock a previously enforced center.
+	RequireOperatorOIDCSet bool
+	MaxNodes               int
+	ControlURL             string
+	ControlCA              string
 	// ControlPinnedCA is set only by the authenticated fleet device loader.
 	// It deliberately has no environment variable or JSON representation.
 	ControlPinnedCA              []byte `json:"-"`
@@ -231,6 +234,12 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		if raw, ok := environment[name]; ok {
 			*target = raw
 		}
+	}
+	if raw, ok := environment["TRAP_REQUIRE_OPERATOR_OIDC"]; ok {
+		if raw != "true" && raw != "false" {
+			return errors.New("TRAP_REQUIRE_OPERATOR_OIDC must be true or false")
+		}
+		value.RequireOperatorOIDCSet, value.RequireOperatorOIDC = true, raw == "true"
 	}
 	bools := map[string]*bool{
 		"TRAP_RETENTION_ARCHIVE_REQUIRED": &value.RetentionArchiveRequired,
@@ -458,6 +467,9 @@ func (value Config) Validate() error {
 	if value.OperatorOIDCFile != "" && (value.NodeID != "" || value.ControlTLSCert == "" || !filepath.IsAbs(value.OperatorOIDCFile) || !strings.HasSuffix(value.OperatorOIDCFile, ".oidc.json")) {
 		return errors.New("TRAP_OPERATOR_OIDC_FILE requires standalone control TLS and an absolute *.oidc.json path")
 	}
+	if value.RequireOperatorOIDC && value.OperatorOIDCFile == "" {
+		return errors.New("TRAP_REQUIRE_OPERATOR_OIDC=true requires a standalone HTTPS control with TRAP_OPERATOR_OIDC_FILE")
+	}
 	if file := value.NotificationMailFile; file != "" && (value.NodeID != "" || !filepath.IsAbs(file) || filepath.Clean(file) != file ||
 		strings.HasPrefix(filepath.FromSlash(file), `\\`) || strings.Contains(file[len(filepath.VolumeName(file)):], ":") || !strings.HasSuffix(file, ".mail.json")) {
 		return errors.New("TRAP_NOTIFICATION_MAIL_FILE requires standalone control and an absolute local *.mail.json path")
@@ -546,6 +558,9 @@ func (value Config) ValidateSensorTLS() error {
 }
 
 func (value Config) RequireSecrets(role string) error {
+	if value.RequireOperatorOIDC && role != "control" {
+		return errors.New("required organization login is only available for standalone control")
+	}
 	if role != "sensor" && (value.SensorTLSCert != "" || value.SensorTLSKey != "" || value.SensorTLSCA != "") {
 		return errors.New("sensor TLS settings require the sensor role")
 	}

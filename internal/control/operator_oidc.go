@@ -17,7 +17,11 @@ const (
 
 func (s *Server) oidcRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+oidcRoot, func(w http.ResponseWriter, r *http.Request) {
-		api.JSON(w, 200, map[string]bool{"enabled": s.oidcOrigin(r)})
+		status := map[string]bool{"enabled": s.oidcOrigin(r)}
+		if s.Config.RequireOperatorOIDC {
+			status["required"] = true
+		}
+		api.JSON(w, 200, status)
 	})
 	mux.HandleFunc("POST "+oidcRoot+"/start", s.oidcPost(s.oidcStart))
 	mux.HandleFunc("GET "+staffsso.CallbackPath, s.oidcCallback)

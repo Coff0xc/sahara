@@ -245,7 +245,7 @@ function eventSearchResult(item, catalog = new Map()) {
       if (state.token === token && state.tab === "sessions") await loadDetail(item.session_id, false, false);
     }), actionButton("调查时间线", () => openTab("workflow", {workflowSession:item.session_id})));
     if (item.kind === "interaction" && validCaseID(item.event_id) &&
-        (!state.operator || state.operator.role === "analyst")) {
+        (siteAdministrator() || state.operator.role === "analyst")) {
       const openCase = actionButton("打开或新建案件", async () => {
         const token = state.token;
         if (!token || state.tab !== "event-search" || !card.isConnected || document.hidden) return;

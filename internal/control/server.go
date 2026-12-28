@@ -110,6 +110,9 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		return nil, errors.New("offline source context requires a standalone control directory")
 	}
 	var sso *staffsso.Client
+	if cfg.RequireOperatorOIDC && (cfg.OperatorOIDCFile == "" || cfg.NodeID != "" || sourcecontext.Managed(cfg.StateDir)) {
+		return nil, staffsso.ErrSettings
+	}
 	if cfg.OperatorOIDCFile != "" {
 		if cfg.ControlTLSCert == "" || cfg.ControlTLSKey == "" {
 			return nil, staffsso.ErrSettings
@@ -119,6 +122,15 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 			return nil, err
 		}
 		sso = staffsso.New(settings)
+		if cfg.RequireOperatorOIDC {
+			cert, validity, err := controlTLS(cfg.ControlTLSCert, cfg.ControlTLSKey)
+			if err != nil || operatorOriginTLS(sso, cert, validity) != nil {
+				return nil, errLoginCertificate
+			}
+			if _, err := os.Lstat(filepath.Join(cfg.StateDir, "control.db")); err != nil {
+				return nil, errLoginUnverified
+			}
+		}
 	}
 	var signingKey ed25519.PrivateKey
 	if cfg.CaseSigningKeyFile != "" {
@@ -187,6 +199,10 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		terminals:       map[string]terminalSample{},
 		workflows:       map[string]workflowSample{},
 	}
+	if err := value.applyOperatorLogin(ctx); err != nil {
+		value.Close()
+		return nil, err
+	}
 	if contextEnabled {
 		value.sourceContext = sourcecontext.OpenWithIndicators(cfg.StateDir, cfg.GeoIPCountryDB, cfg.GeoIPASNDB,
 			cfg.SourceIndicatorsFile, cfg.SourceIndicatorsSHA256)
@@ -213,6 +229,9 @@ func (value *Server) Serve(ctx context.Context, address string) error {
 		return ErrAlreadyServed
 	}
 	tlsConfig, validity, err := controlTLS(value.Config.ControlTLSCert, value.Config.ControlTLSKey)
+	if err == nil && value.Config.RequireOperatorOIDC {
+		err = operatorOriginTLS(value.sso, tlsConfig, validity)
+	}
 	if err != nil {
 		value.lifecycleMu.Unlock()
 		return err
@@ -400,6 +419,10 @@ func (value *Server) bounded(next http.Handler) http.Handler {
 func (value *Server) admin(next http.Handler) http.Handler {
 	named := value.namedOperator(next)
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if value.Config.RequireOperatorOIDC {
+			named.ServeHTTP(writer, request)
+			return
+		}
 		token, valid := api.BearerToken(request)
 		if valid && operator.IsSession(token) && !api.TokenEqual(token, value.Config.AdminToken) {
 			named.ServeHTTP(writer, request)

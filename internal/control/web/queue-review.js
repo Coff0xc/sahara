@@ -52,7 +52,7 @@ const queueReview = (() => {
     }
     for (const id of ["role", "permissions", "heading", "items", "notes", "status", "paging", "filters"]) el(id).replaceChildren();
     el("details").hidden = true;
-    $("export").hidden = Boolean(state.operator);
+    $("export").hidden = !siteAdministrator();
     $("last-sync").hidden = false;
   }
 

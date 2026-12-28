@@ -20,6 +20,9 @@ func permits(role, method, pattern string) bool {
 	if len(pattern) <= len(method) || pattern[:len(method)+1] != method+" " {
 		return false
 	}
+	if role == operator.Administrator {
+		return administratorRoute(pattern)
+	}
 	switch pattern {
 	case "GET /api/v1/operator/session", "GET /api/v1/operator/sessions", "POST /api/v1/operator/sessions/revoke":
 		return operator.ValidRole(role)
@@ -97,12 +100,16 @@ func (s *Server) operatorAudit(ctx context.Context, action, pattern string) erro
 
 func (s *Server) operatorKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 	w.Header().Set("Cache-Control", "no-store")
+	if s.Config.RequireOperatorOIDC && !s.oidcOrigin(r) {
+		api.Error(w, 403, "organization_login_required")
+		return "", false
+	}
 	if r.TLS == nil && !net.ParseIP(api.Peer(r)).IsLoopback() {
 		api.Error(w, 403, "secure_transport_required")
 		return "", false
 	}
 	key, ok := api.BearerToken(r)
-	if !ok || len(r.Header.Values("Authorization")) != 1 {
+	if !ok || len(r.Header.Values("Authorization")) != 1 || s.Config.RequireOperatorOIDC && !operator.IsSession(key) {
 		s.operatorFailure(w, operator.ErrInvalid)
 		return "", false
 	}
@@ -125,6 +132,12 @@ func (s *Server) operatorFailure(w http.ResponseWriter, err error) {
 }
 
 func (s *Server) operatorLogin(w http.ResponseWriter, r *http.Request) {
+	if s.Config.RequireOperatorOIDC {
+		w.Header().Set("Cache-Control", "no-store")
+		s.authFailed.Add(1)
+		api.Error(w, 403, "organization_login_required")
+		return
+	}
 	key, ok := s.operatorKey(w, r)
 	if !ok {
 		return
@@ -170,7 +183,20 @@ func (s *Server) operatorLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) sendOperatorSession(w http.ResponseWriter, r *http.Request, session operator.Session, token, action string) {
-	if err := s.operatorAudit(withOperator(r.Context(), session), action, r.Pattern); err != nil {
+	ctx := withOperator(r.Context(), session)
+	detail := map[string]any{"route": r.Pattern}
+	if session.Account.Login == operator.OIDC {
+		binding, err := s.operatorRegistry().LoginBinding(ctx, session.Account, s.sso.LoginProfile(), time.Now())
+		if err != nil {
+			s.operatorSessions.End(token)
+			s.operatorFailure(w, err)
+			return
+		}
+		detail["login_grant"] = binding
+	}
+	if err := s.Store.Write(ctx, func(tx *sql.Tx) error {
+		return s.Store.Audit(ctx, tx, action, detail)
+	}); err != nil {
 		s.operatorSessions.End(token)
 		s.storageError(w, err)
 		return
@@ -183,7 +209,7 @@ func (s *Server) operatorLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session, ok := s.operatorSessions.End(key)
-	if !ok {
+	if !ok || s.Config.RequireOperatorOIDC && session.Account.Login != operator.OIDC {
 		s.operatorFailure(w, operator.ErrInvalid)
 		return
 	}
@@ -205,6 +231,10 @@ func (s *Server) namedOperator(next http.Handler) http.Handler {
 			return
 		}
 		session, err := s.operatorSessions.Verify(r.Context(), s.operatorRegistry(), key, time.Now())
+		if err == nil && (s.Config.RequireOperatorOIDC || session.Account.Role == operator.Administrator) &&
+			(session.Account.Login != operator.OIDC || !s.oidcOrigin(r)) {
+			err = operator.ErrInvalid
+		}
 		if err != nil {
 			s.operatorFailure(w, err)
 			return

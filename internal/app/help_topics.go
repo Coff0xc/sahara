@@ -55,6 +55,7 @@ var publicTopics = []helpTopic{
 	{"site-upgrade", "备份与升级", "Backup and upgrade", "site-upgrade.zh-CN.md", "备份并升级受管站点的副本", "Back up and upgrade a copy of a managed site"},
 	{"control-upgrade", "备份与升级", "Backup and upgrade", "control-upgrade.zh-CN.md", "独立中心的停机预检、迁移与回退", "Check, migrate or roll back a standalone center offline"},
 	{"rollback-export", "备份与升级", "Backup and upgrade", "recovery-operations.md", "按指定的 15 版基准生成兼容回退副本", "Prepare a rollback database using a schema 15 baseline"},
+	{"operator", "人员与权限", "Access and audit", "operator-access.zh-CN.md", "管理操作员、角色、登录资格和授权历史", "Manage operators, roles, enrollment and access history"},
 	{"service-account", "人员与权限", "Access and audit", "service-accounts.zh-CN.md", "管理监控或 SIEM 服务账号", "Manage monitoring and SIEM service accounts"},
 	{"verify-audit", "人员与权限", "Access and audit", "recovery-operations.md", "只读复核已有主库的审计链", "Review the existing database audit chain"},
 	{"site-access-check", "人员与权限", "Access and audit", "site-access-check.zh-CN.md", "比较原站点、备份和已恢复副本的权限", "Compare access in a site, archive and restored copy"},

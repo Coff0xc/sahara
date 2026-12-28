@@ -37,7 +37,7 @@ func (s Session) expired(now time.Time) bool {
 }
 
 func (s *Sessions) Start(a Account, now time.Time) (Session, string, error) {
-	if a.Login != "" {
+	if a.Login != "" || a.Role == Administrator {
 		return Session{}, "", ErrInvalid
 	}
 	return s.start(a, now, now.Add(Lifetime))

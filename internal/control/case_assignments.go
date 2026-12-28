@@ -89,7 +89,7 @@ func (s *Server) activeAnalysts(ctx context.Context) ([]string, error) {
 	}
 	ids := []string{}
 	for _, account := range accounts {
-		if account.Role == operator.Analyst && account.Status == "active" {
+		if account.Role == operator.Analyst && account.Status == "active" && (!s.Config.RequireOperatorOIDC || account.Login == operator.OIDC) {
 			ids = append(ids, account.ID)
 		}
 	}
@@ -149,7 +149,8 @@ func (s *Server) changeAssignment(w http.ResponseWriter, r *http.Request) {
 	receipt, err := s.Store.ChangeAssignment(r.Context(), r.PathValue("id"), input, func(ctx context.Context, target string) error {
 		if session, ok := ctx.Value(operatorSessionKey{}).(operator.Session); ok {
 			now := time.Now()
-			if session.Account.Role != operator.Analyst || !now.Before(session.End) || !now.Before(session.Seen.Add(operator.IdleLifetime)) {
+			role := session.Account.Role
+			if (role != operator.Analyst && role != operator.Administrator) || !now.Before(session.End) || !now.Before(session.Seen.Add(operator.IdleLifetime)) {
 				return operator.ErrInvalid
 			}
 			if err := s.operatorRegistry().Current(ctx, session.Account, now); err != nil {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/casework"
+	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
@@ -85,7 +86,8 @@ func (value *Server) reviewCase(w http.ResponseWriter, r *http.Request) {
 	}
 	// Human review and operational changes share the legacy request
 	// type. A named analyst may only associate or withdraw case facts.
-	if r.Context().Value(operatorSessionKey{}) != nil && input.Action != "associate" && input.Action != "withdraw" {
+	if session, named := r.Context().Value(operatorSessionKey{}).(operator.Session); named &&
+		session.Account.Role != operator.Administrator && input.Action != "associate" && input.Action != "withdraw" {
 		if err := value.operatorAudit(r.Context(), "operator_denied", r.Pattern); err != nil {
 			value.storageError(w, err)
 			return

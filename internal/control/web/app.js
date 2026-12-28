@@ -160,7 +160,9 @@ async function loginOverview() {
   return overviewSnapshot();
 }
 $("login-form").addEventListener("submit", async (event) => {
-  event.preventDefault(); const button = event.currentTarget.querySelector("button"); button.disabled = true;
+  event.preventDefault();
+  if ($("token").disabled) return;
+  const button = event.currentTarget.querySelector("button"); button.disabled = true;
   const key = $("token").value.trim(); $("login-error").textContent = "";
   try {
     if (key.startsWith("op1.")) {
@@ -204,7 +206,7 @@ async function openTab(tab, {workflowSession = "", overview, deliveryStatus = ""
   if (state.tab === "workflow" && tab !== "workflow") {
     document.dispatchEvent(new Event("sahara:clear-workflow"));
     $("refresh").textContent = "刷新";
-    $("export").hidden = Boolean(state.operator);
+    $("export").hidden = !siteAdministrator();
     $("last-sync").hidden = false;
     $("footer-timezone").textContent = "仅显示已采集数据；来源匿名关联；时间按浏览器时区显示";
   }
@@ -547,7 +549,7 @@ async function loadDetail(id, append = false, readIdentity = true) {
   }
   $("more-events").hidden = state.nextSeq >= data.steps;
   if (!append) {
-    await Promise.all([loadAnalysis(id), readIdentity && !state.operator && !state.requireEvidenceApproval ? readSourceIdentity() : Promise.resolve(), state.operator ? Promise.resolve() : loadSessionSourceRules()]);
+    await Promise.all([loadAnalysis(id), readIdentity && !state.operator && !state.requireEvidenceApproval ? readSourceIdentity() : Promise.resolve(), siteAdministrator() ? loadSessionSourceRules() : Promise.resolve()]);
     if (request !== state.detailRequest || state.selected !== id || !state.token || state.tab !== "sessions") return;
     if (matchMedia("(max-width: 1250px)").matches) $("investigation-title").scrollIntoView({ block: "start" });
   }
@@ -1416,7 +1418,7 @@ async function loadAgentBaselines() {
     const row = node("div", undefined, "compact-item"), body = node("div");
     body.append(node("strong", `${item.node_id} / ${item.agent_ref.slice(0, 12)}`), node("small", `版本 ${item.version} · 上限 ${item.max_actions_per_10m} 次/10 分钟`), node("small", `允许：${item.allowed_actions.join(", ") || "无"}`), node("small", `诱饵：${item.decoy_prefixes.join(", ") || "无"}`));
     row.append(body);
-    if (!state.operator) row.append(actionButton("编辑", async () => editAgentBaseline(item)));
+    if (siteAdministrator()) row.append(actionButton("编辑", async () => editAgentBaseline(item)));
     list.append(row);
   }
 }
@@ -1437,7 +1439,7 @@ async function loadAgentEvents() {
     const decision = node("span", agentLabels[item.decision] || item.decision, `badge ${item.decision === "contain_recommended" ? "warn" : item.decision === "observed" ? "good" : ""}`);
     risk.append(decision, node("small", item.decoy ? "已触碰合成诱饵，需核对用途" : "未命中诱饵"), node("small", `规则权重 ${item.risk}/100，不是恶意概率`));
     for (const reason of item.reasons || []) reasons.append(node("small", `• ${agentLabels[reason] || reason}`));
-    if (!state.operator && state.requireEvidenceApproval) evidence.append(node("small","需证据员申请"));
+    if (state.operator?.role === "administrator" || (!state.operator && state.requireEvidenceApproval)) evidence.append(node("small","需证据员申请"));
     else evidence.append(actionButton("解密证据", async () => {
       const generation = state.evidenceGeneration;
       const detail = await json(`/api/v1/agent-events/${encodeURIComponent(item.id)}/evidence`, { method: "POST" });
@@ -1451,7 +1453,7 @@ async function loadAgentEvents() {
   }
 }
 async function loadAgentWorkspace() {
-  if (!state.operator) void loadAgentQuarantine();
+  if (siteAdministrator()) void loadAgentQuarantine();
   await Promise.all([loadAgentBaselines(), loadAgentEvents()]);
 }
 $("agent-node-filter").addEventListener("change", () => { state.agentOffset = 0; loadAgentEvents().catch((error) => notify(error.message, true)); });
@@ -1499,7 +1501,10 @@ async function loadOperations(){
  if(item.transport==="http"&&item.status==="active")actions.append(actionButton(item.discoverable?"关闭发现路径":"开启发现路径",async()=>{await json("/api/v1/decoys/"+item.id+"/publication",{method:"PUT",body:JSON.stringify({discoverable:!item.discoverable,expected_version:item.publication_version})});await loadOperations();notify(item.discoverable?"发现路径已关闭；既有访问记录保留。":"发现路径已开启，新配置响应将包含当前地址。");}));
  row.append(body,actions);$("decoy-list").append(row);
  }
- $("approver-status").textContent=connectors.approver_configured?"也可使用独立审批令牌。":"请由审批员使用个人密钥登录审批。未配置备用审批令牌。";
+ if (state.operator) connectors.approver_configured = false;
+ $("approval-token").closest("label").hidden = !connectors.approver_configured;
+ $("approval-token").disabled = !connectors.approver_configured;
+ $("approver-status").textContent=connectors.approver_configured?"也可使用独立审批令牌。":"请由独立审批员登录后在“待我审批”中处理。";
  renderNotificationRoutes(connectors);
 }
 const deliveryPages = { cursors: [""], next: "", request: 0 };
@@ -1557,7 +1562,7 @@ function renderDeliveryPage(deliveries) {
  appendHandoffDetail(identity,item);
  if(item.event_count>1)identity.append(node("small",`聚合 ${num(item.event_count)} 条事件`));
  if(item.status==="dead_letter")actions.append(actionButton("申请重放",async()=>{await json("/api/v1/deliveries/"+encodeURIComponent(item.id)+"/replay",{method:"POST"});await loadOperations();}));
- if(item.status==="replay_approval"){for(const [label,action] of [["批准重放","replay"],["驳回重放","reject"]])actions.append(actionButton(label,async()=>{await approvalRequest("/api/v1/approvals/deliveries/"+encodeURIComponent(item.id)+"/"+action,{});await loadOperations();}));}
+ if(item.status==="replay_approval" && !state.operator){for(const [label,action] of [["批准重放","replay"],["驳回重放","reject"]])actions.append(actionButton(label,async()=>{await approvalRequest("/api/v1/approvals/deliveries/"+encodeURIComponent(item.id)+"/"+action,{});await loadOperations();}));}
  if(!item.retraction_of&&!["canceled","retraction_pending","retracted","retraction_failed"].includes(item.status))actions.append(actionButton(item.status==="delivered"?"发送撤回通知":"撤销投递",async()=>{await json("/api/v1/deliveries/"+encodeURIComponent(item.id)+"/cancel",{method:"POST"});await loadOperations();}));
  row.append(identity,node("td",operationLabels[item.status]||item.status),node("td",item.attempts+" / "+(item.status==="pending"?fmtTime(item.next_attempt):"—")),node("td",item.error_class||"—"),actions);$("delivery-rows").append(row);}
 }
@@ -1565,9 +1570,5 @@ async function loadHits(id){const data=await json("/api/v1/decoys/"+id+"/hits");
 async function approvalRequest(path,body){const token=$("approval-token").value.trim();if(!token)throw new Error("请填写独立审批令牌。管理员令牌不能批准自己的外送配置。");try{return await json(path,{method:"POST",headers:{Authorization:"Bearer "+token},body:JSON.stringify(body)});}finally{$("approval-token").value="";}}
 $("decoy-transport").addEventListener("change",()=>{const http=$("decoy-transport").value==="http";$("decoy-discoverable").disabled=!http;if(!http)$("decoy-discoverable").checked=false;});
 $("decoy-form").addEventListener("submit",async event=>{event.preventDefault();const button=event.currentTarget.querySelector("button");button.disabled=true;try{await json("/api/v1/decoys",{method:"POST",body:JSON.stringify({node_id:$("decoy-node").value,transport:$("decoy-transport").value,label:$("decoy-label").value,media_type:$("decoy-media").value,body:$("decoy-body").value,discoverable:$("decoy-transport").value==="http"&&$("decoy-discoverable").checked})});$("decoy-body").value="";$("decoy-discoverable").checked=false;await loadOperations();notify("受管诱饵已创建，发现设置已保存。");}catch(error){notify(error.message,true);}finally{button.disabled=false;}});
-// Keep credentials out of native form navigation until every handler is installed.
-$("token").disabled = false;
+// operators.js will enable the configured sign-in methods after initialization.
 updatePolicyControls();
-$("login-form").querySelector("button[type=submit]").textContent = "连接控制台";
-$("login-form").querySelector("button[type=submit]").disabled = false;
-$("login-form").setAttribute("aria-busy", "false");

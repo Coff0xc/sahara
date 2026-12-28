@@ -25,7 +25,7 @@
   <section id="login" class="login-screen">
     <div class="login-intro"><div class="brand-mark" aria-hidden="true">⌁</div><p class="wordmark">Sahara</p><h1>蜜罐管理台</h1><p>查看告警、会话和诱饵使用记录。</p></div>
     <form id="login-form" class="login-form" method="post" action="/" aria-busy="true">
-      <h2>登录</h2><p>输入个人密钥后，用独立口令登录。站点所有者也可使用原有管理令牌。</p>
+      <h2>登录</h2><p id="login-hint">正在确认本站登录方式…</p>
       <label for="token">个人密钥或管理令牌</label>
       <input id="token" type="password" required autocomplete="off" minlength="32" maxlength="512" placeholder="粘贴个人密钥或管理令牌" disabled>
       <label for="operator-password" id="operator-password-label" hidden>个人口令</label>

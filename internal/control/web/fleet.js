@@ -18,7 +18,7 @@ function invalidateFleet() {
   fleetNotice("");
 }
 function fleetCurrent(version) {
-  return version === fleetGeneration && state.tab === "nodes" && state.token && !state.operator;
+  return version === fleetGeneration && state.tab === "nodes" && state.token && siteAdministrator();
 }
 function clearFleetView() {
   invalidateFleet();

@@ -6,9 +6,22 @@ from playwright.sync_api import expect, sync_playwright
 origin = input()
 assert urlsplit(origin).hostname == "localhost"
 with sync_playwright() as runner:
-    browser = runner.chromium.launch(executable_path=os.getenv("SAHARA_UI_CHROMIUM"))
+    browser = runner.chromium.launch(executable_path=os.getenv("SAHARA_UI_CHROMIUM"), args=[
+        "--disable-background-networking", "--disable-component-update", "--disable-sync",
+        "--no-proxy-server", "--host-resolver-rules=MAP localhost 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+    ])
     try:
-        context = browser.new_context(ignore_https_errors=True, viewport={"width": 390, "height": 844})
+        context = browser.new_context(ignore_https_errors=True, viewport={"width": 390, "height": 844}, service_workers="block")
+
+        def allow_fixture(route):
+            target = urlsplit(route.request.url)
+            if route.request.url.startswith(origin + "/") or (
+                target.scheme == "https" and target.hostname == "127.0.0.1" and target.path == "/authorize"
+            ):
+                return route.continue_()
+            route.abort()
+
+        context.route("**/*", allow_fixture)
         page = context.new_page()
         page.set_default_timeout(8000)
         errors = []

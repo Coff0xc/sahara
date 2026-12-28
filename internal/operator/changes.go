@@ -37,7 +37,10 @@ func (m Mutation) validate() error {
 	}
 	if creating || m.Action == "role" {
 		if !ValidRole(m.Role) {
-			return errors.New("require role analyst, evidence, publisher, auditor or approver")
+			return errors.New("require role analyst, evidence, publisher, auditor, approver or OIDC-only administrator")
+		}
+		if m.Action == "create" && m.Role == Administrator {
+			return errors.New("administrator requires an enrolled OIDC identity")
 		}
 	} else if m.Role != "" {
 		return ErrConflict
@@ -169,7 +172,7 @@ func (r Registry) Apply(ctx context.Context, m Mutation, now time.Time) (Account
 				a.Password, a.Digest = "", ""
 			}
 		case "role":
-			if a.Role == m.Role {
+			if a.Role == m.Role || m.Role == Administrator && a.Login != OIDC {
 				return Account{}, ErrConflict
 			}
 			a.Role = m.Role

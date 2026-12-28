@@ -24,13 +24,14 @@ import (
 )
 
 const (
-	Analyst      = "analyst"
-	Evidence     = "evidence"
-	Publisher    = "publisher"
-	Auditor      = "auditor"
-	Approver     = "approver"
-	MaxUsers     = 512
-	MaxRevisions = 4096
+	Analyst       = "analyst"
+	Evidence      = "evidence"
+	Publisher     = "publisher"
+	Auditor       = "auditor"
+	Approver      = "approver"
+	Administrator = "administrator"
+	MaxUsers      = 512
+	MaxRevisions  = 4096
 )
 
 var (
@@ -64,7 +65,7 @@ func (a Account) At(now time.Time) Account {
 }
 func ValidRole(role string) bool {
 	switch role {
-	case Analyst, Evidence, Publisher, Auditor, Approver:
+	case Analyst, Evidence, Publisher, Auditor, Approver, Administrator:
 		return true
 	}
 	return false
@@ -178,7 +179,7 @@ func (r Registry) decode(row scanner) (record, error) {
 	}
 	if len(data) > 2048 || !hmac.Equal([]byte(mac), []byte(r.sign("account", data))) ||
 		json.Unmarshal([]byte(data), &a) != nil || !validID.MatchString(id) || id != a.ID ||
-		v != a.Revision || !ValidRole(a.Role) || v < 1 || v > MaxRevisions ||
+		v != a.Revision || !ValidRole(a.Role) || v < 1 || v > MaxRevisions || a.Role == Administrator && a.Login != OIDC ||
 		(a.Login != "" && a.Login != OIDC) || (a.Login == OIDC && (a.Password != "" || len(a.Digest) != 64)) {
 		return record{}, ErrIntegrity
 	}

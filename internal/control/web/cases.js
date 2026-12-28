@@ -131,7 +131,7 @@ function renderCaseWorkspace() {
   if (!data) return;
   if (!investigationCase.status) $("case-status").textContent = `${caseText("ready")} ${data.case.revision} · ${data.case.case_id}`;
   content.append(actionButton(timeline.language === "zh" ? "查看案件队列" : "View case queue", () => openTab("case-queue")));
-  if (!state.operator) content.append(actionButton(caseText("export"), saveCaseBundle));
+  if (siteAdministrator()) content.append(actionButton(caseText("export"), saveCaseBundle));
   if (typeof renderCaseGraph === "function") renderCaseGraph(content, data);
   const rows = (facts) => facts.map(fact => node("span",
     `${workflowProtocol(fact.protocol)} · ${fact.stages.map(workflowText).join(" / ") || workflowText("evidence")} · ${fact.event_id}`));

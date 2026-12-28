@@ -4,6 +4,7 @@ package staffsso
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
@@ -26,16 +27,17 @@ var (
 )
 
 type Settings struct {
-	Origin   string
-	Issuer   string
-	ClientID string
-	secret   string
-	auth     string
-	token    string
-	keys     string
-	acr      string
-	amr      bool
-	roots    *x509.CertPool
+	Origin      string
+	Issuer      string
+	ClientID    string
+	secret      string
+	auth        string
+	token       string
+	keys        string
+	acr         string
+	amr         bool
+	roots       *x509.CertPool
+	rootsDigest [32]byte
 }
 
 // Read a flat, exact-key configuration. Unknown, case-folded and duplicate
@@ -146,6 +148,7 @@ func parse(data []byte) (Settings, error) {
 		if err != nil || len(body) > 256<<10 || !s.roots.AppendCertsFromPEM(body) {
 			return Settings{}, ErrSettings
 		}
+		s.rootsDigest = sha256.Sum256(body)
 	}
 	return s, nil
 }

@@ -229,7 +229,7 @@ func (s *Store) ChangeAssignment(ctx context.Context, id string, in AssignmentIn
 	actor, _ := ctx.Value(actorKey{}).(auditActor)
 	self, named := strings.CutPrefix(actor.ID, "operator:")
 	if !((actor.ID == LegacyCaseOwner && actor.Role == "admin") ||
-		(named && actor.Role == "analyst" && caseOperatorID.MatchString(self))) || check == nil {
+		(named && (actor.Role == "analyst" || actor.Role == "administrator") && caseOperatorID.MatchString(self))) || check == nil {
 		return change, ErrAssignmentActor
 	}
 

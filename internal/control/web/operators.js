@@ -3,6 +3,11 @@
 // The server independently authorizes every request. This view keeps
 // irrelevant actions out of the operator's workspace.
 const operatorRoles = {
+  administrator: { title: "组织管理员", tabs: [
+    "overview", "alerts", "sessions", "workflow", "aidecoy", "case-queue", "event-search",
+    "nodes", "scenarios", "operations", "policy", "sources", "agents", "audit",
+    "ops-report", "queue-review", "operators"
+  ] },
   analyst:   { title: "调查员", tabs: ["alerts", "sessions", "workflow", "case-queue", "event-search"] },
   evidence:  { title: "证据员", tabs: ["sessions", "workflow", "aidecoy", "agents", "evidence-access"] },
   auditor:   { title: "审计员", tabs: ["audit", "operators", "ops-report", "queue-review"] },
@@ -25,6 +30,7 @@ Object.assign(workspaceDescriptions, {
 Object.assign(labels, {
   operations_report_read: "查看运营报告",
   operator_login: "操作员登录", operator_sso_login: "组织账号登录", operator_logout: "操作员退出",
+  operator_login_policy: "变更组织登录要求",
   operator_sessions_read: "查看有效登录", operator_termination_requested: "请求结束指定登录",
   operator_denied: "权限拒绝", operator_session_requested: "操作员申请查看会话",
   evidence_requested: "申请读取证据", evidence_approved: "同意读取证据", evidence_rejected: "拒绝读取证据", evidence_revoked: "撤销读取权限"
@@ -42,14 +48,17 @@ $("token").addEventListener("input", syncOperatorPassword);
 function operatorTabAllowed(tab) {
   return state.operator ? operatorRoles[state.operator.role].tabs.includes(tab) : !["approvals", "evidence-access"].includes(tab);
 }
+function siteAdministrator() {
+  return !state.operator || state.operator.role === "administrator";
+}
 function applyOperatorView(account) {
   state.operator = account;
   $("my-logins").hidden = !account;
-  $("agent-gateway").hidden = Boolean(account);
-  document.querySelectorAll(".sidebar-caption").forEach(el => { el.hidden = Boolean(account); });
+  $("agent-gateway").hidden = !siteAdministrator();
+  document.querySelectorAll(".sidebar-caption").forEach(el => { el.hidden = !siteAdministrator(); });
   $("workspace").classList.toggle("named-user", Boolean(account));
   document.querySelectorAll(".nav-button").forEach(el => { el.hidden = !operatorTabAllowed(el.dataset.tab); });
-  for (const id of ["export", "export-report", "source-rule-toggle", "contain-source", "release-source", "agent-baseline-form"]) $(id).hidden = Boolean(account);
+  for (const id of ["export", "source-rule-toggle", "contain-source", "release-source", "agent-baseline-form"]) $(id).hidden = !siteAdministrator();
   const noEvidence = account ? account.role !== "evidence" : state.requireEvidenceApproval;
   $("export-report").hidden = Boolean(account || state.requireEvidenceApproval);
   for (const id of ["source-read", "reveal-evidence"]) $(id).hidden = Boolean(noEvidence);
@@ -99,10 +108,25 @@ async function ssoPost(action) {
 }
 
 const ssoLogin = $("sso-login");
+let organizationRequired = false;
+function showLoginOptions(enabled, required) {
+  organizationRequired = required;
+  const form = $("login-form"), submit = form.querySelector("button[type=submit]");
+  form.setAttribute("aria-busy", "false");
+  submit.textContent = "连接控制台";
+  $("token").value = "";
+  syncOperatorPassword();
+  form.querySelector("label[for=token]").hidden = required;
+  $("token").disabled = $("token").hidden = submit.disabled = submit.hidden = required;
+  $("login-hint").textContent = required
+    ? enabled ? "本站只允许组织账号登录。请在组织身份平台完成多因素验证。" : "本站只允许组织账号登录。请使用管理员登记的控制台 HTTPS 地址。"
+    : "输入个人密钥后，用独立口令登录。站点所有者也可使用原有管理令牌。";
+  ssoLogin.hidden = !enabled;
+}
 ssoLogin.addEventListener("click", async event => {
   event.preventDefault();
   const button = $("login-form").querySelector("button[type=submit]");
-  if (ssoLogin.hidden || state.token || button.disabled) return;
+  if (ssoLogin.hidden || state.token || (button.disabled && !button.hidden)) return;
   ssoLogin.hidden = button.disabled = true;
   $("token").value = "";
   syncOperatorPassword();
@@ -114,29 +138,40 @@ ssoLogin.addEventListener("click", async event => {
     location.assign(target.href);
   } catch {
     $("login-error").textContent = "无法开始组织登录，请稍后重试。";
-    ssoLogin.hidden = button.disabled = false;
+    ssoLogin.hidden = false;
+    button.disabled = button.hidden;
   }
 });
 
 async function initializeSSO() {
-  if (location.protocol !== "https:") return;
+  if (location.protocol !== "https:") {
+    showLoginOptions(false, false);
+    return;
+  }
+  const response = await fetch(oidcPath, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000) });
+  if (!response.ok) throw new Error();
+  const modes = await response.json();
+  if (typeof modes.enabled !== "boolean" || ("required" in modes && typeof modes.required !== "boolean")) throw new Error();
+  showLoginOptions(modes.enabled, modes.required === true);
   const complete = location.hash === "#sso-complete";
   const failed = location.hash === "#sso-failed";
   const button = $("login-form").querySelector("button[type=submit]");
   if (complete || failed) {
     history.replaceState(null, "", "/");
-    button.disabled = true;
+    ssoLogin.hidden = button.disabled = true;
     try {
       if (failed) throw new Error();
       await enterOperatorWorkspace(await ssoPost("complete"));
     } catch {
       $("login-error").textContent = "组织登录未完成。请检查账号授权和多因素验证，或联系站点管理员。";
-    } finally { button.disabled = false; }
+    } finally { button.disabled = button.hidden; ssoLogin.hidden = !modes.enabled; }
   }
-  const response = await fetch(oidcPath, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000) });
-  if (response.ok && (await response.json()).enabled === true) ssoLogin.hidden = false;
 }
-initializeSSO().catch(() => { ssoLogin.hidden = true; });
+initializeSSO().catch(() => {
+  ssoLogin.hidden = true;
+  $("login-form").setAttribute("aria-busy", "false");
+  $("login-hint").textContent = "无法确认本站登录方式。请核对控制台地址和网络后刷新页面。";
+});
 
 function resetOperatorView() {
   if (typeof clearWalkthrough === "function") clearWalkthrough();
@@ -229,7 +264,7 @@ async function showLoginList(id = "", status = "") {
   const version = ++loginListVersion;
   loginListOwner = id;
   const path = id ? "/api/v1/operators/" + encodeURIComponent(id) + "/sessions" : "/api/v1/operator/sessions";
-  const canEnd = !id || !state.operator;
+  const canEnd = !id || siteAdministrator();
   const dialog = $("operator-logins");
   $("login-list-title").textContent = id ? id + " · 有效登录" : "我的登录";
   $("login-list-info").textContent = "正在核对登录信息…";
@@ -378,9 +413,11 @@ async function loadOperatorPage() {
     $("operator-summary").textContent = "正在核验账号记录…";
     const {items, limit} = await json("/api/v1/operators");
     if (tab !== state.tab || generation !== operatorRequest) return;
-    $("operator-summary").textContent = "有效 " + items.filter(item => item.status === "active").length + " 人，累计 " + items.length + " / " + limit + " 个账号，含已撤销。";
+    $("operator-summary").textContent = "有效授权 " + items.filter(item => item.status === "active").length + " 人，累计 " + items.length + " / " + limit + " 个账号，含已撤销。" +
+      (organizationRequired ? "本站仅允许组织登录，保留的本地账号不能登录。" : "");
     for (const item of items) {
-      const row = accountCells([item.id, item.login === "oidc" ? "组织账号" : "个人密钥与口令", operatorRoles[item.role].title, accountStatus[item.status], fmtTime(item.expires_at), item.revision]);
+      const method = item.login === "oidc" ? "组织账号" : organizationRequired ? "本地登录已关闭" : "个人密钥与口令";
+      const row = accountCells([item.id, method, operatorRoles[item.role].title, accountStatus[item.status], fmtTime(item.expires_at), item.revision]);
       const detail = node("td");
       detail.append(actionButton("查看历史", () => showOperatorHistory(item.id)));
       if (item.status === "active") detail.append(actionButton("有效登录", () => showLoginList(item.id)));

@@ -34,6 +34,10 @@ func (value *Server) operationsRoutes(mux *http.ServeMux) {
 func (value *Server) approver(next http.Handler) http.Handler {
 	named := value.namedOperator(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if value.Config.RequireOperatorOIDC {
+			named.ServeHTTP(w, r)
+			return
+		}
 		if token, ok := api.BearerToken(r); ok && operator.IsSession(token) && !api.TokenEqual(token, value.Config.ApproverToken) {
 			named.ServeHTTP(w, r)
 			return
@@ -175,7 +179,7 @@ func (value *Server) connectors(w http.ResponseWriter, r *http.Request) {
 		value.operationsError(w, err)
 		return
 	}
-	api.JSON(w, 200, map[string]any{"items": items, "approver_configured": value.Config.ApproverToken != "", "mail": value.Notifications.MailStatus(), "handoffs": value.Notifications.HandoffProfiles()})
+	api.JSON(w, 200, map[string]any{"items": items, "approver_configured": !value.Config.RequireOperatorOIDC && value.Config.ApproverToken != "", "mail": value.Notifications.MailStatus(), "handoffs": value.Notifications.HandoffProfiles()})
 }
 func (value *Server) previewConnector(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")

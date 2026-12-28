@@ -21,7 +21,7 @@ function clearAgentQuarantine() {
 async function loadAgentQuarantine(sharedHealth) {
   const token = state.token, tab = state.tab;
   if (!token || !["agents", "ops-report"].includes(tab)) return;
-  if (state.operator && (tab !== "ops-report" || state.operator.role !== "auditor")) return;
+  if (!siteAdministrator() && (tab !== "ops-report" || state.operator.role !== "auditor")) return;
   const id = tab === "agents" ? "agent-gateway" : "ops-gateway";
   const panel = $(id), root = $(id + "-content"), badge = panel.querySelector(".badge");
   const generation = ++gatewayView.generation;
@@ -237,7 +237,7 @@ function renderProtocolSummary(root, summary) {
 
 async function loadProtocolHealth(sharedHealth) {
   const token = state.token;
-  if (!token || state.tab !== "ops-report" || (state.operator && state.operator.role !== "auditor")) return;
+  if (!token || state.tab !== "ops-report" || (!siteAdministrator() && state.operator.role !== "auditor")) return;
   const root = $("ops-protocols-content"), badge = $("ops-protocols").querySelector(".badge");
   const generation = ++protocolView.generation;
   clearTimeout(protocolView.timer);
@@ -306,7 +306,7 @@ async function loadProtocolHealth(sharedHealth) {
 
 function opsReportActive(generation, token) {
   return token && token === state.token && state.tab === "ops-report" && opsReportView.generation === generation &&
-    (!state.operator || state.operator.role === "auditor");
+    (siteAdministrator() || state.operator.role === "auditor");
 }
 
 function opsText(zh, en) { return opsReportView.language === "en" ? en : zh; }
