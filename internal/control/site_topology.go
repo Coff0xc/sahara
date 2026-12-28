@@ -1,0 +1,175 @@
+package control
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/serviceaccount"
+	"github.com/Coff0xc/sahara/internal/store"
+)
+
+const topologyFreshFor = 90 * time.Second
+
+type topologySample struct {
+	Version  int
+	Seen     time.Time
+	Workflow *model.WorkflowCapabilities
+}
+
+type topologyService struct {
+	Name         string `json:"name"`
+	Required     bool   `json:"required"`
+	State        string `json:"state"`
+	Reason       string `json:"reason"`
+	ReportedAt   int64  `json:"reported_at,omitempty"`
+	Capabilities any    `json:"capabilities,omitempty"`
+}
+
+type topologyNode struct {
+	ID                  string                     `json:"id"`
+	Label               string                     `json:"label"`
+	RegistrationVersion int                        `json:"registration_version"`
+	Registration        string                     `json:"registration"`
+	State               string                     `json:"state"`
+	DesiredPolicy       model.Policy               `json:"desired_policy"`
+	PolicySource        string                     `json:"policy_source"`
+	PolicyReport        string                     `json:"policy_report"`
+	Services            []topologyService          `json:"services"`
+	Scenarios           []store.ScenarioAssignment `json:"scenarios"`
+}
+
+// Only authenticated heartbeats for the current registration generation can
+// establish service readiness. Reports are intentionally lost on hub restart.
+func (s *Server) recordTopologySample(sensor string, version int, workflow *model.WorkflowCapabilities, now time.Time) {
+	if s.topologySamples == nil {
+		s.topologySamples = make(map[string]topologySample)
+	}
+	if previous := s.topologySamples[sensor]; previous.Version <= version {
+		s.topologySamples[sensor] = topologySample{Version: version, Seen: now, Workflow: workflow}
+	}
+}
+
+func (s *Server) topologyService(nodeID, name string, version int, revoked bool, now time.Time) topologyService {
+	result := topologyService{Name: name, Required: name != "agent", State: "unknown", Reason: "awaiting_current_registration_heartbeat"}
+	if revoked {
+		result.State, result.Reason = "revoked", "registration_revoked"
+		return result
+	}
+	s.terminalMu.Lock()
+	sample := s.topologySamples[nodeID+"-"+name]
+	s.terminalMu.Unlock()
+	if sample.Version != version || sample.Seen.IsZero() || now.Before(sample.Seen) {
+		return result
+	}
+	result.ReportedAt = sample.Seen.Unix()
+	if now.Sub(sample.Seen) >= topologyFreshFor {
+		result.State, result.Reason = "stale", "heartbeat_expired"
+		return result
+	}
+	result.State, result.Reason = "reported", "authenticated_heartbeat"
+	if sample.Workflow != nil {
+		result.Capabilities = *sample.Workflow
+		if !sample.Workflow.Listening {
+			result.State, result.Reason = "degraded", "reported_listener_unavailable"
+		}
+	}
+	return result
+}
+
+func (s *Server) siteTopology(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.RawQuery != "" {
+		api.Error(w, http.StatusBadRequest, "unexpected_query")
+		return
+	}
+	items, err := s.Registry.List(r.Context())
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
+	assignments, err := s.Store.ScenarioAssignments(r.Context(), "")
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
+	now := time.Now()
+	siteNodes := make([]topologyNode, 0, len(items))
+	byState := map[string]int{"reported": 0, "degraded": 0, "revoked": 0}
+	scenarios := make(map[string][]store.ScenarioAssignment)
+	for _, assignment := range assignments {
+		scenarios[assignment.NodeID] = append(scenarios[assignment.NodeID], assignment)
+	}
+	for _, item := range items {
+		id, version := item["id"].(string), item["version"].(int)
+		revoked := item["revoked"].(bool)
+		n := topologyNode{ID: id, Label: item["label"].(string), RegistrationVersion: version, Registration: "active",
+			State: "reported", DesiredPolicy: item["effective_policy"].(model.Policy),
+			PolicySource: item["policy_source"].(string), PolicyReport: "not_reported", Scenarios: scenarios[id]}
+		if n.Scenarios == nil {
+			n.Scenarios = []store.ScenarioAssignment{}
+		}
+		if revoked {
+			n.Registration, n.State = "revoked", "revoked"
+		}
+		for _, role := range []string{"http", "ssh", "agent"} {
+			service := s.topologyService(id, role, version, revoked, now)
+			if service.Required && service.State != "reported" && !revoked {
+				n.State = "degraded"
+			}
+			n.Services = append(n.Services, service)
+		}
+		if n.Services[0].State == "reported" {
+			protocol := s.protocolHealth(id, version, now)
+			if protocol.State == "fresh" && protocol.Summary != nil {
+				summary := protocol.Summary
+				n.Services[0].Capabilities = map[string]any{"listener": n.Services[0].Capabilities, "protocols": summary}
+				for _, svc := range summary.Services {
+					state, reason := "disabled", "reported_disabled"
+					if svc.Enabled {
+						state, reason = "reported", "reported_enabled"
+					}
+					n.Services = append(n.Services, topologyService{Name: svc.Protocol, State: state, Reason: reason, ReportedAt: protocol.ReportedAt, Capabilities: svc})
+				}
+				state, reason := "disabled", "reported_disabled"
+				if summary.MCP.Enabled {
+					state, reason = "reported", "reported_enabled"
+				}
+				n.Services = append(n.Services, topologyService{Name: "mcp", State: state, Reason: reason, ReportedAt: protocol.ReportedAt, Capabilities: summary.MCP})
+			}
+		}
+		if len(n.Services) == 3 {
+			for _, optional := range []string{"redis", "ftp", "mysql", "smtp", "telnet", "status", "mcp"} {
+				state, reason := "unknown", "no_current_protocol_report"
+				if revoked {
+					state, reason = "revoked", "registration_revoked"
+				}
+				n.Services = append(n.Services, topologyService{Name: optional, State: state, Reason: reason})
+			}
+		}
+		byState[n.State]++
+		siteNodes = append(siteNodes, n)
+	}
+	registry := serviceaccount.Registry{StateDir: s.Config.StateDir, AuditKey: s.Config.AuditKey}
+	accounts, err := registry.List(now)
+	if err != nil {
+		api.Error(w, http.StatusServiceUnavailable, "service_account_registry_unavailable")
+		return
+	}
+	state := "empty"
+	if byState["reported"] > 0 {
+		state = "reported"
+	}
+	if byState["degraded"] > 0 {
+		state = "degraded"
+	}
+	if len(siteNodes) > 0 && byState["revoked"] == len(siteNodes) {
+		state = "revoked"
+	}
+	api.JSON(w, http.StatusOK, map[string]any{
+		"generated_at": now.Unix(), "observation_scope": "current_control_center",
+		"sites":            []map[string]any{{"id": "current", "state": state, "node_counts": byState, "nodes": siteNodes}},
+		"service_accounts": accounts, "operator_sso_required": s.Config.RequireOperatorOIDC,
+	})
+}

@@ -230,6 +230,7 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 	}
 	if registered {
 		value.terminalMu.Lock()
+		value.recordTopologySample(input.SensorID, identity.Version, input.Workflow, time.Now())
 		value.recordQueueUsage(input.SensorID, input.Queue, time.Now())
 		value.recordListenerSample(input.SensorID, input.Traffic, time.Now())
 		if role == "http" {

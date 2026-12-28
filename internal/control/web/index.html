@@ -6,7 +6,7 @@
   <link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script><script src="/assets/operators.js" defer></script><script src="/assets/aidecoy.js" defer></script><script src="/assets/workflow-timeline.js" defer></script>
   <script src="/assets/event-search.js" defer></script>
   <link rel="stylesheet" href="/assets/fleet.css">
-  <script src="/assets/fleet.js" defer></script>
+  <script src="/assets/fleet.js" defer></script><script src="/assets/node-topology.js" defer></script>
   <link rel="stylesheet" href="/assets/notification-policy.css">
   <script src="/assets/notification-policy.js" defer></script>
   <script src="/assets/ops-report.js" defer></script>
@@ -362,6 +362,7 @@
       </section>
       <section id="policy-panel" class="tab-panel" hidden><section class="panel policy-panel"><div class="section-heading"><div><h2>决定蜜罐如何回应访问</h2><p>只影响蜜罐响应；不会修改业务网络或云防火墙。</p></div><span id="policy-version" class="badge"></span></div><label class="scope-label">策略范围<select id="policy-node"><option value="">中心默认策略</option></select></label><p class="muted">默认策略作用于未单独配置的节点。节点专属策略到期后回到观察模式；选择恢复默认可重新继承中心策略。</p><form id="policy-form"><fieldset><legend>工作模式</legend><label class="mode-option"><input type="radio" name="mode" value="observe"><span><strong>观察记录</strong><small>返回一致的仿真场景并保存访问记录。适合先建立行为基线。</small></span></label><label class="mode-option"><input type="radio" name="mode" value="adaptive"><span><strong>交互验证</strong><small>对选中的会话投放专属线索，观察是否继续跟随；模型诊断需另行配置。</small></span></label><label class="mode-option"><input type="radio" name="mode" value="paused"><span><strong>暂停诱捕</strong><small>端点返回暂时不可用，保留访问观测。</small></span></label></fieldset><div class="form-grid"><label>参与交互验证的会话比例<input id="sample-percent" type="number" min="0" max="100" required><small>0–100%。同一会话保持同一选择，避免响应反复变化。</small></label><label>策略有效期<select id="ttl"><option value="900">15 分钟</option><option value="3600">1 小时</option><option value="86400">24 小时</option></select><small>到期自动回到观察模式。</small></label><label>Web 叙事表层<select id="narrative-profile"><option value="">关闭（默认页面）</option><option value="ops-portal">ops-portal（多步运维控制台）</option></select><small>仅影响 HTTP 探针；保存后约 5 秒内热生效（节点 env 配置作兜底）。</small></label></div><label class="check-option"><input id="challenge" type="checkbox"><span>投放会话专属线索<small>在诊断响应中加入本会话专用路径，核查后续访问是否真的跟随。</small></span></label><div class="form-footer"><p id="expiry" class="muted"></p><button id="reset-node-policy" type="button" hidden>恢复默认策略</button><button type="submit" class="primary">保存策略</button></div></form></section></section>
       <section id="nodes-panel" class="tab-panel" hidden>
+        <section class="panel" id="node-topology"><h2>站点与服务就绪</h2><p id="node-topology-status" aria-live="polite"></p><div id="node-topology-content"></div></section>
         <details class="panel fleet-panel" id="fleet-panel">
           <summary>批量接入设备 <span>分设备加密 · 最多 20 台</span></summary>
           <p id="fleet-unavailable" class="muted">需要通过独立控制中心的 HTTPS 入口使用批量接入。</p>

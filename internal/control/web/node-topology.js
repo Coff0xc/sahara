@@ -1,0 +1,52 @@
+"use strict";
+
+let topologyRequest = 0;
+function clearNodeTopology() {
+  topologyRequest++;
+  $("node-topology-content").replaceChildren();
+  $("node-topology-status").textContent = "";
+}
+async function loadNodeTopology() {
+  const token = state.token, generation = ++topologyRequest;
+  const current = () => state.tab === "nodes" && siteAdministrator() && token === state.token && generation === topologyRequest;
+  const target = $("node-topology-content");
+  target.replaceChildren();
+  $("node-topology-status").textContent = "正在读取站点状态…";
+  try {
+    const result = await json("/api/v1/site-topology");
+    if (!current()) return;
+    const names = {reported:"已报告", degraded:"存在待核查服务", stale:"报告已过期", unknown:"等待当前登记凭据报告",
+      revoked:"已撤销", disabled:"自报告未启用", empty:"尚无节点"};
+    const reasons = {awaiting_current_registration_heartbeat:"等待当前登记凭据上报", registration_revoked:"登记撤销", heartbeat_expired:"超过心跳时效", authenticated_heartbeat:"已认证的心跳", reported_listener_unavailable:"节点报告监听未就绪", reported_disabled:"节点报告未启用", reported_enabled:"节点报告已启用", no_current_protocol_report:"缺少当前协议快照"};
+    const accountStates = {active:"有效", expired:"已过期", revoked:"已撤销", not_yet_valid:"尚未生效"};
+    $("node-topology-status").textContent = `当前控制中心 · ${fmtTime(result.generated_at)} · 状态依据已认证的节点报告`;
+    for (const site of result.sites) {
+      const siteHeading = node("h3", `当前站点 · ${names[site.state] || site.state}`);
+      target.append(siteHeading);
+      for (const item of site.nodes) {
+        const group = node("details", undefined, "panel");
+        group.append(node("summary", `${item.label} (${item.id}) · ${names[item.state]} · 登记版本 ${item.registration_version}`));
+        const policy = item.desired_policy;
+        group.append(node("p", `中心期望策略 #${policy.version} · ${labels[policy.mode] || policy.mode} · ${policy.expires_at ? "有效期至 " + fmtTime(policy.expires_at) : "未设有效期"} · 实际策略尚无设备回执`));
+        const serviceList = node("ul");
+        for (const service of item.services) {
+          serviceList.append(node("li", `${service.name.toUpperCase()}：${names[service.state] || service.state} · ${reasons[service.reason] || service.reason}${service.reported_at ? " · " + fmtTime(service.reported_at) : ""}`));
+        }
+        group.append(serviceList);
+        for (const scenario of item.scenarios) {
+          group.append(node("p", `场景 ${scenario.scenario_id} · 期望版本 #${scenario.desired_revision} · 节点报告 ${scenario.reported_revision ? "#" + scenario.reported_revision : "尚无"} · ${scenarioLifecycleLabel(scenario)}`));
+        }
+        target.append(group);
+      }
+    }
+    target.append(node("h3", "访问治理"));
+    target.append(node("p", `组织登录${result.operator_sso_required ? "必需" : "未强制"} · 服务账号 ${result.service_accounts.length} 个`));
+    const accounts = node("ul");
+    for (const account of result.service_accounts) {
+      accounts.append(node("li", `${account.id} · ${account.role} · ${accountStates[account.status] || account.status} · 有效期至 ${fmtTime(account.expires_at)}`));
+    }
+    target.append(accounts, actionButton("管理审计记录", () => openTab("audit")));
+  } catch (error) {
+    if (current()) $("node-topology-status").textContent = `站点状态不可用：${error.message}`;
+  }
+}

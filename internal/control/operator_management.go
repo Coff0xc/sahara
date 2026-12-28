@@ -22,7 +22,7 @@ func administratorRoute(pattern string) bool {
 		"GET /api/v1/cases/{id}/advisories", "POST /api/v1/cases/{id}/advisories",
 		"GET /api/v1/cases/{id}/advisories/{sample}/history", "POST /api/v1/cases/{id}/advisories/{sample}/reviews":
 		return true
-	case "GET /api/v1/nodes", "POST /api/v1/nodes", "POST /api/v1/nodes/{node_id}/credentials",
+	case "GET /api/v1/site-topology", "GET /api/v1/nodes", "POST /api/v1/nodes", "POST /api/v1/nodes/{node_id}/credentials",
 		"POST /api/v1/nodes/{node_id}/evidence-key", "DELETE /api/v1/nodes/{node_id}/credentials",
 		"GET /api/v1/nodes/{node_id}/policy", "PUT /api/v1/nodes/{node_id}/policy", "DELETE /api/v1/nodes/{node_id}/policy",
 		"POST /api/v1/fleet/prepare", "POST /api/v1/fleet/activate", "POST /api/v1/fleet/status",
