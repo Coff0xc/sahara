@@ -17,11 +17,14 @@ import (
 	"github.com/Coff0xc/sahara/internal/nodes"
 	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/Coff0xc/sahara/internal/serviceaccount"
+	"github.com/Coff0xc/sahara/internal/siemimport"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/Coff0xc/sahara/internal/trial"
 	"golang.org/x/crypto/ssh"
 )
+
+const snapshotExternalLedger = "control/external-observations/external-observations.db"
 
 var snapshotAccount = regexp.MustCompile(`^control/service-accounts/account-[a-z][a-z0-9-]{0,31}\.json(\.revoked)?$`)
 
@@ -60,6 +63,12 @@ func checkSiteFiles(root string, m siteManifest, recovery bool) (map[string]conf
 			return nil, errSnapshotScope
 		}
 		known["control/trials.db"] = true
+	}
+	if size, ok := present[snapshotExternalLedger]; ok {
+		if size < 1 || !cleanLocalDatabase(filepath.Join(root, filepath.FromSlash(snapshotExternalLedger))) {
+			return nil, errSnapshotScope
+		}
+		known[snapshotExternalLedger] = true
 	}
 	if present["control/control.db"] < 1 {
 		return nil, errSnapshotScope
@@ -190,6 +199,15 @@ func validateSnapshotWithDoctor(ctx context.Context, root string, m siteManifest
 	}
 	for _, entry := range m.Files {
 		switch entry.Name {
+		case snapshotExternalLedger:
+			ledger, err := snapshotDatabase(filepath.Join(root, filepath.FromSlash(snapshotExternalLedger)))
+			if err != nil {
+				return errSnapshotScope
+			}
+			err = siemimport.VerifySnapshot(ctx, ledger)
+			if ledger.Close() != nil || err != nil {
+				return errSnapshotScope
+			}
 		case "control/trials.db":
 			ledger, err := snapshotDatabase(filepath.Join(hub.StateDir, "trials.db"))
 			if err != nil {

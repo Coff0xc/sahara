@@ -236,7 +236,7 @@ func restartInputs(m siteManifest) (fixed []siteEntry, hot bool, host string) {
 			}
 			name := strings.TrimSuffix(strings.TrimSuffix(e.Name, "-wal"), "-shm")
 			switch name {
-			case "control/control.db", "control/operators.db", "sensor/outbox.db", "terminal/terminal-outbox.db":
+			case "control/control.db", "control/operators.db", "sensor/outbox.db", "terminal/terminal-outbox.db", "control/trials.db", snapshotExternalLedger:
 			default:
 				fixed = append(fixed, e)
 			}

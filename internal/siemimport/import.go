@@ -357,6 +357,10 @@ func Status(ctx context.Context, dir string) (Report, error) {
 		return Report{}, err
 	}
 	defer db.Close()
+	return statusDB(ctx, db)
+}
+
+func statusDB(ctx context.Context, db *sql.DB) (Report, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return Report{}, ErrLedger
