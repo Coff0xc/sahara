@@ -137,6 +137,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runRecoverSite(ctx, args[1:], stdout, stderr)
 	case "service-account":
 		return runServiceAccount(ctx, args[1:], stdout, stderr)
+	case "storage":
+		return runStorage(ctx, args[1:], stdout, stderr)
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -172,6 +174,9 @@ func writeUsage(writer io.Writer) {
 		"  sahara status --site DIR [--json]\n"+
 		"  sahara setup [--site NEW_DIR] [--node-id ID] [--control-port N] [--http-port N] [--ssh-port N] [--enable-mcp] [--sensor-https] [--require-evidence-approval] [--interactive | --json]\n"+
 		"  sahara doctor [--site DIR] [--json]\n"+
+		"  sahara storage report "+storageScopeUsage+"\n"+
+		"  sahara storage check "+storageScopeUsage+" [--warn-percent 80] [--critical-percent 95] [--queue-age 15m] [--warn-days 7] [--min-free-mib 256] [--backup-age DURATION] [--format json|prometheus] (backup age check off by default)\n"+
+		"  "+storageRetainUsage+"\n"+
 		"  sahara site-upgrade --site OLD_DIR --output NEW_DIR --key FILE --backup NEW.tar.age\n"+
 		"  sahara site-retire check|disable|verify|enable --site DIR --archive FILE.tar.age --key FILE.key [--confirm]\n"+
 		"  sahara site-recover --site DIR\n"+

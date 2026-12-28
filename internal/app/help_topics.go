@@ -58,6 +58,7 @@ var publicTopics = []helpTopic{
 	{"verify-audit", "人员与权限", "Access and audit", "recovery-operations.md", "只读复核已有主库的审计链", "Review the existing database audit chain"},
 	{"site-access-check", "人员与权限", "Access and audit", "site-access-check.zh-CN.md", "比较原站点、备份和已恢复副本的权限", "Compare access in a site, archive and restored copy"},
 	{"site-access-proof", "人员与权限", "Access and audit", "site-access-proof.zh-CN.md", "为指定站点备份签发或核对授权证明", "Issue or check access proofs for a site backup"},
+	{"storage", "留存和队列", "Retention and queues", "storage-operations.zh-CN.md", "核查容量、留存、存储告警和归档清理", "Check storage, retention, warnings and archived cleanup"},
 	{"outbox-verify", "留存和队列", "Retention and queues", "outbox-archive.md", "核对节点待发队列及配套密钥", "Check the delivery queue and its key"},
 	{"archive-outbox", "留存和队列", "Retention and queues", "outbox-archive.md", "分段加密归档已持久化的待发队列", "Archive a durable delivery queue in encrypted segments"},
 	{"verify-archive", "留存和队列", "Retention and queues", "outbox-archive.md", "用外部检查点核验分段归档", "Verify an archive against an external checkpoint"},
