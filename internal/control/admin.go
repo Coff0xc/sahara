@@ -336,7 +336,7 @@ func (value *Server) listNodes(writer http.ResponseWriter, request *http.Request
 		value.storageError(writer, err)
 		return
 	}
-	api.JSON(writer, http.StatusOK, map[string]any{"items": items})
+	api.JSON(writer, http.StatusOK, map[string]any{"items": items, "limit": value.Config.MaxNodes, "legacy_enabled": value.Config.AllowLegacy})
 }
 
 func (value *Server) createNode(writer http.ResponseWriter, request *http.Request) {

@@ -129,7 +129,7 @@ async function api(path, options = {}) {
   } finally { clearTimeout(timeout); }
 }
 async function json(path, options) { const token = state.token; const data = await (await api(path, options)).json(); if (!token || token !== state.token) throw new Error("会话已退出，请重新连接。"); return data; }
-function signOut() { if ($("workspace-search-dialog").open) $("workspace-search-dialog").close(); $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.scenarioRequest++; $("scenario-rows").replaceChildren(); $("scenario-empty").hidden = true; $("scenario-load-state").textContent = ""; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); document.dispatchEvent(new Event("sahara:clear-workflow")); }
+function signOut() { clearNodeTopology(); if ($("workspace-search-dialog").open) $("workspace-search-dialog").close(); $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.scenarioRequest++; $("scenario-rows").replaceChildren(); $("scenario-empty").hidden = true; $("scenario-load-state").textContent = ""; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); document.dispatchEvent(new Event("sahara:clear-workflow")); }
 async function overviewSnapshot() {
   try {
     return await json("/api/v1/overview");
@@ -199,7 +199,7 @@ async function openTab(tab, {workflowSession = "", overview, deliveryStatus = ""
   if (state.tab === "event-search" && tab !== "event-search") clearEventSearch();
   if (state.tab === "ops-report" && tab !== "ops-report") clearOpsReport();
   if (state.tab === "scenarios" && tab !== "scenarios") clearScenarioManagement();
-  if (state.tab === "nodes" && tab !== "nodes") clearFleetView();
+  if (state.tab === "nodes" && tab !== "nodes") { clearFleetView(); clearNodeTopology(); }
   if (!Object.hasOwn(workspaceTitles, tab) || (tab === "workflow" && typeof openWorkflowTimeline !== "function")) return;
   if (state.tab === "policy" || tab === "policy") invalidatePolicy();
   if (state.tab === "sessions" && tab !== "sessions") state.activityRequest++;
@@ -865,6 +865,8 @@ async function loadNodes() {
     row.append(identity, health, node("td", `${item.pending} 待发送 / ${item.sessions} 会话`), policy, operations); $("node-rows").append(row);
   }
   syncNodeSelect("node-filter", "全部节点"); syncNodeSelect("policy-node", "中心默认策略"); syncNodeSelect("agent-baseline-node", "选择节点"); syncNodeSelect("agent-node-filter", "全部节点");
+  $("node-topology").hidden = !siteAdministrator();
+  if (state.tab === "nodes" && siteAdministrator()) await loadNodeTopology();
 }
 function scenarioLifecycleLabel(item) {
   if (item.registration_revoked===true) return "节点登记已失效";
