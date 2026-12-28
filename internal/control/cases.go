@@ -15,6 +15,7 @@ func (value *Server) caseRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/cases", value.admin(http.HandlerFunc(value.listCases)))
 	mux.Handle("POST /api/v1/cases", value.admin(http.HandlerFunc(value.openCase)))
 	mux.Handle("GET /api/v1/cases/{id}", value.admin(http.HandlerFunc(value.getCase)))
+	mux.Handle("GET /api/v1/cases/{id}/coverage", value.admin(http.HandlerFunc(value.getCase)))
 	mux.Handle("POST /api/v1/cases/{id}/reviews", value.admin(http.HandlerFunc(value.reviewCase)))
 	mux.Handle("POST /api/v1/cases/{id}/export", value.admin(http.HandlerFunc(value.exportCase)))
 	mux.Handle("POST /api/v1/case-shadow", value.admin(http.HandlerFunc(value.shadowCases)))
@@ -71,6 +72,10 @@ func (value *Server) getCase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if r.Pattern == "GET /api/v1/cases/{id}/coverage" {
+		api.JSON(w, 200, casework.Coverage(snapshot))
+		return
+	}
 	api.JSON(w, 200, snapshot)
 }
 

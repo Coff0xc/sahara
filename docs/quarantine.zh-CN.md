@@ -89,3 +89,30 @@ $checked
 - 仅持有库和密钥、未独立保存可信摘要时，无法识别一致的整库回退。主机或密钥持有者能改动材料。缺少可信身份、独立复核人或完整交接记录时，应明确这些限制。独立检疫库不受中心 RBAC、双人取证或站点快照保护。没有网络传输、自动处置和内容导出。
 
 在开发环境运行 `go test -count=1 -run '^TestQuarantine' ./internal/quarantine ./internal/app`。配置 `SAHARA_UI_PYTHON` 和 `SAHARA_UI_CHROMIUM` 后同时验证静态报告的无网络、无脚本和窄屏显示。测试只使用本地合成材料。
+
+## 关联案件与外部静态分析报告
+
+保管人可在 `import` 时用 `--custodian UUID` 指定责任人。已入库的旧样本可在首次登记分析报告时补充。分析人员仅需提交获准的 JSON 摘要，无需检疫库和密钥。请通过独立可信渠道核对分析员、保管人、案件编号、事件编号及报告文件的 SHA-256。两个身份必须不同，离线工具不会验证身份提供方。
+
+报告文件使用私有目录中的 `*.analysis.json`，上限 4096 字节。以下示例中的编号、毫秒时间和样本摘要均需换成实际值。`result` 允许 `benign`、`suspicious`、`inconclusive`。
+
+```json
+{
+  "format": "sahara-static-analysis-v1",
+  "report_id": "10000000-0000-4000-8000-000000000004",
+  "case_id": "10000000-0000-4000-8000-000000000002",
+  "event_id": "10000000-0000-4000-8000-000000000003",
+  "analyst_id": "10000000-0000-4000-8000-000000000001",
+  "sample_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "analyzed_unix_ms": 1720000000000,
+  "result": "benign"
+}
+```
+
+```sh
+sahara quarantine analysis --directory ABS_PRIVATE_VAULT --key ABS_FILE.qkey --head HEAD --id SAMPLE_UUID --custodian OWNER_UUID --file ABS_FILE.analysis.json --sha256 REPORT_SHA256
+```
+
+检疫库检查报告文件摘要、样本摘要、事件、保管人、分析时间和报告编号，保留加密变更记录。报告编号在库内唯一。依据新报告重新判断时使用新编号，旧记录可用 `show` 复核。分析结果不会改写本地 `review` 决定，也不会放宽留存限制。到期清理后仍可复核历史，不再接受报告。写入新类型的记录后应使用支持该格式的程序读取检疫库。
+
+[案件清单](investigation-cases.md)中的 `sample_analysis` 引用应使用同一份分析报告及文件摘要。使用 `analyst_id` 作为来源编号，使用 `analyzed_unix_ms` 作为观测时间。清单会核对案件与事件是否存在并验证报告摘要。独立复验时仍需另行核对检疫库中已保存的受信摘要。

@@ -163,3 +163,61 @@ principal aliases, and its operations must follow signed session sequence.
 The operator preregisters ordinary and protected task labels separately from
 the recorded outcomes. The raw-history input path remains available for separately
 authorized sources and independently registered observations.
+
+## Retained event coverage and signed manifests
+
+`GET /api/v1/cases/{id}/coverage` uses the case read permissions. For an offline
+copy, run `sahara case-verify --public site.pub --coverage part1.json`.
+The denominator is the set of retained events in this snapshot. Their presence
+shows observation, acceptance and query visibility at export. The view cannot
+count unreceived events. Source counts use the recorded sealed excerpt gaps.
+A human association or a common session never proves a handoff. Review IDs and
+reasons can be checked against the center audit log for operator attribution.
+
+Keep the original files and supply them in the same order at verification.
+Use private local directories outside managed state. Keep the signing seed
+with the authorized signer. The reviewer needs only an independently trusted
+public key, the manifest, each signed segment and the declared attachments.
+
+```sh
+sahara case-verify --public site.pub --manifest index.json --sign-seed site.seed part1.json part2.json
+sahara case-verify --public site.pub --manifest index.json part1.json part2.json
+```
+
+Each of 1–128 segments is an existing, independently signed v1, v2 or v3 case
+export under the same key. A manifest can span different cases or snapshots.
+Signing checks each segment first and requires a new file. Verification
+checks the index signature, every segment signature and all recomputed counts.
+The JSON output preserves each segment's gaps. Inspect conflicts even after
+successful verification. Conflicting event IDs cannot anchor new references.
+Files are each limited to 2 MiB, including the manifest. The index never opens
+paths from the supplied documents. Keep stdout private.
+
+To include redacted sources, add `--sources refs.json` when signing and one
+`--attachment report.json` per reference in array order on **both** commands,
+before the positional segments. Replace the example fields with actual IDs,
+UTC milliseconds and lowercase SHA-256 of the exact attachment bytes.
+
+```json
+[{
+  "kind": "ai_summary",
+  "source_id": "10000000-0000-4000-8000-000000000001",
+  "case_id": "10000000-0000-4000-8000-000000000002",
+  "event_id": "10000000-0000-4000-8000-000000000003",
+  "observed_unix_ms": 1720000000000,
+  "collected_unix_ms": 1720000001000,
+  "time_basis": "source_utc",
+  "scope": "synthetic",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}]
+```
+
+Up to 256 references may specify `ai_summary`, `external_observation`,
+`trial_report`, `sample_digest` or `sample_analysis`. Use `source_utc` or
+`center_utc`, and `synthetic` or `authorized_redacted`. Attach a nonempty
+JSON object. Any top-level case, event or source ID must match. A sample digest
+requires `event_id` and `sample_sha256`. For a static analysis report, use its
+analyst ID as source and analysis time as observation time. The signer attests
+to the mapping and supplied timestamps. Verify external authorship separately.
+`late_source_indexes` lists zero-based references observed by case opening but
+collected afterward. They cannot establish what was known when the case opened.
