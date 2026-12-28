@@ -110,10 +110,17 @@ func TestOpsReportConsole(t *testing.T) {
 
 func runOpsConsole(t *testing.T, python, script string, lines []string) {
 	t.Helper()
-	scratch, err := privatefile.MkdirTemp(t.TempDir(), "report-browser-")
+	// Chromium downloads can fail on Windows when the browser artifacts
+	// directory is nested inside testing.TempDir. Use a private, shorter path.
+	scratch, err := privatefile.MkdirTemp("", "ops-")
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(scratch); err != nil {
+			t.Error("remove private report browser directory", err)
+		}
+	})
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, python, "-B", "-c", script)
@@ -133,7 +140,7 @@ import json, os
 from playwright.sync_api import sync_playwright, expect
 url, key, password, admin, evidence = input(), input(), input(), input(), input()
 with sync_playwright() as p:
-    browser = p.chromium.launch(executable_path=os.getenv("SAHARA_UI_CHROMIUM"), args=[
+    browser = p.chromium.launch(executable_path=os.getenv("SAHARA_UI_CHROMIUM"), downloads_path=os.environ["TEMP"], args=[
         "--disable-background-networking", "--disable-component-update", "--disable-sync", "--no-proxy-server",
         "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"])
     page = browser.new_page(viewport={"width": 1440, "height": 960})

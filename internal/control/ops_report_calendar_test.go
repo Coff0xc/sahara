@@ -154,7 +154,7 @@ from urllib.parse import urlsplit, parse_qs
 from playwright.sync_api import sync_playwright, expect
 url, key, password, admin, evidence = input(), input(), input(), input(), input()
 with sync_playwright() as p:
-    browser = p.chromium.launch(executable_path=os.getenv("SAHARA_UI_CHROMIUM"), args=[
+    browser = p.chromium.launch(executable_path=os.getenv("SAHARA_UI_CHROMIUM"), downloads_path=os.environ["TEMP"], args=[
         "--disable-background-networking", "--disable-component-update", "--disable-sync", "--no-proxy-server",
         "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"])
     for mobile in (False, True):
