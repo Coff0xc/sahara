@@ -57,9 +57,9 @@ function applyOperatorView(account) {
   state.operator = account;
   $("my-logins").hidden = !account;
   $("agent-gateway").hidden = !siteAdministrator();
-  document.querySelectorAll(".sidebar-caption").forEach(el => { el.hidden = !siteAdministrator(); });
   $("workspace").classList.toggle("named-user", Boolean(account));
   document.querySelectorAll(".nav-button").forEach(el => { el.hidden = !operatorTabAllowed(el.dataset.tab); });
+  syncWorkspaceNavigation();
   for (const id of ["export", "source-rule-toggle", "contain-source", "release-source", "agent-baseline-form"]) $(id).hidden = !siteAdministrator();
   const noEvidence = account ? account.role !== "evidence" : state.requireEvidenceApproval;
   $("export-report").hidden = Boolean(account || state.requireEvidenceApproval);
