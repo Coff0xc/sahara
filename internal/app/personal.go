@@ -5,15 +5,16 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/Coff0xc/sahara/internal/privatefile"
-	"github.com/Coff0xc/sahara/internal/storage"
-	"github.com/Coff0xc/sahara/internal/store"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"unicode"
+
+	"github.com/Coff0xc/sahara/internal/privatefile"
+	"github.com/Coff0xc/sahara/internal/storage"
+	"github.com/Coff0xc/sahara/internal/store"
 )
 
 // A product update may replace the entire program directory. The personal
@@ -37,6 +38,10 @@ func personalSitePath() (string, error) {
 		return "", errors.New("cannot determine a private local profile; specify local --site DIR")
 	}
 	return filepath.Join(base, "Sahara", "personal"), nil
+}
+
+func runPersonal(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	return personal(ctx, args, stdout, stderr, runStartSite)
 }
 
 func personal(ctx context.Context, args []string, stdout, stderr io.Writer, launch func(context.Context, []string, io.Writer, io.Writer) error) error {
