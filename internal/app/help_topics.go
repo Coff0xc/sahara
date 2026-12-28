@@ -81,6 +81,7 @@ var publicTopics = []helpTopic{
 	{"notification-fingerprint", "场景与通知", "Scenarios and notifications", "notification-policy.zh-CN.md", "在本机计算通知目标的核对摘要", "Compute a local notification destination fingerprint"},
 	{"report", "调查与交付", "Investigation and reporting", "operations-reports.zh-CN.md", "生成日周月运营报告或验证已发布报告", "Prepare or verify daily, weekly and monthly reports"},
 	{"siem", "调查与交付", "Investigation and reporting", "siem-delivery.zh-CN.md", "拉取、核对或交付脱敏 SIEM 数据", "Pull, check or deliver redacted SIEM records"},
+	{"analytics", "调查与交付", "Investigation and reporting", "analytics.zh-CN.md", "汇总脱敏事件并按时段和协议查询趋势", "Summarize redacted events and query trends by time and protocol"},
 	{"verify-audit", "人员与权限", "Access and audit", "recovery-operations.md", "只读复核已有主库的审计链", "Review the existing database audit chain"},
 	{"access-baseline", "人员与权限", "Access and audit", "access-baseline.zh-CN.md", "签收和复核灾备前后的授权状态", "Record and verify access before or after recovery"},
 	{"site-access-check", "人员与权限", "Access and audit", "site-access-check.zh-CN.md", "比较原站点、备份和已恢复副本的权限", "Compare access in a site, archive and restored copy"},
