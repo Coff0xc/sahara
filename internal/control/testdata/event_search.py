@@ -39,8 +39,30 @@ with sync_playwright() as p:
         open_case = page.locator("#event-search-results").get_by_role("button", name="打开或新建案件")
         expect(open_case).to_be_visible()
         assert not requests
+        # Exercise the authorized fact projection without persisting business data.
+        def with_business(route):
+            response = route.fetch()
+            data = response.json()
+            data["facts"][0].update(
+                scenario_version="artifact-search@2",
+                business={"asset": "asset-catalog", "business_revision": 7,
+                          "inventory_sha256": "ab" * 32, "source_event": "private-field-not-for-display"},
+            )
+            route.fulfill(response=response, json=data)
+
+        page.route("**/api/v1/cases/*", with_business, times=1)
         open_case.click()
         expect(page.locator("#case-status")).to_contain_text("案件修订 2")
+        fact = page.locator("#case-content .case-reference-list").first.locator("li").first
+        fact.locator("xpath=../..").locator("summary").click()
+        expect(fact).to_contain_text("场景版本 artifact-search@2")
+        expect(fact).to_contain_text("资产 asset-catalog")
+        expect(fact).to_contain_text("业务修订 7")
+        expect(fact.locator("code")).to_have_text("ab" * 32)
+        expect(fact).not_to_contain_text("private-field-not-for-display")
+        page.set_viewport_size({"width": 360, "height": 780})
+        assert fact.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
+        page.set_viewport_size({"width": 1440, "height": 920})
         expect(page.locator("#case-graph")).to_contain_text("人工关联证据 1")
         page.locator("#case-content").get_by_role("button", name="查看案件队列").click()
         expect(page.locator("#queue-list [data-case-id]")).to_have_count(1)

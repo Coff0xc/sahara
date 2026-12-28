@@ -180,9 +180,17 @@ with the authorized signer. The reviewer needs only an independently trusted
 public key, the manifest, each signed segment and the declared attachments.
 
 ```sh
-sahara case-verify --public site.pub --manifest index.json --sign-seed site.seed part1.json part2.json
+sahara case-verify --public site.pub --manifest index.json --sign-site SITE part1.json part2.json
 sahara case-verify --public site.pub --manifest index.json part1.json part2.json
 ```
+
+Use `--sign-site SITE` for an active managed site enrolled with
+`sahara case-key --site SITE --public site.pub`. The signer reads the
+registered control key in place. Enrollment requires a stopped site.
+Keep the public key, segments, source list, attachments and new manifest
+outside the managed directory. For a standalone signer, replace
+`--sign-site SITE` with `--sign-seed site.seed`. The signing options are
+mutually exclusive. Omit both for independent verification.
 
 Each of 1–128 segments is an existing, independently signed v1, v2 or v3 case
 export under the same key. A manifest can span different cases or snapshots.

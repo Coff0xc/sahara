@@ -1,13 +1,13 @@
 package app
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"path/filepath"
-	"strings"
 
 	"github.com/Coff0xc/sahara/internal/casework"
 	"github.com/Coff0xc/sahara/internal/privatefile"
@@ -28,7 +28,34 @@ func openArchiveFile(name string) (io.ReadCloser, error) {
 	return file, nil
 }
 
-func runCaseManifest(stdout io.Writer, publicPath, manifest, seed, sources string, files, attachments []string) error {
+// An enrolled site supplies only its control signer. Other manifest paths
+// continue through the ordinary private-file checks outside managed state.
+func readSiteManifestSeed(dir string) ([]byte, error) {
+	root, err := storage.CanonicalDirectory(dir)
+	if err != nil {
+		return nil, err
+	}
+	release, err := holdSiteAccess(root, "")
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	site, err := readLocalSite(root)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := site.roleConfig(root, "control")
+	if err != nil {
+		return nil, err
+	}
+	enrolled := filepath.Join(root, "control", "case-signing.key")
+	if cfg.CaseSigningKeyFile != enrolled {
+		return nil, errors.New("site signing key not enrolled")
+	}
+	return readUpdateFile(enrolled, ed25519.SeedSize*2+2)
+}
+
+func runCaseManifest(stdout io.Writer, publicPath, manifest, seed, site, sources string, files, attachments []string) error {
 	public, err := casework.ReadKey(publicPath, ed25519.PublicKeySize)
 	if err != nil {
 		return errCaseCompareKey
@@ -37,7 +64,7 @@ func runCaseManifest(stdout io.Writer, publicPath, manifest, seed, sources strin
 		Segments: len(files), Segment: func(i int) (io.ReadCloser, error) { return openArchiveFile(files[i]) },
 		Attachments: len(attachments), Attachment: func(i int) (io.ReadCloser, error) { return openArchiveFile(attachments[i]) },
 	}
-	if seed == "" {
+	if seed == "" && site == "" {
 		file, err := openArchiveFile(manifest)
 		if err != nil {
 			return err
@@ -68,14 +95,27 @@ func runCaseManifest(stdout io.Writer, publicPath, manifest, seed, sources strin
 			return errors.New("invalid case source list")
 		}
 	}
-	data, err := readFleetAdminFile(seed, ed25519.SeedSize*2+2)
-	if err != nil {
-		return errArchivePath
+	var data []byte
+	if site != "" {
+		data, err = readSiteManifestSeed(site)
+		if err != nil {
+			return errors.New("cannot read the active site's enrolled control signer; check case-key --site registration and maintenance status")
+		}
+	} else {
+		data, err = readFleetAdminFile(seed, ed25519.SeedSize*2+2)
+		if err != nil {
+			return errArchivePath
+		}
 	}
 	defer clear(data)
-	key, err := hex.DecodeString(strings.TrimSpace(string(data)))
+	key := make([]byte, ed25519.SeedSize)
+	encoded := bytes.TrimSpace(data)
+	if len(encoded) != hex.EncodedLen(ed25519.SeedSize) {
+		return errors.New("invalid private case seed")
+	}
+	_, err = hex.Decode(key, encoded)
 	defer clear(key)
-	if err != nil || len(key) != ed25519.SeedSize {
+	if err != nil {
 		return errors.New("invalid private case seed")
 	}
 	private := ed25519.NewKeyFromSeed(key)

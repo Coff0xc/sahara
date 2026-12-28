@@ -21,10 +21,12 @@
 
 ```powershell
 .\sahara.exe case-verify --public D:\Trust\site.pub --coverage case.json
+.\sahara.exe case-verify --public D:\Trust\site.pub --manifest index.json --sign-site D:\Pilot\site part1.json part2.json
+.\sahara.exe case-verify --public D:\Trust\site.pub --manifest index.json part1.json part2.json
 .\sahara.exe defense-review verify-regression --case case.json --case-public D:\Trust\site.pub --report result.json
 ```
 
-签名登记只在停机时进行，已登记的站点不能重复覆盖。分段材料使用 `case-verify --public FILE --manifest FILE CASE.json ...`，各案卷仍独立校验。把公钥从可信渠道交付给核验员。私钥、试验登记文件、适配器身份和日志不得放在项目目录或共享下载目录。
+签名登记只在停机时进行，已登记的站点不能重复覆盖。将示例中的站点目录换为实际路径，在站外私有目录存放分段案卷和新清单。`--sign-site` 原地使用已登记的控制端密钥，独立签名方可改用 `--sign-seed FILE`，两者互斥。复验时省略签名参数，按原顺序提交全部案卷。把公钥从可信渠道交付给核验员。私钥、试验登记文件、适配器身份和日志不得放在项目目录或共享下载目录。
 
 ## 功能与可重复检查
 

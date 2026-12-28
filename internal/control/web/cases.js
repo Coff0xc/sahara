@@ -5,6 +5,8 @@ const caseLabels = {
     open: "Open investigation case", title: "Investigation case", loading: "Reading retained evidence…",
     failure: "Unable to load the case.", close: "Close case", export: "Download signed case",
     exportFailure: "Unable to sign or download the case. Verify the site's signing configuration.",
+    scenarioVersion: "Scenario version", asset: "Asset", businessRevision: "Business revision",
+    inventoryDigest: "Inventory SHA-256", unavailable: "Unavailable",
     ready: "Case revision", facts: "Retained events", verified: "Verified handoffs", gaps: "Evidence gaps",
     reviews: "Review history", related: "Manually associated evidence", shadow: "Shadow rule",
     associate: "Associate an event", association: "Association", withdraw: "Withdraw association",
@@ -25,6 +27,8 @@ const caseLabels = {
     open: "打开调查案件", title: "调查案件", loading: "正在读取留存证据…",
     failure: "无法读取案件。", close: "关闭案件", export: "下载签名案件包",
     exportFailure: "无法签名或下载案件包。请核对站点签名配置。",
+    scenarioVersion: "场景版本", asset: "资产", businessRevision: "业务修订",
+    inventoryDigest: "清单 SHA-256", unavailable: "未留存",
     ready: "案件修订", facts: "留存事件", verified: "已验证交接", gaps: "证据缺口",
     reviews: "审核记录", related: "人工关联证据", shadow: "影子规则",
     associate: "关联事件", association: "关联", withdraw: "撤回关联",
@@ -118,6 +122,25 @@ function caseGroup(parent, label, items) {
   parent.append(section);
 }
 
+// Read only the redacted fields already retained in the authorized case.
+function caseFactRow(fact) {
+  const row = node("div");
+  const stages = fact.stages.map(workflowText).join(" / ") || workflowText("evidence");
+  row.append(node("span", `${workflowProtocol(fact.protocol)} · ${stages} · ${fact.event_id}`));
+  const version = fact.scenario_version && fact.scenario_version !== "unknown" ? fact.scenario_version : caseText("unavailable");
+  const context = [caseText("scenarioVersion") + " " + version];
+  const proof = fact.business;
+  if (proof?.asset) context.push(caseText("asset") + " " + proof.asset);
+  if (proof?.business_revision) context.push(caseText("businessRevision") + " " + proof.business_revision);
+  row.append(node("small", context.join(" · "), "muted"));
+  if (proof?.inventory_sha256) {
+    const digest = node("small", caseText("inventoryDigest") + " ");
+    digest.append(node("code", proof.inventory_sha256));
+    row.append(digest);
+  }
+  return row;
+}
+
 function renderCaseWorkspace() {
   const panel = $("case-panel");
   panel.hidden = !investigationCase.anchor;
@@ -148,11 +171,9 @@ function renderCaseWorkspace() {
       }), coverage);
   }
   if (typeof renderCaseGraph === "function") renderCaseGraph(content, data);
-  const rows = (facts) => facts.map(fact => node("span",
-    `${workflowProtocol(fact.protocol)} · ${fact.stages.map(workflowText).join(" / ") || workflowText("evidence")} · ${fact.event_id}`));
-  caseGroup(content, "facts", rows(data.facts));
+  caseGroup(content, "facts", data.facts.map(caseFactRow));
   caseGroup(content, "verified", data.verified_handoffs.map(edge => node("span", `${edge.origin_event_id} → ${edge.destination_event_id}`)));
-  caseGroup(content, "related", rows(data.reviewed_related_facts));
+  caseGroup(content, "related", data.reviewed_related_facts.map(caseFactRow));
   caseGroup(content, "gaps", data.gaps.map(gap => node("span",
     [caseText(gap.code), gap.event_id || gap.session_id].filter(Boolean).join(" · "))));
   caseGroup(content, "shadow", data.shadow_findings.map(finding => node("span", `${caseText(finding.result)} · ${finding.version}`)));
