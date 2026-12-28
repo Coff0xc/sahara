@@ -5,6 +5,9 @@ package control
 // accepts the legacy credentials. New routes are denied until classified.
 func administratorRoute(pattern string) bool {
 	switch pattern {
+	case "GET /api/v1/ai-trials/{trial_id}/labels", "GET /api/v1/ai-trials/catalog", "GET /api/v1/ai-trials", "POST /api/v1/ai-trials", "GET /api/v1/ai-trials/{trial_id}",
+		"GET /api/v1/ai-trials/{trial_id}/report", "POST /api/v1/ai-trials/{trial_id}/verify", "POST /api/v1/ai-trials/{trial_id}/seal", "POST /api/v1/ai-trials/score", "GET /api/v1/model-audit":
+		return true
 	case "GET /api/v1/operator/session", "GET /api/v1/operator/sessions", "POST /api/v1/operator/sessions/revoke",
 		"GET /api/v1/operators", "GET /api/v1/operators/{id}/history", "GET /api/v1/operators/{id}/sessions",
 		"POST /api/v1/operators/{id}/sessions/revoke",

@@ -386,6 +386,7 @@ func (value *Server) buildHandler() {
 	mux.Handle("GET /api/v1/activity-groups", value.admin(http.HandlerFunc(value.activityGroups)))
 	value.sshLifecycleRoutes(mux)
 	value.aiDecoyRoutes(mux)
+	value.aiTrialRoutes(mux)
 	mux.HandleFunc("GET /", value.index)
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", uiHandler()))
 
