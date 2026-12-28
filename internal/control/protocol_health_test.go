@@ -114,7 +114,7 @@ func TestProtocolHealthRegisteredLoopback(t *testing.T) {
 		}
 		capabilities[capability.Protocol] = true
 	}
-	for _, protocol := range []string{"http", "ssh", "mcp", "redis", "mysql", "ftp", "smtp", "status", "telnet"} {
+	for _, protocol := range []string{"http", "ssh", "mcp", "redis", "mysql", "ftp", "smtp", "status", "telnet", "file-model", "cloud-model"} {
 		if !capabilities[protocol] {
 			t.Fatalf("missing protocol capability: %s", protocol)
 		}

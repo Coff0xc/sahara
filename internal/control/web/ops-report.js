@@ -172,6 +172,7 @@ function renderProtocolCatalog(root, health) {
     health.checked_at - report.reported_at < 90;
   const runtime = (item, entry) => {
     const [source, key] = entry.state_source.split(":");
+    if (source === "local") return "在节点本机核对";
     if (source === "listener") {
       const report = item.listener_traffic?.[key];
       if (!fresh(report)) return report?.state === "stale" ? "已过期" : "未核实";

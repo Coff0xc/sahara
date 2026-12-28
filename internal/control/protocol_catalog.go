@@ -58,5 +58,13 @@ func currentProtocolCatalog() protocolCatalog {
 			[]string{"synthetic catalog, status and navigation"},
 			[]string{"TestStatusV2RealClients"},
 			"Bounded declarative status dialogue", "Process command and navigation counters", "protocol:status"},
+		{"file-model", []string{"HTTP catalog v1"}, []string{"TRAP_HTTP_PORT", "/_sensor/models/files/catalog.json"},
+			[]string{"synthetic catalog", "file metadata", "fixed text GET/HEAD", "ETag and single range"},
+			[]string{"Go net/http: TestNormalModelsLoopback"},
+			"Loopback-only fixed resources; no filesystem, upload or transfer protocol", "Shared HTTP listener traffic; local model response", "local:http"},
+		{"cloud-model", []string{"HTTP inventory v1"}, []string{"TRAP_HTTP_PORT", "/_sensor/models/cloud/inventory.json"},
+			[]string{"synthetic namespace inventory", "desired and ready instance counts", "GET/HEAD and ETag"},
+			[]string{"Go net/http: TestNormalModelsLoopback"},
+			"Loopback-only fixed data; no cloud provider operations", "Shared HTTP listener traffic; local model response", "local:http"},
 	}}
 }
