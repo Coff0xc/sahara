@@ -340,6 +340,7 @@ func (value *Server) buildHandler() {
 
 	mux.Handle("GET /api/v1/overview", value.admin(http.HandlerFunc(value.overview)))
 	value.caseRoutes(mux)
+	value.regressionRoutes(mux)
 	value.caseAssignmentRoutes(mux)
 	value.eventSearchRoutes(mux)
 	value.opsReportRoutes(mux)

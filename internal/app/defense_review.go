@@ -13,7 +13,7 @@ import (
 )
 
 func runDefenseReview(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	const usage = "usage: sahara defense-review plan|audit|verify|queue"
+	const usage = "usage: sahara defense-review plan|audit|verify|queue|verify-regression"
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -27,6 +27,8 @@ func runDefenseReview(ctx context.Context, args []string, stdout, stderr io.Writ
 	var event, proposal, auditFile, auditKey string
 	var veto bool
 	switch args[0] {
+	case "verify-regression":
+		flags.StringVar(&proposal, "report", "", "site-signed defense regression report")
 	case "plan":
 		flags.StringVar(&event, "event", "", "retained anchor event")
 	case "audit":
@@ -54,6 +56,20 @@ func runDefenseReview(ctx context.Context, args []string, stdout, stderr io.Writ
 		return err
 	}
 	output := json.NewEncoder(stdout)
+	if args[0] == "verify-regression" {
+		var r defensereview.Regression
+		if err := readDefenseInput(proposal, &r); err != nil {
+			return err
+		}
+		key, err := casework.ReadKey(*casePublic, ed25519.PublicKeySize)
+		if err != nil {
+			return err
+		}
+		if err := r.Verify(ctx, bundle, ed25519.PublicKey(key)); err != nil {
+			return err
+		}
+		return output.Encode(r.Summary)
+	}
 	if args[0] == "plan" {
 		result, err := defensereview.Build(bundle, event)
 		if err != nil {
