@@ -366,6 +366,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara control-recovery-verify --database DB\n"+
 		"  sahara verify-report REPORT.json\n"+
 		"  sahara case-key --private FILE --public FILE\n"+
+		"  sahara case-key --site STOPPED_SITE --public FILE\n"+
 		"  sahara case-verify --public FILE [--coverage] CASE.json\n"+
 		"  sahara case-verify --public FILE --manifest FILE [--sign-seed FILE [--sources FILE]] [--attachment FILE ...] CASE.json ...\n"+
 		"  sahara case-compare --public FILE.pub [--json] [--html NEW.case-compare.html] [--language zh|en] LEFT.json RIGHT.json\n"+
