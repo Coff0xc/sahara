@@ -21,6 +21,10 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 	eligible := node != "" && (input.SensorID == node+"-http" || input.SensorID == node+"-ssh")
 	httpRole := eligible && input.SensorID == node+"-http" && input.SensorID == v.Config.SensorID
 	input.Protocols = nil
+	input.PolicyReceipt = nil
+	if eligible && input.SensorID == v.Config.SensorID && v.reportPolicyReceipt {
+		input.PolicyReceipt = v.policyReceipt()
+	}
 	if httpRole && v.reportProtocols {
 		input.Protocols = v.protocolHealth()
 	}
@@ -44,6 +48,10 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 		if err != nil {
 			return err
 		}
+		if input.PolicyReceipt != nil && len(heartbeat) > api.MaxDocumentBody {
+			input.PolicyReceipt = nil
+			continue
+		}
 		if input.Protocols != nil && len(heartbeat) > api.MaxDocumentBody {
 			// Leave the existing queue, traffic and pilot readings intact.
 			input.Protocols = nil
@@ -51,6 +59,11 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 		}
 		response, err := v.controlRequest(ctx, http.MethodPost, "/internal/v1/heartbeat", heartbeat)
 		var status *controlclient.StatusError
+		if input.PolicyReceipt != nil && errors.As(err, &status) && (status.Status == http.StatusUnprocessableEntity || status.Status == http.StatusRequestEntityTooLarge) {
+			input.PolicyReceipt = nil
+			v.reportPolicyReceipt = false
+			continue
+		}
 		if input.Protocols != nil && errors.As(err, &status) && (status.Status == http.StatusUnprocessableEntity || status.Status == http.StatusRequestEntityTooLarge) {
 			// A hub that still understands traffic and pilot counters may
 			// have rolled back only the protocol health extension.
@@ -79,16 +92,20 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 		v.reportTraffic = accepted && ack.Traffic == 1
 		v.reportPilot = accepted && ack.Pilot == 1
 		v.reportProtocols = httpRole && accepted && protocolAcknowledged(response)
+		v.reportPolicyReceipt = eligible && input.SensorID == v.Config.SensorID && accepted && heartbeatCapability(response, "policy_receipt_version")
 		return nil
 	}
 }
 
 func protocolAcknowledged(raw []byte) bool {
+	return heartbeatCapability(raw, "protocol_health_version")
+}
+
+func heartbeatCapability(raw []byte, field string) bool {
 	if len(raw) > api.MaxDocumentBody || canonical.ValidateUniqueJSONKeys(raw) != nil {
 		return false
 	}
 	var ack map[string]json.RawMessage
-	const field = "protocol_health_version"
 	if json.Unmarshal(raw, &ack) != nil || string(ack[field]) != "1" || string(ack["status"]) != `"ok"` {
 		return false
 	}

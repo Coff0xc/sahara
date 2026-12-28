@@ -47,6 +47,33 @@ func TestSiteTopologyCurrentRegistration(t *testing.T) {
 	if out := read(); out.State != "reported" || out.Services[2].State != "unknown" || out.PolicyReport != "not_reported" {
 		t.Fatalf("authenticated reports: %+v", out)
 	}
+	desired := read().DesiredPolicy
+	sendPolicy := func(role string, receipt model.PolicyReceipt, want int) {
+		t.Helper()
+		got := f.request(t, http.MethodPost, "/internal/v1/heartbeat", f.node, heartbeatInput{
+			SensorID: "edge-01-" + role, PolicyReceipt: &receipt,
+		})
+		if got.Code != want {
+			t.Fatalf("policy report: %d %s", got.Code, got.Body.String())
+		}
+	}
+	sendPolicy("agent", model.PolicyReceipt{Policy: desired, State: "live"}, http.StatusUnprocessableEntity)
+	for _, role := range []string{"http", "ssh"} {
+		sendPolicy(role, model.PolicyReceipt{Policy: desired, State: "live"}, http.StatusOK)
+	}
+	if out := read(); out.PolicyReport != "matched" || out.Services[0].Policy == nil || out.Services[0].PolicyStatus != "matched" {
+		t.Fatalf("policy match not established: %+v", out)
+	}
+	wrong := desired
+	wrong.Version++
+	sendPolicy("http", model.PolicyReceipt{Policy: wrong, State: "live"}, http.StatusOK)
+	if out := read(); out.Services[0].PolicyStatus != "mismatched" || out.State != "degraded" {
+		t.Fatalf("policy mismatch concealed: %+v", out)
+	}
+	sendPolicy("http", model.PolicyReceipt{Policy: model.Policy{Version: wrong.Version, Mode: "paused"}, State: "paused"}, http.StatusOK)
+	if out := read(); out.Services[0].PolicyStatus != "paused" {
+		t.Fatalf("safe pause not visible: %+v", out)
+	}
 	f.server.terminalMu.Lock()
 	sample := f.server.topologySamples["edge-01-http"]
 	sample.Seen = time.Now().Add(-2 * time.Minute)

@@ -25,13 +25,13 @@ func (input *heartbeatInput) UnmarshalJSON(raw []byte) error {
 	if err := d.Decode(&body); err != nil {
 		return err
 	}
-	if body.Protocols != nil {
+	if body.Protocols != nil || body.PolicyReceipt != nil {
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &fields); err != nil {
 			return err
 		}
 		for k := range fields {
-			if k != "protocol_health" && strings.EqualFold(k, "protocol_health") {
+			if k != "protocol_health" && strings.EqualFold(k, "protocol_health") || k != "policy_receipt" && strings.EqualFold(k, "policy_receipt") {
 				return errors.New("invalid protocol health field")
 			}
 		}

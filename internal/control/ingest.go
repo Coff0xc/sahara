@@ -23,14 +23,15 @@ import (
 )
 
 type heartbeatInput struct {
-	SensorID  string                      `json:"sensor_id"`
-	Pending   int                         `json:"pending"`
-	Terminal  *TerminalMetrics            `json:"terminal"`
-	Workflow  *model.WorkflowCapabilities `json:"workflow"`
-	Queue     *model.QueueUsage           `json:"queue,omitempty"`
-	Traffic   traffic.Snapshot            `json:"listener_traffic,omitempty"`
-	Protocols json.RawMessage             `json:"protocol_health,omitempty"`
-	AgentDead *delivery.AgentDeadSummary  `json:"agent_dead,omitempty"`
+	SensorID      string                      `json:"sensor_id"`
+	Pending       int                         `json:"pending"`
+	Terminal      *TerminalMetrics            `json:"terminal"`
+	Workflow      *model.WorkflowCapabilities `json:"workflow"`
+	Queue         *model.QueueUsage           `json:"queue,omitempty"`
+	Traffic       traffic.Snapshot            `json:"listener_traffic,omitempty"`
+	PolicyReceipt *model.PolicyReceipt        `json:"policy_receipt,omitempty"`
+	Protocols     json.RawMessage             `json:"protocol_health,omitempty"`
+	AgentDead     *delivery.AgentDeadSummary  `json:"agent_dead,omitempty"`
 }
 
 func (value *Server) interact(writer http.ResponseWriter, request *http.Request) {
@@ -186,7 +187,7 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 			return
 		}
 	}
-	if (input.Workflow != nil || input.Queue != nil || input.Traffic != nil || input.AgentDead != nil || input.Protocols != nil) && !registered {
+	if (input.Workflow != nil || input.Queue != nil || input.Traffic != nil || input.AgentDead != nil || input.Protocols != nil || input.PolicyReceipt != nil) && !registered {
 		api.Error(writer, http.StatusForbidden, "node_identity_mismatch")
 		return
 	}
@@ -210,6 +211,10 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
+	if input.PolicyReceipt != nil && ((role != "http" && role != "ssh") || !input.PolicyReceipt.Valid()) {
+		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+		return
+	}
 	var protocols *model.ProtocolHealth
 	if input.Protocols != nil {
 		var err error
@@ -230,7 +235,7 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 	}
 	if registered {
 		value.terminalMu.Lock()
-		value.recordTopologySample(input.SensorID, identity.Version, input.Workflow, time.Now())
+		value.recordTopologySample(input.SensorID, identity.Version, input.Workflow, input.PolicyReceipt, time.Now())
 		value.recordQueueUsage(input.SensorID, input.Queue, time.Now())
 		value.recordListenerSample(input.SensorID, input.Traffic, time.Now())
 		if role == "http" {
@@ -251,7 +256,7 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	if registered && (role == "http" || role == "ssh") {
-		ack := map[string]any{"status": "ok", "listener_traffic_version": 1}
+		ack := map[string]any{"status": "ok", "listener_traffic_version": 1, "policy_receipt_version": 1}
 		if role == "http" {
 			ack["protocol_health_version"] = 1
 		}

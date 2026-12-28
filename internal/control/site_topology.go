@@ -2,6 +2,7 @@ package control
 
 import (
 	"net/http"
+	"reflect"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
@@ -11,20 +12,24 @@ import (
 )
 
 const topologyFreshFor = 90 * time.Second
+const topologyPolicyFreshFor = 30 * time.Second
 
 type topologySample struct {
 	Version  int
 	Seen     time.Time
 	Workflow *model.WorkflowCapabilities
+	Policy   *model.PolicyReceipt
 }
 
 type topologyService struct {
-	Name         string `json:"name"`
-	Required     bool   `json:"required"`
-	State        string `json:"state"`
-	Reason       string `json:"reason"`
-	ReportedAt   int64  `json:"reported_at,omitempty"`
-	Capabilities any    `json:"capabilities,omitempty"`
+	Name         string               `json:"name"`
+	Required     bool                 `json:"required"`
+	State        string               `json:"state"`
+	Reason       string               `json:"reason"`
+	ReportedAt   int64                `json:"reported_at,omitempty"`
+	Capabilities any                  `json:"capabilities,omitempty"`
+	Policy       *model.PolicyReceipt `json:"policy_receipt,omitempty"`
+	PolicyStatus string               `json:"policy_status,omitempty"`
 }
 
 type topologyNode struct {
@@ -42,12 +47,12 @@ type topologyNode struct {
 
 // Only authenticated heartbeats for the current registration generation can
 // establish service readiness. Reports are intentionally lost on hub restart.
-func (s *Server) recordTopologySample(sensor string, version int, workflow *model.WorkflowCapabilities, now time.Time) {
+func (s *Server) recordTopologySample(sensor string, version int, workflow *model.WorkflowCapabilities, policy *model.PolicyReceipt, now time.Time) {
 	if s.topologySamples == nil {
 		s.topologySamples = make(map[string]topologySample)
 	}
 	if previous := s.topologySamples[sensor]; previous.Version <= version {
-		s.topologySamples[sensor] = topologySample{Version: version, Seen: now, Workflow: workflow}
+		s.topologySamples[sensor] = topologySample{Version: version, Seen: now, Workflow: workflow, Policy: policy}
 	}
 }
 
@@ -69,6 +74,10 @@ func (s *Server) topologyService(nodeID, name string, version int, revoked bool,
 		return result
 	}
 	result.State, result.Reason = "reported", "authenticated_heartbeat"
+	result.Policy = sample.Policy
+	if sample.Policy != nil && now.Sub(sample.Seen) >= topologyPolicyFreshFor {
+		result.PolicyStatus = "stale"
+	}
 	if sample.Workflow != nil {
 		result.Capabilities = *sample.Workflow
 		if !sample.Workflow.Listening {
@@ -115,10 +124,30 @@ func (s *Server) siteTopology(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, role := range []string{"http", "ssh", "agent"} {
 			service := s.topologyService(id, role, version, revoked, now)
-			if service.Required && service.State != "reported" && !revoked {
+			if service.Required && service.PolicyStatus == "" {
+				service.PolicyStatus = "not_reported"
+				if service.Policy != nil {
+					switch {
+					case service.Policy.State != "live":
+						service.PolicyStatus = service.Policy.State
+					case service.Policy.Policy.ExpiresAt != nil && *service.Policy.Policy.ExpiresAt <= float64(now.Unix()):
+						service.PolicyStatus = "expired"
+					case reflect.DeepEqual(service.Policy.Policy, n.DesiredPolicy):
+						service.PolicyStatus = "matched"
+					default:
+						service.PolicyStatus = "mismatched"
+					}
+				}
+			}
+			if service.Required && !revoked && (service.State != "reported" || service.PolicyStatus != "matched" && service.PolicyStatus != "not_reported") {
 				n.State = "degraded"
 			}
 			n.Services = append(n.Services, service)
+		}
+		if n.Services[0].PolicyStatus == "matched" && n.Services[1].PolicyStatus == "matched" {
+			n.PolicyReport = "matched"
+		} else if n.Services[0].Policy != nil || n.Services[1].Policy != nil {
+			n.PolicyReport = "incomplete_or_mismatched"
 		}
 		if n.Services[0].State == "reported" {
 			protocol := s.protocolHealth(id, version, now)
