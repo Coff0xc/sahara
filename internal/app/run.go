@@ -175,6 +175,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runSitesStatus(ctx, args[1:], stdout, stderr)
 	case "sites-history":
 		return runSitesHistory(ctx, args[1:], stdout, stderr)
+	case "pilot":
+		return runPilot(ctx, args[1:], stdout, stderr)
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -295,6 +297,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara site-autostart plan|status|enable|remove --site DIR [--confirm] [--json]  (current user only)\n"+
 		"  sahara sites-status --config FILE.sites.json [--json] [--html NEW.html]\n"+
 		"  sahara sites-history init|sample|report [options] (see sites-history --help)\n"+
+		"  sahara pilot keygen|plan|witness|sample|verify [options] (see pilot --help)\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+
