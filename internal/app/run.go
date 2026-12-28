@@ -197,6 +197,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runNotificationPreview(args[1:], os.Stdin, stdout, stderr)
 	case "notification-fingerprint":
 		return runNotificationFingerprint(args[1:], os.Stdin, stdout, stderr)
+	case "report":
+		return runOpsReport(ctx, args[1:], stdout, stderr)
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -338,6 +340,9 @@ func writeUsage(writer io.Writer) {
 		"  sahara agent-deadletter resolve --state-dir DIR --item REF --archive FILE.agent.age --key FILE.key --confirm-sha256 HEX --decision retire|requeue --approval-file FILE.token\n"+
 		"  sahara notification-preview [--sample]\n"+
 		"  "+notificationFingerprintUsage+"\n"+
+		"  sahara report [--site DIR | --state-dir DIR] --directory DIR [--timezone Asia/Shanghai] [--end YYYY-MM-DD] [--days 7] [--format both|json|html] [--interval 24h]\n"+
+		"  sahara report (--site DIR | --state-dir DIR) --directory DIR --timezone ZONE --period day|week|month [--week-start WEEKDAY (required for week)] [--period-start YYYY-MM-DD | --follow] [--format both|json|html]\n"+
+		"  sahara report verify [--site DIR | --state-dir DIR] --directory REPORT_DIR\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+
