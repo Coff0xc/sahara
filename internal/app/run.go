@@ -135,6 +135,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runSiteRetire(ctx, args[1:], stdout, stderr)
 	case "site-recover":
 		return runRecoverSite(ctx, args[1:], stdout, stderr)
+	case "service-account":
+		return runServiceAccount(ctx, args[1:], stdout, stderr)
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -219,6 +221,8 @@ func writeUsage(writer io.Writer) {
 		"  sahara backup [--state-dir DIR] DESTINATION\n"+
 		"  sahara checkpoint [--site DIR | --state-dir DIR] --directory DIR [--interval 24h --keep 7] [--record-status]\n"+
 		"  sahara checkpoint [--site DIR | --state-dir DIR] --verify FILE [--restore-to NEW_DIR]\n"+
+		"  sahara service-account issue [--site DIR | --state-dir DIR] --id ID --role monitor|siem --output FILE [--ttl 720h]\n"+
+		"  sahara service-account list|revoke [--site DIR | --state-dir DIR] [--id ID]\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+

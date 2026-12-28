@@ -54,6 +54,7 @@ var publicTopics = []helpTopic{
 	{"site-recover", "备份与升级", "Backup and upgrade", "site-runtime.zh-CN.md", "停机验证后将 WAL 写回原站点", "Rehearse recovery, then replay WAL into the stopped site"},
 	{"site-upgrade", "备份与升级", "Backup and upgrade", "site-upgrade.zh-CN.md", "备份并升级受管站点的副本", "Back up and upgrade a copy of a managed site"},
 	{"rollback-export", "备份与升级", "Backup and upgrade", "recovery-operations.md", "按指定的 15 版基准生成兼容回退副本", "Prepare a rollback database using a schema 15 baseline"},
+	{"service-account", "人员与权限", "Access and audit", "service-accounts.zh-CN.md", "管理监控或 SIEM 服务账号", "Manage monitoring and SIEM service accounts"},
 	{"verify-audit", "人员与权限", "Access and audit", "recovery-operations.md", "只读复核已有主库的审计链", "Review the existing database audit chain"},
 	{"site-access-check", "人员与权限", "Access and audit", "site-access-check.zh-CN.md", "比较原站点、备份和已恢复副本的权限", "Compare access in a site, archive and restored copy"},
 	{"site-access-proof", "人员与权限", "Access and audit", "site-access-proof.zh-CN.md", "为指定站点备份签发或核对授权证明", "Issue or check access proofs for a site backup"},
