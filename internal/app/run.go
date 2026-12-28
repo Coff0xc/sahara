@@ -199,6 +199,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runNotificationFingerprint(args[1:], os.Stdin, stdout, stderr)
 	case "report":
 		return runOpsReport(ctx, args[1:], stdout, stderr)
+	case "siem":
+		return runSIEM(ctx, args[1:], stdout, stderr)
 	case "rollback-export":
 		return runRollbackExport(ctx, args[1:], stdout, stderr)
 	case "restore":
@@ -343,6 +345,12 @@ func writeUsage(writer io.Writer) {
 		"  sahara report [--site DIR | --state-dir DIR] --directory DIR [--timezone Asia/Shanghai] [--end YYYY-MM-DD] [--days 7] [--format both|json|html] [--interval 24h]\n"+
 		"  sahara report (--site DIR | --state-dir DIR) --directory DIR --timezone ZONE --period day|week|month [--week-start WEEKDAY (required for week)] [--period-start YYYY-MM-DD | --follow] [--format both|json|html]\n"+
 		"  sahara report verify [--site DIR | --state-dir DIR] --directory REPORT_DIR\n"+
+		"  sahara siem pull --url URL --token-file FILE --directory DIR [--format ecs|elastic|splunk] [--follow]\n"+
+		"  sahara siem status --directory DIR\n"+
+		"  sahara siem deliver --directory DIR --url HTTPS_ORIGIN --credential-file FILE.token [--receiver-ip IP] [--ca-file FILE.pem]\n"+
+		"  sahara siem delivery-status --directory DIR\n"+
+		"  sahara siem wazuh (--site SITE | --state-dir DIR) --directory ECS_DIR --output PRIVATE_DIR [--continue-from OLD_PRIVATE_DIR] [--rotate-bytes N] [--max-bytes N] [--max-files N] [--min-free-bytes N] [--interval 30s]\n"+
+		"  sahara siem wazuh-status (--site SITE | --state-dir DIR) --directory ECS_DIR --output PRIVATE_DIR\n"+
 		"  sahara rollback-export --baseline V15 --snapshot CURRENT --output NEW\n"+
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+
