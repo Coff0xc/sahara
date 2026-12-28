@@ -75,6 +75,7 @@ var publicTopics = []helpTopic{
 	{"source-indicators", "场景与通知", "Scenarios and notifications", "offline-source-context.zh-CN.md", "查看已批准离线来源情报的摘要和范围", "Review the scope of approved offline source indicators"},
 	{"case-compare", "调查与交付", "Investigation and reporting", "case-comparison.zh-CN.md", "离线对照同案的两份签名导出", "Compare two signed exports of the same case offline"},
 	{"quarantine", "调查与交付", "Investigation and reporting", "quarantine.zh-CN.md", "对批准的本地样本做加密检疫、复核和到期管理", "Store and review approved samples in offline quarantine"},
+	{"ai-journal", "留存和队列", "Retention and queues", "ai-journal.zh-CN.md", "加密归档、核验或恢复独立 AI 日志", "Archive, verify or restore an encrypted AI journal"},
 	{"verify-audit", "人员与权限", "Access and audit", "recovery-operations.md", "只读复核已有主库的审计链", "Review the existing database audit chain"},
 	{"access-baseline", "人员与权限", "Access and audit", "access-baseline.zh-CN.md", "签收和复核灾备前后的授权状态", "Record and verify access before or after recovery"},
 	{"site-access-check", "人员与权限", "Access and audit", "site-access-check.zh-CN.md", "比较原站点、备份和已恢复副本的权限", "Compare access in a site, archive and restored copy"},
