@@ -68,6 +68,8 @@ type Comparison struct {
 }
 
 type Report struct {
+	SiteStream        string      `json:"site_stream_id,omitempty"`
+	RegressionLedger  bool        `json:"regression_ledger_available"`
 	Version           int         `json:"schema_version"`
 	Generated         time.Time   `json:"generated_at"`
 	Window            Window      `json:"window"`
@@ -362,6 +364,9 @@ func Generate(ctx context.Context, tx *sql.Tx, window Window, now time.Time, ret
 		return Report{}, err
 	}
 	if err := snapshot(ctx, tx, now, snap); err != nil {
+		return Report{}, err
+	}
+	if err := operationalMetrics(ctx, tx, &r, cur, prev, snap); err != nil {
 		return Report{}, err
 	}
 	r.ObservedDays = cur["observed_days"]

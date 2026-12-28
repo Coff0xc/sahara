@@ -41,6 +41,20 @@ func (r *Report) populate(cur, prev, snap counts) {
 		dimension{"requests_pending", "待审批", "requests_all"}, dimension{"requests_approved", "已批准", "requests_all"},
 		dimension{"requests_rejected", "已拒绝", "requests_all"}, dimension{"requests_revoked", "已撤销", "requests_all"},
 		dimension{"requests_unknown", "状态未知", "requests_all"})
+	r.section("调查耗时（首次留存结案）", cur, prev,
+		dimension{"cases_first_closed", "首次结案样本数", ""}, dimension{"case_close_seconds", "从建案到首次结案，累计秒数", ""})
+	r.section("当前传感器与数据库容量", snap, nil,
+		dimension{"sensors", "有心跳记录的传感器", ""}, dimension{"sensors_fresh", "90 秒内有心跳的传感器", "sensors"},
+		dimension{"sensors_pending", "最后一次心跳报告的待处理总数", ""},
+		dimension{"storage_bytes", "SQLite 主库逻辑分配字节", ""}, dimension{"storage_free_bytes", "SQLite 可复用空闲页字节", ""})
+	if r.RegressionLedger {
+		r.section("防御回归记录", cur, prev,
+			dimension{"regression_created", "创建回归任务", ""}, dimension{"regression_runs", "记录运行次数", ""},
+			dimension{"regression_pass", "运行通过", "regression_runs"}, dimension{"regression_fail", "运行未通过", "regression_runs"},
+			dimension{"regression_unknown", "运行结论未知", "regression_runs"}, dimension{"regression_signoffs", "签收操作", ""},
+			dimension{"regression_releases", "发布登记", ""}, dimension{"regression_followups", "发布后复核登记", ""})
+		r.section("当前留存防御回归", snap, nil, dimension{"regression_records", "留存任务数", ""})
+	}
 	comparison := "历史统计受清理和延迟到达影响。对照期为紧邻本期之前的同等日历天数，留存不足时不可据此推断变化幅度。"
 	if c := r.Window.Calendar; c != nil {
 		comparison = fmt.Sprintf("对照期为上一个完整自然周期，共 %d 天。本期共 %d 天。数量差为本期减去对照期。时长、留存和延迟到达情况可能不同，不能仅按总量判断趋势。", c.PreviousDays, r.Window.Days)
@@ -52,6 +66,14 @@ func (r *Report) populate(cur, prev, snap counts) {
 		"协议按会话传输和可识别的事件目标互斥归类。仅 MCP 恢复操作与工作流回执可以单列，其余经 HTTP 承载的 MCP 请求可能落在 HTTP。",
 		comparison,
 		"快照取生成时全部留存状态，与所选历史窗口分开。端点返回成功不代表下游处理完成。申请和审批按操作次数统计，可能跨期。",
+	}
+	r.Notes = append(r.Notes,
+		"调查耗时按首次留存结案的时间归期；累计秒数除以样本数可得平均时间，积压及已清理历史不在此估计范围。各样本秒数向下取整。",
+		"心跳状态和主库页数为生成时快照；待处理数可能源于过期心跳，数据库容量不包含 WAL、备份或其他服务文件。")
+	if r.RegressionLedger {
+		r.Notes = append(r.Notes, "防御回归按留存记录的操作时间统计，运行结果取各次运行自身的结论。运营报告不执行独立回放验证，且任务受既有留存范围限制。")
+	} else {
+		r.Notes = append(r.Notes, "当前库没有启用防御回归账本，回归结果未知。")
 	}
 	if c := r.Window.Calendar; c != nil && len(c.SkippedDates) > 0 {
 		r.Notes = append(r.Notes, "本期或对照期内，时区规则跳过了 "+strings.Join(c.SkippedDates, "、")+"。这些日期未计入天数，也未列为零交互。")

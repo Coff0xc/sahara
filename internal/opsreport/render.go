@@ -84,7 +84,7 @@ p{margin:4px 0}table{width:100%;border-collapse:collapse;font-variant-numeric:ta
 th{color:#185452;background:#f0f7f6}th:first-child,td:first-child{text-align:left}tr{break-inside:avoid}li{margin-bottom:7px}.scroll{overflow:auto}
 @media print{body,header,section{background:white;color:black}main{padding:0}section{border:0;padding:10px}h2{break-after:avoid}.scroll{overflow:visible}}
 </style></head><body><main>
-<header><p>SAHARA　/　{{.Window.Timezone}}</p><h1>{{.Text "安全运营报告" "Security operations report"}}</h1>
+<header><p>SAHARA　/　{{.Window.Timezone}}{{if .SiteStream}} · {{.Text "站点流" "Site stream"}} {{.SiteStream}}{{end}}</p><h1>{{.Text "安全运营报告" "Security operations report"}}</h1>
 {{with .Window.Calendar}}<p>{{if eq .Period "month"}}{{$.Text "自然月报" "Monthly report"}}{{else if eq .Period "week"}}{{if $.English}}Weekly report · first day {{.WeekStart}}{{else}}自然周报（周{{weekday .WeekStart}}起）{{end}}{{else}}{{$.Text "自然日报" "Daily report"}}{{end}} · {{$.Text "周期已结束" "Complete period"}}</p>{{end}}
 <p>{{.Text "本期" "Period"}}　{{stamp .Window.Start}} {{.Text "至" "to"}} {{stamp .Window.End}}{{.Text "（不含终点）" " (exclusive)"}}</p>
 <p>{{.Text "对照期" "Previous period"}}　{{stamp .Window.PreviousStart}} {{.Text "至本期开始前" "until the current period began"}}</p>

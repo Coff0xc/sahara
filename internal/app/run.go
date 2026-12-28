@@ -265,6 +265,8 @@ func writeUsage(writer io.Writer) {
 		"  sahara analytics query --store DIR --from DATE --to DATE [--bucket hour|day|month] [--protocol NAME]\n"+
 		"  sahara analytics retain --store DIR --before YYYY-MM-01 [--approve-sha256 HEX]\n"+
 		"  sahara siem pull --url URL --token-file FILE --directory DIR [--format ecs|elastic|splunk] [--follow]\n"+
+		"  sahara siem import --file FILE --source UUID --authorization UUID --directory DIR\n"+
+		"  sahara siem import-status --directory DIR\n"+
 		"  sahara siem status --directory DIR\n"+
 		"  sahara siem deliver --directory DIR --url HTTPS_ORIGIN --credential-file FILE.token [--receiver-ip IP] [--ca-file FILE.pem]\n"+
 		"  sahara siem delivery-status --directory DIR\n"+

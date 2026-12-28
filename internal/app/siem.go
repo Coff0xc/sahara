@@ -31,6 +31,9 @@ func uniqueSIEMOptions(fs *flag.FlagSet, args []string) bool {
 }
 
 func runSIEM(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && (args[0] == "import" || args[0] == "import-status") {
+		return runSIEMImport(ctx, args, stdout, stderr)
+	}
 	if len(args) > 0 && (args[0] == "wazuh" || args[0] == "wazuh-status") {
 		return runWazuh(ctx, args, stdout, stderr)
 	}
@@ -38,7 +41,7 @@ func runSIEM(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return runSIEMDelivery(ctx, args, stdout, stderr)
 	}
 	if len(args) == 0 || args[0] != "pull" && args[0] != "status" {
-		return errors.New("siem requires pull, status, deliver, delivery-status, wazuh or wazuh-status")
+		return errors.New("siem requires pull, status, deliver, delivery-status, wazuh, wazuh-status, import or import-status")
 	}
 	var cfg siemexport.Config
 	fs := flag.NewFlagSet("siem "+args[0], flag.ContinueOnError)
