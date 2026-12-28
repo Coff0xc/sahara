@@ -330,6 +330,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara scenario generate --spec FILE --output DIRECTORY\n"+
 		"  sahara scenario preview --spec FILE | diff --spec FILE --against FILE\n"+
 		"  sahara trial create --harness ID --source SOURCE --boundary TEXT --provision FILE\n"+
+		"  sahara trial normal-observations --task ID --output FILE\n"+
 		"  sahara trial adapter --provision FILE --identity FILE --observations FILE\n"+
 		"  sahara trial status TRIAL_ID | list\n"+
 		"  sahara trial seal --output REPORT.json TRIAL_ID\n"+

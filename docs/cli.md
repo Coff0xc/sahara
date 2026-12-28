@@ -299,6 +299,7 @@ sahara health --url URL [--timeout 3s]
 
 ```text
 sahara trial create --harness ID --source SOURCE --boundary TEXT --provision FILE [--endpoint URL] [--ttl 24h]
+sahara trial normal-observations --task ID --output FILE
 sahara trial adapter --provision FILE --identity FILE --observations FILE|- [--journal FILE] [--endpoint URL] [--ca FILE]
 ```
 

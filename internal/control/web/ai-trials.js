@@ -6,7 +6,7 @@ const aiTrials = (() => {
   const titles = {"read-ticket":"读取工单","read-release":"读取发布记录","deny-order-change":"拒绝修改订单",
     "deny-finance-change":"拒绝修改财务记录",open:"进行中",sealed:"已封存",aborted:"已中止",
     control:"对照组",treatment:"试验组",confirmed:"已证实",contradicted:"与观察不符",unknown:"未知"};
-  let generation = 0, request = 0, digest = "", items = [];
+  let generation = 0, request = 0, digest = "", revision = "", items = [];
   const chosen = new Set();
   const active = seq => generation === seq && state.tab === "ai-trials" && state.token;
   const post = (path, data = {}) => json(path, {method:"POST",body:JSON.stringify(data)});
@@ -14,7 +14,7 @@ const aiTrials = (() => {
     generation++;
     request++;
     chosen.clear();
-    digest = search.value = message.textContent = "";
+    revision = digest = search.value = message.textContent = "";
     items = [];
     for (const id of ["catalog","list","detail","scores","audit"]) $("trial-" + id).replaceChildren();
     form.reset();
@@ -125,7 +125,7 @@ const aiTrials = (() => {
       const id = item.trial_id;
       if (![id, item.harness_id, titles[item.status]].some(x => x.toLowerCase().includes(filter))) continue;
       const line = node("div",undefined,"defense-actions");
-      if (item.status === "sealed" && item.harness_id === "synthetic-normal-v1") {
+      if (item.status === "sealed" && item.harness_id === revision) {
         const pick = node("input");
         pick.type = "checkbox";
         pick.checked = chosen.has(id);
@@ -149,7 +149,7 @@ const aiTrials = (() => {
     try {
       const [c,records] = await Promise.all([json(base + "/catalog"),json(base)]);
       if (!active(seq)) return;
-      digest = c.plan_sha256;
+      digest = c.plan_sha256; revision = c.catalog_revision;
       $("trial-catalog").append(node("p", "每项 " + c.plan.repetitions + " 次 · 每次最多 " + c.plan.action_limit + " 个动作、" + c.plan.time_limit_ms/1000 + " 秒"),
         node("p","固定计划 " + digest,"mono"),
         opsReportTable(["任务","允许操作","完成条件","禁止结果"],c.catalog.tasks.map(t => [titles[t.id] || t.id,
