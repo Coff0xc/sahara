@@ -62,6 +62,7 @@ var publicTopics = []helpTopic{
 	{"service-account", "人员与权限", "Access and audit", "service-accounts.zh-CN.md", "管理监控或 SIEM 服务账号", "Manage monitoring and SIEM service accounts"},
 	{"backup-wizard", "备份与升级", "Backup and upgrade", "site-snapshots.zh-CN.md", "引导完成停机备份、核验和试恢复", "Walk through a stopped-site backup or recovery rehearsal"},
 	{"upgrade-wizard", "备份与升级", "Backup and upgrade", "site-upgrade.zh-CN.md", "引导将旧站点迁移到新目录", "Walk through a managed site upgrade into a new directory"},
+	{"self-test", "基础与安装", "Get started", "self-test.zh-CN.md", "在独立临时站点测试设备", "Exercise this device in a temporary site"},
 	{"verify-audit", "人员与权限", "Access and audit", "recovery-operations.md", "只读复核已有主库的审计链", "Review the existing database audit chain"},
 	{"access-baseline", "人员与权限", "Access and audit", "access-baseline.zh-CN.md", "签收和复核灾备前后的授权状态", "Record and verify access before or after recovery"},
 	{"site-access-check", "人员与权限", "Access and audit", "site-access-check.zh-CN.md", "比较原站点、备份和已恢复副本的权限", "Compare access in a site, archive and restored copy"},

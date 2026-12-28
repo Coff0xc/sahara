@@ -5,10 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
-	"github.com/Coff0xc/sahara/internal/control"
-	"github.com/Coff0xc/sahara/internal/privatefile"
-	"github.com/Coff0xc/sahara/internal/store"
 	"io"
 	"net"
 	"net/http"
@@ -17,6 +15,10 @@ import (
 	"runtime"
 	"strconv"
 	"time"
+
+	"github.com/Coff0xc/sahara/internal/control"
+	"github.com/Coff0xc/sahara/internal/privatefile"
+	"github.com/Coff0xc/sahara/internal/store"
 )
 
 const selfTestPrefix = "sahara-self-test-"
@@ -105,6 +107,24 @@ func (p *selfTestProgress) finish(err error) {
 		p.report.Failure = id
 		p.report.Next = selfTestSteps[id][1]
 	}
+}
+
+func runSelfTest(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("self-test", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", false, "print only a redacted report on stdout")
+	output := fs.String("output", "", "new absolute .self-test.json report outside any site")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New("usage: sahara self-test [--json] [--output NEW.self-test.json]")
+	}
+	program, err := os.Executable()
+	if err != nil {
+		return errSelfCheck
+	}
+	return executeSelfTest(ctx, program, *output, *asJSON, stdout)
 }
 
 func executeSelfTest(ctx context.Context, program, output string, asJSON bool, stdout io.Writer) error {
