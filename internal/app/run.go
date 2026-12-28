@@ -145,6 +145,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runServiceAccount(ctx, args[1:], stdout, stderr)
 	case "operator":
 		return runOperator(ctx, args[1:], os.Stdin, stdout, stderr)
+	case "directory-review":
+		return runDirectoryReview(ctx, args[1:], stdout, stderr)
 	case "storage":
 		return runStorage(ctx, args[1:], stdout, stderr)
 	case "capacity-plan":
@@ -242,6 +244,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara backup [--state-dir DIR] DESTINATION\n"+
 		"  sahara checkpoint [--site DIR | --state-dir DIR] --directory DIR [--interval 24h --keep 7] [--record-status]\n"+
 		"  sahara checkpoint [--site DIR | --state-dir DIR] --verify FILE [--restore-to NEW_DIR]\n"+
+		"  sahara directory-review --state-dir ABS_DIR --input ABS.directory.json --sha256 HEX [--max-age 24h] [--json] [--local-details]\n"+
 		"  sahara operator create [--site DIR | --state-dir DIR] --id ID --role ROLE --output NEW.token [--ttl 720h] [--password-stdin]\n"+
 		"  sahara operator rotate [--site DIR | --state-dir DIR] --id ID --revision N --output NEW.token [--ttl 720h] [--password-stdin]\n"+
 		"  sahara operator oidc-check --state-dir ABS_DIR [--oidc-file ABS.oidc.json]\n"+

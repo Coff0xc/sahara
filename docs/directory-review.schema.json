@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sahara 单一 OIDC 客户端的离线目录状态清单",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "source", "captured_at", "issuer", "client_id", "rows"],
+  "properties": {
+    "format": {"const": "sahara-directory-snapshot-v1"},
+    "source": {"enum": ["ad", "ldap"]},
+    "captured_at": {"$ref": "#/$defs/utc"},
+    "issuer": {"type": "string", "pattern": "^https://[!-~]+$", "maxLength": 1024},
+    "client_id": {"type": "string", "pattern": "^[!-~]+$", "maxLength": 256},
+    "rows": {
+      "type": "array",
+      "maxItems": 512,
+      "items": {"$ref": "#/$defs/entry"}
+    }
+  },
+  "$defs": {
+    "utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entry_uuid", "sub", "enabled", "expires_at"],
+      "properties": {
+        "entry_uuid": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$",
+          "not": {"const": "00000000-0000-0000-0000-000000000000"}
+        },
+        "sub": {"type": "string", "pattern": "^[!-~]+$", "maxLength": 255},
+        "enabled": {"type": ["boolean", "null"]},
+        "expires_at": {
+          "anyOf": [{"$ref": "#/$defs/utc"}, {"enum": ["unknown", "never"]}]
+        }
+      }
+    }
+  }
+}
