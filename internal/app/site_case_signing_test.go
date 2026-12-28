@@ -2,10 +2,16 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
+	"fmt"
 	"io"
+	"net"
+	"net/http"
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/casework"
 	"github.com/Coff0xc/sahara/internal/trial"
@@ -78,5 +84,53 @@ func TestSiteCaseSigningRecovery(t *testing.T) {
 	defer copyDB.Close()
 	if status, err := copyDB.Status(t.Context(), provision.TrialID); err != nil || status.Status != "open" {
 		t.Fatal("trial not restored", err)
+	}
+}
+
+func TestManagedTrialListener(t *testing.T) {
+	root, _ := testLocalSite(t)
+	listener := wizardPort(t)
+	port := listener.Addr().(*net.TCPAddr).Port
+	env, err := os.OpenFile(filepath.Join(root, "control", ".env"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = fmt.Fprintf(env, "TRAP_TRIAL_PORT=%d\n", port); err != nil {
+		t.Fatal(err)
+	}
+	if err = env.Close(); err != nil {
+		t.Fatal(err)
+	}
+	listener.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, []string{"serve", "trial", "--site", root}, io.Discard, io.Discard) }()
+	client := http.Client{Timeout: time.Second}
+	for {
+		select {
+		case err := <-done:
+			t.Fatal("trial exited early", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(50 * time.Millisecond):
+		}
+		resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", port))
+		if err != nil {
+			continue
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatal(resp.Status)
+		}
+		break
+	}
+	if release, err := stopGuard(root); err == nil {
+		release()
+		t.Fatal("backup allowed during trial")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

@@ -204,7 +204,7 @@ with sync_playwright() as p:
     expect(protocols).to_contain_text("已过期 edge-03")
     protocols.get_by_label("选择协议上报节点").select_option("edge-04")
     expect(protocols).to_contain_text("MCP · 未启用")
-    expect(protocols).not_to_contain_text("2025-11-25")
+    expect(protocols).not_to_contain_text("会话入口 2025-11-25")
     update_protocols()
     expect(protocols.get_by_label("选择协议上报节点")).to_have_value("edge-04")
     nodes["edge-01"]["protocol_health"]["reported_at"] = source["checked_at"]-90

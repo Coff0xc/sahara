@@ -319,7 +319,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara serve agent [--host 127.0.0.1] [--port PORT]\n"+
 		"  sahara serve access [--host 127.0.0.1] [--port 9082]\n"+
 		"  sahara serve aidecoy --gateway FILE --state-dir DIR [--host HOST] [--port PORT]\n"+
-		"  sahara serve trial [--host 127.0.0.1] [--port 9085]\n"+
+		"  sahara serve trial [--site SITE | --host 127.0.0.1 --port 9085]\n"+
 		"  sahara scenario synthesize --input FILE [--revision NUMBER]\n"+
 		"  sahara world preview|import --site SITE --spec FILE --input FILE [--approve-sha256 DIGEST]\n"+
 		"  sahara world diff --site SITE --before FILE --after FILE\n"+
@@ -495,6 +495,9 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 	if siteSet {
 		if flags.NFlag() != 1 || *site == "" {
 			return errors.New("serve --site requires a directory and cannot be combined with overrides")
+		}
+		if role == "trial" {
+			return serveSiteTrial(ctx, *site)
 		}
 		return serveLocalRole(ctx, *site, role)
 	}

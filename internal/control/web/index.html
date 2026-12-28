@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="/assets/defense.css">
   <script src="/assets/telemetry.js" defer></script>
   <script src="/assets/defense.js" defer></script>
+  <script src="/assets/ai-trials.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">跳到主要内容</a>
@@ -51,6 +52,7 @@
         <button type="button" data-tab="case-queue" class="nav-button" aria-controls="case-queue-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3z M7 12h9 M7 16h6"/></svg><span>案件队列</span></button>
         <button type="button" data-tab="event-search" class="nav-button" aria-controls="event-search-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6M7 10h6M7 7.5h3"/></svg><span>事件检索</span></button>
         <button type="button" data-tab="defense" class="nav-button" aria-controls="defense-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v5c0 5 5 9 9 11 4-2 9-6 9-11V6z M8 12l3 3 5-6"/></svg><span>防御验证</span></button>
+        <button type="button" data-tab="ai-trials" class="nav-button" aria-controls="ai-trials-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8 M10 3v6L3 20h18L14 9V3 M7 14h10"/></svg><span>AI 试验</span></button>
         <p class="sidebar-caption nav-section">配置</p>
         <button type="button" data-tab="nodes" class="nav-button" aria-controls="nodes-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3z M3 14h18v6H3z M6 7h.01 M6 17h.01"/></svg><span>节点</span></button>
         <button type="button" data-tab="scenarios" class="nav-button" aria-controls="scenarios-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4z M14 4h6v6h-6z M9 7h5 M7 10v5h10v-5 M4 15h6v6H4z M14 15h6v6h-6z"/></svg><span>场景部署</span></button>
@@ -95,6 +97,28 @@
           <div class="form-footer"><button id="access-cancel" type="button">取消</button><button id="access-submit" class="primary" type="submit">提交申请</button></div>
         </form>
       </dialog>
+      <section id="ai-trials-panel" class="tab-panel" hidden>
+        <p id="trial-message" role="status"></p>
+        <section class="panel"><h2>合成任务目录</h2>
+          <div id="trial-catalog"></div>
+          <form id="trial-register" hidden>
+            <div class="defense-fields">
+              <label>任务<select name="task_id" required></select></label>
+              <label>试次<input name="attempt" value="1" min="1" required type="number"></label>
+            </div>
+            <p>在试验主机运行 <code>sahara serve trial --site 站点目录</code>。登记只生成适配器配置，运行观测由授权应用提交。下载的配置含试验专用凭据，请仅保存到私有目录。</p>
+            <label><input type="checkbox" name="authorized" required> 已获授权，使用合成数据且下载位置仅限本人访问</label>
+            <button class="primary">登记并下载配置</button>
+          </form>
+        </section>
+        <section class="panel"><div class="section-heading"><h2>试验记录</h2><input type="search" id="trial-search" aria-label="搜索试验记录" placeholder="试验编号或状态"></div>
+          <div id="trial-list"></div>
+          <button id="trial-score">核对配对结果</button>
+          <div id="trial-scores" aria-live="polite"></div>
+        </section>
+        <section id="trial-detail" class="panel" hidden></section>
+        <section class="panel"><h2>模型用量与调用审计</h2><div id="trial-audit"></div></section>
+      </section>
       <section id="defense-panel" class="tab-panel" hidden>
         <form class="panel" id="defense-create" hidden>
           <h2>从案件创建回归</h2>

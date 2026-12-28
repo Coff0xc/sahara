@@ -338,6 +338,32 @@ func writeIndentedJSON(writer io.Writer, value any) error {
 	return err
 }
 
+// The trial service is optional and shares only the site's control storage.
+// The site lease excludes concurrent snapshots and offline maintenance.
+func serveSiteTrial(ctx context.Context, dir string) error {
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	release, err := holdSiteAccess(root, "")
+	if err != nil {
+		return err
+	}
+	defer release()
+	site, err := readLocalSite(root)
+	if err != nil {
+		return err
+	}
+	cfg, err := site.roleConfig(root, "control")
+	if err != nil {
+		return err
+	}
+	if cfg.TrialTLSCert != "" || cfg.TrialTLSKey != "" || cfg.TrialPort == site.Control || cfg.TrialPort == site.HTTP || cfg.TrialPort == site.SSH {
+		return errors.New("local trials need a distinct loopback port and no trial TLS overrides")
+	}
+	return serveTrial(ctx, cfg, "127.0.0.1:"+strconv.Itoa(cfg.TrialPort))
+}
+
 func serveTrial(ctx context.Context, cfg config.Config, address string) error {
 	if err := requireAuditKey(cfg); err != nil {
 		return err
