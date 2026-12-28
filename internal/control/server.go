@@ -79,6 +79,7 @@ type Server struct {
 	throttled             atomic.Uint64
 	lifecycleCapacity     atomic.Uint64
 	eventCapacity         atomic.Uint64
+	telemetryMeter        ingressMeter
 	queues                map[string]queueSample
 	listenerSamples       map[string]listenerSample
 	protocolSamples       map[string]protocolSample
@@ -182,7 +183,8 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		return nil, err
 	}
 	value := &Server{Notifications: notifications,
-		Config: cfg, Store: database, Registry: registry,
+		telemetryMeter: ingressMeter{since: time.Now().UnixNano()},
+		Config:         cfg, Store: database, Registry: registry,
 		ScenarioProject: project,
 		Investigation:   investigation.New(database, registry),
 		Engine:          &engine.Engine{Store: database, MaxEvents: cfg.MaxEvents, Persona: scene},
@@ -339,6 +341,8 @@ func (value *Server) buildHandler() {
 	mux.Handle("POST /internal/v1/delivery", value.node(http.HandlerFunc(value.recordDelivery)))
 
 	mux.Handle("GET /api/v1/overview", value.admin(http.HandlerFunc(value.overview)))
+	mux.Handle("GET /api/v1/telemetry", value.admin(http.HandlerFunc(value.telemetry)))
+	mux.Handle("POST /api/v1/telemetry/aggregate", value.admin(http.HandlerFunc(value.aggregateTelemetry)))
 	value.caseRoutes(mux)
 	value.regressionRoutes(mux)
 	value.caseAssignmentRoutes(mux)

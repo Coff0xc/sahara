@@ -51,13 +51,20 @@ func (value *Engine) Interact(ctx context.Context, obs model.Observation, source
 // InteractWithNarrative returns eligibility from the policy that was read in
 // the ingest transaction. Provider work starts only after that commit.
 func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observation, sourceRef string, enabled bool) (reply model.Reply, narrate bool, err error) {
+	reply, narrate, _, err = value.InteractDelivery(ctx, obs, sourceRef, enabled)
+	return reply, narrate, err
+}
+
+// InteractDelivery reports replay from the same transaction as admission.
+// Only use the replay flag on success.
+func (value *Engine) InteractDelivery(ctx context.Context, obs model.Observation, sourceRef string, enabled bool) (reply model.Reply, narrate, replayed bool, err error) {
 	if err := obs.Validate(); err != nil {
-		return model.Reply{}, false, err
+		return model.Reply{}, false, false, err
 	}
 	passiveHTTP := obs.Passive
 	fingerprintJSON, err := canonical.Marshal(obs)
 	if err != nil {
-		return model.Reply{}, false, err
+		return model.Reply{}, false, false, err
 	}
 	fingerprintHash := sha256.Sum256(fingerprintJSON)
 	fingerprint := hex.EncodeToString(fingerprintHash[:])
@@ -93,6 +100,7 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 			return ErrConflict
 		}
 		if existing := admission.Previous; existing != nil {
+			replayed = true
 			if existing.SensorID != obs.SensorID || existing.SessionKey != obs.SessionKey {
 				return ErrConflict
 			}
@@ -512,7 +520,7 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 		}
 		return nil
 	})
-	return reply, narrate, err
+	return reply, narrate, replayed, err
 }
 
 func responseFor(obs model.Observation, session store.Session, adaptive, challenge bool, scene persona.Persona) model.Reply {
