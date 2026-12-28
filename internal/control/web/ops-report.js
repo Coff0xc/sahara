@@ -90,6 +90,7 @@ async function loadAgentQuarantine(sharedHealth) {
 }
 
 function clearOpsReport() {
+  telemetry.clear();
   clearAgentQuarantine();
   ++protocolView.generation;
   clearTimeout(protocolView.timer);
@@ -648,6 +649,7 @@ async function downloadOpsReport(format) {
 }
 
 async function loadOpsReport() {
+  $("ops-telemetry").hidden = !siteAdministrator();
   const token = state.token;
   if (!opsReportActive(opsReportView.generation, token)) return;
   if (!$("ops-report-zone")) opsReportFilters();

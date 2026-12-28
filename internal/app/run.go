@@ -242,7 +242,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara site-autostart plan|status|enable|remove --site DIR [--confirm] [--json]  (current user only)\n"+
 		"  sahara status-template [--sample | --sample-v2 | --file ABS_PATH]\n"+
 		"  sahara source-indicators --state-dir DIR --file ABS_PATH --sha256 DIGEST\n"+
-		"  sahara quarantine init|import|verify|list|show|review|hold|unhold|expire [options] (see quarantine --help)\n"+
+		"  sahara quarantine init|import|verify|list|show|review|analysis|hold|unhold|expire [options] (see quarantine --help)\n"+
 		"  sahara study-baseline example|register|predict|score [options] (see study-baseline --help)\n"+
 		"  sahara start --site DIR [--restart-limit 0..5 [--recover-wal]]\n"+
 		"  sahara sites-status --config FILE.sites.json [--json] [--html NEW.html]\n"+
@@ -366,9 +366,11 @@ func writeUsage(writer io.Writer) {
 		"  sahara control-recovery-verify --database DB\n"+
 		"  sahara verify-report REPORT.json\n"+
 		"  sahara case-key --private FILE --public FILE\n"+
-		"  sahara case-verify --public FILE CASE.json\n"+
+		"  sahara case-verify --public FILE [--coverage] CASE.json\n"+
+		"  sahara case-verify --public FILE --manifest FILE [--sign-seed FILE [--sources FILE]] [--attachment FILE ...] CASE.json ...\n"+
 		"  sahara case-compare --public FILE.pub [--json] [--html NEW.case-compare.html] [--language zh|en] LEFT.json RIGHT.json\n"+
 		"  sahara defense-review plan|audit|verify|queue\n"+
+		"  sahara defense-review verify-regression --case FILE --case-public FILE --report FILE\n"+
 		"  sahara terminal-health [--check-banner] [--host 127.0.0.1] [--port PORT]\n"+
 		"  sahara health --url URL\n"+
 		"  sahara version [--json]\n")

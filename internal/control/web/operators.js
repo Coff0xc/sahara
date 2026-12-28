@@ -6,19 +6,20 @@ const operatorRoles = {
   administrator: { title: "组织管理员", tabs: [
     "overview", "alerts", "sessions", "workflow", "aidecoy", "case-queue", "event-search",
     "nodes", "scenarios", "operations", "policy", "sources", "agents", "audit",
-    "ops-report", "queue-review", "operators"
+    "ops-report", "queue-review", "operators", "defense"
   ] },
-  analyst:   { title: "调查员", tabs: ["alerts", "sessions", "workflow", "case-queue", "event-search"] },
+  analyst:   { title: "调查员", tabs: ["alerts", "sessions", "workflow", "case-queue", "event-search", "defense"] },
   evidence:  { title: "证据员", tabs: ["sessions", "workflow", "aidecoy", "agents", "evidence-access"] },
-  auditor:   { title: "审计员", tabs: ["audit", "operators", "ops-report", "queue-review"] },
+  auditor:   { title: "审计员", tabs: ["audit", "operators", "ops-report", "queue-review", "defense"] },
   publisher: { title: "发布员", tabs: ["scenarios"] },
-  approver:  { title: "审批员", tabs: ["approvals", "queue-review"] }
+  approver:  { title: "审批员", tabs: ["approvals", "queue-review", "defense"] }
 };
 const accountStatus = { active: "有效", suspended: "已停用", expired: "已到期", revoked: "已撤销", not_yet_valid: "尚未生效" };
 const accountChanges = { create: "创建", rotate: "轮换密钥和口令", enroll: "登记组织账号", renew: "续期组织授权", role: "变更角色", suspend: "停用", resume: "恢复使用", revoke: "撤销" };
-Object.assign(workspaceTitles, { operators: "人员权限", approvals: "待我审批", "case-queue": "案件队列", "evidence-access": "取证申请" });
+Object.assign(workspaceTitles, { defense: "防御验证", operators: "人员权限", approvals: "待我审批", "case-queue": "案件队列", "evidence-access": "取证申请" });
 Object.assign(workspaceTitles, { "event-search": "事件检索", "ops-report": "运营报告", "queue-review": "死信复核" });
 Object.assign(workspaceDescriptions, {
+  defense: "比较固定业务任务的权限与完成情况。离线结果、发布登记和现场复核分别记录。",
   "event-search": "按关键词、时间和来源筛选脱敏事件，定位相关会话。",
   "ops-report": "按站点时区选择天数或完整日、周、月。核对上期变化与缺失数据，下载中文或英文报告。",
   "queue-review": "按当前权限分开核对死信、隔离和待发记录。仅在打开、翻页或手动刷新时读取本中心。",
@@ -179,6 +180,7 @@ function resetOperatorView() {
   $("operator-logins").close();
   clearLoginList();
   state.requireEvidenceApproval = false;
+  if (typeof defense !== "undefined") defense.clear();
   if (typeof clearCaseQueue === "function") clearCaseQueue();
   if (typeof clearEventSearch === "function") clearEventSearch();
   if (typeof clearOpsReport === "function") clearOpsReport();

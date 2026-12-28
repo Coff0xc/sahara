@@ -191,6 +191,7 @@ $("logout").addEventListener("click", () => {
 });
 async function openTab(tab, {workflowSession = "", overview, deliveryStatus = "", deliveryCursors, eventID = ""} = {}) {
   if (!operatorTabAllowed(tab)) return;
+  if (state.tab === "defense" && tab !== "defense") defense.clear();
   if (state.tab === "queue-review" && tab !== "queue-review") queueReview.clear();
   if (state.tab === "case-queue" && tab !== "case-queue") clearCaseQueue();
   if (state.tab === "operations" && tab !== "operations") clearNotificationForm();
@@ -222,6 +223,7 @@ async function openTab(tab, {workflowSession = "", overview, deliveryStatus = ""
   $("page-title").textContent = title; $("crumb").textContent = title; $("notice").hidden = true;
   $("page-description").textContent = workspaceDescriptions[tab];
   document.title = `Sahara · ${title}`;
+  if (tab === "defense") return defense.load();
   if (tab === "queue-review") return queueReview.load();
   if (tab === "case-queue") {
     await loadCaseQueue().catch(error => notify(error.message, true));
@@ -793,6 +795,7 @@ async function refresh() {
   if (!state.token || state.refreshing) return;
   state.refreshing = true;
   try {
+    if (state.tab === "defense") return await defense.load();
     if (state.tab === "overview") {
       try {
         const data = await overviewSnapshot();

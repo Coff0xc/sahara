@@ -20,8 +20,8 @@ async def verify(url: str, password: str, keys: list[str]) -> None:
             page.on("response", lambda r: errors.append((r.status,r.url)) if r.status >= 400 and "/api/" in r.url else None)
             await page.goto(url)
             for key, tabs in zip(keys, [
-                ["audit", "operators", "ops-report", "queue-review"], ["alerts", "sessions", "workflow", "case-queue", "event-search"],
-                ["sessions", "workflow", "aidecoy", "agents", "evidence-access"], ["approvals", "queue-review"], ["scenarios"]
+                ["audit", "operators", "ops-report", "queue-review", "defense"], ["alerts", "sessions", "workflow", "case-queue", "event-search", "defense"],
+                ["sessions", "workflow", "aidecoy", "agents", "evidence-access"], ["approvals", "queue-review", "defense"], ["scenarios"]
             ], strict=True):
                 await page.locator("#token").fill(key)
                 await page.locator("#operator-password").fill(password)
