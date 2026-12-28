@@ -74,6 +74,7 @@ func TestDeviceHandoffLoopbackClients(t *testing.T) {
 
 func TestDeviceHandoffTLSLoopbackClients(t *testing.T) {
 	testDeviceClients(t, true, goDeviceClients)
+	t.Logf("Go net/http %s SSH and HTTPS MCP device handoff 2025-11-25", runtime.Version())
 }
 
 type clientObservations struct{ HTTP, SSH, MCP string }

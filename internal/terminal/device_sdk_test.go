@@ -34,7 +34,8 @@ func TestDeviceHandoffPythonClients(t *testing.T) {
 }
 
 func TestDeviceHandoffTLSPythonClients(t *testing.T) {
-	testDevicePython(t, true)
+	result := testDevicePython(t, true)
+	t.Logf("Python httpx %s Paramiko %s mcp %s HTTPS device handoff %s", result.HTTPX, result.Paramiko, result.MCP, deviceMCPVersion)
 }
 
 func testDevicePython(t *testing.T, https bool) deviceSDKResult {
