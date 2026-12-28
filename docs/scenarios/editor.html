@@ -1,0 +1,1234 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'; style-src 'sha256-kNO4hjkFOXBj2F2TR4a+YOx67+8pvW8QX0HgxRirJh8='; script-src 'sha256-6jwCGG1A/W/qu/XDG13Ry4bvip7UztKqRMzHvF4YM6E='">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Sahara · 离线场景编辑器</title>
+<style>
+:root{color-scheme:light;--bg:#f1f5f6;--ink:#153338;--muted:#526970;--line:#d5e2e2;--accent:#057566;--soft:#e4f5ee;--amber:#884808;--sand:#fff5df;--red:#9c3530;--rose:#fff1ed}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
+h1,h2,h3,p,pre,ul,ol{margin:0}
+h1{font-size:clamp(22px,3vw,29px);line-height:1.4;letter-spacing:.01em}
+h2{font-size:19px;line-height:1.45}
+h3{font-size:16px}
+small,.note,summary{font-size:13px;color:var(--muted)}
+b,strong,label{font-weight:600}
+code,pre,.mono{font:13px/1.55 ui-monospace,Consolas,monospace}
+button,input,select{font:inherit;min-width:0;max-width:100%;border-radius:8px;border:1px solid #b6cccc;background:white;color:var(--ink);min-height:40px;padding:7px 11px}
+button,summary,select,input[type=checkbox]{cursor:pointer}
+button{font-weight:600;font-size:14px;transition:background .12s}
+button:disabled{cursor:default;opacity:.55}
+button:hover:not(:disabled),.choice:hover{background:#edfaf6;border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:white}
+button.primary:hover:not(:disabled){background:#045c50}
+button.quiet{border-color:transparent;background:transparent;color:var(--accent)}
+button.danger{color:var(--red)}
+:focus-visible{outline:3px solid #de8d28;outline-offset:2px}
+[hidden]{display:none!important}
+.wrap{width:min(1260px,94%);margin:auto}
+header{background:#10373b;color:white}
+header .wrap,.row,.actions,.spread,nav,.choices,.identity,.keyline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+header .wrap,.spread{justify-content:space-between}
+header .wrap{padding:16px 0}
+.identity{letter-spacing:.02em;font-size:17px}
+.identity svg{width:34px;height:34px}
+.identity span{font-size:13px;color:#b7e5d8;border-left:1px solid #537173;padding-left:14px}
+header button{border-color:#97b5b5;color:white;background:transparent}
+header button.primary{background:#b6f3d5;color:#10373b;border-color:#b6f3d5}
+header button:hover:not(:disabled),header button.primary:hover:not(:disabled){background:white;color:var(--ink)}
+.intro{padding:24px 0 17px}
+.intro p{margin-top:4px}
+.actions{gap:8px}
+nav{gap:4px;border-bottom:1px solid #cbdadb;margin-bottom:18px}
+nav button{border:0;background:transparent;border-bottom:3px solid transparent;border-radius:8px 8px 0 0;color:var(--muted);padding:11px 16px}
+nav button[aria-current=page]{background:#fff;color:var(--accent);border-color:var(--accent)}
+nav button span,.eyebrow{font:600 12px/1.5 ui-monospace,Consolas,monospace;letter-spacing:.08em}
+nav button span{margin-right:7px;opacity:.75}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(275px,28%);gap:18px;align-items:start}
+.stack,.box,.grid,.field,.card,.list,.lines{display:grid;min-width:0;gap:14px;align-content:start}
+.stack{gap:18px}
+.box{background:white;border:1px solid var(--line);border-radius:15px;padding:20px;box-shadow:0 2px 3px #10373b04}
+.grid{grid-template-columns:repeat(auto-fit,minmax(min(222px,100%),1fr))}
+.card{background:#fafcfc;border:1px solid var(--line);border-radius:10px;padding:14px;align-content:space-between;gap:10px}
+.line{padding-top:14px;border-top:1px solid var(--line)}
+.field{gap:5px;font-size:14px;color:#375359;min-width:0}
+.field input,.field select{width:100%;font-weight:400}
+input[type=checkbox]{margin:0;width:18px;height:18px;min-height:0;accent-color:var(--accent);flex:none}
+.choice{display:flex;gap:8px;align-items:center;background:white;border:1px solid var(--line);padding:9px 10px;border-radius:8px;cursor:pointer;font-size:14px}
+.choice:has(:checked){background:var(--soft);border-color:#a0d7c4;color:#075849}
+.choices{gap:7px}
+.badge,.tag{border-radius:7px;padding:4px 9px;display:inline-block;background:var(--soft);color:#096452;font-size:13px}
+.tag{font:12px/1.55 ui-monospace,Consolas,monospace;background:#e9f0f3;color:#365762}
+.warn,.bad,.ok,.hint{padding:11px 14px;border-radius:9px;font-size:14px}
+.warn{background:var(--sand);color:var(--amber)}
+.bad{background:var(--rose);color:var(--red)}
+.ok{background:var(--soft);color:#095946}
+.hint{background:#edf3f7;color:#334f62}
+#notice:not(:empty){margin-bottom:16px}
+#notice:empty{display:none}
+#review{background:#10373b;color:white;border-color:transparent}
+#review .note,#review small,#review .eyebrow{color:#b8ded6}
+#review .line{border-color:#416467}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 8px}
+.stats strong{font-size:24px;line-height:1.2;display:block}
+.keyline{align-items:flex-start;gap:7px}
+.keyline b{font-size:13px;background:#edf3f7;padding:2px 6px;border-radius:6px}
+.keyline code{flex:1;min-width:0;padding-top:2px}
+.map{display:grid;align-items:stretch;grid-template-columns:minmax(0,1fr) 67px minmax(0,1fr) 67px minmax(0,1fr);background-color:#f3f8f7;background-image:radial-gradient(#ccdddd 1px,transparent 1px);background-size:13px 13px;padding:23px 14px;border-radius:13px}
+.vertex{background:white;min-width:0;padding:14px;box-shadow:0 3px 10px #04251e08;border:1px solid #badad3;border-radius:10px}
+.vertex.middle{border:1px solid #5ab8a0;background:#effcf6}
+.vertex .eyebrow{color:var(--accent)}
+.vertex strong,.vertex code{display:block;margin-top:6px}
+.edge{display:grid;text-align:center;align-content:center;color:var(--accent);font-weight:600;font-size:13px}
+.edge b{display:block;font-size:24px;line-height:1.1}
+.missing{color:var(--red)}
+.daygrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(90px,100%),1fr));gap:6px}
+.daygrid button{padding:9px 4px;text-align:center;display:grid;gap:2px;border-color:var(--line);min-height:72px}
+.daygrid span{font-size:13px}
+.daygrid button[aria-pressed=true]{background:var(--accent);color:white}
+.daygrid .hold{color:var(--amber);background:var(--sand)}
+.events{list-style:none;padding:0}
+.events li{display:grid;grid-template-columns:65px minmax(0,1fr);gap:4px;padding:9px 0;align-items:baseline}
+.events li+li,.entry+.entry{border-top:1px solid var(--line)}
+.events strong{font:600 14px ui-monospace,Consolas,monospace;color:var(--accent)}
+.events code{display:block;color:var(--muted)}
+.list{gap:0}
+.entry{padding:10px 0}
+.entry .row{flex:1}
+.entry code{min-width:0;flex:1}
+.entry button{min-height:36px}
+summary{color:var(--accent);font-weight:600;padding:4px 0}
+ul,ol{padding-left:1.35em}
+pre{max-height:360px;overflow:auto;white-space:pre-wrap;background:#f2f6f7;padding:14px;border-radius:9px;margin-top:6px}
+dialog{border:1px solid var(--line);border-radius:17px;width:min(520px,94vw);padding:21px;color:var(--ink)}
+dialog::backdrop{background:#0a242799}
+footer{padding:24px 0 30px}
+@media(max-width:1010px){main{grid-template-columns:minmax(0,1fr)}aside{grid-template-columns:repeat(auto-fit,minmax(min(274px,100%),1fr))}.daygrid{grid-template-columns:repeat(auto-fit,minmax(80px,1fr))}}
+@media(max-width:725px){.box{padding:15px}.map{grid-template-columns:minmax(0,1fr);padding:14px}.edge{display:flex;align-items:center;justify-content:center;gap:9px;min-height:40px}.edge b{transform:rotate(90deg)}.vertex{padding:11px}.vertex strong,.vertex code{margin-top:2px}.intro{padding-top:17px}nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));border:0;gap:6px;margin-bottom:12px}nav button{border-radius:8px;background:#e4edee;padding:8px 2px}nav button span{display:none}header .wrap{padding:12px 0}.entry .row{flex-basis:100%}.identity span{padding-left:8px}.actions{gap:6px}.wrap{width:94%}.stack{gap:12px}.grid{gap:10px}}
+@media(max-width:420px){button,input,select{min-height:43px}.entry .row{display:grid;gap:3px}.entry .row>span{justify-self:start}.intro .actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:100%}#examples{grid-column:1/-1}.box{padding:13px}input,select{font-size:16px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="identity">
+      <svg viewBox="0 0 38 38" aria-hidden="true"><path d="M5 26 14 8 21 20 26 12 35 29H6M9 20H28" fill="none" stroke="#b6f3d5" stroke-width="2.7" stroke-linejoin="round"/><circle cx="14" cy="8" r="3.5" fill="#b6f3d5"/></svg>
+      <strong>Sahara</strong><span>离线场景编辑器</span>
+    </div>
+    <div class="actions">
+      <button id="open">导入 JSON</button>
+      <input hidden id="file" type="file" accept=".json,application/json">
+      <button class="primary" id="export">核对与导出 ↗</button>
+    </div>
+  </div>
+</header>
+<div class="wrap">
+  <div class="spread intro">
+    <div><h1 id="title"></h1><p class="note" id="subtitle"></p></div>
+    <div class="actions">
+      <select id="examples" aria-label="载入一组合成样例">
+        <option value="">载入样例…</option>
+        <option value="device-handoff">设备交接</option>
+        <option value="artifact-search">制品检索</option>
+        <option value="data-catalog">数据目录</option>
+      </select>
+      <button id="undo">↶ 撤销</button>
+      <button id="redo">↷ 重做</button>
+    </div>
+  </div>
+  <nav aria-label="编辑步骤">
+    <button data-step="flow"><span>01</span>工作流</button>
+    <button data-step="calendar"><span>02</span>企业日历</button>
+    <button data-step="records"><span>03</span>资源角色</button>
+    <button data-step="edges"><span>04</span>依赖授权</button>
+    <button data-step="check"><span>05</span>核对导出</button>
+  </nav>
+  <div role="status" aria-live="polite" id="notice"></div>
+  <main>
+    <section id="panel" class="stack" aria-label="编辑区"></section>
+    <aside class="stack" aria-label="草稿概览">
+      <div class="box" id="review"></div>
+      <div class="box" id="checks" aria-live="polite"></div>
+      <div class="box">
+        <h3>仅限合成资料</h3>
+        <p class="note">不填真实人名、组织、主机或密钥。这里的角色仅影响模拟业务，不授予系统权限。</p>
+        <p class="note">编辑只在当前页面内存中进行。刷新或关闭前，请下载两份所需的源文件。</p>
+      </div>
+    </aside>
+  </main>
+  <footer class="note">Sahara · 企业日历 v1 / 资产关系 v1 · 不连接控制中心，不签发或发布场景。最终结果以本机编译器为准。</footer>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<script>
+"use strict";
+const EXAMPLES = {
+  "device-handoff": {
+    "version": 1,
+    "site": "workshop",
+    "organization": "合成检修站",
+    "industry": "manufacturing",
+    "size": "small",
+    "region": "local",
+    "language": "zh-CN",
+    "template": "device-handoff",
+    "seed": 1,
+    "start_date": "2027-03-12",
+    "time_zone": "America/New_York",
+    "business_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ],
+    "schedule_days": 1,
+    "snapshot_minutes": 5,
+    "max_events": 84,
+    "placement_until": "2027-04-11T04:00:00Z",
+    "rolling": true
+  },
+  "device-inventory": {
+    "version": 1,
+    "site": "workshop",
+    "revision": 1,
+    "workflow": {
+      "primary_asset": "asset-orders",
+      "upstream_data": "asset-reports",
+      "snapshot_asset": "asset-snapshot"
+    },
+    "assets": [
+      {
+        "id": "asset-orders",
+        "alias": "inspection-register",
+        "kind": "service"
+      },
+      {
+        "id": "asset-reports",
+        "alias": "inspection-records",
+        "kind": "data"
+      },
+      {
+        "id": "asset-snapshot",
+        "alias": "shift-copy",
+        "kind": "device"
+      }
+    ],
+    "roles": [
+      {
+        "id": "role-inspect",
+        "alias": "inspection-team",
+        "permissions": [
+          "read_metadata",
+          "preview_object"
+        ]
+      },
+      {
+        "id": "role-review",
+        "alias": "shift-review",
+        "permissions": [
+          "read_metadata",
+          "review_receipt"
+        ]
+      },
+      {
+        "id": "role-snapshot",
+        "alias": "snapshot-reader",
+        "permissions": [
+          "read_metadata"
+        ]
+      }
+    ],
+    "assignments": [
+      {
+        "asset": "asset-orders",
+        "role": "role-inspect"
+      },
+      {
+        "asset": "asset-orders",
+        "role": "role-review"
+      },
+      {
+        "asset": "asset-snapshot",
+        "role": "role-snapshot"
+      }
+    ],
+    "dependencies": [
+      {
+        "from": "asset-orders",
+        "to": "asset-reports",
+        "kind": "reads"
+      },
+      {
+        "from": "asset-snapshot",
+        "to": "asset-reports",
+        "kind": "backs_up"
+      }
+    ]
+  },
+  "artifact-search": {
+    "version": 1,
+    "site": "northwind",
+    "organization": "Northwind Software",
+    "industry": "software",
+    "size": "medium",
+    "region": "us-east",
+    "language": "en",
+    "template": "artifact-search",
+    "seed": 42,
+    "start_date": "2027-03-12",
+    "time_zone": "America/New_York",
+    "business_days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+    ],
+    "schedule_days": 7,
+    "snapshot_minutes": 6,
+    "max_events": 40,
+    "placement_until": "2027-03-19T04:00:00Z"
+  },
+  "inventory-r1": {
+    "version": 1,
+    "site": "Northwind",
+    "revision": 1,
+    "workflow": {
+      "primary_asset": "asset-release",
+      "upstream_data": "asset-index",
+      "snapshot_asset": "asset-backup"
+    },
+    "assets": [
+      {
+        "id": "Asset-Backup",
+        "alias": "backup-device",
+        "kind": "device"
+      },
+      {
+        "id": "asset-release",
+        "alias": "artifact-repository",
+        "kind": "service"
+      },
+      {
+        "id": "asset-index",
+        "alias": "release-index",
+        "kind": "data"
+      }
+    ],
+    "roles": [
+      {
+        "id": "role-review",
+        "alias": "release-review",
+        "permissions": [
+          "review_receipt",
+          "read_metadata",
+          "preview_object"
+        ]
+      },
+      {
+        "id": "role-backup",
+        "alias": "backup-inspection",
+        "permissions": [
+          "preview_object",
+          "read_metadata"
+        ]
+      }
+    ],
+    "assignments": [
+      {
+        "asset": "asset-release",
+        "role": "role-review"
+      },
+      {
+        "asset": "asset-backup",
+        "role": "role-backup"
+      }
+    ],
+    "dependencies": [
+      {
+        "from": "asset-release",
+        "to": "asset-index",
+        "kind": "reads"
+      },
+      {
+        "from": "asset-backup",
+        "to": "asset-index",
+        "kind": "backs_up"
+      }
+    ]
+  },
+  "data-catalog": {
+    "version": 1,
+    "site": "orchid",
+    "organization": "兰庭软件",
+    "industry": "software",
+    "size": "large",
+    "region": "ap-east",
+    "language": "zh-CN",
+    "template": "data-catalog",
+    "seed": 12391,
+    "start_date": "2027-03-12",
+    "time_zone": "Asia/Shanghai",
+    "business_days": [
+      "tue",
+      "wed",
+      "thu",
+      "fri",
+      "sat"
+    ],
+    "schedule_days": 7,
+    "snapshot_minutes": 6,
+    "max_events": 40,
+    "placement_until": "2027-03-18T16:00:00Z"
+  }
+};
+const TEMPLATES = {"device-handoff":"设备交接","artifact-search":"制品检索","data-catalog":"数据目录"};
+const KINDS = {service:"服务",data:"数据",device:"设备",project:"项目"};
+const PERMS = {read_metadata:"读取元数据",preview_object:"预览对象",review_receipt:"复核回执"};
+const LINKS = {reads:"读取",backs_up:"备份",calls:"调用"};
+const DAYS = {sun:"周日",mon:"周一",tue:"周二",wed:"周三",thu:"周四",fri:"周五",sat:"周六"};
+const BIND = {primary_asset:"业务主体",upstream_data:"上游数据",snapshot_asset:"快照设备"};
+const LIMIT = {assets:64,roles:32,assignments:128,dependencies:128};
+const DAY = 86400000;
+const $ = id => document.getElementById(id);
+const clone = value => structuredClone(value);
+const has = (o,k) => Object.hasOwn(o,k);
+const json = x => JSON.stringify(x,null,2)+"\n";
+const bytes = s => new TextEncoder().encode(s).length;
+const unique = a => new Set(a).size===a.length;
+const text = v => typeof v==="string";
+const fail = message => {throw new RangeError(message)};
+function check(ok,message){if(!ok)fail(message)}
+function object(o,required,optional=[]){
+  check(o && typeof o==="object" && !Array.isArray(o) &&
+    required.every(k=>has(o,k)) && Object.keys(o).every(k=>required.includes(k)||optional.includes(k)),
+    "字段缺失或未知。只接受企业日历和资产关系源文件，不导入场景规格、密钥或发布包。");
+}
+function range(x,lo,hi,label){
+  check(Number.isSafeInteger(x)&&x>=lo&&x<=hi,label+"应为 "+lo+"–"+hi+" 的整数。");
+}
+function token(x){
+  check(text(x)&&/^[\t\n\v\f\r a-zA-Z0-9_-]+$/.test(x),"关系标识必须是合成的 ASCII 代号。");
+  return x.trim().toLowerCase();
+}
+function validID(x,len){
+  return x.length<=len && /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/.test(x);
+}
+function catalog(raw,site){
+  const doc=clone(raw);
+  object(doc,["version","site","revision","assets","roles","assignments","dependencies"],["workflow"]);
+  doc.site=token(doc.site);
+  check(doc.version===1 && doc.site===site && validID(site,32) && !site.includes("_"),
+    "关系文件应为 v1，站点须与当前企业日历一致。请先载入对应日历。");
+  range(doc.revision,1,1000000,"清单修订号");
+  for(const k of Object.keys(LIMIT)){
+    check(Array.isArray(doc[k])&&doc[k].length<=LIMIT[k],"资源、角色、授权、依赖必须为数组，上限依次为 64、32、128、128。");
+  }
+  check(doc.assets.length>0,"关系清单至少需要一项资源。");
+  const assets=new Map(),roles=new Set();
+  for(const k of ["assets","roles"]){
+    const isAsset=k==="assets",aliases=new Set(),prefix=isAsset?"asset-":"role-";
+    const ids=isAsset?assets:roles;
+    for(const item of doc[k]){
+      object(item,["id","alias",isAsset?"kind":"permissions"]);
+      item.id=token(item.id);
+      item.alias=token(item.alias);
+      check(validID(item.id,40)&&item.id.startsWith(prefix)&&!ids.has(item.id),
+        "ID 以 "+prefix+" 开头，最长 40 字符，同类内不能重复。");
+      check(validID(item.alias,48)&&!aliases.has(item.alias),"别名应为有效代号，最长 48 字符，同类内不能重复。");
+      aliases.add(item.alias);
+      if(isAsset){
+        item.kind=token(item.kind);
+        check(has(KINDS,item.kind),"资源类型不受支持。");
+        assets.set(item.id,item.kind);
+      }else{
+        check(Array.isArray(item.permissions)&&item.permissions.length>0&&item.permissions.length<=3,"每个角色需有 1–3 项权限。");
+        item.permissions=item.permissions.map(token);
+        check(unique(item.permissions)&&item.permissions.every(p=>has(PERMS,p)),"权限不能重复或超出三项模拟权限。");
+        roles.add(item.id);
+      }
+    }
+  }
+  const assigned=new Set(),edges=new Set();
+  for(const a of doc.assignments){
+    object(a,["asset","role"]);
+    a.asset=token(a.asset);a.role=token(a.role);
+    const key=a.asset+"/"+a.role;
+    check(assets.has(a.asset)&&roles.has(a.role)&&!assigned.has(key),"授权重复，或引用了不存在的资源或角色。");
+    assigned.add(key);
+  }
+  for(const d of doc.dependencies){
+    object(d,["from","to","kind"]);
+    d.from=token(d.from);d.to=token(d.to);d.kind=token(d.kind);
+    const key=d.from+"/"+d.to+"/"+d.kind;
+    check(assets.has(d.from)&&assets.has(d.to)&&d.from!==d.to&&has(LINKS,d.kind)&&!edges.has(key),
+      "依赖重复、自指、类型无效或引用了不存在的资源。");
+    edges.add(key);
+  }
+  if(has(doc,"workflow")){
+    const w=doc.workflow;
+    object(w,Object.keys(BIND));
+    for(const key of Object.keys(BIND))w[key]=token(w[key]);
+    check(w.primary_asset!==w.upstream_data && ["service","data","project"].includes(assets.get(w.primary_asset))
+      && assets.get(w.upstream_data)==="data" && assets.get(w.snapshot_asset)==="device",
+      "工作流需要业务主体、独立的上游数据及快照设备。请先调整工作流绑定或解除对该资源的引用。");
+  }
+  return doc;
+}
+function iso(ms){return new Date(ms).toISOString().replace(".000Z","Z")}
+function weekday(ms){return Object.keys(DAYS)[new Date(ms).getUTCDay()]}
+function wallClock(zone){
+  check(text(zone)&&zone.length<=64&&/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/.test(zone)&&zone!=="Local",
+    "请输入明确的 IANA 时区，如 Asia/Shanghai 或 UTC。");
+  let fmt;
+  try{fmt=new Intl.DateTimeFormat("en-US",{timeZone:zone,hourCycle:"h23",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",second:"numeric"})}
+  catch{fail("当前浏览器无法识别时区，请核对 IANA 名称与大小写。")}
+  function local(u){
+    const p=Object.fromEntries(fmt.formatToParts(u).map(x=>[x.type,x.value]));
+    return Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second);
+  }
+  return wall=>{
+    let u=wall;
+    for(let i=0;i<5;i++){
+      const delta=wall-local(u);
+      if(!delta){
+        // A fallback can give two UTC instants the same local label. Probe
+        // the neighboring offsets rather than silently choosing one.
+        for(const neighbor of [u-DAY,u+DAY]){
+          const other=wall-(local(neighbor)-neighbor);
+          check(other===u||local(other)!==wall,"该时区的当地时间存在重叠，无法唯一预览。请换日期并用编译器核对。");
+        }
+        return u;
+      }
+      u+=delta;
+    }
+    fail("该时区发生跳时，无法解析日历边界。请换日期并用编译器核对。");
+  };
+}
+function calendar(c){
+  object(c,["version","site","organization","industry","size","region","language","template","seed","start_date",
+    "time_zone","business_days","schedule_days","snapshot_minutes","max_events","placement_until"],["rolling"]);
+  check(c.version===1 && text(c.site) && validID(c.site,32) && !c.site.includes("_"),
+    "企业日历须为 v1。站点用 1–32 位小写字母、数字及单个连字符，首位为字母。");
+  check(text(c.organization)&&/^\p{L}[\p{L}\p{M}\p{N} _-]{0,47}$/u.test(c.organization),"合成企业名须以字母或汉字开头，最多 48 字符。");
+  check([c.region,c.industry].every(s=>text(s)&&/^[a-z][a-z0-9_-]{0,31}$/.test(s)),"行业和区域代号用 1–32 位小写字母、数字、短横线、下划线，首位为字母。");
+  check(["small","medium","large"].includes(c.size)&&["zh-CN","en"].includes(c.language)
+    &&text(c.template)&&has(TEMPLATES,c.template)&&(!has(c,"rolling")||typeof c.rolling==="boolean"),
+    "规模、语言、业务模板或滚动选项不受支持。");
+  range(c.seed,0,Number.MAX_SAFE_INTEGER,"种子");
+  range(c.schedule_days,1,14,"日历天数");
+  range(c.snapshot_minutes,2,15,"快照间隔");
+  range(c.max_events,1,87,"事件预算");
+  const days=c.business_days;
+  check(Array.isArray(days)&&days.length>=1&&days.length<=7&&unique(days)&&days.every(d=>text(d)&&has(DAYS,d)),"请选择至少一个工作日，不能重复。");
+  const start=Date.parse(c.start_date+"T00:00:00Z");
+  check(text(c.start_date)&&/^20[2-9]\d-\d\d-\d\d$/.test(c.start_date)&&Number.isFinite(start)&&iso(start).slice(0,10)===c.start_date,"开始日期须为 2020–2099 年内的有效日期。");
+  check(days.includes(weekday(start)),"开始日期必须是选中的工作日。");
+  const utc=wallClock(c.time_zone);
+  const dates=Array.from({length:c.schedule_days},(_,i)=>{
+    const day=start+i*DAY;
+    // The compiler constructs calendar days from local midnight. Do not
+    // assume a skipped or repeated midnight is an ordinary working day.
+    utc(day);
+    return {day,offset:i,work:days.includes(weekday(day)),label:iso(day).slice(5,10),weekday:DAYS[weekday(day)]};
+  });
+  const end=utc(start+c.schedule_days*DAY),latest=new Date(end);
+  latest.setUTCFullYear(latest.getUTCFullYear()+1);
+  const until=Date.parse(c.placement_until);
+  check(text(c.placement_until)&&Number.isFinite(until)&&until%1000===0&&iso(until)===c.placement_until,
+    "到期时间使用 UTC 整秒格式，例如 2027-04-11T04:00:00Z。");
+  check(until>=end&&until<=latest.getTime(),"到期时间须在 "+iso(end)+" 至 "+iso(latest)+" 之间，含边界。");
+  const initial=c.template==="device-handoff"?0:3;
+  if(initial)utc(start-7*DAY);
+  const budget=initial+dates.filter(d=>d.work).length*6;
+  check(c.max_events>=budget,"初次合成需要 "+budget+" 个事件，请增加预算或缩短日历。");
+  return {dates,utc,end,until,budget,initial};
+}
+// Scan unconsumed JSON tokens so an escaped duplicate key or a rounded
+// number can never replace the operator's actual source value.
+function readSource(buffer){
+  let content,value;
+  try{
+    content=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(buffer);
+    value=JSON.parse(content);
+  }catch{fail("无法读取。请选择无 BOM 的 UTF-8 JSON 源文件。")}
+  const stack=[];
+  let prev;
+  for(const [token] of content.matchAll(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?|[{}\[\]:]/g)){
+    if(token==="{"||token==="["){
+      check(stack.length<5,"源文件嵌套层数超限。");
+      stack.push(new Set());
+    }else if(token==="}"||token==="]"){
+      stack.pop();
+    }else if(token===":"){
+      const key=JSON.parse(prev),keys=stack.at(-1);
+      check(!keys.has(key),"源文件存在重复字段。");
+      keys.add(key);
+    }else if(token[0]!=='"'){
+      check(/^\d+$/.test(token)&&Number.isSafeInteger(Number(token)),"源文件必须使用精确的非负十进制整数。");
+    }
+    prev=token;
+  }
+  check(value && typeof value==="object" && !Array.isArray(value),"请选择日历或关系清单对象。");
+  if(has(value,"template")){
+    check(buffer.byteLength<=8192,"企业日历超过 8 KiB。");
+    calendar(value);
+    return {calendar:value};
+  }
+  const inventory=catalog(value,model.calendar.site);
+  check(model.calendar.template!=="device-handoff"||inventory.workflow,"设备交接在导入清单时必须显式设置工作流绑定。");
+  check(bytes(json(inventory))<=65536,"关系清单规范化后超过 64 KiB。");
+  return {inventory};
+}
+const HOLDS={
+  upstream_read_missing:"主体未读取指定上游数据",
+  preview_permission_missing:"主体缺少元数据读取或预览权限",
+  backup_access_unavailable:"快照依赖或快照读取权限不完整",
+  review_permission_missing:"主体缺少回执复核权限",
+  independent_roles_missing:"巡检和复核需要两个独立授权的角色",
+  inspection_report_missing:"当日种子安排巡检报告缺失"
+};
+function access(inv,device){
+  if(!inv?.workflow)return null;
+  const w=inv.workflow;
+  const edge=(src,kind)=>inv.dependencies.some(e=>e.from===src&&e.kind===kind&&e.to===w.upstream_data);
+  const assigned=id=>inv.roles.filter(r=>inv.assignments.some(a=>a.role===r.id&&a.asset===id));
+  const can=(r,p)=>r.permissions.includes(p);
+  const primary=assigned(w.primary_asset),snapshot=assigned(w.snapshot_asset);
+  const read=r=>can(r,"read_metadata");
+  const upstream=edge(w.primary_asset,"reads"),backup=edge(w.snapshot_asset,"backs_up");
+  const permitted=primary.some(read)&&primary.some(r=>can(r,"preview_object"));
+  const readable=snapshot.some(read),receipt=primary.some(r=>can(r,"review_receipt"));
+  const inspectors=primary.filter(r=>read(r)&&can(r,"preview_object"));
+  const reviewers=primary.filter(r=>read(r)&&can(r,"review_receipt"));
+  const independent=inspectors.some(a=>reviewers.some(b=>b.id!==a.id));
+  let hold="";
+  if(!upstream)hold="upstream_read_missing";
+  else if(!permitted)hold="preview_permission_missing";
+  else if(!backup||!readable)hold="backup_access_unavailable";
+  else if(!receipt)hold="review_permission_missing";
+  else if(device&&!independent)hold="independent_roles_missing";
+  return {upstream,backup,primary,snapshot,inspectors,reviewers,readable,permitted,receipt,independent,hold};
+}
+function project(c,d,ordinal,a){
+  const events=[],device=c.template==="device-handoff";
+  let hold=a?.hold||"";
+  function add(minutes,name,kind){
+    const time=new Date(minutes*60000).toISOString().slice(11,16);
+    events.push({minutes,time,name,kind});
+  }
+  if(device){
+    const missing=hold==="upstream_read_missing"||(c.seed%5+ordinal)%5===0;
+    if(missing&&!hold)hold="inspection_report_missing";
+    add(480,"开始巡检","inspection_due");
+    add(525,missing?"报告缺失":"报告可查",missing?"inspection_missing":"inspection_ready");
+    add(540,hold?"交接暂缓":"开放交接",hold?"handoff_blocked":"handoff_open");
+    add(544,"等待复查","recheck_due");
+    add(600,hold?"复查未通过":"交接就绪",hold?"recheck_blocked":"handoff_ready");
+    add(727,hold?"交接超时":"交接关闭",hold?"handoff_overdue":"handoff_closed");
+  }else{
+    const ready=495+(c.seed%15+d.offset)%15,cat=c.template==="data-catalog";
+    add(420,"安排班次",cat?"catalog_shift_scheduled":"shift_scheduled");
+    if(a&&!a.upstream)add(ready,"依赖不可用","dependency_unavailable");
+    else add(ready,cat?"入库完成":"构建完成",cat?"ingest_succeeded":"build_succeeded");
+    if(!a){
+      add(540,"批准","approved");add(544,"临时撤回","withdrawn");add(600,"再次批准","reapproved");
+    }else if(!a.upstream||!a.permitted){
+      add(ready+30,"暂缓","held");
+    }else{
+      add(ready+30,"批准","approved");
+      if(hold==="backup_access_unavailable")add(ready+42,"快照不可用","snapshot_unavailable");
+      else if(hold)add(ready+42,"复核不可用","review_unavailable");
+      else{add(ready+42,"临时撤回","withdrawn");add(ready+87,"再次批准","reapproved")}
+    }
+    add(1080,"当日到期","expired");
+  }
+  return {events,hold};
+}
+function estimate(c,inv,plan){
+  const active=access(inv,c.template==="device-handoff");
+  let ordinal=0,total=plan.initial;
+  for(const d of plan.dates){
+    if(!d.work)continue;
+    Object.assign(d,project(c,d,ordinal++,active));
+    total+=d.events.length;
+    for(const e of d.events)e.utc=iso(plan.utc(d.day+e.minutes*60000));
+  }
+  return {...plan,total,active};
+}
+function review(data){
+  const c=data.calendar,inv=data.inventory;
+  const report={calendar:"",inventory:"",alerts:[],plan:null};
+  let plan;
+  try{
+    check(bytes(json(c))<=8192,"日历超过 8 KiB。");
+    plan=calendar(c);
+  }catch(e){report.calendar=message(e)}
+  if(inv){
+    try{
+      catalog(inv,c.site);
+      check(bytes(json(inv))<=65536,"关系清单导出将超过 64 KiB。");
+      check(c.template!=="device-handoff"||inv.workflow,"设备交接在导入清单时必须设置工作流绑定。");
+    }catch(e){report.inventory=message(e)}
+  }
+  if(!report.calendar&&!report.inventory){
+    try{report.plan=estimate(c,inv,plan)}
+    catch(e){report.calendar=message(e)}
+  }
+  if(inv?.revision>1)report.alerts.push("清单 r"+inv.revision+" 必须以同站、同场景、已获准的 r"+(inv.revision-1)+" 规格为基础。本页日历仅供对照，不随清单更新。");
+  if(inv&&!inv.workflow&&c.template!=="device-handoff")report.alerts.push("当前清单只留存关系，不参与业务判断。已有绑定的前版不能直接去掉绑定。");
+  if(report.plan){
+    const p=report.plan;
+    const reasons=new Set(p.dates.map(d=>d.hold).filter(Boolean));
+    for(const reason of reasons)report.alerts.push(HOLDS[reason]+" · "+reason);
+    const now=Date.now();
+    if(p.until<=now||p.until>now+365*DAY)report.alerts.push("本页日历到期时间不在当前时刻之后的 365 天内，可导出源文件。生成须以实际规格和编译时钟复核。");
+  }
+  return report;
+}
+function example(name){
+  const c=clone(EXAMPLES[name]);
+  const doc=clone(EXAMPLES[name==="device-handoff"?"device-inventory":"inventory-r1"]);
+  if(name==="data-catalog")doc.site=c.site; // Reuse only a synthetic, explicitly labelled graph.
+  return {calendar:c,inventory:catalog(doc,c.site)};
+}
+let model=example("device-handoff"),original=clone(model),tab="flow",selectedDay=0;
+let undo=[],redo=[],generation=0,lastEdit=null;
+function save(label=""){
+  if(!label||lastEdit!==label){
+    undo.push(clone(model));
+    if(undo.length>40)undo.shift();
+  }
+  lastEdit=label||null;
+  redo=[];generation++;
+  notice();
+}
+function restore(from,to){
+  if(!from.length)return;
+  to.push(clone(model));
+  model=from.pop();generation++;lastEdit=null;selectedDay=0;
+  notice("已还原草稿。核对基准仍为最近一次成功导入或载入的样例。");
+  render();
+}
+function changed(){
+  return json(model)!==json(original);
+}
+function message(e){return e instanceof RangeError?e.message:"文件或输入未通过本地检查。"}
+function node(tag,cls="",content=""){
+  const e=document.createElement(tag);
+  if(cls)e.className=cls;
+  if(content!=="")e.textContent=content;
+  return e;
+}
+function set(id,e){e.id=id;return e}
+function group(cls,...children){const item=node("div",cls);item.append(...children);return item}
+function note(s){return node("p","note",s)}
+function box(title,...children){return group("box",node("h2","",title),...children)}
+function badge(s){return node("span","badge",s)}
+function code(s){return node("code","",s)}
+function action(label,fn,cls="",id=""){
+  const b=node("button",cls,label);
+  b.type="button";b.addEventListener("click",fn);
+  if(id)b.id=id;
+  return b;
+}
+function go(label,step){return action(label,()=>navigate(step),"quiet")}
+function input(id,v,type="text",max=80){
+  const el=set(id,node("input"));
+  el.type=type;el.autocomplete="off";el.spellcheck=false;el.maxLength=Math.max(128,max+1);el.value=v; // Keep over-limit input invalid instead of silently accepting a truncated prefix.
+  return el;
+}
+function selector(id,options,value){
+  const el=set(id,node("select"));
+  for(const [k,s] of Object.entries(options))el.add(new Option(s,k));
+  if(value!==undefined)el.value=value;
+  return el;
+}
+function field(title,el){
+  const l=node("label","field",title);
+  l.append(el);
+  return l;
+}
+function choice(id,title,selected,fn){
+  const e=input(id,"","checkbox");
+  e.checked=selected;
+  if(fn)e.addEventListener("change",()=>fn(e.checked));
+  const label=node("label","choice");label.append(e,title);
+  return label;
+}
+function notice(message="",kind="hint"){
+  const e=$("notice");e.className=message?kind:"";e.textContent=message;
+}
+function alertAt(el,error){
+  el.className="bad";el.textContent=message(error);
+  el.scrollIntoView({block:"nearest"});
+}
+function feedback(){
+  const c=model.calendar,inv=model.inventory,r=review(model);
+  $("title").textContent=TEMPLATES[c.template]+" · "+(c.organization||"合成企业");
+  $("subtitle").textContent=(c.site||"站点待填")+"   /   "+(inv?"关系清单 r"+inv.revision:"仅企业日历")+"   /   "+(changed()?"已修改 · 仅当前页":"与载入内容一致");
+  $("undo").disabled=!undo.length;$("redo").disabled=!redo.length;
+  const stats=group("stats");
+  for(const [key,name] of Object.entries({assets:"项资源",roles:"个角色",assignments:"条授权",dependencies:"条依赖"})){
+    stats.append(group("",node("strong","",String(inv?.[key].length??0)),node("small","",name)));
+  }
+  const plan=r.plan;
+  const out=$("review");
+  out.replaceChildren(node("div","eyebrow","DRAFT  /  草稿清单"),stats,
+    group("line",node("h3","",plan?plan.total+" 个预计事件":"日历预估待核对"),
+    note(plan?"初次合成 "+plan.budget+" 个 · 预算 "+c.max_events+" 个":"请先处理下方输入提示。")));
+  const checks=$("checks");
+  checks.replaceChildren(node("h3","","本地预检"));
+  if(r.calendar)checks.append(node("p","bad",r.calendar),go("核对日历 →","calendar"));
+  if(r.inventory)checks.append(node("p","bad",r.inventory),go("核对绑定 →","flow"));
+  if(!r.calendar&&!r.inventory)checks.append(node("p","ok","源文件结构可导出 · 尚未编译"));
+  r.alerts.forEach(a=>checks.append(node("p","warn",a)));
+  checks.append(note("业务限制可以保留作合成情境。浏览器不核验历史、摘要、组合文件大小或真实审批。"));
+  return r;
+}
+function navigate(step){
+  tab=step;lastEdit=null;
+  notice();
+  render();
+  const target=document.querySelector("nav");
+  if(target.getBoundingClientRect().top<0)target.scrollIntoView({block:"start"});
+}
+function render(){
+  document.querySelectorAll("[data-step]").forEach(b=>{
+    if(b.dataset.step===tab)b.setAttribute("aria-current","page");
+    else b.removeAttribute("aria-current");
+  });
+  $("panel").replaceChildren();
+  const r=feedback();
+  ({flow:flowView,calendar:calendarView,records:recordsView,edges:edgesView,check:checkView})[tab](r);
+}
+function applyInventory(next){
+  const inv=catalog(next,model.calendar.site);
+  save();model.inventory=inv;
+  render();
+}
+function emptyState(){
+  const hint=node("div");
+  const add=action("新建清单",()=>{
+    try{applyInventory({version:1,site:model.calendar.site,revision:1,
+      assets:[{id:"asset-record",alias:"business-record",kind:"service"}],roles:[],assignments:[],dependencies:[]})}
+    catch(e){alertAt(hint,e)}
+  },"primary","create-inventory");
+  return box("当前仅有企业日历",note("可只用日历合成默认业务团队，也可导入同站点资产关系，或建立新的清单。"),
+    group("actions",add,action("导入关系文件",()=>$("file").click()),go("编辑日历 →","calendar")),hint);
+}
+function vertex(inv,id,caption,middle=false){
+  const a=inv.assets.find(x=>x.id===id);
+  return group("vertex"+(middle?" middle":""),
+    node("div","eyebrow",caption+" · "+KINDS[a.kind]),node("strong","",a.alias),code(id));
+}
+function connector(ready,label,direction){
+  return group(ready?"edge":"edge missing",node("span","",ready?label:label+"缺失"),node("b","",direction));
+}
+function names(roles){return roles.map(r=>r.id).join("、")||"未分配"}
+function showBinding(inv){
+  const panel=$("panel"),w=inv.workflow;
+  const choose=group("grid"),error=node("div"),values={};
+  for(const [k,title] of Object.entries(BIND)){
+    const options={"":"请选择资源"};
+    for(const a of inv.assets){
+      if(k==="upstream_data"?a.kind==="data":k==="snapshot_asset"?a.kind==="device":a.kind!=="device")options[a.id]=a.id+" · "+a.alias;
+    }
+    const fieldID="bind-"+k;
+    values[k]=selector(fieldID,options,w?.[k]||"");
+    choose.append(field(title,values[k]));
+  }
+  const buttons=group("actions",action(w?"更新绑定":"建立绑定",()=>{
+    const copy=clone(inv);
+    copy.workflow=Object.fromEntries(Object.entries(values).map(([k,v])=>[k,v.value]));
+    try{applyInventory(copy)}catch(e){alertAt(error,e)}
+  },"primary","bind"));
+  if(w&&model.calendar.template!=="device-handoff"){
+    buttons.append(action("解除绑定",()=>{
+      if(!confirm("仅适用于从未绑定过工作流的新清单。确认把当前草稿改为只记录来源吗？"))return;
+      const copy=clone(inv);delete copy.workflow;
+      try{applyInventory(copy)}catch(e){alertAt(error,e)}
+    },"danger","unbind"));
+  }
+  buttons.append(go("维护资源 →","records"));
+  panel.append(box("绑定工作流",note("选择三项不同的资源后点按钮应用。主体可为服务、项目或数据。旧版已有工作流时，下一版必须继续显式绑定。"),
+    choose,buttons,error));
+}
+function showTimeline(report){
+  const plan=report.plan,c=model.calendar;
+  const content=box("工作日预览");
+  if(!plan){
+    content.append(node("p","warn",report.calendar||report.inventory),go("调整企业日历 →","calendar"));
+    return content;
+  }
+  const dates=plan.dates;
+  if(!dates[selectedDay]?.work)selectedDay=0;
+  const current=dates[selectedDay];
+  content.append(note(c.time_zone+" 当地墙上时间 · "+(plan.initial?"另含开始前 7 天的 3 个引导事件":"仅含巡检日历")+
+    (c.rolling?" · 滚动部分不在下方展示":"")));
+  const strip=group("daygrid");
+  for(const d of dates){
+    const b=action("",()=>{selectedDay=d.offset;render();$("day-"+d.offset).focus({preventScroll:true})},d.hold?"hold":"","day-"+d.offset);
+    b.append(node("span","",d.label+" "+d.weekday),node("strong","",!d.work?"休息":d.hold?"有约束":d.events.length+" 项"));
+    b.disabled=!d.work;b.setAttribute("aria-pressed",String(selectedDay===d.offset));
+    strip.append(b);
+  }
+  content.append(strip);
+  if(current.hold)content.append(node("p","warn",HOLDS[current.hold]+" · "+current.hold));
+  const seq=set("timeline",node("ol","events"));
+  for(const e of current.events){
+    const line=node("li");
+    line.append(node("strong","",e.time),group("",node("b","",e.name),code(e.kind+" · "+e.utc)));
+    seq.append(line);
+  }
+  content.append(seq,note("日历截止 "+iso(plan.end)+"。当日事件按浏览器时区规则估算，编译器的时区库及版本校验决定最终历史。"),
+    go("修改时间与预算 →","calendar"));
+  return content;
+}
+function flowView(report){
+  const inv=model.inventory,panel=$("panel"),device=model.calendar.template==="device-handoff";
+  if(!inv){panel.append(emptyState(),showTimeline(report));return}
+  const w=inv.workflow,a=access(inv,device);
+  if(w){
+    const graph=group("map",vertex(inv,w.primary_asset,"主体"),connector(a.upstream,"读取","⟶"),
+      vertex(inv,w.upstream_data,"上游",true),connector(a.backup,"备份","⟵"),vertex(inv,w.snapshot_asset,"快照"));
+    const flow=box("业务关系",graph);
+    flow.append(note("箭头指向被依赖的数据。这里只展示决定工作流的两条关系，调用及其他依赖见「依赖授权」。"));
+    const key=(label,value)=>group("keyline",node("b","",label),code(value));
+    if(device){
+      flow.append(group("stack line",key("巡检候选",names(a.inspectors)),key("复核候选",names(a.reviewers)),
+        key("快照读取",names(a.snapshot.filter(r=>r.permissions.includes("read_metadata"))))),
+        note("巡检需读取元数据和预览，复核需读取元数据和复核回执。两个角色 ID 必须不同。"));
+    }else{
+      flow.append(key("主体角色",names(a.primary)),key("快照角色",names(a.snapshot)));
+    }
+    const hint=a.hold?HOLDS[a.hold]+" · "+a.hold:"当前绑定满足关系与权限条件，仍需核对工作日事件。";
+    flow.append(set("hold",node("p",a.hold?"warn":"ok",hint)),
+      group("actions",go("维护角色 →","records"),go("查看全部依赖与授权 →","edges")));
+    panel.append(flow);
+  }else panel.append(box("尚未绑定工作流",note(device?"设备交接必须绑定清单。":"当前清单只记录来源，日历使用默认团队。")));
+  showBinding(inv);
+  panel.append(showTimeline(report));
+}
+function calendarView(summary){
+  const c=model.calendar;
+  function update(k,value){
+    save("calendar-"+k);
+    c[k]=value;
+    if(k==="site"&&model.inventory)model.inventory.site=value;
+    if(k==="start_date")selectedDay=0;
+    const r=feedback();
+    $("calendar-check").replaceChildren(node("p",r.calendar?"bad":"hint",r.calendar||
+      (r.inventory||"预计日历截止 "+iso(r.plan.end)+"，初次合成需要 "+r.plan.budget+" 个事件。")));
+  }
+  const typed=(k,title,kind="text",max=80)=>{
+    const el=input("c-"+k,c[k],kind==="integer"?"text":kind,max);
+    if(kind==="integer")el.inputMode="numeric";
+    el.addEventListener("input",()=>{
+      const valid=kind==="integer"&&/^(0|[1-9]\d*)$/.test(el.value)&&Number.isSafeInteger(Number(el.value));
+      update(k,valid?Number(el.value):el.value);
+    });
+    return field(title,el);
+  };
+  const pick=(k,title,options)=>{
+    const el=selector("c-"+k,options,c[k]);
+    el.addEventListener("change",()=>update(k,el.value));
+    return field(title,el);
+  };
+  const calendarBox=box("合成企业",group("grid",
+    pick("template","业务模板",TEMPLATES),typed("site","合成站点代号 · 同步清单","text",32),
+    typed("organization","合成企业名","text",96),typed("industry","行业代号","text",32),
+    typed("region","区域代号","text",32),pick("size","企业规模",{small:"小型",medium:"中型",large:"大型"}),
+    pick("language","合成内容语言",{"zh-CN":"简体中文",en:"English"}),typed("seed","非负整数种子","integer",18)),
+    note("站点和模板决定场景身份。变更后请按新场景处理。上方「载入样例」将同时替换企业与关系。"));
+  const working=group("choices");
+  for(const key of ["mon","tue","wed","thu","fri","sat","sun"]){
+    working.append(choice("work-"+key,DAYS[key],c.business_days.includes(key),checked=>{
+      const days=new Set(c.business_days);
+      if(checked)days.add(key);else days.delete(key);
+      update("business_days",Object.keys(DAYS).filter(k=>days.has(k)));
+    }));
+  }
+  const suggest=action("从近期工作日开始",()=>{
+    try{
+      check(c.business_days.length,"请先选择工作日。");
+      range(c.schedule_days,1,14,"日历天数");
+      const utc=wallClock(c.time_zone);
+      let day=(Math.floor(Date.now()/DAY)+2)*DAY;
+      while(!c.business_days.includes(weekday(day)))day+=DAY;
+      const end=utc(day+c.schedule_days*DAY);
+      save();c.start_date=iso(day).slice(0,10);c.placement_until=iso(end+30*DAY);
+      selectedDay=0;render();
+      notice("已选择从 UTC 今日后第 2 天起的首个工作日。到期设为日历截止后 30 天，仍请核对预算和时区。");
+    }catch(e){alertAt($("calendar-check"),e)}
+  },"","recent");
+  const schedule=box("业务日历",group("grid",
+    typed("start_date","当地开始日期","date"),typed("time_zone","IANA 时区，如 Asia/Shanghai","text",64),
+    typed("schedule_days","连续自然日 · 1–14","integer",2),typed("snapshot_minutes","快照间隔 · 2–15 分钟","integer",2),
+    typed("max_events","事件预算 · 1–87","integer",2),typed("placement_until","到期时间 · UTC 整秒","text",26)),
+    node("h3","","工作日"),working,
+    choice("c-rolling","到期前继续投影后续班次",!!c.rolling,v=>update("rolling",v)),
+    note("开始当天必须上班。日期跨夏令时仍按当地班次计时。班次时刻由模板固定。到期时间须覆盖日历，最长至日历结束后一年。"),
+    set("calendar-check",group("",node("p",summary.calendar?"bad":"hint",summary.calendar||summary.inventory||
+      "预计日历截止 "+iso(summary.plan.end)+"，初次合成需要 "+summary.plan.budget+" 个事件。"))),
+    group("actions",suggest,go("查看工作流与当日事件 →","flow")));
+  $("panel").append(calendarBox,schedule);
+}
+function editEntry(groupKey,index=-1){
+  const inv=model.inventory,isAsset=groupKey==="assets",item=inv[groupKey][index];
+  const dlg=$("dialog"),title=(item?"编辑":"添加")+(isAsset?"资源":"角色");
+  const id=input("item-id",item?.id||(isAsset?"asset-":"role-"),"text",40);
+  const alias=input("item-alias",item?.alias||"","text",48);
+  const values=selector("item-kind",KINDS,item?.kind);
+  const perms=group("choices");
+  if(!isAsset)for(const [k,p] of Object.entries(PERMS)){
+    perms.append(choice("allow-"+k,p,item?item.permissions.includes(k):k==="read_metadata"));
+  }
+  const warning=node("div");
+  const form=group("stack",set("dialog-title",node("h2","",title)),field("ID · 自动更新草稿内的引用",id),
+    field("合成别名",alias),note("ID 与别名使用字母开头的 ASCII 代号，可含数字、单个连字符或下划线。保存时英文统一为小写。"),
+    isAsset?field("资源类型",values):perms,warning);
+  function commit(){
+    try{
+      const copy=clone(inv),row={id:token(id.value),alias:token(alias.value)};
+      if(isAsset)row.kind=values.value;
+      else row.permissions=Object.keys(PERMS).filter(k=>$("allow-"+k).checked);
+      if(item){
+        copy[groupKey][index]=row;
+        const rename=(obj,key)=>{if(obj[key]===item.id)obj[key]=row.id};
+        for(const a of copy.assignments)rename(a,isAsset?"asset":"role");
+        if(isAsset){
+          for(const d of copy.dependencies){rename(d,"from");rename(d,"to")}
+          if(copy.workflow)for(const k of Object.keys(BIND))rename(copy.workflow,k);
+        }
+      }else copy[groupKey].push(row);
+      applyInventory(copy);dlg.close();
+    }catch(e){alertAt(warning,e)}
+  }
+  form.append(group("actions",action("保存修改",commit,"primary","item-save"),
+    action("取消",()=>dlg.close(),"","item-cancel")));
+  dlg.replaceChildren(form);dlg.showModal();id.focus();
+}
+function removeEntry(groupKey,index,error){
+  const inv=model.inventory,isAsset=groupKey==="assets",item=inv[groupKey][index];
+  try{
+    const used=inv.assignments.some(a=>(isAsset?a.asset:a.role)===item.id) ||
+      isAsset&&(inv.dependencies.some(d=>d.from===item.id||d.to===item.id)||Object.values(inv.workflow||{}).includes(item.id));
+    check(!used,"仍有绑定、授权或依赖引用此项。请先在工作流及依赖授权中明确调整。");
+    const copy=clone(inv);copy[groupKey].splice(index,1);
+    applyInventory(copy);
+  }catch(e){alertAt(error,e)}
+}
+function recordsView(){
+  const inv=model.inventory,panel=$("panel");
+  if(!inv){panel.append(emptyState());return}
+  const notices=node("div");
+  const revision=input("revision",inv.revision,"text",7);
+  revision.inputMode="numeric";
+  const setRevision=action("更新修订号",()=>{
+    try{
+      check(/^[1-9]\d*$/.test(revision.value),"修订号须为正整数。");
+      applyInventory({...inv,revision:Number(revision.value)});
+    }catch(e){alertAt(notices,e)}
+  },"","set-revision");
+  panel.append(box("资产关系清单",group("actions",field("清单修订号 · 当前 r"+inv.revision,revision),setRevision),
+    note("首次从 1 开始，以后每次加 1。清单修订与场景规格修订分别由编译器核实。改值后点「更新修订号」。"),notices));
+  for(const key of ["assets","roles"]){
+    const isAsset=key==="assets",label=isAsset?"资源":"角色";
+    const add=action("＋ 添加"+label,()=>editEntry(key),"primary","add-"+key);
+    add.disabled=inv[key].length>=LIMIT[key];
+    const grid=group("grid");
+    const section=group("box",group("spread",node("h2","",label+" · "+inv[key].length+" / "+LIMIT[key]),add),grid);
+    if(!inv[key].length)section.append(note("尚无角色。可添加角色，再到依赖授权页指定可访问的资源。"));
+    inv[key].forEach((item,i)=>{
+      const warning=node("div");
+      const roles=inv.assignments.filter(a=>(isAsset?a.asset:a.role)===item.id).map(a=>isAsset?a.role:a.asset);
+      const titles=group("row");
+      if(isAsset)titles.append(badge(KINDS[item.kind]));
+      else item.permissions.forEach(p=>titles.append(badge(PERMS[p])));
+      const card=set("item-"+item.id,group("card",group("",node("h3","",item.alias),code(item.id)),
+        titles,note((isAsset?"已授权角色":"授权资源")+" · "+(roles.join("、")||"无")),warning,
+        group("actions",action("编辑",()=>editEntry(key,i),"","edit-"+item.id),
+          action("移除",()=>removeEntry(key,i,warning),"danger","remove-"+item.id))));
+      grid.append(card);
+    });
+    panel.append(section);
+  }
+  const discard=action("移出整份清单",()=>{
+    if(!confirm("仅在当前草稿中移出清单，保留企业日历。已获准的场景不能用此操作删去历史。继续吗？"))return;
+    save();model.inventory=null;render();
+  },"danger","drop-inventory");
+  panel.append(group("box",group("spread",go("配置依赖和授权 →","edges"),discard)));
+}
+function edgesView(){
+  const inv=model.inventory,panel=$("panel");
+  if(!inv){panel.append(emptyState());return}
+  const byID=rows=>Object.fromEntries(rows.map(row=>[row.id,row.id+" · "+row.alias]));
+  const assets=byID(inv.assets),roles=byID(inv.roles);
+  for(const key of ["dependencies","assignments"]){
+    const dep=key==="dependencies",name=dep?"依赖":"授权",rows=inv[key],addError=node("div");
+    const from=selector(key+"-from",assets);
+    const kind=selector(key+"-kind",LINKS);
+    const to=selector(key+"-to",dep?assets:roles);
+    if(dep&&inv.assets.length>1)to.selectedIndex=1;
+    const controls=group("grid",field(dep?"发起资源":"授权资源",from));
+    if(dep)controls.append(field("依赖类型",kind));
+    controls.append(field(dep?"目标资源":"关联角色",to));
+    const list=group("list");
+    function add(){
+      const copy=clone(inv);
+      copy[key].push(dep?{from:from.value,to:to.value,kind:kind.value}:{asset:from.value,role:to.value});
+      try{
+        applyInventory(copy);
+        $("add-"+key).scrollIntoView({block:"nearest"});
+      }catch(e){alertAt(addError,e)}
+    }
+    const button=action("添加"+name,add,"primary","add-"+key);
+    button.disabled=rows.length>=LIMIT[key]||(dep?inv.assets.length<2:!inv.roles.length);
+    const section=box(name+" · "+rows.length+" / "+LIMIT[key],
+      note(dep?"按发起资源 → 目标资源记录。工作流使用「主体读取上游」与「快照设备备份上游」，「调用」只保留关系。":
+        "模拟角色只对被分配的资源生效。移除授权后，相关业务可能保持暂缓。"),
+      controls,group("actions",button,go("维护资源角色 →","records")),addError,list);
+    rows.forEach((e,i)=>{
+      const del=action("移除",()=>{
+        const copy=clone(inv);copy[key].splice(i,1);
+        try{applyInventory(copy)}catch(error){alertAt(addError,error)}
+      },"danger","delete-"+key+"-"+i);
+      const left=dep?e.from:e.asset,right=dep?e.to:e.role;
+      del.setAttribute("aria-label","移除"+left+" 至 "+right+" 的"+name);
+      list.append(group("entry spread",group("row",code(left),badge((dep?LINKS[e.kind]:"授权")+" →"),code(right)),del));
+    });
+    if(!rows.length)list.append(note("暂无"+name+"。"));
+    panel.append(section);
+  }
+  panel.append(group("actions",go("返回工作流预览 →","flow")));
+}
+function changedItems(){
+  const result=[];
+  const add=s=>result.push(s);
+  const before=original.calendar,after=model.calendar;
+  for(const k of new Set([...Object.keys(before),...Object.keys(after)])){
+    if(json(before[k])!==json(after[k]))add(k+" · "+String(before[k]??"未设置")+" → "+String(after[k]??"未设置"));
+  }
+  const a=original.inventory,b=model.inventory;
+  if(!a||!b){
+    if(a!==b)add(b?"已新建关系清单":"当前草稿已移出关系清单");
+    return result;
+  }
+  if(a.site!==b.site)add("清单站点 · "+a.site+" → "+b.site);
+  if(a.revision!==b.revision)add("清单修订 · r"+a.revision+" → r"+b.revision);
+  for(const [key,name] of Object.entries(BIND)){
+    if(a.workflow?.[key]!==b.workflow?.[key])add(name+" · "+(a.workflow?.[key]||"无")+" → "+(b.workflow?.[key]||"无"));
+  }
+  for(const key of ["assets","roles","assignments","dependencies"]){
+    const refs=rows=>new Map(rows.map(item=>[item.id||(item.asset?item.asset+" 授权 "+item.role:item.from+" "+LINKS[item.kind]+" "+item.to),item]));
+    const prev=refs(a[key]),next=refs(b[key]);
+    for(const [id,row] of prev){
+      if(!next.has(id))add("移出 · "+id);
+      else if(json(row)!==json(next.get(id))){
+        const desc=r=>r.alias+" / "+(r.kind||r.permissions.join("、"));
+        add("更新 · "+id+" · "+desc(row)+" → "+desc(next.get(id)));
+      }
+    }
+    for(const id of next.keys())if(!prev.has(id))add("加入 · "+id);
+  }
+  return result;
+}
+function download(key){
+  const r=review(model),item=model[key];
+  if(!item||r.calendar||key==="inventory"&&r.inventory){notice("请先解决对应源文件的输入问题。","bad");render();return}
+  const suffix=Date.now()+"-"+crypto.getRandomValues(new Uint32Array(1))[0].toString(16);
+  const filename=(key==="calendar"?"enterprise-":"inventory-r"+item.revision+"-")+suffix+".json";
+  const href=URL.createObjectURL(new Blob([json(item)],{type:"application/json;charset=utf-8"}));
+  const link=node("a");link.href=href;link.download=filename;
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(href),30000);
+  notice("已向浏览器请求下载新副本。请确认本地文件后再离开。","ok");
+}
+function checkView(report){
+  const panel=$("panel"),inv=model.inventory;
+  const changes=changedItems(),list=node("ul","note");
+  for(const s of changes)list.append(node("li","",s));
+  panel.append(box("核对当前草稿",note("与最近载入的合成样例或成功导入后的草稿比较，仅供编辑核对。不能代替与获准版本的编译器对照。"),
+    changes.length?list:note("未发现字段变化。")));
+  for(const key of ["calendar","inventory"]){
+    const item=model[key];if(!item)continue;
+    const cal=key==="calendar",err=report.calendar||(!cal&&report.inventory);
+    const btn=action(cal?"下载企业日历":"下载关系清单",()=>download(key),"primary","download-"+key);
+    btn.disabled=!!err;
+    const content=group("box",group("spread",node("h2","",cal?"企业日历 · v1":"关系清单 · r"+item.revision),btn));
+    if(err)content.append(node("p","bad",err));
+    else{
+      const source=json(item),details=node("details");
+      details.append(node("summary","","预览 JSON · "+bytes(source)+" 字节"),set("preview-"+key,node("pre","",source)));
+      content.append(details);
+    }
+    if(!cal&&inv.revision>1)content.append(node("p","warn","必须单独取得已获准的前版完整规格。当前日历不会自动合并到前版。"));
+    panel.append(content);
+  }
+  const steps=node("ol","lines");
+  function step(t){steps.append(node("li","",t))}
+  if(!inv||inv.revision===1)step("用 scenario synthesize 将日历转换为初始规格，然后用 scenario preview 复核。");
+  else step("用 scenario preview 核对同站点、同场景、上一个已获准清单的完整规格。不能用新合成的初始规格替换。");
+  if(inv){
+    step("用 world preview 核对站点与清单关系，人工核对规范化清单、差异和摘要。");
+    step("确认后在本机用 world import 绑定核准的摘要。用 world diff 对照前后规格，再运行 scenario preview。");
+  }
+  step("检查日期、业务限制与规格大小。确需生成时，在私有新目录使用 scenario generate 和 scenario-verify。生成包含凭据，禁止导入本页。");
+  panel.append(box("下一步 · 在本机独立验证",steps,note("本页不计算审批摘要，不运行命令。参见同目录 README.zh-CN.md 中的按步核验说明。")));
+}
+async function importFile(){
+  const file=$("file").files[0];$("file").value="";
+  if(!file)return;
+  const ticket=++generation;
+  try{
+    check(file.size>0&&file.size<=65536,"请选择非空且不超过 64 KiB 的源文件。");
+    const buffer=await file.arrayBuffer();
+    if(ticket!==generation)return;
+    check(buffer.byteLength===file.size,"读取期间文件发生变化，请重试。");
+    const result=readSource(buffer);
+    let next=clone(model),info="";
+    if(result.calendar){
+      const c=result.calendar;
+      const foreign=c.site!==model.calendar.site||c.template!==model.calendar.template;
+      next.calendar=c;
+      if(foreign&&model.inventory){
+        if(!confirm("企业站点或模板不同。导入日历会移出当前草稿中的关系清单，随后请导入匹配的清单。继续吗？")){
+          notice("已取消导入，当前草稿保持不变。");return;
+        }
+        next.inventory=null;
+      }else if(!confirm("用该日历替换当前企业参数，保留同站点同模板关系。继续吗？")){
+        notice("已取消导入，当前草稿保持不变。");return;
+      }
+      info="已导入企业日历。"+(next.inventory?"请复核保留的清单是否适用。":"请按需导入同站点关系清单。");
+    }else{
+      next.inventory=result.inventory;
+      if(!confirm("用文件中的关系清单替换当前清单，保留企业日历。继续吗？")){
+        notice("已取消导入，当前草稿保持不变。");return;
+      }
+      info="已导入关系清单，英文标识按小写规范化。请核对站点、日历、修订与绑定。";
+    }
+    save();model=next;original=clone(model);selectedDay=0;navigate("flow");
+    notice(info,"ok");
+  }catch(e){if(ticket===generation)notice("导入未完成。"+message(e),"bad")}
+}
+document.querySelectorAll("[data-step]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.step)));
+$("open").onclick=()=>$("file").click();
+$("file").onchange=importFile;
+$("export").onclick=()=>navigate("check");
+$("undo").onclick=()=>restore(undo,redo);
+$("redo").onclick=()=>restore(redo,undo);
+$("examples").onchange=e=>{
+  const key=e.target.value;e.target.value="";
+  if(!has(TEMPLATES,key)||!confirm("替换当前草稿中的企业日历和关系清单？可撤销，不会修改原文件。"))return;
+  save();model=example(key);original=clone(model);selectedDay=0;
+  navigate("flow");
+  notice(key==="data-catalog"?"数据目录配用改编自制品检索 r1 的合成关系，站点已调整为 orchid。":"已载入本地合成样例。");
+};
+render();
+</script>
+</body>
+</html>
