@@ -27,7 +27,7 @@ func TestNormalObservationsThroughRealAdapter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inventory.DistinctRegistered != 32 || len(inventory.Domains) != 8 {
+	if inventory.DistinctRegistered != study.BenchmarkCatalogTarget || len(inventory.Domains) != 8 {
 		t.Fatalf("unexpected catalog: %+v", inventory)
 	}
 	provision, err := db.CreateTrial(t.Context(), trial.CreateInput{HarnessID: study.NormalTaskCatalogRevision, EvidenceSource: trialprotocol.SourceFrameworkCallback, ExpectedBoundary: study.NormalTaskCatalogRevision + ":" + plan.PlanSHA256 + ":read-ticket:1", Endpoint: server.URL})

@@ -6,7 +6,7 @@
 #defense-filter { width: 100%; margin: 10px 0; }
 .defense-item { display: grid; gap: 4px; text-align: left; padding: 14px; overflow-wrap: anywhere; }
 .defense-item .badge { justify-self: start; }
-.defense-item[aria-current] { background: #eff8fc; border-color: var(--blue); }
+.defense-item[aria-current] { background: var(--control); border-color: var(--blue); }
 #defense-detail p, #defense-status { overflow-wrap: anywhere; margin-bottom: 10px; }
 #defense-detail summary { cursor: pointer; padding: 12px 0; color: var(--blue); font-weight: 600; }
 #defense-detail h3 { margin-top: 18px; }

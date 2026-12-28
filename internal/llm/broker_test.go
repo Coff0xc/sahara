@@ -14,6 +14,21 @@ import (
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
+func TestProviderPriceKeepsExplicitUnits(t *testing.T) {
+	for body, expected := range map[string]string{
+		`{"usage":{"cost":0.000001230,"currency":"USD"}}`:   "0.000001230 USD",
+		`{"usage":{"cost":0,"currency":"CNY"}}`:             "0 CNY",
+		`{"usage":{"cost":1}}`:                              "",
+		`{"usage":{"cost":-3,"currency":"USD"}}`:            "",
+		`{"usage":{"cost":1,"cost":2,"currency":"USD"}}`:    "",
+		`{"usage":{"cost":"private","currency":"private"}}`: "",
+	} {
+		if got := providerPrice([]byte(body)); got != expected {
+			t.Errorf("%s: got %q, want %q", body, got, expected)
+		}
+	}
+}
+
 func TestProviderEnvelopeBudgetAndRestart(t *testing.T) {
 	calls := 0
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

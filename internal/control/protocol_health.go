@@ -168,6 +168,12 @@ func appendProtocolMetrics(lines []string, health *healthReadings) []string {
 			}
 			expose(service.Protocol, service.Enabled, features, service.VisitCounts)
 		}
+		for _, local := range h.LocalModels {
+			expose(local.Protocol, local.Enabled, []string{"loopback", "read_only"}, func(emit func(string, uint64)) {
+				emit("served", local.Served)
+				emit("rejected", local.Rejected)
+			})
+		}
 	}
 	return lines
 }

@@ -37,7 +37,11 @@ type heartbeatInput struct {
 func (value *Server) interact(writer http.ResponseWriter, request *http.Request) {
 	var observation model.Observation
 	receipt := ingressReceipt{state: refusedIngress}
-	defer func() { value.telemetryMeter.record(receipt) }()
+	defer func() {
+		if value.telemetryMeter.record(receipt) {
+			value.tryFlushIngress()
+		}
+	}()
 	if !api.DecodeJSON(writer, request, &observation, api.MaxEventBody) {
 		return
 	}
@@ -271,6 +275,7 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 		ack := map[string]any{"status": "ok", "listener_traffic_version": 1, "policy_receipt_version": 1}
 		if role == "http" {
 			ack["protocol_health_version"] = 1
+			ack["local_models_version"] = 1
 		}
 		if value.Config.PilotCounters {
 			ack["pilot_counters_version"] = 1

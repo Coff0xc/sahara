@@ -129,6 +129,7 @@ type Store struct {
 	summary          summaryCache
 	writeMu          sync.Mutex
 	regressionsReady atomic.Bool
+	ingressReady     atomic.Bool
 	lockWaitNanos    atomic.Uint64
 	beginWaitNanos   atomic.Uint64
 	writeStarts      atomic.Uint64

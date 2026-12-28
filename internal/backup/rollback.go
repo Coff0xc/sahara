@@ -194,7 +194,7 @@ func checkRollbackTables(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		switch name {
-		case "center_counts", "center_event_hours", "center_overview_signals", "siem_stream", "siem_offsets",
+		case "ingress_batches", "center_counts", "center_event_hours", "center_overview_signals", "siem_stream", "siem_offsets",
 			"notification_groups", "notification_rate", "notification_counters", "notification_latency",
 			"credential_links", "credential_gaps", "recovery_pair", "workflow_revision":
 		case "workflow_handoff_revocations", "investigation_cases", "investigation_case_reviews",

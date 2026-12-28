@@ -100,12 +100,13 @@ func CompileEnterprise(input EnterpriseInput) (*Enterprise, error) {
 // CompileEnterpriseForInventory applies only the frozen synthetic workflow
 // graph. Older inventories have no workflow binding and keep their calendar.
 func CompileEnterpriseForInventory(input EnterpriseInput, inventory *world.Frozen) (*Enterprise, error) {
+	domain, known := FindDomain(input.Template)
 	if input.Version != EnterpriseVersion ||
 		!syntheticSite.MatchString(input.Site) || !safeLabel.MatchString(input.Organization) ||
 		!safeName.MatchString(input.Industry) || !safeName.MatchString(input.Region) ||
 		!slices.Contains([]string{"small", "medium", "large"}, input.Size) ||
 		!slices.Contains([]string{"en", "zh-CN"}, input.Language) ||
-		!slices.Contains([]string{"artifact-search", "data-catalog", DeviceHandoff}, input.Template) {
+		!known {
 		return nil, errors.New("invalid synthetic enterprise identity, template, or locale")
 	}
 	if input.ScheduleDays < 1 || input.ScheduleDays > 14 ||
@@ -166,12 +167,12 @@ func CompileEnterpriseForInventory(input EnterpriseInput, inventory *world.Froze
 	if input.Rolling {
 		enterprise.HistoryEnd = input.PlacementUntil
 	}
-	if input.Template == DeviceHandoff {
-		if inventory != nil && state == nil {
-			return nil, errors.New("device handoff requires a workflow binding for an imported inventory")
+	if domain.Reviewer != "" {
+		if inventory != nil && (state == nil || (input.Template != DeviceHandoff && enterprise.reviewBlock(state) != "")) {
+			return nil, errors.New("review requires an authorized inventory workflow binding")
 		}
 		enterprise.Device = "unit-" + identifier[:8]
-		enterprise.Groups = []string{"inspection-team", "shift-review"}
+		enterprise.Groups = []string{domain.Group, domain.Reviewer}
 	}
 	revision := 0
 	appendEvent := func(at time.Time, kind string, edition int, changesObject bool, reason string) {
@@ -199,10 +200,7 @@ func CompileEnterpriseForInventory(input EnterpriseInput, inventory *world.Froze
 	at := func(day time.Time, hour, minute int) time.Time {
 		return time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, location)
 	}
-	prepare, failure, success := "shift_scheduled", "build_failed", "build_succeeded"
-	if input.Template == "data-catalog" {
-		prepare, failure, success = "catalog_shift_scheduled", "ingest_failed", "ingest_succeeded"
-	}
+	prepare, failure, success := domain.Scheduled, domain.Failed, domain.Ready
 	edition := 42
 	if input.Template == DeviceHandoff {
 		edition = 1
@@ -303,12 +301,10 @@ func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int
 		if view.InventoryAccess != nil {
 			view.PreviousRevisionEvent = previous
 		}
-		record := BusinessRecord{Project: e.Project, OwnerGroup: "artifact-maintainers", Edition: event.Edition,
-			Permission: "preview_only", Location: fmt.Sprintf("releases/%d/manifest.json", event.Edition)}
-		if e.Input.Template == "data-catalog" {
-			record.OwnerGroup = "catalog-maintainers"
-			record.Location = fmt.Sprintf("catalog/%d/dictionary.json", event.Edition)
-		} else if e.Input.Template == DeviceHandoff {
+		domain, _ := FindDomain(e.Input.Template)
+		record := BusinessRecord{Project: e.Project, OwnerGroup: domain.Group, Edition: event.Edition,
+			Permission: "preview_only", Location: fmt.Sprintf("%s/%d/%s", domain.Folder, event.Edition, domain.File)}
+		if e.Input.Template == DeviceHandoff {
 			if view.Status == "unavailable" {
 				return view, event.Revision
 			}

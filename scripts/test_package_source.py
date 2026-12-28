@@ -262,8 +262,11 @@ class PackageSourceTests(unittest.TestCase):
 
     def test_offline_study_embeds_only_public_fixtures(self):
         accepted = {"eval/study/main.go", "eval/study/attribution.md", *packager.STUDY_FILES}
+        self.assertIn("eval/study/testdata/association-input.json", accepted)
+        self.assertIn("eval/study/testdata/association-truth.json", accepted)
         excluded = {
             "eval/study/participants.jsonl", "eval/study/testdata/attribution/notes.json",
+            "eval/study/testdata/association-private.json",
             "eval/study/testdata/private/plan.json", "eval/study/extra/debug.go",
             "eval/recovery/field-report.md", "eval/recovery/pins.json", "eval/other/tool.go",
         }
@@ -318,6 +321,8 @@ class PackageSourceTests(unittest.TestCase):
             self.assertNotIn("eval/agent-lab/results/private.jsonl", names)
             self.assertNotIn("docs/evidence/operations.json", names)
             for name in ("LEGAL.md", "SECURITY.md", "docs/status-template-v2/editor.html",
+                         *packager.SWARM_EXAMPLES, *packager.SWARM_RESULTS,
+                         *(f"docs/{n}.zh-CN.md" for n in packager.SWARM_GUIDES),
                          "internal/app/wizardweb/install.html", "internal/app/wizardweb/install_browser.py",
                          "docs/wizard-install.zh-CN.md",
                          "docs/directory-review.schema.json", "docs/directory-review.zh-CN.md",

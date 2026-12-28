@@ -5,7 +5,14 @@ from playwright.sync_api import expect, sync_playwright
 
 base = input().strip()
 template = input().strip()
-title = {"data-catalog": "数据目录复核", "device-handoff": "设备检修交接"}[template]
+title = {
+    "artifact-search": "构建制品复核",
+    "data-catalog": "数据目录复核",
+    "device-handoff": "设备检修交接",
+    "purchase-review": "采购订单复核",
+    "shipment-review": "配送批次复核",
+    "training-review": "培训计划复核",
+}[template]
 assert base.startswith("http://127.0.0.1:")
 
 with sync_playwright() as p:
@@ -21,8 +28,8 @@ with sync_playwright() as p:
         expect(page.locator("h1")).to_have_text(title)
         expect(page.locator("li")).to_have_count(5)
         expect(page.locator("script,form,input,iframe")).to_have_count(0)
-        for width in [1440, 390, 320]:
-            page.set_viewport_size({"width": width, "height": 840})
+        for width, height in [(375,812), (390,844), (768,1024), (1366,768), (1440,900), (1920,1080), (320,840)]:
+            page.set_viewport_size({"width": width, "height": height})
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             expect(page.locator("main")).to_have_css("max-width", "760px")
         page.get_by_role("link", name="刷新状态").click()

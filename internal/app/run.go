@@ -259,6 +259,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara report [--site DIR | --state-dir DIR] --directory DIR [--timezone Asia/Shanghai] [--end YYYY-MM-DD] [--days 7] [--format both|json|html] [--interval 24h]\n"+
 		"  sahara report (--site DIR | --state-dir DIR) --directory DIR --timezone ZONE --period day|week|month [--week-start WEEKDAY (required for week)] [--period-start YYYY-MM-DD | --follow] [--format both|json|html]\n"+
 		"  sahara report verify [--site DIR | --state-dir DIR] --directory REPORT_DIR\n"+
+		"  sahara analytics sites --source DIR --trust TRUST_FILE [--postgres-sql NEW.sql]\n"+
 		"  sahara analytics plan --source ECS_DIR --store DIR [--from-page N --through-page N]\n"+
 		"  sahara analytics ingest --source ECS_DIR --store DIR --from-page N --through-page N --approve-sha256 HEX\n"+
 		"  sahara analytics status --store DIR\n"+
@@ -661,6 +662,13 @@ func serveSensor(ctx context.Context, cfg config.Config, address string) error {
 	}
 	runtime.LureReport = lures.Report
 	runtime.ProtocolServices = lures.ProtocolServices
+	stopLocal, err := runtime.StartLocalModels(runCtx, cancel)
+	if err != nil {
+		_ = lures.Close()
+		_ = runtime.Close()
+		return err
+	}
+	defer stopLocal()
 	runtime.WorkflowBuild = control.Version
 	done := runtime.Start(runCtx)
 	defer func() {

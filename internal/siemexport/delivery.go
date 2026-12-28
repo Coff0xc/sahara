@@ -159,7 +159,7 @@ func safeReason(reason string) bool {
 	case "request_error", "ack_unavailable", "transport_unknown", "ack_authorization", "authorization",
 		"refused", "invalid_receipt", "ack_pending", "hec_ack", "rate_limited", "hec_no_ack",
 		"hec_accepted", "bulk_index", "shard_failure", "bulk_rejected", "bulk_busy",
-		"ack_unresolved", "retry_exhausted", "interrupted", "operator_received", "operator_retry":
+		"ack_unresolved", "ack_reused", "retry_exhausted", "interrupted", "operator_received", "operator_retry":
 		return true
 	}
 	return false

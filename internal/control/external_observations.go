@@ -147,7 +147,7 @@ func (s *Server) externalReference(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) externalImport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	q, ok := externalQuery(r, "source", "authorization", "approved")
+	q, ok := externalQuery(r, "source", "authorization", "approved", "format")
 	if !ok || q.Get("approved") != "true" {
 		s.externalError(w, siemimport.ErrInput)
 		return
@@ -157,12 +157,22 @@ func (s *Server) externalImport(w http.ResponseWriter, r *http.Request) {
 		s.externalError(w, siemimport.ErrInput)
 		return
 	}
+	if format := q.Get("format"); format != "" {
+		raw, err = siemimport.NormalizeProjection(bytes.NewReader(raw), format, q.Get("source"), q.Get("authorization"))
+		if err != nil {
+			s.externalError(w, err)
+			return
+		}
+	}
 	b, err := siemimport.Decode(bytes.NewReader(raw), q.Get("source"), q.Get("authorization"))
 	if err != nil {
 		s.externalError(w, err)
 		return
 	}
 	detail := map[string]any{"source_id": b.Source, "authorization_id": b.Authorization, "first_sequence": b.First, "through_sequence": b.Through, "records": len(b.Events)}
+	if format := q.Get("format"); format != "" {
+		detail["projection"] = format
+	}
 	if err := s.externalAudit(r.Context(), "external_observation_import_requested", detail); err != nil {
 		s.storageError(w, err)
 		return

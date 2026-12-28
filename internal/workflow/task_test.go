@@ -86,6 +86,39 @@ func TestMissingOriginIsNotADirectEntry(t *testing.T) {
 	}
 }
 
+func TestUnresolvedParentsKeepEventsAndNeverConfirmHandoff(t *testing.T) {
+	events := []Event{{ID: "one", Session: "a", Protocol: "http", Action: job.Open}, {ID: "two", Session: "b", Protocol: "ssh", Action: job.Open}, {ID: "three", Session: "c", Protocol: "ssh", Action: job.Open, Signals: []string{job.SSHJoined}}}
+	edge := func(from, to string) Edge {
+		return Edge{Association: "verified_reference", OriginSession: from, DestinationSession: to}
+	}
+	for name, edges := range map[string][]Edge{
+		"missing":           {edge("removed", "c")},
+		"conflict":          {edge("a", "c"), edge("b", "c")},
+		"conflict reversed": {edge("b", "c"), edge("a", "c")},
+		"cycle":             {edge("b", "c"), edge("c", "b")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tasks := Build(events, edges, nil)
+			if len(tasks) != 3 || tasks[2].ID != "" {
+				t.Fatal(tasks)
+			}
+			for _, task := range tasks {
+				if len(task.Events) != 1 || task.Stages[Handoff] != "unknown" {
+					t.Fatal(task)
+				}
+				for _, e := range task.Edges {
+					if e.Association == "verified_reference" {
+						t.Fatal(e)
+					}
+				}
+			}
+			if edges[0].Association != "verified_reference" {
+				t.Fatal("mutated original evidence")
+			}
+		})
+	}
+}
+
 func TestDisplayedAndUnsampledRemainSeparateFromStop(t *testing.T) {
 	tasks := Build([]Event{
 		{ID: "published-link", Session: "displayed", Protocol: "http", Action: "entry_display", EvidenceSource: "probe_entry"},

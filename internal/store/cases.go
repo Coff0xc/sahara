@@ -442,7 +442,7 @@ func caseSnapshot(ctx context.Context, tx *sql.Tx, id string) (casework.Snapshot
 	return snapshot, nil
 }
 
-var caseScenarioVersion = regexp.MustCompile(`^(job-v1|(?:artifact-search|data-catalog)(?:-[0-9a-f]{12})?@[1-9][0-9]{0,8})$`)
+var caseScenarioVersion = regexp.MustCompile(`^(job-v1|(?:artifact-search|data-catalog|device-handoff|purchase-review|shipment-review|training-review)(?:-[0-9a-f]{12})?@[1-9][0-9]{0,8})$`)
 
 const caseFactQuery = `SELECT e.id,e.session_id,s.transport,e.seq,CAST(e.created*1000 AS INTEGER),e.target,e.signals,
  COALESCE(r.decision,''), v.event_id IS NOT NULL,

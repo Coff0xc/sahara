@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/Coff0xc/sahara/internal/casework"
+	"github.com/Coff0xc/sahara/internal/defenselab"
 	"github.com/Coff0xc/sahara/internal/operator"
+	"github.com/Coff0xc/sahara/pkg/trialprotocol"
 )
 
 func canInvestigate(role string) bool {
@@ -18,7 +20,7 @@ func canInvestigate(role string) bool {
 
 func (r Regression) authorize(d Decision) error {
 	if d.Actor == "" || d.At <= 0 || len(r.Events) == 0 || len(r.Events) >= 256 || d.Run != r.Runs ||
-		(d.Action != "release" && d.ReleaseID != "") || (d.Action != "followup" && d.Observation != "") {
+		(d.Action != "release" && d.ReleaseID != "") || (d.Action != "followup" && (d.Observation != "" || d.Field != nil)) {
 		return ErrRegressionState
 	}
 	switch d.Action {
@@ -71,6 +73,19 @@ func (r Regression) authorize(d Decision) error {
 	case "followup":
 		if r.Status != "released" || !slices.Contains([]string{"confirmed", "ineffective", "unknown"}, d.Observation) {
 			return ErrRegressionState
+		}
+		if f := d.Field; f != nil {
+			release := len(r.Events) - 1
+			for release >= 0 && r.Events[release].Action != "release" {
+				release--
+			}
+			if release < 0 || r.Events[release].ReleaseID != f.ReleaseID || !trialprotocol.ValidSHA256(f.EvidenceSHA256) ||
+				f.From < r.Events[release].At || f.Until <= f.From || f.Until > d.At || f.Planned < 1 || f.Planned > 10000000 ||
+				f.Completed < 0 || f.Completed > f.Planned || f.Failed < 0 || f.Failed > f.Planned-f.Completed ||
+				f.Unknown != f.Planned-f.Completed-f.Failed || (f.Unknown == f.Planned && d.Observation != "unknown") ||
+				(f.ExtraReviewMinutes != nil && (*f.ExtraReviewMinutes < 0 || *f.ExtraReviewMinutes > 10000000)) {
+				return ErrRegressionState
+			}
 		}
 	}
 	return nil
@@ -144,7 +159,11 @@ func (r Regression) reconstruct(ctx context.Context, bundle casework.Bundle, key
 	if err != nil || len(r.Events) == 0 {
 		return Run{}, ErrRegressionIntegrity
 	}
-	rebuilt, err := prepareRegression(b, r.Selected, r.Candidate, r.ID, r.Events[0])
+	version := defenselab.CatalogVersion
+	if r.Catalog != nil {
+		version = r.Catalog.Version
+	}
+	rebuilt, err := prepareRegression(b, r.Selected, r.Candidate, r.ID, r.Events[0], version)
 	if err != nil || rebuilt.InputSHA != r.InputSHA {
 		return Run{}, ErrRegressionIntegrity
 	}

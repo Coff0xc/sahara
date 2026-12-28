@@ -27,6 +27,9 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 	}
 	if httpRole && v.reportProtocols {
 		input.Protocols = v.protocolHealth()
+		if input.Protocols != nil && v.reportLocalModels {
+			input.Protocols.LocalModels = v.localModels()
+		}
 	}
 	if eligible && v.reportPilot && input.Queue != nil && v.Outbox != nil {
 		usage := *input.Queue
@@ -48,6 +51,10 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 		if err != nil {
 			return err
 		}
+		if len(heartbeat) > api.MaxDocumentBody && input.Protocols != nil && input.Protocols.LocalModels != nil {
+			input.Protocols.LocalModels = nil
+			continue
+		}
 		if input.PolicyReceipt != nil && len(heartbeat) > api.MaxDocumentBody {
 			input.PolicyReceipt = nil
 			continue
@@ -59,6 +66,11 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 		}
 		response, err := v.controlRequest(ctx, http.MethodPost, "/internal/v1/heartbeat", heartbeat)
 		var status *controlclient.StatusError
+		if input.Protocols != nil && input.Protocols.LocalModels != nil && errors.As(err, &status) && (status.Status == http.StatusUnprocessableEntity || status.Status == http.StatusRequestEntityTooLarge) {
+			input.Protocols.LocalModels = nil
+			v.reportLocalModels = false
+			continue
+		}
 		if input.PolicyReceipt != nil && errors.As(err, &status) && (status.Status == http.StatusUnprocessableEntity || status.Status == http.StatusRequestEntityTooLarge) {
 			input.PolicyReceipt = nil
 			v.reportPolicyReceipt = false
@@ -92,6 +104,7 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 		v.reportTraffic = accepted && ack.Traffic == 1
 		v.reportPilot = accepted && ack.Pilot == 1
 		v.reportProtocols = httpRole && accepted && protocolAcknowledged(response)
+		v.reportLocalModels = v.reportProtocols && heartbeatCapability(response, "local_models_version")
 		v.reportPolicyReceipt = eligible && input.SensorID == v.Config.SensorID && accepted && heartbeatCapability(response, "policy_receipt_version")
 		return nil
 	}

@@ -24,6 +24,10 @@ def fixture(directory, corrupt=""):
     for asset in BUILD["APP_ASSETS"]:
         files[asset] = b"<html>fixture</html>" if asset.endswith(".html") else b"{}"
     files["docs/scenarios/test_editor.py"] = b"synthetic test source"
+    for name in BUILD["CAPTURE"]["SOURCE"]["ASSOCIATION_FIXTURES"]:
+        files[name] = b"{}"
+    if corrupt == "missing-truth":
+        del files["eval/study/testdata/association-truth.json"]
     for key in BUILD["REQUIRED_MANUALS"]:
         files[f"docs/{key}.zh-CN.md"] = b"# Test\n[license](../LICENSE)\n"
     base = {"version": "2.14.0-dev", "control_schema": 23, "preview": 2, "files": len(files),
@@ -64,6 +68,10 @@ def fixture(directory, corrupt=""):
                 del f[BUILD["SCENARIO_EDITOR"]]
             if corrupt == "missing-directory-schema":
                 del f["docs/directory-review.schema.json"]
+            if corrupt == "missing-swarm-inventory":
+                del f["docs/scenarios/enterprise-training-review-inventory.json"]
+            if corrupt == "missing-swarm-guide":
+                del f["docs/swarm-business.zh-CN.md"]
             if corrupt == "extra-editor-test":
                 f["docs/scenarios/test_editor.py"] = files["docs/scenarios/test_editor.py"]
             del f["SHA256SUMS"]
@@ -94,6 +102,8 @@ class VerifyPreviewTests(unittest.TestCase):
                 directory = root / platform.replace("/", "-")
                 result = VERIFY(kit, pin, platform, directory)
                 self.assertEqual(result["extracted"], platform)
+                for name in BUILD["CAPTURE"]["SOURCE"]["ASSOCIATION_FIXTURES"]:
+                    self.assertEqual((directory / name).is_file(), platform == "source")
                 if platform == "source":
                     self.assertEqual((directory / "go.sum").read_bytes(), b"fixture")
                     self.assertTrue((directory / "docs/scenarios/test_editor.py").is_file())
@@ -115,8 +125,8 @@ class VerifyPreviewTests(unittest.TestCase):
 
     def test_reject_even_if_the_wrong_bundle_has_matching_outer_sums(self):
         for issue in ("source", "binary", "notice", "bom", "extra", "manual", "channel",
-                      "report", "editor", "missing-editor", "scenario-editor", "missing-scenario-editor",
-                      "missing-directory-schema", "extra-editor-test"):
+                      "report", "editor", "missing-editor", "scenario-editor", "missing-scenario-editor", "missing-truth",
+                      "missing-directory-schema", "extra-editor-test", "missing-swarm-inventory", "missing-swarm-guide"):
             with self.subTest(issue=issue), tempfile.TemporaryDirectory() as td:
                 kit = Path(td) / "kit"
                 target = Path(td) / "copy"

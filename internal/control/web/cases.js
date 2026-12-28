@@ -170,6 +170,7 @@ function renderCaseWorkspace() {
             [[s.observed,s.accepted,s.visible,s.source_linked,s.decisions,s.reviewed]],timeline.language));
       }), coverage);
   }
+  if (typeof caseSourcesPanel === "function") content.append(caseSourcesPanel(data));
   if (typeof renderCaseGraph === "function") renderCaseGraph(content, data);
   caseGroup(content, "facts", data.facts.map(caseFactRow));
   caseGroup(content, "verified", data.verified_handoffs.map(edge => node("span", `${edge.origin_event_id} → ${edge.destination_event_id}`)));

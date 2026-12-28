@@ -28,7 +28,7 @@ type MaintenanceOrder struct {
 // A reviewed inventory must bind two distinct, individually authorized role
 // IDs to the same primary record. A union of permissions across partial roles
 // cannot be used to assemble either approval. No real identities are modeled.
-func (e Enterprise) deviceBlock(state *world.WorkflowState) string {
+func (e Enterprise) reviewBlock(state *world.WorkflowState) string {
 	if e.Inventory == nil {
 		return "" // Built-in synthetic inspection and review teams.
 	}
@@ -72,7 +72,7 @@ func (e Enterprise) deviceBlock(state *world.WorkflowState) string {
 }
 
 func (e Enterprise) DeviceReviewAllowed() bool {
-	return e.Input.Template == DeviceHandoff && e.deviceBlock(e.Inventory.WorkflowState()) == ""
+	return e.Input.Template == DeviceHandoff && e.reviewBlock(e.Inventory.WorkflowState()) == ""
 }
 
 const deviceRevisions = 6
@@ -94,7 +94,7 @@ func shiftOn(day time.Time) deviceShift {
 // An ordinal counts working days, including across weekends and DST changes.
 func (e Enterprise) deviceDay(day time.Time, edition int, state *world.WorkflowState, add func(time.Time, string, string)) {
 	shift := shiftOn(day)
-	hold := e.deviceBlock(state)
+	hold := e.reviewBlock(state)
 	missing := hold == "upstream_read_missing" || (e.Input.Seed%5+uint64(edition-1))%5 == 0
 	add(shift.start, "inspection_due", "")
 	if missing {

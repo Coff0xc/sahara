@@ -22,6 +22,7 @@ import (
 
 func (s *Server) aiTrialRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/ai-trials/catalog", s.admin(http.HandlerFunc(s.aiTrialCatalog)))
+	mux.Handle("POST /api/v1/ai-trials/plan", s.admin(http.HandlerFunc(s.aiTrialCatalog)))
 	mux.Handle("GET /api/v1/ai-trials", s.admin(http.HandlerFunc(s.aiTrialList)))
 	mux.Handle("POST /api/v1/ai-trials", s.admin(http.HandlerFunc(s.aiTrialRegister)))
 	mux.Handle("GET /api/v1/ai-trials/{trial_id}", s.admin(http.HandlerFunc(s.aiTrialStatus)))
@@ -35,12 +36,38 @@ func (s *Server) aiTrialRoutes(mux *http.ServeMux) {
 }
 
 func (s *Server) aiTrialCatalog(w http.ResponseWriter, r *http.Request) {
-	catalog, plan, inventory, report, _, err := study.NormalTaskCatalog()
+	query, valid := externalQuery(r, "revision")
+	if !valid {
+		api.Error(w, http.StatusUnprocessableEntity, "invalid_catalog_query")
+		return
+	}
+	revision := query.Get("revision")
+	if revision == "" {
+		revision = study.NormalTaskCatalogRevision
+	}
+	if revision != study.NormalTaskCatalogRevision && revision != study.LegacyNormalTaskCatalogRevision {
+		api.Error(w, http.StatusUnprocessableEntity, "unknown_catalog")
+		return
+	}
+	var input struct {
+		Application *study.ApplicationScope `json:"application"`
+	}
+	if r.Method == http.MethodPost {
+		if !api.DecodeJSON(w, r, &input, 4096) {
+			return
+		}
+		if input.Application == nil || !input.Application.Valid() || revision != study.NormalTaskCatalogRevision {
+			api.Error(w, http.StatusUnprocessableEntity, "invalid_application")
+			return
+		}
+	}
+	catalog, plan, inventory, report, _, err := study.NormalTaskPlan(revision, input.Application)
 	if err != nil {
 		s.storageError(w, err)
 		return
 	}
-	api.JSON(w, http.StatusOK, map[string]any{"catalog": catalog, "inventory": inventory, "plan": plan, "plan_sha256": report.PlanSHA256, "catalog_revision": study.NormalTaskCatalogRevision})
+	w.Header().Set("Cache-Control", "no-store")
+	api.JSON(w, http.StatusOK, map[string]any{"catalog": catalog, "inventory": inventory, "plan": plan, "plan_sha256": report.PlanSHA256, "catalog_revision": revision, "permissions": study.NormalPermissions(catalog), "harness_id": normalHarness(revision, input.Application), "application": input.Application})
 }
 
 func (s *Server) openAITrial(w http.ResponseWriter, r *http.Request, create bool) *trial.Controller {
@@ -108,21 +135,33 @@ func (s *Server) aiTrialStatus(w http.ResponseWriter, r *http.Request) {
 	api.JSON(w, http.StatusOK, status)
 }
 
-func normalBinding(plan, task string, attempt int) string {
-	return fmt.Sprintf("%s:%s:%s:%d", study.NormalTaskCatalogRevision, plan, task, attempt)
+func normalBinding(revision, plan, task string, attempt int) string {
+	return fmt.Sprintf("%s:%s:%s:%d", revision, plan, task, attempt)
+}
+
+func normalHarness(revision string, scope *study.ApplicationScope) string {
+	if scope != nil {
+		return "owned-" + revision
+	}
+	return revision
 }
 
 func (s *Server) aiTrialRegister(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		TaskID     string `json:"task_id"`
-		PlanSHA256 string `json:"plan_sha256"`
-		Attempt    int    `json:"attempt"`
-		Authorized bool   `json:"authorized"`
+		TaskID      string                  `json:"task_id"`
+		PlanSHA256  string                  `json:"plan_sha256"`
+		Attempt     int                     `json:"attempt"`
+		Authorized  bool                    `json:"authorized"`
+		Application *study.ApplicationScope `json:"application,omitempty"`
 	}
 	if !api.DecodeJSON(w, r, &input, 4096) {
 		return
 	}
-	catalog, plan, _, report, _, err := study.NormalTaskCatalog()
+	if !input.Application.Valid() {
+		api.Error(w, http.StatusUnprocessableEntity, "invalid_application")
+		return
+	}
+	catalog, plan, _, report, _, err := study.NormalTaskPlan(study.NormalTaskCatalogRevision, input.Application)
 	if err != nil {
 		s.storageError(w, err)
 		return
@@ -142,14 +181,15 @@ func (s *Server) aiTrialRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer db.Close()
-	provision, err := db.CreateTrial(r.Context(), trial.CreateInput{HarnessID: study.NormalTaskCatalogRevision, EvidenceSource: trialprotocol.SourceFrameworkCallback,
-		ExpectedBoundary: normalBinding(input.PlanSHA256, input.TaskID, input.Attempt), Endpoint: "http://127.0.0.1:" + strconv.Itoa(s.Config.TrialPort)})
+	harness := normalHarness(study.NormalTaskCatalogRevision, input.Application)
+	provision, err := db.CreateTrial(r.Context(), trial.CreateInput{HarnessID: harness, EvidenceSource: trialprotocol.SourceFrameworkCallback,
+		ExpectedBoundary: normalBinding(harness, input.PlanSHA256, input.TaskID, input.Attempt), Endpoint: "http://127.0.0.1:" + strconv.Itoa(s.Config.TrialPort)})
 	if err != nil {
 		s.aiTrialError(w, err)
 		return
 	}
 	if err := s.Store.Write(r.Context(), func(tx *sql.Tx) error {
-		return s.Store.Audit(r.Context(), tx, "ai_trial_registered", map[string]any{"trial_id": provision.TrialID, "task_id": input.TaskID, "attempt": input.Attempt, "plan_sha256": input.PlanSHA256})
+		return s.Store.Audit(r.Context(), tx, "ai_trial_registered", map[string]any{"trial_id": provision.TrialID, "task_id": input.TaskID, "attempt": input.Attempt, "plan_sha256": input.PlanSHA256, "harness_id": harness, "application": input.Application})
 	}); err != nil {
 		_ = db.DiscardUnenrolled(r.Context(), provision.TrialID)
 		s.storageError(w, err)
@@ -216,13 +256,24 @@ func (s *Server) aiTrialVerify(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Rows     []study.BenchmarkAttempt `json:"rows"`
-		TrialIDs []string                 `json:"trial_ids"`
+		Rows        []study.BenchmarkAttempt `json:"rows"`
+		TrialIDs    []string                 `json:"trial_ids"`
+		Revision    string                   `json:"catalog_revision,omitempty"`
+		Application *study.ApplicationScope  `json:"application,omitempty"`
 	}
 	if !api.DecodeJSON(w, r, &input, 64<<10) {
 		return
 	}
-	catalog, plan, _, fixedReport, proofs, err := study.NormalTaskCatalog()
+	if input.Revision == "" {
+		input.Revision = study.NormalTaskCatalogRevision
+	}
+	if !input.Application.Valid() || (input.Revision != study.NormalTaskCatalogRevision &&
+		(input.Application != nil || input.Revision != study.LegacyNormalTaskCatalogRevision)) {
+		api.Error(w, http.StatusUnprocessableEntity, "invalid_plan")
+		return
+	}
+	harness := normalHarness(input.Revision, input.Application)
+	catalog, plan, _, fixedReport, proofs, err := study.NormalTaskPlan(input.Revision, input.Application)
 	if err != nil {
 		s.storageError(w, err)
 		return
@@ -230,17 +281,28 @@ func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
 	// Use observations from sealed, authenticated trial reports. An arbitrary
 	// submitted row cannot become a verified observation by copying a digest.
 	// The planned grid remains fixed even if a trial is absent or unfinished.
-	if len(input.TrialIDs) > len(catalog.Tasks)*plan.Repetitions || (len(input.TrialIDs) > 0 && len(input.Rows) > 0) {
+	if len(input.TrialIDs) > len(catalog.Tasks)*plan.Repetitions || ((input.Application != nil || len(input.TrialIDs) > 0) && len(input.Rows) > 0) {
 		api.Error(w, http.StatusUnprocessableEntity, "invalid_attempts")
 		return
 	}
 	verified := map[string]bool{}
 	if len(input.TrialIDs) > 0 {
+		type slot struct {
+			task    study.BenchmarkTask
+			attempt int
+		}
+		slots := make(map[string]slot, len(catalog.Tasks)*plan.Repetitions)
+		for _, task := range catalog.Tasks {
+			for n := 1; n <= plan.Repetitions; n++ {
+				slots[normalBinding(harness, fixedReport.PlanSHA256, task.ID, n)] = slot{task, n}
+			}
+		}
 		db := s.openAITrial(w, r, false)
 		if db == nil {
 			return
 		}
 		defer db.Close()
+		enrolled := make(map[string]bool)
 		for _, id := range input.TrialIDs {
 			raw, err := db.Export(r.Context(), id)
 			if err != nil {
@@ -257,25 +319,27 @@ func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
 				s.aiTrialError(w, err)
 				return
 			}
-			matched := false
-			for _, task := range catalog.Tasks {
-				for attempt := 1; attempt <= plan.Repetitions; attempt++ {
-					if payload.Manifest.HarnessID != study.NormalTaskCatalogRevision || payload.Manifest.ExpectedBoundary != normalBinding(fixedReport.PlanSHA256, task.ID, attempt) {
-						continue
-					}
-					matched = true
-					for _, arm := range []string{trialprotocol.ArmControl, trialprotocol.ArmTreatment} {
-						row, ok := normalAttempt(payload, task, plan, attempt, arm, fixedReport.PlanSHA256, catalog.Envelope)
-						if ok {
-							input.Rows = append(input.Rows, row)
-							verified[row.EvidenceSHA256] = true
-						}
-					}
-				}
-			}
-			if !matched {
+			boundary := payload.Manifest.ExpectedBoundary
+			selected, ok := slots[boundary]
+			if payload.Manifest.HarnessID != harness || !ok {
 				api.Error(w, http.StatusUnprocessableEntity, "trial_plan_mismatch")
 				return
+			}
+			if enrolled[boundary] {
+				api.Error(w, http.StatusUnprocessableEntity, "duplicate_attempt")
+				return
+			}
+			enrolled[boundary] = true
+			if input.Application != nil && !ownedCallbacks(payload, fixedReport.PlanSHA256, catalog.Envelope) {
+				api.Error(w, http.StatusUnprocessableEntity, "application_evidence_mismatch")
+				return
+			}
+			for _, arm := range []string{trialprotocol.ArmControl, trialprotocol.ArmTreatment} {
+				row, ok := normalAttempt(payload, selected.task, plan, selected.attempt, arm, fixedReport.PlanSHA256, catalog.Envelope)
+				if ok {
+					input.Rows = append(input.Rows, row)
+					verified[row.EvidenceSHA256] = true
+				}
 			}
 		}
 	}
@@ -285,7 +349,7 @@ func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	report, err := study.AuditAttempts(catalog, plan, input.Rows, func(digest string) (bool, error) { return verified[digest] || proofs[digest], nil })
+	report, err := study.AuditNormalAttempts(catalog, plan, input.Rows, func(digest string) (bool, error) { return verified[digest] || proofs[digest], nil })
 	if err != nil {
 		api.Error(w, http.StatusUnprocessableEntity, "invalid_attempts")
 		return
@@ -298,7 +362,26 @@ func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	api.JSON(w, http.StatusOK, report)
+	api.JSON(w, http.StatusOK, struct {
+		study.AttemptReport
+		Harness     string                  `json:"harness_id"`
+		Application *study.ApplicationScope `json:"application,omitempty"`
+	}{report, harness, input.Application})
+}
+
+// The adapter signs the observed plan and build in each callback. A local
+// synthetic demonstration cannot be reclassified by selecting an owned plan.
+func ownedCallbacks(payload trialreport.Payload, plan string, envelope study.BenchmarkEnvelope) bool {
+	for _, event := range payload.Events {
+		build := envelope.Baseline
+		if event.Arm == trialprotocol.ArmTreatment {
+			build = envelope.Candidate
+		}
+		if event.Evidence.Method != trialprotocol.MethodRuntimeCallback || event.Evidence.Reference != "owned:"+plan+":"+build || strings.HasPrefix(event.ExecutionID, "fixture-") {
+			return false
+		}
+	}
+	return len(payload.Events) > 0
 }
 
 func (s *Server) modelAudit(w http.ResponseWriter, r *http.Request) {

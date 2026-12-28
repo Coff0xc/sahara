@@ -469,6 +469,8 @@ func (value *Server) audit(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		switch name {
+		case "node_id":
+			filter.Node = values[0]
 		case "actor":
 			filter.Actor = values[0]
 		case "action":

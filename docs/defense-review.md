@@ -131,12 +131,24 @@ approval, running, signoff and release on the old record. You can still
 verify its frozen report. Recreate against the new case revision.
 Each record permits up to 64 runs and 256 decisions.
 
-The report separates the retained read and denial controls from three
-registered synthetic tasks (inventory lookup, invoice approval, shipment
-booking) and six independently labeled permissions. The control and
+The report separates the retained read and denial controls from the
+registered synthetic catalog. Version `synthetic-business-v2` covers
+19 normal tasks and 30 permission labels, including reads, ordinary
+transitions and denials in eight business domains. Older reports use
+their original three tasks and six labels. Version 2 branches expose
+`impact` with normal task losses, refusals, avoided forbidden effects,
+review steps and simulated offsets. The control and
 synthetic comparisons each repeat the original policy. A normal task
 loss or permission mismatch fails the candidate. An incomplete historical
 comparison yields unknown. All comparisons use disposable local copies.
+
+The optional `field_observation` on a follow-up binds `release_id` to the
+last recorded release, an independent `evidence_sha256` and a bounded
+window from `from_unix_ms` to `until_unix_ms`. Supply explicit `planned`,
+`completed`, `failed`, `unknown` counts that reconcile. A fully unknown
+window requires `observation=unknown`. Use `extra_review_minutes` for
+measured effort or null for missing effort. These signed operator
+declarations stay separate from the offline outcome.
 
 Download the report as `report.json`. An administrator can retrieve the
 exact signed case from `GET /api/v1/defense-regressions/{id}/case`. Use

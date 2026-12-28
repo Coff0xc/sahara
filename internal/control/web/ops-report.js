@@ -165,6 +165,8 @@ async function loadListenerTraffic(sharedHealth) {
 }
 
 const protocolNames = {redis:"Redis", ftp:"FTP", mysql:"MySQL", smtp:"SMTP", telnet:"Telnet", status:"只读状态"};
+const localModelNames = {dns:"DNS", postgresql:"PostgreSQL", "file-model":"文件目录", "cloud-model":"云服务清单",
+  "docker-model":"Docker 容器清单", "kubernetes-model":"Kubernetes 部署", "share-model":"只读共享目录", "desktop-model":"桌面资源目录"};
 function renderProtocolCatalog(root, health) {
   const catalog = health.protocol_catalog;
   if (catalog?.version !== 1 || !Array.isArray(catalog.services)) return;
@@ -180,8 +182,12 @@ function renderProtocolCatalog(root, health) {
       return report.listeners?.some(listener => listener.protocol === key) ? "监听已上报" : "未核实";
     }
     const report = item.protocol_health;
-    if (!fresh(report)) return report?.state === "stale" ? "已过期" : "未核实";
+    if (!fresh(report)) return report?.state === "stale" || health.checked_at - report?.reported_at >= 90 ? "已过期" : "未核实";
     if (report.summary?.version !== 1) return "未核实";
+    if (source === "model") {
+      const model = report.summary.local_models?.find(m => m.protocol === key);
+      return typeof model?.enabled === "boolean" ? (model.enabled ? "本机已启用" : "未启用") : "未核实";
+    }
     const service = key === "mcp" ? report.summary.mcp : report.summary.services?.find(s => s.protocol === key);
     return typeof service?.enabled === "boolean" ? (service.enabled ? "已启用" : "未启用") : "未核实";
   };
@@ -191,7 +197,7 @@ function renderProtocolCatalog(root, health) {
   details.append(node("summary", "协议能力目录 v" + catalog.version + " · " + catalog.release));
   details.append(node("p", "客户端列列出对应回归入口与已固定的依赖版本。运行状态来自节点最近的上报，兼容性须按实际测试记录核验。", "muted"));
   details.append(opsReportTable(["协议", "协议版本 / 配置", "正常操作 / 边界", "客户端回归", "观测范围", "节点状态"],
-    catalog.services.map(entry => [protocolNames[entry.protocol] || entry.protocol.toUpperCase(),
+    catalog.services.map(entry => [protocolNames[entry.protocol] || localModelNames[entry.protocol] || entry.protocol.toUpperCase(),
       [list(entry.versions), list(entry.config)].join(" · "),
       [list(entry.operations), entry.boundary].join(" · "), list(entry.client_regressions), entry.observation,
       Object.entries(health.readings.nodes).map(([id,item]) => id + " · " + runtime(item,entry)).join("；") || "暂无节点"])));
@@ -243,6 +249,14 @@ function renderProtocolSummary(root, summary) {
     ];
     more.append(opsReportTable(["操作", "次数"], meters.map(([name,...keys]) => [name,values(...keys.map(k => ops[k]))])));
     root.append(more);
+  }
+  if (Array.isArray(summary.local_models)) {
+    root.append(node("h4", "本机只读模型"));
+    root.append(node("p", "计数从采集器启动时开始。DNS 按应答数据包、PostgreSQL 按简单查询、目录按资源请求统计。独立命令不计入。", "muted"));
+    root.append(opsReportTable(["模型", "节点状态", "已响应", "拒绝或失败"], summary.local_models.map(m => [
+      localModelNames[m.protocol] || m.protocol, m.enabled ? "本机已启用" : "未启用",
+      m.enabled ? count(m.served) : "—", m.enabled ? count(m.rejected) : "—"
+    ])));
   }
   const services = summary.services.filter(s => Object.hasOwn(protocolNames,s.protocol));
   const enabled = services.filter(s => s.enabled);

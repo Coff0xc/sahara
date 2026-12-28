@@ -23,12 +23,21 @@ type fleetEnrollmentReceipt struct {
 // is a historical approval receipt; current enrollment and device liveness
 // still come from the node registry.
 func (s *Server) fleetEnrollmentReceipts(ctx context.Context, now time.Time) ([]fleetEnrollmentReceipt, bool, error) {
+	return s.fleetAudit(ctx, now, nil)
+}
+
+func (s *Server) fleetAudit(ctx context.Context, now time.Time, nodes []topologyNode) ([]fleetEnrollmentReceipt, bool, error) {
 	receipts := []fleetEnrollmentReceipt{}
 	verified := false
 	err := s.Store.Read(ctx, func(tx *sql.Tx) error {
 		valid, err := s.Store.VerifyAuditTransaction(ctx, tx)
 		if err != nil || !valid {
 			return err
+		}
+		if len(nodes) > 0 {
+			if err := deviceLifecycle(ctx, tx, nodes); err != nil {
+				return err
+			}
 		}
 		verified = true
 		rows, err := tx.QueryContext(ctx, `SELECT p.created,p.detail,

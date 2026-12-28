@@ -123,7 +123,7 @@ function showLoginOptions(enabled, required) {
   $("token").disabled = $("token").hidden = submit.disabled = submit.hidden = required;
   $("login-hint").textContent = required
     ? enabled ? "本站只允许组织账号登录。请在组织身份平台完成多因素验证。" : "本站只允许组织账号登录。请使用管理员登记的控制台 HTTPS 地址。"
-    : "输入个人密钥后，用独立口令登录。站点所有者也可使用原有管理令牌。";
+    : "使用个人密钥和口令，或站点管理令牌登录。";
   ssoLogin.hidden = !enabled;
 }
 ssoLogin.addEventListener("click", async event => {

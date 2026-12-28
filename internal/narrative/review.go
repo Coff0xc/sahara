@@ -53,12 +53,8 @@ func ReviewHTML(s scenario.ReviewStatus) string {
 		}
 		return en
 	}
-	title := text("构建制品复核", "Build artifact review")
-	if s.Template == "data-catalog" {
-		title = text("数据目录复核", "Data catalog review")
-	} else if s.Template == job.DeviceHandoff {
-		title = text("设备检修交接", "Equipment inspection handoff")
-	}
+	domain, _ := job.FindDomain(s.Template)
+	title := text(domain.Title, domain.EnglishTitle)
 	labels := map[string]string{
 		"pending": text("待发布", "Pending"), "approved": text("已批准", "Approved"), "held": text("暂缓", "On hold"),
 		"withdrawn": text("已撤回", "Withdrawn"), "reapproved": text("再次批准", "Reapproved"), "expired": text("当日到期", "Expired"),

@@ -62,6 +62,14 @@ func MaterializeReplica(ctx context.Context, source, destination, key string) er
 		return err
 	}
 	var ledger bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM recovery.copy_audit WHERE action='ingress_ledger_enabled')").Scan(&ledger); err != nil {
+		return err
+	}
+	if ledger {
+		if _, err := tx.ExecContext(ctx, ingressSchema); err != nil {
+			return err
+		}
+	}
 	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM recovery.copy_audit WHERE action='regression_ledger_enabled')").Scan(&ledger); err != nil {
 		return err
 	}

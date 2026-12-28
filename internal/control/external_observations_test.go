@@ -15,6 +15,45 @@ const obsAuth = "a1000000-0000-4000-8000-000000000002"
 const obsEvent = "a1000000-0000-4000-8000-000000000003"
 const obsEvent2 = "a1000000-0000-4000-8000-000000000004"
 
+func TestProjectedObservationReferences(t *testing.T) {
+	for _, test := range []struct {
+		format, fields, protocol, outcome string
+	}{
+		{"cowrie-v1", `"timestamp":"2026-03-03T08:00:00+08:00","protocol":"SSH","eventid":"cowrie.login.failed"`, "ssh", "failure"},
+		{"tpot-v1", `"@timestamp":"2026-03-03T00:00:00Z","network.protocol":"HTTP","event.outcome":"success"`, "http", "success"},
+		{"hfish-v1", `"attack_time":1772496000,"service_type":"RDP"`, "rdp", "unknown"},
+	} {
+		t.Run(test.format, func(t *testing.T) {
+			f := newControlFixture(t)
+			url := externalBase + "/import?source=" + obsSource + "&authorization=" + obsAuth + "&approved=true&format=" + test.format
+			payload := json.RawMessage(`{"schema_version":1,"source_id":"` + obsSource + `","authorization_id":"` + obsAuth + `","first_sequence":1,"through_sequence":2,"events":[{"sequence":2,"event_id":"` + obsEvent + `",` + test.fields + `}]}`)
+			for _, bad := range []string{
+				strings.Replace(string(payload), `"sequence":2`, `"sequence":2,"message":"unapproved"`, 1),
+				strings.Replace(string(payload), `"sequence":2`, `"sequence":2,"sequence":2`, 1),
+				strings.Replace(string(payload), obsAuth, obsEvent2, 1),
+				strings.Replace(string(payload), `"sequence":2`, `"sequence":3`, 1),
+			} {
+				if r := f.request(t, "POST", url, f.admin, json.RawMessage(bad)); r.Code != 422 {
+					t.Fatal("invalid projection admitted", r.Code)
+				}
+			}
+			var receipt siemimport.Receipt
+			for _, replay := range []bool{false, true} {
+				r := f.request(t, "POST", url, f.admin, payload)
+				if r.Code != 201 || json.Unmarshal(r.Body.Bytes(), &receipt) != nil || receipt.Replay != replay || receipt.Accepted != 1 || receipt.Missing != 1 {
+					t.Fatal(r.Code, r.Body.String())
+				}
+			}
+			r := f.request(t, "GET", externalBase+"/"+obsSource+"/records/"+obsEvent, f.admin, nil)
+			var ref siemimport.Reference
+			if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &ref) != nil || ref.Receipt.SHA256 != receipt.SHA256 || ref.Observation == nil ||
+				ref.Observation.Protocol != test.protocol || ref.Observation.Outcome != test.outcome || ref.Observation.Observed.Unix() != 1772496000 {
+				t.Fatal(r.Code, r.Body.String())
+			}
+		})
+	}
+}
+
 func TestExternalObservationAPI(t *testing.T) {
 	f := newControlFixture(t)
 	analyst := loginTestOperator(t, f, provisionTestOperator(t, f, operator.Analyst))

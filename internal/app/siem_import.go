@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,7 +14,7 @@ import (
 )
 
 func runSIEMImport(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	var dir, file, source, authorization string
+	var dir, file, source, authorization, format string
 	fs := flag.NewFlagSet("siem "+args[0], flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&dir, "directory", "", "dedicated private external observation ledger directory")
@@ -21,6 +22,7 @@ func runSIEMImport(ctx context.Context, args []string, stdout, stderr io.Writer)
 		fs.StringVar(&file, "file", "", "local private, already de-identified JSON export")
 		fs.StringVar(&source, "source", "", "approved source UUID")
 		fs.StringVar(&authorization, "authorization", "", "approved source authorization UUID")
+		fs.StringVar(&format, "format", "", "optional de-identified projection: cowrie-v1, tpot-v1, hfish-v1")
 	}
 	err := fs.Parse(args[1:])
 	if errors.Is(err, flag.ErrHelp) {
@@ -46,7 +48,15 @@ func runSIEMImport(ctx context.Context, args []string, stdout, stderr io.Writer)
 		return siemimport.ErrInput
 	}
 	defer input.Close()
-	receipt, err := siemimport.Import(ctx, dir, source, authorization, input, time.Now())
+	var payload io.Reader = input
+	if format != "" {
+		normalized, err := siemimport.NormalizeProjection(input, format, source, authorization)
+		if err != nil {
+			return err
+		}
+		payload = bytes.NewReader(normalized)
+	}
+	receipt, err := siemimport.Import(ctx, dir, source, authorization, payload, time.Now())
 	if err != nil {
 		return err
 	}

@@ -42,7 +42,9 @@ const telemetry = (() => {
       trend.append(line);
     }
     output.replaceChildren(node("h3","全站请求完成情况 · " + scope[m.coverage]),
-      node("p", "进程计数从 " + m.tracked_since + " 开始，覆盖全站，不受节点和协议筛选影响。重试可能跨窗口。"));
+      node("p", "接收记录从 " + m.tracked_since + " 开始，覆盖全站，不受节点和协议筛选影响。重试可能跨窗口。"));
+    output.append(node("p", "已持久化回执 " + (m.persisted_receipts ?? "未知") + " · 覆盖缺口 " +
+      (m.coverage_gaps ?? "未知") + " · 批次写入失败 " + (m.batch_write_failures ?? "未知")));
     if (m.coverage !== "unavailable") output.append(opsReportTable(["收到","新增接纳","重复","拒收","失败","确认","其中容量拒收","其中副本拒收"],
       [[m.received,m.accepted,m.duplicates,m.refused,m.failed,m.acknowledged,m.capacity_refusals,m.replica_refusals]]));
     output.append(node("p", "最新队列心跳 · 有效 " + q.fresh + " · 过期 " + q.stale + " · 未知 " + q.unknown + " · 已知待发 " + q.pending),
@@ -51,23 +53,26 @@ const telemetry = (() => {
       node("p", "现存审计记载清理交互 " + num(data.pruned_interactions) + " 条，其中带归档摘要 " + num(data.archive_backed_pruned_interactions) +
         " 条。审计可能包含迁移前的清理，无法逐项对应当前流的缺口。", "muted"),
       distribution("协议",data.by_protocol),trend,review,
-      actionButton("下载本站摘要", async () => {
-        const seq = version;
-        const blob = await (await api(base + "?" + query + "&view=summary")).blob();
-        if (version !== seq || !active()) return;
-        const link = node("a");
-        link.download = "site-" + data.site_id + ".json";
-        link.href = URL.createObjectURL(blob);
-        document.body.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(link.href),1500);
-      }));
+      actionButton("下载本站摘要", () => download("summary")));
+    async function download(view) {
+      const seq = version;
+      const blob = await (await api(base + "?" + query + "&view=" + view)).blob();
+      if (version !== seq || !active()) return;
+      const link = node("a");
+      link.download = view === "signed" ? data.site_id + ".site.json" : "site-" + data.site_id + ".json";
+      link.href = URL.createObjectURL(blob);
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href),1500);
+    }
+    if (!query.has("node_id")) output.append(actionButton("下载签名摘要", () => download("signed")));
+    else output.append(node("p","签名摘要需清空节点筛选后重新查询。","muted"));
   }
   async function load() {
     const seq = ++version;
     const query = new URLSearchParams(new FormData(form));
-    for (const field of ["node_id","protocol"]) if (!query.get(field)) query.delete(field);
+    for (const field of ["node_id","protocol","task_family","evidence"]) if (!query.get(field)) query.delete(field);
     for (const field of ["from","until"]) query.set(field, new Date(query.get(field) + "Z").toISOString());
     output.textContent = "正在核对…";
     try {
@@ -97,13 +102,29 @@ const telemetry = (() => {
     try {
       const sites = await Promise.all(sources.map(async f => JSON.parse(await f.text())));
       if (seq !== comparisonVersion || !active()) return;
-      const data = await json(base + "/aggregate", {method:"POST",body:JSON.stringify({sites})});
+      const signed = sites.some(s => s?.signature || s?.summary);
+      const body = signed ? {signed_sites:sites} : {sites};
+      const data = await json(base + "/aggregate", {method:"POST",body:JSON.stringify(body)});
       if (seq !== comparisonVersion || !active()) return;
-      comparison.replaceChildren(node("p", "同窗记录合计 " + num(data.totals.records) + " · 来源由操作者提供"),
+      comparison.replaceChildren(node("p", "同窗记录合计 " + num(data.totals.records) + (signed ? " · 已按登记公钥核验" : " · 来源由操作者提供")),
         distribution("站点流",data.by_site), distribution("协议",data.by_protocol));
+      if (data.scope === "verified_pinned_streams") {
+        const counts = entries => Object.entries(entries || {}).map(([k,v]) => k + " " + v).join(" · ") || "无记录";
+        comparison.append(distribution("任务",data.by_task_family));
+        for (const [id, op] of Object.entries(data.operations)) {
+          const site = node("details");
+          site.append(node("summary",id + " · " + op.generated_at + (data.stale_by_site[id] ? " · 快照已过期" : " · 快照在时限内")),
+            node("p","来源摘要 " + data.sha256_by_site[id],"mono"),
+            opsReportTable(["项目","签名时状态"],[
+              ["节点",counts(op.nodes)],["策略",counts(op.policies)],["场景",counts(op.scenarios)],
+              ["服务账号",counts(op.service_accounts)],["强制组织登录",op.operator_sso_required ? "是" : "否"],
+              ...Object.entries(op.services).map(([name,states]) => [name,counts(states)])]));
+          comparison.append(site);
+        }
+      }
     } catch (error) {
       if (seq !== comparisonVersion || !active()) return;
-      comparison.textContent = error instanceof SyntaxError || error.status === 422 ? "请检查文件格式、重复站点、时间范围和计数。" : error.message;
+      comparison.textContent = error instanceof SyntaxError || error.status === 422 ? "请检查文件格式、站点授权、重复来源、签名、时间范围和计数。" : error.message;
     }
   });
   return {clear};

@@ -16,6 +16,8 @@ func (value *Server) caseRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/cases", value.admin(http.HandlerFunc(value.openCase)))
 	mux.Handle("GET /api/v1/cases/{id}", value.admin(http.HandlerFunc(value.getCase)))
 	mux.Handle("GET /api/v1/cases/{id}/coverage", value.admin(http.HandlerFunc(value.getCase)))
+	mux.Handle("GET /api/v1/cases/{id}/sources", value.admin(http.HandlerFunc(value.caseSources)))
+	mux.Handle("POST /api/v1/cases/{id}/sources", value.namedOperator(http.HandlerFunc(value.caseSources)))
 	mux.Handle("POST /api/v1/cases/{id}/reviews", value.admin(http.HandlerFunc(value.reviewCase)))
 	mux.Handle("POST /api/v1/cases/{id}/export", value.admin(http.HandlerFunc(value.exportCase)))
 	mux.Handle("POST /api/v1/case-shadow", value.admin(http.HandlerFunc(value.shadowCases)))

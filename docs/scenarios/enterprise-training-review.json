@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "site": "training-site",
+  "organization": "Training Site",
+  "industry": "software",
+  "size": "medium",
+  "region": "us-east",
+  "language": "zh-CN",
+  "template": "training-review",
+  "seed": 127,
+  "start_date": "2027-03-12",
+  "time_zone": "America/New_York",
+  "business_days": ["mon", "tue", "wed", "thu", "fri"],
+  "schedule_days": 7,
+  "snapshot_minutes": 6,
+  "max_events": 40,
+  "placement_until": "2027-03-19T04:00:00Z"
+}

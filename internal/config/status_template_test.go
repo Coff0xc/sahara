@@ -5,6 +5,25 @@ import (
 	"testing"
 )
 
+func TestManagedLoopbackModelPorts(t *testing.T) {
+	c := Defaults()
+	if c.LocalDNSPort != 0 || c.LocalPostgresPort != 0 {
+		t.Fatal("unexpected default listeners")
+	}
+	if err := applyEnvironment(&c, map[string]string{"TRAP_LOCAL_DNS_PORT": "15353", "TRAP_LOCAL_POSTGRES_PORT": "15432"}); err != nil || c.Validate() != nil || c.LocalDNSPort != 15353 || c.LocalPostgresPort != 15432 {
+		t.Fatal("configuration", err)
+	}
+	if c.RequireSecrets("sensor") == nil || c.RequireSecrets("control") == nil {
+		t.Fatal("unexpected role")
+	}
+	for _, port := range []int{c.HTTPPort, c.LocalDNSPort, 65536, -1} {
+		c.LocalPostgresPort = port
+		if c.Validate() == nil {
+			t.Fatal("accepted invalid port", port)
+		}
+	}
+}
+
 func TestStatusAndTelnetConfiguration(t *testing.T) {
 	c := Defaults()
 	if c.TelnetPort != 0 || c.StatusPort != 0 || c.StatusTemplateFile != "" {

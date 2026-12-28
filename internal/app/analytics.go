@@ -10,11 +10,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/analytics"
 )
 
-var errAnalyticsArgs = errors.New("analytics requires plan, ingest, status, query or retain with private local paths. See analytics <command> --help")
+var errAnalyticsArgs = errors.New("analytics requires plan, ingest, status, query, retain or sites with private local paths. See analytics <command> --help")
 
 // Inspect ancestors from the volume down before resolving the selected
 // directory. Never follow a Windows junction to learn whether a site exists.
@@ -70,8 +71,15 @@ func runAnalytics(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	fs.SetOutput(io.Discard)
 	var source, store, approval, from, to, bucket, protocol, before string
 	var first, last int64
-	fs.StringVar(&store, "store", "", "dedicated private directory for secondary statistics")
+	var trust, sqlFile string
+	if args[0] != "sites" {
+		fs.StringVar(&store, "store", "", "dedicated private directory for secondary statistics")
+	}
 	switch args[0] {
+	case "sites":
+		fs.StringVar(&source, "source", "", "private directory containing only 2-32 signed *.site.json snapshots")
+		fs.StringVar(&trust, "trust", "", "private independently registered stream identity file")
+		fs.StringVar(&sqlFile, "postgres-sql", "", "optional new private PostgreSQL transaction file outside the source directory")
 	case "plan", "ingest":
 		fs.StringVar(&source, "source", "", "local private ECS export directory, not a URL or control directory")
 		fs.Int64Var(&first, "from-page", 0, "first page (plan default: next unconsumed page)")
@@ -113,7 +121,34 @@ func runAnalytics(ctx context.Context, args []string, stdout, stderr io.Writer) 
 			invalid = true
 		}
 	})
-	if invalid || fs.NArg() != 0 || flags != fs.NFlag() || store == "" || first < 0 || last < 0 {
+	if invalid || fs.NArg() != 0 || flags != fs.NFlag() || first < 0 || last < 0 {
+		return errAnalyticsArgs
+	}
+	if args[0] == "sites" {
+		if source == "" || trust == "" {
+			return errAnalyticsArgs
+		}
+		if !analyticsDirectory(source, false) || !analyticsDirectory(filepath.Dir(trust), false) {
+			return analytics.ErrPath
+		}
+		if sqlFile != "" {
+			parent := filepath.Dir(sqlFile)
+			if filepath.Ext(sqlFile) != ".sql" || !analyticsDirectory(parent, true) || !privateDirVolume(parent) {
+				return analytics.ErrPath
+			}
+			a, err := os.Stat(source)
+			b, err2 := os.Stat(parent)
+			if err != nil || err2 != nil || os.SameFile(a, b) {
+				return analytics.ErrPath
+			}
+		}
+		result, err := analytics.ReadSites(source, trust, sqlFile, time.Now())
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(stdout).Encode(result)
+	}
+	if store == "" {
 		return errAnalyticsArgs
 	}
 	if !analyticsDirectory(store, true) || source != "" && !analyticsDirectory(source, false) {

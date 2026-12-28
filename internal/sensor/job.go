@@ -244,6 +244,22 @@ func (v *Runtime) DescribeWorkflowReply(body, transport string) string {
 				}
 			}
 		}
+		if kind, ok := object["kind"].(string); ok && !device {
+			for _, domain := range job.Domains() {
+				if kind != domain.Kind || domain.Reviewer == "" {
+					continue
+				}
+				task := 1
+				if transport != "http" {
+					task = 2
+				}
+				handoff["description"] = domain.EnglishTasks[task]
+				if business["language"] == "zh-CN" {
+					handoff["description"] = domain.Tasks[task]
+				}
+				break
+			}
+		}
 		delete(document, "operator_action")
 	}
 	if transport == "ssh" {

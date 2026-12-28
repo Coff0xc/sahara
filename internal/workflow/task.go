@@ -178,8 +178,35 @@ func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
 	parents := map[string]string{}
 	brokenOrigin := map[string]bool{}
 	for _, edge := range edges {
-		if edge.Association == "verified_reference" && edge.DestinationSession != "" && edge.OriginSession != "" {
-			parents[edge.DestinationSession] = edge.OriginSession
+		from, to := edge.OriginSession, edge.DestinationSession
+		if edge.Association != "verified_reference" || to == "" || bySession[to] == nil || brokenOrigin[to] {
+			continue
+		}
+		if from == "" || bySession[from] == nil || (parents[to] != "" && parents[to] != from) {
+			// A missing parent must not remove its retained child. Conflicting
+			// parents must never be resolved by the order of the input rows.
+			delete(parents, to)
+			brokenOrigin[to] = true
+			continue
+		}
+		parents[to] = from
+	}
+	// Legacy or incomplete imports can contain cycles. No member of a
+	// cycle establishes an independent root or a verified handoff.
+	visited := map[string]string{}
+	for start := range parents {
+		at := start
+		for parents[at] != "" && visited[at] == "" {
+			visited[at] = start
+			at = parents[at]
+		}
+		if visited[at] == start {
+			for parents[at] != "" {
+				next := parents[at]
+				delete(parents, at)
+				brokenOrigin[at] = true
+				at = next
+			}
 		}
 	}
 	for _, event := range events {
@@ -228,6 +255,9 @@ func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
 		task := bySession[rootOf(edge.OriginSession)]
 		if task == nil || len(task.Events) == 0 {
 			continue
+		}
+		if edge.Association == "verified_reference" && (edge.DestinationSession == "" || parents[edge.DestinationSession] != edge.OriginSession) {
+			edge.Association = "destination_missing"
 		}
 		task.Edges = append(task.Edges, edge)
 		if edge.Association == "verified_reference" && edge.DestinationSession != "" {

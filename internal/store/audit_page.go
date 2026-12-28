@@ -12,16 +12,16 @@ var auditActorName = regexp.MustCompile("^(legacy:(admin|approver)|(operator|ser
 var auditActionName = regexp.MustCompile("^[a-z][a-z0-9_]{0,79}$")
 
 type AuditQuery struct {
-	Before        int64
-	Limit         int
-	Actor, Action string
-	From, Until   int64
+	Before              int64
+	Limit               int
+	Actor, Action, Node string
+	From, Until         int64
 }
 
 func (q AuditQuery) Valid() bool {
 	return q.Limit >= 1 && q.Limit <= 100 && q.Before >= 0 && q.From >= 0 && q.Until >= 0 && q.From < 253402300800 && q.Until < 253402300800 &&
 		(q.Until == 0 || q.From < q.Until) &&
-		(q.Actor == "" || auditActorName.MatchString(q.Actor)) && (q.Action == "" || auditActionName.MatchString(q.Action))
+		(q.Actor == "" || auditActorName.MatchString(q.Actor)) && (q.Action == "" || auditActionName.MatchString(q.Action)) && (q.Node == "" || searchNode.MatchString(q.Node))
 }
 
 type AuditPage struct {
@@ -61,6 +61,10 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 		if q.Actor != "" {
 			query += ` AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.actor') END=?`
 			args = append(args, q.Actor)
+		}
+		if q.Node != "" {
+			query += ` AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.node_id') END=?`
+			args = append(args, q.Node)
 		}
 		if q.Action != "" {
 			query += " AND action=?"

@@ -219,6 +219,7 @@ func (value *Server) Close() error {
 		value.sourceContext.Close()
 	}
 	value.Notifications.Close()
+	value.flushIngress()
 	return value.Store.Close()
 }
 

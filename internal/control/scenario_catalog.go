@@ -60,17 +60,9 @@ func (s *Server) scenarioTemplateCatalog(w http.ResponseWriter, r *http.Request)
 		api.Error(w, 422, "validation_failed")
 		return
 	}
-	entries := []scenarioTemplateEntry{
-		{Name: "artifact-search", Label: "构建制品复核", ObjectKind: "artifact", Tasks: []string{"检索构建制品", "检查构建清单", "制品复核回执"}},
-		{Name: "data-catalog", Label: "数据目录复核", ObjectKind: "dataset", Tasks: []string{"检索目录条目", "检查数据字典", "数据目录复核回执"}},
-		{Name: job.DeviceHandoff, Label: "设备检修交接", ObjectKind: job.DeviceOrderKind, Tasks: []string{"检索设备检修单", "核对交接班快照", "交接复核回执"}},
-	}
-	for i := range entries {
-		entries[i].Version = job.EnterpriseVersion
-		entries[i].Roles = job.ReviewDefinition().Roles
-		for j := range entries[i].Roles {
-			entries[i].Roles[j].Task = entries[i].Tasks[j]
-		}
+	var entries []scenarioTemplateEntry
+	for _, domain := range job.Domains() {
+		entries = append(entries, scenarioTemplateEntry{Name: domain.Name, Label: domain.Title, ObjectKind: domain.Kind, Tasks: domain.Tasks[:], Version: job.EnterpriseVersion, Roles: domain.Definition("zh-CN").Roles})
 	}
 	api.JSON(w, 200, map[string]any{"items": entries, "permission": "preview_only"})
 }

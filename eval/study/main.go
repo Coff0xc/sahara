@@ -20,7 +20,7 @@ func main() {
 }
 
 func run(args []string, stdout io.Writer) error {
-	const usage = "expected plan, packet, inventory, score, cutover, benchmark-catalog, benchmark-attempts, analyst-packet, analyst-score, agreement-freeze, agreement-score, attribution-freeze or attribution-score"
+	const usage = "expected plan, packet, inventory, score, cutover, product-compare, association, normal-catalog, benchmark-catalog, benchmark-attempts, analyst-packet, analyst-score, agreement-freeze, agreement-score, attribution-freeze or attribution-score"
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -42,6 +42,10 @@ func run(args []string, stdout io.Writer) error {
 		return out.Encode(plan)
 	}
 	switch args[0] {
+	case "product-compare":
+		return runProductComparison(flags, args[1:], out)
+	case "association":
+		return runAssociation(flags, args[1:], out)
 	case "attribution-freeze", "attribution-score":
 		return runAttribution(flags, args[1:], out)
 	case "agreement-freeze", "agreement-score":
@@ -54,6 +58,8 @@ func run(args []string, stdout io.Writer) error {
 		return runCutover(flags, args[1:], out)
 	case "benchmark-catalog":
 		return runBenchmarkCatalog(flags, args[1:], out)
+	case "normal-catalog":
+		return exportNormalCatalog(flags, args[1:], out)
 	case "benchmark-attempts":
 		return runBenchmarkAttempts(flags, args[1:], out)
 	}

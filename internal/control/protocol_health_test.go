@@ -60,6 +60,15 @@ func TestProtocolHealthRegisteredLoopback(t *testing.T) {
 	web.Listener = v.Traffic.Listener("http", web.Listener)
 	web.Start()
 	defer web.Close()
+	v.SetListening(true)
+	fixture, err := web.Client().Get(web.URL + "/_sensor/models/cloud/inventory.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.Body.Close()
+	if fixture.StatusCode != 200 {
+		t.Fatal("local inventory was not available")
+	}
 	query := func(protocol, text, want string) {
 		t.Helper()
 		c, err := net.DialTimeout("tcp", services.Addr(protocol), 3*time.Second)
@@ -124,6 +133,9 @@ func TestProtocolHealthRegisteredLoopback(t *testing.T) {
 		t.Fatal("fresh protocol health with pilot and traffic required")
 	}
 	summary := h.ProtocolHealth.Summary
+	if len(summary.LocalModels) != model.LocalModelCount || !summary.LocalModels[model.LocalCloud].Enabled || summary.LocalModels[model.LocalCloud].Served != 1 || summary.LocalModels[model.LocalDNS].Enabled {
+		t.Fatal("registered model health missing", summary.LocalModels)
+	}
 	if summary.MCP.Counters["discover"] != 1 || summary.MCP.Counters["recorded"] != 1 || summary.MCP.Counters["readonly_accepted"] != 1 {
 		t.Fatal("MCP totals")
 	}
@@ -150,6 +162,7 @@ func TestProtocolHealthRegisteredLoopback(t *testing.T) {
 	for _, line := range []string{
 		`sahara_protocol_report_fresh{node="edge-01"} 1`,
 		`sahara_protocol_enabled{node="edge-01",protocol="mysql"} 1`,
+		`sahara_protocol_value{node="edge-01",protocol="cloud-model",field="served"} 1`,
 		`sahara_protocol_feature{node="edge-01",protocol="status",feature="navigation"} 1`,
 		`sahara_protocol_value{node="edge-01",protocol="status",field="boundary"} 1`,
 		`sahara_protocol_value{node="edge-01",protocol="mcp",field="discover"} 1`,

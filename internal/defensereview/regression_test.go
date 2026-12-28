@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
+	"github.com/Coff0xc/sahara/internal/defenselab"
 	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/google/uuid"
 )
@@ -56,8 +58,9 @@ func TestRegressionReproducibleAndIndependentlyChecked(t *testing.T) {
 		t.Fatal("repeat mismatch", r.Verdict, r.Reasons)
 	}
 	scores := r.Details[0].Branches
-	if len(scores) != 4 || scores[1].Normal != 3 || scores[1].Complete != 3 || scores[1].Permissions != 6 ||
-		scores[1].Correct != 6 || scores[0].Correct != 4 || scores[2].Complete != 2 || scores[1].HistoricalMatches != 2 || !scores[1].BaselineRepeated {
+	if len(scores) != 4 || scores[1].Normal != 19 || scores[1].Complete != 19 || scores[1].Permissions != 30 ||
+		scores[1].Correct != 30 || scores[0].Correct != 20 || scores[2].Complete != 18 || scores[1].HistoricalMatches != 2 || !scores[1].BaselineRepeated ||
+		scores[1].Impact == nil || scores[1].Impact.Avoided != 10 || scores[1].Impact.ManualReviews != 1 || scores[2].Impact.NormalLost != 1 {
 		t.Fatalf("unexpected denominators %+v", scores)
 	}
 	d := approve
@@ -71,6 +74,24 @@ func TestRegressionReproducibleAndIndependentlyChecked(t *testing.T) {
 	followup := run
 	followup.Action = "followup"
 	followup.Observation = "ineffective"
+	followup.At = 6
+	minutes := 4
+	field := FieldObservation{ReleaseID: d.ReleaseID, EvidenceSHA256: strings.Repeat("4", 64), From: 3, Until: 5, Planned: 10, Completed: 7, Failed: 2, Unknown: 1, ExtraReviewMinutes: &minutes}
+	followup.Field = &field
+	for _, mutate := range []func(*FieldObservation){
+		func(f *FieldObservation) { f.ReleaseID = uuid.NewString() },
+		func(f *FieldObservation) { f.Unknown = 0 },
+		func(f *FieldObservation) { f.From = 1 },
+		func(f *FieldObservation) { f.Until = 7 },
+		func(f *FieldObservation) { f.Completed, f.Failed, f.Unknown = 0, 0, 10 },
+	} {
+		bad, invalid := field, followup
+		mutate(&bad)
+		invalid.Field = &bad
+		if _, err = r.Advance(t.Context(), b, invalid, key); !errors.Is(err, ErrRegressionState) {
+			t.Fatal("invalid field report", err)
+		}
+	}
 	advance(followup)
 	if r.Status != "reviewed" || r.Verdict != "pass" {
 		t.Fatal("live followup changed offline verdict")
@@ -91,6 +112,26 @@ func TestRegressionReproducibleAndIndependentlyChecked(t *testing.T) {
 	}
 	if r.Verify(t.Context(), b, pub) == nil {
 		t.Fatal("valid signature hid an incorrect result")
+	}
+}
+
+func TestRegressionRetainsLegacyCatalog(t *testing.T) {
+	pub, key := testKeys(t)
+	b := signedFixture(t, pub, key, true)
+	create := Decision{Actor: "operator:legacy", Role: operator.Analyst, Action: "create", At: 1}
+	r, err := prepareRegression(b, "", "access-control", uuid.NewString(), create, defenselab.LegacyCatalogVersion)
+	if err != nil || r.seal(key) != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []Decision{{Actor: "operator:approver", Role: operator.Approver, Action: "approve", At: 2}, {Actor: create.Actor, Role: create.Role, Action: "run", At: 3}} {
+		r, err = r.Advance(t.Context(), b, d, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	score := r.Details[0].Branches[1]
+	if score.Normal != 3 || score.Permissions != 6 || score.Impact != nil || r.Verify(t.Context(), b, pub) != nil {
+		t.Fatal("legacy replay changed", score)
 	}
 }
 

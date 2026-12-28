@@ -205,7 +205,7 @@ def local_toolchain():
     os.environ["GOWORK"] = "off"
     os.environ["GOFLAGS"] = ""
 
-REQUIRED_MANUALS = (
+LEGACY_MANUALS = (
     "setup-wizard", "wizard-install", "site-runtime", "site-retirement", "site-upgrade", "site-snapshots",
     "setup", "operator-access", "sites-status", "event-search", "health-operations",
     "storage-operations", "offline-updates", "self-test", "control-upgrade", "ai-journal",
@@ -216,9 +216,11 @@ REQUIRED_MANUALS = (
     "status-template-v2/README", "scenarios/README", "behavior-study", "case-comparison", "device-handoff-acceptance",
     "directory-review", "analytics", "mysql-compatibility", "smtp-starttls",
 )
+REQUIRED_MANUALS = (*LEGACY_MANUALS, *CAPTURE["SOURCE"]["SWARM_GUIDES"])
 STATUS_EDITOR = "docs/status-template-v2/editor.html"
 SCENARIO_EDITOR = "docs/scenarios/editor.html"
-APP_ASSETS = {STATUS_EDITOR, SCENARIO_EDITOR, "docs/directory-review.schema.json"}
+LEGACY_ASSETS = {STATUS_EDITOR, SCENARIO_EDITOR, "docs/directory-review.schema.json"}
+APP_ASSETS = LEGACY_ASSETS | CAPTURE["SOURCE"]["SWARM_EXAMPLES"] | CAPTURE["SOURCE"]["SWARM_RESULTS"]
 
 
 def application_files(source_files, info, metadata, target, program):
@@ -227,7 +229,7 @@ def application_files(source_files, info, metadata, target, program):
              (n.startswith("docs/") and (n.endswith(".md") or n.endswith(".json"))
               and "/production-readiness-research/" not in n)}
     for name in REQUIRED_MANUALS:
-        if f"docs/{name}.zh-CN.md" not in files:
+        if not files.get(f"docs/{name}.zh-CN.md", b"").strip():
             raise ValueError("missing preview manual: " + name)
     for asset in sorted(APP_ASSETS):
         if not files.get(asset):

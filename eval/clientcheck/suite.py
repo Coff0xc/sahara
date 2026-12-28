@@ -64,7 +64,7 @@ CORE = {
         TestBehaviorReportBrowser TestQuarantineReportBrowser TestStatusTemplateEditorBrowser TestCaseComparePage
     """) | cases("control", """
         TestOrganizationLoginBrowser TestQueueReviewBrowser
-        TestOperatorConsole TestOIDCConsole TestHealthConsole TestEvidenceApprovalConsole
+        TestConsoleViews TestAITrialConsole TestOperatorConsole TestOIDCConsole TestHealthConsole TestEvidenceApprovalConsole
         TestCaseQueueBrowser TestEventSearchAndCaseGraphBrowser TestFleetConsole TestOpsReportConsole
         TestNotificationPolicyBrowser TestScenarioManagementBrowser TestScenarioReviewBrowser
         TestTerminalReplayConsole TestOfflineSourceConsole TestOpsReportCalendarConsole

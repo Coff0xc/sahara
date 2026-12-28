@@ -50,7 +50,7 @@ func TestScenarioWorkflowCatalogAndPreview(t *testing.T) {
 		Permission string                  `json:"permission"`
 	}
 	call("GET", templates, publisher, nil, 200, &templateCatalog)
-	if len(templateCatalog.Items) != 3 || templateCatalog.Permission != "preview_only" {
+	if len(templateCatalog.Items) != 6 || templateCatalog.Permission != "preview_only" {
 		t.Fatalf("unexpected catalog: %+v", templateCatalog)
 	}
 	for _, item := range templateCatalog.Items {
@@ -65,7 +65,7 @@ func TestScenarioWorkflowCatalogAndPreview(t *testing.T) {
 	for _, bad := range []any{map[string]any{}, map[string]any{"spec": map[string]string{"credentials": "unused"}}, map[string]any{"template": map[string]any{"name": "unsupported"}}} {
 		call("POST", preview, publisher, bad, 422, nil)
 	}
-	for _, template := range []string{"artifact-search", "data-catalog", "device-handoff"} {
+	for _, template := range []string{"artifact-search", "data-catalog", "device-handoff", "purchase-review", "shipment-review", "training-review"} {
 		firstID := ""
 		for rev := 1; rev <= 2; rev++ {
 			var generated struct {

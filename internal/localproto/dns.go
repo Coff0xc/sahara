@@ -18,6 +18,11 @@ func OpenDNS(port int) (net.PacketConn, error) {
 }
 
 func ServeDNS(ctx context.Context, conn net.PacketConn) error {
+	return ServeObservedDNS(ctx, conn, func(bool) {})
+}
+
+// The callback sees only whether a well-formed local request was answered.
+func ServeObservedDNS(ctx context.Context, conn net.PacketConn, observe func(bool)) error {
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	defer conn.Close()
@@ -35,7 +40,10 @@ func ServeDNS(ctx context.Context, conn net.PacketConn) error {
 			continue
 		}
 		if reply := dnsReply(buf[:n]); reply != nil {
-			_, _ = conn.WriteTo(reply, addr)
+			_, err := conn.WriteTo(reply, addr)
+			observe(err == nil)
+		} else {
+			observe(false)
 		}
 	}
 }

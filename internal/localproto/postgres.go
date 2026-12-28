@@ -18,6 +18,12 @@ func OpenPostgres(port int) (net.Listener, error) {
 }
 
 func ServePostgres(ctx context.Context, ln net.Listener) error {
+	return ServeObservedPostgres(ctx, ln, func(bool) {})
+}
+
+// Only completed simple query responses are counted. Startup fields and
+// query text are never passed to the observer.
+func ServeObservedPostgres(ctx context.Context, ln net.Listener, observe func(bool)) error {
 	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
 	defer stop()
 	defer ln.Close()
@@ -31,11 +37,11 @@ func ServePostgres(ctx context.Context, ln net.Listener) error {
 		}
 		// One short-lived local session at a time. No authentication requests,
 		// persistent client data, statement execution, or external connection.
-		servePostgresSession(ctx, conn)
+		servePostgresSession(ctx, conn, observe)
 	}
 }
 
-func servePostgresSession(ctx context.Context, conn net.Conn) {
+func servePostgresSession(ctx context.Context, conn net.Conn, observe func(bool)) {
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
@@ -91,7 +97,8 @@ func servePostgresSession(ctx context.Context, conn net.Conn) {
 			return
 		}
 		query := strings.TrimSpace(string(payload[:len(payload)-1]))
-		if strings.EqualFold(strings.TrimSuffix(query, ";"), CatalogQuery) {
+		allowed := strings.EqualFold(strings.TrimSuffix(query, ";"), CatalogQuery)
+		if allowed {
 			if !pgCatalog(conn) {
 				return
 			}
@@ -101,6 +108,7 @@ func servePostgresSession(ctx context.Context, conn net.Conn) {
 		if !pgReady(conn) {
 			return
 		}
+		observe(allowed)
 	}
 }
 

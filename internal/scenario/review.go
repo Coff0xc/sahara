@@ -67,7 +67,7 @@ func ProjectReview(e *job.Enterprise, now time.Time) *ReviewStatus {
 
 func (s ReviewStatus) Valid() bool {
 	device := s.Template == job.DeviceHandoff
-	if (!device && s.Template != "artifact-search" && s.Template != "data-catalog") || (s.Language != "en" && s.Language != "zh-CN") || s.Observed.IsZero() || len(s.Previous) > ReviewHistoryLimit {
+	if _, known := job.FindDomain(s.Template); !known || (s.Language != "en" && s.Language != "zh-CN") || s.Observed.IsZero() || len(s.Previous) > ReviewHistoryLimit {
 		return false
 	}
 	if s.Current.Status == "pending" {

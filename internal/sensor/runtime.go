@@ -99,6 +99,8 @@ type Runtime struct {
 	reportPilot                bool // negotiated on the same serialized heartbeat
 	reportPolicyReceipt        bool
 	reportProtocols            bool // registered HTTP role only
+	reportLocalModels          bool
+	modelUsage                 [model.LocalModelCount]localModelUsage
 	Failures                   atomic.Uint64
 	replayFailures             atomic.Uint64
 	BlockedCount               atomic.Uint64

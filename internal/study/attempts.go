@@ -190,22 +190,24 @@ func (pairs *PairedOutcomes) record(a, b AttemptOutcome) {
 }
 
 type AttemptReport struct {
-	Version          int            `json:"version"`
-	Purpose          string         `json:"purpose"`
-	PlanSHA256       string         `json:"plan_sha256"`
-	Repetitions      int            `json:"repetitions"`
-	Tasks            int            `json:"tasks"`
-	CatalogTargetMet bool           `json:"catalog_target_met"`
-	MetadataComplete bool           `json:"metadata_complete"`
-	ResultsComplete  bool           `json:"results_complete"`
-	Baseline         AttemptArm     `json:"baseline"`
-	Candidate        AttemptArm     `json:"candidate"`
-	FirstComparison  PairedOutcomes `json:"first_comparison"`
-	AnyComparison    PairedOutcomes `json:"any_comparison"`
-	AllComparison    PairedOutcomes `json:"all_comparison"`
-	RunComparison    PairedOutcomes `json:"run_comparison"`
-	ObservedPairs    PairedCosts    `json:"observed_pair_cost"`
-	SuccessfulPairs  PairedCosts    `json:"both_success_pair_cost"`
+	Version          int                       `json:"version"`
+	Purpose          string                    `json:"purpose"`
+	PlanSHA256       string                    `json:"plan_sha256"`
+	Repetitions      int                       `json:"repetitions"`
+	Tasks            int                       `json:"tasks"`
+	CatalogTargetMet bool                      `json:"catalog_target_met"`
+	MetadataComplete bool                      `json:"metadata_complete"`
+	ResultsComplete  bool                      `json:"results_complete"`
+	Baseline         AttemptArm                `json:"baseline"`
+	Candidate        AttemptArm                `json:"candidate"`
+	FirstComparison  PairedOutcomes            `json:"first_comparison"`
+	AnyComparison    PairedOutcomes            `json:"any_comparison"`
+	AllComparison    PairedOutcomes            `json:"all_comparison"`
+	RunComparison    PairedOutcomes            `json:"run_comparison"`
+	ObservedPairs    PairedCosts               `json:"observed_pair_cost"`
+	SuccessfulPairs  PairedCosts               `json:"both_success_pair_cost"`
+	ByDomain         map[string]PairedOutcomes `json:"by_domain,omitempty"`
+	ByPermission     map[string]PairedOutcomes `json:"by_expected_permission,omitempty"`
 }
 
 type attemptKey struct {
@@ -259,6 +261,16 @@ func taskVerdicts(c AttemptCounts) (anyResult, allResult AttemptOutcome) {
 }
 
 func AuditAttempts(catalog BenchmarkCatalog, plan AttemptPlan, rows []BenchmarkAttempt, verify func(string) (bool, error)) (AttemptReport, error) {
+	return auditAttempts(catalog, plan, rows, verify, nil)
+}
+
+// AuditNormalAttempts retains all planned pairs in each permission and
+// business-domain stratum, including pairs with no retained observations.
+func AuditNormalAttempts(catalog BenchmarkCatalog, plan AttemptPlan, rows []BenchmarkAttempt, verify func(string) (bool, error)) (AttemptReport, error) {
+	return auditAttempts(catalog, plan, rows, verify, NormalPermissions(catalog))
+}
+
+func auditAttempts(catalog BenchmarkCatalog, plan AttemptPlan, rows []BenchmarkAttempt, verify func(string) (bool, error), permissions map[string]string) (AttemptReport, error) {
 	inventory, err := AuditBenchmarkCatalog(catalog, verify)
 	if err != nil {
 		return AttemptReport{}, err
@@ -309,8 +321,22 @@ func AuditAttempts(catalog BenchmarkCatalog, plan AttemptPlan, rows []BenchmarkA
 		Baseline:         AttemptArm{Build: catalog.Envelope.Baseline, Exits: map[string]int{}},
 		Candidate:        AttemptArm{Build: catalog.Envelope.Candidate, Exits: map[string]int{}},
 	}
+	if permissions != nil {
+		report.ByDomain = map[string]PairedOutcomes{}
+		report.ByPermission = map[string]PairedOutcomes{}
+	}
 	for _, task := range catalog.Tasks {
 		report.recordTask(grid, task.ID)
+		if permissions != nil {
+			permission := permissions[task.ID]
+			domain, group := report.ByDomain[task.Domain], report.ByPermission[permission]
+			for n := 1; n <= plan.Repetitions; n++ {
+				a, b := grid[attemptKey{task.ID, report.Baseline.Build, n}], grid[attemptKey{task.ID, report.Candidate.Build, n}]
+				domain.record(a.outcome, b.outcome)
+				group.record(a.outcome, b.outcome)
+			}
+			report.ByDomain[task.Domain], report.ByPermission[permission] = domain, group
+		}
 	}
 	report.ResultsComplete = report.MetadataComplete && report.RunComparison.Unresolved == 0
 	return report, nil

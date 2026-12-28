@@ -12,6 +12,9 @@ func TestDeviceHandoffDescriptions(t *testing.T) {
 	for _, tc := range []struct{ kind, language, next, receipt string }{
 		{"artifact", "en", "replica maintenance queue", "replica review receipt"},
 		{"dataset", "zh-CN", "replica maintenance queue", "replica review receipt"},
+		{"purchase_order", "zh-CN", "核对预算分配", "采购复核回执"},
+		{"shipment_batch", "en", "inspect packing list", "dispatch receipt"},
+		{"training_plan", "zh-CN", "核对课程容量", "培训复核回执"},
 		{"maintenance_order", "en", "inspection order", "inspection handoff receipt"},
 		{"maintenance_order", "zh-CN", "检修单", "交接回执"},
 	} {

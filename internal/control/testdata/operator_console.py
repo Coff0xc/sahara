@@ -86,8 +86,9 @@ async def verify(url: str, password: str, keys: list[str]) -> None:
                         await expect(page.locator("#trial-register")).to_be_hidden()
                         await expect(page.locator("#trial-catalog")).to_contain_text("读取工单")
                         await page.locator("#trial-score").click()
-                        tasks = await page.locator("#trial-catalog tbody tr").count()
-                        assert tasks >= 32
+                        await expect(page.locator("#trial-catalog tbody tr")).to_have_count(8)
+                        await expect(page.locator("#trial-catalog .page-controls")).to_contain_text("200 条")
+                        tasks = 200
                         await expect(page.locator("#trial-scores")).to_contain_text(f"未解决 {tasks}")
                     if tab == "approvals":
                         await expect(page.locator("#approval-summary")).to_contain_text("待审批连接器")

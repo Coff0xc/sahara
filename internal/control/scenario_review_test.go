@@ -302,7 +302,7 @@ func TestScenarioReviewBrowser(t *testing.T) {
 	if python == "" {
 		t.Skip("set SAHARA_UI_PYTHON for Playwright")
 	}
-	for _, name := range []string{"data-catalog", "device-handoff"} {
+	for _, name := range []string{"artifact-search", "data-catalog", "device-handoff", "purchase-review", "shipment-review", "training-review"} {
 		t.Run(name, func(t *testing.T) { testScenarioReviewBrowser(t, name, python) })
 	}
 }

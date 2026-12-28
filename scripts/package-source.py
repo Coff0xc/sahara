@@ -25,7 +25,11 @@ REQUIRED_ROOT_FILES = set(ROOT_FILES) | {"pkg/trialprotocol/protocol.go", "pkg/t
 SOURCE_DIRS = ("cmd", "internal", "pkg", "third_party", "deploy", "scripts", "docs", ".github")
 # Include the study CLI that ships the offline verifier. Never glob participant
 # records, local predictions, evidence, or the rest of the evaluation tree.
+ASSOCIATION_FIXTURES = (
+    "eval/study/testdata/association-input.json", "eval/study/testdata/association-truth.json",
+)
 STUDY_FILES = (
+    *ASSOCIATION_FIXTURES,
     "eval/study/analyst.html", "eval/study/cutover-policy.example.json", "eval/study/test_analyst_browser.py",
     "eval/study/testdata/attribution/plan.json", "eval/study/testdata/attribution/frame.json",
     "eval/study/testdata/attribution/predictions.jsonl",
@@ -59,7 +63,15 @@ ACCEPTANCE_FILES = {
     )),
     "tests/test_capacity_runner.py", "tests/test_capacity_summary.py",
 }
+SWARM_GUIDES = ("swarm-console", "swarm-business", "swarm-data", "swarm-evidence",
+                "swarm-association", "swarm-receivers", "swarm-benchmark")
+SWARM_RESULTS = {"docs/swarm-association-results.json"}
+SWARM_EXAMPLES = {
+    f"docs/scenarios/enterprise-{domain}-review{suffix}.json"
+    for domain in ("purchase", "shipment", "training") for suffix in ("", "-inventory")
+}
 PUBLIC_EXAMPLES = {
+    *SWARM_EXAMPLES, *SWARM_RESULTS,
     "docs/directory-review.schema.json", "docs/scenarios/editor.html",
     "docs/scenarios/artifact-search.json", "docs/scenarios/data-catalog.json",
     "docs/scenarios/enterprise-artifact-search.json", "docs/scenarios/enterprise-data-catalog.json",
@@ -94,6 +106,7 @@ REQUIRED_RELEASE_FILES = PUBLIC_EXAMPLES | set(GO_TEST_FIXTURES) | set(STUDY_FIL
     "docs/scenarios/README.zh-CN.md", "docs/scenarios/test_editor.py",
     "docs/status-template-v2/README.zh-CN.md", "third_party/README.md",
     *(f"docs/{guide}.zh-CN.md" for guide in (
+        *SWARM_GUIDES,
         "setup", "setup-wizard", "wizard-install", "self-test", "private-dir", "site-runtime", "support-report",
         "site-autostart", "site-retirement", "site-snapshots", "site-upgrade", "control-upgrade",
         "control-snapshot", "offline-updates", "first-investigation", "operator-access", "status-template",

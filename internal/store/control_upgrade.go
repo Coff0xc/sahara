@@ -28,6 +28,14 @@ func CheckControlUpgradeLayout(ctx context.Context, db *sql.DB, version int) err
 
 	if version == 23 {
 		var ledger bool
+		if db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='ingress_batches')").Scan(&ledger) != nil {
+			return unsupported
+		}
+		if ledger {
+			if _, err := reference.ExecContext(ctx, ingressSchema); err != nil {
+				return unsupported
+			}
+		}
 		if db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='defense_regressions')").Scan(&ledger) != nil {
 			return unsupported
 		}

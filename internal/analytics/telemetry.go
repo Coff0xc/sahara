@@ -24,6 +24,8 @@ type Window struct {
 	Bucket   string    `json:"bucket"`
 	Node     string    `json:"node_id,omitempty"`
 	Protocol string    `json:"protocol,omitempty"`
+	Task     string    `json:"task_family,omitempty"`
+	Evidence string    `json:"evidence,omitempty"`
 }
 
 type TelemetryTotals struct {
@@ -80,6 +82,8 @@ var telemetryZone = regexp.MustCompile(`^(UTC|[A-Za-z][A-Za-z0-9_+-]{0,31}(/[A-Z
 func (w Window) intervals() ([]Interval, error) {
 	q := ledger.EventSearch{Protocol: w.Protocol, Node: w.Node}
 	if !q.ValidTelemetryScope() || !telemetryZone.MatchString(w.Timezone) ||
+		!slices.Contains([]string{"", "job", "restore", "ssh_lifecycle", "other"}, w.Task) ||
+		!slices.Contains([]string{"", "complete", "gap"}, w.Evidence) ||
 		w.From.Year() < 1970 || w.Until.Year() > 2100 || !w.From.Before(w.Until) ||
 		(w.Bucket != "hour" && w.Bucket != "day") || w.Until.Sub(w.From) > 91*24*time.Hour ||
 		(w.Bucket == "hour" && w.Until.Sub(w.From) > 31*24*time.Hour) {
@@ -122,6 +126,18 @@ func Telemetry(ctx context.Context, db *ledger.Store, w Window) (TelemetryReport
 			return
 		}
 		val := TelemetryTotals{Totals: eventCounts(e).totals()}
+		family := "other"
+		switch {
+		case job.Target(e.Event.Action) || e.Event.Action == job.Receipt:
+			family = "job"
+		case restore.IsTarget(e.Event.Action):
+			family = "restore"
+		case val.Closures > 0:
+			family = "ssh_lifecycle"
+		}
+		if w.Task != "" && w.Task != family || w.Evidence == "gap" && val.Gaps == 0 || w.Evidence == "complete" && val.Gaps != 0 {
+			return
+		}
 		if observed > 0 {
 			val.Timed++
 			received := float64(e.Timestamp.UnixNano()) / 1e9
@@ -142,15 +158,6 @@ func Telemetry(ctx context.Context, db *ledger.Store, w Window) (TelemetryReport
 		out.Protocols[protocol] = out.Protocols[protocol].add(val)
 		out.Nodes[node] = out.Nodes[node].add(val)
 		out.Totals = out.Totals.add(val)
-		family := "other"
-		switch {
-		case job.Target(e.Event.Action) || e.Event.Action == job.Receipt:
-			family = "job"
-		case restore.IsTarget(e.Event.Action):
-			family = "restore"
-		case val.Closures > 0:
-			family = "ssh_lifecycle"
-		}
 		out.Tasks[family] = out.Tasks[family].add(val)
 		if risk := e.Sahara.Risk; risk != nil {
 			out.Exceptions[risk.Reason]++
@@ -216,7 +223,8 @@ func (s SiteSummary) valid() bool {
 		}
 		sum = sum.add(v)
 	}
-	return sum == s.Totals && sum.Records <= s.Retained
+	return sum == s.Totals && sum.Records <= s.Retained &&
+		(s.Evidence != "gap" || sum.Gaps == sum.Records) && (s.Evidence != "complete" || sum.Gaps == 0)
 }
 
 // AggregateSites checks arithmetic, window identity and stream uniqueness.
@@ -232,7 +240,7 @@ func AggregateSites(sites []SiteSummary) (SiteRollup, error) {
 	out := SiteRollup{Window: w, Scope: "operator_supplied_streams_unverified", Sites: map[string]TelemetryTotals{}, Protocols: Distribution{}}
 	for _, site := range sites {
 		if _, dup := out.Sites[site.Site]; dup || !site.valid() || !w.From.Equal(site.From) || !w.Until.Equal(site.Until) ||
-			w.Timezone != site.Timezone || w.Bucket != site.Bucket || w.Protocol != site.Protocol || w.Node != site.Node || site.Missing > (1<<53)-1-out.Missing {
+			w.Timezone != site.Timezone || w.Bucket != site.Bucket || w.Protocol != site.Protocol || w.Node != site.Node || w.Task != site.Task || w.Evidence != site.Evidence || site.Missing > (1<<53)-1-out.Missing {
 			return SiteRollup{}, ErrRange
 		}
 		out.Sites[site.Site] = site.Totals

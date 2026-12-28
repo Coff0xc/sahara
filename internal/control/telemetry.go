@@ -54,40 +54,47 @@ func (r *ingressReceipt) storageError(err error) {
 const maxReceipts = 65536
 
 type ingressMeter struct {
-	mu       sync.Mutex
-	since    int64
-	next     int
-	receipts []ingressReceipt
+	mu            sync.Mutex
+	flushMu       sync.Mutex
+	lastAttempt   int64
+	writeFailures int
+	since         int64
+	next          int
+	receipts      []ingressReceipt
 }
 
-func (m *ingressMeter) record(r ingressReceipt) {
+func (m *ingressMeter) record(r ingressReceipt) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	r.at = time.Now().UnixNano()
+	r.at = max(m.since, time.Now().UnixNano())
 	if len(m.receipts) < maxReceipts {
 		m.receipts = append(m.receipts, r)
-		return
+		return (len(m.receipts) >= 128 || r.at-m.since >= int64(5*time.Second)) && r.at >= m.lastAttempt
 	}
 	m.since = max(m.since, m.receipts[m.next].at+1)
 	m.receipts[m.next] = r
 	m.next = (m.next + 1) % maxReceipts
+	return r.at >= m.lastAttempt
 }
 
 type ingressTotals struct {
-	Since      time.Time `json:"tracked_since"`
-	Through    time.Time `json:"tracked_until"`
-	State      string    `json:"coverage"`
-	Received   int       `json:"received"`
-	Accepted   int       `json:"accepted"`
-	Stream     int       `json:"new_stream_records"`
-	Duplicates int       `json:"duplicates"`
-	Refused    int       `json:"refused"`
-	Capacity   int       `json:"capacity_refusals"`
-	Replica    int       `json:"replica_refusals"`
-	Failed     int       `json:"failed"`
-	Ack        int       `json:"acknowledged"`
-	Timed      int       `json:"observed_time_available"`
-	Late       int       `json:"late"`
+	Persisted     int       `json:"persisted_receipts"`
+	CoverageGaps  int       `json:"coverage_gaps"`
+	WriteFailures int       `json:"batch_write_failures"`
+	Since         time.Time `json:"tracked_since"`
+	Through       time.Time `json:"tracked_until"`
+	State         string    `json:"coverage"`
+	Received      int       `json:"received"`
+	Accepted      int       `json:"accepted"`
+	Stream        int       `json:"new_stream_records"`
+	Duplicates    int       `json:"duplicates"`
+	Refused       int       `json:"refused"`
+	Capacity      int       `json:"capacity_refusals"`
+	Replica       int       `json:"replica_refusals"`
+	Failed        int       `json:"failed"`
+	Ack           int       `json:"acknowledged"`
+	Timed         int       `json:"observed_time_available"`
+	Late          int       `json:"late"`
 }
 
 func (m *ingressMeter) snapshot(w analytics.Window) ingressTotals {
@@ -106,39 +113,43 @@ func (m *ingressMeter) snapshot(w analytics.Window) ingressTotals {
 		if r.at < start || r.at >= stop {
 			continue
 		}
-		v.Received++
-		switch r.state {
-		case refusedIngress, replicaRefusedIngress:
-			v.Refused++
-			if r.state == replicaRefusedIngress {
-				v.Replica++
-			}
-			if r.capacity {
-				v.Capacity++
-			}
-		case failedIngress:
-			v.Failed++
-		case admittedIngress, replayIngress:
-			if !r.ackFailed {
-				v.Ack++
-			}
-			if r.state == replayIngress {
-				v.Duplicates++
-				continue
-			}
-			v.Accepted++
-			if r.stream {
-				v.Stream++
-			}
-			if r.timed {
-				v.Timed++
-			}
-			if r.late {
-				v.Late++
-			}
-		}
+		v.count(r)
 	}
 	return v
+}
+
+func (v *ingressTotals) count(r ingressReceipt) {
+	v.Received++
+	switch r.state {
+	case refusedIngress, replicaRefusedIngress:
+		v.Refused++
+		if r.state == replicaRefusedIngress {
+			v.Replica++
+		}
+		if r.capacity {
+			v.Capacity++
+		}
+	case failedIngress:
+		v.Failed++
+	case admittedIngress, replayIngress:
+		if !r.ackFailed {
+			v.Ack++
+		}
+		if r.state == replayIngress {
+			v.Duplicates++
+			return
+		}
+		v.Accepted++
+		if r.stream {
+			v.Stream++
+		}
+		if r.timed {
+			v.Timed++
+		}
+		if r.late {
+			v.Late++
+		}
+	}
 }
 
 type telemetryStages struct {
@@ -182,8 +193,12 @@ func telemetryWindow(raw string, now time.Time) (analytics.Window, bool, error) 
 			w.Protocol = v
 		case "node_id":
 			w.Node = v
+		case "task_family":
+			w.Task = v
+		case "evidence":
+			w.Evidence = v
 		case "view":
-			if v != "summary" {
+			if v != "summary" && v != "signed" {
 				err = analytics.ErrRange
 			}
 		default:
@@ -216,6 +231,10 @@ func (s *Server) telemetry(writer http.ResponseWriter, r *http.Request) {
 		s.storageError(writer, err)
 		return
 	}
+	if summary && r.URL.Query().Get("view") == "signed" {
+		s.writeSignedSummary(writer, r.WithContext(ctx), report)
+		return
+	}
 	if summary {
 		api.JSON(writer, 200, report.SiteSummary)
 		return
@@ -226,7 +245,12 @@ func (s *Server) telemetry(writer http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
-	stages := telemetryStages{Scope: "site_wide_completion_window_and_latest_heartbeats", Ingress: s.telemetryMeter.snapshot(w),
+	ingress, err := s.ingressHistory(ctx, w)
+	if err != nil {
+		s.storageError(writer, err)
+		return
+	}
+	stages := telemetryStages{Scope: "site_wide_completion_window_and_latest_heartbeats", Ingress: ingress,
 		Samples: map[string]map[string]queueStatus{}, Listeners: map[string]map[string]listenerStatus{},
 		Checked: now, RetentionDays: s.Config.RetentionDays, ArchiveRequired: s.Config.RetentionArchiveRequired, LateSeconds: analytics.LateSeconds}
 	for _, node := range nodes {
@@ -242,9 +266,18 @@ func (s *Server) telemetry(writer http.ResponseWriter, r *http.Request) {
 
 func (s *Server) aggregateTelemetry(writer http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Sites []analytics.SiteSummary `json:"sites"`
+		Sites  []analytics.SiteSummary `json:"sites"`
+		Signed []analytics.SignedSite  `json:"signed_sites"`
 	}
 	if !api.DecodeJSON(writer, r, &body, api.MaxEventBody) {
+		return
+	}
+	if body.Signed != nil {
+		if body.Sites != nil {
+			api.Error(writer, 422, "mixed_telemetry_sources")
+			return
+		}
+		s.verifiedRollup(writer, body.Signed)
 		return
 	}
 	rollup, err := analytics.AggregateSites(body.Sites)

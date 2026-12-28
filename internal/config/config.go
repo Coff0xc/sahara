@@ -106,6 +106,8 @@ type Config struct {
 	SMTPStartTLS                 bool
 	TelnetPort                   int
 	StatusPort                   int
+	LocalDNSPort                 int
+	LocalPostgresPort            int
 	StatusTemplateFile           string
 	PublicAILatencyMS            int
 	PublicAIOllama               bool
@@ -281,6 +283,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_REDIS_PORT": &value.RedisPort, "TRAP_FTP_PORT": &value.FTPPort,
 		"TRAP_MYSQL_PORT": &value.MySQLPort, "TRAP_SMTP_PORT": &value.SMTPPort,
 		"TRAP_TELNET_PORT": &value.TelnetPort, "TRAP_STATUS_PORT": &value.StatusPort,
+		"TRAP_LOCAL_DNS_PORT": &value.LocalDNSPort, "TRAP_LOCAL_POSTGRES_PORT": &value.LocalPostgresPort,
 		"TRAP_PUBLICAI_LATENCY_MS": &value.PublicAILatencyMS,
 		"TRAP_LLM_DAILY_CALLS":     &value.LLMDailyCalls,
 		"TRAP_LLM_SESSION_CALLS":   &value.LLMSessionCalls, "TRAP_MINIMUM_DISK_MB": &value.MinimumDiskMB,
@@ -370,7 +373,7 @@ func (value Config) Validate() error {
 		strings.HasPrefix(filepath.FromSlash(file), `\\`) || strings.Contains(file[len(filepath.VolumeName(file)):], ":") || !strings.HasSuffix(file, ".status.json")) {
 		return errors.New("TRAP_STATUS_TEMPLATE_FILE requires an enabled status or Telnet listener and an absolute local *.status.json path")
 	}
-	for _, port := range []int{value.RedisPort, value.FTPPort, value.MySQLPort, value.SMTPPort, value.TelnetPort, value.StatusPort} {
+	for _, port := range []int{value.RedisPort, value.FTPPort, value.MySQLPort, value.SMTPPort, value.TelnetPort, value.StatusPort, value.LocalDNSPort, value.LocalPostgresPort} {
 		if port == 0 {
 			continue
 		}
@@ -564,6 +567,9 @@ func (value Config) ValidateSensorTLS() error {
 }
 
 func (value Config) RequireSecrets(role string) error {
+	if (value.LocalDNSPort != 0 || value.LocalPostgresPort != 0) && (role != "sensor" || value.NodeID == "" || value.SensorID != value.NodeID+"-http") {
+		return errors.New("local protocol models require a registered HTTP sensor")
+	}
 	if value.RequireOperatorOIDC && role != "control" {
 		return errors.New("required organization login is only available for standalone control")
 	}

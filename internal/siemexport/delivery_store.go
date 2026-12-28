@@ -77,6 +77,22 @@ func (l *ledger) bind(ctx context.Context, r *receiver) (string, error) {
 	if bound != target {
 		return "", errDestination
 	}
+	// A positive poll identifies only the channel and ACK number. Reusing a
+	// number on that channel cannot prove a second submission was received.
+	// Legacy histories lack channel identifiers, so conservatively reserve
+	// all prior ACKs until the next authenticated channel rotation.
+	if r.format == "splunk" {
+		var present bool
+		if tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='delivery_channel_ack')").Scan(&present) != nil {
+			return "", errLocal
+		}
+		if !present {
+			if _, err := tx.ExecContext(ctx, `CREATE TABLE delivery_channel_ack(ack INTEGER PRIMARY KEY CHECK(ack>=0)) STRICT;
+ INSERT INTO delivery_channel_ack SELECT DISTINCT ack FROM delivery_history WHERE ack>=0`); err != nil {
+				return "", errLocal
+			}
+		}
+	}
 	// A poll with a different HEC token cannot establish the original receipt.
 	// Rotate the channel only after all previous ACKs have been reconciled.
 	if r.format == "splunk" && authRef != digest([]byte(channel+r.auth)) {
@@ -88,6 +104,9 @@ func (l *ledger) bind(ctx context.Context, r *receiver) (string, error) {
 			return "", errDestination
 		}
 		channel = uuid.NewString()
+		if _, err := tx.ExecContext(ctx, "DELETE FROM delivery_channel_ack"); err != nil {
+			return "", errLocal
+		}
 		if _, err := tx.ExecContext(ctx, "UPDATE delivery_target SET channel=?,auth_ref=? WHERE id=1", channel, digest([]byte(channel+r.auth))); err != nil {
 			return "", errLocal
 		}
@@ -309,6 +328,19 @@ func (l *ledger) settle(ctx context.Context, b batch, res receipt) error {
 	stop := false
 	for i, j := range b.jobs {
 		v := res.items[i]
+		if v.state == "ack" && j.ack < 0 {
+			claimed, err := tx.ExecContext(ctx, "INSERT INTO delivery_channel_ack(ack) VALUES(?) ON CONFLICT(ack) DO NOTHING", v.ack)
+			if err != nil {
+				return errLocal
+			}
+			n, err := claimed.RowsAffected()
+			if err != nil {
+				return errLocal
+			}
+			if n == 0 {
+				v.state, v.reason = "review", "ack_reused"
+			}
+		}
 		var due int64
 		if v.state == "retry" || v.state == "ack" {
 			delay := backoff(res.retryAfter, max(j.tries-1, j.checks, 0))

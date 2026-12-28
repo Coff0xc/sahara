@@ -26,7 +26,7 @@ FIXED = {
     "scripts/capability_review.py", "scripts/test_capability_review.py", "scripts/capability-review.html",
     "scripts/verify-preview.py", "scripts/test_verify_preview.py",
     "scripts/test-windows.ps1", "scripts/test-scenario-review.ps1", "scripts/research-index.py", "scripts/test_research_index.py",
-    *SOURCE["ACCEPTANCE_FILES"],
+    *SOURCE["ACCEPTANCE_FILES"], *SOURCE["SWARM_RESULTS"],
     "internal/app/wizardweb/install_browser.py",
     "docs/directory-review.schema.json", "docs/scenarios/test_editor.py",
     "eval/corpus/v1/manifest.json", "eval/corpus/v1/samples.jsonl",
@@ -40,6 +40,7 @@ NOTICE_FILES = {"LICENSE", "LICENSE-3RD-PARTY.md", "LICENSE-GO", "LICENSE-LOGO",
                 "NOTICE", "NOTICE.txt", "PATENTS", "README.md"}
 PUBLIC_EXAMPLES = {
     "docs/scenarios": {"README.zh-CN.md", "editor.html", "artifact-search.json", "data-catalog.json",
+                       *(PurePosixPath(n).name for n in SOURCE["SWARM_EXAMPLES"]),
                        "enterprise-artifact-search.json", "enterprise-data-catalog.json",
                        "enterprise-inventory-r1.json", "enterprise-inventory-r2.json",
                        "enterprise-device-handoff.json", "enterprise-device-inventory.json"},
@@ -94,8 +95,9 @@ def inventory(root: Path) -> tuple[str, ...]:
                         "README.md", "README_ZH.md")
     names = tuple(sorted(n for n in map(os.fsdecode, raw.split(b"\0")) if n and allowed(n)))
     if not {"go.mod", "go.sum", "LICENSE", "NOTICE", "cmd/sahara/main.go", "third_party/README.md",
-            "internal/control/web/index.html", "internal/app/wizardweb/index.html"}.issubset(names):
-        raise ValueError("missing application source, web entry or notice inventory")
+            "internal/control/web/index.html", "internal/app/wizardweb/index.html",
+            *SOURCE["ASSOCIATION_FIXTURES"]}.issubset(names):
+        raise ValueError("missing application source, study fixtures, web entry or notice inventory")
     files, directories = set(), {}
     for name in names:
         if not SOURCE["register_portable_path"](name, files, directories):

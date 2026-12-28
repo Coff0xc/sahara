@@ -76,7 +76,40 @@ const defense = (() => {
       const outcome = node("select");
       outcome.setAttribute("aria-label", "现场复核结论");
       for (const option of ["unknown","confirmed","ineffective"]) outcome.append(new Option(label(option),option));
-      actions.append(outcome, actionButton(label("followup"), () => submit("followup", {observation: outcome.value})));
+      const field = node("details"), range = node("div",undefined,"defense-fields");
+      field.append(node("summary","附现场观测记录（选填）"),range);
+      const controls = {};
+      for (const [name,title,type] of [["from","开始时间","datetime-local"],["until","结束时间","datetime-local"],
+        ["planned","计划数"],["completed","完成数"],["failed","失败数"],["unknown","未知数"],
+        ["extra_review_minutes","额外复核分钟（可空）"],["evidence_sha256","观测证据 SHA-256","text"]]) {
+        const wrapper=node("label",title), input=node("input");
+        input.type=type || "number";
+        if (!type) input.min=0;
+        if (type === "datetime-local") input.step=1;
+        if (type === "text") input.pattern="[0-9a-f]{64}";
+        input.required=name!=="extra_review_minutes";
+        controls[name]=input;
+        wrapper.append(input);
+        range.append(wrapper);
+      }
+      actions.append(outcome,field,actionButton(label("followup"), () => {
+        const note={observation:outcome.value};
+        if (Object.values(controls).some(el=>el.value)) {
+          field.open=true;
+          if (Object.values(controls).some(el=>!el.reportValidity())) return;
+          const release=r.events.findLast(e=>e.action==="release");
+          const observation={release_id:release.release_id};
+          for (const [key,el] of Object.entries(controls)) {
+            if (el.type==="datetime-local") observation[key+"_unix_ms"]=new Date(el.value).getTime();
+            else observation[key]=el.type==="text" ? el.value : el.value==="" ? null : Number(el.value);
+          }
+          if (!observation.planned || observation.completed+observation.failed+observation.unknown!==observation.planned ||
+            observation.from_unix_ms<release.at_unix_ms || observation.until_unix_ms<=observation.from_unix_ms ||
+            observation.until_unix_ms>Date.now()) throw new Error("请核对发布后的观测时间和分类合计。");
+          note.field_observation=observation;
+        }
+        return submit("followup",note);
+      }));
     }
     const download = async suffix => {
       const token = state.token, seq = generation;
@@ -107,10 +140,22 @@ const defense = (() => {
           label(b.policy),ratio(b.historical_matches,b.historical_controls),ratio(b.complete_normal_tasks,b.normal_tasks),
           ratio(b.correct_permissions,b.permissions),b.allowed,b.denied,b.unreachable])),
         node("p", run.sha256, "mono"));
+      if (run.branches.some(b=>b.impact)) group.append(node("h3","模拟业务影响"),
+        opsReportTable(["策略","额外损失任务","拒绝正常操作","避免禁止结果","复核步骤","首次复核（毫秒）"],
+          run.branches.map(({policy,impact:i})=>[label(policy),i?.additional_normal_tasks_lost ?? "—",
+            i?.refused_normal_operations ?? "—",i?.avoided_forbidden_effects ?? "—",i?.review_steps ?? "—",i?.first_review_ms ?? "未知"])));
       detail.append(group);
     }
     detail.append(node("h3","审核与运行历史"), opsReportTable(["时间","操作者","动作","运行序号","现场记录"],
       r.events.map(e => [new Date(e.at_unix_ms).toLocaleString("zh-CN"),e.actor,label(e.action),e.run,e.release_id || label(e.observation) || "—"])));
+    for (const event of r.events) {
+      const f=event.field_observation;
+      if (!f) continue;
+      detail.append(node("h3","发布后现场观测 · "+label(event.observation)),
+        node("p",new Date(f.from_unix_ms).toLocaleString()+" — "+new Date(f.until_unix_ms).toLocaleString()),
+        opsReportTable(["计划","完成","失败","未知","额外复核（分钟）"],[[f.planned,f.completed,f.failed,f.unknown,f.extra_review_minutes ?? "未知"]]),
+        node("p",f.release_id+" · "+f.evidence_sha256,"mono"));
+    }
     header.focus({preventScroll:true});
   }
   async function load(id = selected, body = null) {

@@ -114,6 +114,7 @@ const externalObservations = (() => {
       const raw=await file.text();
       if(!active(seq,token)) return;
       const q=new URLSearchParams({source:importer.elements.source.value.trim(),authorization:importer.elements.authorization.value.trim(),approved:"true"});
+      if (importer.elements.format.value) q.set("format",importer.elements.format.value);
       const receipt=await json(base+"/import?"+q,{method:"POST",body:raw});
       if(!active(seq,token)) return;
       importer.reset();

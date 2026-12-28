@@ -134,9 +134,18 @@ def verify_application(files, target, base, item, source):
                 or n.startswith("docs/") and n.endswith((".md", ".json")) and "/production-readiness-research/" not in n}
     generated = {binary, "BUILD.json", "SHA256SUMS", "sahara.sbom.cdx.json", "START-HERE.zh-CN.md", "START-HERE.html"}
     require(set(files) == required | generated, "application files differ from approved inventory")
-    require(all(f"docs/{key}.zh-CN.md" in files for key in BUILD["REQUIRED_MANUALS"]),
+    # Previously frozen kits do not contain the additional synthetic domains.
+    legacy = (base["version"] == "2.14.0-dev" and base["preview"] <= 8 and
+              "internal/job/domains.go" not in source and
+              not CAPTURE["SOURCE"]["SWARM_EXAMPLES"].intersection(source))
+    if not legacy:
+        require(all(source.get(n, b"").strip() for n in CAPTURE["SOURCE"]["ASSOCIATION_FIXTURES"]),
+                "missing study fixture in source archive")
+    manuals = BUILD["LEGACY_MANUALS"] if legacy else BUILD["REQUIRED_MANUALS"]
+    assets = BUILD["LEGACY_ASSETS"] if legacy else BUILD["APP_ASSETS"]
+    require(all(files.get(f"docs/{key}.zh-CN.md", b"").strip() for key in manuals),
             "required operations manual missing from both archives")
-    require(all(files.get(n) for n in BUILD["APP_ASSETS"]), "missing approved offline preview assets")
+    require(all(files.get(n) for n in assets), "missing approved offline preview assets")
     documents = BUILD["MANUAL"]["document_paths"](files)
     editors = set(files) & BUILD["MANUAL"]["OFFLINE_EDITORS"]
     for n in required:

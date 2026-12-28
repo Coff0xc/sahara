@@ -102,6 +102,11 @@ func TestSIEMDeliveryThroughControl(t *testing.T) {
 	}
 	first := issue()
 	second := issue()
+	for _, format := range []string{"elastic", "splunk"} {
+		t.Run("control-to-"+format, func(t *testing.T) {
+			checkControlReceiver(t, server.URL, token, format, [2]string{first, second})
+		})
+	}
 	if r := pull(false, "--max-bytes", "1"); r.Events != 0 || r.Cursor != 0 {
 		t.Fatal(r)
 	}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -233,5 +234,102 @@ func TestNotificationSlackMinimalReceiptAndCorrection(t *testing.T) {
 	}
 	if err := m.Dispatch(ctx); err != nil || len(posts) != 3 || posts[0] != posts[1] || !strings.Contains(posts[2], "撤回") || !strings.Contains(posts[2], reference("private-example-id")) {
 		t.Fatal("correction", posts, err)
+	}
+}
+
+func TestNotificationSlackInterruptedReceiptNeedsReview(t *testing.T) {
+	ctx := t.Context()
+	m, db := fixture(t)
+	p := examplePolicy()
+	p.Template, p.WindowSeconds = "slack", 0
+	id := uuid.NewString()
+	var calls atomic.Int32
+	receiver := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if calls.Add(1) == 2 {
+			panic(http.ErrAbortHandler)
+		}
+		w.Header().Set("Content-Length", "32")
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer receiver.Close()
+	m.Client = &http.Client{Transport: localNotificationFixture{receiver}, Timeout: 3 * time.Second}
+	input := Input{Label: "local", URL: "https://hooks.slack.com/services/synthetic/sample/loopback", Policy: &p}
+	if _, err := m.Save(ctx, id, input); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Transition(ctx, id, "approve", 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []string{"truncated", "lost", "interrupted"} {
+		if err := db.EnqueueNotification(ctx, event, "alert.raised", map[string]any{"severity": "high"}); err != nil {
+			t.Fatal(err)
+		}
+		if event == "interrupted" {
+			if _, err := db.DB.Exec("UPDATE notification_deliveries SET status='sending',attempts=1,lease_until=0 WHERE event_id='interrupted'"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := m.Dispatch(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
+	if err := m.Dispatch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := m.Deliveries(ctx, "dead_letter")
+	if err != nil || calls.Load() != 2 || len(jobs) != 3 {
+		t.Fatal("ambiguous receipt was retried", jobs, err)
+	}
+	for _, j := range jobs {
+		if j.ErrorClass != "unexpected_receipt" || j.Attempts != 1 {
+			t.Fatal("incomplete receipt classification", j)
+		}
+	}
+	var n int
+	if err := db.DB.QueryRow("SELECT count(*) FROM audit WHERE action='notification_slack_interrupted'").Scan(&n); err != nil || n != 1 {
+		t.Fatal("missing audit", n, err)
+	}
+}
+
+func TestNotificationSlackRefusalSurvivesTruncatedBody(t *testing.T) {
+	for _, tc := range []struct {
+		code   int
+		status string
+	}{{403, "dead_letter"}, {429, "pending"}, {503, "pending"}} {
+		t.Run(fmt.Sprint(tc.code), func(t *testing.T) {
+			ctx := t.Context()
+			m, db := fixture(t)
+			p := examplePolicy()
+			p.Template, p.WindowSeconds = "slack", 0
+			id := uuid.NewString()
+			receiver := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.Header().Set("Content-Length", "32")
+				w.Header().Set("Retry-After", "120")
+				w.WriteHeader(tc.code)
+				_, _ = io.WriteString(w, "short")
+			}))
+			defer receiver.Close()
+			m.Client = &http.Client{Transport: localNotificationFixture{receiver}, Timeout: 3 * time.Second}
+			input := Input{Label: "local", URL: "https://hooks.slack.com/services/synthetic/sample/loopback", Policy: &p}
+			if _, err := m.Save(ctx, id, input); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.Transition(ctx, id, "approve", 1); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.EnqueueNotification(ctx, "refused", "alert.raised", map[string]any{"severity": "high"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.Dispatch(ctx); err != nil {
+				t.Fatal(err)
+			}
+			jobs, err := m.Deliveries(ctx)
+			if err != nil || len(jobs) != 1 || jobs[0].Status != tc.status || jobs[0].ErrorClass != fmt.Sprintf("http_%d", tc.code) {
+				t.Fatal("discarded explicit HTTP status", jobs, err)
+			}
+		})
 	}
 }

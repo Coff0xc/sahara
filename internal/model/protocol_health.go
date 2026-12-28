@@ -15,9 +15,10 @@ import (
 const MaxProtocolHealthBytes = 8 << 10
 
 type ProtocolHealth struct {
-	Version  int               `json:"version"`
-	MCP      MCPHealth         `json:"mcp"`
-	Services []ProtocolService `json:"services"`
+	Version     int                `json:"version"`
+	MCP         MCPHealth          `json:"mcp"`
+	Services    []ProtocolService  `json:"services"`
+	LocalModels []LocalModelHealth `json:"local_models,omitempty"`
 }
 
 type MCPHealth struct {
@@ -206,7 +207,7 @@ func (m MCPHealth) valid() bool {
 }
 
 func (h *ProtocolHealth) Valid() bool {
-	if h == nil || h.Version != 1 || len(h.Services) != len(serviceNames) || !h.MCP.valid() {
+	if h == nil || h.Version != 1 || len(h.Services) != len(serviceNames) || !h.MCP.valid() || !validLocalModels(h.LocalModels) {
 		return false
 	}
 	var active uint64
@@ -221,6 +222,7 @@ func (h *ProtocolHealth) Valid() bool {
 
 func (h ProtocolHealth) Clone() ProtocolHealth {
 	h.Services = slices.Clone(h.Services)
+	h.LocalModels = slices.Clone(h.LocalModels)
 	counters := make(map[string]uint64, len(h.MCP.Counters))
 	for k, n := range h.MCP.Counters {
 		counters[k] = n
@@ -253,7 +255,16 @@ func DecodeProtocolHealth(b []byte) (*ProtocolHealth, error) {
 	}
 	root, ok := protocolObject(b, "version", "mcp", "services")
 	if !ok {
-		return nil, invalid
+		root, ok = protocolObject(b, "version", "mcp", "services", "local_models")
+		var models []json.RawMessage
+		if !ok || json.Unmarshal(root["local_models"], &models) != nil || len(models) != LocalModelCount {
+			return nil, invalid
+		}
+		for _, item := range models {
+			if _, ok := protocolObject(item, "protocol", "enabled", "served", "rejected"); !ok {
+				return nil, invalid
+			}
+		}
 	}
 	mcp, ok := protocolObject(root["mcp"], "enabled", "protocol_version", "readonly_version", "resources", "prompts", "subscriptions", "tools", "readonly_tools", "counters")
 	if !ok {

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"sync/atomic"
 )
 
 // The regression ledger is an optional schema 23 extension. Opening a legacy
@@ -14,16 +15,22 @@ const regressionSchema = `CREATE TABLE defense_regressions (
 CREATE INDEX defense_regressions_case ON defense_regressions(case_id);`
 
 func (s *Store) EnsureRegressions(ctx context.Context) error {
-	if s.regressionsReady.Load() {
+	return s.ensureLedger(ctx, "defense_regressions", regressionSchema, "regression_ledger_enabled", &s.regressionsReady)
+}
+
+// Each optional v23 ledger is enabled independently. Table and DDL names are
+// internal constants, never derived from a request or backup.
+func (s *Store) ensureLedger(ctx context.Context, table, ddl, action string, ready *atomic.Bool) error {
+	if ready.Load() {
 		return nil
 	}
 	err := s.Write(ctx, func(tx *sql.Tx) error {
 		var exists bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE name='defense_regressions' AND type='table')").Scan(&exists); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE name=? AND type='table')", table).Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
-			if _, err := tx.ExecContext(ctx, regressionSchema); err != nil {
+			if _, err := tx.ExecContext(ctx, ddl); err != nil {
 				return err
 			}
 		}
@@ -31,7 +38,7 @@ func (s *Store) EnsureRegressions(ctx context.Context) error {
 			// Another writer might have created the ledger after this
 			// connection attached. Each pinned writer needs its own mirrors.
 			var installed bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM temp.sqlite_schema WHERE name='replicate_INSERT_defense_regressions')").Scan(&installed); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM temp.sqlite_schema WHERE name=?)", "replicate_INSERT_"+table).Scan(&installed); err != nil {
 				return err
 			}
 			if installed {
@@ -42,7 +49,7 @@ func (s *Store) EnsureRegressions(ctx context.Context) error {
 				return err
 			}
 			for _, t := range tables {
-				if t.name == "defense_regressions" {
+				if t.name == table {
 					if err := t.install(ctx, tx, !exists); err != nil {
 						return err
 					}
@@ -53,10 +60,10 @@ func (s *Store) EnsureRegressions(ctx context.Context) error {
 			return nil
 		}
 		// The durable marker also advances the paired commit for DDL alone.
-		return s.Audit(ctx, tx, "regression_ledger_enabled", map[string]any{"version": 1})
+		return s.Audit(ctx, tx, action, map[string]any{"version": 1})
 	})
 	if err == nil {
-		s.regressionsReady.Store(true)
+		ready.Store(true)
 	}
 	return err
 }

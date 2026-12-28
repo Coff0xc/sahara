@@ -1,0 +1,229 @@
+{
+  "build": {
+    "binary_sha256": "8052a714fbde6532284517db549bb581d599166cc0dc75c4a7776e6841d0b395",
+    "go": "go1.27.5",
+    "platform": "windows/amd64",
+    "vcs.modified": "true",
+    "vcs.revision": "e32ef3ae304ee2df7eb0a644c9c349146273197a"
+  },
+  "cases": [
+    {
+      "id": "case-01",
+      "scenario": "direct",
+      "source": "linked",
+      "truth": "linked",
+      "workflow": "linked"
+    },
+    {
+      "id": "case-02",
+      "scenario": "changed",
+      "source": "separate",
+      "truth": "linked",
+      "workflow": "linked"
+    },
+    {
+      "id": "case-03",
+      "scenario": "ssh-review",
+      "source": "linked",
+      "truth": "linked",
+      "workflow": "linked"
+    },
+    {
+      "id": "case-04",
+      "scenario": "receipt-from-other-network",
+      "source": "separate",
+      "truth": "linked",
+      "workflow": "linked"
+    },
+    {
+      "id": "case-05",
+      "scenario": "multi-hop",
+      "source": "separate",
+      "truth": "linked",
+      "workflow": "linked"
+    },
+    {
+      "id": "case-06",
+      "scenario": "shared-transit",
+      "source": "linked",
+      "truth": "linked",
+      "workflow": "linked"
+    },
+    {
+      "id": "case-07",
+      "scenario": "duplicate-receipt",
+      "source": "linked",
+      "truth": "linked",
+      "workflow": "linked"
+    },
+    {
+      "id": "case-08",
+      "scenario": "delayed-origin",
+      "source": "separate",
+      "truth": "linked",
+      "workflow": "linked"
+    },
+    {
+      "id": "case-09",
+      "scenario": "no-source",
+      "source": "unknown",
+      "truth": "linked",
+      "workflow": "linked"
+    },
+    {
+      "id": "case-10",
+      "scenario": "partial-retention",
+      "source": "linked",
+      "truth": "linked",
+      "workflow": "linked"
+    },
+    {
+      "id": "case-11",
+      "scenario": "same-office",
+      "source": "linked",
+      "truth": "separate",
+      "workflow": "separate"
+    },
+    {
+      "id": "case-12",
+      "scenario": "shared-host",
+      "source": "linked",
+      "truth": "separate",
+      "workflow": "separate"
+    },
+    {
+      "id": "case-13",
+      "scenario": "distinct-origins",
+      "source": "separate",
+      "truth": "separate",
+      "workflow": "separate"
+    },
+    {
+      "id": "case-14",
+      "scenario": "two-http-roots",
+      "source": "separate",
+      "truth": "separate",
+      "workflow": "separate"
+    },
+    {
+      "id": "case-15",
+      "scenario": "unredeemed",
+      "source": "linked",
+      "truth": "separate",
+      "workflow": "separate"
+    },
+    {
+      "id": "case-16",
+      "scenario": "withdrawn-before-use",
+      "source": "separate",
+      "truth": "separate",
+      "workflow": "separate"
+    },
+    {
+      "id": "case-17",
+      "scenario": "neighboring-flows",
+      "source": "linked",
+      "truth": "separate",
+      "workflow": "separate"
+    },
+    {
+      "id": "case-18",
+      "scenario": "independent-site",
+      "source": "separate",
+      "truth": "separate",
+      "workflow": "separate"
+    },
+    {
+      "id": "case-19",
+      "scenario": "lost-proof",
+      "source": "linked",
+      "truth": "linked",
+      "workflow": "unknown"
+    },
+    {
+      "id": "case-20",
+      "scenario": "lost-proof-and-source",
+      "source": "unknown",
+      "truth": "linked",
+      "workflow": "unknown"
+    },
+    {
+      "id": "case-21",
+      "scenario": "receipt-only",
+      "source": "separate",
+      "truth": "linked",
+      "workflow": "unknown"
+    },
+    {
+      "id": "case-22",
+      "scenario": "orphaned-other-task",
+      "source": "linked",
+      "truth": "separate",
+      "workflow": "unknown"
+    },
+    {
+      "id": "case-23",
+      "scenario": "missing-receipt",
+      "source": "unknown",
+      "truth": "linked",
+      "workflow": "unknown"
+    },
+    {
+      "id": "case-24",
+      "scenario": "lost-origin-session",
+      "source": "unknown",
+      "truth": "linked",
+      "workflow": "unknown"
+    },
+    {
+      "id": "case-25",
+      "scenario": "unresolved-truth",
+      "source": "linked",
+      "truth": "unavailable",
+      "workflow": "unknown"
+    },
+    {
+      "id": "case-26",
+      "scenario": "conflicting-provenance",
+      "source": "separate",
+      "truth": "unavailable",
+      "workflow": "unknown"
+    }
+  ],
+  "input_sha256": "39e5ed7ca8d3d160c2cbf0550e2beed2ee6f92c1b83b45e815f41e37d2137cdc",
+  "rounds": 200,
+  "scope": "synthetic_offline_only",
+  "source": {
+    "applicable": 24,
+    "correct_links": 6,
+    "correct_separation": 4,
+    "wrong_links": 5,
+    "missed_links": 5,
+    "unknown": 4,
+    "unknown_positive": 4,
+    "failed": 0,
+    "not_applicable": 2,
+    "correct_fraction": 0.4166666666666667,
+    "median_batch_ns": 688,
+    "p95_batch_ns": 968,
+    "timed_sweeps": 1214752
+  },
+  "truth_sha256": "2460bc99943257aabc5a11dfaa569c9971b65bc8e3ecd6713d6f6bbe161070b4",
+  "version": "association-v1",
+  "workflow": {
+    "applicable": 24,
+    "correct_links": 10,
+    "correct_separation": 8,
+    "wrong_links": 0,
+    "missed_links": 0,
+    "unknown": 6,
+    "unknown_positive": 5,
+    "failed": 0,
+    "not_applicable": 2,
+    "correct_fraction": 0.75,
+    "median_batch_ns": 105510,
+    "p95_batch_ns": 143053,
+    "timed_sweeps": 8496
+  },
+  "workflow_version": "workflow-evidence-v2"
+}

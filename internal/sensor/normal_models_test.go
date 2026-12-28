@@ -41,7 +41,7 @@ func TestNormalModelsLoopback(t *testing.T) {
 			Catalog string `json:"catalog"`
 		} `json:"models"`
 	}
-	if err := json.Unmarshal([]byte(index), &catalog); err != nil || catalog.Version != 1 || len(catalog.Models) != 2 {
+	if err := json.Unmarshal([]byte(index), &catalog); err != nil || catalog.Version != 1 || len(catalog.Models) != 6 {
 		t.Fatal("model discovery", err)
 	}
 	for _, model := range catalog.Models {

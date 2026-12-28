@@ -129,7 +129,7 @@ func exactBatch(raw []byte) bool {
 
 func validEvent(e Event) bool {
 	return validID(e.ID) && e.Observed.Year() >= 1970 && e.Observed.Year() <= 2100 &&
-		slices.Contains([]string{"http", "ssh", "mcp", "ftp", "smtp", "mysql", "redis", "other", "unknown"}, e.Protocol) &&
+		slices.Contains([]string{"http", "ssh", "mcp", "ftp", "smtp", "mysql", "redis", "telnet", "dns", "postgresql", "smb", "rdp", "other", "unknown"}, e.Protocol) &&
 		slices.Contains([]string{"success", "failure", "denied", "unknown"}, e.Outcome)
 }
 

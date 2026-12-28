@@ -10,6 +10,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/defensereview"
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/operator"
+	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -94,6 +95,11 @@ func TestDefenseRegressionsAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	detail := path + "/" + r.ID
+	reference := store.SourceDecision{Action: "associate", Operation: uuid.NewString(), Revision: c.Revision, Kind: "regression", Event: r.Selected, Record: r.ID, Digest: r.InputSHA}
+	request("POST", "/api/v1/cases/"+c.ID+"/sources", analyst, reference, 201, nil)
+	if state := f.server.sourceState(t.Context(), c, reference); state != "signed_input_verified" {
+		t.Fatal(state)
+	}
 	request("GET", detail+"/case", analyst, nil, 403, nil)
 	var frozen casework.Bundle
 	request("GET", detail+"/case", f.admin, nil, 200, &frozen)

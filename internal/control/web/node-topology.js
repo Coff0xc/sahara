@@ -17,7 +17,7 @@ async function loadNodeTopology() {
     if (!current()) return;
     const names = {ready:"自报告监听及策略就绪", reported:"已报告", degraded:"存在待核查服务", stale:"报告已过期", unknown:"等待当前登记凭据报告",
       revoked:"已撤销", disabled:"自报告未启用", empty:"尚无节点"};
-    const reasons = {awaiting_current_registration_heartbeat:"等待当前登记凭据上报", registration_revoked:"登记撤销", heartbeat_expired:"超过心跳时效", authenticated_heartbeat:"已认证的心跳", reported_listener_ready:"节点报告监听就绪", reported_listener_unavailable:"节点报告监听未就绪", reported_disabled:"节点报告未启用", reported_enabled:"节点报告已启用", no_current_protocol_report:"缺少当前协议快照"};
+    const reasons = {no_current_model_report:"缺少当前模型快照",awaiting_current_registration_heartbeat:"等待当前登记凭据上报", registration_revoked:"登记撤销", heartbeat_expired:"超过心跳时效", authenticated_heartbeat:"已认证的心跳", reported_listener_ready:"节点报告监听就绪", reported_listener_unavailable:"节点报告监听未就绪", reported_disabled:"节点报告未启用", reported_enabled:"节点报告已启用", no_current_protocol_report:"缺少当前协议快照"};
     const policyStates = {matched:"策略匹配", mismatched:"与期望策略不同", incomplete_or_mismatched:"设备回执未完全匹配",
       not_reported:"尚无设备策略回执", cached:"使用保守缓存", paused:"关闭策略执行", expired:"策略已过期", stale:"策略回执已过期"};
     const accountStates = {active:"有效", expired:"已过期", revoked:"已撤销", not_yet_valid:"尚未生效"};
@@ -44,6 +44,15 @@ async function loadNodeTopology() {
         for (const scenario of item.scenarios) {
           group.append(node("p", `场景 ${scenario.scenario_id} · 期望版本 #${scenario.desired_revision} · 节点报告 ${scenario.reported_revision ? "#" + scenario.reported_revision : "尚无"} · ${scenarioLifecycleLabel(scenario)}`));
         }
+        const status = {verified:"审计已核验",current_version_unconfirmed:"未确认当前版本",unknown:"缺少依据"};
+        group.append(node("h3","设备生命周期 · " + (status[item.lifecycle_status] || "未知")));
+        if (item.lifecycle?.length) group.append(opsReportTable(["时间","操作","执行人","版本","批次","归档摘要"],
+          item.lifecycle.map(e=>[fmtTime(e.created),e.action,e.actor || "—",e.version ?? "—",e.batch_id || "—",e.archive_sha256 || "—"])));
+        group.append(actionButton("查看该节点的审计记录", () => {
+          $("audit-filter").reset();
+          $("audit-node_id").value=item.id;
+          return openTab("audit");
+        }));
         target.append(group);
       }
     }

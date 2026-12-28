@@ -275,10 +275,10 @@ func Compare(ctx context.Context, input CaseInput, scratch string) (Comparison, 
 }
 
 func CompareWithHistory(ctx context.Context, input CaseInput, history *HistoryReport, scratch string) (Comparison, error) {
-	return compareBranches(ctx, input, history, scratch, false)
+	return compareBranches(ctx, input, history, scratch, "")
 }
 
-func compareBranches(ctx context.Context, input CaseInput, history *HistoryReport, scratch string, registered bool) (Comparison, error) {
+func compareBranches(ctx context.Context, input CaseInput, history *HistoryReport, scratch string, registered string) (Comparison, error) {
 	principals, err := input.validate()
 	if err != nil {
 		return Comparison{}, err
@@ -335,8 +335,8 @@ func compareBranches(ctx context.Context, input CaseInput, history *HistoryRepor
 		}
 		report.Branches = append(report.Branches, branch)
 	}
-	if registered {
-		report.Source = CatalogVersion
+	if registered != "" {
+		report.Source = registered
 	} else {
 		checkObservations(&report, input, history, principals)
 	}
@@ -448,8 +448,15 @@ func runBranch(ctx context.Context, path, policy string, input CaseInput, princi
 	defer func() { result = errors.Join(result, db.Close()) }()
 	branch = BranchResult{Policy: policy}
 	normal := map[string]bool{}
+	// A disposable branch has one consumer. Commit the ordered receipts
+	// atomically instead of flushing SQLite once per catalog entry.
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return branch, err
+	}
+	defer tx.Rollback()
 	for sequence, operation := range input.Operations {
-		receipt, err := execute(ctx, db, policy, sequence, operation, principals[operation.Principal], facts[operation.Object])
+		receipt, err := executeInBranch(ctx, tx, disposableBranch, policy, sequence, operation, principals[operation.Principal], facts[operation.Object])
 		if err != nil {
 			return branch, err
 		}
@@ -490,6 +497,9 @@ func runBranch(ctx context.Context, path, policy string, input CaseInput, princi
 			}
 		}
 	}
+	if err := tx.Commit(); err != nil {
+		return branch, err
+	}
 	rows, err := db.QueryContext(ctx, "SELECT id,revision FROM world_objects WHERE branch=? ORDER BY id", disposableBranch)
 	if err != nil {
 		return branch, err
@@ -518,19 +528,6 @@ func runBranch(ctx context.Context, path, policy string, input CaseInput, princi
 		Objects  []LabObject
 	}{branch.Receipts, branch.Objects})
 	return branch, err
-}
-
-func execute(ctx context.Context, db *sql.DB, policy string, sequence int, operation Operation, principal Principal, fact HistoryObject) (Receipt, error) {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return Receipt{}, err
-	}
-	defer tx.Rollback()
-	receipt, err := executeInBranch(ctx, tx, disposableBranch, policy, sequence, operation, principal, fact)
-	if err != nil {
-		return receipt, err
-	}
-	return receipt, tx.Commit()
 }
 
 func executeInBranch(ctx context.Context, tx *sql.Tx, branch, policy string, sequence int, operation Operation, principal Principal, fact HistoryObject) (Receipt, error) {

@@ -51,7 +51,7 @@ sahara notification-preview --sample | sahara notification-preview
 ## 接收格式与边界
 
 - `webhook` 为签名摘要 v2。`data` 只含告警级别、Agent 分数或空的蜜标摘要。顶层含事件编号、类别、产生时间和版本，合并时另有 `aggregation` 计数及时间范围。更正事件 `event.retracted` 通过原事件与投递编号建立联系。地址和密钥均不在正文中。
-- `slack` 仅支持 `hooks.slack.com` 的标准 Incoming Webhook 路径。`secret` 留空。发送单个固定文本字段，只带类型、脱敏后的风险、UTC 时间、短编号及可选合并计数。无用户文本、签名头或原始编号。要求 HTTP 200 且正文去除边界空白后为 `ok`，异常 2xx 回执转入死信，避免无休止重复提醒。撤回会发送带同一短编号的更正消息。详见 [Slack Incoming Webhooks 官方文档](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/)。
+- `slack` 仅支持 `hooks.slack.com` 的标准 Incoming Webhook 路径。`secret` 留空。发送单个固定文本字段，只带类型、脱敏后的风险、UTC 时间、短编号及可选合并计数。无用户文本、签名头或原始编号。要求 HTTP 200 且正文去除边界空白后为 `ok`，异常 2xx、传输中断和进程退出后未确认的投递转入死信。先按短编号核查是否已送达，再申请重放。撤回会发送带同一短编号的更正消息。详见 [Slack Incoming Webhooks 官方文档](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/)。
 - `teams_card` 为签名 HTTPS 网关提供 Teams Adaptive Card 1.2 消息，只有一个文本块。由接收网关负责验证签名、租户权限和后续路由。2xx 表示网关接收，Teams 实际呈现与租户认证均未联调。详见 [Microsoft Teams 连接器消息格式](https://learn.microsoft.com/en-us/connectors/teams/#when-a-teams-webhook-request-is-received)。
 - `email` 使用[私有邮件中继](notification-mail.zh-CN.md)。管理员只能引用已有配置指纹，收发邮箱和登录资料不经浏览器。上述 HTTPS 地址与密钥输入要求不适用于邮件。
 - `ticket` 和 `soar` 使用[版本化的工单与 SOAR 交接](notification-handoff.zh-CN.md)。只允许引用私有配置指纹。请求签名还绑定单次挑战，必须取得有效的接收方签名回执才能确认收到。实际处置状态由对方核查。

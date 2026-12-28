@@ -144,6 +144,9 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 	}
 	outputDigest := sha256.Sum256(body)
 	detail["output_sha256"] = hex.EncodeToString(outputDigest[:])
+	if price := providerPrice(body); price != "" {
+		detail["price"], detail["price_source"] = price, "provider_usage"
+	}
 	var usage struct {
 		Usage *struct {
 			PromptTokens     *int `json:"prompt_tokens"`
@@ -247,12 +250,32 @@ func callFailureReason(err error, fallback string) string {
 	return fallback
 }
 
+var priceAmount = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})(\.[0-9]{1,12})?$`)
+var priceCurrency = regexp.MustCompile(`^[A-Z]{3}$`)
+
+// Keep a provider's explicit decimal and currency together. Missing or
+// malformed costs cannot turn into zero, and no rate is inferred from tokens.
+func providerPrice(body []byte) string {
+	var envelope struct {
+		Usage struct {
+			Cost     json.RawMessage `json:"cost"`
+			Currency string          `json:"currency"`
+		} `json:"usage"`
+	}
+	if !decodeAdvice(body, &envelope, false) || !priceCurrency.MatchString(envelope.Usage.Currency) ||
+		!priceAmount.Match(envelope.Usage.Cost) {
+		return ""
+	}
+	return string(envelope.Usage.Cost) + " " + envelope.Usage.Currency
+}
+
 // recordCall retains only bounded metadata in the existing authenticated audit
-// chain. Request and response content are deliberately absent. Cost is unknown
-// unless token usage is supplied by the provider; no price is inferred.
+// chain. Request and response content are deliberately absent.
 func (value *Broker) recordCall(ctx context.Context, started time.Time, detail map[string]any) {
 	detail["elapsed_ms"] = time.Since(started).Milliseconds()
-	detail["price"] = nil
+	if _, ok := detail["price"]; !ok {
+		detail["price"] = nil
+	}
 	if value.store == nil {
 		return
 	}

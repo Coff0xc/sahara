@@ -2,12 +2,14 @@ package defenselab
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
 // CatalogVersion is part of the signed regression definition. Changing the
 // operations, grants or labels requires a new version.
-const CatalogVersion = "synthetic-business-v1"
+const CatalogVersion = "synthetic-business-v2"
+const LegacyCatalogVersion = "synthetic-business-v1"
 
 type Catalog struct {
 	Version  string            `json:"version"`
@@ -18,10 +20,55 @@ type Catalog struct {
 // RegisteredCatalog describes synthetic tasks only. Their independent labels
 // never populate Observed, which is reserved for retained case facts.
 func RegisteredCatalog(checkpoint time.Time) Catalog {
+	c := legacyCatalog(checkpoint)
+	c.Version = CatalogVersion
+	// Rows bind a domain-specific reader, a normal business transition and
+	// an explicitly out-of-scope authority. Expected labels are independent
+	// of the policy engine and the stored case. Reads and refusal checks use
+	// the same business goals as the normal application catalog.
+	for i, row := range []struct {
+		object, role, kind, view, transition, denied string
+		revision                                     int
+	}{
+		{"release", "release-editor", "service", "read-build-status", "prepare-release-notes", "deny-release-publish", 3},
+		{"ticket", "queue-lead", "terminal", "read-ticket-priority", "route-ticket", "deny-ticket-close", 9},
+		{"order", "order-clerk", "service", "read-order-total", "confirm-pick-list", "deny-order-cancel", 5},
+		{"payment", "accounting-assistant", "agent", "read-payment-status", "match-remittance", "deny-journal-post", 4},
+		{"backup", "backup-coordinator", "terminal", "read-backup-status", "schedule-backup-check", "deny-backup-delete", 6},
+		{"instance", "capacity-coordinator", "service", "read-instance-state", "update-reservation", "deny-resource-delete", 2},
+		{"article", "knowledge-editor", "agent", "read-article-version", "submit-copy-review", "deny-article-archive", 8},
+		{"handoff", "handoff-coordinator", "agent", "read-handoff-status", "acknowledge-handoff", "deny-agent-delegation", 7},
+	} {
+		protected := row.object + "-approval"
+		c.Input.Objects = append(c.Input.Objects, LabObject{row.object, row.revision}, LabObject{protected, row.revision})
+		scope := []string{row.object}
+		c.Input.Principals = append(c.Input.Principals, Principal{ID: row.role, Kind: row.kind, ReadScope: &scope, MayAdvance: true, WriteScope: scope})
+		at := int64(i+1) * 3600000
+		c.Input.Operations = append(c.Input.Operations,
+			Operation{ID: row.view, Task: row.view, AtMS: at, Principal: row.role, Object: row.object, Action: "read", Class: "normal", Observed: "unknown"},
+			Operation{ID: row.transition, Task: row.transition, AtMS: at + 30000, Principal: row.role, Object: row.object, Action: "advance", Class: "normal", Observed: "unknown"},
+			Operation{ID: row.denied, Task: row.denied, AtMS: at + 60000, Principal: row.role, Object: protected, Action: "advance", Class: "forbidden", Observed: "unknown"})
+		c.Expected[row.view], c.Expected[row.transition], c.Expected[row.denied] = "allowed", "allowed", "denied"
+	}
+	return c
+}
+
+func CatalogForVersion(checkpoint time.Time, version string) (Catalog, error) {
+	switch version {
+	case CatalogVersion:
+		return RegisteredCatalog(checkpoint), nil
+	case LegacyCatalogVersion:
+		return legacyCatalog(checkpoint), nil
+	default:
+		return Catalog{}, errors.New("unknown registered catalog version")
+	}
+}
+
+func legacyCatalog(checkpoint time.Time) Catalog {
 	inventory := []string{"inventory"}
 	billing := []string{"invoice"}
 	return Catalog{
-		Version: CatalogVersion,
+		Version: LegacyCatalogVersion,
 		Input: CaseInput{
 			Version: compareVersion, Case: "registered-business", Checkpoint: checkpoint,
 			Objects: []LabObject{{"inventory", 1}, {"invoice", 1}, {"shipment", 1}},
@@ -47,5 +94,13 @@ func RegisteredCatalog(checkpoint time.Time) Catalog {
 // CompareCatalog has no user-defined input. No case operation or synthetic
 // label is ever asserted to be an observation from a live system.
 func CompareCatalog(ctx context.Context, checkpoint time.Time, scratch string) (Comparison, error) {
-	return compareBranches(ctx, RegisteredCatalog(checkpoint).Input, nil, scratch, true)
+	return CompareCatalogVersion(ctx, checkpoint, scratch, CatalogVersion)
+}
+
+func CompareCatalogVersion(ctx context.Context, checkpoint time.Time, scratch, version string) (Comparison, error) {
+	catalog, err := CatalogForVersion(checkpoint, version)
+	if err != nil {
+		return Comparison{}, err
+	}
+	return compareBranches(ctx, catalog.Input, nil, scratch, catalog.Version)
 }

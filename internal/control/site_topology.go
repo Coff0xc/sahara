@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"net/http"
 	"reflect"
 	"time"
@@ -33,6 +34,8 @@ type topologyService struct {
 }
 
 type topologyNode struct {
+	Lifecycle           []deviceChange             `json:"lifecycle"`
+	LifecycleStatus     string                     `json:"lifecycle_status"`
 	ID                  string                     `json:"id"`
 	Label               string                     `json:"label"`
 	RegistrationVersion int                        `json:"registration_version"`
@@ -95,17 +98,53 @@ func (s *Server) siteTopology(w http.ResponseWriter, r *http.Request) {
 		api.Error(w, http.StatusBadRequest, "unexpected_query")
 		return
 	}
-	items, err := s.Registry.List(r.Context())
-	if err != nil {
-		s.storageError(w, err)
-		return
-	}
-	assignments, err := s.Store.ScenarioAssignments(r.Context(), "")
-	if err != nil {
-		s.storageError(w, err)
-		return
-	}
 	now := time.Now()
+	siteNodes, byState, err := s.topologyNodes(r.Context(), now)
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
+	registry := serviceaccount.Registry{StateDir: s.Config.StateDir, AuditKey: s.Config.AuditKey}
+	accounts, err := registry.List(now)
+	if err != nil {
+		api.Error(w, http.StatusServiceUnavailable, "service_account_registry_unavailable")
+		return
+	}
+	receipts, auditVerified, err := s.fleetAudit(r.Context(), now, siteNodes)
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
+	state := "empty"
+	if byState["ready"] > 0 {
+		state = "ready"
+	}
+	if byState["reported"] > 0 {
+		state = "reported"
+	}
+	if byState["degraded"] > 0 {
+		state = "degraded"
+	}
+	if len(siteNodes) > 0 && byState["revoked"] == len(siteNodes) {
+		state = "revoked"
+	}
+	api.JSON(w, http.StatusOK, map[string]any{
+		"generated_at": now.Unix(), "observation_scope": "current_control_center",
+		"sites":            []map[string]any{{"id": "current", "state": state, "node_counts": byState, "nodes": siteNodes}},
+		"service_accounts": accounts, "fleet_enrollments": receipts, "fleet_enrollments_audit_verified": auditVerified, "operator_sso_required": s.Config.RequireOperatorOIDC,
+	})
+}
+
+func (s *Server) topologyNodes(ctx context.Context, now time.Time) ([]topologyNode, map[string]int, error) {
+	items, err := s.Registry.List(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	assignments, err := s.Store.ScenarioAssignments(ctx, "")
+	if err != nil {
+		return nil, nil, err
+	}
+
 	siteNodes := make([]topologyNode, 0, len(items))
 	byState := map[string]int{"ready": 0, "reported": 0, "degraded": 0, "revoked": 0}
 	scenarios := make(map[string][]store.ScenarioAssignment)
@@ -115,7 +154,7 @@ func (s *Server) siteTopology(w http.ResponseWriter, r *http.Request) {
 	for _, item := range items {
 		id, version := item["id"].(string), item["version"].(int)
 		revoked := item["revoked"].(bool)
-		n := topologyNode{ID: id, Label: item["label"].(string), RegistrationVersion: version, Registration: "active",
+		n := topologyNode{Lifecycle: []deviceChange{}, LifecycleStatus: "unknown", ID: id, Label: item["label"].(string), RegistrationVersion: version, Registration: "active",
 			State: "reported", DesiredPolicy: item["effective_policy"].(model.Policy),
 			PolicySource: item["policy_source"].(string), PolicyReport: "not_reported", Scenarios: scenarios[id]}
 		if n.Scenarios == nil {
@@ -155,10 +194,13 @@ func (s *Server) siteTopology(w http.ResponseWriter, r *http.Request) {
 			n.Services[0].State == "ready" && n.Services[1].State == "ready" {
 			n.State = "ready"
 		}
+		var models []model.LocalModelHealth
+		var modelsReported int64
 		if n.Services[0].State == "reported" || n.Services[0].State == "ready" {
 			protocol := s.protocolHealth(id, version, now)
 			if protocol.State == "fresh" && protocol.Summary != nil {
 				summary := protocol.Summary
+				models, modelsReported = summary.LocalModels, protocol.ReportedAt
 				n.Services[0].Capabilities = map[string]any{"listener": n.Services[0].Capabilities, "protocols": summary}
 				for _, svc := range summary.Services {
 					state, reason := "disabled", "reported_disabled"
@@ -183,36 +225,21 @@ func (s *Server) siteTopology(w http.ResponseWriter, r *http.Request) {
 				n.Services = append(n.Services, topologyService{Name: optional, State: state, Reason: reason})
 			}
 		}
+		for i, name := range model.LocalModelNames() {
+			svc := topologyService{Name: name, State: "unknown", Reason: "no_current_model_report"}
+			if revoked {
+				svc.State, svc.Reason = "revoked", "registration_revoked"
+			} else if len(models) == model.LocalModelCount {
+				svc.ReportedAt, svc.Capabilities = modelsReported, models[i]
+				svc.State, svc.Reason = "disabled", "reported_disabled"
+				if models[i].Enabled {
+					svc.State, svc.Reason = "reported", "reported_enabled"
+				}
+			}
+			n.Services = append(n.Services, svc)
+		}
 		byState[n.State]++
 		siteNodes = append(siteNodes, n)
 	}
-	registry := serviceaccount.Registry{StateDir: s.Config.StateDir, AuditKey: s.Config.AuditKey}
-	accounts, err := registry.List(now)
-	if err != nil {
-		api.Error(w, http.StatusServiceUnavailable, "service_account_registry_unavailable")
-		return
-	}
-	receipts, auditVerified, err := s.fleetEnrollmentReceipts(r.Context(), now)
-	if err != nil {
-		s.storageError(w, err)
-		return
-	}
-	state := "empty"
-	if byState["ready"] > 0 {
-		state = "ready"
-	}
-	if byState["reported"] > 0 {
-		state = "reported"
-	}
-	if byState["degraded"] > 0 {
-		state = "degraded"
-	}
-	if len(siteNodes) > 0 && byState["revoked"] == len(siteNodes) {
-		state = "revoked"
-	}
-	api.JSON(w, http.StatusOK, map[string]any{
-		"generated_at": now.Unix(), "observation_scope": "current_control_center",
-		"sites":            []map[string]any{{"id": "current", "state": state, "node_counts": byState, "nodes": siteNodes}},
-		"service_accounts": accounts, "fleet_enrollments": receipts, "fleet_enrollments_audit_verified": auditVerified, "operator_sso_required": s.Config.RequireOperatorOIDC,
-	})
+	return siteNodes, byState, nil
 }

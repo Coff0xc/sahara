@@ -172,7 +172,7 @@ func releaseProfile(ctx context.Context, tx *sql.Tx, id string, revision int, no
 	p.HTTPToSSH = d.Allows("http", "ssh")
 	p.SSHToMCP = d.Allows("ssh", "mcp")
 	switch d.ObjectKind {
-	case "review", "artifact", "dataset", job.DeviceOrderKind:
+	case "review", "artifact", "dataset", job.DeviceOrderKind, "purchase_order", "shipment_batch", "training_plan":
 		p.Kind = d.ObjectKind
 	default:
 		p.Kind = "custom"

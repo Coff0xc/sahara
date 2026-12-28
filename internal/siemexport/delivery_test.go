@@ -357,3 +357,36 @@ func TestStaleHECReceiptDoesNotSendOrPoll(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+func TestSplunkRepeatedAcknowledgmentNeedsReview(t *testing.T) {
+	var posts, polls atomic.Int32
+	c, _, _ := destination(t, "splunk", 2, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/services/collector/event":
+			posts.Add(1)
+			_, _ = io.WriteString(w, `{"code":0,"ackId":7}`)
+		case "/services/collector/ack":
+			polls.Add(1)
+			_, _ = io.WriteString(w, `{"acks":{"7":true}}`)
+		default:
+			t.Error("unexpected endpoint")
+		}
+	})
+	ctx := t.Context()
+	c.MaxRequests = 2
+	first, err := Deliver(ctx, c)
+	if err != nil || first.Confirmed != 1 || first.Ready != 1 {
+		t.Fatal(first, err)
+	}
+	// A second run reopens the ledger. Neither a positive poll from the
+	// earlier submission nor a repeated number can confirm this event.
+	second, err := Deliver(ctx, c)
+	if !errors.Is(err, errReview) || second.Confirmed != 1 || second.Review != 1 || len(second.Issues) != 1 || second.Issues[0].Reason != "ack_reused" ||
+		second.Issues[0].Position != 2 || second.Issues[0].Ack == nil || *second.Issues[0].Ack != 7 {
+		t.Fatal(second, err)
+	}
+	again, err := Deliver(ctx, c)
+	if !errors.Is(err, errReview) || again.Requests != 0 || posts.Load() != 2 || polls.Load() != 1 {
+		t.Fatal(again, err)
+	}
+}

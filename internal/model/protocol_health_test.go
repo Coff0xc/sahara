@@ -89,6 +89,35 @@ func TestProtocolHealthClosedFields(t *testing.T) {
 	}
 }
 
+func TestLocalModelsProtocolBounds(t *testing.T) {
+	h := knownProtocolReport()
+	for _, name := range LocalModelNames() {
+		h.LocalModels = append(h.LocalModels, LocalModelHealth{Protocol: name, Enabled: true, Served: 1})
+	}
+	encoded, _ := json.Marshal(h)
+	parsed, err := DecodeProtocolHealth(encoded)
+	if err != nil || !reflect.DeepEqual(parsed, &h) {
+		t.Fatal("model report failed", err)
+	}
+	clone := parsed.Clone()
+	clone.LocalModels[0].Served++
+	if parsed.LocalModels[0].Served != 1 {
+		t.Fatal("mutable model counters")
+	}
+	for _, change := range [][2]string{
+		{`"local_models":`, `"Local_models":`},
+		{`"protocol":"dns"`, `"protocol":"postgresql"`},
+		{`"enabled":true,"served":1`, `"enabled":false,"served":1`},
+		{`"served":1`, `"served":null`},
+		{`"served":1`, `"served":9007199254740992`},
+		{`"served":1`, `"served":1,"raw":"hidden"`},
+	} {
+		if _, err := DecodeProtocolHealth(bytes.Replace(encoded, []byte(change[0]), []byte(change[1]), 1)); err == nil {
+			t.Fatal("invalid model report accepted", change)
+		}
+	}
+}
+
 func TestProtocolHealthServiceBounds(t *testing.T) {
 	h := knownProtocolReport()
 	for name, alter := range map[string]func(*ProtocolHealth){

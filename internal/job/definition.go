@@ -182,8 +182,8 @@ func (d Definition) Validate() error {
 		seen[link.From] = true
 	}
 	if d.Enterprise != nil {
-		if d.Enterprise.Input.Template == DeviceHandoff && (d.ObjectKind != DeviceOrderKind || d.ReceiptName != DeviceReceiptName) {
-			return invalid("enterprise", "device handoff requires an inspection order and its review receipt")
+		if domain, ok := FindDomain(d.Enterprise.Input.Template); ok && domain.Reviewer != "" && (d.ObjectKind != domain.Kind || d.ReceiptName != domain.Receipt) {
+			return invalid("enterprise", "object and receipt must match the review domain")
 		}
 		expected, err := CompileEnterpriseForInventory(d.Enterprise.Input, d.Enterprise.Inventory)
 		if err != nil {

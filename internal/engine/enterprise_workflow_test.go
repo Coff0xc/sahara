@@ -24,7 +24,7 @@ import (
 )
 
 func TestEnterpriseWorkflowRetainsViewsAcrossProtocols(t *testing.T) {
-	for _, template := range []string{"artifact-search", "data-catalog"} {
+	for _, template := range []string{"artifact-search", "data-catalog", "purchase-review", "shipment-review", "training-review"} {
 		t.Run(template, func(t *testing.T) { testEnterpriseWorkflow(t, template) })
 	}
 }
@@ -65,10 +65,13 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 	}
 	seedDay := time.Now().In(location).AddDate(0, 0, -21)
 	start := time.Date(seedDay.Year(), seedDay.Month(), seedDay.Day(), 9, 0, 0, 0, location)
-	seed := uint64(42)
-	if template == "artifact-search" {
-		seed = 37
-	} // Inventory review falls at 09:04 local time.
+	// Independent seeds keep all bound inventory reviews at 09:04 local time.
+	seeds := map[string]uint64{"artifact-search": 37, "data-catalog": 42, job.DeviceHandoff: 42, "purchase-review": 67, "shipment-review": 97, "training-review": 127}
+	seed, known := seeds[template]
+	if !known {
+		t.Fatal("missing test seed", template)
+	}
+	extended := template == "purchase-review" || template == "shipment-review" || template == "training-review"
 	spec, err := scenario.SynthesizeEnterprise(job.EnterpriseInput{
 		Version: job.EnterpriseVersion, Site: "parallel-review", Organization: "Synthetic Enterprise",
 		Industry: "software", Size: "medium", Region: "test", Language: language,
@@ -80,8 +83,12 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 		t.Fatal(err)
 	}
 	var approvedInventory string
-	if template == "artifact-search" {
-		raw, err := os.ReadFile("../../docs/scenarios/enterprise-inventory-r1.json")
+	if template == "artifact-search" || extended {
+		path := "../../docs/scenarios/enterprise-inventory-r1.json"
+		if extended {
+			path = "../../docs/scenarios/enterprise-" + template + "-inventory.json"
+		}
+		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}

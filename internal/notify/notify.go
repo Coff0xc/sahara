@@ -459,7 +459,7 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 			return ctx.Err()
 		}
 		var id, connector, event, payload, endpoint, sealed, retractionOf, previousStatus string
-		var mailUncertain, wecomUncertain bool
+		var mailUncertain, wecomUncertain, slackUncertain bool
 		leaseToken := uuid.NewString()
 		var attempts, eventCount, connectorVersion int
 		var created float64
@@ -482,17 +482,27 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			// SMTP and WeCom may have accepted a message before a crash.
+			// SMTP, Slack and WeCom may have accepted a message before a crash.
 			// With no idempotency guarantee, require manual replay.
 			mailUncertain = connector == MailConnectorID && previousStatus == "sending"
 			wecomUncertain = connector == WeComConnectorID && previousStatus == "sending"
-			if attempts >= 8 || mailUncertain || wecomUncertain {
+			if previousStatus == "sending" {
+				route, _, err := store.ParseNotificationRoute(endpoint)
+				if err != nil {
+					return err
+				}
+				slackUncertain = route.Policy != nil && route.Policy.Template == "slack"
+			}
+			if attempts >= 8 || mailUncertain || wecomUncertain || slackUncertain {
 				class := "attempts_exhausted"
 				if mailUncertain {
 					class = "smtp_receipt_unknown"
 				}
 				if wecomUncertain {
 					class = "wecom_receipt_unknown"
+				}
+				if slackUncertain {
+					class = "unexpected_receipt"
 				}
 				_, err := tx.ExecContext(ctx, "UPDATE notification_deliveries SET status='dead_letter',lease_until=0,lease_token='',error_class=?,updated=? WHERE id=?", class, now, id)
 				if err == nil && retractionOf != "" {
@@ -514,6 +524,11 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 						return err
 					}
 					if err := value.Store.Audit(ctx, tx, "notification_wecom_interrupted", map[string]any{"delivery_id": id, "attempt": attempts, "error_class": class}); err != nil {
+						return err
+					}
+				}
+				if slackUncertain {
+					if err := value.Store.Audit(ctx, tx, "notification_slack_interrupted", map[string]any{"delivery_id": id, "attempt": attempts, "error_class": class}); err != nil {
 						return err
 					}
 				}
@@ -547,7 +562,7 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if attempts >= 8 || mailUncertain || wecomUncertain {
+		if attempts >= 8 || mailUncertain || wecomUncertain || slackUncertain {
 			return nil
 		}
 		vault, err := fernet.ParseKey(value.wrapping)
@@ -598,17 +613,25 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 			}
 			response, sendErr := value.Client.Do(request)
 			errorClass = "transport"
-			if sendErr == nil {
+			if sendErr != nil && slack {
+				// A lost reply may follow an accepted Slack post. There is no
+				// idempotency key to make automatically replaying it safe.
+				errorClass = "unexpected_receipt"
+			} else if sendErr == nil {
 				code = response.StatusCode
 				retryAfter = retryDelay(response.Header.Get("Retry-After"), value.now())
 				responseBody, readErr := io.ReadAll(io.LimitReader(response.Body, 4097))
 				closeErr := response.Body.Close()
-				if readErr != nil || closeErr != nil {
-					code = 0
-					errorClass = "response_read"
-				} else if slack && code >= 200 && code < 300 && (code != 200 || len(responseBody) > 4096 || strings.TrimSpace(string(responseBody)) != "ok") {
+				if slack && code >= 300 {
+					// Keep explicit refusal and backoff even with a truncated
+					// diagnostic body. Its text is neither required nor stored.
+					errorClass = fmt.Sprintf("http_%d", code)
+				} else if slack && (readErr != nil || closeErr != nil || code != 200 || len(responseBody) > 4096 || strings.TrimSpace(string(responseBody)) != "ok") {
 					code = 0
 					errorClass = "unexpected_receipt"
+				} else if readErr != nil || closeErr != nil {
+					code = 0
+					errorClass = "response_read"
 				} else {
 					errorClass = fmt.Sprintf("http_%d", code)
 				}
@@ -631,7 +654,7 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 		} else if permanent || bodyErr != nil || errorClass == "unexpected_receipt" || attempts+1 >= 8 || (code >= 300 && code < 500 && code != 408 && code != 429) {
 			status = "dead_letter"
 		}
-		if isEmail(policy) || isHandoff(policy) || isWeCom(policy) {
+		if isEmail(policy) || isHandoff(policy) || isWeCom(policy) || slack {
 			// Preserve a known result even if shutdown canceled the network
 			// context just after the relay's final acknowledgement.
 			var cancel context.CancelFunc

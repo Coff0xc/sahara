@@ -13,32 +13,9 @@ func SynthesizeEnterprise(input job.EnterpriseInput, revision int) (Spec, error)
 	if err != nil {
 		return Spec{}, err
 	}
-	workflow := job.ReviewDefinition()
+	domain, _ := job.FindDomain(input.Template)
+	workflow := domain.Definition(input.Language)
 	workflow.Enterprise = history
-	switch input.Template {
-	case "artifact-search":
-		workflow.ObjectKind, workflow.ObjectName, workflow.ReceiptName = "artifact", "synthetic build manifest", "artifact_review"
-		workflow.Roles[0].Task, workflow.Roles[1].Task, workflow.Roles[2].Task = "find build artifact", "inspect build manifest", "artifact receipt"
-		if input.Language == "zh-CN" {
-			workflow.ObjectName = "合成构建清单"
-			workflow.Roles[0].Task, workflow.Roles[1].Task, workflow.Roles[2].Task = "检索构建制品", "检查构建清单", "制品复核回执"
-		}
-	case "data-catalog":
-		workflow.ObjectKind, workflow.ObjectName, workflow.ReceiptName = "dataset", "synthetic catalog entry", "catalog_review"
-		workflow.Roles[0].Task, workflow.Roles[1].Task, workflow.Roles[2].Task = "find catalog entry", "inspect data dictionary", "catalog receipt"
-		if input.Language == "zh-CN" {
-			workflow.ObjectName = "合成数据目录条目"
-			workflow.Roles[0].Task, workflow.Roles[1].Task, workflow.Roles[2].Task = "检索目录条目", "检查数据字典", "数据目录复核回执"
-		}
-	case job.DeviceHandoff:
-		workflow.ObjectKind, workflow.ObjectName, workflow.ReceiptName = job.DeviceOrderKind, "synthetic inspection order", job.DeviceReceiptName
-		workflow.Roles[0].Task, workflow.Roles[1].Task, workflow.Roles[2].Task = "find inspection order", "inspect shift snapshot", "handoff review receipt"
-		workflow.Roles[0].Metric, workflow.Roles[1].Metric = "queue_minutes", "review_minutes"
-		if input.Language == "zh-CN" {
-			workflow.ObjectName = "合成设备检修单"
-			workflow.Roles[0].Task, workflow.Roles[1].Task, workflow.Roles[2].Task = "检索设备检修单", "核对交接班快照", "交接复核回执"
-		}
-	}
 	host := func(role string) string { return role + "." + input.Site + ".invalid" }
 	result := Spec{
 		SchemaVersion: SchemaVersion, ID: input.Template + "-" + history.ObjectID[:12], Revision: revision,

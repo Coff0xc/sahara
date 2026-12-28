@@ -404,6 +404,9 @@ func (s localSite) roleConfig(root, role string) (config.Config, error) {
 	if cfg.NotificationHandoffFile != "" {
 		return config.Config{}, errors.New("use a separate control deployment for external handoffs")
 	}
+	if cfg.LocalDNSPort != 0 || cfg.LocalPostgresPort != 0 {
+		return config.Config{}, errors.New("use a standalone HTTP sensor for managed loopback models")
+	}
 	if cfg.TelnetPort != 0 || cfg.StatusPort != 0 || cfg.StatusTemplateFile != "" {
 		return config.Config{}, errors.New("use a standalone sensor for Telnet and status listeners")
 	}

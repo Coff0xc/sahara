@@ -132,10 +132,11 @@ func (s *Server) regressions(w http.ResponseWriter, r *http.Request) {
 		archive.Report, err = defensereview.NewRegression(archive.Case, in.Event, in.Candidate, uuid.NewString(), d, s.caseSigningKey)
 	} else {
 		var in struct {
-			Revision    int    `json:"revision"`
-			Action      string `json:"action"`
-			ReleaseID   string `json:"release_id"`
-			Observation string `json:"observation"`
+			Revision    int                             `json:"revision"`
+			Action      string                          `json:"action"`
+			ReleaseID   string                          `json:"release_id"`
+			Observation string                          `json:"observation"`
+			Field       *defensereview.FieldObservation `json:"field_observation"`
 		}
 		if !api.DecodeJSON(w, r, &in, api.MaxDocumentBody) {
 			return
@@ -145,6 +146,7 @@ func (s *Server) regressions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.Action, d.ReleaseID, d.Observation = in.Action, in.ReleaseID, in.Observation
+		d.Field = in.Field
 		if err = checkRegressionSource(ctx, s.Store.DB, archive.Report, d.Action); err == nil {
 			archive.Report, err = archive.Report.Advance(ctx, archive.Case, d, s.caseSigningKey)
 		}
@@ -256,6 +258,7 @@ func (s *Server) saveRegression(ctx context.Context, a *regressionArchive) error
 			"regression_id": report.ID, "case_id": report.CaseID, "case_snapshot_sha256": report.CaseSHA,
 			"revision": report.Revision, "run": report.Runs, "verdict": report.Verdict, "input_sha256": report.InputSHA,
 			"release_id": last.ReleaseID, "observation": last.Observation, "report_signature": report.Signature,
+			"field_observation": last.Field,
 		})
 	})
 }

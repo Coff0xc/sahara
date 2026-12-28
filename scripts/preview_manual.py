@@ -18,6 +18,7 @@ HOME = "START-HERE.zh-CN.md"
 OFFLINE_EDITORS = {"docs/status-template-v2/editor.html", "docs/scenarios/editor.html"}
 GROUPS = (
     ("开始使用", "setup-wizard wizard-install self-test capacity-plan private-dir first-investigation product-acceptance local-preview setup site-runtime event-search case-queue"),
+    ("企业工作台", "swarm-console swarm-business swarm-data swarm-evidence swarm-association swarm-receivers swarm-benchmark"),
     ("运行与恢复", "health-operations support-report storage-operations site-snapshots control-snapshot site-upgrade control-upgrade "
                  "site-autostart site-retirement offline-updates checkpoints ai-journal agent-deadletter "
                  "managed-outage-acceptance split-outage-acceptance pilot-acceptance"),

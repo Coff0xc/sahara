@@ -53,6 +53,8 @@ sahara siem deliver --directory private/splunk --url https://127.0.0.1:8088 --cr
 
 **Splunk HEC** 每次只向 `/services/collector/event` 写入一个事件。接收端给出 `ackId` 后，后续只在同一通道请求 `/services/collector/ack`。返回 `false` 可能表示尚未处理或状态已过期。收到编号后的 5 分钟内最多查询 6 次，仍不明确则转人工复核。没有回执编号、写入后断线或回执丢失时不会自动重发事件。HEC 的肯定回执反映复制状态，无法保证解析后可搜索。具体语义见 [Splunk Indexer Acknowledgment](https://help.splunk.com/en/splunk-enterprise/get-started/get-data-in/10.0/get-data-with-http-event-collector/about-http-event-collector-indexer-acknowledgment)。不支持回执的 HEC 服务不适合此模式。
 
+同一 HEC 通道再次返回已用过的编号时，后一次投递转入 `ack_reused` 人工复核。系统不会用第一次投递的肯定回执来确认后一次。升级旧台账时，旧版历史缺少通道信息，首次升级会保守地保留全部历史编号。更换接收身份并通过原有未决检查后，编号改按新通道独立计算。
+
 ## 4. 中断与复核
 
 每次操作在联网前先持久标记为发送中。若进程在写入前后异常退出，已占用的记录保留 120 秒。到期后，写入结果未知的事件进入复核。未完成的 HEC 回执查询可以继续查询。调用时如果遇到认证错误、结果未知或另一进程占用，应先检查本机状态，避免开启并行发送。

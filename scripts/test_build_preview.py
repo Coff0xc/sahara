@@ -27,11 +27,15 @@ class PreviewArchiveTests(unittest.TestCase):
             "docs/scenarios/README.zh-CN.md", "docs/scenarios/editor.html", "docs/scenarios/test_editor.py",
             "docs/status-template-v2/editor.html",
             "third_party/foo@v1.0.0/LICENSE", "eval/study/cutover-policy.example.json",
+            "eval/study/testdata/association-input.json", "eval/study/testdata/association-truth.json",
             "eval/study/testdata/attribution/plan.json", "eval/study/testdata/attribution/frame.json",
             "eval/study/testdata/attribution/predictions.jsonl", "eval/clientcheck/review.py",
             "eval/guestcheck/run.py", "eval/corpus/v1/samples.jsonl", "docs/scenarios/artifact-search.json",
             "eval/guestcheck/init_linux.go", "docs/scenarios/enterprise-device-handoff.json",
-            "docs/scenarios/enterprise-device-inventory.json", "eval/clientcheck/suite.py",
+            "docs/scenarios/enterprise-purchase-review.json", "docs/scenarios/enterprise-purchase-review-inventory.json",
+            "docs/scenarios/enterprise-training-review.json", "docs/scenarios/enterprise-training-review-inventory.json",
+            "docs/scenarios/enterprise-shipment-review.json", "docs/scenarios/enterprise-shipment-review-inventory.json",
+            "docs/scenarios/enterprise-device-inventory.json", "docs/swarm-association-results.json", "eval/clientcheck/suite.py",
             "scripts/check_guides.py", "scripts/preview_validation.py", "scripts/preview-validation.html",
             "deploy/standalone.md",
         ]:
@@ -41,6 +45,7 @@ class PreviewArchiveTests(unittest.TestCase):
             "internal/site/.env", "internal/control/monitor.sites.json", "docs/scenarios/work.sites.json.bak",
             "internal/control/test.directory.json.go", "docs/scenarios/company.directory.json",
             "docs/scenarios/another.html",
+            "docs/scenarios/enterprise-training-review-private.json", "docs/swarm-association-private.json",
             "internal/control/private.oidc.json.go", "docs/scenarios/device.fleet.json",
             "docs/scenarios/local.indicators.json", "docs/scenarios/company.json",
             "docs/handoff-v1/receipt.customer.json", "internal/private.indicators.json.go",
@@ -49,6 +54,7 @@ class PreviewArchiveTests(unittest.TestCase):
             "internal/control/web/debug.txt", "internal/control/web/data.json", "docs/private/health.md",
             "eval/user/submission.jsonl", "eval/protocol-chain/input.zip", "eval/secret.token",
             "eval/study/testdata/attribution/results.jsonl", "eval/clientcheck/test-output.jsonl",
+            "eval/study/testdata/association-private.json",
             "cmd/go/../payload.go", "internal//duplicate.go", "/cmd/absolute.go",
             "internal/aux.go", r"internal\alternate.go", "C:/path/file.go", "scripts/custom.py",
             "internal/state/cache.db", "internal/state/archive.tar.age", "docs/unknown.html",
@@ -90,7 +96,8 @@ class PreviewArchiveTests(unittest.TestCase):
                 "preview": 2, "signed": False, "base_commit": "b" * 40}
         info = {"Deps": [{"Path": "example.com/test", "Version": "v1.0.0"}], "GoVersion": "go1.27.5"}
         files = {f"docs/{name}.zh-CN.md": b"doc" for name in BUILD["REQUIRED_MANUALS"]}
-        for guide in ("local-preview", "setup-wizard", "site-snapshots", "offline-source-context", "quarantine", "operations-reports"):
+        for guide in ("local-preview", "setup-wizard", "site-snapshots", "offline-source-context", "quarantine", "operations-reports",
+                      *CAPTURE["SOURCE"]["SWARM_GUIDES"]):
             missing = files.copy()
             missing.pop(f"docs/{guide}.zh-CN.md")
             with self.assertRaisesRegex(ValueError, "missing preview manual"):

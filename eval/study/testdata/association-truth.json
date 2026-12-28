@@ -1,0 +1,106 @@
+{
+  "case-01": {
+    "scenario": "direct",
+    "truth": "linked"
+  },
+  "case-02": {
+    "scenario": "changed",
+    "truth": "linked"
+  },
+  "case-03": {
+    "scenario": "ssh-review",
+    "truth": "linked"
+  },
+  "case-04": {
+    "scenario": "receipt-from-other-network",
+    "truth": "linked"
+  },
+  "case-05": {
+    "scenario": "multi-hop",
+    "truth": "linked"
+  },
+  "case-06": {
+    "scenario": "shared-transit",
+    "truth": "linked"
+  },
+  "case-07": {
+    "scenario": "duplicate-receipt",
+    "truth": "linked"
+  },
+  "case-08": {
+    "scenario": "delayed-origin",
+    "truth": "linked"
+  },
+  "case-09": {
+    "scenario": "no-source",
+    "truth": "linked"
+  },
+  "case-10": {
+    "scenario": "partial-retention",
+    "truth": "linked"
+  },
+  "case-11": {
+    "scenario": "same-office",
+    "truth": "separate"
+  },
+  "case-12": {
+    "scenario": "shared-host",
+    "truth": "separate"
+  },
+  "case-13": {
+    "scenario": "distinct-origins",
+    "truth": "separate"
+  },
+  "case-14": {
+    "scenario": "two-http-roots",
+    "truth": "separate"
+  },
+  "case-15": {
+    "scenario": "unredeemed",
+    "truth": "separate"
+  },
+  "case-16": {
+    "scenario": "withdrawn-before-use",
+    "truth": "separate"
+  },
+  "case-17": {
+    "scenario": "neighboring-flows",
+    "truth": "separate"
+  },
+  "case-18": {
+    "scenario": "independent-site",
+    "truth": "separate"
+  },
+  "case-19": {
+    "scenario": "lost-proof",
+    "truth": "linked"
+  },
+  "case-20": {
+    "scenario": "lost-proof-and-source",
+    "truth": "linked"
+  },
+  "case-21": {
+    "scenario": "receipt-only",
+    "truth": "linked"
+  },
+  "case-22": {
+    "scenario": "orphaned-other-task",
+    "truth": "separate"
+  },
+  "case-23": {
+    "scenario": "missing-receipt",
+    "truth": "linked"
+  },
+  "case-24": {
+    "scenario": "lost-origin-session",
+    "truth": "linked"
+  },
+  "case-25": {
+    "scenario": "unresolved-truth",
+    "truth": "unavailable"
+  },
+  "case-26": {
+    "scenario": "conflicting-provenance",
+    "truth": "unavailable"
+  }
+}

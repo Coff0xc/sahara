@@ -2,6 +2,8 @@
 
 本清单针对控制库 23 的本机试点。运行前核对随包 PREVIEW.json、SHA256SUMS 和另行保管的清单摘要。未签名预览只适合在授权隔离环境验证。下表给出可复查的操作入口与测试位置，执行结果以同一源码摘要的运行记录为准。
 
+工作台入口见[撒哈拉控制台](swarm-console.zh-CN.md)。[站点治理与数据](swarm-data.zh-CN.md)、[业务场景与本机模型](swarm-business.zh-CN.md)、[接收端回执](swarm-receivers.zh-CN.md)和[同条件对照](swarm-benchmark.zh-CN.md)分别给出验证步骤与适用范围。
+
 ## 新站点和首宗调查
 
 使用专用账户和[私有目录](private-dir.zh-CN.md)。以下示例在 Windows 解压目录执行，站点目录必须尚不存在，公钥文件放在另一个已有私有目录中。在 Linux 包目录将程序名换成 `./sahara` 并使用对应绝对路径。
@@ -34,13 +36,13 @@
 | --- | --- | --- |
 | 构建与版本 | version、setup、start、独立安装、旧库升级和停机恢复 | scripts/build-preview.py 两次构建，verify-preview.py 核对归档，eval/clientcheck 复查记录。编译成功不能代替相应操作系统上的运行 |
 | 站点与治理 | 节点拓扑、监听、策略代次、实际回执、批次审批、[设备管理](fleet-cli.zh-CN.md)、[人员](operator-access.zh-CN.md)、[组织登录](operator-sso.zh-CN.md) | TestSiteTopologyCurrentRegistration、TestFleetEnrollmentReceiptsVerified。心跳、监听和策略匹配分开显示。组织目录联调依赖获准租户 |
-| 遥测和查询 | 运营报告中的遥测、窗口及时区、汇总文件对照、analytics 离线导入 | TestTelemetryRestartAndReceiptWindow、BenchmarkTelemetryLedger、BenchmarkAnalyticsPipeline。进程计数最多保留 65536 条请求回执，缺失时段不能计作零；跨站对照需同窗独立摘要 |
-| 客户端和服务 | [协议目录](protocol-catalog.zh-CN.md)、HTTP、SSH、MCP、Redis、MySQL、FTP、SMTP、Telnet、文件与云清单、本机 DNS 和 PostgreSQL | 正常客户端矩阵及 TestNormalModelsLoopback、TestDNSNormalResolver、TestPostgresNormalClient。限定业务操作和版本范围，独立回环模型需要单独启停 |
+| 遥测和查询 | 运营报告中的遥测、窗口及时区、汇总文件对照、analytics 离线导入 | TestTelemetryRestartAndReceiptWindow、BenchmarkTelemetryLedger、BenchmarkAnalyticsPipeline。进程计数最多保留 65536 条请求回执，持久批次见 TestTelemetryDurableIngressRestartAndBoundary。缺失时段不能计作零，签名快照见 TestTelemetrySignedSiteAndRestoredLineage |
+| 客户端和服务 | [协议目录](protocol-catalog.zh-CN.md)、HTTP、SSH、MCP、Redis、MySQL、FTP、SMTP、Telnet、文件与云清单、本机 DNS 和 PostgreSQL | 正常客户端矩阵及 TestNormalModelsLoopback、TestDNSNormalResolver、TestPostgresNormalClient。限定业务操作和版本范围，独立回环模型需要单独启停，受管模式见 TestManagedLoopbackLifecycle |
 | 场景 | 资源清单、合成业务日历、模板、预检、审批、版本核对和回退 | TestEnterpriseWorkflowRetainsViewsAcrossProtocols 覆盖三协议、旧快照、权限拒绝、从实存事件导出签名案件、重复执行与验签。TestDeviceHandoffReadOnlyWorkflow 检查维护流程 |
-| 调查和证据 | 案件分派、交接、覆盖、独立验签、[静态检疫](quarantine.zh-CN.md)和分析报告 | internal/casework、internal/quarantine、TestCaseQueueBrowser。只导入授权材料，样本不执行，外部引用单独核对 |
+| 调查和证据 | 案件分派、交接、覆盖、[来源复核与撤回](swarm-evidence.zh-CN.md)、独立验签、[静态检疫](quarantine.zh-CN.md)和分析报告 | TestCaseSourcesRetainedConflictPrunedAndWithdrawn、TestCaseQueueBrowser。外部引用单独核对。[离线关联对照](swarm-association.zh-CN.md)仅使用合成档案 |
 | 管理台 | 七组导航、角色筛选、键盘检索、窄屏操作、注销清理 | TestOperatorConsole、TestOpsReportConsole、TestScenarioManagementBrowser 等使用 Chrome 和实际控制 API |
-| 防御验证 | 案件内选择回放起点，防御验证页审核、复验、登记、跟踪 | TestDefenseRegressionsAPI、TestRegressionReproducibleAndIndependentlyChecked。离线结论仅覆盖冻结输入和候选策略 |
-| AI 应用 | 另一窗口运行 `sahara serve trial --site SITE`，在 AI 试验页登记，依照[适配器演示](managed-ai-trials.md)生成正常观察并提交，封存、评分、独立标注、查看模型用量 | TestAITrialConsole、TestNormalAITrialRegistrationAndVerifiedPairedScore。8 域 32 项合成任务。未观测的配对保留在分母中，费用缺失显示未知。200 项独立任务、实际模型质量与独立人审仍需补足 |
+| 防御验证 | 案件内选择回放起点，防御验证页审核、复验、登记、跟踪 | TestDefenseRegressionsAPI、TestRegressionReproducibleAndIndependentlyChecked、TestRegressionRetainsLegacyCatalog。19 项合成正常任务、30 个权限标签，现场观察另计 |
+| AI 应用 | 另一窗口运行 `sahara serve trial --site SITE`，在 AI 试验页登记，依照[适配器演示](managed-ai-trials.md)生成正常观察并提交，封存、评分、独立标注、查看模型用量 | TestAITrialConsole、TestNormalAITrialRegistrationAndVerifiedPairedScore、TestOwnedApplicationRegistrationBindsPlan。8 域共 200 项合成任务，未观测的配对保留在分母中，费用缺失显示未知。实际模型质量与独立人审仍需补足 |
 | 运营和对接 | 外部观测、siem import、接纳及缺口、周报月报、[通知和接收端矩阵](operations-integration.zh-CN.md) | TestExternalObservationsConsole、TestExternalObservationAPI。只接收明确授权的脱敏导出；正式租户和独立人员对照另行验收 |
 
 ## 升级、备份与回退

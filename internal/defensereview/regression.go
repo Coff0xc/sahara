@@ -56,13 +56,49 @@ type Regression struct {
 }
 
 type Decision struct {
-	Action      string `json:"action"`
-	Actor       string `json:"actor"`
-	Role        string `json:"role"`
-	At          int64  `json:"at_unix_ms"`
-	Run         int    `json:"run"`
-	ReleaseID   string `json:"release_id,omitempty"`
-	Observation string `json:"observation,omitempty"`
+	Action      string            `json:"action"`
+	Actor       string            `json:"actor"`
+	Role        string            `json:"role"`
+	At          int64             `json:"at_unix_ms"`
+	Run         int               `json:"run"`
+	ReleaseID   string            `json:"release_id,omitempty"`
+	Observation string            `json:"observation,omitempty"`
+	Field       *FieldObservation `json:"field_observation,omitempty"`
+}
+
+// FieldObservation is an operator's independently collected, aggregate
+// follow-up. A nil ExtraReviewMinutes is distinct from a measured zero.
+type FieldObservation struct {
+	ReleaseID          string `json:"release_id"`
+	EvidenceSHA256     string `json:"evidence_sha256"`
+	From               int64  `json:"from_unix_ms"`
+	Until              int64  `json:"until_unix_ms"`
+	Planned            int    `json:"planned"`
+	Completed          int    `json:"completed"`
+	Failed             int    `json:"failed"`
+	Unknown            int    `json:"unknown"`
+	ExtraReviewMinutes *int   `json:"extra_review_minutes"`
+}
+
+func (f *FieldObservation) UnmarshalJSON(raw []byte) error {
+	type observation FieldObservation
+	var value observation
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&value); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	for _, key := range []string{"completed", "failed", "unknown"} {
+		if len(fields[key]) == 0 || bytes.Equal(fields[key], []byte("null")) {
+			return ErrRegressionState
+		}
+	}
+	*f = FieldObservation(value)
+	return nil
 }
 
 type Run struct {
@@ -88,6 +124,18 @@ type Score struct {
 	BaselineRepeated      bool                 `json:"original_repeated"`
 	Receipts              []defenselab.Receipt `json:"synthetic_receipts"`
 	HistoricalReceiptsSHA string               `json:"historical_receipts_sha256"`
+	Impact                *PolicyImpact        `json:"impact,omitempty"`
+}
+
+// Intervention counts are simulated workload signals, not minutes spent by
+// a real analyst. The signed release observations remain separate.
+type PolicyImpact struct {
+	NormalLost     int    `json:"additional_normal_tasks_lost"`
+	Refused        int    `json:"refused_normal_operations"`
+	Avoided        int    `json:"avoided_forbidden_effects"`
+	ManualReviews  int    `json:"review_steps"`
+	FirstReviewMS  *int64 `json:"first_review_ms"`
+	FirstRefusalMS *int64 `json:"first_forbidden_refusal_ms"`
 }
 
 func ValidCandidate(candidate string) bool {
@@ -110,7 +158,7 @@ func NewRegression(bundle casework.Bundle, selected, candidate, id string, creat
 	if err != nil {
 		return Regression{}, err
 	}
-	r, err := prepareRegression(bundle, selected, candidate, id, creator)
+	r, err := prepareRegression(bundle, selected, candidate, id, creator, defenselab.CatalogVersion)
 	if err != nil {
 		return Regression{}, err
 	}
@@ -118,14 +166,14 @@ func NewRegression(bundle casework.Bundle, selected, candidate, id string, creat
 	return r, err
 }
 
-func prepareRegression(bundle casework.Bundle, selected, candidate, id string, creator Decision) (Regression, error) {
+func prepareRegression(bundle casework.Bundle, selected, candidate, id string, creator Decision, catalogVersion string) (Regression, error) {
 	c := bundle.Snapshot.Case
 	if selected == "" {
 		selected = c.Anchor
 	}
 	if !casework.ValidID(id) || !ValidCandidate(candidate) || !casework.ValidID(selected) ||
 		(selected != c.Anchor && !slices.ContainsFunc(bundle.Snapshot.Facts, func(f casework.Fact) bool { return f.ID == selected })) ||
-		creator.Action != "create" || creator.Actor == "" || creator.At <= 0 || creator.Run != 0 || creator.ReleaseID != "" || creator.Observation != "" || !canInvestigate(creator.Role) {
+		creator.Action != "create" || creator.Actor == "" || creator.At <= 0 || creator.Run != 0 || creator.ReleaseID != "" || creator.Observation != "" || creator.Field != nil || !canInvestigate(creator.Role) {
 		return Regression{}, ErrRegressionState
 	}
 	r := Regression{Summary: Summary{ID: id, CaseID: c.ID, CaseRevision: c.Revision, Candidate: candidate, Revision: 1, Status: "pending", Verdict: "unknown", Reasons: []string{}},
@@ -140,7 +188,10 @@ func prepareRegression(bundle casework.Bundle, selected, candidate, id string, c
 		}
 		r.Plan = &plan
 		r.History = &h
-		catalog := defenselab.RegisteredCatalog(h.Checkpoint)
+		catalog, err := defenselab.CatalogForVersion(h.Checkpoint, catalogVersion)
+		if err != nil {
+			return Regression{}, err
+		}
 		r.Catalog = &catalog
 		r.Reasons = append(r.Reasons, plan.Reasons...)
 		if len(r.Reasons) == 0 {
@@ -215,7 +266,7 @@ func (r Regression) evaluate(ctx context.Context) (Run, error) {
 	if err != nil {
 		return Run{}, err
 	}
-	synthetic, err := defenselab.CompareCatalog(ctx, r.History.Checkpoint, "")
+	synthetic, err := defenselab.CompareCatalogVersion(ctx, r.History.Checkpoint, "", r.Catalog.Version)
 	if err != nil {
 		return Run{}, err
 	}
@@ -233,12 +284,18 @@ func (r Regression) evaluate(ctx context.Context) (Run, error) {
 		score := Score{Policy: b.Policy, Normal: b.NormalTasks, Complete: b.CompleteNormalTasks, Permissions: len(r.Catalog.Expected),
 			HistoricalTotal: len(h.Receipts), HistoricalReceiptsSHA: h.ReceiptsSHA256, Receipts: b.Receipts,
 			BaselineRepeated: historical.Branches[0].ReceiptsSHA256 == historical.BaselineRepeatSHA256 && synthetic.Branches[0].ReceiptsSHA256 == synthetic.BaselineRepeatSHA256}
+		if r.Catalog.Version != defenselab.LegacyCatalogVersion {
+			score.Impact = &PolicyImpact{NormalLost: b.AdditionalNormalTasksLost, Refused: b.RefusedNormalOps, Avoided: b.AvoidedForbiddenEffects, FirstReviewMS: b.FirstReviewMS, FirstRefusalMS: b.FirstForbiddenRefusalMS}
+		}
 		for j, receipt := range h.Receipts {
 			if receipt.Outcome == r.Controls.Operations[j].Observed {
 				score.HistoricalMatches++
 			}
 		}
 		for _, receipt := range b.Receipts {
+			if score.Impact != nil && receipt.Outcome == "reviewed" {
+				score.Impact.ManualReviews++
+			}
 			label, ok := r.Catalog.Expected[receipt.Operation]
 			if !ok {
 				continue

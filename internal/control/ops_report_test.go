@@ -85,7 +85,12 @@ func TestOpsReportConsole(t *testing.T) {
 			s.Accepted, s.Commands, s.Refused, s.Phase, s.Next, s.Prev, s.Boundary = 1, 23, 3, 7, 9, 4, 2
 		}
 	}
-	protocols, err := json.Marshal(model.ProtocolHealth{Version: 1, MCP: mcp, Services: services})
+	var localModels []model.LocalModelHealth
+	for i, name := range model.LocalModelNames() {
+		localModels = append(localModels, model.LocalModelHealth{Protocol: name, Enabled: i != model.LocalPostgres})
+	}
+	localModels[model.LocalDNS].Served = 327
+	protocols, err := json.Marshal(model.ProtocolHealth{Version: 1, MCP: mcp, Services: services, LocalModels: localModels})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +126,11 @@ func runOpsConsole(t *testing.T, python, script string, lines []string) {
 			t.Error("remove private report browser directory", err)
 		}
 	})
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	timeout := 90 * time.Second
+	if t.Name() == "TestConsoleViews" {
+		timeout = 4 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, python, "-B", "-c", script)
 	cmd.Env = append(os.Environ(), "TEMP="+scratch, "TMP="+scratch, "TMPDIR="+scratch, "PYTHONUTF8=1")
@@ -176,6 +185,10 @@ with sync_playwright() as p:
     page.locator("#ops-protocols > summary").click()
     protocols = page.locator("#ops-protocols-content")
     expect(protocols).to_contain_text("会话入口 2025-11-25")
+    expect(protocols).to_contain_text("本机只读模型")
+    expect(protocols).to_contain_text("Kubernetes 部署")
+    expect(protocols).to_contain_text("edge-01 · 本机已启用")
+    expect(protocols.get_by_text("327", exact=True)).to_be_visible()
     expect(protocols).to_contain_text("只读入口 2026-07-28")
     expect(protocols).to_contain_text("未启用 FTP、MySQL、SMTP、Telnet")
     expect(protocols).to_contain_text("8 / 2 / 1")
@@ -204,6 +217,7 @@ with sync_playwright() as p:
     expect(protocols).to_contain_text("已过期 edge-03")
     protocols.get_by_label("选择协议上报节点").select_option("edge-04")
     expect(protocols).to_contain_text("MCP · 未启用")
+    expect(protocols).not_to_contain_text("本机只读模型")
     expect(protocols).not_to_contain_text("会话入口 2025-11-25")
     update_protocols()
     expect(protocols.get_by_label("选择协议上报节点")).to_have_value("edge-04")

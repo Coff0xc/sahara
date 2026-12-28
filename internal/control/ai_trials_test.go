@@ -14,9 +14,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/casework"
 	"github.com/Coff0xc/sahara/internal/operator"
+	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/Coff0xc/sahara/internal/study"
 	"github.com/Coff0xc/sahara/internal/trial"
+	"github.com/Coff0xc/sahara/internal/trialreport"
 	"github.com/Coff0xc/sahara/pkg/trialprotocol"
 	"github.com/google/uuid"
 )
@@ -95,6 +98,10 @@ func TestNormalAITrialRegistrationAndVerifiedPairedScore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ref := store.SourceDecision{Record: provision.TrialID, Kind: "trial_report", Digest: trialprotocol.HashHex(raw)}
+	if state := f.server.sourceState(t.Context(), casework.Case{}, ref); state != "sealed_report_verified" {
+		t.Fatal(state)
+	}
 	label := map[string]any{"report_sha256": trialprotocol.HashHex(raw), "arm": "control", "outcome": "confirmed", "review_reference": "synthetic-review-01"}
 	res = f.request(t, http.MethodPost, prefix+"/labels", f.admin, label)
 	if res.Code != 401 {
@@ -122,6 +129,9 @@ func TestNormalAITrialRegistrationAndVerifiedPairedScore(t *testing.T) {
 	if report.RunComparison.BaselineOnly != 1 || report.RunComparison.Unresolved != fixed.Tasks-1 || report.Baseline.Runs.Success != 1 || report.Candidate.Runs.Failure != 1 {
 		t.Fatalf("unexpected score %+v", report)
 	}
+	if report.ByDomain["release"].BaselineOnly != 1 || report.ByPermission["denied"].Unresolved != 57 {
+		t.Fatal("stratification lost missing observations", report)
+	}
 	res = f.request(t, http.MethodPost, scores, f.admin, map[string]any{"trial_ids": []string{provision.TrialID, provision.TrialID}})
 	if res.Code != 422 {
 		t.Fatalf("duplicate accepted: %d %s", res.Code, res.Body.String())
@@ -134,5 +144,52 @@ func TestNormalAITrialRegistrationAndVerifiedPairedScore(t *testing.T) {
 			t.Fatalf("catalog hash accepted as runtime proof: %d", res.Code)
 		}
 		break
+	}
+}
+
+func TestOwnedApplicationRegistrationBindsPlan(t *testing.T) {
+	f := newControlFixture(t)
+	base := "/api/v1/ai-trials"
+	scope := study.ApplicationScope{Site: strings.Repeat("1", 32), Protocol: "mcp", Baseline: strings.Repeat("a", 40), Candidate: strings.Repeat("b", 40), AuthorizationSHA256: strings.Repeat("c", 64), SnapshotSHA256: strings.Repeat("d", 64), PermissionsSHA256: strings.Repeat("e", 64), ToolsetSHA256: strings.Repeat("f", 64)}
+	input := map[string]any{"application": scope}
+	res := f.request(t, "POST", base+"/plan", f.admin, input)
+	var plan struct {
+		Harness   string                   `json:"harness_id"`
+		Digest    string                   `json:"plan_sha256"`
+		Inventory study.BenchmarkInventory `json:"inventory"`
+	}
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &plan) != nil || plan.Harness != "owned-"+study.NormalTaskCatalogRevision || !trialprotocol.ValidSHA256(plan.Digest) || plan.Inventory.DistinctRegistered != 200 || len(plan.Inventory.EnvelopePending) != 3 {
+		t.Fatal(res.Code, plan)
+	}
+	payload := trialreport.Payload{}
+	for arm, build := range map[string]string{trialprotocol.ArmControl: scope.Baseline, trialprotocol.ArmTreatment: scope.Candidate} {
+		payload.Events = append(payload.Events, trialprotocol.Event{Arm: arm, ExecutionID: "receipt-" + arm, Evidence: trialprotocol.Evidence{Method: trialprotocol.MethodRuntimeCallback, Reference: "owned:" + plan.Digest + ":" + build}})
+	}
+	if !ownedCallbacks(payload, plan.Digest, plan.Inventory.Envelope) {
+		t.Fatal("valid scoped observations rejected")
+	}
+	payload.Events[0].Evidence.Reference = study.NormalTaskCatalogRevision + ":read-release"
+	if ownedCallbacks(payload, plan.Digest, plan.Inventory.Envelope) {
+		t.Fatal("fixture classified as an application callback")
+	}
+	input["authorized"], input["task_id"], input["attempt"], input["plan_sha256"] = true, "read-build-provenance", 1, plan.Digest
+	changed := scope
+	changed.Protocol = "http"
+	input["application"] = changed
+	if res = f.request(t, "POST", base, f.admin, input); res.Code != 422 {
+		t.Fatal(res.Code)
+	}
+	input["application"] = scope
+	if res = f.request(t, "POST", base, f.admin, input); res.Code != 201 {
+		t.Fatal(res.Code, res.Body.String())
+	}
+	res = f.request(t, "POST", base+"/score", f.admin, map[string]any{"application": scope})
+	var report study.AttemptReport
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &report) != nil || report.PlanSHA256 != plan.Digest || report.RunComparison.Unresolved != 200 || report.MetadataComplete {
+		t.Fatal(res.Code, report)
+	}
+	res = f.request(t, "POST", base+"/score", f.admin, map[string]any{"catalog_revision": study.LegacyNormalTaskCatalogRevision})
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &report) != nil || report.RunComparison.Unresolved != 32 {
+		t.Fatal(res.Code, report)
 	}
 }

@@ -87,6 +87,8 @@ class ReaderTests(unittest.TestCase):
         self.assertNotIn(b"<img", data)
         self.assertIn(b"site-upgrade.zh-CN.md", data)
         self.assertIn(b"docs/status-template-v2/print-queue.example.json", data)
+        for name in BUILD["CAPTURE"]["SOURCE"]["SWARM_GUIDES"]:
+            self.assertIn(f'data-path="docs/{name}.zh-CN.md"'.encode(), data)
         if os.getenv("SAHARA_UI_CHROMIUM"):
             self.browser(data)
 
