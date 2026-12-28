@@ -61,3 +61,60 @@ func TestCaseManifestCommands(t *testing.T) {
 	command(false, "case-verify", "--public", pub, "--manifest", manifest, b, a)
 	command(false, "case-verify", "--public", pub, "--manifest", manifest, a, a)
 }
+
+func TestManagedSiteCaseManifest(t *testing.T) {
+	root, site := testLocalSite(t)
+	dir := siteSnapshotFolder(t)
+	pub := filepath.Join(dir, "registered.pub")
+	manifest := filepath.Join(dir, "index.json")
+	cmd := func(ok bool, args ...string) []byte {
+		t.Helper()
+		var out, diag bytes.Buffer
+		err := Run(t.Context(), args, &out, &diag)
+		if (err == nil) != ok || !ok && out.Len() != 0 || diag.Len() > 0 {
+			t.Fatalf("unexpected %s result: %v, output size %d", args[0], err, out.Len())
+		}
+		return out.Bytes()
+	}
+	cmd(true, "case-key", "--site", root, "--public", pub)
+	cfg, err := site.roleConfig(root, "control")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := exportSyntheticRevisions(t, compareFixture{dir: dir, public: pub}, cfg.CaseSigningKeyFile, filepath.Join(cfg.StateDir, "control.db"), cfg.AuditKey)
+	plain := []string{"case-verify", "--public", pub, "--manifest", manifest}
+	check := func(ok bool, flags ...string) []byte {
+		t.Helper()
+		args := append([]string{}, plain...)
+		args = append(args, flags...)
+		return cmd(ok, append(args, f.left, f.right)...)
+	}
+	empty, _ := testLocalSite(t)
+	check(false, "--sign-site", empty)
+	check(false, "--sign-site", root, "--sign-seed", cfg.CaseSigningKeyFile)
+	check(false, "--sign-seed", cfg.CaseSigningKeyFile)
+	cmd(false, "case-verify", "--public", pub, "--manifest", filepath.Join(root, "index.json"), "--sign-site", root, f.left)
+	cmd(false, "case-verify", "--public", pub, "--manifest", manifest, "--sign-site", root, filepath.Join(root, "site.json"))
+	cmd(false, "case-verify", "--public", pub, "--sign-site", root, f.left)
+	signed := check(true, "--sign-site", root)
+	verified := check(true)
+	var index casework.Archive
+	if !bytes.Equal(signed, verified) || json.Unmarshal(verified, &index) != nil || len(index.Segments) != 2 || index.Segments[0].Case.Revision != 2 || index.Segments[1].Case.Revision != 3 {
+		t.Fatal("independent verification lost the signed revisions")
+	}
+	raw, err := readUpdateFile(manifest, casework.MaxBundleBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secretSeed, err := readUpdateFile(cfg.CaseSigningKeyFile, ed25519.SeedSize*2+2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(secretSeed)
+	for _, secret := range []string{root, cfg.AuditKey, cfg.AdminToken, string(bytes.TrimSpace(secretSeed)), "hidden-case-text"} {
+		if secret != "" && (bytes.Contains(raw, []byte(secret)) || bytes.Contains(signed, []byte(secret))) {
+			t.Fatal("private material in manifest or summary")
+		}
+	}
+	check(false, "--sign-site", root)
+}

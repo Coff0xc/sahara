@@ -67,6 +67,13 @@ func syntheticCaseExports(t *testing.T) compareFixture {
 	if err := Run(ctx, []string{"case-key", "--private", private, "--public", f.public}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
+	return exportSyntheticRevisions(t, f, private, filepath.Join(siteSnapshotFolder(t), "control.db"), rand.Text()+rand.Text())
+}
+
+func exportSyntheticRevisions(t *testing.T, f compareFixture, private, database, auditKey string) compareFixture {
+	t.Helper()
+	ctx := t.Context()
+	dir := f.dir
 	seed, err := casework.ReadKey(private, ed25519.SeedSize)
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +83,7 @@ func syntheticCaseExports(t *testing.T) compareFixture {
 	defer clear(key)
 	f.secrets = []string{dir, private, "hidden-case-text", "<script", "trusted.pub", "selected-one.json", "selected-two.json",
 		hex.EncodeToString(seed), hex.EncodeToString(key.Public().(ed25519.PublicKey))}
-	db, err := store.Open(ctx, filepath.Join(siteSnapshotFolder(t), "control.db"), rand.Text()+rand.Text())
+	db, err := store.Open(ctx, database, auditKey)
 	if err != nil {
 		t.Fatal(err)
 	}

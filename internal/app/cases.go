@@ -126,6 +126,7 @@ func runCaseVerify(args []string, stdout, stderr io.Writer) error {
 	coverage := flags.Bool("coverage", false, "print retained evidence coverage for one signed case")
 	manifest := flags.String("manifest", "", "verify an ordered case manifest against all input files")
 	seed := flags.String("sign-seed", "", "create a new signed manifest using this private seed")
+	site := flags.String("sign-site", "", "sign a new manifest with the enrolled local control key")
 	sources := flags.String("sources", "", "authorized JSON source references for a new manifest")
 	var attachments []string
 	flags.Func("attachment", "redacted local JSON document, repeat in source order", func(s string) error {
@@ -138,13 +139,17 @@ func runCaseVerify(args []string, stdout, stderr io.Writer) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	if *site != "" && *seed != "" {
+		return errors.New("choose either --sign-site or --sign-seed")
+	}
+	signing := *site != "" || *seed != ""
 	if *manifest != "" {
-		if *coverage || flags.NArg() < 1 || flags.NArg() > casework.MaxSegments || *publicPath == "" || *sources != "" && *seed == "" {
+		if *coverage || flags.NArg() < 1 || flags.NArg() > casework.MaxSegments || *publicPath == "" || *sources != "" && !signing {
 			return errors.New("invalid manifest options")
 		}
-		return runCaseManifest(stdout, *publicPath, *manifest, *seed, *sources, flags.Args(), attachments)
+		return runCaseManifest(stdout, *publicPath, *manifest, *seed, *site, *sources, flags.Args(), attachments)
 	}
-	if flags.NArg() != 1 || *publicPath == "" || *seed != "" || *sources != "" || len(attachments) > 0 {
+	if flags.NArg() != 1 || *publicPath == "" || signing || *sources != "" || len(attachments) > 0 {
 		return errors.New("case-verify requires --public FILE and one case bundle")
 	}
 	bundle, err := readVerifiedCase(flags.Arg(0), *publicPath)
