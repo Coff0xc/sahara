@@ -35,6 +35,31 @@ async def assert_workspace_navigation(page):
     assert actual == [[tab, f"{tab}-panel"] for tab in WORKSPACE_TABS]
 
 
+async def logout_while_pending(page):
+    """Exercise the real logout button and cancel only the subsequent navigation.
+
+    This keeps the document alive so the pending reader must actually discard
+    its late response after the local logout handler has run.
+    """
+    await page.evaluate(
+        """() => window.addEventListener("beforeunload", event => {
+            event.preventDefault();
+            event.returnValue = "";
+        }, {once: true})"""
+    )
+    dismissed = asyncio.Event()
+
+    async def cancel_reload(dialog):
+        assert dialog.type == "beforeunload"
+        await dialog.dismiss()
+        dismissed.set()
+
+    page.once("dialog", cancel_reload)
+    await page.locator("#logout").click()
+    await asyncio.wait_for(dismissed.wait(), timeout=10)
+    await expect(page.locator("#workspace")).to_be_hidden()
+
+
 def delayed_response(started, release, finished):
     async def handler(route):
         response = await route.fetch(timeout=10000)
@@ -140,8 +165,7 @@ async def test_policy_scope_ignores_delayed_response_and_disables_pending_writes
             started, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
             await page.locator("#policy-node").select_option(first_node)
             await asyncio.wait_for(started.wait(), timeout=10)
-            await page.locator("#logout").click()
-            await expect(page.locator("#workspace")).to_be_hidden()
+            await logout_while_pending(page)
             await page.locator("#token").fill(env["TRAP_ADMIN_TOKEN"])
             await page.locator("#login-form button").click()
             await expect(page.locator("#workspace")).to_be_visible()
@@ -415,6 +439,9 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
             for tab in WORKSPACE_TABS:
                 if tab in ("overview", "sessions"):
                     continue
+                if tab in ("evidence-access", "approvals"):
+                    await expect(page.locator(f'[data-tab="{tab}"]')).to_be_hidden()
+                    continue
                 await page.locator(f'[data-tab="{tab}"]').click()
                 await expect(page.locator(f"#{tab}-panel")).to_be_visible()
                 await expect(page.locator(f'[data-tab="{tab}"]')).to_have_attribute(
@@ -522,7 +549,7 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                     elif clear_action == "tab":
                         await page.locator('[data-tab="overview"]').click()
                     else:
-                        await page.locator("#logout").click()
+                        await logout_while_pending(page)
                     release.set()
                     await asyncio.wait_for(finished.wait(), timeout=10)
                     # Logout may reject a response without consuming its body, so wait for
@@ -690,7 +717,7 @@ async def test_login_waits_for_script_before_accepting_credentials():
             await expect(page.locator("#login-form")).to_be_visible()
             await expect(page.locator("#token")).to_be_disabled()
             await expect(page.locator("#login-form button")).to_be_disabled()
-            await expect(page.locator("#login-form button")).to_have_text("脚本加载中…")
+            await expect(page.locator("#login-form button")).to_have_text("正在加载…")
             await expect(page.locator("#login-form")).to_have_attribute("method", "post")
             await expect(page.locator("#login-form")).to_have_attribute("action", "/")
             await expect(page.locator("#login-form")).to_have_attribute("aria-busy", "true")
@@ -864,7 +891,7 @@ async def test_ssh_connection_evidence_clears_loaded_and_late_responses(clear_ac
                 await expect(row.get_by_role("button", name="查看登录会话")).to_be_visible()
                 return row
 
-            async def clear_connection():
+            async def clear_connection(*, pending=False):
                 if clear_action == "hide":
                     await page.locator("#ssh-hide-evidence").click()
                 elif clear_action == "tab":
@@ -883,6 +910,8 @@ async def test_ssh_connection_evidence_clears_loaded_and_late_responses(clear_ac
                         )
                     finally:
                         await page.evaluate("delete document.hidden")
+                elif pending:
+                    await logout_while_pending(page)
                 else:
                     await page.locator("#logout").click()
                 await expect(page.locator("#ssh-evidence")).to_be_hidden()
@@ -939,7 +968,7 @@ async def test_ssh_connection_evidence_clears_loaded_and_late_responses(clear_ac
                     await page.evaluate("clearSSHConnectionEvidence()")
                     await expect(page.locator("#ssh-evidence-content")).to_have_text("")
                 else:
-                    await clear_connection()
+                    await clear_connection(pending=True)
                 release.set()
                 await asyncio.wait_for(finished.wait(), timeout=10)
                 await page.wait_for_function(
