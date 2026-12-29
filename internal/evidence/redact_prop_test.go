@@ -57,6 +57,8 @@ func TestRedactSensitiveFormats(t *testing.T) {
 		"https://alice:" + secret + "@example.test/",
 		"https://example.test/?%74oken=" + secret + "&page=1",
 		"https://example.test/#access_token=" + secret,
+		"https://example.test/?auth=" + secret,
+		`{"auth":"` + secret + `"}`,
 		`{"password":"` + secret + `","user":"alice"}`,
 		`{"values":[{"apiKey":"` + secret + `"}]}`,
 		`{"password":"` + secret + `","password":"[redacted]"}`,
@@ -78,5 +80,9 @@ func TestRedactSensitiveFormats(t *testing.T) {
 	}
 	if got := Redact("mkdir -p /srv/example"); got != "mkdir -p /srv/example" {
 		t.Fatal("ordinary shell flag changed")
+	}
+	const summary = "AI API /v1/models auth=none outcome=model_enumeration messages=0 latency_ms=0"
+	if Redact(summary) != summary {
+		t.Fatal("normalized API observation metadata changed")
 	}
 }

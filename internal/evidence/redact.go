@@ -27,7 +27,7 @@ func sensitiveKey(key string) bool {
 		return true
 	}
 	key = strings.NewReplacer("_", "", "-", "", ".", "").Replace(key)
-	if key == "key" || key == "pwd" || key == "jwt" || key == "sid" || key == "session" || key == "auth" {
+	if key == "key" || key == "pwd" || key == "jwt" || key == "sid" || key == "session" {
 		return true
 	}
 	for _, name := range []string{"password", "passwd", "passphrase", "secret", "token", "apikey", "authorization", "cookie", "credential", "privatekey", "accesskey", "sessionid", "sessionkey"} {
@@ -36,6 +36,10 @@ func sensitiveKey(key string) bool {
 		}
 	}
 	return false
+}
+
+func structuredSensitiveKey(key string) bool {
+	return sensitiveKey(key) || strings.EqualFold(key, "auth")
 }
 
 // redactText handles structured JSON separately so unrelated fields remain
@@ -65,7 +69,7 @@ func redactJSON(value any) (any, bool) {
 	switch typed := value.(type) {
 	case map[string]any:
 		for key, item := range typed {
-			if sensitiveKey(key) {
+			if structuredSensitiveKey(key) {
 				if text, ok := item.(string); !ok || text != redaction {
 					typed[key] = redaction
 					changed = true
@@ -166,7 +170,7 @@ func redactURL(raw string) string {
 		} else {
 			for key, values := range query {
 				for i, value := range values {
-					if sensitiveKey(key) {
+					if structuredSensitiveKey(key) {
 						values[i] = redaction
 					} else if end := credentialBoundary(value, nil); end >= 0 {
 						values[i] = value[:end] + redaction

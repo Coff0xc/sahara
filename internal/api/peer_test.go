@@ -24,6 +24,7 @@ func TestTrustedProxyPeerAndTransport(t *testing.T) {
 		{"forwarded-loopback", "127.0.0.1:1000", "127.0.0.1", "http", "127.0.0.1", 200, false, false},
 		{"ipv6", "[2001:db8::1]:1000", "2001:db8::2", "https", "2001:db8::2", 200, true, false},
 		{"malformed", "127.0.0.1:1000", "invalid", "https", "", 400, false, false},
+		{"missing-source", "127.0.0.1:1000", "", "https", "", 400, false, false},
 	}
 	for _, item := range cases {
 		t.Run(item.name, func(t *testing.T) {

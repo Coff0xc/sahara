@@ -68,6 +68,10 @@ func (proxies TrustedProxies) Wrap(next http.Handler) http.Handler {
 		}
 		values := r.Header.Values("X-Forwarded-For")
 		if len(values) == 0 {
+			if len(r.Header.Values("X-Forwarded-Proto")) != 0 {
+				Error(w, http.StatusBadRequest, "invalid_forwarded_peer")
+				return
+			}
 			// Direct local health checks and clients can share the listener.
 			// Configured proxies must supply a sanitized X-Forwarded-For.
 			next.ServeHTTP(w, r)
