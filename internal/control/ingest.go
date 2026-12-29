@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Coff0xc/sahara/internal/agentmark"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,10 +21,12 @@ import (
 	"github.com/Coff0xc/sahara/internal/privacy"
 	"github.com/Coff0xc/sahara/internal/restore"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/swarm"
 	"github.com/Coff0xc/sahara/internal/traffic"
 )
 
 type heartbeatInput struct {
+	Swarm         *swarm.Report               `json:"swarm,omitempty"`
 	SensorID      string                      `json:"sensor_id"`
 	Pending       int                         `json:"pending"`
 	Terminal      *TerminalMetrics            `json:"terminal"`
@@ -50,6 +54,15 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	identity, registered := identityFrom(request.Context())
+	for _, code := range observation.Signals {
+		if agentmark.Dynamic(string(code)) {
+			lib := value.library.state.Load()
+			if !registered || lib == nil || !slices.Contains(lib.Known, string(code)) {
+				api.Error(writer, 422, "invalid_indicator")
+				return
+			}
+		}
+	}
 	if observation.WorkflowEntry != "" && !registered {
 		api.Error(writer, http.StatusForbidden, "registered_evidence_required")
 		return
@@ -231,6 +244,10 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
+	if input.Swarm != nil && (!registered || role != "http" || !input.Swarm.Valid()) {
+		api.Error(writer, http.StatusUnprocessableEntity, "invalid_swarm_report")
+		return
+	}
 	var protocols *model.ProtocolHealth
 	if input.Protocols != nil {
 		var err error
@@ -274,8 +291,12 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 	if registered && (role == "http" || role == "ssh") {
 		ack := map[string]any{"status": "ok", "listener_traffic_version": 1, "policy_receipt_version": 1}
 		if role == "http" {
+			if lib := value.library.state.Load(); lib != nil {
+				ack["indicators"] = lib.Current.Program
+			}
 			ack["protocol_health_version"] = 1
 			ack["local_models_version"] = 1
+			ack["swarm"] = value.swarm.exchange(identity.ID, identity.Version, input.Swarm)
 		}
 		if value.Config.PilotCounters {
 			ack["pilot_counters_version"] = 1

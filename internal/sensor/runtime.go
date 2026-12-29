@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Coff0xc/sahara/internal/agentmark"
 	"io"
 	"log/slog"
 	"net/http"
@@ -29,6 +30,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/privacy"
 	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/Coff0xc/sahara/internal/siteprocess"
+	"github.com/Coff0xc/sahara/internal/swarm"
 	"github.com/Coff0xc/sahara/internal/traffic"
 
 	"github.com/google/uuid"
@@ -64,6 +66,7 @@ type Metrics struct {
 }
 
 type heartbeatInput struct {
+	Swarm         *swarm.Report               `json:"swarm,omitempty"`
 	SensorID      string                      `json:"sensor_id"`
 	Pending       int                         `json:"pending"`
 	Terminal      *Metrics                    `json:"terminal,omitempty"`
@@ -83,6 +86,8 @@ type ScenarioRoute struct {
 }
 
 type Runtime struct {
+	swarm                      swarmRuntime
+	indicators                 atomic.Pointer[agentmark.Program]
 	Config                     config.Config
 	WorkflowBuild              string
 	LureReport                 func() map[string]any          `json:"-"`

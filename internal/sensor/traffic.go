@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Coff0xc/sahara/internal/agentmark"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/canonical"
 	"github.com/Coff0xc/sahara/internal/controlclient"
 	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/swarm"
 )
 
 // Older hubs reject extra JSON members. Send the original heartbeat first
@@ -20,6 +23,9 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 	node := v.Config.NodeID
 	eligible := node != "" && (input.SensorID == node+"-http" || input.SensorID == node+"-ssh")
 	httpRole := eligible && input.SensorID == node+"-http" && input.SensorID == v.Config.SensorID
+	if httpRole {
+		input.Swarm = v.swarm.snapshot()
+	}
 	input.Protocols = nil
 	input.PolicyReceipt = nil
 	if eligible && input.SensorID == v.Config.SensorID && v.reportPolicyReceipt {
@@ -51,6 +57,10 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 		if err != nil {
 			return err
 		}
+		if len(heartbeat) > api.MaxDocumentBody && input.Swarm != nil {
+			input.Swarm = nil
+			continue
+		}
 		if len(heartbeat) > api.MaxDocumentBody && input.Protocols != nil && input.Protocols.LocalModels != nil {
 			input.Protocols.LocalModels = nil
 			continue
@@ -66,6 +76,10 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 		}
 		response, err := v.controlRequest(ctx, http.MethodPost, "/internal/v1/heartbeat", heartbeat)
 		var status *controlclient.StatusError
+		if input.Swarm != nil && errors.As(err, &status) && (status.Status == 422 || status.Status == 413) {
+			input.Swarm = nil
+			continue
+		}
 		if input.Protocols != nil && input.Protocols.LocalModels != nil && errors.As(err, &status) && (status.Status == http.StatusUnprocessableEntity || status.Status == http.StatusRequestEntityTooLarge) {
 			input.Protocols.LocalModels = nil
 			v.reportLocalModels = false
@@ -96,11 +110,23 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 			return err
 		}
 		var ack struct {
-			Status  string `json:"status"`
-			Traffic int    `json:"listener_traffic_version"`
-			Pilot   int    `json:"pilot_counters_version"`
+			Indicators *agentmark.Program `json:"indicators"`
+			Swarm      *swarm.Program     `json:"swarm"`
+			Status     string             `json:"status"`
+			Traffic    int                `json:"listener_traffic_version"`
+			Pilot      int                `json:"pilot_counters_version"`
 		}
 		accepted := eligible && json.Unmarshal(response, &ack) == nil && ack.Status == "ok"
+		if httpRole && accepted {
+			now := time.Now
+			if v.now != nil {
+				now = v.now
+			}
+			v.swarm.apply(ack.Swarm, now())
+			if ack.Indicators == nil || ack.Indicators.Valid() {
+				v.indicators.Store(ack.Indicators)
+			}
+		}
 		v.reportTraffic = accepted && ack.Traffic == 1
 		v.reportPilot = accepted && ack.Pilot == 1
 		v.reportProtocols = httpRole && accepted && protocolAcknowledged(response)

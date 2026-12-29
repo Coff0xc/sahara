@@ -46,6 +46,10 @@ type terminalSample struct {
 }
 
 type Server struct {
+	reviewer      reviewWorker
+	library       indicatorLibrary
+	learner       learningWorker
+	swarm         swarmManager
 	Config        config.Config
 	Store         *store.Store
 	Registry      *nodes.Registry
@@ -210,6 +214,24 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		value.sourceContext = sourcecontext.OpenWithIndicators(cfg.StateDir, cfg.GeoIPCountryDB, cfg.GeoIPASNDB,
 			cfg.SourceIndicatorsFile, cfg.SourceIndicatorsSHA256)
 	}
+	if err := value.loadSwarm(ctx); err != nil {
+		value.Close()
+		return nil, err
+	}
+	rules, err := value.readReviewState(ctx)
+	if err != nil {
+		value.Close()
+		return nil, err
+	}
+	value.reviewer.enabled.Store(rules.Config.Enabled)
+	if err := value.initLibrary(ctx); err != nil {
+		value.Close()
+		return nil, err
+	}
+	if err := value.initLearning(ctx); err != nil {
+		value.Close()
+		return nil, err
+	}
 	value.buildHandler()
 	return value, nil
 }
@@ -273,6 +295,12 @@ func (value *Server) Serve(ctx context.Context, address string) error {
 
 	notificationsDone := value.Notifications.Start(maintenanceCtx)
 	go value.maintenance(maintenanceCtx)
+	reviewDone := make(chan struct{})
+	go value.reviewLoop(maintenanceCtx, reviewDone)
+	libraryDone := make(chan struct{})
+	go value.libraryLoop(maintenanceCtx, libraryDone)
+	learningDone := make(chan struct{})
+	go value.learningLoop(maintenanceCtx, learningDone)
 	serverErr := make(chan error, 1)
 	go func() {
 		defer listener.Close() // ServeTLS can fail before taking ownership.
@@ -298,6 +326,9 @@ func (value *Server) Serve(ctx context.Context, address string) error {
 	}
 	maintenanceCancel()
 	<-notificationsDone
+	<-reviewDone
+	<-libraryDone
+	<-learningDone
 	value.lifecycleMu.Lock()
 	value.maintenanceCancel = nil
 	value.lifecycleMu.Unlock()
@@ -370,6 +401,13 @@ func (value *Server) buildHandler() {
 	mux.Handle("GET /api/v1/policy", value.admin(http.HandlerFunc(value.policy)))
 	mux.Handle("PUT /api/v1/policy", value.admin(http.HandlerFunc(value.changePolicy)))
 	mux.Handle("GET /api/v1/nodes", value.admin(http.HandlerFunc(value.listNodes)))
+	mux.Handle("POST /api/v1/automation/learning", value.admin(http.HandlerFunc(value.changeLearning)))
+	mux.Handle("POST /api/v1/automation/library", value.admin(http.HandlerFunc(value.changeLibrary)))
+	mux.Handle("GET /api/v1/automation", value.admin(http.HandlerFunc(value.reviewStatus)))
+	mux.Handle("PUT /api/v1/automation", value.admin(http.HandlerFunc(value.saveReviewRule)))
+	mux.Handle("POST /api/v1/sessions/{session_id}/review", value.admin(http.HandlerFunc(value.manualReview)))
+	mux.Handle("GET /api/v1/swarm", value.admin(http.HandlerFunc(value.swarmStatus)))
+	mux.Handle("PUT /api/v1/swarm", value.admin(http.HandlerFunc(value.publishSwarm)))
 	mux.Handle("GET /api/v1/site-topology", value.admin(http.HandlerFunc(value.siteTopology)))
 	mux.Handle("POST /api/v1/nodes", value.admin(http.HandlerFunc(value.createNode)))
 	for _, action := range []string{"prepare", "activate", "status", "witness", "recover"} {

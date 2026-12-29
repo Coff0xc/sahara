@@ -82,6 +82,16 @@ func (value *Server) sessions(writer http.ResponseWriter, request *http.Request)
 		value.storageError(writer, err)
 		return
 	}
+	if _, err = value.learningResults(request.Context(), items); err != nil {
+		value.storageError(writer, err)
+		return
+	}
+	for _, item := range items {
+		if hits, ok := item["learned"].([]map[string]any); ok {
+			item["learned_count"] = len(hits)
+			delete(item, "learned")
+		}
+	}
 	api.JSON(writer, http.StatusOK, map[string]any{"items": items, "offset": offset, "limit": limit})
 }
 
@@ -103,6 +113,10 @@ func (value *Server) session(writer http.ResponseWriter, request *http.Request) 
 	}
 	if !found {
 		api.Error(writer, http.StatusNotFound, "session_not_found")
+		return
+	}
+	if _, err = value.learningResults(request.Context(), []map[string]any{result}); err != nil {
+		value.storageError(writer, err)
 		return
 	}
 	api.JSON(writer, http.StatusOK, result)

@@ -77,6 +77,9 @@ func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Reques
 	ctx, cancel := context.WithTimeout(request.Context(), 8*time.Second)
 	defer cancel()
 	request = request.WithContext(ctx)
+	if value.serveSwarm(writer, request, clean, peer) {
+		return
+	}
 	if (clean == narrative.ReviewPage || clean == narrative.ReviewJSON) && value.serveReviewStatus(writer, request, clean, peer) {
 		return
 	}
@@ -116,6 +119,7 @@ func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Reques
 		bodyForIntent = ""
 	}
 	target, signals, canary := privacy.HTTPIntent(clean, request.URL.RawQuery, bodyForIntent, userAgent, value.Persona)
+	signals = markHTTP(request, bodyForIntent, signals, value.indicators.Load())
 	authKind := "absent"
 	var planted scenario.Match
 	if presented := presentedAuthorization(boundedHeader(request.Header.Get("Authorization"), 256)); len(presented) > 0 {
@@ -235,7 +239,7 @@ func (value *Runtime) serveNarrative(writer http.ResponseWriter, request *http.R
 		bodyForIntent = ""
 	}
 	_, intentSignals, _ := privacy.HTTPIntent(clean, request.URL.RawQuery, bodyForIntent, userAgent, value.Persona)
-	signals := mergeUniqueSignals(match.Signals, intentSignals)
+	signals := markHTTP(request, bodyForIntent, mergeUniqueSignals(match.Signals, intentSignals), value.indicators.Load())
 
 	authKind := "absent"
 	var planted scenario.Match
