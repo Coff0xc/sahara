@@ -16,6 +16,7 @@ const uiLanguage = (() => {
     let out=englishUI[s];
     if(!out){
       const patterns=[
+        [/^([\d,]+) 个 HTTP 或 SSH 会话尝试提交只读计划$/,n=>n+" HTTP or SSH session"+(n==="1"?"":"s")+" attempted a read-only submission"],
         [/^按中心登记顺序倒序，检索上界为序号 (\d+)。本页扫描 (\d+) 条，上限 (\d+) 条，匹配 (\d+) 条。(?:本段有 (\d+) 个序号已不可用，可能受留存清理影响。)?(.*)$/,
           (seq,count,limit,hits,gaps,tail)=>`Newest first through #${seq}. Checked ${count} of up to ${limit} records on this page. Matches ${hits}. `+
             (gaps?`Unavailable sequence numbers ${gaps}. Older events may have expired. `:"")+tail.split("。").filter(Boolean).map(s=>english(s+"。")).join(" ")],
