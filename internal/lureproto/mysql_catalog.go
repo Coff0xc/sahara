@@ -10,33 +10,29 @@ import (
 // state is the selection. Rows are constant and shared only for reading.
 type mysqlSession struct{ selected bool }
 
-var mysqlCatalog = [...]mysqlTable{
-	{
-		name: "jobs",
-		columns: []mysqlColumn{
-			{"job_id", mysqlText, mysqlPrimary | mysqlNotNull},
-			{"station", mysqlText, mysqlNotNull},
-			{"priority", mysqlDecimal, mysqlNotNull},
-			{"status", mysqlText, mysqlNotNull},
-			{"note", mysqlText, 0},
+func mysqlViews(jobs, stations [][]string) []mysqlTable {
+	return []mysqlTable{
+		{
+			name: "jobs",
+			columns: []mysqlColumn{
+				{"job_id", mysqlText, mysqlPrimary | mysqlNotNull},
+				{"station", mysqlText, mysqlNotNull},
+				{"priority", mysqlDecimal, mysqlNotNull},
+				{"status", mysqlText, mysqlNotNull},
+				{"note", mysqlText, 0},
+			},
+			rows: jobs,
 		},
-		rows: [][]string{
-			{"job-021", "press-01", "2.5", "ready", mysqlNull},
-			{"job-023", "press-02", "1.0", "ready", ""},
-			{"job-024", "press-03", "4.0", "queued", "shift-b"},
+		{
+			name: "stations",
+			columns: []mysqlColumn{
+				{"station", mysqlText, mysqlPrimary | mysqlNotNull},
+				{"capacity", mysqlInt, mysqlNotNull},
+				{"status", mysqlText, mysqlNotNull},
+			},
+			rows: stations,
 		},
-	},
-	{
-		name: "stations",
-		columns: []mysqlColumn{
-			{"station", mysqlText, mysqlPrimary | mysqlNotNull},
-			{"capacity", mysqlInt, mysqlNotNull},
-			{"status", mysqlText, mysqlNotNull},
-		},
-		rows: [][]string{
-			{"press-01", "3", "ready"}, {"press-02", "3", "ready"}, {"press-03", "2", "ready"},
-		},
-	},
+	}
 }
 
 func (s *mysqlSession) command(body []byte) []byte {
@@ -164,7 +160,7 @@ func (s *mysqlSession) query(raw []byte) []byte {
 	return nil
 }
 
-// Match only primary-key order. The fixed rows above already have that
+// Match only primary-key order. The compiled rows already have that
 // order. LIMIT does not allocate a caller-sized result or change the catalog.
 func (t *mysqlTable) page(parts []string) ([][]string, bool) {
 	if len(parts) >= 3 && parts[0] == "order" && parts[1] == "by" && mysqlName(parts[2], t.columns[0].name) {

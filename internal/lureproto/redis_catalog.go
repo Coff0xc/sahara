@@ -16,15 +16,6 @@ type redisEntry struct {
 }
 type redisPair struct{ key, value string }
 
-var redisCatalog = [...]redisEntry{
-	{name: "demo:priority", kind: "zset", pairs: []redisPair{{"job-023", "1"}, {"job-021", "2.5"}, {"job-024", "4"}}},
-	{name: "demo:queue", kind: "list", values: []string{"job-021", "job-023", "job-024"}},
-	{name: "demo:stations", kind: "set", values: []string{"press-01", "press-02", "press-03"}},
-	{name: "demo:status", kind: "string", values: []string{"ready"}},
-	{name: "demo:summary", kind: "hash", pairs: []redisPair{{"status", "ready"}, {"jobs", "3"}, {"capacity", "8"}, {"station", "press-01"}}},
-	{name: "demo:version", kind: "string", values: []string{"2.0.0"}},
-}
-
 func redisFind(name string) redisEntry {
 	for _, row := range redisCatalog {
 		if name == row.name {

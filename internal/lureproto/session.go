@@ -201,6 +201,10 @@ func readFrameLine(reader *bufio.Reader) ([]byte, error) {
 		}
 		return nil, err
 	}
+	return validateTextFrame(line)
+}
+
+func validateTextFrame(line []byte) ([]byte, error) {
 	if !bytes.HasSuffix(line, []byte("\r\n")) || bytes.ContainsAny(line[:len(line)-2], "\r\x00") {
 		clear(line)
 		return nil, errMalformed
@@ -208,20 +212,30 @@ func readFrameLine(reader *bufio.Reader) ([]byte, error) {
 	return line[:len(line)-2], nil
 }
 
-// Text protocols share framing, accounting and bounded session lifetime.
-func (c *session) serveText(banner string, handle func(string, string) (string, bool)) error {
+func (c *session) serveFTPText(banner string, handle func(string, string) (string, bool)) error {
 	if err := c.reply(banner); err != nil {
 		return err
 	}
-	return c.textStage(func(line []byte, _ bool) (string, bool) {
+	frame := ftpControlFrame{session: c}
+	defer clear(frame.data[:])
+	return c.textStage(frame.readLine, func(line []byte, _ bool) (string, bool) {
 		verb, arg, _ := strings.Cut(string(line), " ")
-		return handle(strings.ToUpper(verb), strings.TrimSpace(arg))
+		if verb == "" {
+			return ftpUnrecognized, false
+		}
+		for i := 0; i < len(verb); i++ {
+			b := verb[i]
+			if !(b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z') {
+				return ftpUnrecognized, false
+			}
+		}
+		return handle(strings.ToUpper(verb), arg)
 	})
 }
 
 // A TLS upgrade starts a new reader without resetting the command budget.
 // A callback may inspect pending framing but never retain the input slice.
-func (c *session) textStage(handle func([]byte, bool) (string, bool)) error {
+func (c *session) textStage(read func(*bufio.Reader) ([]byte, error), handle func([]byte, bool) (string, bool)) error {
 	reader := bufio.NewReaderSize(c.conn, maxLine)
 	defer func() {
 		// Discard only bytes already present in this bounded parser. Do not
@@ -234,7 +248,7 @@ func (c *session) textStage(handle func([]byte, bool) (string, bool)) error {
 		}
 	}()
 	for c.commands < maxCommands {
-		line, err := readFrameLine(reader)
+		line, err := read(reader)
 		if err != nil {
 			return c.malformed(err, "500 Invalid command line.\r\n")
 		}

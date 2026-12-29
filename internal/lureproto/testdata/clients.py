@@ -16,11 +16,32 @@ def fixture(address):
 with ftplib.FTP(timeout=3) as ftp:
     ftp.connect(*fixture(sys.argv[1]))
     assert "UTF8" in ftp.sendcmd("FEAT")
+    assert ftp.sendcmd("OPTS UTF8 ON").startswith("200")
+    assert ftp.sendcmd("SYST").startswith("215")
+    assert ftp.sendcmd("HELP CWD").startswith("214")
+    assert ftp.sendcmd("STAT").startswith("211")
     assert ftp.sendcmd("USER anonymous").startswith("230")
     assert ftp.pwd() == "/"
+    assert ftp.sendcmd("TYPE A N").startswith("200")
+    assert ftp.sendcmd("TYPE I").startswith("200")
+    assert ftp.sendcmd("TYPE L 08").startswith("200")
+    assert ftp.sendcmd("MODE S").startswith("200")
+    assert ftp.sendcmd("STRU F").startswith("200")
+    assert "TYPE L 8" in ftp.sendcmd("STAT")
+    assert ftp.sendcmd("ABOR").startswith("225")
     ftp.cwd("public")
     assert ftp.pwd() == "/public"
-    ftp.cwd("..")
+    assert '"/public"' in ftp.sendcmd("XPWD")
+    assert ftp.sendcmd("CDUP").startswith("250")
+    assert ftp.pwd() == "/"
+    assert ftp.sendcmd("REIN").startswith("220")
+    try:
+        ftp.pwd()
+    except ftplib.error_perm as error:
+        assert str(error).startswith("530")
+    else:
+        raise AssertionError("FTP session remained logged in after REIN")
+    assert ftp.sendcmd("USER anonymous").startswith("230")
     assert ftp.pwd() == "/"
     ftp.voidcmd("NOOP")
 
