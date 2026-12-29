@@ -14,6 +14,8 @@ for (const entry of fs.readdirSync(root, {withFileTypes: true})) {
 }
 const now = 1780585200;
 const token = 'a'.repeat(48);
+const operatorKey = 'op1.' + 'synthetic-ui-test-'.repeat(3);
+const operatorPassword = 'synthetic-ui-password';
 const event = (event_id, session_id, protocol, stages, offset) => ({
   event_id, session_id, protocol, stages, received_at: now + offset, evidence_source: 'event',
   sensor_id: 'pilot-' + (protocol === 'mcp' ? 'http' : protocol), node_id: 'pilot',
@@ -53,11 +55,29 @@ function fixture() {
       response.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
       response.end(JSON.stringify(value));
     };
+    if (url.pathname === '/api/v1/operator/session' && request.method === 'POST') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      if (request.headers.authorization !== `Bearer ${operatorKey}` ||
+          JSON.parse(raw).password !== operatorPassword) {
+        send({detail: {code: 'unauthorized'}}, 401);
+      } else {
+        send({token, idle_seconds: 3600, session: {
+          account: {id: 'test-admin', role: 'administrator'},
+          expires_at: new Date(Date.now() + 3600000).toISOString(),
+        }});
+      }
+      return;
+    }
     if (request.headers.authorization !== `Bearer ${token}` || hooks.deny) {
       send({detail: {code: 'unauthorized'}}, 401);
       return;
     }
-    if (url.pathname === '/api/v1/overview') {
+    if (url.pathname === '/api/v1/operator/session' && request.method === 'DELETE') {
+      // Simulate a temporarily unavailable logout endpoint. The browser must
+      // immediately clear local state even when remote logout cannot finish.
+      send({detail: {code: 'unavailable'}}, 503);
+    } else if (url.pathname === '/api/v1/overview') {
       hooks.overviewRequests++;
       if (hooks.overviewThrottle > 0) {
         hooks.overviewThrottle--;
@@ -120,8 +140,9 @@ async function setup(browser, url, options, omitTimeline = false) {
   const page = await browser.newPage({viewport: {width: options.width, height: 900}, locale: options.locale, timezoneId: 'Pacific/Auckland'});
   if (omitTimeline) await page.route('**/assets/workflow-timeline.js', route => route.fulfill({status: 429}));
   await page.goto(url);
-  await page.locator('#token').fill(token);
-  await page.locator('#login-form button').click();
+  await page.locator('#token').fill(options.namedAdmin ? operatorKey : token);
+  if (options.namedAdmin) await page.locator('#operator-password').fill(operatorPassword);
+  await page.locator('#login-form button[type=submit]').click();
   await waitFor(page, '.nav-button[data-tab="workflow"]');
   assert.deepEqual(await page.locator('.nav-button').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
     ['overview', 'alerts', 'event-search', 'aidecoy', 'external-observations', 'case-queue',
@@ -296,7 +317,7 @@ async function privacy(browser, url, hooks) {
 }
 
 async function investigationCasePrivacy(browser, url) {
-  const page = await setup(browser, url, settings[1]);
+  const page = await setup(browser, url, {...settings[1], namedAdmin: true});
   const anchor = '11111111-1111-4111-8111-111111111111';
   const caseID = '22222222-2222-4222-8222-222222222222';
   const pendingCase = gate();
@@ -358,18 +379,17 @@ async function investigationCasePrivacy(browser, url) {
     const request = page.waitForRequest(`**/api/v1/cases/${caseID}/export`);
     await panel.getByRole('button', {name: 'Download signed case'}).click();
     await request;
-    const exportPath = `/api/v1/cases/${caseID}/export`;
-    const exportSettled = Promise.race([
-      page.waitForEvent('requestfinished', {predicate: req => new URL(req.url()).pathname === exportPath}),
-      page.waitForEvent('requestfailed', {predicate: req => new URL(req.url()).pathname === exportPath}),
-    ]);
-    // Legacy administrator logout reloads the page and can cancel the
-    // in-flight request. Either terminal state must leave no download.
+    const logoutResponse = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/v1/operator/session' && response.request().method() === 'DELETE');
+    const responded = page.waitForResponse(`**/api/v1/cases/${caseID}/export`);
     await page.locator('#logout').click();
-    pendingExport.release();
-    await exportSettled;
+    assert.equal((await logoutResponse).status(), 503);
     await waitFor(page, '#login-form');
-    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
+    // The failed remote logout keeps this document alive, so the export
+    // really completes after local logout and must be discarded by the UI.
+    pendingExport.release();
+    assert.equal((await responded).status(), 200);
+    await page.waitForFunction(() => !document.getElementById('task-line').hasAttribute('aria-busy'));
     assert.equal(await panel.locator('#case-content').textContent(), '');
     assert.equal(downloaded, false, 'logged-out UI downloaded a late signed case');
   } finally {
