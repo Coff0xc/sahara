@@ -259,7 +259,10 @@ async def test_https_admin_authentication_isolation_limits_and_private_logs():
                 await page.wait_for_load_state("load")
                 required_assets = await page.locator(
                     'script[src^="/assets/"], link[rel="stylesheet"][href^="/assets/"]'
-                ).evaluate_all("(items) => items.map(item => item.getAttribute('src') || item.getAttribute('href'))")
+                ).evaluate_all(
+                    "(items) => items.map(item => "
+                    "item.getAttribute('src') || item.getAttribute('href'))"
+                )
                 assert required_assets
                 failed_assets = {
                     path: asset_statuses.get(path, [])
@@ -267,7 +270,9 @@ async def test_https_admin_authentication_isolation_limits_and_private_logs():
                     if not asset_statuses.get(path)
                     or any(status not in (200, 304) for status in asset_statuses[path])
                 }
-                assert not failed_assets, f"Required management assets were unavailable: {failed_assets}"
+                assert not failed_assets, (
+                    f"Required management assets were unavailable: {failed_assets}"
+                )
                 await page.locator("#token").fill(env["TRAP_ADMIN_TOKEN"])
                 async with page.expect_response(
                     lambda response: response.url.endswith("/api/v1/overview")

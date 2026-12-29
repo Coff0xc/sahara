@@ -168,8 +168,20 @@ func TestManagedLoopbackLifecycle(t *testing.T) {
 			t.Fatal("missing query count", row)
 		}
 	}
+	// The UDP client can receive the reply before the server's successful
+	// WriteTo returns and the observation callback increments the counter.
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
 	rows := v.localModels()
-	if !rows[model.LocalDNS].Enabled || rows[model.LocalDNS].Served < 1 || !rows[model.LocalPostgres].Enabled {
+	for rows[model.LocalDNS].Served < 1 {
+		select {
+		case <-ticker.C:
+			rows = v.localModels()
+		case <-short.Done():
+			t.Fatal("DNS reply was not counted", rows)
+		}
+	}
+	if !rows[model.LocalDNS].Enabled || !rows[model.LocalPostgres].Enabled {
 		t.Fatal(rows)
 	}
 	closeAll()
