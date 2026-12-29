@@ -20,6 +20,7 @@ import (
 
 func (s *Server) regressionRoutes(mux *http.ServeMux) {
 	for _, pattern := range []string{"GET /api/v1/defense-regressions", "POST /api/v1/defense-regressions",
+		"GET /api/v1/defense-regressions/{id}/analysis", "POST /api/v1/defense-regressions/check",
 		"GET /api/v1/defense-regressions/{id}", "POST /api/v1/defense-regressions/{id}",
 		"GET /api/v1/defense-regressions/{id}/case"} {
 		mux.Handle(pattern, s.admin(http.HandlerFunc(s.regressions)))
@@ -45,6 +46,10 @@ func (s *Server) regressions(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.Store.EnsureRegressions(r.Context()); err != nil {
 		s.storageError(w, err)
+		return
+	}
+	if r.Pattern == "POST /api/v1/defense-regressions/check" {
+		s.checkRegressions(w, r)
 		return
 	}
 	id := r.PathValue("id")
@@ -78,6 +83,33 @@ func (s *Server) regressions(w http.ResponseWriter, r *http.Request) {
 		}
 		if r.Method == "GET" {
 			exporting := r.Pattern == "GET /api/v1/defense-regressions/{id}/case"
+			if r.Pattern == "GET /api/v1/defense-regressions/{id}/analysis" {
+				frozen, err := json.Marshal(archive.Case)
+				if err != nil {
+					s.storageError(w, err)
+					return
+				}
+				b, err := casework.Verify(bytes.NewReader(frozen), s.caseSigningKey.Public().(ed25519.PublicKey))
+				if err != nil {
+					s.regressionError(w, r, defensereview.ErrRegressionIntegrity)
+					return
+				}
+				current := false
+				err = s.Store.Write(ctx, func(tx *sql.Tx) error {
+					e := checkRegressionSource(ctx, tx, archive.Report, "run")
+					if e != nil && !errors.Is(e, errSourceRevised) && !errors.Is(e, sql.ErrNoRows) {
+						return e
+					}
+					current = e == nil
+					return s.Store.Audit(ctx, tx, "regression_analysis", map[string]any{"regression_id": id, "revision": revision, "source_current": current})
+				})
+				if err != nil {
+					s.storageError(w, err)
+					return
+				}
+				api.JSON(w, 200, archive.Report.Analyze(b.Snapshot.Case.Created, current))
+				return
+			}
 			if err = s.Store.Write(ctx, func(tx *sql.Tx) error {
 				return s.Store.Audit(ctx, tx, "regression_read", map[string]any{"regression_id": id, "revision": revision, "case_export": exporting})
 			}); err != nil {

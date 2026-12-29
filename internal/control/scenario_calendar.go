@@ -11,6 +11,7 @@ import (
 type syntheticCalendar struct {
 	TimeZone        string   `json:"time_zone"`
 	BusinessDays    []string `json:"business_days"`
+	ClosedDates     []string `json:"closed_dates,omitempty"`
 	ScheduleDays    int      `json:"schedule_days"`
 	SnapshotMinutes int      `json:"snapshot_minutes"`
 }
@@ -41,12 +42,14 @@ type calendarPoint struct {
 }
 
 type calendarState struct {
-	Status          string          `json:"status"`
-	Edition         int             `json:"edition"`
-	Revision        int             `json:"revision"`
-	Snapshot        time.Time       `json:"snapshot"`
-	PreviewAllowed  *bool           `json:"preview_allowed,omitempty"`
-	InventoryAccess *calendarAccess `json:"inventory_access,omitempty"`
+	Status          string             `json:"status"`
+	Edition         int                `json:"edition"`
+	Revision        int                `json:"revision"`
+	Snapshot        time.Time          `json:"snapshot"`
+	PreviewAllowed  *bool              `json:"preview_allowed,omitempty"`
+	InventoryAccess *calendarAccess    `json:"inventory_access,omitempty"`
+	Purchase        *job.PurchaseOrder `json:"purchase,omitempty"`
+	Steps           []job.StepStatus   `json:"steps,omitempty"`
 }
 
 type calendarAccess struct {
@@ -59,6 +62,7 @@ type calendarAccess struct {
 
 type calendarDay struct {
 	Date   string          `json:"date"`
+	Closed bool            `json:"closed,omitempty"`
 	Points []calendarPoint `json:"points"`
 }
 
@@ -77,7 +81,7 @@ func previewCalendar(e *job.Enterprise) ([]calendarDay, error) {
 	index := make(map[string]int)
 	for i := range days {
 		date := start.AddDate(0, 0, i).Format(time.DateOnly)
-		days[i] = calendarDay{Date: date, Points: []calendarPoint{}}
+		days[i] = calendarDay{Date: date, Closed: slices.Contains(e.Input.ClosedDates, date), Points: []calendarPoint{}}
 		index[date] = i
 	}
 	for _, event := range e.Events {
@@ -96,11 +100,15 @@ func previewCalendar(e *job.Enterprise) ([]calendarDay, error) {
 			if a := view.InventoryAccess; a != nil {
 				access = &calendarAccess{a.ReadMetadata, a.PreviewObject, a.ReviewReceipt, a.UpstreamReady, a.SnapshotAvailable}
 			}
-			return calendarState{
+			s := calendarState{
 				InventoryAccess: access,
 				Status:          view.Status, Edition: view.Edition, Revision: revision, Snapshot: view.SnapshotAt,
 				PreviewAllowed: view.PreviewAllowed,
 			}
+			if view.Record != nil {
+				s.Purchase, s.Steps = view.Record.Purchase, view.Record.Steps
+			}
+			return s
 		}
 		point.HTTP, point.SSH, point.MCP = state("http"), state("ssh"), state("mcp")
 		days[i].Points = append(days[i].Points, point)

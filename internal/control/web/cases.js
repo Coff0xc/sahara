@@ -83,7 +83,7 @@ async function openInvestigationCase(eventID, existingID = "") {
     const record = existingID ? {case_id: existingID} :
       await json("/api/v1/cases", {method: "POST", body: JSON.stringify({event_id: eventID})});
     if (!caseCurrent(generation, token)) return;
-    const data = await json(`/api/v1/cases/${record.case_id}`);
+    const data = await json(`/api/v1/cases/${record.case_id}?findings=1`);
     if (!caseCurrent(generation, token)) return;
     investigationCase.data = data;
     investigationCase.status = "";
@@ -146,15 +146,22 @@ function renderCaseWorkspace() {
   panel.hidden = !investigationCase.anchor;
   const content = $("case-content");
   content.replaceChildren();
+  // Logout and pagehide must clear case details even if the timeline
+  // module could not be loaded and its locale is unavailable.
+  if (panel.hidden) {
+    $("case-heading").textContent = "";
+    $("case-status").textContent = "";
+    return;
+  }
   $("case-heading").textContent = caseText("title");
   $("case-status").textContent = caseText(investigationCase.status);
-  if (panel.hidden) return;
   content.append(actionButton(caseText("close"), closeInvestigationCase));
   const data = investigationCase.data;
   if (!data) return;
   if (!investigationCase.status) $("case-status").textContent = `${caseText("ready")} ${data.case.revision} · ${data.case.case_id}`;
   content.append(actionButton(timeline.language === "zh" ? "查看案件队列" : "View case queue", () => openTab("case-queue")));
-  if (siteAdministrator()) content.append(actionButton(caseText("export"), saveCaseBundle));
+  if (siteAdministrator()) content.append(actionButton(caseText("export"), saveCaseBundle),
+    actionButton(timeline.language==="zh"?"隔离池记录":"Pool evidence",()=>swarmConsole.caseEvidence(data.case.case_id)));
   if (typeof defense !== "undefined" && operatorTabAllowed("defense")) {
     const id = data.case.case_id, generation = investigationCase.generation;
     const coverage = node("div");
@@ -170,6 +177,7 @@ function renderCaseWorkspace() {
             [[s.observed,s.accepted,s.visible,s.source_linked,s.decisions,s.reviewed]],timeline.language));
       }), coverage);
   }
+  if (typeof renderCaseSummary === "function") renderCaseSummary(content, data);
   if (typeof caseSourcesPanel === "function") content.append(caseSourcesPanel(data));
   if (typeof renderCaseGraph === "function") renderCaseGraph(content, data);
   caseGroup(content, "facts", data.facts.map(caseFactRow));
@@ -238,7 +246,7 @@ async function submitCaseReview(input, button) {
   try {
     await json(`/api/v1/cases/${data.case.case_id}/reviews`, {method: "POST", body: JSON.stringify(request)});
     if (!caseCurrent(generation, token)) return;
-    const updated = await json(`/api/v1/cases/${data.case.case_id}`);
+    const updated = await json(`/api/v1/cases/${data.case.case_id}?findings=1`);
     if (!caseCurrent(generation, token)) return;
     investigationCase.data = updated;
     investigationCase.pending = null;

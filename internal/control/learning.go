@@ -192,7 +192,7 @@ func (s *Server) screenLocal(ctx context.Context, fn func(llm.AdviceConfig) ([]b
 		return nil, errors.New("model busy")
 	}
 	defer s.reviewer.inModel.Store(false)
-	allowed, err := s.reserveModel(ctx)
+	allowed, err := s.reserveModel(ctx, 0, 0)
 	if err != nil || !allowed {
 		return nil, errors.New("model budget")
 	}
@@ -277,16 +277,17 @@ func (s *Server) learningLoop(ctx context.Context, done chan<- struct{}) {
 
 func (s *Server) changeLearning(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Expected int             `json:"expected"`
-		Action   string          `json:"action"`
-		Confirm  bool            `json:"confirm"`
-		Config   *learningConfig `json:"config"`
+		Expected   int                 `json:"expected"`
+		Action     string              `json:"action"`
+		Confirm    bool                `json:"confirm"`
+		Config     *learningConfig     `json:"config"`
+		Validation *learningValidation `json:"validation"`
 	}
-	if !api.DecodeJSON(w, r, &in, 2048) {
+	if !api.DecodeJSON(w, r, &in, 512<<10) {
 		return
 	}
 	st := *s.learner.state.Load()
-	if !in.Confirm || (in.Action == "configure") != (in.Config != nil) {
+	if !in.Confirm || (in.Action == "configure") != (in.Config != nil) || (in.Action == "validate") != (in.Validation != nil) {
 		api.Error(w, 422, "invalid_learning_action")
 		return
 	}
@@ -296,6 +297,9 @@ func (s *Server) changeLearning(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	switch in.Action {
+	case "validate":
+		s.validateLearning(w, r, *in.Validation)
+		return
 	case "configure":
 		if !in.Config.valid() || in.Config.AI && (s.Config.ReviewModel == "" || s.Config.ReviewURL == "") {
 			api.Error(w, 422, "invalid_learning_options")

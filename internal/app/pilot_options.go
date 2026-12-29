@@ -18,6 +18,8 @@ var (
 )
 
 type pilotOptions struct {
+	metrics                                                                          string
+	readable                                                                         bool
 	dayPin                                                                           string
 	op, ledger, pin, spec, site, profile, alias, receipts, signing, trust, reviewPin string
 	day                                                                              int
@@ -28,10 +30,12 @@ type pilotOptions struct {
 }
 
 const pilotUsage = `sahara pilot keygen --signing-key NEW.pilot.key --trust NEW.pilot.pub
+sahara pilot drill [--mode backup|replica] [--writes 64] [--workers 4] [--max-recovery-ms N] [--min-writes-per-second N]
+sahara pilot measure --plan FILE.pilot.json --plan-sha256 HEX --records FILE.pilot.json
 sahara pilot plan --spec FILE.pilot.json --ledger NEW_DIR --signing-key OBS.pilot.key --review-trust REVIEW.pilot.pub --review-sha256 HEX (--site DIR | --config FILE.sites.json --alias NAME)
-sahara pilot witness --ledger DIR --plan-sha256 HEX --receipts PRIVATE_DIR --signing-key REVIEW.pilot.key --day 0..30 [--day-sha256 HEX]
+sahara pilot witness --ledger DIR --plan-sha256 HEX --receipts PRIVATE_DIR --signing-key REVIEW.pilot.key --day 0..30 [--day-sha256 HEX] [--metrics FILE.pilot.json]
 sahara pilot sample --ledger DIR --plan-sha256 HEX --receipts PRIVATE_DIR --signing-key OBS.pilot.key (--site DIR | --config FILE.sites.json --alias NAME)
-sahara pilot verify --ledger DIR --plan-sha256 HEX --receipts PRIVATE_DIR [--strict]
+sahara pilot verify --ledger DIR --plan-sha256 HEX --receipts PRIVATE_DIR [--strict] [--readable]
 Split plans cover one center and 1..20 active nodes. Check monitor account expiry through the end of the 30-day window before enrollment.`
 
 func parsePilot(args []string) (pilotOptions, error) {
@@ -75,9 +79,11 @@ func parsePilot(args []string) (pilotOptions, error) {
 		set("review-trust", &c.trust)
 		set("review-sha256", &c.reviewPin)
 	case "witness":
+		set("metrics", &c.metrics)
 		set("day", &day)
 		set("day-sha256", &c.dayPin)
 	case "verify":
+		fs.BoolVar(&c.readable, "readable", false, "bilingual text summary")
 		fs.BoolFunc("strict", "", func(s string) error {
 			if c.strict || s != "true" {
 				return errPilotArgs
@@ -109,7 +115,7 @@ func parsePilot(args []string) (pilotOptions, error) {
 			return c, errPilotArgs
 		}
 		c.day = n
-		if n == 0 && c.dayPin != "" || n > 0 && !proofDigest(c.dayPin) {
+		if n == 0 && (c.dayPin != "" || c.metrics != "") || n > 0 && !proofDigest(c.dayPin) || c.metrics != "" && !strings.HasSuffix(c.metrics, ".pilot.json") {
 			return c, errPilotArgs
 		}
 	}

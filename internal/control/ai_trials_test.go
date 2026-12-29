@@ -132,6 +132,22 @@ func TestNormalAITrialRegistrationAndVerifiedPairedScore(t *testing.T) {
 	if report.ByDomain["release"].BaselineOnly != 1 || report.ByPermission["denied"].Unresolved != 57 {
 		t.Fatal("stratification lost missing observations", report)
 	}
+	var details struct {
+		Acceptance trialAcceptance `json:"acceptance"`
+	}
+	if json.Unmarshal(res.Body.Bytes(), &details) != nil || len(details.Acceptance.Pairs) != 1 ||
+		details.Acceptance.Pairs[0].First != "completion" || details.Acceptance.Pairs[0].Arms[1].Stages[1].Sequence != 4 ||
+		details.Acceptance.Pairs[0].Report != trialprotocol.HashHex(raw) || details.Acceptance.Quality[1].Priced != 0 {
+		t.Fatalf("missing divergence, cost or receipt %+v", details)
+	}
+	res = f.request(t, "POST", scores, f.admin, map[string]any{"trial_ids": []string{provision.TrialID}, "repetitions": 2})
+	if res.Code != 422 {
+		t.Fatal("repeat plan reused single-attempt receipt")
+	}
+	res = f.request(t, "POST", scores, f.admin, map[string]any{"repetitions": 2})
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &report) != nil || report.Tasks != 200 || report.RunComparison.Unresolved != 400 || report.PlanSHA256 == fixed.PlanSHA256 {
+		t.Fatal("independent task denominator changed", res.Code, report.Tasks, report.RunComparison)
+	}
 	res = f.request(t, http.MethodPost, scores, f.admin, map[string]any{"trial_ids": []string{provision.TrialID, provision.TrialID}})
 	if res.Code != 422 {
 		t.Fatalf("duplicate accepted: %d %s", res.Code, res.Body.String())

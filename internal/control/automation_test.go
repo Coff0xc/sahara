@@ -213,6 +213,27 @@ func TestAutomationModelRankingManualReviewAndFallback(t *testing.T) {
 	path := "/api/v1/sessions/" + automatic.Session + "/review"
 	manual := map[string]bool{"confirm": true}
 	analyst := loginTestOperator(t, f, provisionTestOperator(t, f, operator.Analyst))
+	match := automatic.Matches[0]
+	scope := advisoryCheck{Slot: 1, Sequence: status.Runs[0].Sequence, Event: match.Event, Revision: match.Revision, Product: strings.Repeat("1", 64), Proof: strings.Repeat("d", 64), Version: "included"}
+	checkScope := func(want string) {
+		t.Helper()
+		var got advisoryDecision
+		if err := json.Unmarshal(automationRequest(t, f, "POST", automationURL+"/advisory", f.admin, scope, 200), &got); err != nil || got.Status != want {
+			t.Fatal(got, err)
+		}
+	}
+	checkScope("different_product")
+	scope.Product = match.ProductDigest
+	scope.Maintenance = true
+	checkScope("maintenance")
+	scope.Maintenance = false
+	checkScope("in_scope")
+	scope.Event = uuid.NewString()
+	automationRequest(t, f, "POST", automationURL+"/advisory", f.admin, scope, 409)
+	stats, err := f.server.reviewStats(t.Context(), status.Rule)
+	if err != nil || len(stats.Checks) != 1 || stats.Checks[0].Status != "in_scope" {
+		t.Fatal(stats, err)
+	}
 	automationRequest(t, f, "POST", path, analyst, manual, 403)
 	automationRequest(t, f, "POST", path, f.node, manual, 401)
 	automationRequest(t, f, "POST", path, f.admin, map[string]bool{"confirm": false}, 422)

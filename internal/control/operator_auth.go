@@ -19,21 +19,35 @@ func permits(role, method, pattern string) bool {
 	if len(pattern) <= len(method) || pattern[:len(method)+1] != method+" " {
 		return false
 	}
+	switch pattern {
+	case "GET /api/v1/enterprise/events/{event_id}":
+		return role == operator.Analyst || role == operator.Administrator
+	case summaryRoute, exportRoute, downloadRoute, overviewRoute:
+		return operator.ValidRole(role)
+	case dutyRead, dutyWrite:
+		return role == operator.Administrator
+	case holdRoute, reviewPlacementRoute:
+		return role == operator.Approver
+	case publishPlacementRoute:
+		return role == operator.Publisher
+	}
 	if role == operator.Administrator {
 		return administratorRoute(pattern)
 	}
 	switch pattern {
 	case "POST /api/v1/ai-trials/plan":
 		return role == operator.Auditor
-	case "GET /api/v1/cases/{id}/sources", "POST /api/v1/cases/{id}/sources":
+	case "POST /api/v1/training", "GET /api/v1/cases/{id}/sources", "POST /api/v1/cases/{id}/sources":
 		return role == operator.Analyst
-	case "GET /api/v1/external-observations/sources", "GET /api/v1/external-observations/{source}/records", "GET /api/v1/external-observations/{source}/records/{event}":
+	case "POST /api/v1/external-observations/intelligence":
+		return role == operator.Analyst
+	case "GET /api/v1/external-observations/intelligence", "GET /api/v1/external-observations/sources", "GET /api/v1/external-observations/{source}/records", "GET /api/v1/external-observations/{source}/records/{event}":
 		return role == operator.Analyst || role == operator.Auditor
-	case "GET /api/v1/defense-regressions", "GET /api/v1/defense-regressions/{id}", "POST /api/v1/defense-regressions/{id}":
+	case "GET /api/v1/defense-regressions", "GET /api/v1/defense-regressions/{id}", "POST /api/v1/defense-regressions/{id}", "GET /api/v1/defense-regressions/{id}/analysis":
 		return role == operator.Analyst || role == operator.Approver || role == operator.Auditor
-	case "POST /api/v1/defense-regressions":
+	case "POST /api/v1/defense-regressions", "POST /api/v1/defense-regressions/check":
 		return role == operator.Analyst
-	case "GET /api/v1/ai-trials/{trial_id}/labels", "POST /api/v1/ai-trials/{trial_id}/labels", "GET /api/v1/ai-trials/catalog", "GET /api/v1/ai-trials", "GET /api/v1/ai-trials/{trial_id}", "GET /api/v1/model-audit", "POST /api/v1/ai-trials/{trial_id}/verify", "POST /api/v1/ai-trials/score":
+	case "POST /api/v1/ai-trials/holdout", "GET /api/v1/ai-trials/{trial_id}/labels", "POST /api/v1/ai-trials/{trial_id}/labels", "GET /api/v1/ai-trials/catalog", "GET /api/v1/ai-trials", "GET /api/v1/ai-trials/{trial_id}", "GET /api/v1/model-audit", "POST /api/v1/ai-trials/{trial_id}/verify", "POST /api/v1/ai-trials/fact-review", "POST /api/v1/ai-trials/fact-benchmark", "POST /api/v1/ai-trials/score":
 		return role == operator.Auditor
 	case "GET /api/v1/operator/session", "GET /api/v1/operator/sessions", "POST /api/v1/operator/sessions/revoke":
 		return operator.ValidRole(role)
@@ -57,7 +71,7 @@ func permits(role, method, pattern string) bool {
 		return role == operator.Analyst || role == operator.Evidence || role == operator.Publisher
 	case "GET /api/v1/sessions", "GET /api/v1/sessions/{session_id}",
 		"GET /api/v1/sessions/{session_id}/analysis", "GET /api/v1/activity-groups",
-		"GET /api/v1/ssh-connections", "GET /api/v1/workflow-timeline":
+		"GET /api/v1/ssh-connections", "GET /api/v1/workflow-timeline", workflowReplayRoute:
 		return role == operator.Analyst || role == operator.Evidence
 	case "GET /api/v1/alerts", "PATCH /api/v1/alerts/{alert_id}",
 		"POST /api/v1/event-search",
@@ -212,7 +226,11 @@ func (s *Server) sendOperatorSession(w http.ResponseWriter, r *http.Request, ses
 		s.storageError(w, err)
 		return
 	}
-	api.JSON(w, 201, map[string]any{"session": session, "token": token, "idle_seconds": int(operator.IdleLifetime.Seconds())})
+	response := map[string]any{"session": session, "token": token, "idle_seconds": int(operator.IdleLifetime.Seconds())}
+	if s.Config.EnterprisePolicyFile != "" {
+		response["enterprise"] = s.enterpriseView(session)
+	}
+	api.JSON(w, 201, response)
 }
 func (s *Server) operatorLogout(w http.ResponseWriter, r *http.Request) {
 	key, ok := s.operatorKey(w, r)
@@ -261,6 +279,10 @@ func (s *Server) namedOperator(next http.Handler) http.Handler {
 		}
 		// The existing business transactions record their own audit events.
 		// Persist access to an individual session before disclosing it.
+		r = r.WithContext(ctx)
+		if !s.enterpriseOperatorAllowed(w, r, session) {
+			return
+		}
 		if r.Pattern == "GET /api/v1/sessions/{session_id}" && validUUID(r.PathValue("session_id")) {
 			if err := s.Store.Write(ctx, func(tx *sql.Tx) error {
 				return s.Store.Audit(ctx, tx, "operator_session_requested", map[string]any{"session_id": r.PathValue("session_id")})
@@ -269,7 +291,6 @@ func (s *Server) namedOperator(next http.Handler) http.Handler {
 				return
 			}
 		}
-		r = r.WithContext(ctx)
 		if !s.evidenceAllowed(w, r, session) {
 			return
 		}

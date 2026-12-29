@@ -1,0 +1,83 @@
+package control
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/store"
+)
+
+func TestSwarmInvestigationHistory(t *testing.T) {
+	f := newControlFixture(t)
+	const path = "/api/v1/swarm?view=investigations"
+	type page struct {
+		Items []store.WorkflowInvestigationRevision
+		Next  int64 `json:"next_before"`
+	}
+	get := func(query string, status int) page {
+		t.Helper()
+		r := f.request(t, "GET", path+query, f.admin, nil)
+		var out page
+		if r.Code != status || r.Header().Get("Cache-Control") != "no-store" || strings.Contains(r.Body.String(), "synthetic-private") ||
+			status == 200 && (json.Unmarshal(r.Body.Bytes(), &out) != nil || out.Items == nil) {
+			t.Fatal("investigation query", query, r.Code)
+		}
+		return out
+	}
+	if p := get("", 200); len(p.Items) != 0 || p.Next != 0 {
+		t.Fatal(p)
+	}
+	for _, key := range []string{"", f.node} {
+		if r := f.request(t, "GET", path, key, nil); r.Code != 401 {
+			t.Fatal("unauthorized history", r.Code)
+		}
+	}
+	for _, q := range []string{"&origin=wrong", "&watermark=1", "&generation=1", "&limit=101", "&before=0", "&before=1&before=2", "&site=other", "&view=history"} {
+		get(q, 422)
+	}
+	session := replayFixture(t, f, "e", &model.TerminalCapture{ChannelID: strings.Repeat("a", 32), ChannelMode: "exec", Action: "command", CWD: "/srv", Stdin: "pwd", Stdout: "synthetic-private"})
+	origin := seedExpiredInvestigation(t, f, session)
+	current := get("&limit=1", 200)
+	if len(current.Items) != 1 || current.Items[0].Reason != "handoff_expired" || current.Next != current.Items[0].Watermark {
+		t.Fatal("expiry not reflected", current)
+	}
+	first := get(fmt.Sprintf("&limit=1&before=%d", current.Next), 200)
+	if len(first.Items) != 1 || first.Items[0].Status != "missing" || first.Next != 0 {
+		t.Fatal("lost previous decision", first)
+	}
+	detail := "&origin=" + origin + "&generation=1"
+	past := get(detail+fmt.Sprintf("&watermark=%d", first.Items[0].Watermark), 200)
+	if len(past.Items) != 1 || past.Items[0] != first.Items[0] || len(get(detail, 200).Items) != 2 {
+		t.Fatal("incorrect as-of replay")
+	}
+	get(detail+"&limit=1", 422)
+	get(detail+"&watermark=-1", 422)
+	get("&origin="+origin+"&generation=2", 404)
+	f.server.Config.EnterpriseSite = "other/asia/unknown/local"
+	get("", 403)
+}
+
+func seedExpiredInvestigation(t *testing.T, f *controlFixture, session string) string {
+	t.Helper()
+	ctx := t.Context()
+	var origin string
+	if err := f.server.Store.DB.QueryRowContext(ctx, "SELECT id FROM events WHERE session_id=?", session).Scan(&origin); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now()
+	if err := f.server.Store.Write(ctx, func(tx *sql.Tx) error {
+		h := store.Handoff{Origin: origin, NodeID: "edge-01", Destination: "mcp", Scope: "synthetic-private", Proof: "synthetic-private", Expires: model.Epoch(at.Add(time.Minute))}
+		return f.server.Store.InsertHandoffTx(ctx, tx, h, model.Epoch(at))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.server.Store.RefreshWorkflowInvestigations(ctx, at.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	return origin
+}

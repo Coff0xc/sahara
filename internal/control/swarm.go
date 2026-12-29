@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,19 +11,13 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/config"
+	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/Coff0xc/sahara/internal/swarm"
 )
 
 // One reviewed site-wide snapshot. Each node receives only its own program.
 // Visual coordinates are in logical canvas units and never control routing.
-type swarmCard struct {
-	Language   string   `json:"language"`
-	Node       string   `json:"node"`
-	Generation int      `json:"generation"`
-	X          int      `json:"x"`
-	Y          int      `json:"y"`
-	Services   []string `json:"services"`
-}
+type swarmCard = store.ReleaseCard
 type swarmPlan struct {
 	Revision int         `json:"revision"`
 	Cards    []swarmCard `json:"cards"`
@@ -38,9 +31,10 @@ type swarmManager struct {
 	current  swarmPlan
 	previous *swarmPlan
 	reports  map[string]swarmObservation
+	trial    *swarmTrial
 }
 
-var errSwarmConflict = errors.New("swarm configuration changed")
+var errSwarmConflict = store.ErrReleaseConflict
 
 func validCards(cards []swarmCard) bool {
 	if cards == nil || len(cards) > 20 {
@@ -52,6 +46,13 @@ func validCards(cards []swarmCard) bool {
 			return false
 		}
 		seen[c.Node] = true
+		if c.RequirePurchase && !slices.ContainsFunc(c.Services, swarm.IsPurchaseService) {
+			return false
+		}
+		// A node has exactly one active business bundle.
+		if c.RequireArtifact && (c.RequirePurchase || !slices.ContainsFunc(c.Services, swarm.IsArtifactService)) {
+			return false
+		}
 	}
 	return true
 }
@@ -62,35 +63,63 @@ func (s *Server) loadSwarm(ctx context.Context) error {
 	m := &s.swarm
 	m.reports = make(map[string]swarmObservation)
 	m.current.Cards = []swarmCard{}
-	var present bool
-	if err := s.Store.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='swarm_plans')").Scan(&present); err != nil || !present {
-		return err
-	}
-	rows, err := s.Store.DB.QueryContext(ctx, "SELECT revision, cards FROM swarm_plans ORDER BY revision DESC LIMIT 2")
+	records, _, err := s.managementStore().ReleaseHistory(ctx, "", 2)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var plan swarmPlan
-		var raw []byte
-		if err := rows.Scan(&plan.Revision, &raw); err != nil {
-			return err
-		}
-		if plan.Revision < 1 || json.Unmarshal(raw, &plan.Cards) != nil || !validCards(plan.Cards) {
+	for i, item := range records {
+		plan := swarmPlan{Revision: item.Revision}
+		if plan.Revision < 1 || json.Unmarshal(item.Cards, &plan.Cards) != nil || !validCards(plan.Cards) {
 			return errors.New("invalid stored swarm configuration")
 		}
-		if m.current.Revision == 0 {
+		if i == 0 {
 			m.current = plan
+			if item.Trial != nil {
+				if err = json.Unmarshal(item.Trial, &m.trial); err != nil {
+					return err
+				}
+			}
 		} else {
 			m.previous = &plan
 		}
 	}
-	return rows.Err()
+	if t := m.trial; t != nil && (!validCards(t.Desired) || !validCards(t.Before) || !sameSwarm(t.firstBatch(), m.current.Cards)) {
+		return errors.New("invalid stored swarm trial")
+	}
+	if m.current.Revision > 0 {
+		s.confirmManagement(ctx, "swarm", 0, m.current.Revision)
+	}
+	return nil
 }
 
 func (s *Server) swarmStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	switch r.URL.Query().Get("view") {
+	case "investigations":
+		s.swarmInvestigations(w, r)
+		return
+	case "read-history":
+		s.swarmReadHistory(w, r)
+		return
+	case "preflight":
+		s.swarmPreflight(w, r, nil)
+		return
+	case "catalog":
+		s.swarmCatalog(w, r)
+		return
+	case "purchase":
+		s.swarmPurchase(w, r)
+		return
+	case "history":
+		s.swarmHistory(w, r)
+		return
+	case "value":
+		s.swarmValue(w, r)
+		return
+	case "validation":
+		s.swarmValidation(w, r)
+		return
+	}
 	now := time.Now()
 	nodes, _, err := s.topologyNodes(r.Context(), now)
 	if err != nil {
@@ -99,36 +128,55 @@ func (s *Server) swarmStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	m := &s.swarm
 	m.mu.RLock()
-	current, previous := m.current, m.previous
+	current, previous, trial := m.current, m.previous, m.trial
 	reports := make(map[string]swarmObservation)
 	for _, n := range nodes {
-		if a, ok := m.reports[n.ID]; ok && a.Generation == n.RegistrationVersion && n.Registration == "active" {
+		if a, ok := m.reports[n.ID]; ok && a.Generation == n.RegistrationVersion && n.Registration == "active" && a.Revision == current.Revision {
 			reports[n.ID] = a
 		}
 	}
 	m.mu.RUnlock()
 	status := map[string]any{"plan": current, "previous": previous, "nodes": nodes, "reports": reports, "now": now.Unix(), "max_services": swarm.MaxServices, "max_nodes": s.Config.MaxNodes}
+	status["trial"] = trial
+	if trial != nil {
+		status["rollback"] = trial.rollback(nodes)
+	} else {
+		status["rollback"] = nil
+	}
+	status["ready"] = swarmReadiness(current, nodes, reports, now)
 	if r.URL.Query().Get("light") != "1" {
-		status["catalog"] = swarm.Catalog
+		status["catalog"] = swarm.Capabilities()
 		status["groups"] = swarm.GroupNames()
 	}
 	api.JSON(w, 200, status)
 }
 
 func (s *Server) publishSwarm(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Expected int         `json:"expected"`
-		Cards    []swarmCard `json:"cards"`
-		Confirm  bool        `json:"confirm"`
-	}
+	var request swarmChange
 	if !api.DecodeJSON(w, r, &request, 32768) {
 		return
 	}
-	if !request.Confirm || request.Expected < 0 || !validCards(request.Cards) {
+	if request.Action == "preflight" {
+		s.swarmPreflight(w, r, &request)
+		return
+	}
+	if request.Action == "validate" {
+		s.recordSwarmValidation(w, r, request)
+		return
+	}
+	if request.Action == "effort" {
+		s.recordSwarmEffort(w, r, request)
+		return
+	}
+	if !request.Confirm || request.Expected < 0 || !validCards(request.Cards) || !slices.Contains([]string{"", "trial", "promote", "rollback", "draft"}, request.Action) || (request.Action == "trial") != (request.Node != "") {
 		api.Error(w, 422, "invalid_swarm")
 		return
 	}
-	err := s.commitSwarm(r.Context(), request.Expected, request.Cards)
+	if request.Action == "draft" {
+		s.saveSwarmDraft(w, r, request)
+		return
+	}
+	err := s.commitSwarm(r.Context(), request)
 	if errors.Is(err, errSwarmConflict) {
 		api.Error(w, 409, "swarm_conflict")
 		return
@@ -140,67 +188,103 @@ func (s *Server) publishSwarm(w http.ResponseWriter, r *http.Request) {
 	api.JSON(w, 200, map[string]any{"revision": request.Expected + 1})
 }
 
-func (s *Server) commitSwarm(ctx context.Context, expected int, cards []swarmCard) error {
+func (s *Server) commitSwarm(ctx context.Context, change swarmChange) error {
+	expected, cards := change.Expected, change.Cards
 	m := &s.swarm
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.current.Revision != expected {
 		return errSwarmConflict
 	}
-	raw, err := json.Marshal(cards)
+	var trial *swarmTrial
+	if m.trial != nil {
+		if m.trial.Review != "" || change.Placement != nil {
+			if change.Placement == nil || m.trial.Review != change.Placement.Review.ID || store.PlacementMaterial(m.trial.Before, m.trial.Desired, m.trial.Node) != change.Placement.Review.Material {
+				return errSwarmConflict
+			}
+		}
+		nodes, _, err := s.topologyNodes(ctx, time.Now())
+		if err != nil {
+			return err
+		}
+		switch change.Action {
+		case "promote":
+			if !sameSwarm(cards, m.trial.Desired) || !swarmReadiness(m.current, nodes, m.reports, time.Now())[m.trial.Node] {
+				return errSwarmConflict
+			}
+		case "rollback":
+			if !sameSwarm(cards, m.trial.rollback(nodes)) {
+				return errSwarmConflict
+			}
+		default:
+			return errSwarmConflict
+		}
+	} else if change.Action == "trial" {
+		trial = &swarmTrial{Node: change.Node, Before: m.current.Cards, Desired: cards}
+		if change.Placement != nil {
+			trial.Review = change.Placement.Review.ID
+		}
+		cards = trial.firstBatch()
+		if !validCards(cards) || sameSwarm(cards, m.current.Cards) {
+			return errSwarmConflict
+		}
+	} else if change.Action != "" {
+		return errSwarmConflict
+	}
+	meta, err := json.Marshal(trial)
 	if err != nil {
 		return err
 	}
 	revision := expected + 1
-	err = s.Store.Write(ctx, func(tx *sql.Tx) error {
-		for _, c := range cards {
-			var ok bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM nodes WHERE id=? AND version=? AND revoked=0)", c.Node, c.Generation).Scan(&ok); err != nil {
-				return err
+	command := store.ReleaseCommand{Placement: change.Placement, Expected: expected, Owner: swarmOwner(ctx), Action: change.Action, TrialNode: change.Node, Cards: cards, Trial: meta}
+	command.EnterpriseSite = s.Config.EnterpriseSite
+	if trial != nil {
+		command.Desired = trial.Desired
+	}
+	if change.Action == "promote" {
+		report := m.reports[m.trial.Node]
+		if report.Purchase != "" {
+			command.VerifyNode = m.trial.Node
+			command.Verify = func(d store.WorkflowDeployment) error { return checkPurchaseCanary(d, report) }
+		} else if report.Artifact != nil {
+			command.VerifyNode = m.trial.Node
+			command.Verify = func(d store.WorkflowDeployment) error {
+				return checkArtifactCanary(d, *report.Artifact, time.Now().UTC())
 			}
-			if !ok {
-				return errSwarmConflict
-			}
 		}
-		if _, err := tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS swarm_plans (revision INTEGER PRIMARY KEY, cards BLOB NOT NULL)"); err != nil {
-			return err
-		}
-		var head int
-		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(revision),0) FROM swarm_plans").Scan(&head); err != nil {
-			return err
-		}
-		if head != expected {
-			return errSwarmConflict
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO swarm_plans(revision,cards) VALUES(?,?)", revision, raw); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM swarm_plans WHERE revision < ?", revision-1); err != nil {
-			return err
-		}
-		return s.Store.Audit(ctx, tx, "swarm_published", map[string]any{"revision": revision, "nodes": len(cards), "plan": string(raw)})
-	})
-	if err != nil {
+	}
+	if err = s.managementStore().CommitRelease(ctx, command); err != nil {
 		return err
 	}
 	before := m.current
 	m.previous = &before
 	m.current = swarmPlan{revision, cards}
+	m.trial = trial
+	clear(m.reports)
+	s.confirmManagement(ctx, "swarm", 0, revision)
 	return nil
 }
 
 func (m *swarmManager) exchange(id string, generation int, receipt *swarm.Report) swarm.Program {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	p := swarm.Program{Revision: m.current.Revision, Generation: generation, Services: []string{}}
+	p := swarm.Program{ReadResultsVersion: 2, CheckVersion: 1, Revision: m.current.Revision, Generation: generation, Services: []string{}}
 	for _, c := range m.current.Cards {
 		if c.Node == id && c.Generation == generation {
 			p.Services = c.Services
+			p.RequirePurchase = c.RequirePurchase
+			p.RequireArtifact = c.RequireArtifact
 			p.Language = c.Language
 			break
 		}
 	}
 	// A stale acknowledgement can never complete a newer revision.
+	if last, ok := m.reports[id]; ok {
+		if last.Generation > generation {
+			return p
+		}
+		delete(m.reports, id)
+	}
 	if receipt != nil && receipt.Language == p.Language && receipt.Generation == generation && receipt.Revision == p.Revision && len(receipt.Counts) == len(p.Services) {
 		for k := range receipt.Counts {
 			if !slices.Contains(p.Services, k) {

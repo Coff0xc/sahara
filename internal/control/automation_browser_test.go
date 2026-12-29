@@ -3,14 +3,82 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Coff0xc/sahara/internal/config"
+	"github.com/Coff0xc/sahara/internal/llm"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/google/uuid"
 )
+
+func TestDutyAndPairedReviewBrowser(t *testing.T) {
+	py := os.Getenv("SAHARA_UI_PYTHON")
+	if py == "" {
+		t.Skip("requires Chrome")
+	}
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"[3,2,1,0]"},"finish_reason":"stop"}]}`)
+	}))
+	defer local.Close()
+	f := newControlFixtureWithConfig(t, func(c *config.Config) { c.ReviewURL = local.URL + "/v1/chat/completions"; c.ReviewModel = "test" })
+	record := queueCase(t, f)
+	feed := []llm.ReviewAdvisory{{ID: "CVE-2024-0000000", Issuer: "Example", Product: "Demo", Protocol: "http", Published: time.Now().UTC().Add(-time.Hour).Format(time.RFC3339), Signals: []string{"sql_probe", "sensitive_path"}}}
+	cfg := reviewRule{Enabled: true, Assist: true, Triggers: []string{"anomaly"}}
+	automationRequest(t, f, "PUT", automationURL, f.admin, map[string]any{"config": cfg, "confirm": true, "advisories": feed}, 200)
+	for _, key := range []string{"c", "d"} {
+		automationObservation(t, f, f.node, "edge-01-http", key, model.SignalSQLProbe, model.SignalSensitivePath)
+	}
+	runs := automationTick(t, f).Runs
+	if len(runs) != 2 || runs[1].Result.Source != "model" {
+		t.Fatal("fixture rankings", runs)
+	}
+	f.server.flow.pending.From = time.Now().Add(-time.Minute).Unix()
+	if err := f.server.sampleCapacity(t.Context(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	site := httptest.NewServer(f.server.Handler)
+	defer site.Close()
+	runOpsConsole(t, py, `
+import os
+from playwright.sync_api import sync_playwright,expect
+url,admin,cid=input(),input(),input()
+with sync_playwright() as p:
+ b=p.chromium.launch(executable_path=os.environ.get('SAHARA_UI_CHROMIUM'),args=['--disable-background-networking','--no-proxy-server'])
+ pg=b.new_page(viewport=dict(width=390,height=844))
+ pg.set_default_timeout(7000)
+ errors=[]
+ pg.on('pageerror',lambda e:errors.append(str(e)))
+ pg.route("**/*",lambda r:r.continue_() if r.request.url.startswith(url+"/") else r.abort())
+ pg.goto(url)
+ pg.fill('#token:enabled',admin)
+ pg.click('#login-form button')
+ pg.click('#capacity-trend summary')
+ expect(pg.locator('#capacity-trend')).to_contain_text("3/3")
+ with pg.expect_response(lambda r:"/cases/"+cid+"?" in r.url) as case:
+  pg.click('#duty-watch button')
+ assert case.value.json()['case']['case_id']==cid
+ pg.click('[data-tab=automation].nav-button')
+ pg.click('#auto-quality summary')
+ pg.click('#auto-quality button')
+ panel=pg.locator('dialog.auto-confirm[open]')
+ panel.locator("button").first.click()
+ for i in range(3):
+  panel.locator("button").first.click()
+ with pg.expect_response(lambda r:r.url.endswith("/automation/compare")) as pair:
+  panel.locator("button").first.click()
+ report=pair.value.json()
+ assert report["pairs"]==2 and report["model_first"]==1 and report["cost_per_minute_saved"] is None,report
+ assert min(report["elapsed_ms"])>0
+ assert not errors,errors
+ b.close()
+`, []string{site.URL, f.admin, record.ID})
+}
 
 func TestAutomationBrowser(t *testing.T) {
 	py := os.Getenv("SAHARA_UI_PYTHON")
@@ -118,6 +186,12 @@ with sync_playwright() as p:
  expect(pg.locator('.auto-run .agent-indicators')).to_contain_text('ARTEX')
  pg.click('.auto-matches summary')
  expect(pg.locator('.auto-matches')).to_contain_text('披露于')
+ pg.locator('.auto-matches input').first.fill("Demo")
+ pg.locator('.auto-matches select').select_option("included")
+ pg.locator('.auto-matches input[pattern]').first.fill("d"*64)
+ with pg.expect_response(lambda r:r.url.endswith('/automation/advisory')) as scope:
+  pg.locator('.auto-matches button').last.click()
+ assert scope.value.json()["status"]=="in_scope"
  pg.evaluate("window.scrollTo(0,0)")
  pg.wait_for_timeout(300)
  if str(out)!="-":pg.screenshot(path=out/'automation.png',animations="disabled",full_page=True)

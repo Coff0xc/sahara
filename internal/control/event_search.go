@@ -14,6 +14,8 @@ func (s *Server) eventSearchRoutes(mux *http.ServeMux) {
 }
 
 func (s *Server) eventSearch(w http.ResponseWriter, r *http.Request) {
+	s.flow.reading.Add(1)
+	defer s.flow.reading.Add(-1)
 	w.Header().Set("Cache-Control", "no-store")
 	if r.URL.RawQuery != "" || r.URL.ForceQuery {
 		api.Error(w, 422, "validation_failed")

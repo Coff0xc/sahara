@@ -101,7 +101,19 @@ const swarmPlanner = (() => {
     for(const term of b) bb+=weights.get(term)||1;
     return overlap/Math.sqrt(aa*bb||1);
   }
-  function plan(prompt,catalog,targets,count,budget,groupNames={}) {
+  // Resource bundles use the same joins as the catalog consistency checks.
+  // A complete bundle is a plan, not a successful runtime observation.
+  const flows=[
+    [/采购|订单复核|预算审批|procurement|purchase|purchasing/i,["erp","finance","oa","wms","supply-receipts"]],
+    [/生产|制造|工厂|factory|manufactur|production/i,["mes","factory-production-output","production-shift-log"]],
+    [/清算|支付|支付对账|payments?|clearing/i,["finance-clearing-batches","payments-amounts","finance-reconciliation"]],
+    [/数据仓库|数据核对|warehouse extract|warehouse reconciliation/i,["warehouse-extract","warehouse-reconcile"]],
+    [/消息|流处理|messaging|streaming/i,["messaging-publishers","streaming-ingest","streaming-late"]],
+    [/训练集|数据集|dataset|mlops/i,["aiasset-dataset-cards","mlops-splits"]],
+    [/集群资源|节点容量|allocatable|cluster capacity/i,["k8s-nodes","kubeops-allocatable"]],
+    [/算力分配|设备布局|gpu allocation|gpu layout/i,["compute-gpu-nodes","accelerator-layout"]]
+  ];
+  function plan(prompt,catalog,targets,count,budget,groupNames={},previous=[],minimal=false,maxChanges=Infinity) {
     // Capacity words (e.g. “3 nodes”) do not identify a sector or service.
     const input=prompt.toLowerCase().replace(/(?:节点|台设备|探针|服务总数|\b(?:nodes?|sensors?|devices?|services?|resources?|profiles?)\b)/g," ");
     const query=words(input);
@@ -131,19 +143,70 @@ const swarmPlanner = (() => {
         scores.set(s.id,(scores.get(s.id)||0)+5);
       }
     }
-    const ordered=catalog.slice().sort((a,b)=>(scores.get(b.id)||0)-(scores.get(a.id)||0)).slice(0,Math.min(budget,24*count));
+    const original=new Map(previous.filter(c=>targets.slice(0,count).some(n=>n.id===c.node&&n.registration_version===c.generation)).map(c=>[c.node,c.services]));
+    const existing=new Set(Array.from(original.values()).flat());
+    const index=new Map(catalog.map(s=>[s.id,s]));
+    const goals=flows.filter(([re,chain])=>re.test(prompt)&&chain.every(id=>index.has(id))).map(([,chain])=>chain);
+    const kept=ids=>ids.filter(id=>existing.has(id)).length;
+    goals.sort((a,b)=>(a.length-kept(a))-(b.length-kept(b))||a.length-b.length);
+    const reasons=new Map(),required=new Set(goals.flat());
+    const ranked=catalog.slice().sort((a,b)=>((scores.get(b.id)||0)+Number(existing.has(b.id))*.4)-((scores.get(a.id)||0)+Number(existing.has(a.id))*.4));
+    const size=Math.min(budget,24*count);
+    const selected=new Set();
+    for(const chain of goals){
+      for(const [i,id] of chain.entries())if(selected.size<size){
+        selected.add(id);
+        reasons.set(id,{kind:"step",after:chain[i-1]});
+      }
+    }
+    const minimum=Math.max(count,required.size||1);
+    // Preserve unmet mandatory dependencies in the preview so that an
+    // impossibly low maintenance limit cannot silently omit a requested flow.
+    let additions=selected.size-kept([...selected]);
+    const constrained=additions<=maxChanges&&maxChanges<size;
+    for(const s of ranked){
+      if(selected.size>=(minimal?Math.min(minimum,size):size))break;
+      if(selected.has(s.id))continue;
+      if(constrained&&!existing.has(s.id)&&additions>=maxChanges)continue;
+      selected.add(s.id);
+      if(!existing.has(s.id))additions++;
+      reasons.set(s.id,{kind:existing.has(s.id)?"retain":scores.get(s.id)>.06?"match":"fallback"});
+    }
+    // Keep one service per requested node even if this makes the preview
+    // infeasible. The caller will report the excess and withhold the draft.
+    if(selected.size<count)for(const s of ranked){
+      if(selected.size>=count)break;
+      if(selected.has(s.id))continue;
+      selected.add(s.id);reasons.set(s.id,{kind:"fallback"});
+    }
+    const ordered=Array.from(selected,id=>index.get(id));
+    if(constrained)ordered.sort((a,b)=>Number(existing.has(b.id))-Number(existing.has(a.id)));
     const cards=Array.from({length:count},(_,i)=>({node:targets[i]?.id||"",generation:targets[i]?.registration_version||0,services:[]}));
     const groups=cards.map(()=>new Set());
-    for(const svc of ordered){
+    for(const [offset,svc] of ordered.entries()){
       let best=0, cost=Infinity;
+      const needEmpty=ordered.length-offset<=cards.filter(c=>!c.services.length).length;
       cards.forEach((card,i)=>{
-        const c=card.services.length-(groups[i].has(svc.group) ? .8 : 0);
+        if(needEmpty&&card.services.length)return;
+        const c=card.services.length-(groups[i].has(svc.group) ? .8 : 0)-
+          (original.get(card.node)?.includes(svc.id)?(constrained?50:4):0)-(card.services.includes(reasons.get(svc.id)?.after)?8:0);
         if(c<cost&&card.services.length<24){cost=c;best=i;}
       });
       cards[best].services.push(svc.id);
       groups[best].add(svc.group);
     }
-    return {cards,topic};
+    const missed=Array.from(required).filter(id=>!selected.has(id));
+    const done=goals.filter(g=>g.every(id=>selected.has(id))).length;
+    const changes=cards.reduce((sum,c)=>sum+c.services.filter(id=>!original.get(c.node)?.includes(id)).length,0);
+    const retained=selected.size-changes;
+    for(const card of cards){
+      if(previous.some(c=>c.node===card.node&&c.generation===card.generation&&c.require_purchase)&&
+        card.services.some(id=>["erp","finance","oa","wms","supply-receipts"].includes(id)))card.require_purchase=true;
+      if(previous.some(c=>c.node===card.node&&c.generation===card.generation&&c.require_artifact)&&
+        card.services.some(id=>["git","ci","registry"].includes(id)))card.require_artifact=true;
+    }
+    const removed=previous.reduce((n,c)=>n+c.services.length,0)-retained;
+    return {cards,topic,reasons,done,missed,minimum,changes,goals:goals.length,retained,removed};
   }
   return {plan};
 })();

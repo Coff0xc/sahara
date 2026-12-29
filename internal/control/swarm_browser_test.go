@@ -2,9 +2,13 @@ package control
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
+
+	"github.com/Coff0xc/sahara/internal/model"
 )
 
 func TestSwarmBrowser(t *testing.T) {
@@ -24,7 +28,24 @@ func TestSwarmBrowser(t *testing.T) {
 	if out == "" {
 		out = "-"
 	}
-	runOpsConsole(t, py, swarmBrowser, []string{site.URL, f.admin, out})
+	session := replayFixture(t, f, "e", &model.TerminalCapture{ChannelID: strings.Repeat("a", 32), ChannelMode: "exec", Action: "command", CWD: "/srv", Stdin: "pwd", Stdout: "/srv\n"})
+	seedExpiredInvestigation(t, f, session)
+	// Drain the real read before returning to the browser. The assertions
+	// should not depend on the timing of the next scheduled heartbeat.
+	handler := runtime.Handler()
+	probe := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		if err := runtime.Synchronize(r.Context()); err != nil {
+			t.Errorf("probe synchronize: %v", err)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(rec.Body.Bytes())
+	}))
+	defer probe.Close()
+	runOpsConsole(t, py, swarmBrowser, []string{site.URL, f.admin, out, session, probe.URL})
 }
 
 const swarmBrowser = `
@@ -32,6 +53,8 @@ import os, re, json
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 url,admin,out=input(),input(),Path(input())
+training_session=input()
+probe=input()
 if str(out)!="-":out.mkdir(parents=True,exist_ok=True)
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get('SAHARA_UI_CHROMIUM'),args=['--disable-background-networking','--disable-sync','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'])
@@ -74,8 +97,43 @@ with sync_playwright() as p:
  expect(pg.locator('#sw-card-0')).to_be_visible()
  assert pg.locator('#sw-card-0').bounding_box()['x']>before['x']+10
  pg.click('#sw-undo')
+ pg.fill('#sw-search','/api/v4/projects')
+ pg.click('#sw-list [data-service=git]')
+ expect(pg.locator('.sw-inventory')).to_contain_text('artifact-search')
+ pg.check('#sw-require-artifact')
+ expect(pg.locator('#sw-require-purchase')).to_be_disabled()
+ pg.click('#sw-review')
+ expect(pg.locator('#sw-preflight')).to_contain_text('Missing bundle')
+ pg.check('#sw-approve')
+ expect(pg.locator('#sw-publish')).to_be_disabled()
+ pg.select_option('#sw-scope','edge-01')
+ pg.check('#sw-approve')
+ expect(pg.locator('#sw-publish')).to_be_enabled()
+ pg.keyboard.press('Escape')
+ pg.uncheck('#sw-require-artifact')
+ pg.locator('.sw-inventory .sw-service').filter(has_text='artifact-search').locator('button').click()
+ expect(pg.locator('#sw-require-artifact')).to_have_count(0)
  pg.fill('#sw-search','')
  pg.select_option('#sw-language','fr')
+ pg.click('#sw-ai')
+ pg.fill('#sw-prompt','Purchase review')
+ pg.fill('#sw-count','1')
+ pg.fill('#sw-limit','12')
+ pg.select_option('#sw-strategy','min')
+ pg.fill('#sw-maintenance','4')
+ pg.click('#sw-compare')
+ expect(pg.locator('#sw-comparison')).to_contain_text("Services 5")
+ expect(pg.locator('#sw-comparison')).to_contain_text("Services 12")
+ pg.click('#sw-generate')
+ expect(pg.locator('.sw-dialog [role=alert]')).to_contain_text("exceed")
+ pg.fill('#sw-maintenance','5')
+ pg.click('#sw-generate')
+ assert pg.locator('.sw-inventory .sw-service').count()==5
+ assert '/erp/api/purchase-orders' in pg.inner_text('.sw-inventory')
+ pg.click('#sw-versions')
+ pg.click('#sw-save')
+ expect(pg.locator('.sw-dialog .sw-diff section')).to_have_count(1)
+ pg.keyboard.press('Escape')
  pg.click('#sw-ai')
  pg.fill('#sw-prompt','金融 支付 银行 客户')
  pg.fill('#sw-count','1')
@@ -97,7 +155,10 @@ with sync_playwright() as p:
   const groups=["gov","energy","compute","k8s","docker","cloud"];
   const catalog=groups.flatMap(g=>Array.from({length:12},(_,i)=>({id:g+"-"+i,group:g,zh:g,en:g})));
   const p=swarmPlanner.plan("政府、能源算力集群、Kubernetes 和 Docker 云资产",catalog,[],3,18);
-  return groups.every(g=>p.cards.some(c=>c.services.includes(g+"-0")));
+  const nodes=[{id:"edge-a",registration_version:1},{id:"edge-b",registration_version:2}];
+  const previous=[{node:"edge-a",generation:1,services:["docker-5","docker-3"]},{node:"edge-b",generation:2,services:["gov-5"]}];
+  const fixed=swarmPlanner.plan("cloud",catalog,nodes,2,18,{},previous,false,0);
+  return fixed.retained===3&&fixed.changes===0&&fixed.removed===0&&groups.every(g=>p.cards.some(c=>c.services.includes(g+"-0")));
  }""")
  pg.evaluate('window.scrollTo(0,0)')
  shot('builder')
@@ -111,6 +172,76 @@ with sync_playwright() as p:
  pg.wait_for_selector('.sw-stage.live')
  expect(pg.locator('#sw-progress')).to_have_js_property('value',1,timeout=22000)
  shot('live')
+ pg.click('#sw-investigations')
+ revisions=pg.locator('.sw-dialog .sw-diff section')
+ expect(revisions).to_have_count(2)
+ expect(revisions.first).to_contain_text('交接已过期')
+ revisions.last.get_by_text('查看当时依据',exact=True).click()
+ expect(revisions.last.locator('div p')).to_have_count(1)
+ expect(revisions.last.locator('div p')).to_contain_text('缺少接收原件')
+ revisions.first.get_by_text('查看当时依据',exact=True).click()
+ expect(revisions.first.locator('div p')).to_have_count(2)
+ assert 'synthetic-private' not in pg.inner_text('.sw-dialog')
+ pg.keyboard.press('Escape')
+ pg.click('#sw-read-history')
+ expect(pg.locator('.sw-dialog .sw-diff')).to_contain_text('暂无已保存记录')
+ pg.keyboard.press('Escape')
+ path=pg.locator('.sw-inventory .sw-service code').first.inner_text().split()[1]
+ assert path.startswith('/') and not path.startswith('//')
+ assert pg.request.get(probe+path,max_redirects=0).status==200
+ pg.click('#sw-read-history')
+ expect(pg.locator('.sw-dialog')).to_contain_text('累计保存 1')
+ expect(pg.locator('.sw-dialog .sw-diff section')).to_contain_text('已写出，接收未知')
+ expect(pg.locator('.sw-dialog .sw-diff section')).to_contain_text('receipt_unknown')
+ pg.keyboard.press('Escape')
+ pg.click('#sw-value')
+ pg.select_option('#sw-days','1')
+ pg.keyboard.press('Escape')
+ pg.click('#sw-validation')
+ pg.select_option('#sw-protocol','ssh')
+ sample=dict(Time='2026-01-01T12:00:00Z',Action='skip',Package='github.com/Coff0xc/sahara/internal/terminal',Test='TestSSHParamikoLoopback')
+ pg.set_input_files('#sw-proof-file',dict(name='fixture.jsonl',mimeType='application/json',buffer=json.dumps(sample).encode()))
+ pg.select_option('#sw-result','0')
+ expect(pg.locator('#sw-outcome')).to_have_value('unknown')
+ expect(pg.locator('.sw-dialog input[pattern="[0-9a-f]{64}"]')).to_have_value(re.compile('^[0-9a-f]{64}$'))
+ pg.select_option('#sw-mode','exec')
+ pg.fill('#sw-replay-session',training_session)
+ pg.fill('#sw-authorization','training')
+ pg.click('#sw-read-replay')
+ pg.select_option('#sw-replay-result','0')
+ expect(pg.locator('#sw-evidence-task')).to_have_value('pwd')
+ expect(pg.locator('#sw-evidence-exit_code')).to_have_value('0')
+ assert len(pg.input_value('#sw-evidence-state_sha256'))==64
+ pg.fill('#sw-client','training-fixture')
+ with pg.expect_response(lambda response: response.request.method=='PUT' and response.url.endswith('/api/v1/swarm')) as submitted:
+  pg.click('#sw-record')
+ assert submitted.value.status==200, submitted.value.text()
+ recorded=submitted.value.json()
+ assert recorded["replay_event"] and recorded["outcome"]=="unknown" and "/srv" not in submitted.value.text()
+ pg.wait_for_selector('.sw-dialog details')
+ pg.select_option('#sw-mode','pool')
+ expect(pg.locator('#sw-evidence-cleanup')).to_have_value('unknown')
+ pg.keyboard.press('Escape')
+ pg.click('#sw-edit')
+ pg.click('#sw-versions')
+ pg.locator('.sw-dialog .sw-diff section').first.locator('button').click()
+ pg.check('#sw-require-purchase')
+ pg.click('#sw-review')
+ pg.select_option('#sw-scope','edge-01')
+ pg.check('#sw-approve')
+ pg.click('#sw-publish')
+ pg.wait_for_selector('#sw-promote')
+ expect(pg.locator('#sw-progress')).to_have_js_property('value',1,timeout=22000)
+ expect(pg.locator('#sw-promote')).to_be_disabled()
+ pg.click('#sw-purchase-journal')
+ expect(pg.locator('.sw-dialog')).to_contain_text("当前没有可读取的动态采购单")
+ pg.keyboard.press('Escape')
+ pg.click('#sw-rollback')
+ pg.check('#sw-approve')
+ pg.click('#sw-publish')
+ expect(pg.locator('#sw-trial')).to_be_hidden()
+ expect(pg.locator('#sw-progress')).to_have_js_property('value',1,timeout=22000)
+ assert pg.locator('.sw-inventory .sw-service').count()==6
  pg.click('#console-language')
  pg.set_viewport_size(dict(width=375,height=812))
  expect(pg.locator('.sw-hub')).to_be_in_viewport()

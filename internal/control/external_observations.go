@@ -24,6 +24,9 @@ func (s *Server) externalObservationRoutes(mux *http.ServeMux) {
 	mux.Handle("GET "+externalBase+"/{source}/records", s.admin(http.HandlerFunc(s.externalRecords)))
 	mux.Handle("GET "+externalBase+"/{source}/records/{event}", s.admin(http.HandlerFunc(s.externalReference)))
 	mux.Handle("POST "+externalBase+"/import", s.admin(http.HandlerFunc(s.externalImport)))
+	mux.Handle("POST "+externalBase+"/reconcile", s.admin(http.HandlerFunc(s.reconcileReceiver)))
+	mux.Handle("GET "+externalBase+"/intelligence", s.admin(http.HandlerFunc(s.intelligence)))
+	mux.Handle("POST "+externalBase+"/intelligence", s.admin(http.HandlerFunc(s.intelligence)))
 	mux.Handle("POST "+externalBase+"/prune", s.admin(http.HandlerFunc(s.externalPrune)))
 }
 
@@ -147,8 +150,10 @@ func (s *Server) externalReference(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) externalImport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	q, ok := externalQuery(r, "source", "authorization", "approved", "format")
-	if !ok || q.Get("approved") != "true" {
+	q, ok := externalQuery(r, "source", "authorization", "approved", "format", "preview", "supplement")
+	supplement := q.Get("supplement") == "true"
+	preview := q.Get("preview") == "true"
+	if q.Has("supplement") && !supplement || q.Has("preview") && !preview || !ok || q.Get("approved") != "true" {
 		s.externalError(w, siemimport.ErrInput)
 		return
 	}
@@ -157,9 +162,14 @@ func (s *Server) externalImport(w http.ResponseWriter, r *http.Request) {
 		s.externalError(w, siemimport.ErrInput)
 		return
 	}
+	check := siemimport.ProjectionCheck{Fields: []string{"event_id", "sequence", "observed_at", "protocol", "outcome"}}
 	if format := q.Get("format"); format != "" {
-		raw, err = siemimport.NormalizeProjection(bytes.NewReader(raw), format, q.Get("source"), q.Get("authorization"))
+		raw, err = siemimport.Project(bytes.NewReader(raw), format, q.Get("source"), q.Get("authorization"), &check)
 		if err != nil {
+			if preview {
+				api.JSON(w, 200, map[string]any{"valid": false, "mapping": check})
+				return
+			}
 			s.externalError(w, err)
 			return
 		}
@@ -169,15 +179,43 @@ func (s *Server) externalImport(w http.ResponseWriter, r *http.Request) {
 		s.externalError(w, err)
 		return
 	}
+	if preview {
+		var parent string
+		if supplement {
+			candidate, e := siemimport.Supplement(r.Context(), s.externalDirectory(), b.Source, b.Authorization, bytes.NewReader(raw), time.Now(), true)
+			if e != nil {
+				s.externalError(w, e)
+				return
+			}
+			parent = candidate.Parent
+		}
+		unknown := 0
+		for _, e := range b.Events {
+			if e.Outcome == "unknown" {
+				unknown++
+			}
+		}
+		api.JSON(w, 200, map[string]any{"valid": true, "mapping": check, "preview": b.Events[:min(5, len(b.Events))], "unknown": unknown, "records": len(b.Events), "gaps": b.Through - b.First + 1 - int64(len(b.Events)), "supplements_batch_sha256": parent})
+		return
+	}
 	detail := map[string]any{"source_id": b.Source, "authorization_id": b.Authorization, "first_sequence": b.First, "through_sequence": b.Through, "records": len(b.Events)}
 	if format := q.Get("format"); format != "" {
 		detail["projection"] = format
+	}
+	if supplement {
+		detail["supplement"] = true
 	}
 	if err := s.externalAudit(r.Context(), "external_observation_import_requested", detail); err != nil {
 		s.storageError(w, err)
 		return
 	}
-	receipt, err := siemimport.Import(r.Context(), s.externalDirectory(), b.Source, b.Authorization, bytes.NewReader(raw), time.Now())
+	var receipt siemimport.Receipt
+	if supplement {
+		receipt, err = siemimport.Supplement(r.Context(), s.externalDirectory(), b.Source, b.Authorization, bytes.NewReader(raw), time.Now(), false)
+		detail["supplements_batch_sha256"] = receipt.Parent
+	} else {
+		receipt, err = siemimport.Import(r.Context(), s.externalDirectory(), b.Source, b.Authorization, bytes.NewReader(raw), time.Now())
+	}
 	if err != nil {
 		s.externalError(w, err)
 		return

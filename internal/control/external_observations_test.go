@@ -45,6 +45,25 @@ func TestProjectedObservationReferences(t *testing.T) {
 				}
 			}
 			r := f.request(t, "GET", externalBase+"/"+obsSource+"/records/"+obsEvent, f.admin, nil)
+			fill := json.RawMessage(`{"schema_version":1,"source_id":"` + obsSource + `","authorization_id":"` + obsAuth + `","first_sequence":1,"through_sequence":1,"events":[{"sequence":1,"event_id":"` + obsEvent2 + `",` + test.fields + `}]}`)
+			if res := f.request(t, "POST", url+"&supplement=true&preview=true", f.admin, fill); res.Code != 200 || !strings.Contains(res.Body.String(), receipt.SHA256) {
+				t.Fatal("preview", res.Code, res.Body)
+			}
+			if res := f.request(t, "GET", externalBase+"/"+obsSource+"/records/"+obsEvent2, f.admin, nil); res.Code != 404 {
+				t.Fatal("preview persisted")
+			}
+			for _, replay := range []bool{false, true} {
+				res := f.request(t, "POST", url+"&supplement=true", f.admin, fill)
+				var back siemimport.Receipt
+				if res.Code != 201 || json.Unmarshal(res.Body.Bytes(), &back) != nil || back.Replay != replay || back.Parent != receipt.SHA256 || back.SHA256 == receipt.SHA256 {
+					t.Fatal("supplement", res.Code, res.Body)
+				}
+			}
+			var extra siemimport.Reference
+			res := f.request(t, "GET", externalBase+"/"+obsSource+"/records/"+obsEvent2, f.admin, nil)
+			if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &extra) != nil || extra.Receipt.Parent != receipt.SHA256 || extra.Observation.Outcome != test.outcome {
+				t.Fatal(res.Code, res.Body)
+			}
 			var ref siemimport.Reference
 			if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &ref) != nil || ref.Receipt.SHA256 != receipt.SHA256 || ref.Observation == nil ||
 				ref.Observation.Protocol != test.protocol || ref.Observation.Outcome != test.outcome || ref.Observation.Observed.Unix() != 1772496000 {

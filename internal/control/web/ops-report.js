@@ -196,11 +196,27 @@ function renderProtocolCatalog(root, health) {
   const details = node("details");
   details.open = true;
   details.append(node("summary", "协议能力目录 v" + catalog.version + " · " + catalog.release));
+  const t=(zh,en)=>document.documentElement.lang.startsWith("en")?en:zh;
+  if(catalog.depth)details.append(node("p",[
+    t("线协议","Protocols")+" "+catalog.wire_protocols,t("本机 HTTP 投影","Local HTTP projections")+" "+catalog.http_projections,
+    t("目录路径","Resource paths")+" "+catalog.catalog_routes,t("业务模板","Business templates")+" "+catalog.business_templates].join(" · ")));
+  const depth=entry=>{
+    const d=catalog.depth?.[entry.protocol];
+    if(!d)return entry.observation;
+    const names={dedicated:["独立监听","Dedicated"],shared_http:["共用 HTTP","Shared HTTP"],loopback:["回环","Loopback"],local_projection:["本机投影","Local projection"],fixed:["固定快照","Fixed snapshot"],connection:["连接内","Connection"],workflow:["任务及历史","Workflow & history"],case:["可入案","Case evidence"],login:["仅登录事件","Login events only"],counters:["仅计数","Counters only"],standalone:["无中心记录","Local only"]};
+    return [d.listener,d.persistence,d.evidence].map(k=>t(...names[k])).join(" · ");
+  };
+  const verification=entry=>{
+    const v=catalog.depth?.[entry.protocol]?.last;
+    if(!v)return t("无验证记录","Unverified");
+    const result=t(({pass:"通过",fail:"失败",unknown:"未知"})[v.outcome]||v.outcome,v.outcome);
+    return [t("人工登记","Attested"),v.release,v.client,fmtTime(v.at),result,v.reason].filter(Boolean).join(" · ");
+  };
   details.append(node("p", "客户端列列出对应回归入口与已固定的依赖版本。运行状态来自节点最近的上报，兼容性须按实际测试记录核验。", "muted"));
-  details.append(opsReportTable(["协议", "协议版本 / 配置", "正常操作 / 边界", "客户端回归", "观测范围", "节点状态"],
+  details.append(opsReportTable(["协议", "协议版本 / 配置", "正常操作 / 边界", "客户端回归", "观测范围", t("最后验证","Last validation"), "节点状态"],
     catalog.services.map(entry => [protocolNames[entry.protocol] || localModelNames[entry.protocol] || entry.protocol.toUpperCase(),
       [list(entry.versions), list(entry.config)].join(" · "),
-      [list(entry.operations), entry.boundary].join(" · "), list(entry.client_regressions), entry.observation,
+      [list(entry.operations), entry.boundary].join(" · "), list(entry.client_regressions), depth(entry),verification(entry),
       entry.state_source.startsWith("standalone:") ? "独立本机服务，未上报" : Object.entries(health.readings.nodes).map(([id,item]) => id + " · " + runtime(item,entry)).join("；") || "暂无节点"])));
   root.append(details);
 }

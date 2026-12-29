@@ -1,6 +1,7 @@
 """Synthetic admin and publisher against one local control fixture."""
 import json
 import os
+from datetime import date, timedelta
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -154,7 +155,41 @@ with sync_playwright() as p:
         check_inspection_timeline()
         page.locator('[data-tab="scenarios"]').click()
         page.locator("#scenario-publish > summary").click()
+        field("scenario-source").select_option("purchase-review")
+        page.locator("#scenario-graph summary").click()
+        flow = json.loads(field("scenario-steps").input_value())
+        flow["steps"][0]["after"] = ["oa"]
+        field("scenario-steps").fill(json.dumps(flow))
+        with page.expect_response("**/api/v1/scenario-workflow-preview") as preview:
+            field("scenario-preview-button").click()
+        assert preview.value.status == 422
+        assert preview.value.json()["field"].endswith("steps[0].after[0]")
+        page.locator("#scenario-conflict summary").click()
+        with page.expect_response("**/api/v1/scenario-workflow-preview") as reduced:
+            field("scenario-reproduce").click()
+        assert reduced.value.status == 422
+        assert len(reduced.value.request.post_data_json["template"]["steps"]) == 1
+        assert reduced.value.json()["field"] == preview.value.json()["field"]
+        del flow["steps"][0]["after"]
+        flow["purchase"]["units"] = 7
+        field("scenario-steps").fill(json.dumps(flow))
+        with page.expect_response("**/api/v1/scenario-workflow-preview") as preview:
+            field("scenario-preview-button").click()
+        withdrawn = next(p for p in preview.value.json()["business_calendar"][0]["points"] if p["kind"] == "withdrawn")
+        assert withdrawn["ssh"]["purchase"]["allocated_units"] == 7
+        assert withdrawn["mcp"]["purchase"]["allocated_units"] == 0
+        expect(page.locator("#scenario-projections details")).to_have_count(3)
+        field("scenario-source").select_option("artifact-search")
         original = field("scenario-start").input_value()
+        closed = (date.fromisoformat(original) + timedelta(days=1)).isoformat()
+        field("scenario-closed-dates").fill(closed)
+        with page.expect_response("**/api/v1/scenario-workflow-preview") as holiday:
+            field("scenario-preview-button").click()
+        assert holiday.value.status == 200
+        assert holiday.value.json()["business_calendar"][1] == {"date": closed, "closed": True, "points": []}
+        expect(field("scenario-calendar-date").locator("option").nth(1)).to_contain_text("停业日")
+        field("scenario-closed-dates").fill("")
+        expect(field("scenario-calendar")).to_be_empty()
         field("scenario-start").fill("2020-01-01")
         field("scenario-preview-button").click()
         expect(field("scenario-operation")).to_contain_text("365")

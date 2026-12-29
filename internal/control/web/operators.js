@@ -49,6 +49,12 @@ function syncOperatorPassword() {
 }
 $("token").addEventListener("input", syncOperatorPassword);
 function operatorTabAllowed(tab) {
+  if (state.enterprise) {
+    return tab === "enterprise" || (tab === "approvals" && state.enterprise.review)
+      || (tab === "evidence-access" && state.enterprise.request)
+      || (tab === "event-search" && state.enterprise.investigate);
+  }
+  if (tab === "enterprise") return false;
   return state.operator ? operatorRoles[state.operator.role].tabs.includes(tab) : !["approvals", "evidence-access"].includes(tab);
 }
 function siteAdministrator() {
@@ -87,17 +93,19 @@ async function loginOperator(key) {
   await enterOperatorWorkspace(await response.json());
 }
 
-async function enterOperatorWorkspace({session, token, idle_seconds}) {
+async function enterOperatorWorkspace({session, token, idle_seconds, enterprise}) {
   const role = operatorRoles[session.account.role];
   if (!role || !token) throw new Error("无法确认账号权限。");
   operatorLastInput = Date.now();
   operatorDeadline = Date.parse(session.expires_at);
   operatorIdle = idle_seconds * 1000;
   state.token = token;
+  state.enterprise = enterprise || null;
   applyOperatorView(session.account);
+  if (state.enterprise) $("export").hidden = true;
   $("login").hidden = true;
   $("workspace").hidden = false;
-  await openTab(role.tabs[0]);
+  await openTab(state.enterprise ? "enterprise" : role.tabs[0]);
 }
 
 const oidcPath = "/api/v1/operator/oidc";
@@ -177,6 +185,7 @@ initializeSSO().catch(() => {
 });
 
 function resetOperatorView() {
+  state.enterprise = null;
   if (typeof clearWalkthrough === "function") clearWalkthrough();
   $("my-logins").hidden = true;
   $("operator-logins").close();
@@ -400,6 +409,10 @@ async function loadOperatorPage() {
     if (tab !== state.tab || generation !== operatorRequest) return;
     $("evidence-approval-summary").textContent = "待审批 " + evidence.items.filter(item => item.state === "pending").length + " 条，生效中 " + evidence.items.filter(item => item.state === "approved").length + " 条。";
     for (const item of evidence.items) $("evidence-approval-rows").append(evidenceApprovalRow(item));
+    if (state.enterprise) {
+      $("approval-summary").textContent = consoleText("本站仅开放取证审批。", "Only evidence review is enabled at this site.");
+      return;
+    }
     const {items, deliveries} = await json("/api/v1/approvals");
     if (tab !== state.tab || generation !== operatorRequest) return;
     $("approval-summary").textContent = "待审批连接器 " + items.length + " 个，本页重放申请 " + deliveries.length + " 条。";

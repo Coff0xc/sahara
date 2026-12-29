@@ -18,6 +18,7 @@ const automationDesk=(()=>{
     review_after:["复核披露后线索","Check post-disclosure leads"],
     review_automation:["统计自动化与上下文线索","Count automation and context indicators"],
     review_anomaly:["统计风险线索","Count risk indicators"],
+    trace_task:["核验任务交接","Verify task handoffs"],
     trace_origin:["关联匿名来源","Correlate anonymous sources"],
     review_alternative:["统计无上述信号的样本","Count samples without listed indicators"]
   };
@@ -46,19 +47,86 @@ const automationDesk=(()=>{
     control.onchange=()=>fn(control.checked);
     const el=node("label",undefined,"auto-check");el.append(control,node("span",title));return el;
   }
-  function reviewBody(r){
+  function compareTasks(rows){
+    const page=epoch,slotID=slot,dialog=node("dialog",undefined,"auto-confirm");
+    const work=node("div"),pairs=rows.map((r,i)=>({sequence:r.sequence,version:r.version,model_first:i%2===0}));
+    let index=0;
+    dialog.onclose=()=>dialog.remove();
+    dialog.append(node("h2",t("隐藏来源的配对复核","Paired review with source labels hidden")),work,btn(t("关闭","Close"),()=>dialog.close(),"text-button"));
+    root.append(dialog);dialog.showModal();
+    function next(){
+      if(!active()||epoch!==page||!dialog.open)return;
+      const i=index%rows.length,p=pairs[i],r=rows[i].result;
+      const key=(index<rows.length)===p.model_first?"model":"rules";
+      const task=key==="model"?r.tasks[0]:r.baseline;
+      work.replaceChildren(node("p",(index+1)+" / "+(2*rows.length)+" · "+r.protocol.toUpperCase()+" · "+r.sample+"/"+r.steps),
+        node("code",r.signals.join(" · ")),node("strong",taskLabel(task)));
+      agentMarkers.render(work,r.signals);
+      const start=performance.now();
+      for(const [decision,cn,en] of [["accepted","采纳","Accept"],["corrected","需要更正","Correct"],["unknown","无法判断","Unknown"]]){
+        work.append(btn(t(cn,en),async()=>{
+          if(!active()||epoch!==page||!dialog.open)return;
+          p[key]={task,decision,ms:Math.max(1,Math.round(performance.now()-start))};
+          if(++index<rows.length*2){next();return;}
+          work.replaceChildren(node("p",t("核对留存记录…","Checking retained reports…")));
+          try{
+            const x=await json("/api/v1/automation/compare",{method:"POST",body:JSON.stringify({slot:slotID,pairs})});
+            if(!active()||epoch!==page||!dialog.open)return;
+            work.replaceChildren(node("p",t("配对数 ","Pairs ")+x.pairs+t(" · 有费用记录 "," · Priced ")+x.priced));
+            for(const [i,k] of [t("规则","Rules"),t("模型","Model")].entries())work.append(node("p",k+" · "+x.elapsed_ms[i]+" ms · "+t("更正 ","Corrections ")+x.corrected[i]+t(" · 未知 "," · Unknown ")+x.unknown[i]));
+            work.append(node("p",t("每节省一分钟的模型费用 ","Model cost per minute saved ")+(x.cost_per_minute_saved==null?"—":Object.keys(x.cost)[0]+" "+Number(x.cost_per_minute_saved.toFixed(6)))),
+              node("small",t("仅计本轮人工阅读。费用不全、混币、无节时、有未知或更正数上升时不估算。","Review time only. Requires complete single-currency pricing, positive savings, no unknowns and no increase in corrections.")));
+          }catch(e){work.textContent=e.message;}
+        }));
+      }
+    }
+    work.append(node("p",t("同一批次分两轮阅读，交替先看规则或模型。计时从每条显示开始。结果仅为本次人工评价。","Two passes over the same batch with alternating presentation order. Timing starts when each item appears. Results reflect this reviewer only.")),btn(t("开始计时","Start timed review"),next));
+  }
+  function inventoryReview(root,run,item,product){
+    const version=node("select"),proof=node("input"),impact=node("input"),note=node("p");
+    const current=view.stats.advisory_checks?.find(c=>c.sequence===run.sequence&&c.revision===item.revision&&c.event===item.event);
+    const names={unverified:["版本待核","Version unknown"],different_product:["产品名不同，核对别名","Product differs, check aliases"],excluded:["核对版本已排除","Version excluded"],maintenance:["存在正常维护反证","Routine maintenance reported"],in_scope:["版本范围相符","Version in scope"]};
+    for(const [key,zh,en] of [["unknown","版本待核","Version unknown"],["included","版本在范围内","Version in scope"],["excluded","版本不在范围内","Version out of scope"]])version.add(new Option(t(zh,en),key));
+    let maintenance=false;
+    const show=x=>{note.textContent=fmtTime(x.at)+" · "+t(...names[x.status])+" · "+(x.impact_sha256?t("另附影响证据，待独立确认 ","Separate impact evidence, pending review ")+x.impact_sha256:t("业务影响未知","Impact unknown"))+" · "+x.proof_sha256;};
+    if(current)show(current);
+    proof.placeholder=t("清单与版本核对依据 SHA-256","Inventory and version evidence SHA-256");
+    impact.placeholder=t("可选的独立业务影响证据 SHA-256","Optional separate impact SHA-256");
+    for(const e of [proof,impact]){e.pattern="[a-f0-9]{64}";e.maxLength=64;}
+    proof.required=true;
+    const submit=btn(t("登记适用范围","Record scope"),async()=>{
+      const page=epoch, name=product.value.trim();
+      if(!name){product.focus();return;}
+      if(!proof.reportValidity()||!impact.reportValidity())return;
+      const data={slot,sequence:run.sequence,event:item.event,revision:item.revision,version_scope:version.value,maintenance,proof_sha256:proof.value,impact_sha256:impact.value};
+      submit.disabled=true;
+      try{
+        data.product_sha256=await nameDigest(name);
+        if(!active()||page!==epoch||!submit.isConnected)return;
+        const x=await json("/api/v1/automation/advisory",{method:"POST",body:JSON.stringify(data)});
+        if(active()&&page===epoch)show(x);
+      }catch(e){note.textContent=e.message;}finally{submit.disabled=false;}
+    });
+    root.append(version,check(t("有正常维护记录","Maintenance documented"),"maintenance-"+run.sequence+"-"+item.event+"-"+item.advisory,false,x=>{maintenance=x;}),proof,impact,submit,note);
+  }
+  async function nameDigest(name){
+    const sum=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(name));
+    return Array.from(new Uint8Array(sum),x=>x.toString(16).padStart(2,"0")).join("");
+  }
+  function reviewBody(r,run){
     const box=node("div",undefined,"auto-result");
     const badges=node("div",undefined,"auto-tags");
     badges.append(node("span",explain(r),"badge "+(r.source==="model"?"good":"")));
     badges.append(node("small",t("本次分析 ","Sampled ")+r.sample+t(" 条 · 留存 "," · Retained ")+r.retained+" / "+r.steps));
     box.append(badges);
     const unit={
+      trace_task:t(" 条核实交接"," verified handoffs"),
       trace_origin:t(" 条关联会话，最多 20 条"," related sessions, capped at 20"),
       check_event_gap:t(" 条未留存事件"," events missing"),
       review_before:t(" 条通告",r.count===1?" advisory":" advisories"),review_after:t(" 条通告",r.count===1?" advisory":" advisories")
     };
     box.append(node("strong",taskLabel(r.focus)+" · "+r.count+(unit[r.focus]||t(" 条样本"," samples"))));
-    if(r.sample<r.steps)box.append(node("p",t("留存缺失或超过最近 64 条样本，复核时请结合完整时间线。","Incomplete or sampled evidence. Review the full timeline."),"auto-caution"));
+    if(typeof renderReviewEvidence==="function")renderReviewEvidence(box,r,t);
     for(const [name,ids] of [[t("披露前 · 复核 0day 假设","Before disclosure · Review zero-day hypothesis"),r.before],[t("披露后 · 复核 1day 假设","After disclosure · Review one-day hypothesis"),r.after]]){
       if(ids.length)box.append(node("p",name+" · "+ids.slice(0,3).join(" · ")+(ids.length>3?" +"+(ids.length-3):""),"auto-caution"));
     }
@@ -69,6 +137,19 @@ const automationDesk=(()=>{
         const evidence=node("div");
         evidence.append(node("strong",item.advisory),node("small",t("观察于 ","Observed ")+fmtTime(item.observed)),
           node("small",t("披露于 ","Published ")+fmtTime(Date.parse(item.published)/1000)),node("code",item.signals.join(" · ")));
+        if(item.event)evidence.append(node("small",t("来源 ","Source ")+item.issuer_sha256.slice(0,12)+t(" · 产品 "," · Product ")+item.product_sha256.slice(0,12)+" · "+item.protocol+" · "+item.revision.slice(0,12)),node("code",item.event),node("small",t("产品版本与业务影响待证。请核对资产清单和正常维护记录。","Product version and impact unverified. Compare inventory and routine maintenance records.")));
+        if(item.product_sha256&&window.crypto?.subtle){
+          const product=node("input"),verdict=node("small");
+          product.maxLength=72;product.autocomplete="off";product.placeholder=t("资产清单中的产品名","Inventory product name");
+          const compare=btn(t("本地核对","Compare locally"),async()=>{
+            const name=product.value.trim();if(!name)return;
+            const digest=await nameDigest(name);
+            if(product.value.trim()===name)verdict.textContent=digest===item.product_sha256?t("名称相同，仍需确认修订与影响。","Same name. Check version and impact."):t("产品名不符。核对别名，暂不适用。","Name differs. Check aliases before applying.");
+          },"text-button");
+          product.oninput=()=>{verdict.textContent="";};
+          evidence.append(product,compare,verdict);
+          if(run&&run.version===view.rule.version)inventoryReview(evidence,run,item,product);
+        }
         matches.append(evidence);
       }
       box.append(matches);
@@ -84,7 +165,7 @@ const automationDesk=(()=>{
 
   function manual(parent,id){
     const area=node("div",undefined,"auto-manual");
-    const hint=node("small",t("使用中心保存的通告清单和最近 64 条留存事件。仅向已配置的本机模型发送枚举标签。","Uses the site feed and up to 64 retained events. Only fixed labels reach a configured loopback model."));
+    const hint=node("small",t("使用中心的通告清单和最多 64 条留存事件，保留关键决定。仅向已配置的本机模型发送枚举标签。","Uses the site feed and up to 64 retained events. Only fixed labels reach a configured loopback model."));
     const result=node("div");result.setAttribute("role","status");
     const run=btn(t("运行 AI 辅助复核","Run assisted review"),async()=>{
       if(!siteAdministrator()||state.selected!==id||state.tab!=="sessions")return;
@@ -99,13 +180,14 @@ const automationDesk=(()=>{
     area.append(run,hint,result);parent.append(area);
   }
 
+  let slot=1;
   let epoch=0,seq=0,interval,view,scopes=[],draft,feed,base=0,saving=false,dirty=false;
   const active=()=>!!state.token&&siteAdministrator()&&state.tab==="automation"&&!root.hidden;
   function leave(){
     ++epoch;++seq;clearInterval(interval);
     root.querySelector("dialog[open]")?.close();
     root.replaceChildren();
-    view=draft=feed=undefined;scopes=[];dirty=saving=false;
+    view=draft=feed=undefined;scopes=[];dirty=saving=false;slot=1;
   }
   function snapshot(){
     const version=view.rule.version;
@@ -126,6 +208,10 @@ const automationDesk=(()=>{
     const badge=node("span",title,"badge "+(live?"good":enabled?"warn":""));
     const last=enabled&&view.last_check?fmtTime(view.last_check):"—";
     $("auto-state").replaceChildren(badge,node("span","v"+r.version+" · "+describe(r.config.scope)),node("small",t("最近检查 ","Last check ")+last+" · "+t("进度 #","Cursor #")+r.cursor));
+    if(r.config.packet_id){
+      const states={reviewed:["已复核","Reviewed"],withdrawn:["已撤回","Withdrawn"],expired:["已过期","Expired"],superseded:["已替换","Superseded"],missing:["缺记录","Missing"],trial:["试用","Trial"]};
+      $("auto-state").append(node("small",t("情报引用 ","Intelligence citation ")+r.config.packet_id+" v"+r.config.packet_version+" · "+t(...states[view.citation]),view.citation==="reviewed"?"":"auto-caution"));
+    }
     $("auto-model").textContent=view.model_configured?t("已配置本机模型 · 每日上限 ","Local model configured · Daily cap ")+view.daily_limit:t("未配置本机模型 · 使用规则排序","No model configured · Rule ranking");
     $("auto-feed-count").textContent=t("站点清单 ","Site feed ")+view.advisories+t(" 项",view.advisories===1?" entry":" entries")+(feed===undefined?"":t(" → 待保存 "," → Draft ")+feed.length);
     $("auto-save").disabled=saving||!dirty||!draft.triggers.length||base!==r.version;
@@ -170,17 +256,23 @@ const automationDesk=(()=>{
       }));
     }
     pane.append(node("strong",t("匹配任一触发条件","Match any trigger")),grid);
-    const priority=field("action",["auto","trace_origin","review_automation","review_anomaly","check_event_gap"].map(key=>[key,taskLabel(key)]),draft.task);
+    const priority=field("action",["auto","trace_task","trace_origin","review_automation","review_anomaly","check_event_gap"].map(key=>[key,taskLabel(key)]),draft.task);
     priority.onchange=()=>{draft.task=priority.value;setDirty();};
     const cooldown=field("cooldown",[[0,t("逐条处理","Every event")],[60,t("1 分钟","1 minute")],[300,t("5 分钟","5 minutes")],[900,t("15 分钟","15 minutes")]],String(draft.cooldown));
     cooldown.onchange=()=>{draft.cooldown=+cooldown.value;setDirty();};
     pane.append(label(t("执行的只读任务","Read-only task"),priority),label(t("同会话、同触发条件的冷却时间","Cooldown by session and trigger"),cooldown),
       check(t("允许本机 AI 排序","Allow local AI ranking"),"assist",draft.assist,v=>{draft.assist=v;setDirty();}),
+      check(t("合并低编号规则已完成的同事件、同范围、同任务和同通告复核","Merge equivalent completed reviews from lower slots"),"merge",draft.merge,v=>{draft.merge=v;setDirty();}),
       tag(node("small"),"model"));
+    const packet=node("input"),revision=node("input");
+    packet.value=draft.packet_id||"";packet.maxLength=36;packet.autocomplete="off";
+    revision.type="number";revision.min=1;revision.value=draft.packet_version||"";
+    packet.oninput=revision.oninput=()=>{draft.packet_id=packet.value.trim();draft.packet_version=draft.packet_id?+revision.value:0;setDirty();};
+    pane.append(label(t("可选的已复核情报包 UUID","Optional reviewed packet UUID"),packet),label(t("引用修订（仅作复核依据）","Revision, for review only"),revision));
     const meta=node("details",undefined,"auto-feed");
     meta.append(tag(node("summary"),"feed-count"));
     const file=tag(node("input"),"file");file.type="file";file.accept="application/json,.json";
-    const info=node("p",t("单独保存到控制中心，供自动任务和手动复核共用。仅导入已核实的公开通告摘要，每项 2–5 个标记，最多 500 项、256 KiB。与会话页临时清单分开。","Persist verified public metadata on the hub for automatic and manual reviews. Separate from the temporary session feed. Up to 500 entries, 2–5 indicators each, 256 KiB."));
+    const info=node("p",t("每条规则单独保存清单。手动复核使用规则 #1。仅导入已核实的公开通告摘要，每项 2–5 个标记，最多 500 项、256 KiB。与会话页临时清单分开。","Each rule has a separate feed. Manual reviews use rule #1. Separate from the temporary session feed. Up to 500 entries, 2–5 indicators each, 256 KiB."));
     file.onchange=async()=>{
       const f=file.files[0];if(!f)return;
       const page=epoch;
@@ -194,12 +286,68 @@ const automationDesk=(()=>{
     };
     meta.append(info,file,node("pre",'[{"id":"CVE-2000-0000000","published":"2000-01-01T00:00:00Z","issuer":"Example","product":"Demo","protocol":"http","signals":["sql_probe","sensitive_path"]}]'),
       btn(t("清空站点清单","Clear site feed"),()=>{feed=[];setDirty();},"text-button"));
+    const cap=tag(node("input"),"cap");cap.type="number";cap.min=0;cap.max=view.daily_limit;cap.value=draft.daily_cap||0;
+    cap.oninput=()=>{draft.daily_cap=+cap.value;setDirty();};
+    pane.append(label(t("本规则每日调用上限（0 仅使用站点限制）","Daily model cap (0 uses site cap only)"),cap));
     const bottom=node("div",undefined,"auto-buttons");
     bottom.append(btn(t("重新载入","Reload"),()=>refresh(true),"","restore"),btn(t("核对变更","Review changes"),confirmSave,"primary","save"));
     pane.append(meta,bottom);
     return pane;
   }
+  const outcomes={adopted:["采纳","Adopted"],corrected:["更正","Corrected"],unknown:["未决","Unresolved"]};
+  function feedback(run){
+    const saved=view.stats.feedback[run.sequence],box=node("details"),r=run.result;
+    box.append(node("summary",saved?t(...outcomes[saved.outcome])+" · "+saved.seconds+"s":t("记录人工复核","Record human review")));
+    box.append(node("small",t("规则首选 ","Rules first ")+taskLabel(r.baseline||"—")+" → "+taskLabel(r.tasks[0])+" · "+(r.elapsed_ms??"—")+" ms"));
+    if(saved){if(saved.cost!=null)box.append(node("p",saved.currency+" "+saved.cost));return box;}
+    const key="vote-"+run.sequence, vote=field(key,Object.entries(outcomes).map(([k,v])=>[k,t(...v)]),"unknown");
+    const cost=node("input"),seconds=node("input");
+    cost.type=seconds.type="number";seconds.min=cost.min=0;seconds.max=86400;cost.max=1000000;cost.step="any";
+    const currency=field(key+"-currency",["CNY","USD","EUR"].map(k=>[k,k]),"CNY");
+    box.append(label(t("排序建议","Ranking"),vote),label(t("复核秒数","Review seconds"),seconds));
+    if(r.reserved)box.append(label(t("实际费用，未知留空","Actual cost, blank if unknown"),cost),currency);
+    const submit=btn(t("提交复核","Record"),async()=>{
+      if(!seconds.value||!seconds.checkValidity()||!cost.checkValidity()){notice(t("请核对耗时及费用。","Check duration and cost."),true);return;}
+      const data={slot,sequence:run.sequence,outcome:vote.value,seconds:+seconds.value,currency:cost.value?currency.value:"",cost:cost.value?+cost.value:null};
+      submit.disabled=true;
+      try{
+        await json("/api/v1/automation/feedback",{method:"POST",body:JSON.stringify(data)});
+        if(active()&&box.isConnected)await refresh();
+      }catch(e){if(box.isConnected)notice(e.message,true);}
+      finally{submit.disabled=false;}
+    });
+    box.append(submit);return box;
+  }
+  function quality(){
+    const panel=$("auto-quality"), {stats,runs}=view;
+    if(!panel)return;
+    const groups=new Map();
+    for(const {result:r,sequence} of runs){
+      const id=taskLabel(r.focus)+" · "+(r.source==="model"?t("模型","Model"):t("规则","Rules"));
+      if(!groups.has(id))groups.set(id,{n:0,votes:0,accepted:0,corrected:0,changed:0,costs:{},priced:0,calls:0,ms:0,seconds:0});
+      const x=groups.get(id),v=stats.feedback[sequence];
+      x.n++;x.calls+=Number(!!r.reserved);x.ms+=r.elapsed_ms||0;
+      if(r.baseline&&r.baseline!==r.tasks[0])x.changed++;
+      if(!v)continue;
+      x.votes++;x.seconds+=v.seconds;
+      if(v.outcome==="adopted")x.accepted++;
+      if(v.outcome==="corrected")x.corrected++;
+      if(v.cost!=null){x.priced++;x.costs[v.currency]=(x.costs[v.currency]||0)+v.cost;}
+    }
+    panel.replaceChildren(node("summary",t("复核效果与冷却记录 · 最近 ","Outcomes and cooldowns · Latest ")+runs.length));
+    for(const [k,x] of groups){
+      const rates=x.votes?Math.round(100*x.accepted/x.votes)+"%":"—";
+      panel.append(node("strong",k+" × "+x.n),node("p",t("首选变化 ","Changed rank ")+x.changed+" · "+x.ms+" ms · "+t("采纳 ","Adopted ")+x.accepted+"/"+x.votes+" ("+rates+") · "+t("更正 ","Corrected ")+x.corrected+" · "+x.seconds+"s"),
+        node("small",t("已知费用 / 模型预算预留 ","Priced / model reservations ")+x.priced+"/"+x.calls+" · "+(Object.entries(x.costs).map(([k,v])=>k+" "+Number(v.toFixed(6))).join(" · ")||t("费用未知","Cost unknown"))));
+    }
+    const eligible=runs.filter(({result:x})=>x.source==="model"&&x.reserved&&x.baseline);
+    if(eligible.length%2)eligible.pop();
+    if(eligible.length>=2)panel.append(btn(t("配对复核 · ","Paired review · ")+eligible.length,()=>compareTasks(eligible)));
+    else panel.append(node("small",t("同一规则至少需两份有效模型排序才能配对。","Paired review requires two valid model rankings from this slot.")));
+    for(const x of stats.skips||[])panel.append(node("p","#"+x.sequence+" · v"+x.version+" · "+(x.reason==="cooldown"?t("同会话冷却","Session cooldown"):x.reason.replace("merged",t("合并至","Merged into")))+" · "+x.event,"mono"));
+  }
   function confirmSave(){
+    if(!$("auto-cap").reportValidity())return;
     if(saving||!dirty||base!==view.rule.version)return;
     const modal=node("dialog",undefined,"auto-confirm");
     const title=draft.enabled?t("确认启用自动研判","Enable automatic review"):t("保存为停用状态","Save with automation off");
@@ -210,13 +358,19 @@ const automationDesk=(()=>{
       node("p",t("每次保存从新的事件序号开始，不补跑历史或旧规则尚未处理的记录。任务只读，不执行封禁或修改部署。","Saving starts at the new event watermark. Historical and pending events are skipped. Reviews cannot block traffic or deploy changes.")));
     if(feed!==undefined)modal.append(node("p",t("替换持久化通告清单，保存条数 ","Replace saved advisory feed with entries ")+feed.length,"auto-caution"));
     const page=epoch;
+    const overlaps=(view.rules||[]).filter(({slot:id,config:c})=>id!==slot&&draft.enabled&&c.enabled&&(!c.scope.node||!draft.scope.node||c.scope.node===draft.scope.node));
+    modal.append(node("p",t("此规则未处理的流记录 ","Pending offsets in this rule ")+(view.stats.pending>10000?"10000+":view.stats.pending)));
+    for(const {slot:id,config:c} of overlaps){
+      const shared=c.triggers.some(k=>draft.triggers.includes(k)||k==="visit")||draft.triggers.includes("visit");
+      modal.append(node("p","#"+id+" · "+taskLabel(c.task||"auto")+" · "+(shared?t("触发条件重合","Overlapping triggers"):t("多信号事件可能同时命中","Multi-signal events may overlap"))+(draft.merge?"":t("，独立执行与计费。",". Runs and charges separately.")),"auto-caution"));
+    }
     const submit=btn(t("确认保存","Confirm save"),async()=>{
       if(!active()||page!==epoch||saving)return;
       const input={confirm:true,expected:base,config:draft,advisories:feed};
       saving=true;submit.disabled=true;
       submit.setAttribute("aria-busy","true");
       try{
-        await json("/api/v1/automation",{method:"PUT",body:JSON.stringify(input)});
+        await json("/api/v1/automation?slot="+slot,{method:"PUT",body:JSON.stringify(input)});
         if(!active()||page!==epoch)return;
         dirty=false;modal.close();
         await refresh(true);
@@ -224,6 +378,13 @@ const automationDesk=(()=>{
         if(active()&&page===epoch){modal.close();notice(e.message,true);}
       }finally{if(page===epoch){saving=false;stateLine();}}
     },"primary","confirm");
+    const sample=node("p",t("预演近 256 个流位置…","Previewing up to 256 recent offsets…"));
+    modal.append(sample);submit.disabled=true;
+    json("/api/v1/automation?slot="+slot,{method:"PUT",body:JSON.stringify({config:draft,advisories:feed,preview:true})}).then(x=>{
+      const counts=Object.entries(x.overlap).map(([id,n])=>"#"+id+" × "+n);
+      sample.textContent=t("冷却前匹配 ","Matches before cooldown ")+x.matched+"/"+x.scanned+t(" · 同事件命中 "," · Same-event overlaps ")+(counts.join(" · ")||"0")+t(" · 可合并候选（执行前复核） "," · Potential merges, rechecked at runtime ")+x.mergeable;
+      submit.disabled=false;
+    }).catch(e=>{sample.textContent=e.message;});
     modal.append(submit,btn(t("取消","Cancel"),()=>{if(!saving)modal.close();},"text-button"));
     modal.oncancel=e=>{if(saving)e.preventDefault();};
     modal.onclose=()=>modal.remove();
@@ -465,6 +626,7 @@ const automationDesk=(()=>{
       node("small",t("只标记复核线索。共享出口、授权脚本或人工操作可能产生相同轨迹。点击节点可查看对应会话。","For review only. Shared egress, authorized scripts or people can produce similar patterns. Select a node to inspect its session.")));
     const intro=body.firstChild;intro.className="lib-explain";
     body.prepend(actions,info);body.append(intro);
+    if(typeof renderValidation==="function")renderValidation(body,t,()=>view.learning.version);
     box.append(title,body);return box;
   }
   function learningLine(){
@@ -531,7 +693,8 @@ const automationDesk=(()=>{
   function runs(){
     const box=$("auto-list");if(!box)return;
     const rows=view.runs;
-    const signature=rows.map(r=>r.sequence).join(",");
+    quality();
+    const signature=slot+"|"+rows.map(r=>r.sequence+":"+(view.stats.feedback[r.sequence]?.outcome||"")).join(",");
     if(box.dataset.ids===signature)return;
     const opened=new Set([...box.querySelectorAll("details[open]")].map(d=>d.dataset.seq));
     box.dataset.ids=signature;box.replaceChildren();
@@ -560,7 +723,7 @@ const automationDesk=(()=>{
           try{await loadDetail(r.result.session,false,false);}
           catch(e){notify(e.message,true);}
         },"text-button"));
-      detail.append(summary,reviewBody(r.result),node("small",t("触发事件 ","Event ")+r.event,"mono"),actions);box.append(detail);
+      detail.append(summary,reviewBody(r.result,r),node("small",t("触发事件 ","Event ")+r.event,"mono"),actions,feedback(r));box.append(detail);
     }
   }
   function build(){
@@ -568,6 +731,22 @@ const automationDesk=(()=>{
     const expanded=[...root.querySelectorAll(".auto-library[open]")].map(d=>d.id);
     root.replaceChildren();
     const banner=node("div",undefined,"auto-bar");
+    const selector=field("slot",Array.from({length:8},(_,i)=>{
+      const entry=(view.rules||[]).find(x=>x.slot===i+1);
+      return [i+1,"#"+(i+1)+" · "+(entry?(entry.config.enabled?"● ":"○ ")+taskLabel(entry.config.task||"auto"):t("新规则","New rule"))];
+    }),String(slot));
+    selector.onchange=async()=>{
+      if(saving||dirty&&!confirm(t("放弃未保存的编辑？","Discard unsaved edits?"))){selector.value=String(slot);return;}
+      const previous=slot;slot=+selector.value;selector.disabled=true;
+      root.inert=true;saving=true;
+      try{await refresh(true);}
+      finally{
+        root.inert=false;saving=false;
+        if(selector.isConnected){slot=previous;selector.value=String(slot);selector.disabled=false;}
+        if(active())stateLine();
+      }
+    };
+    banner.append(label(t("规则","Rule"),selector));
     banner.append(tag(node("div"),"state"),btn(t("查看场景分配","View assignments"),()=>openTab("scenarios"),"text-button"));
     const right=node("section",undefined,"panel auto-log");
     const top=node("div",undefined,"section-heading");
@@ -580,7 +759,7 @@ const automationDesk=(()=>{
     if(view.library)modules.append(ruleLibrary());
     if(view.learning)modules.append(learningPanel());
     if(modules.childElementCount)root.append(modules);
-    root.append(group);
+    root.append(tag(node("details",undefined,"panel"),"quality"),group);
     stateLine();runs();
     for(const id of expanded)if($(id))$(id).open=true;
   }
@@ -588,7 +767,7 @@ const automationDesk=(()=>{
     if(!active())return;
     const request=++seq,page=epoch;
     try{
-      const [status,deployments]=await Promise.all([json("/api/v1/automation"),rebuild||!view?json("/api/v1/scenario-deployments"):null]);
+      const [status,deployments]=await Promise.all([json("/api/v1/automation?slot="+slot),rebuild||!view?json("/api/v1/scenario-deployments"):null]);
       if(!active()||request!==seq||page!==epoch)return;
       if(deployments)scopes=(deployments.items||[]).filter(a=>a.applied&&a.state==="active"&&!a.registration_revoked).map(a=>({scenario:a.scenario_id,node:a.node_id,version:a.version,revision:a.desired_revision,generation:a.registration_version}));
       const first=!view;

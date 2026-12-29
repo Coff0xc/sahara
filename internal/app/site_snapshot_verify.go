@@ -20,6 +20,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/siemimport"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/terminal"
 	"github.com/Coff0xc/sahara/internal/trial"
 	"golang.org/x/crypto/ssh"
 )
@@ -37,6 +38,7 @@ func checkSiteFiles(root string, m siteManifest, recovery bool) (map[string]conf
 		"site.json": true, "control/.env": true, "sensor/.env": true, "terminal/.env": true,
 		"terminal/ssh_host_ed25519_key": true, "terminal/terminal-state/lib/ssh_host_rsa_key": true,
 		"terminal/policy-cache.json": true, "sensor/policy-cache.json": true, "terminal/terminal-health.json": true,
+		"terminal/" + terminal.NodeBootFile:     true,
 		"control/control-backup-rehearsal.json": true,
 		"control/" + restartFile:                true,
 	}
@@ -122,6 +124,10 @@ func checkSiteFiles(root string, m siteManifest, recovery bool) (map[string]conf
 			return nil, errSnapshotScope
 		}
 		switch name {
+		case "terminal/" + terminal.NodeBootFile:
+			if _, err := terminal.ReadNodeBoot(filepath.Join(root, "terminal")); err != nil {
+				return nil, errSnapshotVerify
+			}
 		case "control/" + restartFile:
 			journal, err := loadRestartJournal(root, configs["control"].AuditKey)
 			if err != nil || len(journal.Events) == 0 {

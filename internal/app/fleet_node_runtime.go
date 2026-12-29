@@ -181,7 +181,7 @@ func (d fleetDevice) inspect(role string) error {
 	}
 	dir := filepath.Join(d.root, role)
 	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) > 7 {
+	if err != nil || len(entries) > 8 {
 		return errFleetPath
 	}
 	name := fleetQueue(role)
@@ -191,6 +191,14 @@ func (d fleetDevice) inspect(role string) error {
 		case name, name + "-wal", name + "-shm", "role.lock":
 		case "policy-cache.json":
 			maximum = 16 << 10
+		case terminal.NodeBootFile:
+			if role != "terminal" {
+				return errFleetPath
+			}
+			if _, err := terminal.ReadNodeBoot(dir); err != nil {
+				return errFleetPath
+			}
+			continue
 		case "terminal-health.json", fleetNodeHostKey:
 			if role != "terminal" {
 				return errFleetPath

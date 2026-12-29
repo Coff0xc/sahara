@@ -86,7 +86,10 @@ func CheckOperatorLogin(ctx context.Context, cfg config.Config, db *sql.DB) (Ope
 // legacy center or by the preflight command.
 func (s *Server) applyOperatorLogin(ctx context.Context) error {
 	check, err := s.checkOperatorLogin(ctx, false)
-	if err != nil || check.Required == check.PreviouslyRequired {
+	if err != nil {
+		return err
+	}
+	if err = s.applyEnterprisePolicy(ctx); err != nil || check.Required == check.PreviouslyRequired {
 		return err
 	}
 	return s.Store.Write(ctx, func(tx *sql.Tx) error {

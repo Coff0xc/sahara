@@ -1,10 +1,12 @@
 package control
 
 import (
+	"bytes"
 	"embed"
 	"io/fs"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
 )
@@ -21,12 +23,16 @@ func uiHandler() http.Handler {
 	if err != nil {
 		panic(err)
 	}
-	return http.FileServer(http.FS(content))
+	return compressedConsoleAssets(content)
 }
 
 func (value *Server) index(writer http.ResponseWriter, request *http.Request) {
 	if request.URL.Path != "/" {
 		api.NoRoute(writer, request)
+		return
+	}
+	if page := consoleBundles().index; len(page) > 0 && request.URL.Query().Get("assets") != "individual" {
+		http.ServeContent(writer, request, "index.html", time.Time{}, bytes.NewReader(page))
 		return
 	}
 	content, err := fs.Sub(assets, "web")

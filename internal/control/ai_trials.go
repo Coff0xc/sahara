@@ -30,13 +30,14 @@ func (s *Server) aiTrialRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/ai-trials/{trial_id}/verify", s.admin(http.HandlerFunc(s.aiTrialVerify)))
 	mux.Handle("POST /api/v1/ai-trials/{trial_id}/seal", s.admin(http.HandlerFunc(s.aiTrialSeal)))
 	mux.Handle("POST /api/v1/ai-trials/score", s.admin(http.HandlerFunc(s.aiTrialScore)))
+	mux.Handle("POST /api/v1/ai-trials/holdout", s.namedOperator(http.HandlerFunc(s.aiTrialHoldout)))
 	mux.Handle("GET /api/v1/ai-trials/{trial_id}/labels", s.admin(http.HandlerFunc(s.aiTrialLabels)))
 	mux.Handle("POST /api/v1/ai-trials/{trial_id}/labels", s.namedOperator(http.HandlerFunc(s.aiTrialLabel)))
 	mux.Handle("GET /api/v1/model-audit", s.admin(http.HandlerFunc(s.modelAudit)))
 }
 
 func (s *Server) aiTrialCatalog(w http.ResponseWriter, r *http.Request) {
-	query, valid := externalQuery(r, "revision")
+	query, valid := externalQuery(r, "revision", "repetitions")
 	if !valid {
 		api.Error(w, http.StatusUnprocessableEntity, "invalid_catalog_query")
 		return
@@ -61,7 +62,12 @@ func (s *Server) aiTrialCatalog(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	catalog, plan, inventory, report, _, err := study.NormalTaskPlan(revision, input.Application)
+	repetitions, e := queryInt(query.Get("repetitions"), 1, 1, 20)
+	if e != nil || (revision == study.LegacyNormalTaskCatalogRevision && repetitions != 1) {
+		api.Error(w, 422, "invalid_repetitions")
+		return
+	}
+	catalog, plan, inventory, report, _, err := trialPlan(revision, input.Application, repetitions)
 	if err != nil {
 		s.storageError(w, err)
 		return
@@ -152,16 +158,17 @@ func (s *Server) aiTrialRegister(w http.ResponseWriter, r *http.Request) {
 		PlanSHA256  string                  `json:"plan_sha256"`
 		Attempt     int                     `json:"attempt"`
 		Authorized  bool                    `json:"authorized"`
+		Repetitions int                     `json:"repetitions"`
 		Application *study.ApplicationScope `json:"application,omitempty"`
 	}
 	if !api.DecodeJSON(w, r, &input, 4096) {
 		return
 	}
-	if !input.Application.Valid() {
+	if !input.Application.Valid() || input.Repetitions < 0 || input.Repetitions > 20 {
 		api.Error(w, http.StatusUnprocessableEntity, "invalid_application")
 		return
 	}
-	catalog, plan, _, report, _, err := study.NormalTaskPlan(study.NormalTaskCatalogRevision, input.Application)
+	catalog, plan, _, report, _, err := trialPlan(study.NormalTaskCatalogRevision, input.Application, input.Repetitions)
 	if err != nil {
 		s.storageError(w, err)
 		return
@@ -256,24 +263,27 @@ func (s *Server) aiTrialVerify(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
 	var input struct {
+		Fixtures    bool                     `json:"run_fixtures,omitempty"`
+		Plan        string                   `json:"plan_sha256,omitempty"`
 		Rows        []study.BenchmarkAttempt `json:"rows"`
 		TrialIDs    []string                 `json:"trial_ids"`
+		Repetitions int                      `json:"repetitions"`
 		Revision    string                   `json:"catalog_revision,omitempty"`
 		Application *study.ApplicationScope  `json:"application,omitempty"`
 	}
-	if !api.DecodeJSON(w, r, &input, 64<<10) {
+	if !api.DecodeJSON(w, r, &input, 192<<10) {
 		return
 	}
 	if input.Revision == "" {
 		input.Revision = study.NormalTaskCatalogRevision
 	}
-	if !input.Application.Valid() || (input.Revision != study.NormalTaskCatalogRevision &&
-		(input.Application != nil || input.Revision != study.LegacyNormalTaskCatalogRevision)) {
+	if !input.Application.Valid() || input.Repetitions < 0 || input.Repetitions > 20 || (input.Revision != study.NormalTaskCatalogRevision &&
+		(input.Application != nil || input.Repetitions > 1 || input.Revision != study.LegacyNormalTaskCatalogRevision)) {
 		api.Error(w, http.StatusUnprocessableEntity, "invalid_plan")
 		return
 	}
 	harness := normalHarness(input.Revision, input.Application)
-	catalog, plan, _, fixedReport, proofs, err := study.NormalTaskPlan(input.Revision, input.Application)
+	catalog, plan, _, fixedReport, proofs, err := trialPlan(input.Revision, input.Application, input.Repetitions)
 	if err != nil {
 		s.storageError(w, err)
 		return
@@ -286,7 +296,20 @@ func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	verified := map[string]bool{}
-	if len(input.TrialIDs) > 0 {
+	acceptance := newTrialAcceptance(plan)
+	if input.Fixtures {
+		if input.Plan != fixedReport.PlanSHA256 || input.Application != nil || input.Revision != study.NormalTaskCatalogRevision || len(input.TrialIDs)+len(input.Rows) != 0 {
+			api.Error(w, 422, "trial_plan_mismatch")
+			return
+		}
+		acceptance.Source = "local_synthetic"
+		input.Rows, err = acceptance.runFixtures(r.Context(), catalog, input.Plan, verified)
+		if err != nil {
+			s.storageError(w, err)
+			return
+		}
+	} else if len(input.TrialIDs) > 0 {
+		acceptance.Source = "sealed_reports"
 		type slot struct {
 			task    study.BenchmarkTask
 			attempt int
@@ -334,13 +357,16 @@ func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
 				api.Error(w, http.StatusUnprocessableEntity, "application_evidence_mismatch")
 				return
 			}
-			for _, arm := range []string{trialprotocol.ArmControl, trialprotocol.ArmTreatment} {
+			pair := trialPair{Task: selected.task.ID, Domain: selected.task.Domain, Attempt: selected.attempt, Trial: id, Report: trialprotocol.HashHex(raw)}
+			for index, arm := range []string{trialprotocol.ArmControl, trialprotocol.ArmTreatment} {
 				row, ok := normalAttempt(payload, selected.task, plan, selected.attempt, arm, fixedReport.PlanSHA256, catalog.Envelope)
+				pair.Arms[index] = trialPath(payload, arm, selected.task, plan, row, ok)
 				if ok {
 					input.Rows = append(input.Rows, row)
 					verified[row.EvidenceSHA256] = true
 				}
 			}
+			acceptance.record(pair)
 		}
 	}
 	for _, row := range input.Rows {
@@ -354,19 +380,23 @@ func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
 		api.Error(w, http.StatusUnprocessableEntity, "invalid_attempts")
 		return
 	}
-	if len(input.TrialIDs) > 0 {
+	if len(input.TrialIDs) > 0 || input.Fixtures {
 		if err = s.Store.Write(r.Context(), func(tx *sql.Tx) error {
-			return s.Store.Audit(r.Context(), tx, "ai_trial_score", map[string]any{"plan_sha256": fixedReport.PlanSHA256, "trial_ids": input.TrialIDs, "run_comparison": report.RunComparison})
+			return s.Store.Audit(r.Context(), tx, "ai_trial_score", map[string]any{"plan_sha256": fixedReport.PlanSHA256, "source": acceptance.Source, "trial_ids": input.TrialIDs, "run_comparison": report.RunComparison})
 		}); err != nil {
 			s.storageError(w, err)
 			return
 		}
 	}
+	acceptance.missing(catalog)
+	acceptance.finish()
+	w.Header().Set("Cache-Control", "no-store")
 	api.JSON(w, http.StatusOK, struct {
 		study.AttemptReport
+		Acceptance  trialAcceptance         `json:"acceptance"`
 		Harness     string                  `json:"harness_id"`
 		Application *study.ApplicationScope `json:"application,omitempty"`
-	}{report, harness, input.Application})
+	}{report, acceptance, harness, input.Application})
 }
 
 // The adapter signs the observed plan and build in each callback. A local

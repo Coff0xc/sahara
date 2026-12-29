@@ -5,12 +5,12 @@ const path = require('node:path');
 const {chromium} = require('playwright');
 
 const root = path.join(__dirname, '../internal/control/web');
-// Serve the same local static resources as the shipped management UI.
-const staticTypes = {'.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml'};
+// Expose only flat assets declared by the embedded console, including deferred modules.
+const staticTypes = {js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', jpg: 'image/jpeg'};
 const assets = new Map([['/', ['index.html', 'text/html']]]);
-for (const entry of fs.readdirSync(root, {withFileTypes: true})) {
-  const type = staticTypes[path.extname(entry.name)];
-  if (entry.isFile() && type) assets.set('/assets/' + entry.name, [entry.name, type]);
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+for (const [, file, type] of html.matchAll(/(?:src|href)="\/assets\/([a-z0-9-]+\.(js|css|svg|jpg))"/g)) {
+  assets.set('/assets/' + file, [file, staticTypes[type]]);
 }
 const now = 1780585200;
 const token = 'a'.repeat(48);
@@ -129,6 +129,7 @@ function fixture() {
   return {server, hooks};
 }
 
+const pageErrors = [];
 const settings = [
   {name: 'desktop English', width: 1440, locale: 'en-GB', keyboard: false},
   {name: 'narrow Chinese', width: 390, locale: 'zh-CN', keyboard: false},
@@ -138,6 +139,7 @@ const focusEvent = page => page.evaluate(() => document.activeElement.dataset.wo
 const waitFor = async (page, selector) => page.locator(selector).first().waitFor({state: 'visible'});
 async function setup(browser, url, options, omitTimeline = false) {
   const page = await browser.newPage({viewport: {width: options.width, height: 900}, locale: options.locale, timezoneId: 'Pacific/Auckland'});
+  page.on('pageerror', err => pageErrors.push(err.message));
   if (omitTimeline) await page.route('**/assets/workflow-timeline.js', route => route.fulfill({status: 429}));
   await page.goto(url);
   await page.locator('#token').fill(options.namedAdmin ? operatorKey : token);
@@ -145,10 +147,12 @@ async function setup(browser, url, options, omitTimeline = false) {
   await page.locator('#login-form button[type=submit]').click();
   await waitFor(page, '.nav-button[data-tab="workflow"]');
   assert.deepEqual(await page.locator('.nav-button').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
-    ['overview', 'alerts', 'event-search', 'aidecoy', 'external-observations', 'case-queue',
+    ['enterprise', 'overview', 'alerts', 'event-search', 'aidecoy', 'external-observations', 'case-queue',
       'sessions', 'workflow', 'evidence-access', 'swarm', 'automation', 'scenarios', 'operations',
-      'defense', 'ai-trials', 'nodes', 'agents', 'policy', 'sources', 'ops-report',
-      'queue-review', 'audit', 'operators', 'approvals']);
+      'defense', 'ai-trials', 'nodes', 'agents', 'policy', 'sources', 'ops-report', 'queue-review',
+      'audit', 'operators', 'approvals']);
+  assert.deepEqual(await page.locator('.nav-button[hidden]').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
+    ['enterprise', 'evidence-access', 'approvals']);
   return page;
 }
 
@@ -316,11 +320,11 @@ async function privacy(browser, url, hooks) {
   }
 }
 
-async function investigationCasePrivacy(browser, url) {
+async function investigationCasePrivacy(browser, url, logoutStatus) {
   const page = await setup(browser, url, {...settings[1], namedAdmin: true});
   const anchor = '11111111-1111-4111-8111-111111111111';
   const caseID = '22222222-2222-4222-8222-222222222222';
-  const pendingCase = gate();
+  const pendingCase = gate(), pendingLogout = gate();
   try {
     await page.route('**/api/v1/sessions/receipt/analysis', route => route.fulfill({json: {
       session_id: 'receipt', related_sessions: [], workflow_tasks: [{
@@ -332,7 +336,7 @@ async function investigationCasePrivacy(browser, url) {
       assert.deepEqual(route.request().postDataJSON(), {event_id: anchor});
       return route.fulfill({json: {case_id: caseID}});
     });
-    await page.route(`**/api/v1/cases/${caseID}`, async route => {
+    await page.route(`**/api/v1/cases/${caseID}?findings=1`, async route => {
       await pendingCase.promise;
       return route.fulfill({json: {
         case: {case_id: caseID, anchor_event_id: anchor, revision: 1},
@@ -353,7 +357,7 @@ async function investigationCasePrivacy(browser, url) {
     const panel = page.locator('#case-panel');
     await waitFor(page, '#case-panel');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'case-heading');
-    const loaded = page.waitForResponse(`**/api/v1/cases/${caseID}`);
+    const loaded = page.waitForResponse(`**/api/v1/cases/${caseID}?findings=1`);
     pendingCase.release();
     await loaded;
     await page.getByText('案件修订 1').waitFor();
@@ -379,21 +383,42 @@ async function investigationCasePrivacy(browser, url) {
     const request = page.waitForRequest(`**/api/v1/cases/${caseID}/export`);
     await panel.getByRole('button', {name: 'Download signed case'}).click();
     await request;
-    const logoutResponse = page.waitForResponse(response =>
-      new URL(response.url()).pathname === '/api/v1/operator/session' && response.request().method() === 'DELETE');
-    const responded = page.waitForResponse(`**/api/v1/cases/${caseID}/export`);
+    // A named session must discard late exports both after a failed logout
+    // and while waiting for a successful logout that will reload the page.
+    if (logoutStatus === 204) {
+      await page.route('**/api/v1/operator/session', async route => {
+        assert.equal(route.request().method(), 'DELETE');
+        await pendingLogout.promise;
+        await route.fulfill({status: 204});
+      });
+    }
+    const deleting = page.waitForRequest(request =>
+      new URL(request.url()).pathname === '/api/v1/operator/session' && request.method() === 'DELETE');
     await page.locator('#logout').click();
-    assert.equal((await logoutResponse).status(), 503);
+    const logout = await deleting;
+    assert.equal(logout.headers().authorization, `Bearer ${token}`);
+    if (logoutStatus === 503) assert.equal((await logout.response()).status(), 503);
     await waitFor(page, '#login-form');
-    // The failed remote logout keeps this document alive, so the export
-    // really completes after local logout and must be discarded by the UI.
+    assert.equal(await panel.isVisible(), false);
+    const responded = page.waitForResponse(`**/api/v1/cases/${caseID}/export`);
     pendingExport.release();
-    assert.equal((await responded).status(), 200);
+    const lateExport = await responded;
+    assert.equal(lateExport.status(), 200);
+    assert.equal(await lateExport.finished(), null);
     await page.waitForFunction(() => !document.getElementById('task-line').hasAttribute('aria-busy'));
     assert.equal(await panel.locator('#case-content').textContent(), '');
     assert.equal(downloaded, false, 'logged-out UI downloaded a late signed case');
+    if (logoutStatus === 204) {
+      const reloaded = page.waitForEvent('load');
+      pendingLogout.release();
+      assert.equal((await logout.response()).status(), 204);
+      await reloaded;
+      await waitFor(page, '#login');
+      assert.equal(downloaded, false);
+    }
   } finally {
     pendingCase.release();
+    pendingLogout.release();
     await page.close();
   }
 }
@@ -437,7 +462,8 @@ async function main() {
     }
     for (const setting of settings) results.push(await assess(browser, url, setting));
     await privacy(browser, url, hooks);
-    await investigationCasePrivacy(browser, url);
+    for (const status of [503, 204]) await investigationCasePrivacy(browser, url, status);
+    assert.deepEqual(pageErrors, [], 'unexpected page errors, including when the timeline module is missing');
     const output = {browser: browser.version(), scripted: true, results, privacy: 'passed', caseWorkflow: 'passed'};
     process.stdout.write(JSON.stringify(output, null, 2) + '\n');
     if (process.env.WORKFLOW_UI_RESULT) fs.writeFileSync(process.env.WORKFLOW_UI_RESULT, JSON.stringify(output, null, 2) + '\n');

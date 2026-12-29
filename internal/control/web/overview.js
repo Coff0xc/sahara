@@ -210,7 +210,58 @@ for (const button of restoreButtons) {
     }
   });
 }
+function renderWatch({watch,capacity_trend:trend}){
+  const t=(zh,en)=>document.documentElement.lang.startsWith("en")?en:zh;
+  const list=$("duty-watch");
+  list.hidden=!watch?.length||!operatorTabAllowed("workflow");
+  if(!list.contains(document.activeElement)){
+    list.replaceChildren(node("h2",t("值班优先复核","Shift priorities")));
+    for(const c of watch||[]){
+      const reasons=[];
+      if(c.severity==="high")reasons.push(t("高危告警","High severity"));
+      if(c.business_change)reasons.push(t("业务变更或拒绝信号","Business change or denial signal"));
+      const step={created:["立案","Opened"],claim:["认领","Claimed"],assign:["分派","Assigned"],release:["释放","Released"],reopen:["重开","Reopened"]}[c.last_action];
+      if(step)reasons.push(t("上一步 ","Last action ")+t(...step));
+      if(c.outstanding)reasons.push(t("交接未兑换","Unredeemed handoff"));
+      if(c.expiring)reasons.push(t("距留存期限不足六小时或已到期","Retention due within six hours or overdue"));
+      if(c.missing)reasons.push(t("锚点缺失","Anchor missing"));
+      const owner=c.owner||t("未分派","Unassigned");
+      const btn=actionButton(t("核对案件 ","Review ")+c.case_id.slice(0,8),async()=>{
+        const token=state.token;
+        await openTab("workflow",{workflowSession:c.session});
+        if(token===state.token&&state.tab==="workflow"&&timeline.session===c.session)await openInvestigationCase(c.event,c.case_id);
+      });
+      const row=node("p");
+      row.append(btn,node("span"," "+[...reasons,owner,t("上次更新 ","Updated ")+fmtTime(c.updated_ms/1000)].join(" · ")));
+      list.append(row);
+    }
+  }
+  const box=$("capacity-trend");
+  const last=trend?.points?.at(-1);
+  box.hidden=!last;
+  if(!last){box.replaceChildren();return;}
+  box.replaceChildren(node("summary",t("容量与断线风险","Capacity and outages")+" · "+last.retained+" / "+trend.capacity+" · "+t("心跳超时 ","Stale sensors ")+last.offline));
+  box.append(node("p",fmtTime(last.at)+" · "+t("在线探针积压 ","Online backlog ")+last.pending+" · "+t("净变化 ","Change ")+(trend.backlog_windows?trend.backlog_change:"—")+" · "+trend.windows+t(" 个五分钟窗口"," five-minute windows")));
+  const f=trend.flow,quality=trend.backtest;
+  if(f){
+    const span=f.until-f.from;
+    box.append(node("p",t("最近 ","Latest ")+span+" s · "+t("新增 / 其中迟到 / 自动清理 ","Accepted / late subset / pruned ")+f.accepted+" / "+f.late+" / "+f.removed));
+    const names={normal:["常规","Ordinary"],late:["迟到","Late"],investigation:["调查并行","With investigation"]};
+    for(const [k,c] of Object.entries(f.cohorts||{}))box.append(node("p",t(...names[k])+" · P95 "+(c.p95_us/1000).toFixed(2)+" ms · "+t("计时 / 请求 ","Timed / requests ")+c.sampled+"/"+c.attempts+t(" · 拒收 / 其中容量 "," · Refusals / capacity ")+c.refused+"/"+c.capacity_refusals+t(" · 重放 / 失败 "," · Replay / failure ")+c.replayed+"/"+c.failed));
+    box.append(node("small",t("按写入开始时是否正在查询案件、时间线或事件优先分组。迟到含时钟偏差，未标时间的常规请求可能包含补传。","Overlapping case, timeline or search reads take precedence. Skew can look late. Untimed ordinary traffic may include catch-up.")));
+  }
+  if(quality?.count)box.append(node("p",t("下五分钟回测 ","Next five-minute backtest ")+quality.count+t(" 窗 · 平均绝对误差 "," windows · MAE ")+quality.mae_events.toFixed(1)+t(" 条 · 报准 / 误报 / 漏报 "," events · Hits / false / missed ")+quality.hits+" / "+quality.false_alerts+" / "+quality.missed_alerts+(quality.hits?t(" · 平均提前 "," · Mean lead ")+quality.lead_seconds+" s":"")));
+  if(last.retained+last.pending>=trend.capacity||last.offline)box.append(node("p",t("普通事件、会话时间线和交接证据可能不全。请核对队列、保留策略和归档。","Interaction records, timelines and handoff evidence may be incomplete. Check queues, retention and archives."),"auto-caution"));
+  if(trend.stale||!trend.hours)box.append(node("p",t("缺少近期连续样本，暂不预测。","Recent observations insufficient for a forecast.")));
+  else{
+    const labels=[t("低","Low"),t("中","Median"),t("高","High")];
+    for(const [i,h] of trend.hours.entries())box.append(node("p",labels[i]+" · "+Math.round(trend.net_per_hour[i])+t(" 条净增/小时"," net events/hour")+" · "+(h==null?t("当前未增长","No growth"):h.toFixed(2)+t(" 小时至满"," h to capacity"))));
+    box.append(node("small",t("按近一小时净留存变化估算，含补传与清理。断线时未计入的积压可能缩短可用时间。","Based on net retention in the last hour, including replay and cleanup. Offline queues may reduce headroom.")));
+  }
+}
+
 function renderOverview(data) {
+  renderWatch(data);
   renderWalkthrough(data);
   $("handoff-panel").hidden = !(data.counters.handoff_ssh_offered || data.counters.handoff_mcp_offered || data.counters.handoff_mcp_joined);
   $("job-panel").hidden = !data.counters.job_offered;

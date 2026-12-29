@@ -1,12 +1,51 @@
 package control
 
+import (
+	"context"
+	"strings"
+
+	"github.com/Coff0xc/sahara/internal/job"
+	"github.com/Coff0xc/sahara/internal/swarm"
+)
+
 // ProtocolCatalog describes the installed server implementation. A catalog
 // entry is a support boundary, while a heartbeat is a process observation.
 // The two versions evolve independently, including for older node releases.
 type protocolCatalog struct {
-	Version  int                  `json:"version"`
-	Release  string               `json:"release"`
-	Services []protocolCapability `json:"services"`
+	Version     int                      `json:"version"`
+	Release     string                   `json:"release"`
+	Services    []protocolCapability     `json:"services"`
+	Depth       map[string]protocolDepth `json:"depth"`
+	Wire        int                      `json:"wire_protocols"`
+	Projections int                      `json:"http_projections"`
+	Resources   int                      `json:"catalog_routes"`
+	Workflows   int                      `json:"business_templates"`
+}
+
+type protocolDepth struct {
+	Listener    string         `json:"listener"`
+	Persistence string         `json:"persistence"`
+	Evidence    string         `json:"evidence"`
+	Last        *protocolCheck `json:"last,omitempty"`
+}
+type protocolCheck struct {
+	Release string `json:"release"`
+	Client  string `json:"client"`
+	Outcome string `json:"outcome"`
+	Reason  string `json:"reason,omitempty"`
+	At      int64  `json:"at"`
+}
+
+func (s *Server) protocolChecks(ctx context.Context, catalog *protocolCatalog) {
+	items, err := s.validationRecords(ctx, true, "")
+	if err != nil {
+		return
+	}
+	for _, item := range items {
+		d := catalog.Depth[item.Protocol]
+		d.Last = &protocolCheck{item.Release, item.Client, item.Outcome, item.Reason, item.At}
+		catalog.Depth[item.Protocol] = d
+	}
 }
 
 type protocolCapability struct {
@@ -21,7 +60,7 @@ type protocolCapability struct {
 }
 
 func currentProtocolCatalog() protocolCatalog {
-	return protocolCatalog{Version: 1, Release: Version, Services: []protocolCapability{
+	catalog := protocolCatalog{Version: 1, Release: Version, Services: []protocolCapability{
 		{"http", []string{"HTTP/1.1", "HTTPS (optional)"}, []string{"TRAP_HTTP_PORT"},
 			[]string{"synthetic portal", "public asset GET/HEAD", "ETag", "single range"},
 			[]string{"Go net/http: TestHTTPPublicAssetsETagAndSingleRanges", "Go net/http: TestDeviceHandoffLoopbackClients"},
@@ -43,8 +82,8 @@ func currentProtocolCatalog() protocolCatalog {
 			[]string{"go-sql-driver/mysql v1.10.0 (optional): TestLowInteractionClients", "TestMySQLCatalogConnection"},
 			"Fixed query subset; no arbitrary SQL, prepared statements or writes", "Process connection and command counters", "protocol:mysql"},
 		{"ftp", []string{"FTP control channel"}, []string{"TRAP_FTP_PORT"},
-			[]string{"virtual directory navigation", "current path"},
-			[]string{"Python ftplib (optional): TestLowInteractionClients", "TestFTPAnonymousVirtualDirectory"},
+			[]string{"virtual directory navigation", "current path", "control session parameters, status and reset"},
+			[]string{"Python ftplib (optional): TestLowInteractionClients", "TestFTPAnonymousVirtualDirectory", "TestFTPControlParametersAndStatus", "TestFTPSessionReinitialize"},
 			"No data channel or filesystem transfer", "Process connection and command counters", "protocol:ftp"},
 		{"smtp", []string{"SMTP", "STARTTLS (optional)"}, []string{"TRAP_SMTP_PORT", "TRAP_SMTP_STARTTLS_ENABLED"},
 			[]string{"greeting", "capabilities", "reset", "quit"},
@@ -95,4 +134,31 @@ func currentProtocolCatalog() protocolCatalog {
 			[]string{"Go TCP: TestMQTTLocalSubscription"},
 			"Loopback-only synthetic telemetry, no client publishing, credentials or forwarding", "Standalone local process, no heartbeat", "standalone:mqtt"},
 	}}
+	catalog.Depth = make(map[string]protocolDepth)
+	catalog.Resources, catalog.Workflows = len(swarm.Catalog), len(job.Domains())
+	for _, p := range catalog.Services {
+		d := protocolDepth{Listener: "dedicated", Persistence: "connection", Evidence: "counters"}
+		switch p.Protocol {
+		case "http", "ssh", "mcp":
+			d.Persistence, d.Evidence = "workflow", "case"
+			if p.Protocol == "mcp" {
+				d.Listener = "shared_http"
+			}
+		case "redis", "smtp", "ftp", "mysql":
+			d.Evidence = "login"
+		case "dns", "postgresql", "mqtt", "modbus":
+			d.Listener, d.Persistence = "loopback", "fixed"
+			if strings.HasPrefix(p.Source, "standalone:") {
+				d.Evidence = "standalone"
+			}
+		}
+		if strings.HasSuffix(p.Protocol, "-model") {
+			d.Listener, d.Persistence = "local_projection", "fixed"
+			catalog.Projections++
+		} else {
+			catalog.Wire++
+		}
+		catalog.Depth[p.Protocol] = d
+	}
+	return catalog
 }

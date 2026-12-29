@@ -292,6 +292,10 @@ func TestPilotLocalAndPinnedMonitor(t *testing.T) {
 				t.Fatal("stopped site considered ready")
 			}
 			pilotRun(t, false, append([]string{"verify", "--strict"}, common...)...)
+			readable := pilotRun(t, true, append([]string{"verify", "--readable"}, common...)...)
+			if !bytes.Contains(readable, []byte(report.Plan)) || !bytes.Contains(readable, []byte(report.Candidate)) || !bytes.Contains(readable, []byte(report.Configuration)) {
+				t.Fatal("summary detached from frozen evidence")
+			}
 			path := filepath.Join(ledger, "day-01.pilot.ndjson")
 			body, err := os.ReadFile(path)
 			if err != nil || bytes.Contains(body, []byte("sensitive-node-id")) || bytes.Contains(body, []byte("127.0.0.1")) || bytes.Contains(body, []byte("offline-1")) {
@@ -306,6 +310,53 @@ func TestPilotLocalAndPinnedMonitor(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPilotMeasureCLI(t *testing.T) {
+	observer, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewer, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := siteSnapshotFolder(t)
+	write := func(name string, raw []byte) string {
+		t.Helper()
+		path := filepath.Join(dir, name+".pilot.json")
+		if err := privatefile.WriteExclusive(path, raw); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	hash := func(s string) string { return pilot.Digest([]byte(s)) }
+	const start = 2 * pilot.DaySeconds
+	site := hash("site")[:32]
+	p := pilot.Plan{Format: "sahara-pilot-plan-v1", Created: pilot.DaySeconds, Version: "fixture", Schema: 1, Profile: hash("test"), Observer: observer, Reviewer: reviewer,
+		Spec: pilot.Spec{Format: pilot.SpecFormat, Site: site, Scope: "synthetic", Topology: "single", Nodes: 1, Start: start, Step: 900, Maintenance: []pilot.Maintenance{},
+			Candidate: hash("fixture"), Configuration: hash("config"), Authorization: hash("auth"),
+			Objectives: &pilot.Objectives{MinWritesPerSecond: 1, MaxRecoveryMS: 1000, MinDrills: 1, Tenants: []pilot.Tenant{
+				{Site: site, Storage: hash("s1"), Authority: hash("a1")}, {Site: hash("peer")[:32], Storage: hash("s2"), Authority: hash("a2")},
+			}},
+		},
+	}
+	body, _ := json.Marshal(p)
+	raw, _ := json.Marshal(struct {
+		Body      pilot.Plan `json:"body"`
+		Signature []byte     `json:"signature"`
+	}{p, ed25519.Sign(key, body)})
+	pin := pilot.Digest(raw)
+	d := pilot.DailyEvidence{Plan: pin, Day: 1, LoadStart: start, LoadEnd: start + 1, Writes: []pilot.DecisionRow{{ID: hash("write"), At: start, Result: "acknowledged"}},
+		Alerts: []pilot.DecisionRow{}, Handoff: pilot.DecisionRow{ID: hash("handoff"), At: start, Result: "confirmed"}, Labor: []pilot.LaborRow{}, Boundaries: []pilot.BoundaryRow{}}
+	records, _ := json.Marshal(d)
+	args := []string{"measure", "--plan", write("plan", raw), "--plan-sha256", pin, "--records", write("records", records)}
+	var m pilot.Measurements
+	if json.Unmarshal(pilotRun(t, true, args...), &m) != nil || m.Evidence != pilot.Digest(records) || m.Plan != pin || m.Writes != 1 || m.Alerts == nil || *m.Alerts != 0 {
+		t.Fatal(m)
+	}
+	args[6] = write("unexpected", append([]byte(`{"raw_user":"must not be retained",`), records[1:]...))
+	pilotRun(t, false, args...)
 }
 
 func TestPilotNoUntrustedTimeOrPrivateFields(t *testing.T) {

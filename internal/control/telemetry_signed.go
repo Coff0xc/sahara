@@ -63,9 +63,9 @@ func (s *Server) verifiedRollup(w http.ResponseWriter, sites []analytics.SignedS
 		api.Error(w, 503, "site_trust_unavailable")
 		return
 	}
-	rollup, err := analytics.VerifySites(sites, trust, time.Now())
+	rollup, diagnosis, err := analytics.ReviewSites(sites, trust, time.Now())
 	if err != nil {
-		api.Error(w, 422, "untrusted_or_overlapping_site_summaries")
+		api.JSON(w, 422, map[string]any{"detail": map[string]any{"code": "untrusted_or_overlapping_site_summaries", "diagnosis": diagnosis}})
 		return
 	}
 	api.JSON(w, 200, rollup)

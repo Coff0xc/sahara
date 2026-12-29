@@ -1,27 +1,25 @@
 package control
 
 import (
-	"database/sql"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
+	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/Coff0xc/sahara/internal/workflow"
 )
 
 var workflowVersionFilter = regexp.MustCompile(`^[a-z0-9][a-z0-9@-]{0,63}$`)
-
-type timelineItem struct {
-	Session string  `json:"session_id"`
-	Entry   string  `json:"entry"`
-	Version string  `json:"scenario_version"`
-	Risk    string  `json:"risk_level"`
-	Last    float64 `json:"last_event_at"`
-	Gaps    int     `json:"gap_count"`
-}
 
 type timelineFilter struct {
 	stage, severity, version, gap string
@@ -31,98 +29,107 @@ type timelineFilter struct {
 type timelinePage struct {
 	filter     timelineFilter
 	generation int64
-	Items      []timelineItem `json:"items"`
-	Versions   []string       `json:"versions"`
-	More       bool           `json:"has_more"`
+	scope      [sha256.Size]byte
+	Items      []store.WorkflowListItem `json:"items"`
+	Versions   []string                 `json:"versions"`
+	More       bool                     `json:"has_more"`
+	Next       string                   `json:"next_cursor,omitempty"`
+	Previous   string                   `json:"previous_cursor,omitempty"`
+}
+
+// The payload contains only a generation and an offset in an immutable,
+// ordered projection. Scope, filters and login stay on the server. Reopening
+// a store or restoring a snapshot creates a different projection epoch.
+func (s *Server) timelineScope(r *http.Request, f timelineFilter, epoch string) [sha256.Size]byte {
+	session, _ := r.Context().Value(operatorSessionKey{}).(operator.Session)
+	grant, _ := r.Context().Value(policyContextKey{}).(policyContext)
+	fields := []string{"sahara/workflow-timeline/v1", epoch, s.Config.EnterpriseSite, grant.digest, session.Reference,
+		session.Account.ID, session.Account.Role, strconv.Itoa(session.Account.Revision), f.stage, f.severity, f.version, f.gap}
+	return sha256.Sum256([]byte(strings.Join(fields, "\x00")))
+}
+
+func (s *Server) timelineCursor(scope [sha256.Size]byte, generation int64, offset int) string {
+	raw := make([]byte, 12, 12+sha256.Size)
+	binary.BigEndian.PutUint64(raw, uint64(generation))
+	binary.BigEndian.PutUint32(raw[8:], uint32(offset))
+	mac := hmac.New(sha256.New, s.Store.AuditKey)
+	mac.Write([]byte("sahara/workflow-timeline/v1\x00"))
+	mac.Write(scope[:])
+	mac.Write(raw)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(raw))
 }
 
 func (value *Server) workflowTimeline(writer http.ResponseWriter, request *http.Request) {
-	query := request.URL.Query()
+	value.flow.reading.Add(1)
+	defer value.flow.reading.Add(-1)
+	writer.Header().Set("Cache-Control", "no-store")
+	query, parseErr := url.ParseQuery(request.URL.RawQuery)
+	for _, field := range []string{"stage", "risk", "version", "gap", "offset", "cursor"} {
+		if len(query[field]) > 1 {
+			api.Error(writer, 422, "validation_failed")
+			return
+		}
+	}
 	stage, severity, version, gap := query.Get("stage"), query.Get("risk"), query.Get("version"), query.Get("gap")
 	offset, err := queryInt(query.Get("offset"), 0, 0, 1<<30)
-	if err != nil || !workflow.ValidTimelineStage(stage) ||
+	if parseErr != nil || err != nil || !workflow.ValidTimelineStage(stage) ||
 		!slices.Contains([]string{"", "low", "medium", "high", "unknown"}, severity) ||
 		(version != "" && !workflowVersionFilter.MatchString(version)) ||
 		!slices.Contains([]string{"", "any", "none", "retention_gap", "origin_unavailable", "retained_destination_missing"}, gap) {
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
-	ctx := request.Context()
+	stale := func() { api.Error(writer, http.StatusConflict, "workflow_cursor_expired") }
+	expected := int64(-1)
+	cursor := query.Get("cursor")
+	if query.Has("cursor") {
+		if len(cursor) != base64.RawURLEncoding.EncodedLen(12+sha256.Size) {
+			stale()
+			return
+		}
+		raw, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
+		if err != nil || len(raw) != 12+sha256.Size {
+			stale()
+			return
+		}
+		expected = int64(binary.BigEndian.Uint64(raw))
+		position := binary.BigEndian.Uint32(raw[8:12])
+		if expected < 0 || position > 1<<30 || query.Has("offset") && int(position) != offset {
+			stale()
+			return
+		}
+		offset = int(position)
+	}
 	filter := timelineFilter{stage, severity, version, gap, offset}
-	var page *timelinePage
-	var generation int64
-	var tasks []workflow.Task
-	err = value.Store.Read(ctx, func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, "SELECT generation FROM workflow_revision WHERE id=1").Scan(&generation); err != nil {
-			return err
-		}
-		if cached := value.timeline.Load(); cached != nil && cached.filter == filter && cached.generation == generation {
-			page = cached
-			return nil
-		}
-		var err error
-		tasks, err = store.WorkflowTasksTx(ctx, tx, "")
-		return err
-	})
+	idx, err := value.Store.WorkflowTimeline(request.Context(), expected)
+	if errors.Is(err, store.ErrTimelineChanged) {
+		stale()
+		return
+	}
 	if err != nil {
 		value.storageError(writer, err)
 		return
 	}
-	if page == nil {
-		page = filter.page(tasks, generation)
-		value.timeline.Store(page)
+	generation := idx.Generation()
+	scope := value.timelineScope(request, filter, idx.Epoch())
+	if cursor != "" && !hmac.Equal([]byte(cursor), []byte(value.timelineCursor(scope, generation, offset))) {
+		stale()
+		return
 	}
-	writer.Header().Set("Cache-Control", "no-store")
+	page := value.timeline.Load()
+	if page == nil || page.filter != filter || page.generation != generation || page.scope != scope {
+		result := &timelinePage{filter: filter, generation: generation, scope: scope}
+		result.Items, result.Versions, result.More = idx.Page(stage, severity, version, gap, offset)
+		if result.More {
+			result.Next = value.timelineCursor(scope, generation, offset+len(result.Items))
+		}
+		if offset > 0 {
+			result.Previous = value.timelineCursor(scope, generation, max(0, offset-20))
+		}
+		if page == nil || page.generation <= generation {
+			value.timeline.CompareAndSwap(page, result)
+		}
+		page = result
+	}
 	api.JSON(writer, http.StatusOK, page)
-}
-
-func (f timelineFilter) page(tasks []workflow.Task, generation int64) *timelinePage {
-	stage, severity, version, gap := f.stage, f.severity, f.version, f.gap
-	items := []timelineItem{}
-	versions := []string{}
-	for _, task := range tasks {
-		if !slices.Contains(versions, task.ScenarioVersion) {
-			versions = append(versions, task.ScenarioVersion)
-		}
-		if (stage != "" && task.Stages[stage] != "observed") ||
-			(severity != "" && severity != task.RiskLevel) ||
-			(version != "" && version != task.ScenarioVersion &&
-				!slices.ContainsFunc(task.Events, func(event workflow.Event) bool { return event.ScenarioVersion == version })) ||
-			!matchesTimelineGap(gap, task.Gaps) {
-			continue
-		}
-		last := task.Events[len(task.Events)-1]
-		items = append(items, timelineItem{last.Session, task.Entry, task.ScenarioVersion, task.RiskLevel, last.Received, len(task.Gaps)})
-	}
-	slices.Sort(versions)
-	slices.SortStableFunc(items, func(a, b timelineItem) int {
-		switch {
-		case a.Last > b.Last:
-			return -1
-		case a.Last < b.Last:
-			return 1
-		default:
-			return strings.Compare(a.Session, b.Session)
-		}
-	})
-	start := min(f.offset, len(items))
-	end := min(start+20, len(items))
-	// Copy only one bounded page so a large result cannot pin all tasks.
-	return &timelinePage{filter: f, generation: generation, Items: slices.Clone(items[start:end]), Versions: versions, More: end < len(items)}
-}
-
-func matchesTimelineGap(filter string, gaps []string) bool {
-	switch filter {
-	case "":
-		return true
-	case "any":
-		return len(gaps) > 0
-	case "none":
-		return len(gaps) == 0
-	default:
-		return slices.ContainsFunc(gaps, func(gap string) bool {
-			kind, _, _ := strings.Cut(gap, ":")
-			return kind == filter
-		})
-	}
 }

@@ -78,10 +78,36 @@ func (value *Server) getCase(w http.ResponseWriter, r *http.Request) {
 		api.JSON(w, 200, casework.Coverage(snapshot))
 		return
 	}
+	if r.URL.Query().Get("findings") == "1" {
+		api.JSON(w, 200, struct {
+			casework.Snapshot
+			Summary []caseSentence `json:"summary"`
+		}{snapshot, caseSummary(snapshot)})
+		return
+	}
 	api.JSON(w, 200, snapshot)
 }
 
 func (value *Server) reviewCase(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("group") == "1" {
+		var change store.GroupReview
+		if !api.DecodeJSON(w, r, &change, 2048) {
+			return
+		}
+		id := r.PathValue("id")
+		if !change.Valid(id) {
+			api.Error(w, 422, "validation_failed")
+			return
+		}
+		preview, err := value.Store.ReviewCaseGroup(r.Context(), id, change)
+		if err != nil {
+			value.operationsError(w, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		api.JSON(w, 200, preview)
+		return
+	}
 	var input store.CaseReviewInput
 	if !api.DecodeJSON(w, r, &input, api.MaxDocumentBody) {
 		return

@@ -5,12 +5,22 @@ const path = require('node:path');
 const vm = require('node:vm');
 const test = require('node:test');
 
-const source = fs.readFileSync(path.join(__dirname, '../internal/control/web/aidecoy.js'), 'utf8');
-const app = fs.readFileSync(path.join(__dirname, '../internal/control/web/app.js'), 'utf8');
-const taskStart = app.indexOf('const pendingTasks = new WeakMap();');
-const taskEnd = app.indexOf('async function api(', taskStart);
-assert.ok(taskStart >= 0 && taskEnd > taskStart, 'shared task handlers are missing');
-const taskHandlers = app.slice(taskStart, taskEnd);
+const web = name => fs.readFileSync(path.join(__dirname, '../internal/control/web', name), 'utf8');
+const source = web('aidecoy.js');
+const tasks = web('tasks.js');
+
+test('the console loads task registration before both deferred consumers', () => {
+  const tags = [...web('index.html').matchAll(/<script\b[^>]*>/g)].map(m => m[0]);
+  const indices = ['tasks.js', 'app.js', 'aidecoy.js'].map(file => {
+    const matches = tags.filter(tag => tag.includes('src="/assets/' + file + '"'));
+    assert.equal(matches.length, 1, file);
+    assert.match(matches[0], /\bdefer\b/);
+    assert.doesNotMatch(matches[0], /\basync\b/);
+    return tags.indexOf(matches[0]);
+  });
+  assert.ok(indices[0] < indices[1] && indices[1] < indices[2]);
+});
+
 function deferred() {
   let resolve, reject;
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -42,7 +52,7 @@ function fixture() {
     actionButton: (_text, callback) => { const button = new Element(); button.callback = callback; return button; },
     json: async () => { throw Error('unexpected request'); },
   });
-  vm.runInContext(taskHandlers, context);
+  vm.runInContext(tasks, context);
   vm.runInContext(source, context);
   const evaluate = code => vm.runInContext(code, context);
   const overview = {configured: true, stats: {events: 1, capacity: 100, remaining: 99}, items: [{event_id: 'test-event', placement_id: 'test-placement', credential_id: 'test-credential', operation: 'inference_requested', outcome: 'accepted', occurred_at: '2026-01-01T00:00:00Z', message_count: 1, tool_count: 0, tool_call_count: 0}]};
@@ -129,4 +139,17 @@ test('pagehide and logout discard loaded evidence and pending reads', async () =
   pending.resolve({peer_ip: '192.0.2.2', excerpt: 'late-private'});
   await reveal; f.clear();
   assert.equal(f.evaluate('aiRows.children.length'), 0);
+});
+
+test('overlapping actions keep busy status until the final failure settles', async () => {
+  const {elements, evaluate, context} = fixture();
+  const a = deferred(), b = deferred();
+  context.work = [a.promise, b.promise];
+  evaluate("onTask($('refresh'), 'check', () => work.shift())");
+  const handler = elements.refresh.listeners.get('check')[0];
+  const first = handler(), second = handler();
+  a.resolve(); await first;
+  for (const target of [elements.refresh, elements['task-line']]) assert.equal(target.getAttribute('aria-busy'), 'true');
+  b.reject(Error('offline')); await assert.rejects(second, /offline/);
+  for (const target of [elements.refresh, elements['task-line']]) assert.equal(target.getAttribute('aria-busy'), undefined);
 });

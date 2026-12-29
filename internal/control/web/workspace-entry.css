@@ -1,0 +1,16 @@
+#workspace-role-entry {
+  display:block;
+  width:calc(100% - 12px);
+  margin:4px 6px 10px;
+  padding:7px 8px;
+  border:1px solid var(--line, #d1d8dd);
+  border-radius:7px;
+  background-color:transparent;
+  font:inherit;
+  font-size:13px;
+  color:inherit;
+}
+#workspace-role-entry[hidden], .compact #workspace-role-entry {display:none}
+@media(max-width:900px) {
+  #workspace-role-entry {width:168px; flex:none; margin:2px 8px}
+}

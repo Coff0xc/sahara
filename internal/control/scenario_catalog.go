@@ -46,12 +46,14 @@ func (s *Server) workflowCatalog(w http.ResponseWriter, r *http.Request) {
 // The catalog advertises the supported read-only business models and their
 // task contracts. The same template names are accepted by the preview compiler.
 type scenarioTemplateEntry struct {
-	Name       string     `json:"name"`
-	Label      string     `json:"label"`
-	Version    int        `json:"version"`
-	ObjectKind string     `json:"object_kind"`
-	Tasks      []string   `json:"tasks"`
-	Roles      []job.View `json:"roles"`
+	Name       string            `json:"name"`
+	Label      string            `json:"label"`
+	Version    int               `json:"version"`
+	ObjectKind string            `json:"object_kind"`
+	Tasks      []string          `json:"tasks"`
+	Roles      []job.View        `json:"roles"`
+	Purchase   *job.PurchaseFlow `json:"purchase,omitempty"`
+	Steps      []job.ReviewStep  `json:"steps,omitempty"`
 }
 
 func (s *Server) scenarioTemplateCatalog(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +64,11 @@ func (s *Server) scenarioTemplateCatalog(w http.ResponseWriter, r *http.Request)
 	}
 	var entries []scenarioTemplateEntry
 	for _, domain := range job.Domains() {
-		entries = append(entries, scenarioTemplateEntry{Name: domain.Name, Label: domain.Title, ObjectKind: domain.Kind, Tasks: domain.Tasks[:], Version: job.EnterpriseVersion, Roles: domain.Definition("zh-CN").Roles})
+		entry := scenarioTemplateEntry{Name: domain.Name, Label: domain.Title, ObjectKind: domain.Kind, Tasks: domain.Tasks[:], Version: job.EnterpriseVersion, Roles: domain.Definition("zh-CN").Roles}
+		if domain.Name == "purchase-review" {
+			entry.Purchase, entry.Steps = job.DefaultPurchase(), job.PurchaseSteps()
+		}
+		entries = append(entries, entry)
 	}
 	api.JSON(w, 200, map[string]any{"items": entries, "permission": "preview_only"})
 }
@@ -77,6 +83,8 @@ type syntheticScenarioTemplate struct {
 	Language  string             `json:"language"`
 	Seed      uint32             `json:"seed"`
 	Calendar  *syntheticCalendar `json:"calendar,omitempty"`
+	Purchase  *job.PurchaseFlow  `json:"purchase,omitempty"`
+	Steps     []job.ReviewStep   `json:"steps,omitempty"`
 }
 
 func (t syntheticScenarioTemplate) synthesize() (scenario.Spec, error) {
@@ -84,10 +92,20 @@ func (t syntheticScenarioTemplate) synthesize() (scenario.Spec, error) {
 	if err != nil {
 		return scenario.Spec{}, err
 	}
+	if t.Name == "purchase-review" {
+		if t.Purchase == nil {
+			t.Purchase = job.DefaultPurchase()
+		}
+		if t.Steps == nil {
+			t.Steps = job.PurchaseSteps()
+		}
+	}
 	return scenario.SynthesizeEnterprise(job.EnterpriseInput{
+		Purchase: t.Purchase, Steps: t.Steps,
 		Version: job.EnterpriseVersion, Site: t.Site, Organization: "Synthetic Demo", Industry: "technology", Size: "small", Region: "local",
 		Language: t.Language, Template: t.Name, Seed: uint64(t.Seed), StartDate: t.StartDate, TimeZone: calendar.TimeZone,
-		BusinessDays: calendar.BusinessDays, ScheduleDays: calendar.ScheduleDays, SnapshotMins: calendar.SnapshotMinutes, MaxEvents: 87,
+		BusinessDays: calendar.BusinessDays, ClosedDates: calendar.ClosedDates,
+		ScheduleDays: calendar.ScheduleDays, SnapshotMins: calendar.SnapshotMinutes, MaxEvents: 87,
 		PlacementUntil: start.AddDate(0, 0, 30), Rolling: true,
 	}, t.Revision)
 }
@@ -143,6 +161,11 @@ func (s *Server) previewScenarioWorkflow(w http.ResponseWriter, r *http.Request)
 		spec, err = scenario.DecodeSpec(input.Spec)
 	}
 	if err != nil || spec.Workflow == nil {
+		var issue *job.DefinitionError
+		if input.Template != nil && errors.As(err, &issue) {
+			api.JSON(w, 422, map[string]any{"error": "validation_failed", "field": issue.Field, "reason": issue.Message})
+			return
+		}
 		api.Error(w, 422, "validation_failed")
 		return
 	}

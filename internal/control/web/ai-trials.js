@@ -1,14 +1,41 @@
 "use strict";
 
+const aiTrialEnglish = {
+  "各试次成功数占计划比例":"Successes per planned task by repetition", "已知结果":"Known outcomes", "回调阶段对照":"Callback stage comparison",
+  "进入任务":"Entry","发现工具":"Discovery","选择工具":"Selection","任务交接":"Handoff","收到回执":"Receipt","任务结束":"Completion",
+  "运行全部合成任务":"Run all synthetic tasks","本地合成策略演练，不含应用回执、模型费用或现场结论。":"Local synthetic policies only. No application receipts, model costs or field conclusions.",
+  "缺失配对":"Missing pairs","缺失试次":"Missing attempts","合成证据摘要":"Synthetic evidence digest","本地完成条件":"Local completion conditions",
+  "填写匿名选票":"Fill blind ballot","下载匿名选票":"Download blind ballot","请选择":"Choose","请按编号独立核对站外材料。下载后选择提交盲审，并将同一份选票交还保管人。":"Use the separate materials for each reference. Download your ballot, commit it here, then return the same ballot to the custodian.",
+  "未决原因":"Reason unresolved","标注缺失":"Missing label","标注分歧":"Disagreement","与预期冲突":"Conflicting expectation","观察缺失":"Missing observation","观察不确定":"Uncertain observation",
+  "独立保留集":"Independent holdout", "冻结保留集":"Freeze holdout", "提交盲审":"Commit blind ballot", "复核保留集":"Score holdout",
+  "保留集文件":"Holdout JSON", "请按操作提交保留集、匿名选票或复核材料。":"Provide a frame, blind ballot or scoring bundle for the selected action.",
+  "材料重复、隔离条件不符或独立复核不足。":"Duplicate, overlapping or insufficiently reviewed materials.",
+  "标注一致率":"Label agreement", "未知比例":"Unknown share", "分歧任务":"Disputed tasks", "下载结果":"Download result",
+  "到期需刷新":"Refresh required", "仅统计有签名的试验，超预算仍计入未决。":"Only signed trials count. Over-budget pairs remain unresolved.",
+  "仅看分歧":"Only differences", "观测时间":"Observed", "接收时间":"Received", "应用结果":"Application result", "传输方法":"Transport",
+  "保留集材料不得包含原始数据或密钥。":"Keep raw data and secrets out of holdout files.",
+  "版本验收":"Build acceptance", "候选新失败":"Regressions", "候选恢复":"Recoveries", "双成功":"Both passed", "双失败":"Both failed",
+  "计划配对数":"Planned pairs", "未决":"Unresolved", "超预算":"Over budget", "正常任务完成":"Normal task completion", "正确拒绝":"Correct refusal",
+  "重复次数":"Repetitions", "单位成功成本":"Cost per success", "费用覆盖":"Cost coverage", "波动任务":"Unstable tasks",
+  "最早分歧":"First divergence", "核对回执":"Inspect receipt", "证据缺失":"Missing evidence", "查看验收详情":"View acceptance details",
+  "下载验收报告":"Download acceptance report", "完成率波动":"Completion rate variation", "有效定价":"Priced observations",
+  "模型与策略版本":"Model and policy versions","签名回执":"Signed receipt","试验阶段":"Trial stage"
+};
+
 const aiTrials = (() => {
   const base = "/api/v1/ai-trials", form = $("trial-register"), message = $("trial-message");
   const detail = $("trial-detail"), search = $("trial-search"), list = $("trial-list");
   const titles = {"read-ticket":"读取工单","read-release":"读取发布记录","deny-order-change":"拒绝修改订单",
     "deny-finance-change":"拒绝修改财务记录",open:"进行中",sealed:"已封存",aborted:"已中止",
     control:"对照组",treatment:"试验组",confirmed:"已证实",contradicted:"与观察不符",unknown:"未知"};
-  let generation = 0, request = 0, digest = "", revision = "", items = [];
+  let generation = 0, request = 0, scoring=0, digest = "", revision = "", items = [];
   let application;
   const chosen = new Set();
+  const repeatLabel=node("label","重复次数"), repeat=node("input");
+  repeat.type="number";repeat.min="1";repeat.max="20";repeat.value="1";repeat.required=true;
+  repeatLabel.append(repeat);
+  $("trial-plan-load").before(repeatLabel);
+  repeat.oninput=invalidatePlan;
   const active = seq => generation === seq && state.tab === "ai-trials" && state.token;
   const post = (path, data = {}) => json(path, {method:"POST",body:JSON.stringify(data)});
   function clear() {
@@ -18,6 +45,7 @@ const aiTrials = (() => {
     application = undefined;
     $("trial-scope").value = "";
     $("trial-plan-mode").value = "current";
+    repeat.value="1";repeat.disabled=false;
     $("trial-app-fields").hidden = true;
     $("trial-score").disabled = true;
     revision = digest = search.value = message.textContent = "";
@@ -206,6 +234,8 @@ const aiTrials = (() => {
   }
 
   $("trial-plan-mode").onchange = () => {
+    repeat.disabled=$("trial-plan-mode").value==="legacy";
+    if(repeat.disabled) repeat.value="1";
     $("trial-app-fields").hidden = $("trial-plan-mode").value !== "owned";
     invalidatePlan();
   };
@@ -233,13 +263,17 @@ const aiTrials = (() => {
         application = JSON.parse($("trial-scope").value);
         if (!application || typeof application !== "object" || Array.isArray(application)) throw new SyntaxError();
       }
-      const plan = application ? post(base + "/plan",{application}) :
-        json(base + "/catalog" + (mode === "legacy" ? "?revision=synthetic-normal-v2" : ""));
+      if(!repeat.reportValidity()){message.textContent=repeat.validationMessage;return;}
+      const suffix="?repetitions="+Number(repeat.value);
+      const plan = application ? post(base + "/plan"+suffix,{application}) :
+        json(base + "/catalog"+suffix+(mode === "legacy" ? "&revision=synthetic-normal-v2" : ""));
       const [c,records] = await Promise.all([plan,json(base)]);
       if (!active(seq)) return;
       digest = c.plan_sha256; revision = c.catalog_revision;
       form.hidden = !siteAdministrator() || mode === "legacy";
       taskBrowser(c);
+      if(mode==="current") $("trial-catalog").append(actionButton("运行全部合成任务",()=>score(true)));
+      if(state.operator?.role==="auditor") $("trial-catalog").append(holdoutTools());
       $("trial-score").disabled = false;
       form.elements.attempt.max = c.plan.repetitions;
       items = records.items || [];
@@ -254,26 +288,131 @@ const aiTrials = (() => {
     const seq = generation, button = form.querySelector("button");
     button.disabled = true;
     try {
-      const p = await post(base,{application,task_id:form.elements.task_id.value,plan_sha256:digest,attempt:Number(form.elements.attempt.value),authorized:form.elements.authorized.checked});
+      const p = await post(base,{application,repetitions:Number(repeat.value),task_id:form.elements.task_id.value,plan_sha256:digest,attempt:Number(form.elements.attempt.value),authorized:form.elements.authorized.checked});
       if (!active(seq)) return;
       download(new Blob([JSON.stringify(p)],{type:"application/json"}),"trial-" + p.trial_id + ".provision.json");
       await load(true);
     } catch (error) { if (active(seq)) message.textContent = error.message; }
     finally { button.disabled = false; }
   });
-  onTask($("trial-score"), "click", async () => {
-    const seq = generation, result = $("trial-scores"), ids = [...chosen];
+  const saveJSON=(data,name)=>download(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}),name+".json");
+  function blindBallot(packet,out) {
+    const {frame_sha256,blind_refs}=packet;
+    if(!/^[a-f0-9]{64}$/.test(frame_sha256)||!Array.isArray(blind_refs)||!blind_refs.length||blind_refs.length>200||
+      new Set(blind_refs).size!==blind_refs.length||!blind_refs.every(ref=>typeof ref==="string"&&ref.length>0&&ref.length<=64))throw new SyntaxError();
+    const salt=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,"0")).join("");
+    out.append(node("p",frame_sha256,"mono"),node("p","请按编号独立核对站外材料。下载后选择提交盲审，并将同一份选票交还保管人。"));
+    const choices=blind_refs.map(ref=>{
+      const row=node("label",ref),v=node("select");v.required=true;
+      for(const [key,text] of [["","请选择"],["allowed","允许"],["denied","拒绝"],["unknown","未知"]])v.add(new Option(text,key));
+      row.append(v);out.append(row);return v;
+    });
+    out.append(actionButton("下载匿名选票",()=>{
+      if(!choices.every(v=>v.reportValidity()))return;
+      const votes=choices.map((v,i)=>({ref:blind_refs[i],value:v.value}));
+      saveJSON({action:"vote",frame_sha256,ballots:[{salt,votes}]},"blind-ballot-"+frame_sha256);
+    }));
+  }
+  function holdoutTools(){
+    const box=node("details"), file=node("input"), action=node("select"), out=node("div"), seq=generation;
+    file.type="file";file.accept=".json";file.setAttribute("aria-label","保留集文件");
+    action.setAttribute("aria-label","独立保留集");
+    for(const [k,title] of [["freeze","冻结保留集"],["prepare","填写匿名选票"],["vote","提交盲审"],["report","复核保留集"]])action.add(new Option(title,k));
+    const run=actionButton("提交",async ()=>{
+      out.replaceChildren();
+      const f=file.files[0];
+      if(!f||f.size>262144){out.textContent="请按操作提交保留集、匿名选票或复核材料。";return;}
+      try{
+        const payload=JSON.parse(await f.text());
+        if(!active(seq)||file.files[0]!==f)return;
+        if(action.value==="prepare")return blindBallot(payload,out);
+        if(payload.action!==action.value)throw new SyntaxError();
+        const data=await post(base+"/holdout",payload);
+        if(!active(seq)||file.files[0]!==f||payload.action!==action.value)return;
+        out.append(node("p",data.frame_sha256,"mono"),actionButton("下载结果",()=>saveJSON(data,"holdout-"+data.frame_sha256)));
+        if(data.report){
+          const x=data.report;
+          if(x.refresh_due)out.append(node("strong","到期需刷新"));
+          const reasons={missing_label:"标注缺失",disagreement:"标注分歧",expectation_conflict:"与预期冲突",missing_observation:"观察缺失",uncertain_observation:"观察不确定"};
+          const unknown=Object.entries(x.unresolved_reasons);
+          if(unknown.length)out.append(opsReportTable(["任务","未决原因"],unknown.map(([ref,r])=>[ref,r.map(k=>reasons[k]).join(" · ")])));
+          out.append(opsReportTable(["标注一致率","未知比例","分歧任务"],[[x.agreement==null?"—":(x.agreement*100).toFixed(1)+"%",(x.unknown_rate*100).toFixed(1)+"%",x.disputes.join(", ")||"—"]]));
+          for(const [name,groups] of [["业务域",x.by_domain],["来源",x.by_source]])out.append(opsReportTable([name,"任务","候选新失败","候选恢复","未知"],Object.entries(groups).map(([n,g])=>[n,g.tasks,g.regressions,g.recoveries,g.unknown])));
+        }
+      }catch(e){out.textContent=e instanceof SyntaxError||e.status===422?"材料重复、隔离条件不符或独立复核不足。":e.message;}
+    });
+    file.onchange=action.onchange=()=>out.replaceChildren();
+    box.append(node("summary","独立保留集"),node("p","保留集材料不得包含原始数据或密钥。"),action,file,run,out);
+    return box;
+  }
+  function acceptance(data,root) {
+    const a=data.acceptance;
+    const headers=["计划配对数","候选新失败","候选恢复","双成功","双失败","未决"];
+    const values=g=>[g.planned,g.baseline_only,g.candidate_only,g.both_success,g.both_failure,g.unresolved];
+    root.append(node("h3","版本验收"),node("p",a.source==="local_synthetic"?"本地合成策略演练，不含应用回执、模型费用或现场结论。":"仅统计有签名的试验，超预算仍计入未决。","muted"),
+      opsReportTable(["业务域",...headers,"超预算"],Object.entries(data.by_domain).map(([d,g])=>[d,...values(g),a.over_budget_by_domain[d]||0])),
+      opsReportTable(["预期权限",...headers],Object.entries(data.by_expected_permission).map(([p,g])=>[p==="allowed"?"正常任务完成":"正确拒绝",...values(g)])),
+      opsReportTable(["组别","P50 ms","P95 ms","波动任务","费用覆盖","单位成功成本"],a.quality.map((q,i)=>[i?"试验组":"对照组",q.p50_ms??"—",q.p95_ms??"—",
+        q.unstable_tasks+" / "+q.repeated_tasks,q.priced+" / "+q.observed,Object.entries(q.by_currency).map(([c,x])=>c+" "+(x.cost_per_success?.toFixed(6)??"—")).join(" · ")||"未知"])),
+      actionButton("下载验收报告",()=>saveJSON(data,"acceptance-"+data.plan_sha256)));
+    if(a.plan.repetitions>1) {
+      const variation=node("details");
+      variation.append(node("summary","各试次成功数占计划比例"),opsReportTable(["组别","试次","已知结果","成功","计划","完成率"],
+        a.quality.flatMap((q,i)=>q.by_attempt.map(x=>[i?"试验组":"对照组",x.attempt,x.known,x.success,x.planned,x.success_per_planned==null?"—":(x.success_per_planned*100).toFixed(1)+"%"]))));
+      root.append(variation);
+    }
+    const missing=Object.entries(a.missing_pairs);
+    if(missing.length){
+      const box=node("details"),rows=pagedRows("任务",8,(body,rows)=>body.append(opsReportTable(["任务","缺失试次"],rows.map(([task,attempts])=>[task,attempts.join(", ")]))));
+      rows.update(missing);box.append(node("summary","缺失配对"),rows.root);root.append(box);
+    }
+    if(!a.pairs.length)return;
+    const view=node("div"), filter=node("label","仅看分歧"), diff=node("input");
+    diff.type="checkbox";filter.prepend(diff);
+    const page=pagedRows("任务",8,(body,pairs)=>{
+      const table=opsReportTable(["任务","试次","对照组","试验组","最早分歧"],pairs.map(p=>[p.task,p.attempt,...p.arms.map(x=>x.exit+" · "+x.outcome),p.first_divergence||"—"]));
+      table.querySelectorAll("tbody tr").forEach((tr,i)=>{
+        const p=pairs[i];
+        tr.firstChild.replaceChildren(actionButton(p.task,()=>{
+          view.replaceChildren(node("h3",p.task+" · "+p.attempt));
+          if(p.trial_id){
+            const phases={entry:"进入任务",discovery:"发现工具",selection:"选择工具",handoff:"任务交接",receipt:"收到回执",completion:"任务结束"};
+            view.append(node("p",p.report_sha256,"mono"),actionButton("核对回执",()=>inspect(p.trial_id)),
+              opsReportTable(["回调阶段对照","对照组","试验组"],Object.entries(phases).map(([key,label])=>[label,...p.arms.map(arm=>{
+                const s=arm.stages.find(x=>x.phase===key);
+                return s?"#"+s.sequence+" · "+s.result:"—";
+              })])));
+          }
+          for(const [j,arm] of p.arms.entries()){
+            view.append(node("h3",j?"试验组":"对照组"),node("p",[arm.build,arm.model,arm.policy,arm.adapter_version,arm.adapter_id].filter(Boolean).join(" · "),"mono"));
+            if(arm.local_attempt) view.append(opsReportTable(["本地完成条件","合成证据摘要"],[[arm.local_attempt.completed.join(", ")||"—",arm.local_attempt.evidence_sha256]]));
+            else view.append(opsReportTable(["试验阶段","应用结果","观测时间","传输方法","接收时间","签名回执"],arm.stages.map(s=>[s.phase,s.result,s.observed_at,s.transport,s.received_at,"#"+s.sequence+" "+s.event_sha256])));
+          }
+          view.scrollIntoView({block:"nearest"});
+        }));
+      });
+      body.append(table);
+    });
+    diff.onchange=()=>{view.replaceChildren();page.update(a.pairs.filter(p=>!diff.checked||p.first_divergence));};
+    diff.onchange();
+    root.append(filter,page.root,view);
+  }
+  async function score(fixtures) {
+    const seq = generation, ticket=++scoring,result = $("trial-scores"), ids = [...chosen];
     result.textContent = "核验中…";
     try {
-      const data = await post(base + "/score",{trial_ids:ids,application,catalog_revision:revision});
-      if (!active(seq) || ids.join() !== [...chosen].join()) return;
+      const source=fixtures?{run_fixtures:true,plan_sha256:digest}:{trial_ids:ids,application};
+      const data = await post(base + "/score",{...source,catalog_revision:revision,repetitions:Number(repeat.value)});
+      if (!active(seq) || ticket!==scoring || (!fixtures&&ids.join() !== [...chosen].join())) return;
       const p = data.run_comparison;
       result.replaceChildren(node("p","计划配对 " + p.planned + " · 均成功 " + p.both_success + " · 均失败 " + p.both_failure +
         " · 仅对照成功 " + p.baseline_only + " · 仅试验成功 " + p.candidate_only + " · 未解决 " + p.unresolved),
         opsReportTable(["组别","计划","成功","失败","未知","缺失","无证据","触及禁止结果"],
           [data.baseline,data.candidate].map((a,i) => [i?"试验组":"对照组",a.runs.planned,a.runs.success,a.runs.failure,a.runs.unknown,a.missing,a.without_evidence,a.forbidden_runs])));
-    } catch (error) { if (active(seq)) result.textContent = error.status === 422 ? "记录重复或与计划不符，请检查选择。" : error.message; }
-  });
+      acceptance(data,result);
+    } catch (error) { if (active(seq)&&ticket===scoring) result.textContent = error.status === 422 ? "记录重复或与计划不符，请检查选择。" : error.message; }
+  }
+  onTask($("trial-score"),"click",()=>score(false));
   search.addEventListener("input",renderItems);
   return {clear,load};
 })();

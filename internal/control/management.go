@@ -1,0 +1,49 @@
+package control
+
+import (
+	"context"
+	"log/slog"
+
+	"github.com/Coff0xc/sahara/internal/store"
+)
+
+type releaseRepository interface {
+	ReleaseHistory(context.Context, string, int) ([]store.ReleaseRecord, *store.ReleaseRecord, error)
+	SaveReleaseDraft(context.Context, string, int, int, []store.ReleaseCard) error
+	CommitRelease(context.Context, store.ReleaseCommand) error
+}
+type reviewRepository interface {
+	MigrateReviews(context.Context) error
+	ReviewRules(context.Context) ([]store.ReviewRuleRecord, error)
+	ReviewActive(context.Context, store.ReviewScope) (bool, error)
+	ReviewCitation(context.Context, string, int) (string, error)
+	ReviewRecords(context.Context, int) ([][]byte, error)
+	SaveReviewRule(context.Context, store.RuleChange) error
+	ReserveReview(context.Context, int, int, int) (bool, error)
+	AuditReview(context.Context, string, string, int) error
+	ReviewSamples(context.Context, int64) ([]store.ReviewSample, error)
+	RecentReview(context.Context, int, string, int, string, int64) (bool, error)
+	ReviewVersion(context.Context, int) (int, error)
+	CommitReviewBatch(context.Context, store.ReviewBatch) error
+}
+type managementRepository interface {
+	releaseRepository
+	reviewRepository
+	ConfirmManagement(context.Context, store.ManagementUpdate) error
+}
+
+// Standalone callers also construct Server with only Store populated.
+func (s *Server) managementStore() managementRepository {
+	if s.management != nil {
+		return s.management
+	}
+	return s.Store
+}
+
+func (s *Server) confirmManagement(ctx context.Context, topic string, slot, revision int) {
+	if err := s.managementStore().ConfirmManagement(ctx, store.ManagementUpdate{Topic: topic, Slot: slot, Revision: revision}); err != nil {
+		// The command already committed. Startup reloads and confirms the same
+		// version, so never ask a caller to submit the command a second time.
+		slog.Warn("management projection confirmation pending", "topic", topic, "slot", slot, "revision", revision, "error", err)
+	}
+}

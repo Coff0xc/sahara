@@ -223,6 +223,22 @@ function syncScenarioSource() {
   $("scenario-generator").hidden = $("scenario-template-help").hidden = custom;
   for (const field of $("scenario-generator").querySelectorAll("input,select")) field.disabled = custom;
   $("scenario-custom").hidden = $("scenario-spec").disabled = !custom;
+  let graph=$("scenario-graph");
+  if(!graph){
+    graph=node("details");graph.id="scenario-graph";
+    $("scenario-generator").after(graph);
+  }
+  graph.hidden=!item||item.name==="device-handoff";
+  if(graph.hidden){graph.dataset.source="";graph.replaceChildren();return;}
+  if(graph.dataset.source===item.name)return;
+  graph.dataset.source=item.name;
+  const field=node("textarea");field.id="scenario-steps";field.rows=9;field.maxLength=8192;field.spellcheck=false;
+  field.value=JSON.stringify({purchase:item.purchase,steps:item.steps||[]},null,2);
+  const t=(zh,en)=>document.documentElement.lang.startsWith("en")?en:zh;
+  field.setAttribute("aria-label",t("依赖与修订","Dependencies & revisions"));
+  graph.replaceChildren(node("summary",t("只读流程与修订条件","Read-only steps and revision windows")),
+    node("p",t("按上游顺序声明 id、role、operation。after 引用前置步骤，when 限定业务状态，from_revision 和 through_revision 限定可见修订。步骤只解释可见性，不授予业务权限。","Declare id, role and operation in dependency order. Use after for prerequisites, when for states and from_revision / through_revision for visibility. These steps grant no permissions."),"capability-note"),
+    node("p",t("except_revisions 例外修订数组可排除特定版本。采购还可用 allowed_outcomes 限定 ready、on_hold、withdrawn 或 closed。","Use except_revisions to exclude individual versions. Purchase steps can restrict allowed_outcomes to ready, on_hold, withdrawn or closed."),"capability-note"),field);
 }
 
 function renderScenarioCalendar(days, input) {
@@ -241,7 +257,8 @@ function renderScenarioCalendar(days, input) {
   const eventSelect=node("select"), eventLabel=node("label","业务变更（当地时间）","filter-label");
   daySelect.id="scenario-calendar-date";
   eventSelect.id="scenario-calendar-event";
-  days.forEach((day,i)=>daySelect.append(new Option(day.date+(day.points.length?"":" · 休息日"),String(i))));
+  const closedLabel=document.documentElement.lang.startsWith("en")?" · Closed":" · 停业日";
+  days.forEach((day,i)=>daySelect.append(new Option(day.date+(day.closed?closedLabel:day.points.length?"":" · 休息日"),String(i))));
   dayLabel.append(daySelect);
   eventLabel.append(eventSelect);
   const controls=node("div",undefined,"workflow-badges");
@@ -279,6 +296,21 @@ function renderScenarioCalendar(days, input) {
         node("strong",status),node("small",view.revision?(device?"检修单 "+view.edition:"第 "+view.edition+" 版")+" · 修订 "+view.revision:"暂无修订"),
         node("small",view.snapshot.replace("T"," ").replace("Z"," UTC")));
       if (typeof view.preview_allowed === "boolean") card.append(node("small",view.preview_allowed?(key==="mcp"?"可凭有效引用读取回执":"可只读复核"):"此刻不可复核"));
+      const t=(zh,en)=>document.documentElement.lang.startsWith("en")?en:zh;
+      if(view.purchase){
+        const p=view.purchase;
+        const reviews={ready:"可复核",withdrawn:"已撤回",closed:"已关闭",on_hold:"暂缓"};
+        card.append(node("small",p.number+" · "+p.warehouse+" · "+t(labels[p.approval]||p.approval,p.approval)),
+          node("small",t("预算预留 ","Budget reserved ")+p.reserved_cny+" / "+p.budget_cny+" CNY · "+t("分配 ","Allocated ")+p.allocated_units+" / "+p.units),
+          node("small",t("预计回执 ","Expected review ")+t(reviews[p.review]||p.review,p.review)));
+      }
+      if(view.steps?.length){
+        const details=node("details");
+        details.append(node("summary",t("可见步骤 ","Visible steps ")+view.steps.filter(s=>s.reason==="visible").length+" / "+view.steps.length));
+        const reasons={visible:"可见",outside_revision:"修订超出范围",excluded_revision:"已排除该修订",outcome:"复核结果不符",state:"业务状态不符",preview_denied:"预览条件不符",receipt_denied:"无回执权限"};
+        for(const s of view.steps)details.append(node("small",s.id+" · "+t(reasons[s.reason]||s.reason.replace("dependency:","缺少前置 "),s.reason)));
+        card.append(details);
+      }
       if (view.inventory_access) {
         const access = view.inventory_access;
         card.append(node("small", `清单授权 · 元数据 ${access.read_metadata ? "允许" : "拒绝"} · 复核 ${access.preview_object ? "允许" : "拒绝"} · 回执 ${access.review_receipt ? "允许" : "拒绝"}`),
@@ -319,6 +351,46 @@ async function scenarioTask(task) {
     if (scenarioCurrent(generation)) {
       $("scenario-manager").inert = false;
       scenarioMessage(error.message, true);
+      const issue=error.message.match(/enterprise\.input\.steps\[(\d+)\]/);
+      const field=$("scenario-steps");
+      if(issue&&field){
+        const steps=JSON.parse(field.value).steps,step=steps[+issue[1]];
+        const graph=$("scenario-graph");
+        if(step){
+          graph.open=true;
+          const template=error.scenarioTemplate;
+          if(!template)return;
+          // Reduce the failing step to the earlier declarations it needs.
+          // Keep missing/forward references missing, and prior duplicates.
+          const required=new Set([step.id]),subset=[];
+          for(let i=+issue[1];i>=0;i--){
+            const candidate=steps[i];
+            if(required.has(candidate.id)){
+              subset.unshift(candidate);
+              for(const id of candidate.after||[])required.add(id);
+            }
+          }
+          const minimal=JSON.stringify({template:{...template,steps:subset}},null,2);
+          const example=node("details");example.id="scenario-conflict";
+          const label=(zh,en)=>document.documentElement.lang.startsWith("en")?en:zh;
+          const output=node("small");
+          const retry=actionButton(label("复现此冲突","Reproduce conflict"),async()=>{
+            retry.disabled=true;
+            try{
+              await json("/api/v1/scenario-workflow-preview",{method:"POST",body:minimal});
+              output.textContent=label("缩减输入未复现冲突，请查看原始声明。","Reduced input did not reproduce the conflict. Check the original declarations.");
+            }catch(err){output.textContent=err.message;}
+            finally{retry.disabled=false;}
+          });
+          retry.id="scenario-reproduce";
+          example.append(node("summary",label("冲突与必要依赖","Conflict and prerequisites")),node("pre",minimal),retry,output);
+          $("scenario-conflict")?.remove();
+          graph.append(example);
+          field.focus();
+          const token=JSON.stringify(step.id),at=field.value.indexOf(token);
+          if(at>=0)field.setSelectionRange(at,at+token.length);
+        }
+      }
     }
   } finally {
     if (scenarioCurrent(generation)) {
@@ -330,6 +402,7 @@ async function scenarioTask(task) {
 }
 
 async function previewScenario(generation) {
+  $("scenario-conflict")?.remove();
   resetScenarioPreview();
   const source = $("scenario-source").value;
   let spec = "", body;
@@ -348,13 +421,37 @@ async function previewScenario(generation) {
     const date=$("scenario-start").value;
     const day=["sun","mon","tue","wed","thu","fri","sat"][new Date(date+"T00:00:00Z").getUTCDay()];
     if (!workdays.includes(day)) throw new Error("起始日不在所选工作日中，请调整日期或星期。");
-    body = JSON.stringify({template:{name:source, site:$("scenario-site").value.trim(),
+    const closed=$("scenario-closed-dates").value.trim().split(/[,，\s]+/).filter(Boolean);
+    const end=new Date(date+"T00:00:00Z");
+    end.setUTCDate(end.getUTCDate()+30);
+    if (closed.length>64 || new Set(closed).size!==closed.length || closed.some(d=>{
+      const instant=new Date(d+"T00:00:00Z");
+      return !/^\d{4}-\d{2}-\d{2}$/.test(d) || !Number.isFinite(instant.getTime()) ||
+        instant.toISOString().slice(0,10)!==d || d<=date || instant>=end;
+    })) throw new Error(document.documentElement.lang.startsWith("en")
+      ?"Enter unique local dates (YYYY-MM-DD) within the 30-day window, excluding the start date."
+      :"停业日须为不重复的当地日期（YYYY-MM-DD），限起始日之后的 29 天内。");
+    let graph={};
+    if(!$("scenario-graph").hidden){
+      try {
+        const raw=$("scenario-steps").value;
+        const parsed=JSON.parse(raw);
+        if(!Array.isArray(parsed.steps)||Object.keys(parsed).some(k=>!["purchase","steps"].includes(k)))throw new Error();
+        graph=parsed;
+      }catch{
+        throw new Error(document.documentElement.lang.startsWith("en")?"Expected a steps array and optional purchase object.":"请提供步骤数组 steps，可选填采购参数 purchase。");
+      }
+    }
+    body = JSON.stringify({template:{...graph,name:source, site:$("scenario-site").value.trim(),
       revision:Number($("scenario-new-revision").value), start_date:date,
       calendar:{time_zone:$("scenario-zone").value,business_days:workdays,
+        ...(closed.length?{closed_dates:closed}:{}),
         schedule_days:Number($("scenario-days").value),snapshot_minutes:Number($("scenario-interval").value)},
       language:$("scenario-language").value, seed:Number($("scenario-seed").value)}});
   }
-  const data = await json("/api/v1/scenario-workflow-preview", {method:"POST",body});
+  let data;
+  try{data=await json("/api/v1/scenario-workflow-preview", {method:"POST",body});}
+  catch(error){if(!spec)error.scenarioTemplate=JSON.parse(body).template;throw error;}
   if (!scenarioCurrent(generation)) return;
   if (data.placement_window_valid !== true) throw new Error("投放到期时间须在未来 365 天内，请调整模板起始日或合成规格中的到期时间。");
   if (!spec) spec = JSON.stringify(data.spec);
@@ -556,6 +653,7 @@ function renderScenarioImpact(root, result) {
       [l("交接","Handoffs"),p.published?"HTTP → SSH "+flag(p.http_to_ssh)+" · SSH → MCP "+flag(p.ssh_to_mcp):unknown],
       [l("模板","Template"),c?.template && c.language?c.template+" · "+c.language:unknown],
       [l("当地排班","Local calendar"),c?.start_date && c.time_zone && Array.isArray(c.business_days)?c.start_date+" · "+c.time_zone+" · "+c.business_days.join(" "):unknown],
+      [l("停业日","Closed dates"),c?.closed_dates?.join(", ") || "—"],
       [l("推演","Projection"),c?.schedule_days && typeof c.rolling==="boolean"?c.schedule_days+l(" 天预生成"," days frozen")+" · "+(c.rolling?l("滚动","Rolling"):l("固定","Fixed")):unknown],
       [l("历史截止","History end"),stamp(c?.history_end)],
       [l("投放截止","Placement end"),stamp(c?.placement_until)],

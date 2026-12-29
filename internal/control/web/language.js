@@ -6,6 +6,7 @@
 const uiLanguage = (() => {
   const html=document.documentElement;
   const saved=new WeakMap();
+  const sleeping="#workspace[hidden], .tab-panel[hidden]";
   const attrs=["title","aria-label","placeholder","aria-valuetext","alt"];
   const skip='[translate="no"],script,style,noscript,textarea,pre,code,kbd,[contenteditable],.evidence-content,#replay-screen,#source-address,#agent-evidence,#workflow-raw';
   const controls=[$("login-language"),$("console-language")];
@@ -74,10 +75,10 @@ const uiLanguage = (() => {
   function render(target){
     if(!target.isConnected)return;
     const element=target.nodeType===3?target.parentElement:target;
-    if(!element||element.nodeType!==1||element.closest(skip))return;
+    if(!element||element.nodeType!==1||element.closest(skip)||(language==="en"&&element.closest(sleeping)))return;
     function walk(n){
       if(n.nodeType===3){localize(n,"text",n.data);return;}
-      if(n.nodeType!==1||n.matches(skip))return;
+      if(n.nodeType!==1||n.matches(skip)||(language==="en"&&n.matches(sleeping)))return;
       for(const key of attrs)if(n.hasAttribute(key))localize(n,key,n.getAttribute(key));
       for(const c of n.childNodes)walk(c);
     }
@@ -88,12 +89,17 @@ const uiLanguage = (() => {
       if(m.type==="childList"){
         for(const child of m.addedNodes)render(child);
       }else if(m.type==="attributes"){
+        if(m.attributeName==="hidden"){
+          if(!m.target.hidden && m.target.matches("#workspace, .tab-panel"))render(m.target);
+          continue;
+        }
         if(m.target.hasAttribute(m.attributeName)&&!m.target.closest(skip))localize(m.target,m.attributeName,m.target.getAttribute(m.attributeName));
       }else render(m.target);
     }
   });
   function apply(lang,remember=false){
     observer.disconnect();
+    const restore=language==="en";
     language=lang==="en"?"en":"zh-CN";
     const en=language==="en";
     html.lang=language;
@@ -128,9 +134,13 @@ const uiLanguage = (() => {
       caption.textContent=en?shortNames[button.getAttribute("aria-controls").slice(4)]||caption.dataset.zh:caption.dataset.zh;
     }
     window.dispatchEvent(new CustomEvent("sahara:language",{detail:language}));
-    render(document.body);
-    render(document.querySelector("title"));
-    if(en)observer.observe(html,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:attrs});
+    // The source document is already Chinese. Translate an English panel on
+    // first reveal, but restore all prior translations when switching back.
+    if(en||restore){
+      render(document.body);
+      render(document.querySelector("title"));
+    }
+    if(en)observer.observe(html,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:[...attrs,"hidden"]});
     syncWorkspaceNavigation();
   }
   for(const btn of controls)btn.onclick=()=>apply(language==="en"?"zh-CN":"en",true);
