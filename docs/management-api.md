@@ -1,6 +1,6 @@
 # 控制端管理与内部 API（当前实现）
 
-本文依据当前 Go 路由与 handler 整理控制端接口，版本基线为 `2.14.0-dev`。路由注册见 internal/control/server.go。额外路由实现在 source_rules.go、ssh_lifecycle.go、operations.go、aidecoy.go、scenario_deployments.go。请求字段和响应语义以当前源码为准，不构成长期兼容承诺。
+本文依据当前 Go 路由与 handler 整理控制端接口，版本基线为 `3.0.0`。路由注册见 internal/control/server.go。额外路由实现在 source_rules.go、ssh_lifecycle.go、operations.go、aidecoy.go、scenario_deployments.go。请求字段和响应语义以当前源码为准，不构成长期兼容承诺。
 
 控制库 23 新增案件分派、分派历史和原始证据审批。管理台现支持[场景预览、发布、分配、撤销与清理](scenario-management.zh-CN.md)。中心登记期望版本，实际应用仍需按节点报告与业务操作核对。
 

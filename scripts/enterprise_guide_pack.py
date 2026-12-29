@@ -27,15 +27,15 @@ WORKLIST = "docs/enterprise-honeynet-worklist.json"
 # the official source inventory. Only the public notice is allowed in evidence.
 TRACKED = {
     "docs/agent-pilot/README.md": (
-        "49df3d48ff4a82515f7a79fec7e63722c20636924f1a52c0459fa81fa4b8f368"
+        "ae1aeac354bd120250686d662da41ab2b65f746a6189165f9fbbd9c6d520f4de"
     ),
     "docs/evidence/README.md": "9c25f1956f759af7b0921d5ea9e51662c3ac24e1bd72ea96e7ef085422831dd8",
-    "deploy/admin-https.md": "b2f0c8f98d663ca6b42a71fb9fe52766e6e2eefff50cd63b8108844f8d464784",
+    "deploy/admin-https.md": "18c78ae8c752e8cc8a6bbfc08bca438cc219ced2a169d315d8d02338da3444a9",
     "deploy/node-egress.md": "0e12f7f35af71286c9f8a90e5e2f6f2ba9e14b19a84be8639d86ba3e5f605d03",
-    "compose.yaml": "e836086294e45882f2421acca02ee81f4914c2eaa07df972bf17cf8a67ef3fd1",
-    "deploy/compose.node.yaml": "b50e45f288c07792757bfe9c40f34278aeb7322caa7efd221c294ccad8b28b41",
-    "deploy/compose.hub.yaml": "5adb1e87f1480bd29ea58acdd0121b1dda164d21ae946f96d09cff596dcb4b80",
-    "deploy/compose.standalone.yaml": "e205fc293ee363e335bf446b4eb50b325ca7e93da81ed965a68db3549d34ced8",
+    "compose.yaml": "3ad4bfdc7cd17cac15ec8ad7c45696e3430ba559e94b4b7b2ebd0b4d881c1f94",
+    "deploy/compose.node.yaml": "68a812a253174a0039189f9d17341911fbf37466934a1f91cd23344ed53eee4b",
+    "deploy/compose.hub.yaml": "9d899d1f2ca337ee47edc3ebd22a5360ed436488aee316c2af10d81967afa855",
+    "deploy/compose.standalone.yaml": "cd71f70144b2731d3e8e475b9d6a6c9da0eddb33b7fb1d30e55c20abc149f13c",
     "CONTRIBUTING.md": "15b33a0e880fbb4c37b8a34fead0f5657416b267ae2644b889629c2e9ef32b88",
     "eval/README.md": "19553f724e5037b4d08be60fd11be9c0275846631df3d330cc2382df90087db7",
     "eval/agent-lab/README.md": "ad7f9c424dd9d835024f02cd5d091c9ed463bc798a9617476a812efc28a3d009",
@@ -319,9 +319,12 @@ def reviewed_documents(base):
     # The frozen lab capture predates the release tag and proxy changes.
     if base == "5a5703b58c586907a03e85a19c74c5fb8fd3ec10":
         return TRACKED | {
+            "compose.yaml": "e836086294e45882f2421acca02ee81f4914c2eaa07df972bf17cf8a67ef3fd1",
             "deploy/admin-https.md": "7bc4da9fd24f75365e07b7b39db96c523d0383feab2e6972c5448e49ad14e778",
             "deploy/compose.hub.yaml": "d2f2c9c3b56945ca346ae2637495c054fdb558ab73e968530c61264a81ec81ea",
+            "deploy/compose.node.yaml": "b50e45f288c07792757bfe9c40f34278aeb7322caa7efd221c294ccad8b28b41",
             "deploy/compose.standalone.yaml": "18d04256ab66baa10959462db757013c3ceb5d2eddce75fc2d4dcc02c52a2c91",
+            "docs/agent-pilot/README.md": "49df3d48ff4a82515f7a79fec7e63722c20636924f1a52c0459fa81fa4b8f368",
         }
     return TRACKED
 

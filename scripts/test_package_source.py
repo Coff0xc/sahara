@@ -31,6 +31,19 @@ GIT = shutil.which("git")
 
 
 class ReleaseReadmeTests(unittest.TestCase):
+    def test_release_notes_use_exact_version_and_exclude_adjacent_entries(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root)
+            path = source / "CHANGELOG.md"
+            entry = "## [3.0.0] - 2026-12-29\n\n### Added\n\n调查回放\n"
+            path.write_text("# Changelog\n## [Unreleased]\nNext\n" + entry + "## [2.10.1]\nOld\n", encoding="utf-8")
+            self.assertEqual(release.release_changes(source, "3.0.0"), "### Added\n\n调查回放")
+            self.assertEqual(release.release_changes(source, "3.1.0-dev"), "Next")
+            for content in ("", "## [3.0.0]\n", entry + entry, "## [3.0.01]\nOther\n"):
+                path.write_text("# Changelog\n" + content, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "changelog entry"):
+                    release.release_changes(source, "3.0.0")
+
     def test_backup_schema_ceiling_must_match_built_candidate(self):
         identity = {"version": "2.14.0-dev", "control_schema": 23}
         with tempfile.TemporaryDirectory() as root:
@@ -103,7 +116,8 @@ class ReleaseAssetTests(unittest.TestCase):
         self.info = {"GoVersion": "go1.26.0"}
         self.builds = {k: (self.stage / v, self.info) for k, v in self.programs.items()}
         self.helpers = {k: (self.stage / v, self.info) for k, v in self.helper_names.items()}
-        notes = release.release_notes(self.revision, self.metadata, self.image)
+        notes = release.release_notes(self.revision, self.metadata, self.image, "### Added\n\nInvestigation replay")
+        self.assertIn("### Added\n\nInvestigation replay", notes)
         (self.stage / "release-notes.md").write_bytes(notes.encode())
 
     def finish(self):
@@ -330,6 +344,8 @@ class PackageSourceTests(unittest.TestCase):
             self.assertNotIn("eval/agent-lab/results/private.jsonl", names)
             self.assertNotIn("docs/evidence/operations.json", names)
             for name in ("LEGAL.md", "SECURITY.md", "docs/status-template-v2/editor.html",
+                         *packager.SHOWCASE_FILES, "eval/agent-lab/main.go",
+                         "docs/datasheet.md", "docs/datasheet.zh-CN.md",
                          *packager.SWARM_EXAMPLES, *packager.SWARM_RESULTS,
                          "docs/enterprise-honeynet-worklist.json",
                          "docs/enterprise-lab/r7-registration.json", "docs/enterprise-lab/regional-rehearsal.ndjson",

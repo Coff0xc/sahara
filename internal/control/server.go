@@ -36,7 +36,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/traffic"
 )
 
-const Version = "2.14.0-dev"
+const Version = "3.0.0"
 
 var ErrAlreadyServed = errors.New("control server has already been served")
 

@@ -1,93 +1,148 @@
 <p align="center">
-  <img src="internal/control/web/mark.svg" alt="" width="64">
+  <img src="internal/control/web/mark.svg" width="68" alt="">
 </p>
 
 <h1 align="center">Sahara · 撒哈拉</h1>
 
-<p align="center"><strong>编排蜜罐群，追踪跨协议任务，离线核验证据。</strong></p>
+<p align="center"><strong>跨协议蜜罐平台 · 从一次告警还原整条任务链</strong></p>
 
 <p align="center">
-  <a href="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml"><img alt="CI" src="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml/badge.svg"></a>
-  <a href="go.mod"><img alt="Go 1.27.5" src="https://img.shields.io/badge/Go-1.27.5-137768"></a>
-  <a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-c94b21"></a>
-  <a href="https://github.com/Coff0xc/sahara/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Coff0xc/sahara?style=flat&amp;color=e99b4a"></a>
+  <a href="https://github.com/Coff0xc/sahara/releases/tag/v3.0.0"><img src="https://img.shields.io/badge/Sahara-v3.0.0-F34D18" alt="Sahara v3.0.0"></a>
+  <a href="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml"><img src="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml/badge.svg?branch=main" alt="CI"></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.5-087768" alt="Go 1.27.5"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-223448" alt="AGPL-3.0"></a>
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <strong>简体中文</strong> &nbsp; / &nbsp;
-  <a href="docs/showcase/sahara-tour.mp4"><strong>▶ 27 秒演示</strong></a> &nbsp;·&nbsp;
-  <a href="#快速开始">快速开始</a> &nbsp;·&nbsp;
-  <a href="#架构与数据流">架构图</a> &nbsp;·&nbsp;
-  <a href="docs/README.zh-CN.md">文档</a>
+  <a href="README.md">English</a> · <strong>简体中文</strong> &nbsp; | &nbsp;
+  <a href="#poc">试点演练</a> ·
+  <a href="#features">产品功能</a> ·
+  <a href="#design">产品架构</a> ·
+  <a href="#deploy">部署</a> ·
+  <a href="docs/datasheet.zh-CN.md">产品数据表</a> ·
+  <a href="CHANGELOG.md">更新日志</a>
 </p>
 
-**Sahara 是一个可以自托管的开源蜜罐平台。** 你可以搭建一套虚拟企业环境，让来访者在网页、SSH 终端和 MCP 工具之间完成任务。随后，沿着工单和回执逐步还原操作过程，研判其中可能存在的脚本或 AI 智能体活动。
+两个会话先后提交了只读计划。它们执行的是同一张工单吗？哪一步被拒绝了？值班员当时掌握的证据，够不够支持今天的结论？
 
-[![撒哈拉中文总览，8 个会话共留下 49 条事件，2 次提交被拒绝](docs/showcase/overview-zh.png)](docs/showcase/overview-zh.png)
+**Sahara 是面向安全运营、事件调查和 AI 智能体评测的自托管蜜罐平台。** 你可以布置合成业务网站、虚拟 SSH 终端和 MCP 工具，观察来访者如何选择资源、修改计划和交接任务。调查员沿时间线核对回执和缺失记录，再把可以复核的部分导出为脱敏签名案件。
 
-**从一条告警开始。** 两个会话都试图提交一份只读计划，写入均被拒绝。它们分别看到了什么？哪一步跟随了诱饵？从哪里开始尝试修改状态？截图中的案例可以在本机复现，全程使用合成数据，无需模型密钥。
+[![中文操作实录。从总览打开任务时间线，筛选高权限风险，查看 SSH 任务并回放证据](docs/showcase/investigation-zh.gif)](docs/showcase/investigation-zh.gif)
 
-## 快速开始
+*18 秒操作实录 · 本机合成数据 · 总览 → 任务时间线 → 权限风险「高」 → 调查时光机*　[静态截图](docs/showcase/replay-zh.png) · [蜜罐群演示视频](docs/showcase/sahara-tour.mp4)
 
-安装 [Go 1.27.5 或更新版本](go.mod)，在终端启动临时工作台。
+**Sahara 3.0.0 · schema 23**　[下载与完整变更](https://github.com/Coff0xc/sahara/releases/tag/v3.0.0) · [中文文档](docs/README.zh-CN.md) · [从旧版迁移](#upgrade)
+
+<a id="poc"></a>
+## 推荐 PoC
+
+先用一台开发机跑完一次调查。需要 [Go 1.27.5](go.mod)，无需模型密钥、容器或公网入口。
 
 ```bash
-git clone https://github.com/Coff0xc/sahara.git
+git clone --branch v3.0.0 --depth 1 https://github.com/Coff0xc/sahara.git
 cd sahara
 go run ./eval/agent-lab -workbench
 ```
 
-1. 打开终端中 `Workbench` 后的本机地址。读取 `Token file` 指向的临时文件，用里面的令牌登录。右上角可切换中英文。
-2. 在 **总览** 查看两条告警，进入 **会话** 对照 HTTP 和 SSH 记录。打开 **任务时间线**，查看工单发放、只读操作和提交被拒绝的先后顺序。
-3. 按 **Ctrl+C** 退出并清理临时数据。工作台最长运行 15 分钟，只监听本机回环地址。
+也可解压发行附件 `sahara-source.tar.gz`，在源码根目录运行最后一条命令。依赖首次下载需要可用的 Go 模块源。
 
-**当前开发版 · 2.14.0-dev · schema 23**
+| 步骤 | 操作 | 验收标准 |
+| --- | --- | --- |
+| 1 · 进入临时站点 | 打开终端中 `Workbench` 后的网址，从 `Token file` 指向的临时文件读取令牌登录 | 总览能看到 8 个合成会话。此次实录保留 49 条事件 |
+| 2 · 定位拒绝 | 在「任务时间线」把「权限风险」设为「高」 | 找到 HTTP 和 SSH 各一项。打开 SSH 任务，指认「权限拒绝」和告警 |
+| 3 · 复核判断 | 打开「调查时光机」，比较第一步和最后一步，再退回上一步 | 能解释哪些证据改变了风险判断。两次拒绝本身无法证明两个会话属于同一任务 |
+| 4 · 结束试点 | 记录结论和证据缺口，按 `Ctrl+C` | 临时工作台停止并清理状态，最长运行 15 分钟 |
 
-长期使用可按[建站指南](docs/operations-reference.zh-CN.md#快速开始)编译并启动本地向导。已有版本 22 的站点需先停机、核对备份，再[升级到新目录](docs/site-upgrade.zh-CN.md)。
+第二轮可按[三协议试点](docs/protocol-chain.zh-CN.md)验证已确认交接，再请另一位分析员[离线核验签名案件](docs/investigation-cases.md)。验收记录应列出已验证交接、只有同源线索的会话和缺失回执，方便交班时逐项核对。
 
-[40 项开发进展、入口和验收边界](docs/upgrade-40.zh-CN.md) · [防御回归、受控评测与试点](docs/acceptance-workflows.zh-CN.md) · [接收端对账](docs/receiver-reconcile.zh-CN.md)
+<a id="features"></a>
+## 产品功能与截图
 
-「AI 试验」中的[蜜罐告警黑板评测](docs/fact-benchmark.zh-CN.md)可对照 R8 与历史策略，检查同流错例、补证前后终局变化、来源校准和关联警示。共同曾错、仅候选新增错误、终局错转对和错转拒分别统计。平票始终未判。使用 `sahara fact-benchmark --verify 报告.json --require-current-majority --require-improvement --require-safety --require-shared` 复验。
-
-## 搭建你的蜜罐群
-
-把服务拖到节点上，或按 **Alt + J** 打开助手，输入「为金融和云资产规划 3 台节点共 18 项服务」。本地规划器会从双语目录匹配资源。核对每台设备的清单，确认发布，再看节点心跳带回的版本回执。需要撤回时可以恢复上一版计划。
-
-| 中文编排画布 | English builder |
+| 功能 | 可完成的工作 |
 | --- | --- |
-| [![中文离线演示，已组合办公中心、云平台和算力集群](docs/showcase/swarm-zh.png)](docs/showcase/swarm-zh.png) | [![English editor showing office, cloud and compute nodes](docs/showcase/swarm-en.png)](docs/showcase/swarm-en.png) |
+| [蜜罐群编排](docs/swarm-console.zh-CN.md) | 从目录选资源，按区域排布节点，预览变更，单节点试用，核对应用版本并回退 |
+| [跨协议场景](docs/workflow-workbench.md) | 让 HTTP、虚拟 SSH 和 MCP 共享只读任务对象，沿单次交接检查工单、修订和回执 |
+| [行为研判](docs/agent-markers.zh-CN.md) | 查看框架标记的来源和规则版本，查找跨会话重复序列，定时复核或选用本地模型 |
+| [调查与案件](docs/case-queue.zh-CN.md) | 分派负责人，保护留存，回放迟到证据，临时排除事件，比较并导出签名版本 |
+| [运营与权限](docs/operator-access.zh-CN.md) | 区分人员账号、审批与服务账号，核对证据访问、证书、容量和积压 |
+| [下游交付](docs/siem-export.md) | 按游标拉取脱敏 ECS 事件，识别留存缺口，核对通知、死信和下游回执 |
+| [防御验证](docs/defense-lab.md) | 用同一批合成观测对照多套策略，核查正常任务是否仍能完成 |
+| [智能体边界试验](docs/agent-boundary-trials.zh-CN.md) | 分开保留对照组与试验组的授权、回执和结果，支持封存和离线复核 |
 
-[**▶ 观看 27 秒中英字幕演示**](docs/showcase/sahara-tour.mp4) · [下载 MP4](https://raw.githubusercontent.com/Coff0xc/sahara/main/docs/showcase/sahara-tour.mp4) · [查看英文总览](docs/showcase/overview-en.png)
-
-视频中的设备和回执为离线模拟，实际发布需要已登记的 HTTP 探针。[资源目录](docs/swarm-resources.zh-CN.md)覆盖金融、能源、通信、政务、开发者、Web3、云平台、Kubernetes 和 AI 算力等场景。**90 个分组、1,045 项只读 HTTP 资源**共享现有监听器，每项有独立路径和返回字段。单个计划最多编排 **20 个节点**，每个节点最多启用 **24 项资源**。
-
-## 可以用它调查什么
-
-| 想弄清的问题 | 在哪里看 |
+| 值班总览 | 调查回放 |
 | --- | --- |
-| HTTP、SSH 和 MCP 的三段记录属于同一项任务吗？ | 打开[任务时间线](docs/workflow-workbench.md)，逐一核对一次性交接凭证、业务修订和回执缺口。相同来源地址只作关联线索。 |
-| 客户端没有明显特征，怎么发现重复动作？ | [蜜罐群行为学习](docs/agent-markers.zh-CN.md#蜜罐群历史行为学习)从历史会话中提取 3 至 5 步的序列，再用较晚出现的独立来源核对。点击任一步即可回到对应会话。 |
-| 智能体标签是从哪里来的？ | 在[智能体规则库](docs/agent-markers.zh-CN.md)查看命中渠道和规则版本。初始覆盖 39 个框架家族，可选启用公开源发现，查看待佐证项或回滚更新。 |
-| 能否在本地完成日常研判？ | [运维助手](docs/assistant.zh-CN.md)内置 18 项技能，支持查看节点、检索事件、关联会话和拟定计划。[自动研判](docs/automation.zh-CN.md)按条件触发，本机模型复核可单独开启。 |
-| 怎样让同事独立检查结论？ | 导出[签名脱敏案件包](docs/investigation-cases.md)，离线验证证据。在[防御实验室](docs/defense-lab.md)用同一批历史事件比较策略效果。 |
+| [![总览显示 49 条留存事件、8 个会话与 2 条待调查告警](docs/showcase/overview-zh.png)](docs/showcase/overview-zh.png) | [![回放面板并排展示选定时点与最新留存证据](docs/showcase/replay-zh.png)](docs/showcase/replay-zh.png) |
+| 从待调查告警进入会话，核对风险来自哪一步。 | 比较选定时点和最新留存记录，确认哪些事件迟到。 |
 
-**如何看待研判结果**　交接凭证可以证明任务如何流转。重复节奏和框架标记只提示可能存在自动化行为，无法单独确认操作者身份、AI 自主决策或漏洞利用成功。
+[![蜜罐群离线画布，办公中心、云平台与算力集群共分配 11 个服务](docs/showcase/swarm-zh.png)](docs/showcase/swarm-zh.png)
 
-## 架构与数据流
+*编排示例使用离线模拟节点和回执。实际发布需要已登记的 HTTP 节点。节点自检通过后，还要从获准的测试网络验证可达性。*
 
-[![撒哈拉九步架构图，从计划审批、探针采集和持久队列，到证据存储、行为学习与案件交付](docs/showcase/architecture-zh.svg)](docs/showcase/architecture-zh.svg)
+## 解决方案
 
-- **管理与发布**　管理员在私有控制台确认计划。已登记节点通过心跳拉取分配，回报实际应用的版本。
-- **采集与入库**　探针在本地加密证据，投递失败时保留队列。中心按事件 ID 去重，核对交接关系，将会话写入 SQLite，支持可选的同步恢复副本。
-- **调查与交付**　学习标签与原始记录分开保存，读取来源地址会留下审计记录。可向 SIEM 交付[脱敏 ECS 事件](docs/siem-export.md)。
-- **独立服务**　[AI 诱捕](docs/ai-decoy-v2.4.md)和[受控智能体试验](docs/agent-boundary-trials.md)各自保存记录。[Modbus/TCP 与 MQTT 仿真](docs/industrial-local.zh-CN.md)仅在回环地址独立运行。
+| 场景 | 推荐做法 | 交付结果 |
+| --- | --- | --- |
+| SOC 值班与交班 | 从告警回到时间线，逐条核对证据出处，留存需要复核的事件 | 含责任人、证据缺口和版本差异的[案件](docs/case-comparison.zh-CN.md) |
+| 分支机构诱饵覆盖 | 中心维护模板，先在一个站点试用，再按区域核对心跳、路由和队列 | [节点清单](docs/fleet.zh-CN.md)、应用版本及回退记录 |
+| AI 应用上线前评估 | 给同一合成业务任务设置两套权限，分别检查正常任务与被拒绝操作 | 可重复的[策略对照](docs/operations-reference.zh-CN.md#离线比较策略)与限制说明 |
+| 断网恢复演练 | 保留发送队列，在隔离副本上恢复，按事件标识对账 | 恢复耗时、重复数、缺失量与[回退依据](docs/recovery-operations.md) |
 
-[信任边界](docs/architecture.md) · [协议目录](docs/protocol-catalog.zh-CN.md) · [配置参数](docs/operations-reference.zh-CN.md#功能参数) · [容量与验收](docs/operations-reference.zh-CN.md#容量与验收) · [故障恢复](docs/recovery-operations.md)
+## 同类产品怎么选
 
-## 一起完善撒哈拉
+| 产品 | 优先考虑的场景 | 常用调查入口 |
+| --- | --- | --- |
+| [Cowrie](https://docs.cowrie.org/en/latest/README.html) | 复盘 SSH 或 Telnet 终端操作，使用模拟 Shell 或代理后端 | 终端回放、JSON 日志 |
+| [OpenCanary](https://github.com/thinkst/opencanary) | 在内网布置多个诱饵服务，发现意外访问 | [Syslog 或 Webhook 通知](https://opencanary.readthedocs.io/en/latest/starting/configuration.html) |
+| [T-Pot](https://github.com/telekom-security/tpotce) | 组合 Cowrie、Dionaea 等多个蜜罐，集中观察活动 | Kibana 仪表盘、实时地图 |
+| **Sahara** | 追踪同一业务任务在网页、虚拟终端和工具之间如何流转 | 任务时间线、交接回执、证据回放、签名案件 |
 
-欢迎从一个**带预期时间线的合成场景**开始贡献。写清楚正常业务要走哪几步，哪一步应被拒绝，以及复核时应当看到哪些证据。[贡献指南](CONTRIBUTING.md) · [路线图](docs/roadmap.zh-CN.md) · [更新日志](CHANGELOG.md)
+比较按各项目公开的工作方式整理。协议数量、识别率和性能需要在相同环境下单独测量。
 
-如果撒哈拉帮你复现了一次调查，欢迎给[项目点个 Star](https://github.com/Coff0xc/sahara)，让更多防守团队找到它。
+<a id="design"></a>
+## 产品架构
 
-仅限在自有或取得书面授权的隔离环境中使用。请勿在公开议题上传真实流量或凭据。[私下报告安全问题](SECURITY.md) · [使用边界](LEGAL.md) · [AGPL-3.0](LICENSE) · [第三方声明](NOTICE)
+[![从访客和私有管理入口，到采集节点、控制中心、独立账本、恢复副本及下游系统的完整架构图](docs/showcase/architecture-zh.svg)](docs/showcase/architecture-zh.svg)
+
+管理端审核版本，节点在心跳时拉取计划并回报应用结果。采集端先在本地排队，中心确认后才能移除对应待发记录。一个控制库定义一个站点边界。需要独立授权或留存策略的组织，应分别部署控制中心和数据库。[信任边界与数据流](docs/architecture.md)
+
+## 运行时状态图
+
+[![节点实时、缓存、暂停状态，事件排队、提交、确认与重试，以及配对副本恢复分支](docs/showcase/runtime-zh.svg)](docs/showcase/runtime-zh.svg)
+
+排障时先核对三个状态。**策略**决定节点能否继续服务，**回执**决定待发记录能否出队，**恢复核验**决定恢复副本能否接管。心跳正常无法代替事件签收。恢复到早期检查点后，单独核对其后已确认的记录。
+
+## 产品数据表
+
+| 项目 | 3.0.0 规格 |
+| --- | --- |
+| 交付 | Windows、Linux、macOS 的 amd64 与 arm64 原生程序，Linux amd64 容器镜像，源码、SBOM、来源记录和 SHA-256 清单 |
+| 目录与编排 | 90 组、1,045 个可选只读 HTTP 资源。每节点最多 24 个，每中心最多 20 个登记节点 |
+| 存储与留存 | SQLite，默认留存 7 天、最多 100,000 条中心事件。按配置限制的队列默认 10,000 条 |
+| 分析与集成 | 中英文控制台、管理 API、脱敏 ECS 8.17 事件流、签名案件、独立试验账本 |
+
+[查看完整 Datasheet](docs/datasheet.zh-CN.md) · [协议清单](docs/protocol-catalog.zh-CN.md) · [容量与验收](docs/operations-reference.zh-CN.md#容量与验收)
+
+<a id="deploy"></a>
+## 部署方案
+
+| 方案 | 建议环境 | 首次检查 |
+| --- | --- | --- |
+| [个人工作台](docs/setup-wizard.zh-CN.md) | 本机独立目录，单人持续调查 | 核对下载来源和摘要，执行 `self-test`，再用 `local` 建站 |
+| [单机 Compose](deploy/standalone.md) | 专用 Linux 虚拟机，Docker Engine 和 Compose v2 | 配置主机出站规则，验证备份与私有管理入口 |
+| [中心](deploy/compose.hub.yaml) + [节点](deploy/compose.node.yaml) | 隔离网段或多个站点 | 独立节点凭据、受信 TLS、[出站控制](deploy/node-egress.md)，先验证一个节点的投递和恢复 |
+
+新建本机站点可从源码运行以下命令。Windows 使用 `sahara.exe`。生产环境应先完成[站点验收](docs/production-acceptance.md)，记录容量、误报、值班交接与恢复目标。
+
+```bash
+go build -o sahara ./cmd/sahara
+./sahara version --json
+./sahara self-test
+./sahara local
+```
+
+<a id="upgrade"></a>
+## 从旧版迁移
+
+**先停写并保留旧程序、密钥和一致备份。** v2.10.1 标签使用库版本 11，部分后续同名构建使用 12。较早的独立库和已配对主库按[恢复流程](docs/recovery-operations.md)迁入空目录。符合条件的 22 版库按[受管整站](docs/site-upgrade.zh-CN.md)或[未配对独立中心](docs/control-upgrade.zh-CN.md)选择迁移命令。外部观测台账在首次成功补传后升级到 v3，回退要用旧台账副本。
+
+仅在自有或获书面授权的隔离环境使用。行为标记不能证明 AI 身份。公开问题请使用合成数据。[贡献指南](CONTRIBUTING.md) · [私密报告](SECURITY.md) · [使用边界](LEGAL.md) · [AGPL-3.0](LICENSE) · [第三方声明](NOTICE)

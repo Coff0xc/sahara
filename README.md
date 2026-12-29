@@ -1,93 +1,148 @@
 <p align="center">
-  <img src="internal/control/web/mark.svg" alt="" width="64">
+  <img src="internal/control/web/mark.svg" width="68" alt="">
 </p>
 
 <h1 align="center">Sahara · 撒哈拉</h1>
 
-<p align="center"><strong>Build a honeypot swarm. Follow a task across protocols. Verify the evidence.</strong></p>
+<p align="center"><strong>Trace a task across decoy services, from first contact to a verifiable case</strong></p>
 
 <p align="center">
-  <a href="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml"><img alt="CI" src="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml/badge.svg"></a>
-  <a href="go.mod"><img alt="Go 1.27.5" src="https://img.shields.io/badge/Go-1.27.5-137768"></a>
-  <a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-c94b21"></a>
-  <a href="https://github.com/Coff0xc/sahara/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Coff0xc/sahara?style=flat&amp;color=e99b4a"></a>
+  <a href="https://github.com/Coff0xc/sahara/releases/tag/v3.0.0"><img src="https://img.shields.io/badge/Sahara-v3.0.0-F34D18" alt="Sahara v3.0.0"></a>
+  <a href="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml"><img src="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml/badge.svg?branch=main" alt="CI"></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.5-087768" alt="Go 1.27.5"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-223448" alt="AGPL-3.0"></a>
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README_ZH.md">简体中文</a> &nbsp; / &nbsp;
-  <a href="docs/showcase/sahara-tour.mp4"><strong>▶ 27s demo</strong></a> &nbsp;·&nbsp;
-  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
-  <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
-  <a href="docs/README.md">Docs</a>
+  <strong>English</strong> · <a href="README_ZH.md">简体中文</a> &nbsp; | &nbsp;
+  <a href="#poc">Try it</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#design">Architecture</a> ·
+  <a href="#deploy">Deploy</a> ·
+  <a href="docs/datasheet.md">Datasheet</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-**Sahara is a self-hosted honeypot platform for investigating human, scripted and AI agent activity.** Give visitors a synthetic workplace with web apps, a virtual SSH shell and MCP tools. Follow the choices they make, even when a task moves from one service to another.
+Two sessions tried to submit a read-only plan. Did they share a task? Which action was denied? Could the analyst on shift have reached the same conclusion before the last events arrived?
 
-[![Sahara in English. The demo recorded 49 events in eight sessions and blocked two submissions.](docs/showcase/overview-en.png)](docs/showcase/overview-en.png)
+**Sahara is a self-hosted honeypot platform for security teams investigating human, scripted and AI agent activity.** Put synthetic web apps, virtual SSH terminals and MCP tools in an isolated environment. Follow a task through its revisions and handoffs, see where the evidence runs out and give a second reviewer a signed, redacted case.
 
-**The first case you can reproduce** · Two sessions tried to submit a read-only plan. Both writes were blocked. Open the two sessions to compare what each saw, which clues they followed and where they tried to change state. The demo runs on loopback with synthetic data and needs no model key.
+[![Screen recording. Filter the task timeline for high permission risk, open the SSH task and replay the evidence](docs/showcase/investigation-en.gif)](docs/showcase/investigation-en.gif)
 
-## Quick start
+*18-second recording on a local synthetic site · Overview → Task timeline → High permission risk → Investigation replay*　[Still image](docs/showcase/replay-en.png) · [Swarm video](docs/showcase/sahara-tour.mp4)
 
-Install [Go 1.27.5 or later](go.mod), then run the disposable workbench from a checkout.
+**Sahara 3.0.0 · schema 23**　[Downloads and release notes](https://github.com/Coff0xc/sahara/releases/tag/v3.0.0) · [Documentation](docs/README.md) · [Upgrade guide](#upgrade)
+
+<a id="poc"></a>
+## Recommended proof of concept
+
+Start with one investigation on a development machine. The lab uses [Go 1.27.5](go.mod) and works without a model key, containers or a public endpoint.
 
 ```bash
-git clone https://github.com/Coff0xc/sahara.git
+git clone --branch v3.0.0 --depth 1 https://github.com/Coff0xc/sahara.git
 cd sahara
 go run ./eval/agent-lab -workbench
 ```
 
-1. Open the URL printed after `Workbench`. Sign in with the temporary token from the path printed next to `Token file`. Use **EN** to switch languages.
-2. Check **Overview**, then open **Sessions**. Compare the HTTP and SSH jobs. Open **Task timeline** to inspect the order of events and the denied submissions.
-3. Press **Ctrl+C** to stop. The lab cleans up its temporary state on exit and stops automatically after 15 minutes.
+Alternatively, extract `sahara-source.tar.gz` from the release and run the last command at its root. The first build needs access to any Go modules missing from your cache.
 
-**Current development build · 2.14.0-dev · schema 23**
+| Step | What to do | What to verify |
+| --- | --- | --- |
+| 1 · Open the lab | Visit the URL printed after `Workbench`. Sign in with the temporary token from the path next to `Token file`. Select **EN** if needed | Overview shows eight synthetic sessions. The recorded run retained 49 events |
+| 2 · Find the denials | Open **Task timeline** and set **Permission risk** to **High** | Find an HTTP task and an SSH task. Open the SSH task and locate the denial and alert |
+| 3 · Check the decision | Open **Investigation replay**. Compare the first step with **Latest**, then move back one step | Explain which evidence changed the risk assessment. Two denials alone cannot link the sessions to a single task |
+| 4 · Finish | Record your conclusion and any missing evidence. Press `Ctrl+C` | The lab stops and removes its temporary state. It also expires after 15 minutes |
 
-For a persistent site, [build the CLI and run the local setup wizard](docs/operations-reference.md#quick-start). Before opening a schema 22 site, stop it, check its backup and [upgrade into a new directory](docs/site-upgrade.zh-CN.md).
+For a second trial, reproduce a [verified three-protocol handoff](docs/protocol-chain.zh-CN.md) and ask a second analyst to [verify a signed case offline](docs/investigation-cases.md). Record verified links, shared-source leads and missing receipts separately.
 
-[Development checks and limits for 40 upgrades (Chinese)](docs/upgrade-40.zh-CN.md) · [Regression, trials and pilots (Chinese)](docs/acceptance-workflows.zh-CN.md). The first successful gap supplement upgrades the external observation ledger to v3. Preserve an offline backup before upgrading. Older programs cannot read v3.
+<a id="features"></a>
+## Features and screenshots
 
-In AI trials, the [honeypot alert benchmark](docs/fact-benchmark.zh-CN.md) compares R8 with earlier policies on the same synthetic observations. Inspect reliability, source pairs, errors that both policies made and terminal outcomes before and after collection. Ties remain undecided. Replay with `sahara fact-benchmark --verify report.json --require-current-majority --require-improvement --require-safety --require-shared`.
-
-## Build a swarm
-
-Drag a service onto a node, or open the assistant with **Alt + J** and try *“Plan three nodes with 18 services for finance and cloud infrastructure.”* Check the proposed assignments, confirm the revision, then follow each node's heartbeat. The planner uses a local bilingual catalog. Rollback restores the previous plan.
-
-| English · offline builder | 简体中文 · 本地演示 |
+| Capability | What operators can do |
 | --- | --- |
-| [![A draft with office, cloud and compute nodes in the English builder](docs/showcase/swarm-en.png)](docs/showcase/swarm-en.png) | [![中文编排画布中的办公中心、云平台与算力集群](docs/showcase/swarm-zh.png)](docs/showcase/swarm-zh.png) |
+| [Swarm builder](docs/swarm-console.zh-CN.md) | Place resources by zone, preview changes, pilot one node, check applied revisions and roll back |
+| [Cross-protocol workflows](docs/workflow-workbench.md) | Share a read-only task across HTTP, virtual SSH and MCP. Inspect revisions, single-use handoffs and receipts |
+| [Behavior review](docs/agent-markers.zh-CN.md) | Trace framework indicators to rules and sources, find recurring sequences and schedule reviews with optional local models |
+| [Investigations](docs/investigation-cases.md) | Assign cases, hold records, replay late evidence, temporarily exclude events and compare signed exports |
+| [Access and operations](docs/operator-access.zh-CN.md) | Separate operator, approver and service roles. Review access logs, certificate status, storage and queue pressure |
+| [SIEM integration](docs/siem-export.md) | Pull redacted ECS events by cursor, identify retention gaps and reconcile notifications, dead letters and downstream receipts |
+| [Defense lab](docs/defense-lab.md) | Compare policies on the same synthetic observations and check which routine tasks still complete |
+| [Agent boundary trials](docs/agent-boundary-trials.md) | Keep permissions, receipts and outcomes for control and treatment groups, seal results and verify them offline |
 
-[**▶ Watch the 27-second walkthrough**](docs/showcase/sahara-tour.mp4) · [Download MP4](https://raw.githubusercontent.com/Coff0xc/sahara/main/docs/showcase/sahara-tour.mp4) · [Chinese dashboard](docs/showcase/overview-zh.png)
-
-The video uses simulated nodes and receipts. A live rollout needs registered HTTP sensors. **1,045 read-only HTTP resources** in **90 groups** share existing listeners. A plan can assign up to **24 resources per node** across **20 nodes**. Each resource has its own route and response fields. [Explore the catalog](docs/swarm-resources.zh-CN.md).
-
-## What you can investigate
-
-| Question | Where to look |
+| On shift | Investigation replay |
 | --- | --- |
-| Did a task move from HTTP to SSH to MCP? | Trace single-use handoffs, revision changes and missing receipts in the [task timeline](docs/workflow-workbench.md). A shared address alone is insufficient to verify a handoff. |
-| What if the client has no recognizable signature? | Review recurring 3–5 step sequences across retained sessions. The miner checks for a later repeat from a separate source. Each step links to the underlying session. [Behavior learning](docs/agent-markers.zh-CN.md) |
-| Where did a framework label come from? | Inspect the matching channel and rule version. Start with 39 framework families. Opt into public source discovery, track candidates awaiting corroboration and roll back an update. [Detection rules](docs/agent-markers.zh-CN.md) |
-| Can I review an alert without sending traffic to a model? | Use [18 built-in assistant skills](docs/assistant.zh-CN.md), deterministic checks and [scheduled reviews](docs/automation.zh-CN.md). Optional local model review uses selected fields. |
-| Can another analyst check my conclusion? | Export a [signed, redacted case](docs/investigation-cases.md), verify it offline and compare policies against the same recorded events in the [defense lab](docs/defense-lab.md). |
+| [![Overview with 49 retained events, eight sessions and two pending alerts](docs/showcase/overview-en.png)](docs/showcase/overview-en.png) | [![Replay compares evidence available at a selected step with the latest retained evidence](docs/showcase/replay-en.png)](docs/showcase/replay-en.png) |
+| Start with the open alerts and find the action behind each one. | Check what arrived after the original decision. |
 
-**A useful distinction** · A task receipt can establish a handoff. Repeated timing and a framework marker can suggest automation. Neither proves who operated the client, whether an AI chose the action or whether an exploit succeeded.
+[![Offline swarm canvas showing 11 services on office, cloud and compute nodes](docs/showcase/swarm-en.png)](docs/showcase/swarm-en.png)
 
+*The offline builder simulates nodes and receipts. A live rollout needs registered HTTP sensors. Check network reachability separately after local route checks pass.*
+
+## Solutions
+
+| Scenario | Recommended approach | Deliverable |
+| --- | --- | --- |
+| SOC shift handover | Follow an alert to its timeline, inspect event provenance and retain the relevant records | An [assigned case](docs/case-queue.zh-CN.md) with evidence gaps and revision history |
+| Branch office coverage | Own templates centrally, pilot one site, then check heartbeats, routes and backlog by zone | [Inventory](docs/fleet.zh-CN.md), applied revisions and rollback record |
+| Pre-release AI evaluation | Give the same synthetic task two permission policies. Check both ordinary and denied operations | Reproducible [policy comparison](docs/operations-reference.md#compare-policies-offline) and limitations |
+| Outage rehearsal | Preserve queued work, restore into an isolated copy and reconcile event IDs | Recovery time, duplicates, missing records and [rollback criteria](docs/recovery-operations.md) |
+
+## Choosing a honeypot
+
+| Project | A good fit when you need to | Where to look |
+| --- | --- | --- |
+| [Cowrie](https://docs.cowrie.org/en/latest/README.html) | Investigate SSH or Telnet sessions with an emulated shell or backend proxy | Terminal replays and JSON logs |
+| [OpenCanary](https://github.com/thinkst/opencanary) | Detect unexpected access to decoy services on a private network | [Syslog or webhook notifications](https://opencanary.readthedocs.io/en/latest/starting/configuration.html) |
+| [T-Pot](https://github.com/telekom-security/tpotce) | Observe several honeypots such as Cowrie and Dionaea together | Kibana dashboards and live maps |
+| **Sahara** | Trace a business task through web apps, a virtual terminal and tools | Handoff receipts, task timelines, evidence replay and signed cases |
+
+The comparison covers documented workflows. Protocol coverage, detection rates and throughput need a controlled test with the same workload.
+
+<a id="design"></a>
 ## Architecture
 
-[![Nine steps from approved plan to sensor, durable outbox, hub, storage, review and export](docs/showcase/architecture-en.svg)](docs/showcase/architecture-en.svg)
+[![Private management, visitor services, registered nodes, the control hub, independent journals, recovery and export paths](docs/showcase/architecture-en.svg)](docs/showcase/architecture-en.svg)
 
-- **Management** · Operators approve a revision in the private console. Registered sensors fetch assignments on heartbeat and report the version they applied.
-- **Collection** · Nodes seal evidence and queue deliveries locally. The hub deduplicates event IDs, checks handoffs and persists sessions in SQLite. A synchronous recovery replica is optional.
-- **Review** · Learned labels remain separate from recorded events. Source reads are audited. Analysts can send [redacted ECS events](docs/siem-export.md) to a SIEM.
-- **Separate services** · The [AI decoy](docs/ai-decoy-v2.4.md) and [controlled agent trials](docs/agent-boundary-trials.md) keep independent records. [Modbus/TCP and MQTT fixtures](docs/industrial-local.zh-CN.md) run on loopback only.
+Operators approve revisions. Nodes fetch assignments on heartbeat and report what they applied. Sensors queue observations locally and remove delivered records after the hub acknowledges them. Each control database defines a site. Use separate control instances and databases for organizations with independent access or retention policies. [Trust boundaries and data flow](docs/architecture.md)
 
-[Trust boundaries](docs/architecture.md) · [Protocol catalog](docs/protocol-catalog.zh-CN.md) · [Configuration](docs/operations-reference.md#configuration) · [Capacity results](docs/operations-reference.md#capacity-and-acceptance) · [Recovery](docs/recovery-operations.md)
+## Runtime states
 
-## Get involved
+[![Policy transitions between live, cached and paused, delivery through local queue and hub confirmation, retry and replica recovery](docs/showcase/runtime-en.svg)](docs/showcase/runtime-en.svg)
 
-A useful first contribution is a **synthetic scenario with an expected timeline**. Describe the normal task, the action that should be denied and the evidence a reviewer should find. [Contributing](CONTRIBUTING.md) · [Roadmap](docs/roadmap.zh-CN.md) · [Changes](CHANGELOG.md)
+Check three states independently. **Policy** determines whether a node may serve. **Acknowledgement** determines whether it can retire queued work. **Recovery verification** determines when a restored site can resume. A heartbeat alone cannot confirm delivery. After checkpoint recovery, reconcile records acknowledged after the checkpoint.
 
-If Sahara helped you reproduce an investigation, **[star the repository](https://github.com/Coff0xc/sahara)** to help other defenders find it.
+## Product datasheet
 
-Use only on isolated systems you own or have written permission to instrument. Keep real traffic and credentials out of issues. [Report security concerns privately](SECURITY.md) · [Acceptable use](LEGAL.md) · [AGPL-3.0](LICENSE) · [Notices](NOTICE)
+| Category | Sahara 3.0.0 |
+| --- | --- |
+| Distribution | Native Windows, Linux and macOS programs for amd64 and arm64. Linux amd64 image, source, SBOM, provenance and SHA-256 inventory |
+| Catalog and placement | 1,045 selectable read-only HTTP resources in 90 groups. Up to 24 per node and 20 registered nodes per hub |
+| Storage | SQLite. Defaults of seven days, 100,000 hub events and 10,000 rows per queue governed by the spool limit |
+| Interfaces | English and Simplified Chinese console, management API, redacted ECS 8.17 feed, signed cases and separate trial ledger |
+
+[Full datasheet](docs/datasheet.md) · [Protocol catalog](docs/protocol-catalog.zh-CN.md) · [Capacity and acceptance](docs/operations-reference.md#capacity-and-acceptance)
+
+<a id="deploy"></a>
+## Deployment options
+
+| Topology | Choose it for | First checks |
+| --- | --- | --- |
+| [Personal workbench](docs/setup-wizard.zh-CN.md) | A persistent site in a new local directory | Authenticate the download and digest, run `self-test`, then create a site with `local` |
+| [Standalone Compose](deploy/standalone.md) | One dedicated Linux VM with Docker Engine and Compose v2 | Enforce host egress controls and verify backups and private management access |
+| [Hub](deploy/compose.hub.yaml) and [nodes](deploy/compose.node.yaml) | Isolated network segments or multiple sites | Individual node credentials, trusted TLS and [egress controls](deploy/node-egress.md). Verify one node through delivery and recovery |
+
+For a new local site, build from source as follows. Use `sahara.exe` on Windows. Before a production cutover, document capacity, false positives, alert ownership and recovery objectives in the [site acceptance runbook](docs/production-acceptance.md).
+
+```bash
+go build -o sahara ./cmd/sahara
+./sahara version --json
+./sahara self-test
+./sahara local
+```
+
+<a id="upgrade"></a>
+## Upgrading from an earlier release
+
+**Stop writes and retain the old program, matching keys and a consistent backup.** The v2.10.1 tag used database version 11. Later builds with the same label may use 12. Follow the [recovery procedure](docs/recovery-operations.md) for older standalone databases and paired primaries. For eligible version 22 layouts choose [managed site](docs/site-upgrade.zh-CN.md) or [unpaired hub](docs/control-upgrade.zh-CN.md) migration. The first successful gap supplement upgrades the external observation ledger to v3. Keep the old ledger for rollback.
+
+Use isolated systems you own or have written permission to instrument. Behavioral signals cannot establish AI identity. Use synthetic data in public issues. [Contributing](CONTRIBUTING.md) · [Private reports](SECURITY.md) · [Acceptable use](LEGAL.md) · [AGPL-3.0](LICENSE) · [Notices](NOTICE)

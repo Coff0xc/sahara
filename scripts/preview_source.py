@@ -59,7 +59,7 @@ FIXED = {
     "tests/test_capacity_runner.py", "tests/test_capacity_summary.py",
     *(f"eval/enterprise/{mode}.synthetic.json" for mode in ("scope", "plan", "lifecycle", "region", "offline")),
     *SOURCE["CONSOLE_FILES"], *SOURCE["SHOWCASE_FILES"],
-    "LICENSE", "NOTICE", "LEGAL.md", "SECURITY.md", "go.mod", "go.sum", "README.md", "README_ZH.md",
+    "LICENSE", "NOTICE", "LEGAL.md", "SECURITY.md", "go.mod", "go.sum", "README.md", "README_ZH.md", "CHANGELOG.md",
     "deploy/backup_support.py", "deploy/standalone.md", "scripts/build-release.py", "scripts/package-source.py",
     "scripts/check-release-notices.py", "scripts/schema-15.commit",
     "scripts/preview_source.py", "scripts/build-preview.py", "scripts/test_build_preview.py",

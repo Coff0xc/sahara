@@ -12,7 +12,7 @@ cd "$stage/source"
 export GOPROXY=off CGO_ENABLED=0
 # Compile the offline tools and their tests from the archive, without running
 # workloads. Building the release binaries alone cannot detect missing CLI files.
-go test -buildvcs=false -mod=readonly -run '^$' ./eval/enterprise ./eval/capacity
+go test -buildvcs=false -mod=readonly -run '^$' ./eval/enterprise ./eval/capacity ./eval/agent-lab
 for target in cmd/sahara cmd/sahara-gateway cmd/sahara-guest cmd/sahara-hivm deploy/workflow-init; do
     go build -buildvcs=false -mod=readonly -o "$stage/${target##*/}" "./$target"
 done

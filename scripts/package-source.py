@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 
 ROOT_FILES = (
     "Dockerfile", ".dockerignore", "compose.yaml", "go.mod", "go.sum", "README.md", "README_ZH.md",
-    "LICENSE", "NOTICE", "LEGAL.md", "SECURITY.md",
+    "LICENSE", "NOTICE", "LEGAL.md", "SECURITY.md", "CHANGELOG.md",
 )
 REQUIRED_ROOT_FILES = set(ROOT_FILES) | {"pkg/trialprotocol/protocol.go", "pkg/trialclient/client.go"}
 SOURCE_DIRS = ("cmd", "internal", "pkg", "third_party", "deploy", "scripts", "docs", ".github")
@@ -52,6 +52,7 @@ GO_TEST_FIXTURES = (
 # public source, fixed pins and synthetic tests together without including any
 # adjacent run directories or raw evaluation reports.
 ACCEPTANCE_FILES = {
+    "eval/agent-lab/main.go",
     *(f"eval/enterprise/{module}{suffix}" for module in (
         "admission", "association", "calendar", "capability", "capability_study", "chain", "classification", "delivery",
         "draft", "draft_local", "events", "fairness", "identity", "inquiry", "lifecycle", "main", "offline", "plan",
@@ -132,8 +133,9 @@ CONSOLE_FILES = {
 }
 SHOWCASE_FILES = {
     "docs/showcase/sahara-tour.mp4",
-    *(f"docs/showcase/{view}-{lang}.png" for view in ("overview", "swarm") for lang in ("en", "zh")),
-    *(f"docs/showcase/architecture-{lang}.svg" for lang in ("en", "zh")),
+    *(f"docs/showcase/{view}-{lang}.png" for view in ("overview", "swarm", "replay") for lang in ("en", "zh")),
+    *(f"docs/showcase/{view}-{lang}.svg" for view in ("architecture", "runtime") for lang in ("en", "zh")),
+    *(f"docs/showcase/investigation-{lang}.gif" for lang in ("en", "zh")),
 }
 REVIEWED_MEDIA = SHOWCASE_FILES | {
     "docs/agent-pilot/Sahara-Agent-Implementation.zh-CN.pdf", "docs/agent-pilot/Sahara-Agent-Review.zh-CN.pdf",
@@ -152,6 +154,7 @@ WEB_PAGES = {
     "docs/status-template-v2/editor.html": None,  # standalone file
 }
 REQUIRED_RELEASE_FILES = PUBLIC_EXAMPLES | set(GO_TEST_FIXTURES) | set(STUDY_FILES) | set(WEB_PAGES) | ACCEPTANCE_FILES | {
+    *SHOWCASE_FILES, "docs/datasheet.md", "docs/datasheet.zh-CN.md",
     "docs/production-acceptance.md", "docs/recovery-operations.md", "docs/cli.md", "docs/source-maintenance.md",
     "internal/app/wizardweb/install_browser.py",
     "docs/scenarios/README.zh-CN.md", "docs/scenarios/test_editor.py",
