@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="1080" viewBox="0 0 1120 1080" role="img" aria-labelledby="title desc" xml:lang="en">
+  <title id="title">Sahara runtime and recovery</title>
+  <desc id="desc">Nodes refresh policy before replaying their queues. Observations persist on disk until the hub validates and commits them and the node receives a valid reply. A failed write differs from a retained retry. Stop writers, restore and verify the site before resuming after a volume loss.</desc>
+  <defs>
+    <marker id="arrow-gold" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="14" refX="10" refY="7" orient="auto"><path fill="#B67A1D" d="M0 1L11 7L0 13 2.5 7Z"/></marker>
+    <marker id="arrow-teal" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="14" refX="10" refY="7" orient="auto"><path fill="#087668" d="M0 1L11 7L0 13 2.5 7Z"/></marker>
+    <marker id="arrow-gray" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="14" refX="10" refY="7" orient="auto"><path fill="#476364" d="M0 1L11 7L0 13 2.5 7Z"/></marker>
+  </defs>
+  <rect width="1120" height="1080" fill="#fff"/>
+  <g font-family="Segoe UI, Arial, Microsoft YaHei, Noto Sans CJK SC, Noto Sans SC, sans-serif" fill="#172F33">
+
+    <g id="heading">
+      <circle cx="50" cy="37" r="12" fill="#DDA343"/>
+      <path d="M22 59Q44 38 76 54Q92 62 104 48" fill="none" stroke="#087668" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M38 68Q57 53 76 62Q92 69 107 57" fill="none" stroke="#087668" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M65 44Q83 34 99 40" fill="none" stroke="#B67A1D" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="126" y="58" font-size="32" font-weight="700" text-anchor="start" fill="#172F33">Sahara runtime and recovery</text>
+      <path d="M748 48h35" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
+      <text x="795" y="54" font-size="18" font-weight="600" text-anchor="start" fill="#087668">Delivery</text>
+      <path d="M916 48h35" fill="none" stroke="#B67A1D" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gold)"/>
+      <text x="963" y="54" font-size="18" font-weight="600" text-anchor="start" fill="#956211">Exception</text>
+      <path d="M24 91H1096" fill="none" stroke="#CCDAD8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+
+    <g id="policy">
+      <text x="26" y="133" font-size="20" font-weight="700" text-anchor="start" fill="#087668" font-family="Consolas, Courier New, monospace">01</text>
+      <path d="M66 113v22" fill="none" stroke="#CCDAD8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="83" y="133" font-size="24" font-weight="700" text-anchor="start" fill="#172F33">Node policy</text>
+      <text x="1094" y="132" font-size="17.5" font-weight="500" text-anchor="end" fill="#486264">Heartbeat → policy → directives → queued events</text>
+      <rect x="24" y="159" width="1072" height="143" rx="15" fill="#F7F9F9" stroke="#CCDAD8" stroke-width="1.6"/>
+      <path d="M380 184V277M739 184V277" fill="none" stroke="#CCDAD8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="56" cy="197" r="6" fill="#087668"/>
+      <text x="74" y="204" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">Hub policy</text>
+      <text x="345" y="203" font-size="17.5" font-weight="600" text-anchor="end" fill="#087668" font-family="Consolas, Courier New, monospace">live</text>
+      <text x="49" y="240" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Valid policy from the hub</text>
+      <text x="49" y="268" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">fetched in the last 30 seconds</text>
+      <circle cx="413" cy="197" r="6" fill="#956211"/>
+      <text x="431" y="204" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">Local copy</text>
+      <text x="702" y="203" font-size="17.5" font-weight="600" text-anchor="end" fill="#956211" font-family="Consolas, Courier New, monospace">cached</text>
+      <text x="406" y="240" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Up to 5 minutes if still valid</text>
+      <text x="406" y="268" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Limited mode · degraded health</text>
+      <circle cx="772" cy="197" r="6" fill="#486264"/>
+      <text x="790" y="204" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">Awaiting sync</text>
+      <text x="1061" y="203" font-size="17.5" font-weight="600" text-anchor="end" fill="#486264" font-family="Consolas, Courier New, monospace">paused</text>
+      <text x="765" y="240" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">No usable policy at startup</text>
+      <text x="765" y="268" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">or after the cache expires</text>
+    </g>
+
+    <g id="observation-delivery">
+      <text x="26" y="352" font-size="20" font-weight="700" text-anchor="start" fill="#087668" font-family="Consolas, Courier New, monospace">02</text>
+      <path d="M66 332v22" fill="none" stroke="#CCDAD8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="83" y="352" font-size="24" font-weight="700" text-anchor="start" fill="#172F33">Observation delivery</text>
+      <text x="1094" y="351" font-size="17.5" font-weight="500" text-anchor="end" fill="#486264">HTTP and SSH sensors reuse the event ID on retry</text>
+      <rect x="24" y="378" width="302" height="142" rx="15" fill="#F7F9F9" stroke="#CCDAD8" stroke-width="1.6"/>
+      <path transform="translate(43 395) scale(0.800)" d="M7 5h16l10 10v20H7ZM23 5v10h10M13 22h14M13 28h9" fill="none" stroke="#486264" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="87" y="419" font-size="21.5" font-weight="700" text-anchor="start" fill="#172F33">Capture</text>
+      <text x="46" y="461" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Assign an event ID</text>
+      <text x="46" y="490" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Redact and seal evidence</text>
+      <rect x="409" y="378" width="302" height="142" rx="15" fill="#EDF8F5" stroke="#C7E5DE" stroke-width="1.6"/>
+      <path transform="translate(428 395) scale(0.800)" d="M5 7h22M5 13h17M5 19h15M4 25h10l3 5h6l3-5h10v9H4ZM30 6v14m-5-5 5 5 5-5" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="472" y="419" font-size="21.5" font-weight="700" text-anchor="start" fill="#172F33">Queued locally</text>
+      <text x="431" y="461" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Write to a SQLite outbox</text>
+      <text x="431" y="490" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Keep until acknowledged</text>
+      <rect x="794" y="378" width="302" height="142" rx="15" fill="#EDF8F5" stroke="#C7E5DE" stroke-width="1.6"/>
+      <path transform="translate(813 395) scale(0.800)" d="M5 10a15 6 0 1 1 30 0a15 6 0 1 1-30 0M5 10v20a15 6 0 0 0 30 0V10M5 20a15 6 0 0 0 30 0" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="857" y="419" font-size="21.5" font-weight="700" text-anchor="start" fill="#172F33">Stored at hub</text>
+      <text x="816" y="461" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Verify node and evidence</text>
+      <text x="816" y="490" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Deduplicate by event ID</text>
+      <text x="367.5" y="430" font-size="17" font-weight="600" text-anchor="middle" fill="#087668">Store</text>
+      <path d="M333 448H402" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
+      <text x="752.5" y="430" font-size="17" font-weight="600" text-anchor="middle" fill="#087668">Send</text>
+      <path d="M718 448H787" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
+      <path d="M175 529V604" fill="none" stroke="#B67A1D" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gold)"/>
+      <text x="192" y="572" font-size="17.5" font-weight="600" text-anchor="start" fill="#956211">Write fails</text>
+      <path d="M464 529V604" fill="none" stroke="#B67A1D" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gold)"/>
+      <text x="479" y="553" font-size="17.5" font-weight="600" text-anchor="start" fill="#956211">No valid reply</text>
+      <path d="M656 604V529" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6" marker-end="url(#arrow-teal)"/>
+      <text x="640" y="593" font-size="17.5" font-weight="600" text-anchor="end" fill="#087668">Retry</text>
+      <path d="M945 529V604" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
+      <text x="961" y="572" font-size="17.5" font-weight="600" text-anchor="start" fill="#087668">Valid reply</text>
+      <rect x="24" y="612" width="302" height="142" rx="15" fill="#FEF6E6" stroke="#E8D4AF" stroke-width="1.6"/>
+      <path transform="translate(43 629) scale(0.800)" d="M18 6q2-4 4 0l15 26q1 3-3 3H6q-4 0-3-3ZM20 15v8M20 29v.2" fill="none" stroke="#956211" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="87" y="653" font-size="21.5" font-weight="700" text-anchor="start" fill="#172F33">Not recorded</text>
+      <text x="46" y="695" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Outbox full or disk error</text>
+      <text x="46" y="724" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Check capacity and storage</text>
+      <rect x="409" y="612" width="302" height="142" rx="15" fill="#FEF6E6" stroke="#E8D4AF" stroke-width="1.6"/>
+      <path transform="translate(428 629) scale(0.800)" d="M6 16a14 14 0 0 1 25-5l3 4M34 6v9h-9M34 24A14 14 0 0 1 9 29l-3-4M6 34v-9h9" fill="none" stroke="#956211" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="472" y="653" font-size="21.5" font-weight="700" text-anchor="start" fill="#172F33">Still queued</text>
+      <text x="431" y="695" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Link down or HTTP 429/503</text>
+      <text x="431" y="724" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Back off and retry later</text>
+      <rect x="794" y="612" width="302" height="142" rx="15" fill="#EDF8F5" stroke="#C7E5DE" stroke-width="1.6"/>
+      <path transform="translate(813 629) scale(0.800)" d="M35 20a15 15 0 1 1-30 0a15 15 0 1 1 30 0M12 20l5 5 11-11" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="857" y="653" font-size="21.5" font-weight="700" text-anchor="start" fill="#172F33">Acknowledged</text>
+      <text x="816" y="695" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Remove the queued copy</text>
+      <text x="816" y="724" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Hub retention still applies</text>
+      <circle cx="36" cy="788" r="4.5" fill="#B67A1D"/>
+      <text x="54" y="795" font-size="18" font-weight="400" text-anchor="start" fill="#385255">On HTTP 400, 409 or 422, the node delays that record for 60 seconds and continues with other eligible events.</text>
+    </g>
+
+    <g id="recovery">
+      <path d="M24 823H1096" fill="none" stroke="#CCDAD8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="26" y="867" font-size="20" font-weight="700" text-anchor="start" fill="#087668" font-family="Consolas, Courier New, monospace">03</text>
+      <path d="M66 847v22" fill="none" stroke="#CCDAD8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="83" y="867" font-size="24" font-weight="700" text-anchor="start" fill="#172F33">Control database recovery</text>
+      <text x="1094" y="866" font-size="17.5" font-weight="500" text-anchor="end" fill="#486264">Primary volume lost · paired recovery replica available</text>
+      <rect x="24" y="895" width="232" height="132" rx="13" fill="#FEF6E6" stroke="#E8D4AF" stroke-width="1.6"/>
+      <text x="43" y="931" font-size="21" font-weight="700" text-anchor="start" fill="#172F33">Stop writers</text>
+      <text x="43" y="969" font-size="18" font-weight="400" text-anchor="start" fill="#385255">Keep node queues</text>
+      <text x="43" y="996" font-size="18" font-weight="400" text-anchor="start" fill="#385255">and replica files</text>
+      <path d="M263 961h33" fill="none" stroke="#476364" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
+      <rect x="304" y="895" width="232" height="132" rx="13" fill="#F5F8F8" stroke="#CCDAD8" stroke-width="1.6"/>
+      <text x="323" y="931" font-size="21" font-weight="700" text-anchor="start" fill="#172F33">Restore</text>
+      <text x="323" y="969" font-size="18" font-weight="400" text-anchor="start" fill="#385255">Use a fresh directory</text>
+      <text x="323" y="996" font-size="18" font-weight="400" text-anchor="start" fill="#385255">and matching audit key</text>
+      <path d="M543 961h33" fill="none" stroke="#476364" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
+      <rect x="584" y="895" width="232" height="132" rx="13" fill="#F5F8F8" stroke="#CCDAD8" stroke-width="1.6"/>
+      <text x="603" y="931" font-size="21" font-weight="700" text-anchor="start" fill="#172F33">Verify</text>
+      <text x="603" y="969" font-size="18" font-weight="400" text-anchor="start" fill="#385255">Check the audit trail</text>
+      <text x="603" y="996" font-size="18" font-weight="400" text-anchor="start" fill="#385255">and event receipts</text>
+      <path d="M823 961h33" fill="none" stroke="#476364" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
+      <rect x="864" y="895" width="232" height="132" rx="13" fill="#F5F8F8" stroke="#CCDAD8" stroke-width="1.6"/>
+      <text x="883" y="931" font-size="21" font-weight="700" text-anchor="start" fill="#172F33">Reconnect</text>
+      <text x="883" y="969" font-size="18" font-weight="400" text-anchor="start" fill="#385255">Pair a fresh replica</text>
+      <text x="883" y="996" font-size="18" font-weight="400" text-anchor="start" fill="#385255">Check hub readiness</text>
+      <text x="560" y="1061" font-size="17.5" font-weight="500" text-anchor="middle" fill="#486264">If the paired replica is unavailable, writes return HTTP 503. Resume queue delivery once the hub is ready.</text>
+    </g>
+  </g>
+</svg>
