@@ -34,6 +34,16 @@ func TestDeviceHandoffReadOnlyWorkflow(t *testing.T) {
 }
 
 func testEnterpriseWorkflow(t *testing.T, template string) {
+	runEnterpriseWorkflow(t, template, nil)
+}
+
+type receiptCheck func(*testing.T, string, string, *Engine, model.Observation, job.Object)
+
+func runEnterpriseWorkflow(t *testing.T, template string, verify receiptCheck) {
+	runPreparedWorkflow(t, template, nil, verify)
+}
+
+func runPreparedWorkflow(t *testing.T, template string, beforeEvents func(*store.Store), verify receiptCheck) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "control.db")
 	db, err := store.Open(ctx, dbPath, strings.Repeat("k", 48))
@@ -72,13 +82,18 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 		t.Fatal("missing test seed", template)
 	}
 	extended := template == "purchase-review" || template == "shipment-review" || template == "training-review"
-	spec, err := scenario.SynthesizeEnterprise(job.EnterpriseInput{
+	input := job.EnterpriseInput{
 		Version: job.EnterpriseVersion, Site: "parallel-review", Organization: "Synthetic Enterprise",
 		Industry: "software", Size: "medium", Region: "test", Language: language,
 		Template: template, Seed: seed, StartDate: start.Format(time.DateOnly), TimeZone: zone,
 		BusinessDays: []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"},
 		ScheduleDays: 1, SnapshotMins: 6, MaxEvents: 10, PlacementUntil: start.AddDate(0, 0, 28), Rolling: true,
-	}, 1)
+	}
+	if template == "purchase-review" {
+		input.Purchase = job.DefaultPurchase()
+		input.Steps = job.PurchaseSteps()
+	}
+	spec, err := scenario.SynthesizeEnterprise(input, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +150,9 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 	}
 
 	now := start
+	if beforeEvents != nil {
+		beforeEvents(db)
+	}
 	engine := Engine{Store: db, NodeID: "pilot", MaxEvents: 150, clock: func() time.Time { return now }}
 	observation := func(protocol, key, target string) model.Observation {
 		transport, method := protocol, model.Method("POST")
@@ -163,8 +181,10 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 	}
 	var lastReply model.Reply
 	var lastEvent uuid.UUID
+	attachEvidence := receiptEvidence(t, registry)
 	send := func(obs model.Observation, status int) doc {
 		t.Helper()
+		obs = attachEvidence(obs)
 		reply, err := engine.Interact(ctx, obs, "synthetic")
 		if err != nil || reply.Status != status {
 			t.Fatalf("%s: got %d want %d: %s (%v)", obs.Target, reply.Status, status, reply.Body, err)
@@ -213,6 +233,22 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 			t.Fatal("runtime did not issue a valid handoff")
 		}
 		return result
+	}
+
+	if verify != nil {
+		web := observation("http", "1", job.Open)
+		order := preview(web, send(web, 200).Ticket)
+		ssh := observation("ssh", "2", job.Open)
+		ssh.HandoffProof = proof(order.Handoff.Reference)
+		manifest := preview(ssh, send(ssh, 200).Ticket)
+		if !reflect.DeepEqual(order.Object.Business.Record, manifest.Object.Business.Record) {
+			t.Fatal("different business facts at the same observation time")
+		}
+		mcp := observation("mcp", "3", job.Receipt)
+		mcp.HandoffProof = proof(manifest.Handoff.Reference)
+		verify(t, template, dbPath, &engine, attachEvidence(mcp), order.Object)
+		db = engine.Store
+		return
 	}
 
 	if template == job.DeviceHandoff {
@@ -319,7 +355,7 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 		// Read the same equipment concurrently through independent task
 		// entries and an idempotent retry of the admitted receipt.
 		requests := []model.Observation{
-			observation("http", "d", job.Open), observation("ssh", "e", job.Open), lastReceipt,
+			observation("http", "d", job.Open), observation("ssh", "e", job.Open), attachEvidence(lastReceipt),
 		}
 		results := make(chan bool, len(requests))
 		for _, obs := range requests {
@@ -392,6 +428,33 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 		(approvedInventory != "" && receipt.Object.Business.InventoryRevision != 1) {
 		t.Fatal("applied workflow or MCP receipt lost its approved inventory revision")
 	}
+	if template == "purchase-review" {
+		old, current := secondSSH.Object.Business.Record.Purchase, receipt.Object.Business.Record.Purchase
+		if old == nil || current == nil || old.Number != current.Number || old.Reserved != old.Amount || old.Allocated != old.Units || old.Review != "ready" || current.Reserved != 0 || current.Allocated != 0 || current.Review != "withdrawn" {
+			t.Fatalf("reservation history lost: %+v %+v", old, current)
+		}
+		// An administrative edit or visit cannot reallocate this withdrawn
+		// order. Concurrent readers see their own protocol's declared revision.
+		checks := make(chan bool, 6)
+		for i := range 6 {
+			protocol, want := "http", current
+			if i%2 == 1 {
+				protocol, want = "ssh", old
+			}
+			request := observation(protocol, "7", job.Open)
+			request.SessionKey = string("abcdef"[i]) + strings.Repeat("7", 63)
+			go func() {
+				reply, err := engine.Interact(ctx, request, "synthetic")
+				got, ok := job.ReadObject(reply.Body)
+				checks <- err == nil && reply.Status == 200 && ok && got.Business != nil && got.Business.Record != nil && reflect.DeepEqual(got.Business.Record.Purchase, want)
+			}()
+		}
+		for range 6 {
+			if !<-checks {
+				t.Fatal("concurrent purchase reader saw a different approval or allocation")
+			}
+		}
+	}
 	send(mcp, 200)
 	if lastReply != receiptReply {
 		t.Fatal("MCP retry changed the original receipt")
@@ -408,9 +471,25 @@ func testEnterpriseWorkflow(t *testing.T, template string) {
 		t.Fatalf("unexpectedly accepted stale selection without a new list: %+v", rejected)
 	}
 	now = start.Add(5 * time.Minute)
-	denied := send(set(http, job.Submit, origin.Plan, ""), 403)
+	submit := set(http, job.Submit, origin.Plan, "")
+	denied := send(submit, 403)
 	if denied.Before != 2 || denied.After != denied.Before || denied.Object.Business.Status != "withdrawn" {
 		t.Fatalf("permission denial did not preserve current revision: %+v", denied)
+	}
+	if template == "purchase-review" {
+		before := receipt.Object.Business.Record.Purchase
+		first := lastReply
+		send(submit, 403)
+		var requests, proofs int
+		err := db.DB.QueryRowContext(ctx, `SELECT count(*),count(a.event_id)
+ FROM events e LEFT JOIN event_evidence a ON e.id=a.event_id AND a.node_id='pilot' AND a.sealed<>''
+ WHERE e.target=?`, job.Submit).Scan(&requests, &proofs)
+		if err != nil || requests != 1 || proofs != 1 || first != lastReply ||
+			before == nil || before.Revision != 2 || before.Reserved != 0 || before.Allocated != 0 ||
+			!reflect.DeepEqual(before, denied.Object.Business.Record.Purchase) {
+			t.Fatal("denied write changed order, reservation or evidence count", requests, proofs, err)
+		}
+		t.Log("09:05 purchase submit denied twice, one result and one original, r2 reserved=0 allocated=0")
 	}
 	if err := db.Read(ctx, func(tx *sql.Tx) error {
 		tasks, err := store.WorkflowTasksTx(ctx, tx, receiptSession)

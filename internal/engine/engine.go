@@ -167,7 +167,11 @@ func (value *Engine) InteractDeliveryWithin(ctx context.Context, obs model.Obser
 					return nil
 				}
 				if isReceipt {
-					valid, err := store.RetainedHandoff(ctx, tx, obs.EventID.String(), value.NodeID, store.HandoffScope(policy, deployment), now)
+					scope := store.HandoffScope(policy, deployment)
+					valid, err := store.RetainedHandoff(ctx, tx, obs.EventID.String(), value.NodeID, scope, now)
+					if err == nil && valid && reply.Status == 200 && deployment.Definition.Enterprise != nil {
+						valid, err = store.BusinessHandoffEvidenceTx(ctx, tx, obs.HandoffProof, value.NodeID, "mcp", scope, obs.EventID.String())
+					}
 					if err != nil {
 						return err
 					}
@@ -508,7 +512,7 @@ func (value *Engine) InteractDeliveryWithin(ctx context.Context, obs model.Obser
 			return err
 		}
 		if handoff != nil {
-			if err := store.InsertHandoff(ctx, tx, *handoff); err != nil {
+			if err := value.Store.InsertHandoffTx(ctx, tx, *handoff, now); err != nil {
 				return err
 			}
 		}

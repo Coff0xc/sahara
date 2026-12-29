@@ -221,6 +221,9 @@ func TestTextToolResourceLimits(t *testing.T) {
 
 func TestUptimeSharedMonotonicOrigin(t *testing.T) {
 	shell := fixtureShell(t)
+	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	now := start
+	shell.Tree.clock = &nodeClock{read: func() time.Time { return now }, boot: start}
 	otherChannel := NewShell(shell.Persona, shell.Tree, "root", nil)
 	before := shell.Execute(context.Background(), "uptime --since")
 	pretty := shell.Execute(context.Background(), "uptime --pretty")
@@ -232,7 +235,7 @@ func TestUptimeSharedMonotonicOrigin(t *testing.T) {
 	if err != nil || boot.IsZero() {
 		t.Fatalf("invalid synthetic boot time: %q %v", before.Stdout, err)
 	}
-	shell.Tree.started = shell.Tree.started.Add(-2*time.Hour - 15*time.Minute)
+	now = now.Add(135 * time.Minute)
 	advanced := otherChannel.Execute(context.Background(), "uptime")
 	if advanced.Status != 0 || advanced.Stderr != "" || advanced.Stdout == clock.Stdout {
 		t.Fatalf("monotonic elapsed time did not advance: before=%+v after=%+v", clock, advanced)
@@ -243,8 +246,11 @@ func TestUptimeSharedMonotonicOrigin(t *testing.T) {
 	if result := otherChannel.Execute(context.Background(), "uptime -p"); result.Stdout == pretty.Stdout {
 		t.Fatalf("shared tree did not advance both channels: %+v", result)
 	}
-	separate := NewShell(shell.Persona, NewTree(shell.Persona), "root", nil)
-	if result := separate.Execute(context.Background(), "uptime -p"); result.Stdout != pretty.Stdout {
-		t.Fatalf("elapsed time leaked to another connection: %+v", result)
+	separate := NewShell(shell.Persona, newTreeWithClock(shell.Persona, shell.Tree.clock), "root", nil)
+	if result := separate.Execute(context.Background(), "uptime -p"); result.Stdout != "up 2 hours, 15 minutes\n" {
+		t.Fatalf("reconnect changed node uptime: %+v", result)
+	}
+	if result := separate.Execute(context.Background(), "uptime -s"); result.Stdout != before.Stdout {
+		t.Fatalf("reconnect changed node boot instant: %+v", result)
 	}
 }

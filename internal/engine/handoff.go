@@ -64,6 +64,16 @@ func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observ
 	if e.HandoffFailure != nil && e.HandoffFailure(e.NodeID, destination) != "" {
 		return false, false, "", nil
 	}
+	if deployment.Definition.Enterprise != nil {
+		retained, err := store.BusinessHandoffEvidenceTx(ctx, tx, obs.HandoffProof, e.NodeID, destination, scope, "")
+		if err != nil {
+			return false, false, "", err
+		}
+		if !retained || obs.Evidence == "" {
+			failure, err := store.HandoffFailureTx(ctx, tx, obs.HandoffProof, e.NodeID, destination, scope, now)
+			return false, false, failure, err
+		}
+	}
 	redeemed, fromHTTP, err := store.RedeemHandoff(ctx, tx, obs.HandoffProof, e.NodeID, destination, scope, obs.EventID.String(), now)
 	if err != nil || redeemed {
 		return redeemed, fromHTTP, "", err
