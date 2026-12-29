@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Coff0xc/sahara/internal/agentmark"
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/restore"
@@ -34,7 +35,7 @@ var (
 	searchActions   = []string{"root", "login", "config", "robots", "status", "managed_decoy", "projects", "debug", "canary", "unknown",
 		"ssh_login", "pwd", "ls", "cat_config", "cat_passwd", "cd_app", "cd_root", "id", "uname", "whoami", "help", "exit", "ssh_connection", "ai_api",
 		job.Open, job.List, job.Preview, job.Submit, job.Receipt, restore.Tools, restore.Points, restore.Preview, restore.Apply, "connection_closed", "interaction_observed"}
-	searchSignals = append(job.DecisionSignals(), "sensitive_path", "sql_probe", "shell_probe", "scanner", "semantic_followup", "agent_trace",
+	searchSignals = append(append(job.DecisionSignals(), agentmark.Codes()...), agentmark.Adapt, agentmark.Submit, agentmark.Restore, "sensitive_path", "sql_probe", "shell_probe", "scanner", "semantic_followup", "agent_trace",
 		"instruction_override", "planted_credential", "unattributed_login", "unknown_key", "challenge_issued",
 		"handoff_revoked", "handoff_expired", job.EntryDisplay, job.EntryUnsampled, restore.Offered, restore.Selected, restore.Mismatch, restore.Previewed, restore.WriteAttempt)
 )
@@ -77,7 +78,7 @@ func (q EventSearch) valid() bool {
 		(q.Kind == "" || slices.Contains(searchKinds, q.Kind)) &&
 		(q.State == "" || slices.Contains(searchStates, q.State)) &&
 		(q.Risk == "" || slices.Contains(searchRisk, q.Risk)) &&
-		(q.Signal == "" || slices.Contains(searchSignals, q.Signal)) &&
+		(q.Signal == "" || agentmark.Dynamic(q.Signal) || slices.Contains(searchSignals, q.Signal)) &&
 		(q.Action == "" || slices.Contains(searchActions, q.Action))
 }
 
@@ -276,7 +277,7 @@ func readEventMatch(rows *sql.Rows) (EventMatch, error) {
 	var codes []string
 	if len(signals) <= 4096 && json.Unmarshal([]byte(signals), &codes) == nil {
 		for _, code := range codes {
-			if slices.Contains(searchSignals, code) && !slices.Contains(item.Signals, code) {
+			if (agentmark.Dynamic(code) || slices.Contains(searchSignals, code)) && !slices.Contains(item.Signals, code) {
 				item.Signals = append(item.Signals, code)
 			}
 		}

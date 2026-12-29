@@ -456,6 +456,14 @@ func (value *Engine) InteractDelivery(ctx context.Context, obs model.Observation
 		if err != nil {
 			return err
 		}
+		chain, err := behaviorChain(ctx, tx, session.ID, session.Steps, eventSignalNames)
+		if err != nil {
+			return err
+		}
+		if chain != "" {
+			eventSignalNames = store.SortUniqueStrings(append(eventSignalNames, chain))
+			session.Signals = store.SortUniqueStrings(append(session.Signals, chain))
+		}
 		if err := value.Store.SaveSession(ctx, tx, session); err != nil {
 			return err
 		}

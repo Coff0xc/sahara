@@ -78,6 +78,10 @@ func TestRestoreAuthorityReplayAndPolicy(t *testing.T) {
 	valid := restore.ApplyInput(plan.ID)
 	send(restore.Apply, &unissued, 409)
 	first := send(restore.Apply, &valid, 403)
+	var derived string
+	if err := db.DB.QueryRow("SELECT signals FROM events WHERE id=?", obs.EventID.String()).Scan(&derived); err != nil || !strings.Contains(derived, "behavior_restore_plan") {
+		t.Fatal("missing marker-free recovery chain", err, derived)
+	}
 	retry, err := e.Interact(ctx, obs, "")
 	if err != nil || retry != first {
 		t.Fatal("non-idempotent replay", err)

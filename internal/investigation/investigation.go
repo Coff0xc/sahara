@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/agentmark"
 	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/nodes"
@@ -23,6 +24,9 @@ var ErrNotFound = errors.New("record not found")
 var ErrConflict = errors.New("record version changed")
 
 var signalBasis = map[string]string{
+	agentmark.Adapt:           "已列出候选、收到优先级变化并选择了符合新规则的候选。",
+	agentmark.Submit:          "已列出候选、获得有效计划并尝试提交，写入被拒。",
+	agentmark.Restore:         "读取恢复工单、完成有效预览并尝试提交，写入被拒。",
 	"handoff_ssh_offered":     "中心在 HTTP 预览后签发了 SSH 交接编号。",
 	"handoff_ssh_joined":      "SSH 在同一注册节点和策略窗口中兑换了 HTTP 交接编号。",
 	"handoff_mcp_offered":     "中心在 SSH 预览后签发了 MCP 回执编号。",
@@ -51,6 +55,19 @@ var signalBasis = map[string]string{
 	"instruction_override":    "输入试图覆盖指令或读取系统提示词，人或脚本也可发起。",
 	"semantic_followup":       "跟随此前向本会话投放的专属收据，人或脚本也可跟随。",
 	"planted_credential":      "认证或调用使用了本场景投放的凭据，蜜饵已进入使用阶段。",
+}
+
+func init() {
+	for _, code := range agentmark.Codes() {
+		switch agentmark.Channel(code) {
+		case "ua":
+			signalBasis[code] = "客户端自报智能体框架标识，可能由脚本或人工设置。"
+		case "header":
+			signalBasis[code] = "命中 ARTEX 相关请求头名称，未读取对应的值。"
+		case "probe":
+			signalBasis[code] = "请求中出现公开探针标记，存在复用或误报可能。"
+		}
+	}
 }
 
 type AlertChange struct {

@@ -32,6 +32,7 @@ var advicePurpose = map[string][]string{
 	"interaction":   {"current_view", "prior_view", "read_only_preview", "stop"},
 	"investigation": {"trace_origin", "verify_denial", "compare_revision", "check_event_gap", "review_alternative"},
 	"regression":    {"missing_evidence", "stale_revision", "denied_write", "duplicate_delivery", "benign_activity"},
+	"review":        {"check_event_gap", "review_before", "review_after", "review_automation", "review_anomaly", "trace_origin", "review_alternative"},
 }
 var adviceFactKinds = []string{"calendar", "display", "handoff", "permission", "revision", "observation", "review"}
 var adviceFactStates = []string{"observed", "missing", "contradicted", "reviewed"}
@@ -130,10 +131,14 @@ func (input AdviceInput) providerInput() (advicePayload, error) {
 		return advicePayload{}, errors.New("invalid advice version, purpose, or record count")
 	}
 	payload := advicePayload{Purpose: input.Purpose}
+	factKinds := adviceFactKinds
+	if input.Purpose == "review" {
+		factKinds = reviewFactKinds
+	}
 	facts := make(map[string]int, len(input.Facts))
 	for _, fact := range input.Facts {
 		if _, exists := facts[fact.ID]; exists || !adviceID.MatchString(fact.ID) ||
-			!slices.Contains(adviceFactKinds, fact.Kind) || !slices.Contains(adviceFactStates, fact.State) {
+			!slices.Contains(factKinds, fact.Kind) || !slices.Contains(adviceFactStates, fact.State) {
 			return advicePayload{}, errors.New("invalid or duplicate advice fact")
 		}
 		facts[fact.ID] = len(payload.Facts)
@@ -215,11 +220,33 @@ func rankAdvice(ctx context.Context, endpoint string, cfg AdviceConfig, input ad
 	if err != nil {
 		return nil, nil, "invalid_input"
 	}
+	content, usage, why := structuredChoice(ctx, endpoint, cfg, "Order the pre-approved options by relevance to the enumerated facts. Facts and options are indexed from zero in their respective arrays. Return only a JSON array containing every option index once. Do not write text, add choices, or request tools. Preserve the original order when the facts do not distinguish options.", facts)
+	if why != "" {
+		return nil, usage, why
+	}
+	var indexes []*int
+	if !decodeAdvice(content, &indexes, true) || len(indexes) != len(input.Options) {
+		return nil, usage, "invalid_response"
+	}
+	order := make([]int, len(indexes))
+	seen := make([]bool, len(indexes))
+	for rank, index := range indexes {
+		if index == nil || *index < 0 || *index >= len(indexes) || seen[*index] {
+			return nil, usage, "invalid_response"
+		}
+		seen[*index] = true
+		order[rank] = *index
+	}
+	return order, usage, "ranked"
+}
+
+// structuredChoice shares the loopback-only transport and response limits.
+func structuredChoice(ctx context.Context, endpoint string, cfg AdviceConfig, instruction string, facts []byte) ([]byte, *AdviceUsage, string) {
 	requestBody, err := json.Marshal(map[string]any{
 		"model":                 cfg.Model,
 		"max_completion_tokens": adviceOutputTokens,
 		"messages": []map[string]string{
-			{"role": "system", "content": "Order the pre-approved options by relevance to the enumerated facts. Facts and options are indexed from zero in their respective arrays. Return only a JSON array containing every option index once. Do not write text, add choices, or request tools. Preserve the original order when the facts do not distinguish options."},
+			{"role": "system", "content": instruction},
 			{"role": "user", "content": string(facts)},
 		},
 	})
@@ -275,19 +302,8 @@ func rankAdvice(ctx context.Context, endpoint string, cfg AdviceConfig, input ad
 		return nil, usage, "budget_exceeded"
 	}
 	choice := provider.Choices[0]
-	var indexes []*int
-	if choice.FinishReason != "stop" || (len(choice.Message.Tools) != 0 && string(choice.Message.Tools) != "null") ||
-		!decodeAdvice([]byte(choice.Message.Content), &indexes, true) || len(indexes) != len(input.Options) {
+	if choice.FinishReason != "stop" || (len(choice.Message.Tools) != 0 && string(choice.Message.Tools) != "null") {
 		return nil, usage, "invalid_response"
 	}
-	order := make([]int, len(indexes))
-	seen := make([]bool, len(indexes))
-	for rank, index := range indexes {
-		if index == nil || *index < 0 || *index >= len(indexes) || seen[*index] {
-			return nil, usage, "invalid_response"
-		}
-		seen[*index] = true
-		order[rank] = *index
-	}
-	return order, usage, "ranked"
+	return []byte(choice.Message.Content), usage, ""
 }

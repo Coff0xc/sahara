@@ -112,6 +112,8 @@ type Config struct {
 	PublicAILatencyMS            int
 	PublicAIOllama               bool
 	AgentEnabled                 bool
+	ReviewURL                    string
+	ReviewModel                  string
 	LLMURL                       string
 	LLMModel                     string
 	LLMKey                       string
@@ -228,6 +230,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_EVIDENCE_KEY": &value.EvidenceKey, "TRAP_CONTROL_URL": &value.ControlURL,
 		"TRAP_CONTROL_CA": &value.ControlCA, "TRAP_CONTROL_TLS_CERT": &value.ControlTLSCert,
 		"TRAP_CONTROL_TLS_KEY": &value.ControlTLSKey, "TRAP_LLM_URL": &value.LLMURL,
+		"TRAP_REVIEW_URL": &value.ReviewURL, "TRAP_REVIEW_MODEL": &value.ReviewModel,
 		"TRAP_SENSOR_TLS_CERT": &value.SensorTLSCert, "TRAP_SENSOR_TLS_KEY": &value.SensorTLSKey,
 		"TRAP_SENSOR_TLS_CA":  &value.SensorTLSCA,
 		"TRAP_TRIAL_TLS_CERT": &value.TrialTLSCert, "TRAP_TRIAL_TLS_KEY": &value.TrialTLSKey,

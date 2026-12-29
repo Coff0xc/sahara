@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/Coff0xc/sahara/internal/agentmark"
 
 	"github.com/Coff0xc/sahara/internal/engine"
 	"github.com/Coff0xc/sahara/internal/model"
@@ -74,7 +75,7 @@ func retainedActivity(ctx context.Context, tx *sql.Tx, session sessionValue) ([]
 	groups := map[string]*techniqueGroup{}
 	samples := map[string][]map[string]any{}
 	for _, signal := range session.Signals {
-		if _, known := signalBasis[signal]; known {
+		if _, known := signalBasis[signal]; known || agentmark.Dynamic(signal) {
 			samples[signal] = []map[string]any{}
 		}
 	}
@@ -137,8 +138,12 @@ func retainedActivity(ctx context.Context, tx *sql.Tx, session sessionValue) ([]
 		if !ok {
 			continue
 		}
+		basis := signalBasis[signal]
+		if agentmark.Dynamic(signal) {
+			basis = "命中公开规则库中的客户端标记，需结合行为链复核。"
+		}
 		explanations = append(explanations, map[string]any{
-			"signal": signal, "basis": signalBasis[signal], "weight": engine.Weights[signal],
+			"signal": signal, "basis": basis, "weight": engine.Weights[signal],
 			"events": list[:min(len(list), exampleLimit)], "events_truncated": len(list) > exampleLimit,
 		})
 		delete(samples, signal)

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/agentmark"
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/restore"
 	"github.com/google/uuid"
@@ -237,13 +238,24 @@ func (value Observation) Validate() error {
 	if !value.Restore.ValidFor(string(value.Target)) || (isRestore && (value.Transport != "http" || value.Method != "POST" || !value.Respond || value.Canary != "")) {
 		return errors.New("invalid MCP recovery observation")
 	}
-	if (!isJob && !isRestore && value.Target != job.Receipt && !validTargets[value.Target]) || !validMethods[value.Method] || len(value.Signals) > 7 ||
+	if (!isJob && !isRestore && value.Target != job.Receipt && !validTargets[value.Target]) || !validMethods[value.Method] || len(value.Signals) > 10 ||
 		!canaryPattern.MatchString(value.Canary) || len(value.Canary) > 32 ||
 		!evidencePattern.MatchString(value.Evidence) || len(value.Evidence) > 14336 {
 		return errors.New("invalid observation field")
 	}
+	// Preserve the original seven-signal budget for ordinary observations.
+	ordinary := 0
+	channels := map[string]bool{}
 	for _, signal := range value.Signals {
-		if !validSignals[signal] {
+		if channel := agentmark.Channel(string(signal)); channel != "" {
+			if value.Transport != "http" || value.Method == "SSH" || channels[channel] {
+				return errors.New("invalid framework indicator")
+			}
+			channels[channel] = true
+			continue
+		}
+		ordinary++
+		if ordinary > 7 || !validSignals[signal] {
 			return errors.New("invalid signal")
 		}
 	}
