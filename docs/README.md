@@ -6,6 +6,8 @@ The [root README](../README.md) explains the product and quick start. The [Chine
 
 | Goal | Document | Scope |
 | --- | --- | --- |
+| Review new activity | [Framework markers](agent-markers.zh-CN.md) · [Automatic review](automation.zh-CN.md) · [Industrial services](industrial-local.zh-CN.md) | Passive HTTP indicators, scenario rules, disclosure checks and local telemetry |
+| Operate a swarm | [Assistant](assistant.zh-CN.md) · [Resource catalog](swarm-resources.zh-CN.md) · [Session review](session-triage.zh-CN.md) · [Bilingual skills](../internal/control/web/skills) | Local assistant, sensor receipts, anonymous source correlation and advisory timing |
 | Check permissions and investigate | [Private directory](private-dir.zh-CN.md) · [First case](first-investigation.zh-CN.md) · [Protocol status](protocol-health.zh-CN.md) · [Access baseline](access-baseline.zh-CN.md) | Local setup, operations and recovery checks (Chinese) |
 | Start a personal site | [Install a verified program](wizard-install.zh-CN.md) · [Wizard](setup-wizard.zh-CN.md) · [Supervisor](site-runtime.zh-CN.md) · [Snapshots](site-snapshots.zh-CN.md) · [Retirement](site-retirement.zh-CN.md) | Local sites, recovery and offline checks |
 | Administer a site | [Operators](operator-access.zh-CN.md) · [SSO](operator-sso.zh-CN.md) · [Offline directory review](directory-review.zh-CN.md) · [Batch enrollment](fleet.zh-CN.md) · [Storage](storage-operations.zh-CN.md) · [Updates](offline-updates.zh-CN.md) | Privileged operations, trust and boundaries |

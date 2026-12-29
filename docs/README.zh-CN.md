@@ -6,6 +6,8 @@
 
 | 目标 | 文档 | 适用范围 |
 | --- | --- | --- |
+| 新事件与场景联动 | [攻击框架标记](agent-markers.zh-CN.md) · [自动研判](automation.zh-CN.md) · [本机工业协议](industrial-local.zh-CN.md) | HTTP 被动标记、披露时间复核、场景任务与合成工业读数 |
+| 对话运维与蜜罐群 | [双语运维助手](assistant.zh-CN.md) · [仿真资源与编排](swarm-resources.zh-CN.md) · [会话研判](session-triage.zh-CN.md) | 对话技能、探针回执、匿名关联和通告复核 |
 | 双击或命令行首次启动 | [离线程序安装](wizard-install.zh-CN.md) · [个人模式与向导](setup-wizard.zh-CN.md) · [运行与恢复](site-runtime.zh-CN.md) · [停用与恢复](site-retirement.zh-CN.md) | 本机个人目录、三个回环服务、停机核对 |
 | 从安装到首次调查 | [目录权限](private-dir.zh-CN.md) · [示例事件与第一宗案件](first-investigation.zh-CN.md) · [协议状态](protocol-health.zh-CN.md) | 验证单机采集、案件流转及实时读数 |
 | 选择升级路线 | [本机三角色站点](site-upgrade.zh-CN.md) · [独立控制中心](control-upgrade.zh-CN.md) | 从控制库 22 升级到 23，保留原库及回退资料 |

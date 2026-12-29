@@ -48,6 +48,10 @@ Consider a read-only review that starts in HTTP, continues in SSH and ends with 
 3. **Replay separates what was known then from what arrived later.** Reconstruct a decision at one business timestamp with and without late records. Four isolated branches start from the same checkpoint to measure both protection and disruption. [History replay](docs/history-replay.md)
 4. **Six roles share the work and preserve independent review.** The Architect pins the version, the Observer records gaps, the Investigator validates denials, Intelligence deduplicates sources, and the Defender proposes a regression. An Auditor reconstructs the proposal and signs a verdict with a separate key. The current workers use a site-local durable queue. Production action requires separate approval. [Defense review](docs/defense-review.md)
 
+## Observation and review
+
+The [swarm catalog](docs/swarm-resources.zh-CN.md) includes 1,045 read-only HTTP resources in 90 groups. See [industrial loopback services](docs/industrial-local.zh-CN.md), [HTTP framework indicators](docs/agent-markers.zh-CN.md), [automatic reviews](docs/automation.zh-CN.md) and the [operations assistant](docs/assistant.zh-CN.md). Background reviews are opt-in and can be scoped to a node with an applied scenario.
+
 ## Quick start
 
 Check the complete local preview against a separately retained digest using the [verification guide](docs/local-preview.zh-CN.md). These unsigned development packages are intended for isolated evaluation. Keep the previous program and data.

@@ -50,6 +50,10 @@ Sahara 是面向安全运营、事件调查和 AI Agent 评测团队的**开源�
 3. **按两个时间视角复盘决策。** 同一个业务时点可以分别查看当时已收到的记录和纳入迟到记录后的校正结果。四个实验分支从相同检查点独立运行，同时衡量防护效果和正常业务损失。[历史回放](docs/history-replay.md)
 4. **六个角色分工，审计员独立复算。** Architect 固定版本，Observer 记录覆盖缺口，Investigator 核对拒绝事件，Intelligence 按业务来源去重，Defender 提出回归用例，Auditor 用独立密钥复算并签署裁决。当前支持站点内持久队列和离线提案，生产处置仍需另行审批。[六角色复核](docs/defense-review.md)
 
+## 观测与场景联动
+
+[蜜罐群目录](docs/swarm-resources.zh-CN.md)提供 90 组、1,045 项可组合的 HTTP 仿真资源。查看[本机工业遥测](docs/industrial-local.zh-CN.md)、[攻击框架标记](docs/agent-markers.zh-CN.md)、[自动研判](docs/automation.zh-CN.md)与[运维助手](docs/assistant.zh-CN.md)。自动任务默认关闭，管理员可按场景节点限定范围。
+
 ## 快速开始
 
 使用本地开发预览前，请先按[预览包核验指南](docs/local-preview.zh-CN.md)从独立记录核对完整交付目录。当前开发包未作正式签名。请在隔离设备上评估，保留旧程序和原有数据。
