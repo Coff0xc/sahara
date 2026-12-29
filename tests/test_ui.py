@@ -36,28 +36,14 @@ async def assert_workspace_navigation(page):
 
 
 async def logout_while_pending(page):
-    """Exercise the real logout button and cancel only the subsequent navigation.
+    """Exercise the local logout handler without destroying its JavaScript context.
 
-    This keeps the document alive so the pending reader must actually discard
-    its late response after the local logout handler has run.
+    The ordinary logout button is exercised separately. Here the real pending
+    reader must finish in the same document after the local logout reset.
     """
-    await page.evaluate(
-        """() => window.addEventListener("beforeunload", event => {
-            event.preventDefault();
-            event.returnValue = "";
-        }, {once: true})"""
-    )
-    dismissed = asyncio.Event()
-
-    async def cancel_reload(dialog):
-        assert dialog.type == "beforeunload"
-        await dialog.dismiss()
-        dismissed.set()
-
-    page.once("dialog", cancel_reload)
-    await page.locator("#logout").click()
-    await asyncio.wait_for(dismissed.wait(), timeout=10)
+    await page.evaluate("() => { signOut(); resetOperatorView(); }")
     await expect(page.locator("#workspace")).to_be_hidden()
+    await expect(page.locator("#login-form")).to_be_visible()
 
 
 def delayed_response(started, release, finished):
@@ -182,6 +168,9 @@ async def test_policy_scope_ignores_delayed_response_and_disables_pending_writes
             await page.screenshot(
                 path=str(result_file.parent / "policy-scope-mobile.png"), full_page=True
             )
+            await page.locator("#logout").click()
+            await expect(page.locator("#workspace")).to_be_hidden()
+            await expect(page.locator("#login-form")).to_be_visible()
             assert not errors
         finally:
             release.set()
@@ -413,6 +402,37 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                             {
                                 "scenario_id": "ui-fixture",
                                 "node_id": node_id,
+                                "version": 1,
+                                "desired_revision": 2,
+                                "desired_sha256": "a" * 64,
+                                "reported_revision": 1,
+                                "reported_sha256": "b" * 64,
+                                "reported_at": 1780585200,
+                                "applied_revision": 0,
+                                "applied_sha256": "",
+                                "applied_at": 0,
+                                "applied": False,
+                                "verified": False,
+                                "state": "active",
+                            },
+                            {
+                                "scenario_id": "ui-waiting",
+                                "node_id": node_id,
+                                "version": 1,
+                                "desired_revision": 2,
+                                "desired_sha256": "a" * 64,
+                                "reported_revision": 0,
+                                "reported_sha256": "",
+                                "reported_at": 0,
+                                "applied_revision": 0,
+                                "applied_sha256": "",
+                                "applied_at": 0,
+                                "applied": False,
+                                "state": "active",
+                            },
+                            {
+                                "scenario_id": "ui-incomplete",
+                                "node_id": node_id,
                                 "desired_revision": 2,
                                 "desired_sha256": "a" * 64,
                                 "reported_revision": 1,
@@ -420,7 +440,6 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                                 "applied_revision": 0,
                                 "applied_sha256": "",
                                 "applied": False,
-                                "verified": False,
                                 "state": "active",
                             }
                         ],
@@ -448,19 +467,23 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                     "aria-current", "page"
                 )
                 if tab == "scenarios":
-                    await expect(page.locator("#scenario-rows tr")).to_have_count(1)
-                    await expect(page.locator("#scenario-rows")).to_contain_text("ui-fixture")
-                    await expect(page.locator("#scenario-rows")).to_contain_text("与期望不匹配")
-                    await expect(page.locator("#scenario-rows")).to_contain_text(
-                        "活动 · 等待版本确认"
-                    )
+                    rows = page.locator("#scenario-rows tr")
+                    await expect(rows).to_have_count(3)
+                    mismatched = rows.filter(has_text="ui-fixture")
+                    waiting = rows.filter(has_text="ui-waiting")
+                    incomplete = rows.filter(has_text="ui-incomplete")
+                    await expect(mismatched).to_contain_text("活动 · 自报告与期望不匹配")
+                    await expect(waiting).to_contain_text("活动 · 等待版本确认")
+                    await expect(incomplete).to_contain_text("活动 · 报告信息不完整")
+                    await expect(mismatched.get_by_role("button", name="管理")).to_be_visible()
+                    await expect(waiting.get_by_role("button", name="管理")).to_be_visible()
                     await expect(page.locator("#scenario-verification-state")).to_have_text(
                         "端到端验证不可用"
                     )
                     scenario_text = await page.locator("#scenarios-panel").inner_text()
                     assert "a" * 64 not in scenario_text
                     assert "b" * 64 not in scenario_text
-                    assert await page.locator("#scenario-rows button").count() == 0
+                    assert await incomplete.get_by_role("button").count() == 0
             await page.locator('[data-tab="overview"]').click()
             await page.locator("#review-signals").click()
             # review-signals now opens the aidecoy tab (app.js), it no longer
@@ -567,6 +590,17 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                     await page.locator('[data-tab="sessions"]').click()
                     await page.locator(f'[data-session-id="{session_id}"] button').click()
                     await expect(page.locator("#source-address")).to_contain_text(expected_address)
+            # Also exercise the ordinary navigation-producing logout with
+            # loaded source evidence, independently of the in-flight read.
+            await page.locator("#token").fill(env["TRAP_ADMIN_TOKEN"])
+            await page.locator("#login-form button").click()
+            await expect(page.locator("#workspace")).to_be_visible()
+            await page.locator('[data-tab="sessions"]').click()
+            await page.locator(f'[data-session-id="{session_id}"] button').click()
+            await expect(page.locator("#source-address")).to_contain_text(expected_address)
+            await page.locator("#logout").click()
+            await expect(page.locator("#workspace")).to_be_hidden()
+            await expect(page.locator("#source-address")).to_have_text("来源地址已隐藏")
             assert await page.evaluate("localStorage.length === 0 && sessionStorage.length === 0")
             assert not errors
         finally:
