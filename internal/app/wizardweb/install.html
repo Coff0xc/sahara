@@ -4,72 +4,64 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>Sahara · 离线安装程序</title>
+  <title data-en="Sahara · Offline installer">Sahara · 离线安装程序</title>
   <link rel="stylesheet" href="/site.css">
+  <script defer src="/language.js"></script>
   <script defer src="/install.js"></script>
 </head>
 <body>
   <main id="installer">
     <aside>
       <header>
-        <svg class="mark" viewBox="0 0 36 36" aria-hidden="true">
-          <rect width="36" height="36" rx="10" fill="#7de1ce"/>
-          <path d="M4 23Q11 11 18 20T32 14M5 27Q12 16 18 24T32 18" fill="none" stroke="#153751" stroke-width="2.2"/>
-          <circle cx="15" cy="11" r="3.3" fill="#153751"/>
+        <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="20" fill="#eb501e"/>
+          <path fill="#fffaf0" d="M3 23c8 0 12-10 22-10 3 0 6 1 9 3-8-2-12 2-17 6-4 3-10 4-14 1Zm5 5c10 2 15-13 29-8-9 1-12 9-20 10-4 .5-7-.5-9-2Z"/>
         </svg>
-        <strong>Sahara</strong><span>离线安装</span>
+        <strong>Sahara</strong><span data-en="Offline install">离线安装</span>
       </header>
       <ol aria-label="安装进度">
-        <li aria-current="step"><b>1</b>检查程序</li>
-        <li><b>2</b>确认安装</li>
-        <li><b>3</b>查看结果</li>
+        <li aria-current="step"><b>1</b><span data-en="Check">检查程序</span></li>
+        <li><b>2</b><span data-en="Install">确认安装</span></li>
+        <li><b>3</b><span data-en="Result">查看结果</span></li>
       </ol>
-      <svg class="dunes" viewBox="0 0 360 245" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <pattern id="stars" width="19" height="19" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".9" fill="#b8e9dc" opacity=".24"/></pattern>
-          <path id="sand" d="M-20 96C135 85 230 195 380 178" fill="none" stroke="#83cfc4" stroke-width=".8"/>
-        </defs>
-        <path fill="url(#stars)" d="M0 0H360V168H0Z"/>
-        <circle cx="265" cy="62" r="42" fill="#ffcb85"/>
-        <path d="M0 156C105 180 223 76 360 85V245H0Z" fill="#1a4d60"/>
-        <path d="M-20 96C135 85 230 195 380 178V245H-20Z" fill="#14364e"/>
-        <g opacity=".6">
-          <use href="#sand"/><use href="#sand" y="10"/><use href="#sand" y="20"/>
-          <use href="#sand" y="30"/><use href="#sand" y="40"/><use href="#sand" y="50"/>
-          <use href="#sand" y="60"/><use href="#sand" y="70"/><use href="#sand" y="80"/>
-          <use href="#sand" y="90"/><use href="#sand" y="100"/><use href="#sand" y="110"/>
-        </g>
+      <svg class="dunes" viewBox="0 0 400 320" aria-hidden="true">
+        <circle cx="263" cy="132" r="85" fill="#ff541b"/>
+        <path d="M0 175Q60 124 146 163T400 148V320H0Z" fill="#f8b477"/>
+        <path d="M0 131Q185 225 400 176V320H0Z" fill="#d75a22"/>
+        <path d="M0 242Q177 244 328 190T400 320H0Z" fill="#ff9147"/>
+        <path d="M0 149C184 208 58 235 400 283V320H0Z" fill="#452a23"/>
+        <path d="M0 224C132 233 173 332 400 301V320H0Z" fill="#24241f"/>
       </svg>
     </aside>
     <article>
-      <div class="scope"><span>本机专用</span><code>127.0.0.1</code></div>
+      <div class="scope"><span data-en="Local only">本机专用</span><code>127.0.0.1</code><button class="language" id="language" type="button" lang="en" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>English</span></button></div>
       <section id="intro">
-        <h1 tabindex="-1">将 Sahara 安装到本机</h1>
-        <p>向导只复制当前程序。安装后，你可以在另一个目录创建站点。</p>
+        <h1 tabindex="-1" data-en="Install Sahara locally">将 Sahara 安装到本机</h1>
+        <p data-en="The installer copies the current program. You can create a site in a separate folder afterward.">向导只复制当前程序。安装后，你可以在另一个目录创建站点。</p>
         <ul>
-          <li>先核对程序摘要、目标目录和可用空间。</li>
-          <li>你确认后才会新建目录，已有文件保持原样。</li>
-          <li>全程无需下载，不会注册服务或自动启动。</li>
+          <li><span data-en="Check the program hash, destination folder and available disk space.">先核对程序摘要、目标目录和可用空间。</span></li>
+          <li><span data-en="The wizard creates a new folder only after you confirm. Existing files stay unchanged.">你确认后才会新建目录，已有文件保持原样。</span></li>
+          <li><span data-en="No downloads, service registration or automatic startup.">全程无需下载，不会注册服务或自动启动。</span></li>
         </ul>
-        <p class="trust-note">请准备独立可信来源提供的程序 SHA-256。摘要一致只能说明文件内容相同。</p>
+        <p class="trust-note" data-en="Get the program’s SHA-256 hash from an independent, trusted source. Matching hashes only confirm identical file contents.">请准备独立可信来源提供的程序 SHA-256。摘要一致只能说明文件内容相同。</p>
         <div class="actions">
-          <button class="cancel" disabled>取消</button>
-          <button class="primary" id="check" disabled>开始检查 <span aria-hidden="true">→</span></button>
+          <button class="cancel" disabled><span data-en="Cancel">取消</span></button>
+          <button class="primary" id="check" disabled><span data-en="Start check">开始检查 </span><span aria-hidden="true">→</span></button>
         </div>
       </section>
       <section id="review" hidden>
-        <h1 tabindex="-1">核对安装信息</h1>
-        <p>检查通过，尚未写入。要更换安装位置，请取消后在终端重新指定。</p>
+        <h1 tabindex="-1" data-en="Review installation">核对安装信息</h1>
+        <p data-en="Checks passed. Nothing has been written. To change the destination, cancel and specify a new path in the terminal.">检查通过，尚未写入。要更换安装位置，请取消后在终端重新指定。</p>
         <dl>
-          <div><dt>程序版本</dt><dd id="version"></dd></div>
-          <div><dt>运行平台</dt><dd id="platform"></dd></div>
-          <div class="detail"><dt>新程序完整路径</dt><dd dir="ltr" id="target"></dd></div>
-          <div class="detail"><dt>程序 SHA-256</dt><dd dir="ltr" id="digest"></dd></div>
+          <div><dt data-en="Version">程序版本</dt><dd id="version"></dd></div>
+          <div><dt data-en="Platform">运行平台</dt><dd id="platform"></dd></div>
+          <div class="detail"><dt data-en="Full path to the new program">新程序完整路径</dt><dd dir="ltr" id="target"></dd></div>
+          <div class="detail"><dt data-en="Program SHA-256">程序 SHA-256</dt><dd dir="ltr" id="digest"></dd></div>
         </dl>
-        <label class="strict-mode"><input type="checkbox" autocomplete="off" id="approve">我已核对目标和独立批准的程序摘要，同意安装。</label>
+        <label class="strict-mode"><input type="checkbox" autocomplete="off" id="approve"><span data-en="I verified the destination and matched the hash against an independent source. I approve this installation.">我已核对目标和独立批准的程序摘要，同意安装。</span></label>
         <div class="actions">
-          <button class="cancel">取消</button>
-          <button class="primary" id="install" disabled>确认安装</button>
+          <button class="cancel"><span data-en="Cancel">取消</span></button>
+          <button class="primary" id="install" disabled><span data-en="Confirm installation">确认安装</span></button>
         </div>
       </section>
       <section id="result" hidden>
@@ -77,13 +69,13 @@
         <p id="message"></p>
         <div id="next" hidden>
           <code id="installed"></code>
-          <p>在上面的程序目录打开终端。用程序目录之外的全新路径替换示例，再运行建站向导。</p>
+          <p data-en="Open a terminal in the program folder shown above. Replace the example path with a new folder outside the program folder, then run the setup wizard.">在上面的程序目录打开终端。用程序目录之外的全新路径替换示例，再运行建站向导。</p>
           <code id="command"></code>
         </div>
-        <p>可以关闭此页。</p>
+        <p data-en="You can close this page.">可以关闭此页。</p>
       </section>
       <p id="notice" role="status" aria-live="polite"></p>
-      <noscript>请启用 JavaScript 并从终端重新打开完整链接。</noscript>
+      <noscript>请启用 JavaScript 并从终端重新打开完整链接。 / Enable JavaScript and reopen the full link from the terminal.</noscript>
     </article>
   </main>
 </body>

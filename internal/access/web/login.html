@@ -4,10 +4,14 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="same-origin">
   <title>访问验证</title><link rel="stylesheet" href="/_access/style.css">
+  <script src="/_access/language.js" defer></script>
 </head>
 <body>
   <main class="entry" aria-labelledby="entry-title">
-    <div class="entry-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M14 4h6v16h-6M4 12h11m-4-4 4 4-4 4"/></svg></div>
+    <div class="entry-mark">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3M10 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm0 0h8m-2 0v2"/></svg>
+      <button class="language" id="language" type="button" lang="en" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>English</span></button>
+    </div>
     {{if .Authenticated}}
     <header class="entry-heading"><h1 id="entry-title">已登录</h1><p>可以继续访问，或结束本次登录。</p></header>
     <div class="session-actions">
@@ -28,7 +32,7 @@
       <button class="primary" type="submit">登录</button>
     </form>
     {{end}}
-    <footer class="session-note">会话最长保留 8 小时；30 分钟无访问后失效。</footer>
+    <footer class="session-note">会话最长保留 8 小时，连续 30 分钟未访问将自动退出。</footer>
   </main>
 </body>
 </html>

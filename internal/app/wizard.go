@@ -28,7 +28,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/config"
 )
 
-//go:embed wizardweb/index.html wizardweb/site.css wizardweb/wizard.js wizardweb/install.html wizardweb/install.js
+//go:embed wizardweb/index.html wizardweb/site.css wizardweb/language.js wizardweb/wizard.js wizardweb/install.html wizardweb/install.js
 var wizardAssets embed.FS
 
 const wizardLifetime = 10 * time.Minute
@@ -242,6 +242,8 @@ func (w *setupWizard) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		}
 	case "/site.css":
 		name, mime = "site.css", "text/css"
+	case "/language.js":
+		name, mime = "language.js", "text/javascript"
 	case "/wizard.js", "/install.js":
 		if (r.URL.Path == "/install.js") != (w.install != nil) {
 			out.WriteHeader(http.StatusNotFound)

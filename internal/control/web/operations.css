@@ -1,0 +1,113 @@
+/* Node inventory, policy and scenarios */
+#node-topology-content { display: grid; gap: 10px; }
+#node-topology-content h3, .fleet-device, #fleet-console h3, #scenario-manager h3 { margin-block: 16px 6px; }
+#node-topology-content ul { margin-block: 0; padding-left: 20px; }
+#node-topology-content > button { justify-self: start; }
+#node-topology-content details { margin: 0; background: var(--quiet); }
+#node-topology-content details p, #node-topology-content li { font-size: 13px; }
+#node-topology-content small { display: block; }
+#node-rows td:last-child, #approval-rows td:last-child { min-width: 162px; }
+.node-action { margin-top: 12px; }
+.node-action button { margin: 9px 8px 0 0; }
+#fleet-console :is(input,select), #scenario-calendar select { display: block; width: 100%; margin-top: 5px; }
+#fleet-inventory fieldset { display: grid; grid-template-columns: 1fr 1fr minmax(170px,2fr) auto; align-items: end; gap: 12px; margin: 12px 0; }
+.fleet-actions { margin-top: 16px; align-items: end; }
+.fleet-actions label { flex: 1 1 190px; }
+.fleet-device { border-top: 1px solid var(--line); padding-top: 14px; }
+.fleet-device code { display: block; margin-block: 8px; }
+#fleet-progress[data-error=true] { color: var(--red); }
+#fleet-state { color: var(--green); }
+.scope-label { max-width: 380px; }
+.policy-panel #policy-form { margin-top: 22px; }
+#policy-form fieldset { border: 0; padding: 0; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; }
+#policy-form legend { padding: 0 0 10px; }
+.mode-option { border: 1px solid var(--line); border-radius: 10px; padding: 15px; }
+.mode-option:has(input:checked) { background: var(--tint); border-color: var(--accent); }
+.mode-option strong { font-size: 15px; }
+#policy-form .form-grid { margin-block: 24px; grid-template-columns: repeat(3,minmax(0,1fr)); }
+#scenario-manager form { margin-block: 14px; }
+#scenario-manager .operations-actions { margin: 14px 0; align-items: end; }
+#scenario-manager .filter-label { flex: 1 1 168px; }
+#scenario-workdays { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-block: 12px; }
+#scenario-calendar, .scenario-impact { margin: 18px 0; border-top: 1px solid var(--line); padding-top: 16px; }
+#scenario-calendar h4 { font-size: 13px; color: var(--muted); }
+#scenario-projections, .impact-grid, .protocol-counters, .metrics, .agent-metrics {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); gap: 12px; margin-block: 14px;
+}
+#scenario-projections article, .scenario-impact article, .protocol-counters > div, .metrics article, .agent-metrics article {
+  background: var(--quiet); padding: 15px; border-radius: 10px;
+}
+#scenario-projections strong, .scenario-impact .impact-different { font-size: 16px; color: var(--link); }
+#scenario-compare-form input[type=number] { width: 9em; }
+.scenario-impact h4 { margin: 12px 0; }
+.scenario-impact article h4 { margin-top: 0; }
+.scenario-impact dl { display: grid; grid-template-columns: minmax(5em,32%) 1fr; gap: 7px; }
+.scenario-impact dt, .scenario-impact dd { padding-top: 6px; border-top: 1px solid var(--line); }
+.scenario-impact dt { color: var(--muted); }
+.scenario-impact .impact-caution { color: var(--amber); }
+.scenario-impact .impact-node { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; padding-block: 9px; border-bottom: 1px solid var(--line); }
+
+/* Agent baselines, decoys and notification delivery */
+.agent-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--gap); align-items: start; }
+#agents-panel .agent-grid { grid-template-columns: minmax(0,1.55fr) minmax(355px,1fr); }
+.agent-grid > .panel { margin: 0; }
+.agent-filters { align-items: end; }
+.agent-baseline-list, .approval-label, .operations-list, .decoy-count-note, .operations-list .operations-actions, #hit-detail { margin-top: 18px; }
+.agent-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.agent-metrics strong, .metrics strong, .protocol-counters strong { display: block; font-size: 24px; font-weight: 600; }
+.agent-metrics span, .metrics p, .protocol-counters span { font-size: 13px; color: var(--muted); }
+#connector-form fieldset { display: flex; flex-wrap: wrap; gap: 10px 16px; }
+#connector-form details label { display: grid; gap: 6px; margin-top: 12px; }
+#route-examples details, #route-summary, #route-mail small { display: block; margin-top: 8px; }
+#route-mail { border-left: 3px solid var(--field); padding-left: 12px; }
+#route-mode { border-top: 1px solid var(--line); padding-top: 18px; }
+#connector-list .compact-item { display: grid; }
+#delivery-rows td { min-width: 135px; }
+#delivery-rows td:first-child { min-width: 192px; }
+
+/* Reports, audit and queue review */
+#ops-report-content .section-heading { align-items: end; }
+#ops-report-content .filter-label { flex: 1 1 158px; }
+#ops-report-content .section-heading h2 { flex: 1 1 100%; }
+#ops-report-content .ops-report-actions, .ops-report-coverage, .ops-report-coverage details, .protocol-detail details, .gateway-health .table-scroll, .gateway-health h4 { margin-top: 15px; }
+#ops-report-results td:not(:first-child), #ops-report-results th:not(:first-child) { text-align: right; }
+.ops-intervals { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,270px),1fr)); gap: 12px; font-size: 13px; }
+.ops-intervals > div { border-left: 3px solid var(--field); padding-left: 12px; }
+.ops-report-error, .protocol-counters .has-failure, .metrics .suspected strong { color: var(--red); }
+#audit-rows td:last-child { min-width: 190px; }
+#audit-rows .text-button { text-align: left; }
+.qr-context p, .qr-status { color: var(--muted); font-size: 13px; }
+.qr-sources { display: grid; gap: 12px; grid-template-columns: repeat(3,minmax(0,1fr)); }
+.qr-sources button { display: grid; text-align: left; align-content: start; gap: 4px; padding: 16px 19px; border-radius: var(--radius); border-color: var(--line); }
+.qr-sources button[aria-pressed=true] { border-color: var(--accent); background: var(--tint); color: var(--link); }
+.qr-sources strong { font-size: 25px; }
+.qr-sources small { font-weight: 400; }
+.qr-sources .qr-warn, .qr-reason, .qr-status[role=alert] { color: var(--amber); }
+.qr-help code, .qr-row small, .qr-row strong { display: block; }
+.qr-help code { margin-top: 8px; }
+.qr-help summary { font-size: 13px; }
+.qr-status { margin: 12px 0; }
+.qr-row { display: grid; grid-template-columns: 1fr 1.4fr 1.3fr auto; gap: 16px; padding: 16px 0; border-top: 1px solid var(--line); align-items: start; }
+.qr-node { grid-template-columns: 1fr .8fr 1.5fr 1fr; }
+.qr-row button { align-self: center; max-width: 185px; }
+.qr-row .badge { margin-top: 5px; }
+tr.qr-selected:focus { background: var(--tint); outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 1250px) {
+  .agent-grid, #agents-panel .agent-grid { grid-template-columns: minmax(0,1fr); }
+  #fleet-inventory fieldset { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #fleet-inventory label:last-of-type { grid-column: 1/-1; }
+  .qr-row { grid-template-columns: 1fr 1fr; }
+  .qr-row button { justify-self: start; }
+}
+@media (max-width: 790px) {
+  #policy-form .form-grid, #policy-form fieldset, .qr-sources { grid-template-columns: minmax(0,1fr); gap: 9px; }
+  .agent-metrics, .metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .qr-sources button { grid-template-columns: 1fr 1fr; align-items: center; padding: 10px 12px; }
+  .qr-sources strong { font-size: 18px; text-align: right; }
+  .qr-sources small { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .qr-row, #fleet-inventory fieldset { grid-template-columns: 1fr; gap: 8px; }
+  .qr-filter, .qr-filter select { width: 100%; }
+  .agent-metrics article, .metrics article { padding: 11px; }
+}

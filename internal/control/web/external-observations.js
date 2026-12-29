@@ -102,7 +102,7 @@ const externalObservations = (() => {
     }
   }
 
-  importer.addEventListener("submit",async event=>{
+  onTask(importer, "submit", async event=>{
     event.preventDefault();
     const seq=generation, token=state.token;
     if(!siteAdministrator()) return;
@@ -138,7 +138,7 @@ const externalObservations = (() => {
     } catch(error) { if(active(seq,token)) status.textContent=error.message; }
   });
   $("external-source-first").addEventListener("click",()=>load());
-  $("external-refresh").addEventListener("click",()=>load());
+  onTask($("external-refresh"), "click", () => load());
   $("external-source-next").addEventListener("click",()=>load(sourceNext));
   $("external-record-first").addEventListener("click",()=>loadRecords(selected,0));
   $("external-record-next").addEventListener("click",()=>loadRecords(selected,recordNext));

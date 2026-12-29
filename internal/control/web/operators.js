@@ -5,7 +5,7 @@
 const operatorRoles = {
   administrator: { title: "组织管理员", tabs: [
     "overview", "alerts", "sessions", "workflow", "aidecoy", "case-queue", "event-search",
-    "nodes", "scenarios", "operations", "policy", "sources", "agents", "audit",
+    "nodes", "swarm", "automation", "scenarios", "operations", "policy", "sources", "agents", "audit",
     "ops-report", "queue-review", "operators", "defense", "ai-trials", "external-observations"
   ] },
   analyst:   { title: "调查员", tabs: ["alerts", "sessions", "workflow", "case-queue", "event-search", "defense", "external-observations"] },
@@ -360,7 +360,7 @@ function offerEvidenceRequest(detail) {
 }
 $("access-cancel").addEventListener("click", () => $("evidence-request").close());
 $("evidence-request").addEventListener("close", () => { pendingEvidence = null; $("access-object").textContent = ""; });
-$("evidence-request-form").addEventListener("submit", async event => {
+onTask($("evidence-request-form"), "submit", async event => {
   event.preventDefault();
   if (!pendingEvidence || state.operator?.role !== "evidence") return;
   const input = {...pendingEvidence, reason: $("access-purpose").value};
@@ -432,9 +432,9 @@ async function loadOperatorPage() {
     }
   }
 }
-$("refresh").addEventListener("click", () => {
-  if (state.tab === "case-queue") loadCaseQueue().catch(error => notify(error.message, true));
-  if (state.tab === "event-search") refreshEventSearch().catch(error => notify(error.message, true));
-  if (state.tab === "ops-report") loadOpsReport().catch(error => notify(error.message, true));
-  if (["operators", "approvals", "evidence-access"].includes(state.tab)) loadOperatorPage().catch(error => notify(error.message, true));
+onTask($("refresh"), "click", () => {
+  if (state.tab === "case-queue") return loadCaseQueue().catch(error => notify(error.message, true));
+  if (state.tab === "event-search") return refreshEventSearch().catch(error => notify(error.message, true));
+  if (state.tab === "ops-report") return loadOpsReport().catch(error => notify(error.message, true));
+  if (["operators", "approvals", "evidence-access"].includes(state.tab)) return loadOperatorPage().catch(error => notify(error.message, true));
 });

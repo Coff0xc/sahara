@@ -248,7 +248,7 @@ const aiTrials = (() => {
       await audit(seq);
     } catch (e) { if (active(seq)) message.textContent = e instanceof SyntaxError ? "请输入有效的应用范围 JSON。" : e.message; }
   }
-  form.addEventListener("submit",async e => {
+  onTask(form, "submit", async e => {
     e.preventDefault();
     if (!digest || form.hidden || !form.elements.task_id.value) return;
     const seq = generation, button = form.querySelector("button");
@@ -261,7 +261,7 @@ const aiTrials = (() => {
     } catch (error) { if (active(seq)) message.textContent = error.message; }
     finally { button.disabled = false; }
   });
-  $("trial-score").addEventListener("click",async () => {
+  onTask($("trial-score"), "click", async () => {
     const seq = generation, result = $("trial-scores"), ids = [...chosen];
     result.textContent = "核验中…";
     try {

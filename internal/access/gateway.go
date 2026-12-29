@@ -124,6 +124,11 @@ func (value *Gateway) serve(writer http.ResponseWriter, request *http.Request) {
 		http.ServeFileFS(writer, request, web, "web/style.css")
 		return
 	}
+	if request.URL.Path == "/_access/language.js" && request.Method == http.MethodGet {
+		writer.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		http.ServeFileFS(writer, request, web, "web/language.js")
+		return
+	}
 	if request.URL.Path == "/_access/login" {
 		switch request.Method {
 		case http.MethodGet:

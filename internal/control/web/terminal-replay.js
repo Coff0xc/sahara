@@ -78,6 +78,7 @@ window.terminalReplay = (() => {
     $("replay-kind").value = "all";
     $("replay-position").max = $("replay-position").value = "0";
     $("replay-position").removeAttribute("aria-valuetext");
+    $("replay-position").style.removeProperty("--played");
     $("replay-speed").value = "1"; $("replay-skip").checked = true;
     $("terminal-replay").hidden = true;
     $("reveal-evidence").disabled = $("more-evidence").disabled = false;
@@ -148,6 +149,7 @@ window.terminalReplay = (() => {
     const t = item.terminal;
     $("replay-position").max = String(items.length - 1);
     $("replay-position").value = String(i);
+    $("replay-position").style.setProperty("--played", (items.length > 1 ? i / (items.length - 1) * 100 : 100) + "%");
     $("replay-position").setAttribute("aria-valuetext", "第 " + (i + 1) + " 条，" + time(t.offset_ms));
     $("replay-previous").disabled = i === 0;
     $("replay-next").disabled = i === items.length - 1;

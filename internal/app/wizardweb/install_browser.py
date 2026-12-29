@@ -46,6 +46,8 @@ with sync_playwright() as p:
         expect(page.locator("#check")).to_be_disabled()
         expect(page.locator("#notice")).to_contain_text("完整链接")
         assert case["pin"] not in page.content()
+        page.locator("#language").click()
+        expect(page.locator("#notice")).to_contain_text("Web Crypto")
         page.goto("about:blank")
         page.goto(case["url"])
         expect(page.locator("#check")).to_be_enabled()
@@ -53,8 +55,13 @@ with sync_playwright() as p:
         assert page.locator("input:not([type=checkbox]),textarea,select").count() == 0
         step()
         layouts()
+        expect(page.locator("#intro h1")).to_have_text("Install Sahara locally")
         page.locator("#check").click()
         expect(page.locator("#review")).to_be_visible()
+        expect(page.locator("#review h1")).to_have_text("Review installation")
+        layouts()
+        page.locator("#language").click()
+        expect(page.locator("html")).to_have_attribute("lang", "zh-CN")
         step()
         expect(page.locator("#target")).to_have_text(str(target))
         expect(page.locator("#digest")).to_have_text(case["pin"])
@@ -73,6 +80,11 @@ with sync_playwright() as p:
         else:
             page.locator("#approve").check()
             expect(page.locator("#install")).to_be_enabled()
+            page.locator("#language").click()
+            expect(page.locator("#approve")).to_be_checked()
+            expect(page.locator("#install")).to_be_enabled()
+            expect(page.locator("#digest")).to_have_text(case["pin"])
+            page.locator("#language").click()
             page.locator("#approve").uncheck()
             expect(page.locator("#install")).to_be_disabled()
             if outcome == "conflict":
@@ -97,6 +109,13 @@ with sync_playwright() as p:
             expect(page.locator("#next")).to_be_hidden()
         layouts()
         step()
+        page.locator("#language").click()
+        expect(page.locator("#title")).to_have_text({
+            "install": "Program installed and verified", "cancel": "Installation canceled",
+            "conflict": "Installation failed"}[outcome])
+        if outcome == "conflict":
+            expect(page.locator("#message")).to_contain_text("destination already exists")
+        layouts()
         assert not errors
         sent = []
         for url, body, headers in requests:

@@ -91,7 +91,7 @@ const telemetry = (() => {
     load();
   });
   form.addEventListener("submit", event => {event.preventDefault(); load();});
-  $("telemetry-compare").addEventListener("click", async () => {
+  onTask($("telemetry-compare"), "click", async () => {
     const seq = ++comparisonVersion;
     const sources = [...files.files];
     if (sources.length < 2 || sources.length > 32 || sources.reduce((n,f) => n+f.size,0) > 512*1024) {

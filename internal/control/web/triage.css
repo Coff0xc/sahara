@@ -1,0 +1,77 @@
+/* Session review derives from retained summaries, independently of raw evidence. */
+.session-triage {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: clamp(12px, 1.4vw, 18px);
+  container-type: inline-size;
+}
+.session-triage header, .triage-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.session-triage header { justify-content: space-between; }
+.session-triage header h3 { display: flex; align-items: center; gap: 8px; }
+.session-triage header h3::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: radial-gradient(circle at center, var(--accent) 1px, transparent 2px);
+}
+.triage-results {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 12px 0;
+  border-radius: 8px;
+  background: var(--quiet);
+  padding: 12px 0;
+}
+.triage-results div { padding-inline: 14px; }
+.triage-results div + div { border-left: 1px solid var(--line); }
+.triage-results strong, .triage-match small { display: block; }
+.triage-results .triage-flag, .triage-list { color: var(--link); }
+.session-triage details {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 10px;
+}
+.session-triage summary { font-weight: 550; font-size: 13px; }
+.session-triage details p, .triage-tools, .triage-match, .session-triage ol { margin-block: 8px; }
+.session-triage ol { list-style: none; padding: 0; }
+.session-triage li { display: grid; gap: 3px; margin-block: 7px; }
+.session-triage code, .session-triage pre {
+  display: block;
+  font-size: 12px;
+  white-space: pre-wrap;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: var(--quiet);
+}
+.session-triage .triage-warning { color: var(--amber); }
+.session-triage .triage-error { color: var(--red); }
+.triage-tools button { min-height: 32px; font-size: 12.5px; }
+.triage-list { display: block; font-size: 11px; margin-top: 2px; transition: color .18s ease; }
+.triage-list:is([data-kind="agent"], [data-kind="unexplained"]) { color: var(--amber); }
+.triage-list[data-kind="advisory"] { color: var(--accent); }
+.triage-list:is([data-kind="pending"], [data-kind="unknown"]) { color: inherit; }
+@media (prefers-reduced-motion: reduce) { .triage-list { transition: none; } }
+.triage-match { border-left: 2px solid var(--accent); padding-left: 10px; }
+@container (width < 320px) {
+  .triage-results { grid-template-columns: 1fr; gap: 8px; }
+  .triage-results div + div { border-left: 0; }
+}
+
+.agent-marker {display:block;color:var(--amber);font-size:11px;font-weight:600;line-height:1.55;overflow-wrap:anywhere}
+.agent-indicators {display:flex;flex-wrap:wrap;gap:7px;align-items:center;background:#fff6ed;color:#85460d;border:1px solid #f3dec7;padding:11px 13px;border-radius:10px;margin:7px 0;line-height:1.6;font-size:13px}
+.agent-indicators span {background:#fff;padding:2px 7px;border-radius:6px;font-size:12px;overflow-wrap:anywhere}
+.agent-indicators small {flex-basis:100%;color:#785533}
+
+.agent-chain{display:grid;gap:8px;margin:9px 0;padding:14px;border:1px solid #efcbb6;border-radius:10px;background:#fff8f2;color:#834222;line-height:1.6;font-size:13px}
+.agent-chain ol{display:flex;gap:9px;flex-wrap:wrap;padding:0;margin:0;list-style:none}
+.agent-chain li{display:flex;align-items:center;gap:7px}
+.agent-chain li+li:before{content:"→";color:var(--muted)}
+.agent-chain li small{font:11px var(--mono);color:var(--accent)}
+@media(max-width:600px){.agent-chain ol{display:grid}.agent-chain li+li:before{display:none}}

@@ -94,8 +94,9 @@ function renderCaseQueue(root, page) {
     const inactive = item.owner && item.owner !== "legacy:admin" && !page.analysts.includes(item.owner);
     const heading = node("h4", "案件 " + item.case_id);
     const owner = queueName(item.owner) + (inactive ? "（账号不可用）" : "");
-    const summary = node("p", [active ? "待处理" : "已结案", owner, "分派版本 " + item.version,
+    const summary = node("p", ["负责人 " + owner, "分派版本 " + item.version,
       "证据修订 " + item.case_revision, fmtTime(item.updated_ms / 1000)].join(" · "), "capability-note workflow-provenance");
+    summary.prepend(node("span", active ? "待处理" : "已结案", active ? "badge warn" : "badge good"), " ");
     const actions = node("div", undefined, "operations-actions");
     const history = node("div");
     history.hidden = true;
@@ -131,6 +132,7 @@ function renderCaseQueue(root, page) {
     } else {
       actions.append(actionButton("重开", () => change("reopen")));
     }
+    actions.firstElementChild.classList.add("primary");
     card.append(heading, summary);
     if (!item.anchor_retained) card.append(node("p", "锚点已超出留存范围，可在案件中查看证据缺口。", "muted"));
     card.append(actions, history);

@@ -165,7 +165,7 @@ async function loadListenerTraffic(sharedHealth) {
 }
 
 const protocolNames = {redis:"Redis", ftp:"FTP", mysql:"MySQL", smtp:"SMTP", telnet:"Telnet", status:"只读状态"};
-const localModelNames = {dns:"DNS", postgresql:"PostgreSQL", "file-model":"文件目录", "cloud-model":"云服务清单",
+const localModelNames = {modbus:"Modbus/TCP", mqtt:"MQTT", dns:"DNS", postgresql:"PostgreSQL", "file-model":"文件目录", "cloud-model":"云服务清单",
   "docker-model":"Docker 容器清单", "kubernetes-model":"Kubernetes 部署", "share-model":"只读共享目录", "desktop-model":"桌面资源目录"};
 function renderProtocolCatalog(root, health) {
   const catalog = health.protocol_catalog;
@@ -175,6 +175,7 @@ function renderProtocolCatalog(root, health) {
     health.checked_at - report.reported_at < 90;
   const runtime = (item, entry) => {
     const [source, key] = entry.state_source.split(":");
+    if (source === "standalone") return "独立本机服务，未上报";
     if (source === "local") return "在节点本机核对";
     if (source === "listener") {
       const report = item.listener_traffic?.[key];
@@ -200,7 +201,7 @@ function renderProtocolCatalog(root, health) {
     catalog.services.map(entry => [protocolNames[entry.protocol] || localModelNames[entry.protocol] || entry.protocol.toUpperCase(),
       [list(entry.versions), list(entry.config)].join(" · "),
       [list(entry.operations), entry.boundary].join(" · "), list(entry.client_regressions), entry.observation,
-      Object.entries(health.readings.nodes).map(([id,item]) => id + " · " + runtime(item,entry)).join("；") || "暂无节点"])));
+      entry.state_source.startsWith("standalone:") ? "独立本机服务，未上报" : Object.entries(health.readings.nodes).map(([id,item]) => id + " · " + runtime(item,entry)).join("；") || "暂无节点"])));
   root.append(details);
 }
 function renderProtocolSummary(root, summary) {

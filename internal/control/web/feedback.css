@@ -1,0 +1,74 @@
+/* Direct manipulation. The press is immediate, the release is softer. */
+button, input, select, textarea, .mode-option, summary, tr, .badge {
+  transition: background-color .16s, border-color .16s, color .16s, box-shadow .16s, translate .16s, scale .16s;
+}
+button:enabled:active { transition-duration: .06s; }
+html:not(.motion-off) button:enabled:active { translate: 0 1px; scale: .985; }
+button.responding:not(#refresh, .readings button, .stage) { animation: press-ring .3s ease-out; }
+@keyframes press-ring {
+  from { box-shadow: 0 0 0 1px #e54b1840; }
+  to { box-shadow: 0 0 0 5px #e54b1800; }
+}
+button.primary:enabled:hover { box-shadow: 0 3px 9px #302d231f; }
+#export .icon, .nav-button .icon, .mode-option strong, .readings .icon { transition: transform .18s ease-out, color .16s; }
+@media (hover:hover) {
+  #export:enabled:hover .icon { transform: translateY(2px); }
+  .nav-button:enabled:hover .icon, .readings button:hover .icon { transform: translateX(2px); color: var(--accent); }
+  .mode-option:has(input:enabled):hover { border-color: #e99c7e; cursor: pointer; }
+}
+.mode-option:has(input:checked) strong { color: var(--link); }
+.mode-option:focus-within { box-shadow: 0 0 0 3px #e54b181c; }
+details[open] > summary + * { animation: disclose .18s ease-out; }
+@keyframes disclose { from { opacity: .55; transform: translateY(-3px); } }
+
+/* A moving segment denotes an unknown wait. No fabricated completion value.
+   Don't flash it on local operations that finish within a frame. */
+#task-line {
+  position: fixed; inset: 0 0 auto; z-index: 30; height: 3px; pointer-events: none;
+  opacity: 0; transition: opacity .13s; background: #e54b181f;
+}
+#task-line[aria-busy=true] { opacity: 1; transition-delay: .16s; }
+#task-line[aria-busy=true]::before, button[aria-busy=true]:not(#refresh, #login-form button)::after {
+  content: ""; display: block; height: 100%;
+  background: linear-gradient(90deg, transparent, var(--accent) 45% 60%, transparent) 50% 0 / 45% 100% no-repeat;
+  animation: working 1.15s linear infinite;
+}
+@keyframes working { from { background-position: -85% 0; } to { background-position: 185% 0; } }
+button[aria-busy=true] { position: relative; cursor: progress; opacity: .82; }
+button[aria-busy=true]:not(#refresh, #login-form button)::after {
+  position: absolute; inset: auto 4px 0; height: 2px; animation-delay: .12s; animation-fill-mode: backwards;
+}
+#refresh[aria-busy=true]::before { animation: spin .86s linear infinite; }
+#login-form button[aria-busy=true]::after {
+  content: ""; width: 16px; height: 16px; border: 2px solid #ffffff59; border-top-color: #fff;
+  border-radius: 50%; animation: spin .75s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* A single change in status gets a single cue, even on a polling page. */
+#notice { display: flex; align-items: flex-start; gap: 11px; }
+#notice.success { background: #eaf7ef; color: var(--green); border-color: #c5e8d6; }
+#notice::before {
+  content: ""; flex: 0 0 18px; height: 18px; margin-top: 1px; background: currentColor;
+  clip-path: polygon(7% 49%, 17% 39%, 41% 64%, 85% 16%, 96% 26%, 41% 84%);
+}
+#notice.error::before {
+  background: linear-gradient(currentColor 0 0) center 12% / 3px 54% no-repeat, radial-gradient(circle at 50% 84%, currentColor 1.6px, transparent 2px);
+}
+#notice.responding, #login-error.responding, .readings strong.responding { animation: arrive .26s ease-out; }
+#notice.responding::before { animation: confirm .24s ease-out; }
+@keyframes arrive { from { opacity: .45; translate: 0 3px; } }
+@keyframes confirm { from { scale: .65; opacity: .3; } 65% { scale: 1.06; } }
+.badge:is(.good,.warn,.danger)::before {
+  content: ""; flex: none; display: inline-block; width: 6px; height: 6px; background: currentColor; border-radius: 50%;
+}
+.badge.warn::before { border-radius: 1px; transform: rotate(45deg); }
+.badge.danger::before { border-radius: 1px; }
+#brief-status.responding::before, #health-ready.responding::before { animation: signal .55s ease-out; }
+@keyframes signal {
+  from { box-shadow: 0 0 0 0 currentColor; }
+  to { box-shadow: 0 0 0 7px transparent; }
+}
+@media (forced-colors: active) {
+  #task-line, #notice::before { forced-color-adjust: none; }
+}

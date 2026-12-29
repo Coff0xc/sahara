@@ -1,7 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const state = { token: "", tab: "overview", policy: null, selected: null, offset: 0, nextSeq: 0, refreshing: false, nodes: [], alertOffset: 0, nodeAction: null, provisioning: null, evidenceSeq: 0, reportSeq: 0, reportThrough: null, recordings: [], replayIndex: 0, replayTimer: null, evidenceGeneration: 0, agentOffset: 0, agentEvents: [], agentBaselines: [], agentEditRef: "", detailRequest: 0, sessionRules: [], sourceIdentities: [], identityRequest: 0, sourceRuleOffset: 0, sourceRuleRequest: 0, sessionListRequest: 0, alertListRequest: 0, scenarioRequest: 0 };
-const workspaceTitles = { overview: "总览", sessions: "会话", workflow: "任务时间线", agents: "内部代理", policy: "策略", audit: "审计", nodes: "节点", scenarios: "场景部署", alerts: "告警", operations: "诱饵", sources: "忽略来源" };
+const workspaceTitles = { overview: "总览", sessions: "会话", workflow: "任务时间线", agents: "内部代理", policy: "节点策略", audit: "审计", nodes: "节点", scenarios: "场景部署", alerts: "告警", operations: "诱饵与通知", sources: "忽略来源" };
 Object.assign(state, { sshOffset: 0, sshListRequest: 0, sshEvidenceRequest: 0, policyRequest: 0, policyScope: null, policyToken: "", policyLoading: false, policySaving: false, policyMutation: 0, activityRequest: 0, activityOffset: 0 });
 const workspaceDescriptions = {
   overview: "最近活动、节点状态与诱饵命中。",
@@ -42,8 +42,8 @@ Object.assign(targets, {
   job_open: "领取工单", job_list: "请求清单", job_preview: "请求预览", job_submit: "请求提交",
   restore_tools: "MCP 工具目录", restore_points: "MCP 恢复清单", restore_preview: "MCP 恢复预览", restore_apply: "MCP 提交请求"
 });
-const fmtTime = (v) => new Date(v * 1000).toLocaleString("zh-CN", { hour12: false });
-const num = (v) => Number(v).toLocaleString("zh-CN");
+const fmtTime = (v) => new Date(v * 1000).toLocaleString(document.documentElement.lang, { hour12: false });
+const num = (v) => Number(v).toLocaleString(document.documentElement.lang);
 function eventAction(item) {
   const signals = item.signals || [];
   if (item.credential_id || signals.includes("planted_credential")) return "使用投放凭据";
@@ -62,7 +62,26 @@ function eventAction(item) {
   if (signals.includes("shell_probe")) return "命令探测";
   return `${item.method || ""} ${targets[item.target] || item.target || ""}`.trim();
 }
+const consoleText=(zh,en)=>document.documentElement.lang.startsWith("en")?en:zh;
+let recentItems=[],recentChoice="";
+const displayedProtocol=item=>item.target?.startsWith("restore_")||item.target==="job_review_receipt"?"MCP":(item.transport||"").toUpperCase();
 function renderRecent(items) {
+  recentItems=items;
+  const protocols=[...new Set(items.map(displayedProtocol).filter(Boolean))].sort();
+  if(!protocols.includes(recentChoice))recentChoice="";
+  const bar=$("recent-filter");
+  bar.hidden=protocols.length<2;
+  const focused=bar.contains(document.activeElement);
+  bar.replaceChildren();
+  for(const protocol of ["",...protocols]){
+    const count=protocol?items.filter(v=>displayedProtocol(v)===protocol).length:items.length;
+    const b=node("button",(protocol||consoleText("全部","All"))+" "+count);
+    b.type="button";b.setAttribute("aria-pressed",String(recentChoice===protocol));
+    b.onclick=()=>{recentChoice=protocol;renderRecent(recentItems);};
+    bar.append(b);
+  }
+  if(focused)bar.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+  if(recentChoice)items=items.filter(item=>displayedProtocol(item)===recentChoice);
   const rows = $("recent-rows");
   if (!rows) return;
   rows.replaceChildren();
@@ -71,18 +90,59 @@ function renderRecent(items) {
     const row = node("tr", undefined, "recent-row");
     row.tabIndex = 0;
     const mark = (item.credential_id || (item.signals || []).includes("planted_credential")) ? "诱饵命中" : (labels[item.classification] || "");
-    row.append(node("td", fmtTime(item.created)), node("td", item.sensor_id), node("td", (item.target?.startsWith("restore_") || item.target === "job_review_receipt") ? "MCP" : (item.transport || "").toUpperCase()), node("td", eventAction(item)), node("td", mark));
+    row.append(node("td", fmtTime(item.created)), node("td", item.sensor_id), node("td", displayedProtocol(item)), node("td", eventAction(item)), node("td", mark));
+    const lastCell=row.lastElementChild;
+    const badge=node("span",mark,"badge"+(item.credential_id||item.classification==="suspected_agent"?" warn":""));
+    lastCell.replaceChildren(badge);
+    if(typeof agentMarkers!=="undefined"&&agentMarkers.hits(item.signals||[]).length)agentMarkers.render(lastCell,item.signals);
     row.addEventListener("click", () => { openTab("sessions"); loadDetail(item.session_id).catch((error) => notify(error.message, true)); });
     row.addEventListener("keydown", (event) => { if (event.key === "Enter") row.click(); });
     rows.append(row);
   }
 }
 function node(tag, text, cls) { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (cls) el.className = cls; return el; }
-function notify(message, error = false) { $("notice").textContent = message; $("notice").className = error ? "notice error" : "notice"; $("notice").hidden = false; }
+function notify(message, error = false) {
+  const notice = $("notice");
+  if (!notice.hidden && notice.dataset.message === message && notice.classList.contains("error") === error) return;
+  notice.dataset.message = message;
+  notice.textContent = message;
+  notice.className = error ? "notice error" : "notice success";
+  notice.hidden = false;
+  showInteraction(notice);
+}
+
+// Only user-initiated work owns the loading indicators. Background refreshes
+// share data functions with these handlers and should never flash the toolbar.
+const pendingTasks = new WeakMap();
+async function trackTask(button, task) {
+  const indicators = [$("task-line")];
+  if (button) indicators.push(button);
+  for (const target of indicators) {
+    pendingTasks.set(target, (pendingTasks.get(target) || 0) + 1);
+    target.setAttribute("aria-busy", "true");
+  }
+  try {
+    return await task();
+  } finally {
+    for (const target of indicators) {
+      const count = pendingTasks.get(target) - 1;
+      pendingTasks.set(target, count);
+      if (!count) target.removeAttribute("aria-busy");
+    }
+  }
+}
+function onTask(target, type, handler) {
+  target.addEventListener(type, event => {
+    const button = type === "submit" ? event.submitter : target;
+    return trackTask(button, () => handler(event));
+  });
+}
 async function api(path, options = {}) {
   const requestToken = state.token;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  // The two bounded maintenance jobs can take up to 24 seconds.
+  const maintenance=options.method==="POST"&&["/api/v1/automation/library","/api/v1/automation/learning"].includes(path);
+  const timeout = setTimeout(() => controller.abort(), maintenance?28000:10000);
   try {
     const response = await fetch(path, { ...options, signal: controller.signal, cache: "no-store", headers: { "Authorization": `Bearer ${state.token}`, ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers } });
     if (!response.ok) {
@@ -129,7 +189,7 @@ async function api(path, options = {}) {
   } finally { clearTimeout(timeout); }
 }
 async function json(path, options) { const token = state.token; const data = await (await api(path, options)).json(); if (!token || token !== state.token) throw new Error("会话已退出，请重新连接。"); return data; }
-function signOut() { clearNodeTopology(); if ($("workspace-search-dialog").open) $("workspace-search-dialog").close(); $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.scenarioRequest++; $("scenario-rows").replaceChildren(); $("scenario-empty").hidden = true; $("scenario-load-state").textContent = ""; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); document.dispatchEvent(new Event("sahara:clear-workflow")); }
+function signOut() { recentChoice="";recentItems=[];sessionPage=[];$("session-preview").replaceChildren();$("session-preview").hidden=true;$("session-query").value="";automationDesk.sessionHits(); automationDesk.leave(); saharaAssistant.clear(); sessionTriage.clear(); swarmConsole.logout(); clearNodeTopology(); if ($("workspace-search-dialog").open) $("workspace-search-dialog").close(); $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.scenarioRequest++; $("scenario-rows").replaceChildren(); $("scenario-empty").hidden = true; $("scenario-load-state").textContent = ""; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); document.dispatchEvent(new Event("sahara:clear-workflow")); }
 async function overviewSnapshot() {
   try {
     return await json("/api/v1/overview");
@@ -159,7 +219,7 @@ async function loginOverview() {
   }
   return overviewSnapshot();
 }
-$("login-form").addEventListener("submit", async (event) => {
+onTask($("login-form"), "submit", async (event) => {
   event.preventDefault();
   if ($("token").disabled) return;
   const button = event.currentTarget.querySelector("button"); button.disabled = true;
@@ -179,7 +239,7 @@ $("login-form").addEventListener("submit", async (event) => {
     $("workspace").hidden = false;
     await openTab("overview", {overview});
   }
-  catch (error) { state.token = ""; $("login-error").textContent = error.message; }
+  catch (error) { state.token = ""; $("login-error").textContent = error.message; showInteraction($("login-error")); }
   finally { button.disabled = false; }
 });
 $("logout").addEventListener("click", () => {
@@ -189,8 +249,14 @@ $("logout").addEventListener("click", () => {
   if (token) endOperatorSession(token);
   else location.reload();
 });
-async function openTab(tab, {workflowSession = "", overview, deliveryStatus = "", deliveryCursors, eventID = ""} = {}) {
+function openTab(tab, options) {
+  return trackTask(null, () => renderTab(tab, options));
+}
+async function renderTab(tab, {workflowSession = "", overview, deliveryStatus = "", deliveryCursors, eventID = "", eventHour = null} = {}) {
   if (!operatorTabAllowed(tab)) return;
+  if (state.tab === "automation" && tab !== "automation") automationDesk.leave();
+  if (state.tab === "swarm" && tab !== "swarm") swarmConsole.leave();
+  if (state.tab === "aidecoy" && tab !== "aidecoy") clearAIDecoyEvidence();
   if (state.tab === "ai-trials" && tab !== "ai-trials") aiTrials.clear();
   if (state.tab === "external-observations" && tab !== "external-observations") externalObservations.clear();
   if (state.tab === "defense" && tab !== "defense") defense.clear();
@@ -227,6 +293,9 @@ async function openTab(tab, {workflowSession = "", overview, deliveryStatus = ""
   syncWorkspaceNavigation();
   $("page-description").textContent = workspaceDescriptions[tab];
   document.title = `撒哈拉 · ${title}`;
+  if (tab === "automation") return automationDesk.open();
+  if (tab === "swarm") return swarmConsole.open();
+  if (tab === "aidecoy") return loadAIDecoy().catch(error => notify(error.message, true));
   if (tab === "ai-trials") return aiTrials.load();
   if (tab === "external-observations") return externalObservations.load();
   if (tab === "defense") return defense.load();
@@ -236,7 +305,7 @@ async function openTab(tab, {workflowSession = "", overview, deliveryStatus = ""
     return;
   }
   if (tab === "event-search") {
-    await loadEventSearch(eventID).catch(error => notify(error.message, true));
+    await loadEventSearch(eventID,eventHour).catch(error => notify(error.message, true));
     return;
   }
   if (tab === "ops-report") {
@@ -256,36 +325,113 @@ $("open-policy").addEventListener("click", () => openTab("policy"));
 $("view-alerts").addEventListener("click", () => openTab("alerts"));
 $("view-nodes").addEventListener("click", () => openTab("nodes"));
 $("health-review").addEventListener("click", () => openTab("queue-review"));
-$("health-nodes").addEventListener("click", async () => {
+onTask($("health-nodes"), "click", async () => {
   await openTab("nodes");
   if (state.tab === "nodes") $("node-rows").closest(".table-scroll").focus();
 });
 for (const [id, deliveryStatus] of [["health-dead", "dead_letter"], ["health-retractions", "retraction_failed"]]) {
-  $(id).addEventListener("click", async () => {
+  onTask($(id), "click", async () => {
     await openTab("operations", { deliveryStatus });
     if (state.tab === "operations") $("delivery-filter").focus();
   });
 }
-$("review-signals").addEventListener("click", () => { openTab("aidecoy"); loadAIDecoy().catch((error) => notify(error.message, true)); });
+$("review-signals").addEventListener("click", () => openTab("aidecoy"));
 $("outer-logout").hidden = location.protocol !== "https:";
+let sessionPage=[];
+function showSessionPage(){
+  const matches=sessionPage.filter((s,i)=>!$("session-rows").children[i]?.hidden);
+  const host=$("session-preview");
+  host.hidden=!!state.selected||!matches.length;
+  if(host.hidden)return;
+  const t=consoleText,head=node("div",undefined,"preview-heading");
+  head.append(node("strong",t("本页会话","Sessions on this page")),node("small",matches.length+" / "+sessionPage.length,"mono"));
+  const metrics=node("div",undefined,"preview-metrics");
+  const tagged=s=>s.learned_count>0||agentMarkers.hits(s.signals||[]).length>0||agentMarkers.behavior(s.signals||[]).length>0;
+  const counts=[
+    [new Set(matches.map(s=>s.sensor_id)).size,t("探针","Sensors")],
+    [matches.reduce((sum,s)=>sum+s.steps,0),t("交互","Interactions")],
+    [matches.filter(tagged).length,t("框架或行为链","Markers or chains")]
+  ];
+  for(const [n,label] of counts){
+    const el=node("div");el.append(node("strong",String(n)),node("small",label));metrics.append(el);
+  }
+  const ranked=[...matches].sort((a,b)=>Number(!!tagged(b))-Number(!!tagged(a))||b.steps-a.steps||b.last_seen-a.last_seen);
+  const list=node("div",undefined,"preview-list");
+  for(const item of ranked.slice(0,4)){
+    const action=node("button");
+    action.type="button";
+    const who=node("span");
+    who.append(node("strong",item.peer_ref.slice(0,12),"mono"),node("small",item.sensor_id));
+    const bar=node("span",undefined,"session-volume");
+    const meter=node("i");meter.style.setProperty("--share",100*item.steps/Math.max(1,...matches.map(s=>s.steps))+"%");bar.append(meter);
+    const count=node("span",item.steps+t(" 次",item.steps===1?" event":" events"));
+    action.append(who,bar,count,node("span","→"));
+    if(tagged(item))action.classList.add("flagged");
+    action.onclick=()=>loadDetail(item.id,false,false).catch(e=>notify(e.message,true));
+    list.append(action);
+  }
+  host.replaceChildren(head,metrics,node("h3",t("优先查看","Review first")),node("p",t("优先展示框架或行为链命中，其余按交互次数排序。打开摘要不会读取来源地址。","Markers and learned sequences come first, followed by interaction volume. Opening a summary keeps source addresses hidden.")),list);
+  $("detail-empty").hidden=true;
+}
+function filterSessionPage(){
+  const q=$("session-query").value.toLowerCase().trim();
+  let n=0;
+  Array.from($("session-rows").children).forEach((tr,i)=>{
+    const item=sessionPage[i];
+    tr.hidden=!!q&&![item.id,item.peer_ref,item.sensor_id,item.transport,...item.signals||[],tr.textContent].join(" ").toLowerCase().includes(q);
+    if(!tr.hidden)n++;
+  });
+  $("session-query-count").textContent=n+" / "+sessionPage.length;
+  $("session-query-empty").hidden=!q||n>0||!sessionPage.length;
+  if(!$("session-query-empty").hidden)$("session-query-empty").textContent=consoleText("本页没有匹配项，清空搜索可恢复列表。","No matches on this page. Clear your search to show all rows.");
+  showSessionPage();
+  if(!state.selected&&!n)$("detail-empty").hidden=false;
+}
+$("session-query").oninput=filterSessionPage;
+$("session-query").onkeydown=e=>{
+  if(e.key==="ArrowDown"||e.key==="Enter"){e.preventDefault();$("session-rows").querySelector("tr:not([hidden]) button")?.focus();}
+};
+$("session-rows").addEventListener("keydown",e=>{
+  if(!["ArrowDown","ArrowUp"].includes(e.key))return;
+  e.preventDefault();
+  const buttons=[...$("session-rows").querySelectorAll("tr:not([hidden]) button")];
+  const i=buttons.indexOf(e.target)+(e.key==="ArrowDown"?1:-1);
+  if(i<0)$("session-query").focus();else buttons[i]?.focus();
+});
+function localizeSessionTools(){
+  const q=$("session-query");
+  q.placeholder=consoleText("搜索本页来源、探针、协议或信号","Find source, sensor, protocol or signal on page");
+  q.setAttribute("aria-label",q.placeholder);
+  document.querySelectorAll(".session-learned").forEach(el=>el.textContent=consoleText("学习链命中","Learned sequence"));
+  if(state.tab==="sessions"&&sessionPage.length)filterSessionPage();
+  if(state.tab==="overview"&&recentItems.length)renderRecent(recentItems);
+}
+window.addEventListener("sahara:language",localizeSessionTools);
+localizeSessionTools();
 async function loadSessions() {
   const request = ++state.sessionListRequest;
   const data = await json(`/api/v1/sessions?limit=20&offset=${state.offset}&restore_stage=${encodeURIComponent($("restore-stage").value)}&classification=${encodeURIComponent($("classification").value)}&node_id=${encodeURIComponent($("node-filter").value)}&source_filter=${$("source-filter").value}`);
   if (request !== state.sessionListRequest || !state.token || state.tab !== "sessions") return;
+  sessionPage=data.items;
   $("session-rows").replaceChildren(); $("session-empty").hidden = data.items.length !== 0;
   for (const session of data.items) {
     const row = node("tr", undefined, `session-row${session.id === state.selected ? " selected" : ""}`);
     row.dataset.sessionId = session.id;
     const origin = node("td"); const button = node("button", session.peer_ref.slice(0, 12)); button.type = "button"; button.setAttribute("aria-label", `查看会话 ${session.peer_ref.slice(0, 12)}`); origin.append(button, node("small", session.sensor_id)); if (session.source_suppressed) origin.append(node("small", "白名单来源"));
     const category = node("td"); category.append(node("span", labels[session.classification], `badge${session.classification === "suspected_agent" ? " warn" : ""}`));
+    sessionTriage.mark(category, session);
+    if(session.learned_count)category.append(node("small",document.documentElement.lang.startsWith("en")?"Learned sequence":"学习链命中","agent-marker session-learned"));
     const phase = ["job_denied", "handoff_review_complete", "handoff_mcp_joined", "job_matched", "job_revised", "job_listed", "job_offered", "restore_write_attempt", "restore_previewed", "restore_selected", "restore_offered"].find(key => session.signals?.includes(key));
     row.append(origin, node("td", (phase?.startsWith("restore_") || phase === "handoff_review_complete" || phase === "handoff_mcp_joined") ? "MCP" : session.transport.toUpperCase()), node("td", labels[phase || session.state]), node("td", session.steps), category);
     row.addEventListener("click", () => loadDetail(session.id).catch((error) => notify(error.message, true))); $("session-rows").append(row);
   }
+  filterSessionPage();
+  sessionTriage.watch(data.items);
   $("previous-page").disabled = state.offset === 0; $("next-page").disabled = data.items.length < 20; $("page-number").textContent = `第 ${Math.floor(state.offset / 20) + 1} 页`;
 }
 async function loadDetail(id, append = false, readIdentity = true) {
   if (!append) {
+    $("session-preview").hidden=true;
     clearEvidence(); state.sessionRules = []; $("source-rule-status").textContent = "正在检查白名单…";
     $("detail").hidden = true; $("detail-empty").hidden = false;
     $("detail-empty").querySelector("h3").textContent = "正在读取访问记录";
@@ -305,7 +451,10 @@ async function loadDetail(id, append = false, readIdentity = true) {
     throw error;
   }
   if (request !== state.detailRequest || state.selected !== id || !state.token || state.tab !== "sessions") return;
-  state.nextSeq = data.next_seq; $("detail").hidden = false; $("detail-empty").hidden = true;
+  state.nextSeq = data.next_seq;
+  sessionTriage.track(id, data.transport);
+  automationDesk.sessionHits(data.learned);
+  $("detail").hidden = false; $("detail-empty").hidden = true;
   document.querySelectorAll(".session-row").forEach((row) => row.classList.toggle("selected", row.dataset.sessionId === id));
   $("detail-id").textContent = `记录编号 ${data.id}`; $("detail-class").textContent = labels[data.classification];
   $("detail-class").className = `badge${data.classification === "suspected_agent" ? " warn" : ""}`;
@@ -322,9 +471,19 @@ async function loadDetail(id, append = false, readIdentity = true) {
   if (!append) {
     await Promise.all([loadAnalysis(id), readIdentity && !state.operator && !state.requireEvidenceApproval ? readSourceIdentity() : Promise.resolve(), siteAdministrator() ? loadSessionSourceRules() : Promise.resolve()]);
     if (request !== state.detailRequest || state.selected !== id || !state.token || state.tab !== "sessions") return;
-    if (matchMedia("(max-width: 1250px)").matches) $("investigation-title").scrollIntoView({ block: "start" });
+    if ($("session-rows").contains(document.activeElement)) $("investigation-title").focus({preventScroll:true});
+    if (matchMedia("(max-width: 1230px)").matches) {
+      $("investigation-title").focus({preventScroll:true});
+      $("investigation-title").scrollIntoView({block:"start"});
+    }
   }
 }
+
+$("back-to-sessions").onclick = () => {
+  const target = $("session-rows").querySelector(".selected button") || $("session-list-heading");
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:"center"});
+};
 
 const sshStageLabels = { connected: "TCP 已接入", authenticated: "已通过仿真认证", closed: "已关闭" };
 const sshReasonLabels = {
@@ -382,7 +541,7 @@ $("activity-groups").addEventListener("toggle", () => {
   if (!$("activity-groups").open) { state.activityRequest++; $("activity-groups").setAttribute("aria-busy", "false"); return; }
   loadActivityGroups().catch((error) => notify(error.message, true));
 });
-$("activity-refresh").addEventListener("click", () => loadActivityGroups().catch((error) => notify(error.message, true)));
+onTask($("activity-refresh"), "click", () => loadActivityGroups().catch((error) => notify(error.message, true)));
 for (const id of ["node-filter", "source-filter"]) $(id).addEventListener("change", () => {
   state.activityOffset = 0; state.activityRequest++;
   loadActivityGroups().catch((error) => notify(error.message, true));
@@ -428,7 +587,7 @@ $("ssh-connections").addEventListener("toggle", () => {
   if (!$("ssh-connections").open) { clearSSHConnectionEvidence(); state.sshListRequest++; return; }
   loadSSHConnections().catch((error) => notify(error.message, true));
 });
-$("ssh-refresh").addEventListener("click", () => loadSSHConnections().catch((error) => notify(error.message, true)));
+onTask($("ssh-refresh"), "click", () => loadSSHConnections().catch((error) => notify(error.message, true)));
 $("ssh-hide-evidence").addEventListener("click", clearSSHConnectionEvidence);
 $("logout").addEventListener("click", () => { clearSSHConnectionEvidence(); state.sshListRequest++; state.sshOffset = 0; $("ssh-connection-rows").replaceChildren(); });
 for (const id of ["node-filter", "source-filter"]) $(id).addEventListener("change", () => {
@@ -478,7 +637,7 @@ async function loadPolicy() {
     if (current()) { state.policyLoading = false; updatePolicyControls(); }
   }
 }
-$("policy-form").addEventListener("submit", async (event) => {
+onTask($("policy-form"), "submit", async (event) => {
   event.preventDefault();
   if (!state.policy || state.policyLoading || state.policySaving || state.policyScope !== $("policy-node").value || state.policyToken !== state.token) return;
   const scope = state.policyScope, token = state.token, request = state.policyRequest, mutation = ++state.policyMutation;
@@ -572,13 +731,12 @@ async function refresh() {
         const data = await overviewSnapshot();
         if (state.tab === "overview") {
           renderOverview(data);
-          if ($("notice").dataset.overviewError === $("notice").textContent) $("notice").hidden = true;
+          if ($("notice").dataset.overviewError === $("notice").dataset.message) $("notice").hidden = true;
           delete $("notice").dataset.overviewError;
         }
       } catch (error) {
         if (state.tab !== "overview" || !state.token) return;
-        $("brief-status").textContent = "上次总览 · 同步失败";
-        $("brief-status").className = "badge warn";
+        updateReading($("brief-status"), "上次总览 · 同步失败", "warn");
         $("runtime-status").hidden = true;
         renderControlHealth(error.health);
         $("notice").dataset.overviewError = error.message;
@@ -595,8 +753,8 @@ async function refresh() {
   catch (error) { notify(error.message, true); }
   finally { state.refreshing = false; }
 }
-$("refresh").addEventListener("click", async () => { if (state.tab === "workflow") await refreshWorkflowTimeline(); else if (state.tab === "scenarios") await loadScenarioAssignments().catch((e)=>notify(e.message,true)); else if (state.tab === "sources") await loadSourceRules().catch((e)=>notify(e.message,true)); else if (state.tab === "operations") await loadOperations().catch((e)=>notify(e.message,true)); else if (state.tab === "nodes") await loadNodes().catch((e) => notify(e.message, true)); else if (state.tab === "alerts") await loadAlerts().catch((e) => notify(e.message, true)); else if (state.tab === "policy") await loadPolicy().catch((e) => notify(e.message, true)); else if (state.tab === "audit") await loadAudit().catch((e) => notify(e.message, true)); else if (state.tab === "agents") await loadAgentWorkspace().catch((e) => notify(e.message, true)); else await refresh(); });
-$("export").addEventListener("click", async () => {
+onTask($("refresh"), "click", async () => { if (state.tab === "automation") return automationDesk.refresh(); if (state.tab === "swarm") return swarmConsole.reload(); if (state.tab === "workflow") await refreshWorkflowTimeline(); else if (state.tab === "scenarios") await loadScenarioAssignments().catch((e)=>notify(e.message,true)); else if (state.tab === "sources") await loadSourceRules().catch((e)=>notify(e.message,true)); else if (state.tab === "operations") await loadOperations().catch((e)=>notify(e.message,true)); else if (state.tab === "nodes") await loadNodes().catch((e) => notify(e.message, true)); else if (state.tab === "alerts") await loadAlerts().catch((e) => notify(e.message, true)); else if (state.tab === "policy") await loadPolicy().catch((e) => notify(e.message, true)); else if (state.tab === "audit") await loadAudit().catch((e) => notify(e.message, true)); else if (state.tab === "agents") await loadAgentWorkspace().catch((e) => notify(e.message, true)); else await refresh(); });
+onTask($("export"), "click", async () => {
   const button = $("export"); button.disabled = true;
   try { const response = await api("/api/v1/events/export?limit=10000"); const url = URL.createObjectURL(await response.blob()); const link = node("a"); link.href = url; link.download = "sahara-events.jsonl"; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); notify("已导出最多 10,000 条最新脱敏事件。"); }
   catch (error) { notify(error.message, true); } finally { button.disabled = false; }
@@ -607,7 +765,7 @@ Object.assign(labels, { node_created: "节点注册", node_rotated: "节点凭�
 Object.assign(labels, { source_identity_accessed: "查看来源地址", source_rule_created: "添加降噪白名单", source_rule_updated: "更新降噪白名单", source_rule_revoked: "撤销降噪白名单" });
 function actionButton(text, callback) {
   const button = node("button", text); button.type = "button";
-  button.addEventListener("click", async () => { button.disabled = true; try { await callback(); } catch (error) { notify(error.message, true); } finally { button.disabled = false; } });
+  onTask(button, "click", async () => { button.disabled = true; try { await callback(); } catch (error) { notify(error.message, true); } finally { button.disabled = false; } });
   return button;
 }
 function syncNodeSelect(id, defaultText) {
@@ -680,6 +838,7 @@ async function loadScenarioAssignments() {
   try {
     const data = await json("/api/v1/scenario-deployments");
     if (!current()) return;
+    $("scenario-review-link").hidden=!siteAdministrator();
     updateScenarioManagement(data.items);
     renderScenarioAssignments(data.items, data.verification_available === true);
   } catch (error) {
@@ -711,7 +870,7 @@ $("download-provisioning").addEventListener("click", () => {
   const url = URL.createObjectURL(new Blob([state.provisioning.content], { type: "text/plain;charset=utf-8" }));
   const link = node("a"); link.href = url; link.download = state.provisioning.filename; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
-$("node-form").addEventListener("submit", async (event) => {
+onTask($("node-form"), "submit", async (event) => {
   event.preventDefault(); const button = event.currentTarget.querySelector("button[type=submit]"); button.disabled = true;
   try {
     const data = await json("/api/v1/nodes", { method: "POST", body: JSON.stringify({ id: $("new-node-id").value.trim(), label: $("new-node-label").value.trim(), control_url: $("new-node-url").value.trim() }) });
@@ -719,7 +878,7 @@ $("node-form").addEventListener("submit", async (event) => {
     event.target.reset(); await loadNodes(); notify("节点已注册，等待部署探针。");
   } catch (error) { notify(error.message, true); } finally { button.disabled = false; }
 });
-$("confirm-node-action").addEventListener("click", async () => {
+onTask($("confirm-node-action"), "click", async () => {
   const pending = state.nodeAction; if (!pending) return; const button = $("confirm-node-action"); button.disabled = true;
   try {
     const base = `/api/v1/nodes/${encodeURIComponent(pending.id)}`;
@@ -737,7 +896,7 @@ $("confirm-node-action").addEventListener("click", async () => {
 });
 $("node-filter").addEventListener("change", () => { state.offset = 0; loadSessions().catch((error) => notify(error.message, true)); });
 $("policy-node").addEventListener("change", () => loadPolicy().catch((error) => notify(error.message, true)));
-$("reset-node-policy").addEventListener("click", async () => {
+onTask($("reset-node-policy"), "click", async () => {
   if (!state.policy || !state.policyScope || state.policyLoading || state.policySaving || state.policyScope !== $("policy-node").value || state.policyToken !== state.token) return;
   const scope = state.policyScope, token = state.token, request = state.policyRequest, version = state.policy.version, mutation = ++state.policyMutation;
   const current = () => token === state.token && scope === $("policy-node").value && request === state.policyRequest && state.tab === "policy";
@@ -773,12 +932,16 @@ async function loadAlerts() {
     for (const [status, text] of [["acknowledged", "接手调查"], ["closed", "关闭告警"], ["open", "重新打开"]]) {
       if (status !== item.status) actions.append(actionButton(text, async () => { await json(`/api/v1/alerts/${item.id}`, { method: "PATCH", body: JSON.stringify({ expected_version: item.version, status }) }); await loadAlerts(); }));
     }
-    const priority = node("td", labels[item.permission_risk?.level || item.severity]);
+    const risk = item.permission_risk?.level || item.severity;
+    const priority = node("td");
+    priority.append(node("span", ({high:"高", medium:"中", low:"低"})[risk] || "未知",
+      "badge " + ({high:"danger", medium:"warn", low:"good"}[risk] || "")));
     if (item.permission_risk) {
       const decision = item.permission_risk;
       priority.append(node("small", riskDescription(decision)));
       priority.append(node("small", decision.event_id ? `${decision.version} · 事件 ${decision.event_id}` : decision.version));
     }
+    actions.firstElementChild.classList.add("primary");
     row.append(origin, priority, classification, actions); $("alert-rows").append(row);
   }
   $("alerts-previous").disabled = state.alertOffset === 0; $("alerts-next").disabled = data.items.length < 20; $("alerts-page").textContent = `第 ${Math.floor(state.alertOffset / 20) + 1} 页`;
@@ -824,6 +987,7 @@ async function loadAnalysis(id) {
   const data = await json(`/api/v1/sessions/${id}/analysis`);
   if (state.selected !== id || request !== state.detailRequest || !state.token || state.tab !== "sessions") return;
   const summary = $("analysis-summary"); summary.replaceChildren();
+  sessionTriage.mount(summary, id, data);
   if (data.permission_risk) {
     const permission = data.permission_risk;
     const panel = node("section", undefined, "assessment-section");
@@ -959,7 +1123,7 @@ function appendOfflineContext(entry, selected, eventID, current, indicators) {
   result.setAttribute("aria-live", "polite");
   actions.append(button);
   entry.append(actions, result);
-  button.addEventListener("click", async () => {
+  onTask(button, "click", async () => {
     if (!current() || !entry.isConnected) return;
     button.disabled = true;
     result.replaceChildren(node("p", "正在重新核验来源证据…"));
@@ -1076,7 +1240,7 @@ $("source-rule-toggle").addEventListener("click", () => {
   $("source-rule-toggle").setAttribute("aria-expanded", String(!form.hidden));
   if (!form.hidden) $("rule-reason").focus();
 });
-$("source-rule-form").addEventListener("submit", async (event) => {
+onTask($("source-rule-form"), "submit", async (event) => {
   event.preventDefault();
   const selected = state.selected, request = state.detailRequest, source = $("rule-source").value;
   const rule = state.sessionRules.find((item) => item.source_ref === source);
@@ -1112,20 +1276,20 @@ function clearEvidence() {
 $("reveal-evidence").addEventListener("click", () => terminalReplay.load(false));
 $("more-evidence").addEventListener("click", () => terminalReplay.load(true));
 $("hide-evidence").addEventListener("click", clearEvidence);
-$("contain-source").addEventListener("click", async () => {
-  const selected = state.selected; if (!selected || !confirm("下发 15 分钟蜜罐封禁指令？\n仅作用于本探针识别的来源，共享出口的其他访问者也可能受影响。实际执行取决于探针同步。")) return;
+onTask($("contain-source"), "click", async () => {
+  const selected = state.selected; if (!selected || !confirm((document.documentElement.lang.startsWith("en") ? "Block this source on the sensor for 15 minutes? Shared networks may be affected. Enforcement depends on sensor sync." : "下发 15 分钟蜜罐封禁指令？\n仅作用于本探针识别的来源，共享出口的其他访问者也可能受影响。实际执行取决于探针同步。") + "\n" + selected)) return;
   const button = $("contain-source"); button.disabled = true;
   try { await json(`/api/v1/sessions/${selected}/containment`, { method: "POST", body: JSON.stringify({ ttl_seconds: 900 }) }); if (selected === state.selected) await loadAnalysis(selected); notify("封禁指令已下发，有效期 15 分钟。在线探针约 5 秒同步，SSH 在后续命令时检查。当前未提供节点执行确认。"); }
   catch (error) { notify(error.message, true); } finally { button.disabled = false; }
 });
-$("release-source").addEventListener("click", async () => {
+onTask($("release-source"), "click", async () => {
   const selected = state.selected; if (!selected) return;
   const button = $("release-source"); button.disabled = true;
   try { await json(`/api/v1/sessions/${selected}/containment`, { method: "DELETE" }); if (selected === state.selected) await loadAnalysis(selected); notify("本会话的封禁指令已撤销，等待探针同步。同来源其他会话的封禁仍独立生效。"); }
   catch (error) { button.disabled = false; notify(error.message, true); }
 });
 
-$("export-report").addEventListener("click", async () => {
+onTask($("export-report"), "click", async () => {
   if (!state.selected || state.operator || state.requireEvidenceApproval) return;
   const selected = state.selected, button = $("export-report"), generation = state.evidenceGeneration; button.disabled = true;
   try {
@@ -1240,7 +1404,7 @@ $("cancel-agent-edit").addEventListener("click", resetAgentBaselineForm);
 function clearAgentEvidence() { state.evidenceGeneration++; $("agent-event-detail").hidden = true; $("agent-evidence-content").textContent = ""; $("agent-detail-meta").textContent = ""; }
 $("close-agent-evidence").addEventListener("click", clearAgentEvidence);
 document.addEventListener("visibilitychange", () => { if (document.hidden) { clearEvidence(); clearSSHConnectionEvidence(); clearProvisioning(); $("approval-token").value = ""; $("connector-secret").value = ""; } });
-$("agent-baseline-form").addEventListener("submit", async (event) => {
+onTask($("agent-baseline-form"), "submit", async (event) => {
   event.preventDefault();
   const button = event.currentTarget.querySelector("button[type=submit]"); button.disabled = true;
   try {
@@ -1345,6 +1509,6 @@ function renderDeliveryPage(deliveries) {
 async function loadHits(id){const data=await json("/api/v1/decoys/"+id+"/hits");$("hit-detail").hidden=false;$("hit-list").replaceChildren();for(const item of data.items){const row=node("article",undefined,"compact-item"),body=node("div"),actions=node("div",undefined,"operations-actions");body.append(node("code",item.event_id),node("small",fmtTime(item.created)+" · v"+item.generation+" · "+operationLabels[item.disposition]),node("span",(decoyOutcomeLabels[item.outcome]||"返回结果未知")+(item.method?" · "+item.method:""),"badge"));for(const key of ["benign","malicious","unknown"])actions.append(actionButton(operationLabels[key],async()=>{await json("/api/v1/decoy-hits/"+item.event_id,{method:"PUT",body:JSON.stringify({disposition:key})});await loadHits(id);await loadOperations();}));row.append(body,actions);$("hit-list").append(row);}if(!data.items.length)$("hit-list").append(node("p","暂无访问尝试。","muted"));}
 async function approvalRequest(path,body){const token=$("approval-token").value.trim();if(!token)throw new Error("请填写独立审批令牌。管理员令牌不能批准自己的外送配置。");try{return await json(path,{method:"POST",headers:{Authorization:"Bearer "+token},body:JSON.stringify(body)});}finally{$("approval-token").value="";}}
 $("decoy-transport").addEventListener("change",()=>{const http=$("decoy-transport").value==="http";$("decoy-discoverable").disabled=!http;if(!http)$("decoy-discoverable").checked=false;});
-$("decoy-form").addEventListener("submit",async event=>{event.preventDefault();const button=event.currentTarget.querySelector("button");button.disabled=true;try{await json("/api/v1/decoys",{method:"POST",body:JSON.stringify({node_id:$("decoy-node").value,transport:$("decoy-transport").value,label:$("decoy-label").value,media_type:$("decoy-media").value,body:$("decoy-body").value,discoverable:$("decoy-transport").value==="http"&&$("decoy-discoverable").checked})});$("decoy-body").value="";$("decoy-discoverable").checked=false;await loadOperations();notify("受管诱饵已创建，发现设置已保存。");}catch(error){notify(error.message,true);}finally{button.disabled=false;}});
+onTask($("decoy-form"), "submit", async event=>{event.preventDefault();const button=event.currentTarget.querySelector("button");button.disabled=true;try{await json("/api/v1/decoys",{method:"POST",body:JSON.stringify({node_id:$("decoy-node").value,transport:$("decoy-transport").value,label:$("decoy-label").value,media_type:$("decoy-media").value,body:$("decoy-body").value,discoverable:$("decoy-transport").value==="http"&&$("decoy-discoverable").checked})});$("decoy-body").value="";$("decoy-discoverable").checked=false;await loadOperations();notify("受管诱饵已创建，发现设置已保存。");}catch(error){notify(error.message,true);}finally{button.disabled=false;}});
 // operators.js will enable the configured sign-in methods after initialization.
 updatePolicyControls();

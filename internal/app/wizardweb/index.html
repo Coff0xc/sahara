@@ -4,127 +4,107 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>Sahara · 本地安装向导</title>
+  <title data-en="Sahara · Local setup">Sahara · 本地安装向导</title>
   <link rel="stylesheet" href="/site.css">
+  <script defer src="/language.js"></script>
   <script defer src="/wizard.js"></script>
 </head>
 <body>
   <main>
     <aside>
       <header>
-        <svg class="mark" viewBox="0 0 36 36" aria-hidden="true">
-          <rect width="36" height="36" rx="10" fill="#7de1ce"/>
-          <path d="M4 23Q11 11 18 20T32 14M5 27Q12 16 18 24T32 18" fill="none" stroke="#153751" stroke-width="2.2"/>
-          <circle cx="15" cy="11" r="3.3" fill="#153751"/>
+        <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="20" fill="#eb501e"/>
+          <path fill="#fffaf0" d="M3 23c8 0 12-10 22-10 3 0 6 1 9 3-8-2-12 2-17 6-4 3-10 4-14 1Zm5 5c10 2 15-13 29-8-9 1-12 9-20 10-4 .5-7-.5-9-2Z"/>
         </svg>
-        <strong>Sahara</strong><span>安装向导</span>
+        <strong>Sahara</strong><span data-en="Site setup">安装向导</span>
       </header>
       <ol aria-label="安装进度">
-        <li aria-current="step"><b>1</b>配置站点</li>
-        <li><b>2</b>确认创建</li>
-        <li><b>3</b>启动说明</li>
+        <li aria-current="step"><b>1</b><span data-en="Configure">配置站点</span></li>
+        <li><b>2</b><span data-en="Review">确认创建</span></li>
+        <li><b>3</b><span data-en="Start">启动说明</span></li>
       </ol>
-      <svg class="dunes" viewBox="0 0 360 245" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <pattern id="stars" width="19" height="19" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".9" fill="#b8e9dc" opacity=".24"/></pattern>
-          <path id="dune" d="M-10 193C108 155 173 90 370 104" fill="none" stroke="#79c4b9" stroke-width=".9"/>
-          <path id="sand" d="M-20 100C110 98 260 143 380 245" fill="none" stroke="#a1c9d2" stroke-width=".9"/>
-        </defs>
-        <path fill="url(#stars)" d="M0 0H360V168H0Z"/>
-        <circle cx="268" cy="67" r="43" fill="#ffcb85"/>
-        <path d="M0 187Q167 80 360 87V245H0Z" fill="#1a4d60"/>
-        <g opacity=".77">
-          <use href="#dune" y="-16"/><use href="#dune" y="-8"/><use href="#dune"/>
-          <use href="#dune" y="8"/><use href="#dune" y="16"/><use href="#dune" y="24"/>
-          <use href="#dune" y="32"/><use href="#dune" y="40"/><use href="#dune" y="48"/>
-          <use href="#dune" y="56"/><use href="#dune" y="64"/><use href="#dune" y="72"/>
-          <use href="#dune" y="80"/><use href="#dune" y="88"/><use href="#dune" y="96"/>
-          <use href="#dune" y="104"/><use href="#dune" y="112"/><use href="#dune" y="120"/>
-          <use href="#dune" y="128"/><use href="#dune" y="136"/>
-        </g>
-        <path d="M-20 100C110 98 260 143 380 245H-20Z" fill="#14364e"/>
-        <g opacity=".52">
-          <use href="#sand"/><use href="#sand" y="9"/><use href="#sand" y="18"/>
-          <use href="#sand" y="27"/><use href="#sand" y="36"/><use href="#sand" y="45"/>
-          <use href="#sand" y="54"/><use href="#sand" y="63"/><use href="#sand" y="72"/>
-          <use href="#sand" y="81"/><use href="#sand" y="90"/><use href="#sand" y="99"/>
-          <use href="#sand" y="108"/><use href="#sand" y="117"/><use href="#sand" y="126"/>
-          <use href="#sand" y="135"/><use href="#sand" y="144"/>
-        </g>
+      <svg class="dunes" viewBox="0 0 400 320" aria-hidden="true">
+        <circle cx="263" cy="132" r="85" fill="#ff541b"/>
+        <path d="M0 175Q60 124 146 163T400 148V320H0Z" fill="#f8b477"/>
+        <path d="M0 131Q185 225 400 176V320H0Z" fill="#d75a22"/>
+        <path d="M0 242Q177 244 328 190T400 320H0Z" fill="#ff9147"/>
+        <path d="M0 149C184 208 58 235 400 283V320H0Z" fill="#452a23"/>
+        <path d="M0 224C132 233 173 332 400 301V320H0Z" fill="#24241f"/>
       </svg>
     </aside>
     <article>
-      <div class="scope"><span>本机专用</span><code>127.0.0.1</code></div>
+      <div class="scope"><span data-en="Local only">本机专用</span><code>127.0.0.1</code><button class="language" id="language" type="button" lang="en" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>English</span></button></div>
       <section id="configure">
-        <h1 tabindex="-1">创建本地蜜罐站点</h1>
-        <p>选择节点名称和监听端口。向导会先检查配置，确认后才写入新目录。</p>
+        <h1 tabindex="-1" data-en="Create a local honeypot site">创建本地蜜罐站点</h1>
+        <p data-en="Choose a node name and listening ports. The wizard checks your settings before asking permission to write to a new folder.">选择节点名称和监听端口。向导会先检查配置，确认后才写入新目录。</p>
         <form id="settings" autocomplete="off" novalidate>
           <fieldset id="inputs" disabled>
-            <label for="node">节点名称</label>
+            <label for="node" data-en="Node name">节点名称</label>
             <input id="node" value="edge-01" maxlength="32" spellcheck="false" required aria-describedby="node-hint">
-            <small id="node-hint">最多 32 个小写字母、数字或连字符，首位需为字母或数字。</small>
+            <small id="node-hint" data-en="Use up to 32 lowercase letters, digits or hyphens. Start with a letter or digit.">最多 32 个小写字母、数字或连字符，首位需为字母或数字。</small>
             <div class="ports">
-              <label>控制台<input id="control" value="9000" inputmode="numeric" maxlength="5" required></label>
-              <label><span id="sensor-label">HTTP 蜜罐</span><input id="http" value="8080" inputmode="numeric" maxlength="5" required></label>
-              <label>SSH 蜜罐<input id="ssh" value="2222" inputmode="numeric" maxlength="5" required></label>
+              <label><span data-en="Console">控制台</span><input id="control" value="9000" inputmode="numeric" maxlength="5" required></label>
+              <label><span id="sensor-label" data-en="HTTP sensor">HTTP 蜜罐</span><input id="http" value="8080" inputmode="numeric" maxlength="5" required></label>
+              <label><span data-en="SSH honeypot">SSH 蜜罐</span><input id="ssh" value="2222" inputmode="numeric" maxlength="5" required></label>
             </div>
-            <small>选择 1 至 65535 之间互不重复的端口。</small>
-            <label class="strict-mode"><input type="checkbox" id="sensor-https" aria-describedby="https-note">采集端使用 HTTPS</label>
-            <small id="https-note">默认使用 HTTP。启用后，采集端和 MCP 客户端需使用本站证书。控制台仍用 HTTP。</small>
-            <label class="strict-mode"><input type="checkbox" id="enable-mcp" aria-describedby="mcp-note">启用本机 MCP 合成目录</label>
-            <small id="mcp-note">沿用采集端协议和端口。同机用户可用 <code>/mcp/readonly</code> 只读发现和读取资源，或用 <code>/mcp</code> 访问兼容会话和合成工具。交互会留痕，请勿提交真实资料或密钥。</small>
-            <label class="strict-mode"><input type="checkbox" id="require-approval" aria-describedby="approval-note">读取原始证据需另一人审批</label>
-            <small id="approval-note">适合团队。启用后管理员令牌不能直接读取原始证据。需另行创建证据员和审批员账号。</small>
+            <small data-en="Choose a different port for each service, from 1 to 65535.">选择 1 至 65535 之间互不重复的端口。</small>
+            <label class="strict-mode"><input type="checkbox" id="sensor-https" aria-describedby="https-note"><span data-en="Use HTTPS for the sensor">采集端使用 HTTPS</span></label>
+            <small id="https-note" data-en="HTTP is the default. With HTTPS, sensor and MCP clients must trust this site’s certificate. The console still uses HTTP.">默认使用 HTTP。启用后，采集端和 MCP 客户端需使用本站证书。控制台仍用 HTTP。</small>
+            <label class="strict-mode"><input type="checkbox" id="enable-mcp" aria-describedby="mcp-note"><span data-en="Enable the local MCP sample catalog">启用本机 MCP 合成目录</span></label>
+            <small id="mcp-note"><span data-en="MCP shares the sensor’s protocol and port. On this device, use">沿用采集端协议和端口。同机用户可用 </span><code>/mcp/readonly</code><span data-en="for read-only discovery and access, or"> 只读发现和读取资源，或用 </span><code>/mcp</code><span data-en="for sessions and simulated tools. Interactions are logged. Use synthetic data and never enter secrets."> 访问兼容会话和合成工具。交互会留痕，请勿提交真实资料或密钥。</span></small>
+            <label class="strict-mode"><input type="checkbox" id="require-approval" aria-describedby="approval-note"><span data-en="Require independent approval to read raw evidence">读取原始证据需另一人审批</span></label>
+            <small id="approval-note" data-en="For teams. The admin token loses direct access to raw evidence. Create separate evidence reader and approver accounts.">适合团队。启用后管理员令牌不能直接读取原始证据。需另行创建证据员和审批员账号。</small>
             <div class="actions">
-              <button id="reset" type="reset">恢复默认</button>
-              <button class="primary" id="check" type="submit">检查配置 <span aria-hidden="true">→</span></button>
+              <button id="reset" type="reset"><span data-en="Reset">恢复默认</span></button>
+              <button class="primary" id="check" type="submit"><span data-en="Check settings">检查配置 </span><span aria-hidden="true">→</span></button>
             </div>
           </fieldset>
         </form>
       </section>
       <section id="confirm" hidden>
-        <h1 tabindex="-1">确认站点配置</h1>
-        <p id="confirm-info">端口检查已通过。站点将写入终端中指定的目录，服务保持停止。</p>
+        <h1 tabindex="-1" data-en="Review site settings">确认站点配置</h1>
+        <p id="confirm-info" data-en="Ports are available. The wizard will write to the folder specified in the terminal. Services will stay stopped.">端口检查已通过。站点将写入终端中指定的目录，服务保持停止。</p>
         <dl>
-          <div><dt>节点名称</dt><dd id="preview-node"></dd></div>
-          <div><dt>控制台</dt><dd id="preview-control"></dd></div>
-          <div><dt>采集端</dt><dd id="preview-http"></dd></div>
-          <div><dt>SSH 蜜罐</dt><dd id="preview-ssh"></dd></div>
-          <div><dt>MCP 合成目录</dt><dd id="preview-mcp"></dd></div>
-          <div><dt>原始证据</dt><dd id="preview-approval"></dd></div>
+          <div><dt data-en="Node name">节点名称</dt><dd id="preview-node"></dd></div>
+          <div><dt><span data-en="Console">控制台</span></dt><dd id="preview-control"></dd></div>
+          <div><dt data-en="Sensor">采集端</dt><dd id="preview-http"></dd></div>
+          <div><dt><span data-en="SSH honeypot">SSH 蜜罐</span></dt><dd id="preview-ssh"></dd></div>
+          <div><dt data-en="MCP catalog">MCP 合成目录</dt><dd id="preview-mcp"></dd></div>
+          <div><dt data-en="Raw evidence">原始证据</dt><dd id="preview-approval"></dd></div>
         </dl>
-        <p id="preview-https" class="trust-note" hidden>只为 127.0.0.1 签发有效期 90 天的采集端证书。需为本机客户端单独配置信任。不会更改系统信任或自动续期。</p>
-        <p>创建时会注册节点并生成独立的服务配置。请妥善保管站点目录。</p>
+        <p id="preview-https" class="trust-note" hidden data-en="The sensor certificate covers only 127.0.0.1 and expires in 90 days. Configure trust in each local client. System trust stays unchanged. Renewal is manual.">只为 127.0.0.1 签发有效期 90 天的采集端证书。需为本机客户端单独配置信任。不会更改系统信任或自动续期。</p>
+        <p data-en="Creating the site registers the node and generates separate service configurations. Keep the site folder secure.">创建时会注册节点并生成独立的服务配置。请妥善保管站点目录。</p>
         <div class="actions">
-          <button id="back">返回修改</button>
-          <button class="primary" id="create">创建并预检</button>
+          <button id="back"><span data-en="Back">返回修改</span></button>
+          <button class="primary" id="create" data-en="Create and check">创建并预检</button>
         </div>
       </section>
       <section id="finish" hidden>
-        <h1 tabindex="-1" id="result-title">站点已就绪</h1>
-        <p id="result-info">服务尚未启动。请在程序目录运行终端给出的完整命令。下方示例中的路径需要替换，启动后保持窗口打开，按 Ctrl+C 可正常停止整站。</p>
+        <h1 tabindex="-1" id="result-title" data-en="Site ready">站点已就绪</h1>
+        <p id="result-info" data-en="Services are stopped. From the program folder, run the full command shown in the terminal. Replace the path in the example below. Keep the terminal open and press Ctrl+C to stop the site.">服务尚未启动。请在程序目录运行终端给出的完整命令。下方示例中的路径需要替换，启动后保持窗口打开，按 Ctrl+C 可正常停止整站。</p>
         <div id="commands">
           <code id="start-command"></code>
-          <p>在程序目录打开另一个终端查看运行状态。</p>
+          <p data-en="Open a second terminal in the program folder to check service status.">在程序目录打开另一个终端查看运行状态。</p>
           <code id="status-command"></code>
         </div>
         <p id="address"></p>
         <div id="sensor-access" hidden>
-          <p>采集端只接收合成访问。请勿在此输入管理令牌。</p>
+          <p data-en="Use the sensor for simulated traffic only. Never enter your admin token here.">采集端只接收合成访问。请勿在此输入管理令牌。</p>
           <code id="sensor-address"></code>
-          <p id="https-trust" class="trust-note" hidden>仅在专用客户端为此地址指定站点内的 <code>sensor/sensor-ca.pem</code>。请勿关闭证书校验、安装到系统或分享私钥。证书有效期 90 天，请提前安排更换。</p>
+          <p id="https-trust" class="trust-note" hidden><span data-en="For this address, configure your dedicated client to trust the site’s">仅在专用客户端为此地址指定站点内的 </span><code>sensor/sensor-ca.pem</code><span data-en=". Keep certificate verification enabled. Do not install the certificate system-wide or share the private key. Replace the certificate before it expires in 90 days.">。请勿关闭证书校验、安装到系统或分享私钥。证书有效期 90 天，请提前安排更换。</span></p>
         </div>
         <div id="mcp-access" hidden>
-          <p>站点就绪后，将对应地址填入本机 MCP 客户端。只使用合成资料。</p>
-          <p>只读发现与资源</p>
+          <p data-en="Once the site is ready, enter the appropriate address in a local MCP client. Use synthetic data only.">站点就绪后，将对应地址填入本机 MCP 客户端。只使用合成资料。</p>
+          <p data-en="Read-only discovery and resources">只读发现与资源</p>
           <code id="mcp-readonly"></code>
-          <p>兼容会话与合成工具</p>
+          <p data-en="Compatible sessions and simulated tools">兼容会话与合成工具</p>
           <code id="mcp-legacy"></code>
         </div>
-        <p>向导已关闭，可以关掉此页面。</p>
+        <p data-en="Setup has ended. You can close this page.">向导已关闭，可以关掉此页面。</p>
       </section>
       <p id="notice" role="status" aria-live="polite"></p>
-      <noscript>请启用 JavaScript 并从终端重新打开完整链接。</noscript>
+      <noscript>请启用 JavaScript 并从终端重新打开完整链接。 / Enable JavaScript and reopen the full link from the terminal.</noscript>
     </article>
   </main>
 </body>

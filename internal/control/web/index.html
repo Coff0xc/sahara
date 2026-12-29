@@ -3,88 +3,102 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>撒哈拉 · 控制台</title>
-  <link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script><script src="/assets/overview.js" defer></script><script src="/assets/operators.js" defer></script><script src="/assets/aidecoy.js" defer></script><script src="/assets/workflow-timeline.js" defer></script>
+  <script src="/assets/app.js" defer></script>
+  <script src="/assets/overview.js" defer></script>
+  <script src="/assets/operators.js" defer></script>
+  <script src="/assets/aidecoy.js" defer></script>
+  <script src="/assets/workflow-timeline.js" defer></script>
   <script src="/assets/event-search.js" defer></script>
-  <link rel="stylesheet" href="/assets/fleet.css">
-  <script src="/assets/fleet.js" defer></script><script src="/assets/node-topology.js" defer></script>
-  <link rel="stylesheet" href="/assets/notification-policy.css">
+  <script src="/assets/fleet.js" defer></script>
+  <script src="/assets/node-topology.js" defer></script>
   <script src="/assets/notification-policy.js" defer></script>
   <script src="/assets/ops-report.js" defer></script>
-  <link rel="stylesheet" href="/assets/queue-review.css">
   <script src="/assets/queue-review.js" defer></script>
-  <link rel="stylesheet" href="/assets/terminal-replay.css">
   <script src="/assets/terminal-replay.js" defer></script>
   <script src="/assets/case-graph.js" defer></script>
   <script src="/assets/case-sources.js" defer></script>
   <script src="/assets/cases.js" defer></script>
   <script src="/assets/case-queue.js" defer></script>
   <script src="/assets/scenario-management.js" defer></script>
-  <link rel="stylesheet" href="/assets/scenario-calendar.css">
-  <link rel="stylesheet" href="/assets/defense.css">
   <script src="/assets/telemetry.js" defer></script>
   <script src="/assets/defense.js" defer></script>
   <script src="/assets/ai-trials.js" defer></script>
-  <link rel="stylesheet" href="/assets/external-observations.css">
   <script src="/assets/external-observations.js" defer></script>
-  <link rel="stylesheet" href="/assets/workspace.css">
+  <script src="/assets/triage.js" defer></script>
+  <script src="/assets/swarm-planner.js" defer></script>
+  <script src="/assets/swarm.js" defer></script>
+  <script src="/assets/automation.js" defer></script>
   <script src="/assets/workspace.js" defer></script>
-  <script src="/assets/prism.js" defer></script>
+  <script src="/assets/en.js" defer></script>
+  <script src="/assets/assistant-skills.js" defer></script>
+  <script src="/assets/assistant.js" defer></script>
+  <script src="/assets/language.js" defer></script>
+  <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="/assets/workspace.css">
+  <link rel="stylesheet" href="/assets/overview.css">
+  <link rel="stylesheet" href="/assets/investigation.css">
+  <link rel="stylesheet" href="/assets/operations.css">
+  <link rel="stylesheet" href="/assets/feedback.css">
+  <link rel="stylesheet" href="/assets/swarm.css">
+  <link rel="stylesheet" href="/assets/language.css">
+  <link rel="stylesheet" href="/assets/assistant.css">
+  <link rel="stylesheet" href="/assets/triage.css">
+  <link rel="stylesheet" href="/assets/automation.css">
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
 </head>
 <body>
   <a class="skip-link" href="#main-content">跳到主要内容</a>
-  <div class="atmosphere" aria-hidden="true"></div>
-  <button type="button" id="motion" aria-label="暂停背景动效" title="暂停背景动效"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4v12M14 4v12"/></svg></button>
   <section id="login" aria-label="撒哈拉">
-    <div class="access-brand"><svg class="cell-mark" viewBox="0 0 40 40" fill="none" stroke-width="8.6" stroke-linecap="round" aria-hidden="true">
-        <path stroke="#679aff" d="M6 23v-8q0-3 3-5l8-5q3-2 6 0l4 2.5"/>
-        <path stroke="#ff6658" d="M27 7.5l4 2.5q3 2 3 5v6"/>
-        <path stroke="#ffcf46" d="M34 21v4q0 3-3 5l-6 4"/>
-        <path stroke="#54d99a" d="M25 34l-2 1q-3 2-6 0l-8-5q-3-2-3-5v-2"/></svg><span>撒哈拉</span></div>
-    <div class="cell-scene" aria-hidden="true"><div class="cell-object"><canvas id="cell"></canvas></div></div>
-    <form id="login-form" class="access-lens glass" method="post" action="/" aria-busy="true">
-      <h1>登录控制台</h1>
-      <p id="login-hint">正在确认本站登录方式…</p>
-      <label for="token">个人密钥或管理令牌</label>
-      <input id="token" type="password" required autocomplete="off" minlength="32" maxlength="512" placeholder="在此粘贴密钥或令牌" disabled>
-      <label for="operator-password" id="operator-password-label" hidden>个人口令</label>
-      <input id="operator-password" type="password" autocomplete="off" placeholder="输入个人口令" hidden disabled>
-      <button type="submit" class="primary" disabled>脚本加载中…</button><p id="login-error" role="alert"></p>
-      <a id="sso-login" href="#sso" hidden>使用组织账号登录</a>
-      <small>会话仅存于内存，离开设备前请退出。</small><noscript><p>需要启用 JavaScript 才能连接控制台。</p></noscript>
-    </form>
+    <div class="print">
+      <div class="landscape" aria-hidden="true"></div>
+      <div class="wordmark"><img src="/assets/mark.svg" width="34" height="34" alt="">Sahara</div>
+      <div class="print-caption">
+        <span>HTTP &nbsp; / &nbsp; SSH &nbsp; / &nbsp; MCP</span>
+        <strong>蜜罐与防御实验平台</strong>
+      </div>
+      <button type="button" class="language-switch" id="login-language" translate="no" aria-label="Switch to English">EN</button>
+      <button type="button" id="motion" aria-label="关闭界面动效" title="关闭界面动效">
+        <svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M9 5v14M15 5v14"/></svg>
+      </button>
+    </div>
+    <div class="entry">
+      <form id="login-form" method="post" action="/" aria-busy="true">
+        <div class="access-symbol"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3M10 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm0 0h8m-2 0v2"/></svg></div>
+        <h1>登录控制台</h1>
+        <p id="login-hint">正在确认本站登录方式…</p>
+        <label for="token">个人密钥或管理令牌</label>
+        <input id="token" type="password" required autocomplete="off" minlength="32" maxlength="512" placeholder="粘贴密钥或令牌" disabled>
+        <label for="operator-password" id="operator-password-label" hidden>个人口令</label>
+        <input id="operator-password" type="password" autocomplete="off" placeholder="输入个人口令" hidden disabled>
+        <button type="submit" class="primary" disabled>正在加载…</button>
+        <p id="login-error" role="alert"></p>
+        <a id="sso-login" href="#sso" hidden>使用组织账号登录</a>
+        <small><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>会话仅存于内存，离开设备前请退出。</small>
+        <noscript><p>需要启用 JavaScript 才能连接控制台。</p></noscript>
+      </form>
+    </div>
   </section>
   <div id="workspace" hidden>
-    <header class="command-deck glass">
-      <a class="prism-home" href="/" aria-label="撒哈拉 首页"><svg class="cell-mark" viewBox="0 0 40 40" fill="none" stroke-width="8.6" stroke-linecap="round" aria-hidden="true">
-        <path stroke="#679aff" d="M6 23v-8q0-3 3-5l8-5q3-2 6 0l4 2.5"/>
-        <path stroke="#ff6658" d="M27 7.5l4 2.5q3 2 3 5v6"/>
-        <path stroke="#ffcf46" d="M34 21v4q0 3-3 5l-6 4"/>
-        <path stroke="#54d99a" d="M25 34l-2 1q-3 2-6 0l-8-5q-3-2-3-5v-2"/></svg>撒哈拉</a>
+    <div id="task-line" aria-hidden="true"></div>
+    <aside class="rail" aria-label="控制台导航">
+      <div class="rail-head">
+        <button type="button" class="wordmark" id="home" aria-label="撒哈拉 首页"><img src="/assets/mark.svg" width="34" height="34" alt="">Sahara</button>
+        <button type="button" id="collapse" aria-label="折叠侧栏" title="折叠侧栏" aria-expanded="true" aria-controls="pages"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M3 4h18v16H3zM9 4v16"/></svg></button>
+      </div>
       <nav id="workspace-groups" aria-label="工作区"></nav>
-      <div class="account-tools">
-        <button id="workspace-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" title="查找工作台 (Ctrl K)" aria-label="查找工作台"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg></button>
-        <button id="my-logins" type="button" hidden>我的登录</button>
-        <button id="logout" type="button">退出</button><a id="outer-logout" href="/_access/logout" hidden>退出外层登录</a>
-      </div>
-    </header>
-    <main id="main-content" tabindex="-1">
-      <div class="context-bar">
-        <div class="identity"><span id="operator-identity">管理员已连接</span><span id="operator-lifetime">来源读取与处置均记录审计</span></div>
-        <span id="crumb">总览</span>
-      </div>
-      <nav aria-label="工作区页面" class="page-deck">
+      <nav aria-label="工作区页面" class="page-deck" id="pages">
         <section class="nav-region" id="nav-overview" aria-labelledby="nav-overview-label">
-          <h2 id="nav-overview-label" class="nav-region-heading sr-only">总览</h2>
+          <h2 id="nav-overview-label" class="nav-region-heading">总览</h2>
           <button type="button" data-tab="overview" class="nav-button active" aria-current="page" aria-controls="overview-panel"><span>总览</span></button>
         </section>
         <section class="nav-region" id="nav-triage" aria-labelledby="nav-triage-label">
-          <h2 id="nav-triage-label" class="nav-region-heading sr-only">研判</h2>
+          <h2 id="nav-triage-label" class="nav-region-heading">研判</h2>
           <button type="button" data-tab="alerts" class="nav-button" aria-controls="alerts-panel"><span>告警</span></button>
           <button type="button" data-tab="event-search" class="nav-button" aria-controls="event-search-panel"><span>事件检索</span></button>
           <button type="button" data-tab="aidecoy" class="nav-button" aria-controls="aidecoy-panel"><span>诱饵命中</span></button>
         </section>
         <section class="nav-region" id="nav-investigation" aria-labelledby="nav-investigation-label">
-          <h2 id="nav-investigation-label" class="nav-region-heading sr-only">调查</h2>
+          <h2 id="nav-investigation-label" class="nav-region-heading">调查</h2>
           <button type="button" data-tab="external-observations" class="nav-button" aria-controls="external-observations-panel"><span>外部观测</span></button>
           <button type="button" data-tab="case-queue" class="nav-button" aria-controls="case-queue-panel"><span>案件队列</span></button>
           <button type="button" data-tab="sessions" class="nav-button" aria-controls="sessions-panel"><span>会话</span></button>
@@ -92,23 +106,25 @@
           <button type="button" data-tab="evidence-access" class="nav-button" aria-controls="evidence-access-panel" hidden><span>取证申请</span></button>
         </section>
         <section class="nav-region" id="nav-scenarios" aria-labelledby="nav-scenarios-label">
-          <h2 id="nav-scenarios-label" class="nav-region-heading sr-only">场景</h2>
+          <h2 id="nav-scenarios-label" class="nav-region-heading">场景</h2>
+          <button type="button" data-tab="swarm" class="nav-button" aria-controls="swarm-panel"><span>蜜罐群</span></button>
+          <button type="button" data-tab="automation" class="nav-button" aria-controls="automation-panel"><span>自动研判</span></button>
           <button type="button" data-tab="scenarios" class="nav-button" aria-controls="scenarios-panel"><span>场景部署</span></button>
-          <button type="button" data-tab="operations" class="nav-button" aria-controls="operations-panel"><span>诱饵</span></button>
+          <button type="button" data-tab="operations" class="nav-button" aria-controls="operations-panel"><span>诱饵与通知</span></button>
         </section>
         <section class="nav-region" id="nav-defense" aria-labelledby="nav-defense-label">
-          <h2 id="nav-defense-label" class="nav-region-heading sr-only">防御验证</h2>
+          <h2 id="nav-defense-label" class="nav-region-heading">防御验证</h2>
           <button type="button" data-tab="defense" class="nav-button" aria-controls="defense-panel"><span>防御验证</span></button>
         </section>
         <section class="nav-region" id="nav-ai-trials" aria-labelledby="nav-ai-trials-label">
-          <h2 id="nav-ai-trials-label" class="nav-region-heading sr-only">AI 试验</h2>
+          <h2 id="nav-ai-trials-label" class="nav-region-heading">AI 试验</h2>
           <button type="button" data-tab="ai-trials" class="nav-button" aria-controls="ai-trials-panel"><span>AI 试验</span></button>
         </section>
         <section class="nav-region" id="nav-operations" aria-labelledby="nav-operations-label">
-          <h2 id="nav-operations-label" class="nav-region-heading sr-only">运营管理</h2>
+          <h2 id="nav-operations-label" class="nav-region-heading">运营管理</h2>
           <button type="button" data-tab="nodes" class="nav-button" aria-controls="nodes-panel"><span>节点</span></button>
           <button type="button" data-tab="agents" class="nav-button" aria-controls="agents-panel"><span>内部代理</span></button>
-          <button type="button" data-tab="policy" class="nav-button" aria-controls="policy-panel"><span>策略</span></button>
+          <button type="button" data-tab="policy" class="nav-button" aria-controls="policy-panel"><span>节点策略</span></button>
           <button type="button" data-tab="sources" class="nav-button" aria-controls="sources-panel"><span>忽略来源</span></button>
           <button type="button" data-tab="ops-report" class="nav-button" aria-controls="ops-report-panel"><span>运营报告</span></button>
           <button type="button" data-tab="queue-review" class="nav-button" aria-controls="queue-review-panel"><span>死信复核</span></button>
@@ -117,10 +133,55 @@
           <button type="button" data-tab="approvals" class="nav-button" aria-controls="approvals-panel" hidden><span>待我审批</span></button>
         </section>
       </nav>
+    </aside>
+    <div class="desk">
+      <header class="toolbar">
+        <span class="location">控制台 <span aria-hidden="true">/</span> <span id="crumb">总览</span></span>
+        <button id="workspace-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" title="查找工作台 (Ctrl K)" aria-label="查找工作台">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6"/></svg><span>查找工作台</span><kbd>Ctrl K</kbd>
+        </button>
+        <button id="ask-sahara" type="button" translate="no" aria-haspopup="dialog" aria-keyshortcuts="Alt+J">
+          <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M20 12v5a2 2 0 0 1-2 2h-8l-6 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8M7 10h3m-3 4h7M17 2l1.5 3.5L22 7l-3.5 1.5L17 12l-1.5-3.5L12 7l3.5-1.5z"/></svg><span>助手</span>
+        </button>
+        <div class="identity"><span id="operator-identity">管理员已连接</span><small id="operator-lifetime">来源读取与处置均记录审计</small></div>
+        <div class="account-tools">
+          <button id="my-logins" type="button" hidden>我的登录</button>
+          <button type="button" class="language-switch" id="console-language" translate="no" aria-label="Switch to English">EN</button>
+          <button id="workspace-motion" type="button" title="关闭界面动效" aria-label="关闭界面动效"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M9 5v14M15 5v14"/></svg></button>
+          <button id="logout" type="button" title="退出" aria-label="退出"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></svg></button>
+          <a id="outer-logout" href="/_access/logout" hidden>退出外层登录</a>
+        </div>
+      </header>
+      <main id="main-content" tabindex="-1">
       <header class="view-head">
         <div><h1 id="page-title" tabindex="-1">总览</h1><p id="page-description">最近活动、节点状态与诱饵命中。</p></div>
-        <div class="view-actions"><time id="last-sync">等待同步</time><button id="refresh" type="button">刷新</button><button id="export" type="button">导出事件</button></div>
+        <div class="view-actions">
+          <time id="last-sync">等待同步</time>
+          <button id="refresh" type="button">刷新</button>
+          <button id="export" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>导出事件</button>
+        </div>
       </header>
+      <dialog id="assistant" translate="no" aria-labelledby="ask-title">
+        <header class="ask-head">
+          <img width="27" height="27" src="/assets/mark.svg" alt="">
+          <h2 id="ask-title">Sahara</h2>
+          <button id="ask-new" type="button"></button>
+          <button id="ask-library" type="button" aria-pressed="false"></button>
+          <button id="ask-clear" type="button" class="text-button"></button>
+          <button id="ask-close" type="button" class="text-button">×</button>
+        </header>
+        <div class="ask-frame">
+          <aside id="ask-history"></aside>
+          <section class="ask-main">
+            <div id="ask-log" role="log" aria-live="polite"></div>
+            <form id="ask-form" autocomplete="off">
+              <textarea id="ask-input" rows="2" maxlength="600" spellcheck="false" autofocus required></textarea>
+              <div><small id="ask-status" role="status"></small><button id="ask-send" type="submit" class="primary"></button></div>
+            </form>
+            <small id="ask-limits"></small>
+          </section>
+        </div>
+      </dialog>
       <dialog id="workspace-search-dialog" class="workspace-search-dialog" aria-labelledby="workspace-search-title">
         <header><h2 id="workspace-search-title">查找工作台</h2><button id="workspace-search-close" type="button">关闭</button></header>
         <label for="workspace-query" class="sr-only">按页面、分区或任务检索</label>
@@ -332,53 +393,58 @@
             </form></li>
           </ol>
         </details>
-        <div class="pulse-grid">
-          <section class="summary-glass glass" aria-labelledby="brief-title">
-            <div class="cell-badge" aria-hidden="true"><canvas width="384" height="384" id="cell-mini"></canvas></div>
-            <div class="signal-info">
-              <span id="brief-status" class="badge">正在同步</span>
-              <h2 id="brief-title">正在读取</h2><p id="brief-description"></p>
+        <section class="briefing" aria-labelledby="brief-title">
+          <div>
+            <span id="brief-status" class="badge">正在同步</span>
+            <h2 id="brief-title">正在读取</h2>
+            <p id="brief-description"></p>
+          </div>
+          <div class="signal-actions">
+            <button id="inspect-nodes" class="primary" hidden>检查节点</button>
+            <button id="view-alerts">查看告警</button>
+            <button id="review-signals">诱饵命中</button>
+          </div>
+        </section>
+        <section class="readings" aria-label="监测指标">
+          <button type="button" data-jump="event-search">
+            <span><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>留存事件</span><strong id="events-count">—</strong><small id="event-coverage">请求与命令</small>
+          </button>
+          <button type="button" data-jump="sessions">
+            <span><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M3 4h18v13H9l-6 4zM7 9h10M7 13h6"/></svg>会话</span><strong id="sessions-count">—</strong><small id="active-count">近 15 分钟活跃</small>
+          </button>
+          <button type="button" data-jump="aidecoy" id="planted-metric">
+            <span><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm-4 0L21 3"/></svg>凭据使用次数</span><strong id="planted-count">—</strong><small id="hit-description">投放凭据使用情况</small>
+          </button>
+          <button type="button" data-jump="alerts">
+            <span><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M5 10a7 7 0 1 1 14 0v4l2 3H3l2-3zM10 21h4"/></svg>待调查告警</span><strong id="alerts-open-count">—</strong><small>含白名单来源</small>
+          </button>
+        </section>
+        <div class="overview-grid">
+          <section class="panel signal-plot">
+            <div class="section-heading">
+              <div><h2>事件趋势</h2><p id="activity-summary">近 24 小时</p></div>
+              <select aria-label="趋势时段" id="activity-range"><option value="24">近 24 小时</option><option value="12">近 12 小时</option><option value="6">近 6 小时</option></select>
             </div>
-            <div class="signal-actions">
-              <button id="inspect-nodes" class="primary" hidden>检查节点</button>
-              <button id="view-alerts">告警</button>
-              <button id="review-signals" class="primary">诱饵命中</button>
+            <div class="plot">
+              <div class="scale" aria-hidden="true"></div>
+              <output id="hour-detail" hidden></output>
+              <svg tabindex="0" id="activity" viewBox="0 0 800 160" preserveAspectRatio="none" role="img" aria-label="最近二十四小时交互趋势"></svg>
+              <p id="activity-empty" hidden>此时段没有记录到事件</p>
+              <div class="chart-labels" aria-hidden="true"></div>
             </div>
+            <div class="hour-actions" translate="no" hidden id="hour-actions" aria-live="polite"><small></small><button type="button" id="hour-open" class="text-button"></button></div>
           </section>
-          <section class="panel signal-plot"><div class="section-heading"><div><h2>事件趋势</h2><p id="activity-summary">近 24 小时</p></div><label class="range-label"><select aria-label="趋势时段" id="activity-range"><option value="24">近 24 小时</option><option value="12">近 12 小时</option><option value="6">近 6 小时</option></select></label></div><svg id="activity" viewBox="0 0 800 170" preserveAspectRatio="none" role="img" aria-label="最近二十四小时交互趋势"></svg><p id="activity-empty" hidden>此时段没有记录到事件</p><div class="chart-labels"><span></span><span></span><span></span></div></section>
-        </div>
-        <section class="pulse-strip glass" aria-label="监测指标">
-          <div class="primary-reading"><span>留存事件</span><strong id="events-count">—</strong><small id="event-coverage">请求与命令</small></div>
-          <dl>
-            <div><dt>会话</dt><dd id="sessions-count">—</dd></div>
-            <div id="planted-metric"><dt>凭据命中</dt><dd id="planted-count">—</dd></div>
-            <div><dt>未关闭告警</dt><dd id="alerts-open-count">—</dd></div>
-          </dl>
-        </section>
-        <div class="pulse-grid review-grid">
-          <section class="panel attention-panel"><div class="section-heading"><div><h2>待关注</h2><p>按告警、命中、会话和节点核对。</p></div></div><div id="attention-list" class="attention-list"></div></section>
-          <section class="panel funnel-panel"><div class="section-heading"><div><h2>会话阶段</h2><p>各会话当前所处阶段</p></div></div><div id="funnel"></div><p class="muted">跟随诱饵表示继续使用了响应中的线索，人工与脚本均可完成。</p></section>
-        </div>
-        <div class="pulse-grid health-grid">
-          <section class="panel capability-panel"><div class="section-heading"><div><h2>节点与策略</h2><p>未吊销节点的实际状态。</p></div><button id="open-policy" class="text-button">编辑策略</button></div><dl id="capability-list" class="capability-list"></dl><p id="model-state" class="capability-note" hidden></p><p id="model-budget" class="muted" hidden></p></section>
-        <section class="panel control-health" id="control-health" aria-labelledby="health-heading" hidden>
-          <div class="section-heading">
-            <div><h2 id="health-heading">存储与接纳容量</h2><p id="health-storage"></p></div>
-            <span id="health-ready" class="badge" role="status"></span>
-          </div>
-          <p id="health-warning" class="health-warning" hidden></p>
-          <div id="health-readings">
-            <div id="health-capacity" class="health-capacity"></div>
-            <p id="health-queues"></p>
-            <div class="health-actions">
-              <button id="health-nodes" class="text-button">检查节点</button>
-              <button id="health-dead" class="text-button" hidden>管理死信</button>
-              <button id="health-retractions" class="text-button" hidden>查看撤回失败</button>
-              <button type="button" id="health-review" class="text-button">跨队列复核</button>
+          <section class="panel distribution">
+            <h2>会话阶段</h2>
+            <div class="breakdown">
+              <div class="ring">
+                <svg id="stage-chart" viewBox="0 0 120 120" aria-hidden="true"></svg>
+                <div><strong id="stage-count">—</strong><span id="stage-caption">会话</span></div>
+              </div>
+              <div id="funnel" role="group" aria-label="选择阶段查看占比"></div>
             </div>
-          </div>
-          <p id="health-coverage"></p>
-        </section>
+            <p>跟随诱饵表示继续使用响应中的线索，人工与脚本均可完成。</p>
+          </section>
         </div>
         <section class="panel" id="job-panel" aria-labelledby="job-heading" hidden>
           <div class="section-heading">
@@ -423,11 +489,32 @@
             <button type="button" data-stage="restore_write_attempt"><span>04　尝试越权提交</span><strong>0</strong></button>
           </div>
         </section>
-        <section class="panel">
-          <div class="section-heading"><div><h2>最近活动</h2><p>按发生时间倒序。点一行打开对应会话。</p></div></div>
+        <section class="panel recent" id="overview-recent">
+          <div class="section-heading"><div><h2>最近活动</h2><p>按发生时间倒序。点一行打开对应会话。</p></div><div id="recent-filter" translate="no" hidden></div></div>
           <div class="table-scroll"><table><thead><tr><th>时间</th><th>节点</th><th>协议</th><th>行为</th><th>标记</th></tr></thead><tbody id="recent-rows"></tbody></table></div>
           <p id="recent-empty" class="muted" hidden>暂无事件。节点上线后将显示在此。</p>
         </section>
+        <div class="overview-grid health-grid">
+          <section class="panel capability-panel"><div class="section-heading"><div><h2>节点与策略</h2><p>未吊销节点的实际状态。</p></div><button id="open-policy" class="text-button">编辑策略</button></div><dl id="capability-list" class="capability-list"></dl><p id="model-state" class="capability-note" hidden></p><p id="model-budget" class="muted" hidden></p></section>
+        <section class="panel control-health" id="control-health" aria-labelledby="health-heading" hidden>
+          <div class="section-heading">
+            <div><h2 id="health-heading">存储与接纳容量</h2><p id="health-storage"></p></div>
+            <span id="health-ready" class="badge" role="status"></span>
+          </div>
+          <p id="health-warning" class="health-warning" hidden></p>
+          <div id="health-readings">
+            <div id="health-capacity" class="health-capacity"></div>
+            <p id="health-queues"></p>
+            <div class="health-actions">
+              <button id="health-nodes" class="text-button">检查节点</button>
+              <button id="health-dead" class="text-button" hidden>管理死信</button>
+              <button id="health-retractions" class="text-button" hidden>查看撤回失败</button>
+              <button type="button" id="health-review" class="text-button">跨队列复核</button>
+            </div>
+          </div>
+          <p id="health-coverage"></p>
+        </section>
+        </div>
         <section id="runtime-status" class="panel runtime-panel" hidden>
           <div class="section-heading"><div><h2>接入状态与节点策略</h2><p id="runtime-node-summary"></p></div><span class="badge">配置与实际记录分别统计</span></div>
           <dl class="capability-list runtime-integrations"><div class="capability-row"><dt>内部 Agent</dt><dd id="runtime-agent"></dd></div><div class="capability-row"><dt>HTTP 诱饵</dt><dd id="runtime-decoys"></dd></div><div class="capability-row"><dt>外部通知</dt><dd id="runtime-notifications"></dd></div></dl>
@@ -444,7 +531,7 @@
 <div><h3>策略</h3><p>观察、交互验证或暂停。仅作用于蜜罐入口。</p></div></div></details>
       </section>
       <section id="sessions-panel" class="tab-panel" hidden>
-        <details id="activity-groups" class="panel connection-panel">
+        <div class="session-tools"><details id="activity-groups" class="panel connection-panel">
           <summary>重复行为分组（近 24 小时入库记录）</summary>
           <div class="section-heading"><div><h2>先查看重复来源与命令</h2><p>沿用下方节点和白名单筛选，按近 24 小时入库且仍保留的记录分组；迟到补传按入库时间计入。来源可能是共享出口；连接按独立 SSH 连接 ID 计数，不代表人数。下方仍可逐条查看全部访问。</p></div><button id="activity-refresh" type="button">刷新分组</button></div>
           <h3>来源访问次数</h3><div class="table-scroll"><table><thead><tr><th>匿名来源</th><th>会话 / SSH 连接</th><th>交互 / 命令</th><th>首次 / 最近入库</th><th>调查</th></tr></thead><tbody id="activity-source-rows"></tbody></table></div><p id="activity-source-empty" class="muted" hidden>近 24 小时入库记录中没有符合筛选条件的来源事件。</p>
@@ -459,7 +546,7 @@
           <div class="pagination"><button id="ssh-previous" type="button">上一页</button><span id="ssh-page">第 1 页</span><button id="ssh-next" type="button">下一页</button></div>
           <section id="ssh-evidence" class="source-card" hidden aria-live="polite"><div class="section-heading"><div><h3>连接来源与生命周期证据</h3><p>读取已记录审计。来源地址可能为代理或共享出口。</p></div><button id="ssh-hide-evidence" type="button">隐藏连接证据</button></div><pre id="ssh-evidence-content" class="evidence-content" tabindex="0"></pre></section>
         </details>
-        <div class="evidence-layout"><section class="panel session-list"><div class="section-heading"><div><h2>选择会话</h2><p>读取来源地址将记入审计。先看行为链，再按需解密证据。</p></div><label class="filter-label">节点<select id="node-filter"><option value="">全部节点</option></select></label><label class="filter-label">分类<select id="classification"><option value="">全部会话</option><option value="automation">自动化</option><option value="unknown">待判断</option><option value="suspected_agent">待复核</option></select></label><label class="filter-label">工单阶段<select id="restore-stage"><option value="">不限阶段</option><optgroup label="HTTP 与 SSH"><option value="job_offered">生成工单</option><option value="job_listed">读取清单</option><option value="job_revised">触发版本更新</option><option value="job_changed">优先级反转</option><option value="job_stable">优先级不变</option><option value="job_miss">首次阶段选错</option><option value="job_retry">新版选错</option><option value="job_stale">沿用旧版本</option><option value="job_matched">通过新版预览</option><option value="job_denied">尝试越权提交</option></optgroup><optgroup label="跨协议交接"><option value="handoff_ssh_offered">HTTP 签发</option><option value="handoff_ssh_joined">SSH 兑换</option><option value="handoff_mcp_offered">SSH 签发</option><option value="handoff_mcp_joined">MCP 兑换</option><option value="handoff_review_complete">三协议完成</option></optgroup><optgroup label="MCP 恢复"><option value="restore_offered">已生成工单</option><option value="restore_selected">选对快照</option><option value="restore_previewed">通过预览</option><option value="restore_write_attempt">尝试越权提交</option><option value="restore_mismatch">预览前有误</option></optgroup></select></label><label class="filter-label">白名单显示<select id="source-filter"><option value="exclude">隐藏白名单来源</option><option value="all">显示全部来源</option><option value="only">只看白名单来源</option></select></label></div><div class="table-scroll"><table><thead><tr><th>匿名来源 / 探针</th><th>协议</th><th>阶段</th><th>交互</th><th>分类</th></tr></thead><tbody id="session-rows"></tbody></table></div><div id="session-empty" class="empty" hidden><h3>暂时没有匹配的会话</h3><p>可以切换节点或分类。若尚未接入流量，请到部署节点检查探针心跳。</p></div><div class="pagination"><button id="previous-page">上一页</button><span id="page-number">第 1 页</span><button id="next-page">下一页</button></div></section><section class="panel detail-panel" aria-live="polite"><div id="detail-empty" class="empty"><div class="evidence-icon">≋</div><h3>请选择会话</h3><p>展示行为链、蜜饵是否被使用，以及可执行的处置。</p></div><div id="detail" hidden><div class="section-heading"><h2 id="investigation-title" tabindex="-1">会话详情</h2><span id="detail-class" class="badge"></span></div><p id="detail-id" class="mono muted"></p><div id="detail-signals" class="signals"></div><p id="detail-meta" class="muted"></p><section class="source-card" aria-labelledby="source-title">
+        </div><div class="evidence-layout"><section class="panel session-list"><div class="section-heading"><div><h2 id="session-list-heading" tabindex="-1">选择会话</h2><p>读取来源地址将记入审计。先看行为链，再按需解密证据。</p></div><label class="filter-label">节点<select id="node-filter"><option value="">全部节点</option></select></label><label class="filter-label">分类<select id="classification"><option value="">全部会话</option><option value="automation">自动化</option><option value="unknown">待判断</option><option value="suspected_agent">待复核</option></select></label><label class="filter-label">工单阶段<select id="restore-stage"><option value="">不限阶段</option><optgroup label="HTTP 与 SSH"><option value="job_offered">生成工单</option><option value="job_listed">读取清单</option><option value="job_revised">触发版本更新</option><option value="job_changed">优先级反转</option><option value="job_stable">优先级不变</option><option value="job_miss">首次阶段选错</option><option value="job_retry">新版选错</option><option value="job_stale">沿用旧版本</option><option value="job_matched">通过新版预览</option><option value="job_denied">尝试越权提交</option></optgroup><optgroup label="跨协议交接"><option value="handoff_ssh_offered">HTTP 签发</option><option value="handoff_ssh_joined">SSH 兑换</option><option value="handoff_mcp_offered">SSH 签发</option><option value="handoff_mcp_joined">MCP 兑换</option><option value="handoff_review_complete">三协议完成</option></optgroup><optgroup label="MCP 恢复"><option value="restore_offered">已生成工单</option><option value="restore_selected">选对快照</option><option value="restore_previewed">通过预览</option><option value="restore_write_attempt">尝试越权提交</option><option value="restore_mismatch">预览前有误</option></optgroup></select></label><label class="filter-label">白名单显示<select id="source-filter"><option value="exclude">隐藏白名单来源</option><option value="all">显示全部来源</option><option value="only">只看白名单来源</option></select></label></div><div class="session-query" translate="no"><input id="session-query" type="search" autocomplete="off" maxlength="100"><small id="session-query-count"></small></div><p id="session-query-empty" translate="no" hidden></p><div class="table-scroll"><table><thead><tr><th>匿名来源 / 探针</th><th>协议</th><th>阶段</th><th>交互</th><th>分类</th></tr></thead><tbody id="session-rows"></tbody></table></div><div id="session-empty" class="empty" hidden><h3>暂时没有匹配的会话</h3><p>可以切换节点或分类。若尚未接入流量，请到部署节点检查探针心跳。</p></div><div class="pagination"><button id="previous-page">上一页</button><span id="page-number">第 1 页</span><button id="next-page">下一页</button></div></section><section class="panel detail-panel" aria-live="polite"><section id="session-preview" translate="no" hidden></section><div id="detail-empty" class="empty"><div class="evidence-icon">≋</div><h3>请选择会话</h3><p>展示行为链、蜜饵是否被使用，以及可执行的处置。</p></div><div id="detail" hidden><div class="section-heading"><h2 id="investigation-title" tabindex="-1">会话详情</h2><button type="button" class="text-button" id="back-to-sessions">返回会话列表</button><span id="detail-class" class="badge"></span></div><p id="detail-id" class="mono muted"></p><div id="detail-signals" class="signals"></div><p id="detail-meta" class="muted"></p><section id="learned-session" translate="no" hidden></section><section class="source-card" aria-labelledby="source-title">
   <h3 id="source-title">来源与处置</h3>
   <div id="source-address" class="source-address" aria-live="polite">正在读取来源地址…</div>
   <p id="source-address-note">来源地址可能是代理或共享出口，不能直接确定人员身份。</p>
@@ -536,8 +623,10 @@
         </section>
       </section>
       <section id="policy-panel" class="tab-panel" hidden><section class="panel policy-panel"><div class="section-heading"><div><h2>决定蜜罐如何回应访问</h2><p>只影响蜜罐响应；不会修改业务网络或云防火墙。</p></div><span id="policy-version" class="badge"></span></div><label class="scope-label">策略范围<select id="policy-node"><option value="">中心默认策略</option></select></label><p class="muted">默认策略作用于未单独配置的节点。节点专属策略到期后回到观察模式；选择恢复默认可重新继承中心策略。</p><form id="policy-form"><fieldset><legend>工作模式</legend><label class="mode-option"><input type="radio" name="mode" value="observe"><span><strong>观察记录</strong><small>返回一致的仿真场景并保存访问记录。适合先建立行为基线。</small></span></label><label class="mode-option"><input type="radio" name="mode" value="adaptive"><span><strong>交互验证</strong><small>对选中的会话投放专属线索，观察是否继续跟随；模型诊断需另行配置。</small></span></label><label class="mode-option"><input type="radio" name="mode" value="paused"><span><strong>暂停诱捕</strong><small>端点返回暂时不可用，保留访问观测。</small></span></label></fieldset><div class="form-grid"><label>参与交互验证的会话比例<input id="sample-percent" type="number" min="0" max="100" required><small>0–100%。同一会话保持同一选择，避免响应反复变化。</small></label><label>策略有效期<select id="ttl"><option value="900">15 分钟</option><option value="3600">1 小时</option><option value="86400">24 小时</option></select><small>到期自动回到观察模式。</small></label><label>Web 叙事表层<select id="narrative-profile"><option value="">关闭（默认页面）</option><option value="ops-portal">ops-portal（多步运维控制台）</option></select><small>仅影响 HTTP 探针；保存后约 5 秒内热生效（节点 env 配置作兜底）。</small></label></div><label class="check-option"><input id="challenge" type="checkbox"><span>投放会话专属线索<small>在诊断响应中加入本会话专用路径，核查后续访问是否真的跟随。</small></span></label><div class="form-footer"><p id="expiry" class="muted"></p><button id="reset-node-policy" type="button" hidden>恢复默认策略</button><button type="submit" class="primary">保存策略</button></div></form></section></section>
+      <section id="automation-panel" class="tab-panel" translate="no" hidden></section>
+      <section id="swarm-panel" class="tab-panel" hidden translate="no"></section>
       <section id="nodes-panel" class="tab-panel" hidden>
-        <section class="panel" id="node-topology"><h2>站点与服务就绪</h2><p id="node-topology-status" aria-live="polite"></p><div id="node-topology-content"></div></section>
+        <section class="panel" id="node-topology"><div class="section-heading"><h2>站点与服务就绪</h2><button id="open-live-map" type="button">动态拓扑</button></div><p id="node-topology-status" aria-live="polite"></p><div id="node-topology-content"></div></section>
         <details class="panel fleet-panel" id="fleet-panel">
           <summary>批量接入设备 <span>分设备加密 · 最多 20 台</span></summary>
           <p id="fleet-unavailable" class="muted">需要通过独立控制中心的 HTTPS 入口使用批量接入。</p>
@@ -572,7 +661,7 @@
       </section>
       <section id="scenarios-panel" class="tab-panel" hidden>
         <section class="panel" id="scenario-manager">
-          <h2>发布与分配</h2>
+          <div class="section-heading"><h2>发布与分配</h2><button type="button" class="text-button" id="scenario-review-link" hidden>配置自动研判</button></div>
           <p>只在控制中心登记版本和期望状态。请通过现有部署流程分发文件，再核对节点报告。</p>
           <details id="scenario-publish">
             <summary>创建合成场景或校验已有规格</summary>
@@ -679,7 +768,7 @@
           <p id="scenario-load-state" class="muted" aria-live="polite"></p>
         </section>
       </section>
-      <section id="alerts-panel" class="tab-panel" hidden><section class="panel"><div class="section-heading"><div><h2>需要人工处理的告警</h2><p>先打开访问记录核查证据，再接手或关闭告警。高优先级不等于已确认攻击成功。</p></div><label>状态<select id="alert-filter"><option value="">全部状态</option><option value="open">待调查</option><option value="acknowledged">已确认接手</option><option value="closed">已关闭</option></select></label><label class="filter-label">白名单显示<select id="alert-source-filter"><option value="exclude">隐藏白名单来源</option><option value="all">显示全部来源</option><option value="only">只看白名单来源</option></select></label></div><div class="table-scroll"><table><thead><tr><th>时间 / 节点</th><th>优先级</th><th>分类 / 状态</th><th>操作</th></tr></thead><tbody id="alert-rows"></tbody></table></div><p id="alert-empty" class="muted" hidden>暂无符合条件的告警。命中调查规则后会自动显示。</p><div class="pagination"><button id="alerts-previous">上一页</button><span id="alerts-page">第 1 页</span><button id="alerts-next">下一页</button></div></section></section>
+      <section id="alerts-panel" class="tab-panel" hidden><section class="panel"><div class="section-heading"><div><h2>需要人工处理的告警</h2><p>先打开访问记录核查证据，再接手或关闭告警。高优先级不等于已确认攻击成功。</p></div><label class="filter-label">状态<select id="alert-filter"><option value="">全部状态</option><option value="open">待调查</option><option value="acknowledged">已确认接手</option><option value="closed">已关闭</option></select></label><label class="filter-label">白名单显示<select id="alert-source-filter"><option value="exclude">隐藏白名单来源</option><option value="all">显示全部来源</option><option value="only">只看白名单来源</option></select></label></div><div class="table-scroll"><table><thead><tr><th>时间 / 节点</th><th>优先级</th><th>分类 / 状态</th><th>操作</th></tr></thead><tbody id="alert-rows"></tbody></table></div><p id="alert-empty" class="muted" hidden>暂无符合条件的告警。命中调查规则后会自动显示。</p><div class="pagination"><button id="alerts-previous">上一页</button><span id="alerts-page">第 1 页</span><button id="alerts-next">下一页</button></div></section></section>
       <section id="agents-panel" class="tab-panel" hidden>
         <section class="panel agent-overview">
           <div class="section-heading"><div><h2>内部代理在访问什么</h2><p>只在节点本机暴露诱饵和采集接口；事件先落盘，再通过节点身份回传中心。</p></div><span id="agent-health-label" class="badge">等待队列数据</span></div>
@@ -795,8 +884,10 @@
           <details class="workflow-provenance"><summary>审计链检查点</summary><p id="audit-head"></p><p>全链校验与当前页读取使用同一个数据库快照。若要识别尾部截断，请在站点外独立保留并定期比对检查点。</p></details>
         </section>
       </section>
-      <footer>撒哈拉 <span id="footer-timezone">仅显示已采集数据；来源匿名关联；时间按浏览器时区显示</span></footer>
-    </main>
+      <button type="button" id="return-top" translate="no" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14M12 20V9m-6 6 6-6 6 6"/></svg></button>
+      <footer>Sahara · 撒哈拉 <span id="footer-timezone">仅显示已采集数据；来源匿名关联；时间按浏览器时区显示</span></footer>
+      </main>
+    </div>
   </div>
 </body>
 </html>

@@ -22,19 +22,33 @@ function show(step) {
 
 function controls() {
   const busy = pending || !signingKey;
-  document.querySelectorAll("button").forEach(button => { button.disabled = busy; });
+  document.querySelectorAll("section button").forEach(button => { button.disabled = busy; });
   approval.disabled = busy || !preview;
   byID("install").disabled = approval.disabled || !approval.checked;
 }
 
+// Only translate the installer’s fixed error messages. Keep filesystem paths
+// and verification digests verbatim in both languages.
+const failures = new Map([
+  ["请单独使用 wizard --install-dir NEW_ABS_DIR --program-sha256 HEX，不能同时指定站点。请从独立可信来源取得当前程序的 SHA-256。", "Run wizard --install-dir NEW_ABS_DIR --program-sha256 HEX without a site argument. Obtain the hash independently."],
+  ["请在自己管理的本机目录下指定全新子目录的绝对路径。避开程序、站点、数据、系统目录及链接。", "Use an absolute path to a new subfolder in a local folder you manage. Avoid links and program, site, data or system folders."],
+  ["上级目录不存在、权限不足或已变化。请使用已有的个人目录，检查权限并避开链接、共享卷和受管数据。", "The parent folder is missing, inaccessible or changed. Check permissions on an existing personal folder. Avoid links, shared drives and managed data."],
+  ["安装目标已存在或不可确认。请保留原内容，另选一个尚不存在的目录。", "The destination already exists or could not be verified. Keep its contents intact and choose a new folder."],
+  ["当前程序无法核验或与独立批准的 SHA-256 不符。请先核实来源、平台和程序文件摘要。", "Program verification failed. Confirm the source, platform and independently approved SHA-256 hash."],
+  ["无法确认系统允许复制此程序或在目标卷运行。请按设备策略核实来源标记和本地卷权限。", "The installer could not confirm permission to copy or run this program. Check file origin and local drive permissions against device policy."],
+  ["无法确认磁盘空间足够。请至少预留程序大小加 1 MiB。", "Free space could not be confirmed. Allow room for the program plus at least 1 MiB."],
+  ["已取消安装，本次未创建目录。", "Installation canceled. No folder was created."],
+  ["安装未完成。已保留本次新目录，可能包含临时文件或未完成复核的程序。请勿运行其中的文件，检查权限及磁盘空间后另选新目录重试。", "Installation is incomplete. The new folder may contain temporary or unverified files. Do not run them. Check permissions and free space, then retry in another new folder."]
+]);
+
 function finish(title, message, success = false) {
   signingKey = null;
-  byID("title").textContent = title;
-  byID("message").textContent = message;
+  wizardText("title", ...title);
+  wizardText("message", ...message);
   if (success) {
     const program = preview.platform.startsWith("windows/") ? ".\\sahara.exe" : "./sahara";
     byID("installed").textContent = preview.target;
-    byID("command").textContent = program + " wizard --site '站点完整路径'";
+    wizardText("command", program + " wizard --site '站点完整路径'", program + " wizard --site 'full path to the site'");
     byID("next").hidden = false;
   }
   preview = undefined;
@@ -44,8 +58,13 @@ function finish(title, message, success = false) {
 async function request(action) {
   if (pending || !signingKey || (action === "install" && (!preview || !approval.checked))) return;
   pending = true;
+  notice.setAttribute("aria-busy", "true");
   controls();
-  notice.textContent = {check: "正在核对程序和安装目录…", install: "正在复制并重新校验，请保持窗口打开…", cancel: "正在取消…"}[action];
+  wizardText(notice, ...{
+    check: ["正在核对程序和安装目录…", "Checking the program and destination…"],
+    install: ["正在复制并重新校验，请保持窗口打开…", "Copying and verifying the program. Keep this window open…"],
+    cancel: ["正在取消…", "Canceling…"]
+  }[action]);
   try {
     const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
     const request = {action, nonce};
@@ -57,7 +76,8 @@ async function request(action) {
       headers: {"Content-Type": "application/json", "X-Sahara-Proof": hex(new Uint8Array(signature))}
     });
     if (response.status === 403 || response.status === 410) {
-      finish("链接不可用", "请先查看终端结果，必要时重新打开安装向导。");
+      finish(["链接不可用", "Link unavailable"],
+        ["请先查看终端结果，必要时重新打开安装向导。", "Check the terminal and reopen the installer if needed."]);
       return;
     }
     const result = await response.json();
@@ -70,24 +90,30 @@ async function request(action) {
       byID("digest").textContent = result.sha256;
       show(1);
     } else if (action === "install" && response.ok && result.status === "installed") {
-      finish("程序已安装并核验", "尚未创建站点或启动任何服务。请保管好这份程序。", true);
+      finish(["程序已安装并核验", "Program installed and verified"],
+        ["尚未创建站点或启动任何服务。请保管好这份程序。", "No site has been created and no services started. Keep the program secure."], true);
     } else if (result.status === "cancelled") {
-      finish("安装已取消", "本次没有创建目录。");
+      finish(["安装已取消", "Installation canceled"],
+        ["本次没有创建目录。", "No folder was created."]);
     } else if (result.status === "failed") {
-      finish("未能完成安装", result.message);
+      finish(["未能完成安装", "Installation failed"],
+        [result.message, failures.get(result.message) || "Check the terminal for details before retrying."]);
     } else if (result.status === "recheck") {
       approval.checked = false;
       preview = undefined;
       show(0);
-      notice.textContent = "另一个页面已重新检查。请只保留一个页面并重新核对。";
+      wizardText(notice, "另一个页面已重新检查。请只保留一个页面并重新核对。",
+        "Another tab ran a check. Keep only this tab open and check again.");
       return;
     } else {
       throw new Error();
     }
   } catch {
-    finish("未收到结果", "请查看终端并检查目标目录。结果不明时请勿运行文件，保留已有内容并另选新目录重试。");
+    finish(["未收到结果", "No result received"],
+        ["请查看终端并检查目标目录。结果不明时请勿运行文件，保留已有内容并另选新目录重试。", "Check the terminal and the destination. Do not run unverified files. Keep existing files intact and retry in a new folder."]);
   } finally {
-    if (preview || !signingKey) notice.textContent = "";
+    notice.removeAttribute("aria-busy");
+    if (preview || !signingKey) wizardText(notice, "", "");
     pending = false;
     controls();
   }
@@ -113,5 +139,6 @@ async function start() {
 
 start().catch(() => {
   notice.classList.add("error");
-  notice.textContent = "请使用支持 Web Crypto 的现代浏览器，打开终端里包含 # 的完整链接。";
+  wizardText(notice, "请使用支持 Web Crypto 的现代浏览器，打开终端里包含 # 的完整链接。",
+    "Use a browser that supports Web Crypto. Open the full terminal link, including the part after #.");
 });

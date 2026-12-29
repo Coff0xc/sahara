@@ -193,7 +193,7 @@ const defense = (() => {
         error.status === 503 ? "暂时无法核验。请检查站点案件签名配置和存储。" : error.message;
     }
   }
-  form.addEventListener("submit", async event => {
+  onTask(form, "submit", async event => {
     event.preventDefault();
     const input = Object.fromEntries(new FormData(form));
     if (!validCaseID(input.case_id) || (input.event_id && !validCaseID(input.event_id))) {

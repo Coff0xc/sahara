@@ -28,7 +28,7 @@ function renderWalkthrough(data) {
     : "先检查节点、暂停策略和存储容量。保持启动窗口打开，用 local --status 确认三个角色都已就绪。";
 }
 $("walkthrough-nodes").addEventListener("click", () => openTab("nodes"));
-$("walkthrough-form").addEventListener("submit", async event => {
+onTask($("walkthrough-form"), "submit", async event => {
   event.preventDefault();
   const field = $("walkthrough-event"), id = field.value.trim();
   if (state.operator || !state.token || state.tab !== "overview" || $("local-walkthrough").hidden) return;
@@ -77,7 +77,7 @@ function eventSearchField(title, name, type, entries = {}) {
   return label;
 }
 
-async function loadEventSearch(eventID = "") {
+async function loadEventSearch(eventID = "",eventHour=null) {
   if (!state.token || state.tab !== "event-search") return;
   clearEventSearch();
   const root = $("event-search-content");
@@ -101,7 +101,20 @@ async function loadEventSearch(eventID = "") {
   const submit = node("button", "检索", "primary");
   submit.type = "submit";
   controls.append(submit, actionButton("重置", async () => { form.reset(); await refreshEventSearch(); }));
-  form.append(top, filters, context, node("p", "时间按浏览器本地时区输入。最多 8 个关键词，以空格分隔，所有词均须命中。仅搜索事件与会话 ID、节点、时间及允许展示的元数据，不检索载荷或来源。", "capability-note"), controls);
+  const advanced = node("details");
+  advanced.id = "search-filters";
+  advanced.open = !matchMedia("(max-width: 760px)").matches;
+  const filterTitle = node("summary", "协议、风险与行为筛选");
+  const filterCount = node("span");
+  filterTitle.append(filterCount);
+  const showCount = () => {
+    const count = [...filters.querySelectorAll("select")].filter(field => field.value).length;
+    filterCount.textContent = count ? "已选 " + count + " 项" : "";
+  };
+  filters.addEventListener("change", showCount);
+  form.addEventListener("reset", () => { filterCount.textContent = ""; });
+  advanced.append(filterTitle, filters, context);
+  form.append(top, advanced, node("p", "时间按浏览器本地时区输入。最多 8 个关键词，以空格分隔，所有词均须命中。仅搜索事件与会话 ID、节点、时间及允许展示的元数据，不检索载荷或来源。", "capability-note"), controls);
   const status = node("p", undefined, "capability-note");
   status.id = "event-search-summary";
   status.setAttribute("role","status");
@@ -113,6 +126,17 @@ async function loadEventSearch(eventID = "") {
   $("search-keyword").placeholder = "如 HTTP 配置";
   $("search-event_id").placeholder = "UUID 或 ssh-close-…";
   $("search-event_id").value = eventID;
+  if(Number.isSafeInteger(eventHour)&&eventHour>0){
+    for(const [key,stamp] of [["from",eventHour],["until",eventHour+3600]]){
+      const date=new Date(stamp*1000);
+      const field=$("search-"+key);
+      const local=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
+      field.value=local;
+      // Preserve the chosen instant during a repeated daylight-saving hour.
+      field.dataset.utc=date.toISOString();
+      field.dataset.local=field.value;
+    }
+  }
   const restrictTechniques = () => {
     const tactic = $("search-tactic").value, techniques = $("search-technique");
     for (const option of techniques.options) {
@@ -124,7 +148,7 @@ async function loadEventSearch(eventID = "") {
   form.addEventListener("reset", () => {
     for (const opt of $("search-technique").options) opt.disabled = false;
   });
-  form.addEventListener("submit", event => { event.preventDefault(); refreshEventSearch(); });
+  onTask(form, "submit", event => { event.preventDefault(); return refreshEventSearch(); });
   form.addEventListener("input", () => {
     ++eventFinder.generation;
     status.textContent = "条件已修改，请重新检索。";
@@ -140,7 +164,10 @@ async function refreshEventSearch() {
   const values = {limit: 20};
   for (const [key, value] of new FormData(form)) {
     if (!value.trim()) continue;
-    values[key] = key === "from" || key === "until" ? new Date(value).toISOString() : value.trim();
+    if(key==="from"||key==="until"){
+      const {local,utc}=form.elements.namedItem(key).dataset;
+      values[key]=local===value&&utc?utc:new Date(value).toISOString();
+    }else values[key]=value.trim();
   }
   if ((values.from && values.until && values.from >= values.until) ||
       (values.node_id && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(values.node_id)) ||
@@ -231,7 +258,11 @@ function eventSearchResult(item, catalog = new Map()) {
     node("time", new Date(item.received_at).toLocaleString("zh-CN", {hour12:false}) + " · 序号 " + item.sequence));
   card.append(heading, meta);
   if (item.risk_reason) card.append(node("p", searchReasons[item.risk_reason] || item.risk_reason, "capability-note"));
-  if (item.signals.length) card.append(node("p", item.signals.map(code => labels[code] || code).join(" · "), "workflow-provenance"));
+  agentMarkers.render(card,item.signals);
+  agentMarkers.chains(card,item.signals);
+  const markers=agentMarkers.hits(item.signals);
+  const otherSignals=item.signals.filter(code=>!markers.includes(code));
+  if (otherSignals.length) card.append(node("p", otherSignals.map(code => labels[code] || code).join(" · "), "workflow-provenance"));
   if (item.techniques?.length) {
     const clues = item.techniques.map(id => catalog.get(id)).filter(Boolean);
     if (clues.length) card.append(node("p", "待复核 · " + clues.map(t => t.id + " " + t.label).join(" / "), "workflow-provenance"));

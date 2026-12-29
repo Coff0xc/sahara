@@ -1,5 +1,16 @@
 "use strict";
 
+function updateReading(el, text, tone) {
+  const changed = el.textContent !== text;
+  if (tone !== undefined) {
+    for (const name of ["good", "warn", "danger"]) el.classList.toggle(name, name === tone);
+  }
+  if (changed) {
+    el.textContent = text;
+    showInteraction(el);
+  }
+}
+
 function renderOperationalSummary(data) {
   const offline = data.sensors.filter((sensor) => data.server_time - sensor.last_seen >= 90);
   const pending = data.sensors.reduce((total, sensor) => total + sensor.pending, 0);
@@ -11,36 +22,30 @@ function renderOperationalSummary(data) {
     $("brief-description").textContent = "写入已拒绝。请核对授权测试和自动化任务，再决定是否处置。";
   } else if (data.counters.restore_write_attempt) {
     $("brief-title").textContent = `${num(data.counters.restore_write_attempt)} 个会话尝试越权提交恢复计划`;
-    $("brief-description").textContent = `全部请求已拒绝。请排除授权演练和自动化测试。未关闭告警 ${num(data.counters.alerts_open || 0)} 条。`;
+    $("brief-description").textContent = `全部请求已拒绝。请排除授权演练和自动化测试。待调查告警 ${num(data.counters.alerts_open || 0)} 条。`;
   } else if (planted || uses) {
     $("brief-title").textContent = planted ? `${num(planted)} 个会话出现诱饵命中` : `投放凭据被使用 ${num(uses)} 次`;
-    $("brief-description").textContent = `近 15 分钟活跃 ${num(active)}。未关闭告警 ${num(data.counters.alerts_open || 0)}。`;
+    $("brief-description").textContent = `近 15 分钟活跃 ${num(active)}。待调查告警 ${num(data.counters.alerts_open || 0)}。`;
+  } else if (data.counters.alerts_open) {
+    $("brief-title").textContent = num(data.counters.alerts_open) + " 条告警待调查";
+    $("brief-description").textContent = "先核对会话和来源，再接手或关闭告警。";
   } else if (data.counters.sessions) {
     $("brief-title").textContent = `${num(data.counters.sessions)} 个会话`;
-    $("brief-description").textContent = `近 15 分钟活跃 ${num(active)}。未关闭告警 ${num(data.counters.alerts_open || 0)}。`;
+    $("brief-description").textContent = `近 15 分钟活跃 ${num(active)}。待调查告警 ${num(data.counters.alerts_open || 0)}。`;
   } else {
     $("brief-title").textContent = "暂无会话";
     $("brief-description").textContent = "节点上线后，最近活动将显示在下方。";
   }
-  $("brief-status").textContent = offline.length ? "节点超时" : data.sensors.length ? "在线" : "等待节点";
-  $("brief-status").className = `badge ${offline.length ? "warn" : data.sensors.length ? "good" : ""}`;
-  const attention = $("attention-list"); attention.replaceChildren();
-  function item(title, description, buttonLabel, tab, tone, callback) {
-    const row = node("article", undefined, "attention-item");
-    const body = node("div"); body.append(node("h3", title), node("p", description));
-    row.append(node("span", undefined, `attention-marker ${tone}`), body, actionButton(buttonLabel, callback || (() => openTab(tab))));
-    attention.append(row);
-  }
-  item(data.counters.alerts_open ? `未关闭告警 ${num(data.counters.alerts_open)} 条` : "暂无未关闭告警", "核对当前待处理的告警与来源。", "告警", "alerts", data.counters.alerts_open ? "warn" : "good");
-  item(planted || uses ? `诱饵命中 ${num(uses || planted)}` : "尚无凭据命中", planted || uses ? "查看被使用的投放凭据。" : "投放凭据尚未被用于认证或调用。", "诱饵命中", "aidecoy", planted || uses ? "warn" : "good", () => { openTab("aidecoy"); loadAIDecoy().catch((error) => notify(error.message, true)); });
-  item(data.counters.sessions ? `会话 ${num(data.counters.sessions)}` : "尚无会话", "按时间查看请求与命令。", "会话", "sessions", data.counters.sessions ? "good" : "");
+  updateReading($("brief-status"), offline.length ? "节点超时" : data.sensors.length ? "探针在线" : "等待节点",
+    offline.length ? "warn" : data.sensors.length ? "good" : "");
+  $("active-count").textContent = "近 15 分钟活跃 " + num(active);
+  $("hit-description").textContent = "涉及会话 " + num(planted);
   const summary = data.runtime_status?.node_summary;
-  item(summary ? `${num(summary.online)} / ${num(summary.registered)} 节点在线` : offline.length ? `${num(offline.length)} 个探针心跳超时` : data.sensors.length ? `${num(data.sensors.length)} 个探针在线` : "尚未收到心跳",
-    pending ? `${num(pending)} 条事件待发送，中心计数可能滞后。` : "心跳正常的节点可继续上报。", "节点", "nodes", offline.length || pending ? "warn" : "good");
   const capabilities = $("capability-list"); capabilities.replaceChildren();
   const rows = [
     ["策略", summary ? `观察 ${num(summary.modes.observe)}，交互验证 ${num(summary.modes.adaptive)}，暂停 ${num(summary.modes.paused)}` : `默认：${labels[data.policy.mode]}`],
     ["节点", summary ? `${num(summary.online)} 在线 / ${num(summary.registered)} 已注册` : (data.sensors.length ? `${num(data.sensors.length - offline.length)} / ${num(data.sensors.length)} 路心跳正常` : "无心跳")],
+    ["待发送", num(pending) + " 条事件" + (pending ? "，中心计数可能滞后" : "")],
     ["处置", "可在会话页限时封禁来源，或加入忽略名单"]
   ];
   for (const [label, description] of rows) { const row = node("div", undefined, "capability-row"); row.append(node("dt", label), node("dd", description)); capabilities.append(row); }
@@ -60,9 +65,7 @@ function renderControlHealth(health) {
   $("control-health").hidden = !health;
   if (!health) return;
   const { storage, readings, tls } = health;
-  const badge = $("health-ready");
-  badge.textContent = storage.ready ? "存储就绪" : healthReason(storage);
-  badge.className = "badge " + (storage.ready ? "good" : "danger");
+  updateReading($("health-ready"), storage.ready ? "存储就绪" : healthReason(storage), storage.ready ? "good" : "danger");
   $("health-storage").textContent = healthStorageText(storage);
   const notices = [];
   const tlsLabels = { disabled: "中心未启用 TLS", unknown: "证书状态未知", expired: "证书已过期", not_yet_valid: "证书尚未生效", expires_soon: "证书将在 14 天内到期", within_window: "证书在有效期内" };
@@ -75,9 +78,10 @@ function renderControlHealth(health) {
   $("health-coverage").textContent = tlsText + (tls.not_after ? "，到期时间 " + fmtTime(tls.not_after) : "") +
     " · 中心留存配置 " + num(health.retention_days) + " 天 · " + rehearsal + " · 检查于 " + fmtTime(health.checked_at);
   const capacity = $("health-capacity");
-  capacity.replaceChildren();
+  let index = 0;
   $("health-readings").hidden = !readings;
   if (!readings) {
+    capacity.replaceChildren();
     notices.push("未能读取容量和队列，接纳状态未知");
   } else {
     const estimate = readings.events_exhaustion_seconds;
@@ -90,14 +94,24 @@ function renderControlHealth(health) {
       ["内部 Agent 动作", readings.agent, "与普通事件分开计数"]
     ]) {
       const full = quota.remaining === 0;
-      const card = node("article", undefined, full ? "full" : "");
-      const meter = node("progress");
+      // Keep the progress element mounted to interpolate between readings.
+      let card = capacity.children[index++];
+      if (!card) {
+        card = node("article");
+        const meter = node("progress");
+        meter.setAttribute("aria-label", label + "已用容量");
+        card.append(node("strong"), meter, node("span"), node("small"));
+        capacity.append(card);
+      }
+      const [title, meter, amount, caption] = card.children;
+      card.classList.toggle("full", full);
+      card.classList.toggle("near-limit", !full && quota.capacity > 0 && quota.retained >= quota.capacity * .8);
       meter.max = quota.capacity;
       meter.value = Math.min(quota.retained, quota.capacity);
-      meter.setAttribute("aria-label", label + "已用容量");
-      card.append(node("strong", label + (full ? " · 已满" : " · 剩余 " + num(quota.remaining))),
-        meter, node("span", "已用 " + num(quota.retained) + " / " + num(quota.capacity)), node("small", note));
-      capacity.append(card);
+      meter.style.setProperty("--used", (100 * meter.position) + "%");
+      title.textContent = label + (full ? " · 已满" : " · 剩余 " + num(quota.remaining));
+      amount.textContent = "已用 " + num(quota.retained) + " / " + num(quota.capacity);
+      caption.textContent = note;
       if (full) notices.push(label + "已满");
       else if (quota.capacity > 0 && quota.retained >= quota.capacity * 0.8) notices.push(label + "已使用 " + num(Math.floor(100 * quota.retained / quota.capacity)) + "%，请检查留存与备份");
     }
@@ -207,15 +221,17 @@ function renderOverview(data) {
     button.disabled = !count;
   }
   renderOperationalSummary(data);
-  $("sessions-count").textContent = num(data.counters.sessions); $("events-count").textContent = num(data.counters.interactions);
+  updateReading($("sessions-count"), num(data.counters.sessions));
+  updateReading($("events-count"), num(data.coverage?.events_retained ?? data.counters.interactions));
+  $("event-coverage").textContent = "请求与命令";
   if (data.coverage) {
     const { risk_assessed, events_retained } = data.coverage;
-    $("event-coverage").textContent = `风险评估覆盖 ${num(risk_assessed)} / ${num(events_retained)} 条留存事件`;
+    $("event-coverage").textContent = `已评估风险 ${num(risk_assessed)} / ${num(events_retained)} 条`;
   }
-  $("planted-count").textContent = num(data.counters.planted || data.counters.credential_uses || 0);
-  $("alerts-open-count").textContent = num(data.counters.alerts_open || 0);
+  updateReading($("planted-count"), num(data.counters.credential_uses || 0));
+  updateReading($("alerts-open-count"), num(data.counters.alerts_open || 0));
   $("planted-metric").classList.toggle("hot", (data.counters.planted || data.counters.credential_uses || 0) > 0);
-  renderRecent(data.recent || []);
+  if (!$("recent-rows").contains(document.activeElement)) renderRecent(data.recent || []);
   $("current-mode").textContent = `中心默认：${labels[data.policy.mode]}`;
   $("mode-description").textContent = data.policy.expires_at ? `有效至 ${fmtTime(data.policy.expires_at)}，到期回到观察` : "未设置到期时间";
   $("model-state").hidden = true; $("model-budget").hidden = true;
@@ -227,17 +243,18 @@ function renderOverview(data) {
     const online = data.server_time - sensor.last_seen < 90;
     row.append(node("strong", sensor.id), node("span", `${online ? "在线" : "心跳超时"} · ${fmtTime(sensor.last_seen)}`), node("span", `待发送事件 ${num(sensor.pending)}`)); sensors.append(row);
   }
-  $("funnel").replaceChildren();
-  for (const stage of ["observed", "probing", "engaged", "canary"]) { const row = node("div", undefined, "funnel-row"); row.append(node("span", labels[stage]), node("strong", num(data.states[stage] || 0))); $("funnel").append(row); }
+  renderStages(data.states);
   updateActivity(data);
   const needsNode = !data.sensors.length || data.sensors.some(s => data.server_time - s.last_seen >= 90);
   $("inspect-nodes").hidden = !needsNode || !operatorTabAllowed("nodes");
-  $("review-signals").classList.toggle("primary", $("inspect-nodes").hidden);
+  $("view-alerts").classList.toggle("primary", !needsNode && !!data.counters.alerts_open);
+  $("review-signals").classList.toggle("primary", !needsNode && !data.counters.alerts_open && !!(data.counters.planted || data.counters.credential_uses));
+  document.querySelector('[data-jump="alerts"]').classList.toggle("hot", !!data.counters.alerts_open);
   $("last-sync").textContent = `更新于 ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
 }
 
 // Only retain the displayed aggregate counts between range changes.
-let activityHours = [];
+let activityHours = [], pickedHour=null;
 function updateActivity(data) {
   const start = Math.floor(data.server_time / 3600) * 3600 - 23 * 3600;
   const counts = new Map(data.timeline.map(p => [p.hour, p.count]));
@@ -255,29 +272,157 @@ function vector(parent, tag, attrs) {
 }
 function drawActivity() {
   const svg = $("activity"), n = Number($("activity-range").value);
+  $("hour-detail").hidden = true;
   const series = activityHours.slice(-n);
-  const peak = Math.max(0, ...series.map(p => p.count));
+  if (!series.length) return;
+  if(!series.some(item=>item.hour===pickedHour))pickedHour=null;
+  const peak = Math.max(...series.map(p => p.count));
   const total = series.reduce((sum, p) => sum + p.count, 0);
   const summary = `近 ${n} 小时共 ${num(total)} 次交互 · 每小时最高 ${num(peak)} 次`;
   $("activity-summary").textContent = summary;
   $("activity-empty").hidden = total > 0;
   svg.setAttribute("aria-label", summary);
   svg.replaceChildren();
-  for (let y = 14; y < 165; y += 37) {
-    vector(svg, "line", {x1:0, x2:800, y1:y, y2:y, stroke:"#7491ae52", "stroke-dasharray":"4 5"});
+  const tick = Math.max(1, Math.ceil(peak / 4)), step = 800 / n;
+  const tickFormat = new Intl.NumberFormat("zh-CN", {notation:"compact", maximumSignificantDigits:3});
+  const scale = document.querySelector(".plot .scale"), axis = document.querySelector(".chart-labels");
+  scale.replaceChildren();
+  axis.replaceChildren();
+  for (let i = 0; i <= 4; i++) {
+    vector(svg, "line", {x1:0, x2:800, y1:i*40, y2:i*40});
+    scale.append(node("span", tickFormat.format(tick * (4-i))));
   }
-  const step = 800 / n;
   series.forEach(({hour, count}, i) => {
-    const height = count ? Math.max(3, count / peak * 148) : 2;
-    const bar = vector(svg, "rect", {x:(i+.18)*step, y:165-height, width:.64*step,
-      height, rx:3, fill:count ? "#76a5ff" : "#737581"});
+    const height = count ? Math.max(3, count * 40 / tick) : 2;
+    const width = Math.min(40, step * .55);
+    const bar = vector(svg, "rect", {x:(i+.5)*step - width/2, y:160-height, width,
+      height, rx:3, class:!count ? "zero" : count === peak ? "peak" : "bar"});
     vector(bar, "title", {}).textContent = fmtTime(hour) + " · " + num(count) + " 次";
+    if (i % (n / 6) === 0) {
+      axis.append(node("span", new Date(hour*1000).toLocaleTimeString("zh-CN", {hour:"2-digit", minute:"2-digit", hour12:false})));
+    }
   });
-  const ticks = document.querySelectorAll(".signal-plot .chart-labels span");
-  [0, n / 2, n - 1].forEach((index,i) => {
-    ticks[i].textContent = series[index] ? new Date(series[index].hour*1000)
-      .toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit",hour12:false}) : "";
-  });
+  hourActions();
 }
-$("activity-range").addEventListener("change", drawActivity);
+
+function hourActions(){
+  const el=$("hour-actions"),button=$("hour-open");
+  el.hidden=!operatorTabAllowed("event-search");
+  const series=activityHours.slice(-Number($("activity-range").value));
+  const entry=series.find(item=>item.hour===pickedHour);
+  const bars=$("activity").querySelectorAll("rect");
+  bars.forEach((r,i)=>r.classList.toggle("picked",!!entry&&series[i]?.hour===pickedHour));
+  const text=entry?new Date(entry.hour*1000).toLocaleString(document.documentElement.lang,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false})+" · "+entry.count+consoleText(" 次交互"," events"):consoleText("点选时段，或用 ← → 逐小时查看","Select an hour or use ← →");
+  el.querySelector("small").textContent=text;
+  button.textContent=entry?consoleText("检索此时段 →","Search this hour →"):consoleText("检索峰值时段 →","Search peak hour →");
+  button.disabled=!entry&&!series.some(item=>item.count>0);
+  button.onclick=()=>{
+    const hour=entry||series.reduce((best,v)=>!best||v.count>=best.count?v:best,null);
+    if(hour)openTab("event-search",{eventHour:hour.hour});
+  };
+}
+function chooseHour(i){
+  const series=activityHours.slice(-Number($("activity-range").value));
+  const item=series[Math.max(0,Math.min(series.length-1,i))];
+  pickedHour=item?.hour??null;hourActions();
+}
+$("activity").addEventListener("click",event=>{
+  const {left,width}=$("activity").getBoundingClientRect();
+  if(width)chooseHour(Math.floor((event.clientX-left)/width*Number($("activity-range").value)));
+});
+$("activity").addEventListener("keydown",event=>{
+  const series=activityHours.slice(-Number($("activity-range").value));
+  const i=series.findIndex(h=>h.hour===pickedHour);
+  if(!["Enter","ArrowLeft","ArrowRight","Home","End","Escape"].includes(event.key))return;
+  event.preventDefault();
+  if(event.key==="Enter")$("hour-open").click();
+  else if(event.key==="Escape"){pickedHour=null;hourActions();}
+  else if(event.key==="Home"||event.key==="End")chooseHour(event.key==="Home"?0:series.length-1);
+  else chooseHour(i<0?series.length-1:i+(event.key==="ArrowRight"?1:-1));
+});
+window.addEventListener("sahara:language",hourActions);
+// Use the full hour column as the hit target, including hours with no events.
+function inspectHour(event) {
+  const svg = $("activity");
+  const {left, width} = svg.getBoundingClientRect();
+  const series = activityHours.slice(-Number($("activity-range").value));
+  if (!series.length || !width) return;
+  const position = Math.max(0, Math.min((event.clientX-left) / width, 1));
+  const index = Math.min(series.length-1, Math.floor(series.length * position));
+  const {hour, count} = series[index];
+  const hint = $("hour-detail");
+  hint.textContent = new Date(hour*1000).toLocaleString("zh-CN", {month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit", hour12:false}) + " · " + num(count) + " 次";
+  hint.hidden = false;
+  hint.style.left = Math.max(0, Math.min(position * width - hint.offsetWidth / 2, width - hint.offsetWidth)) + "px";
+}
+$("activity").addEventListener("pointermove", inspectHour);
+$("activity").addEventListener("pointerdown", inspectHour);
+$("activity").addEventListener("pointerleave", () => { $("hour-detail").hidden = true; });
+$("activity").addEventListener("pointercancel", () => { $("hour-detail").hidden = true; });
+
+// Keep legend buttons in place while the overview refreshes, including keyboard focus.
+const stageNames = ["observed", "probing", "engaged", "canary"];
+let selectedStage = null;
+const segments = new Map();
+const stageCircle = {cx:60, cy:60, r:51, pathLength:100};
+vector($("stage-chart"), "circle", stageCircle);
+for (const stage of stageNames) {
+  const arc = vector($("stage-chart"), "circle", {...stageCircle, class:stage});
+  const row = node("button", undefined, "stage " + stage);
+  row.type = "button";
+  row.title = "查看" + labels[stage] + "占比";
+  const value = node("strong");
+  row.append(node("span", labels[stage]), value);
+  $("funnel").append(row);
+  segments.set(stage, {arc, row, value, count:0});
+  function selectStage() {
+    selectedStage = selectedStage === stage ? null : stage;
+    paintStages();
+    showInteraction($("stage-count"));
+  }
+  row.onclick = arc.onclick = selectStage;
+}
+function paintStages() {
+  const total = Array.from(segments.values()).reduce((sum, segment) => sum + segment.count, 0);
+  let offset = 0;
+  for (const [stage, {arc, row, value, count}] of segments) {
+    value.textContent = num(count);
+    row.disabled = !total;
+    row.setAttribute("aria-pressed", String(selectedStage === stage));
+    const share = total ? count * 100 / total : 0;
+    arc.setAttribute("stroke-dasharray", share + " " + (100 - share));
+    arc.setAttribute("stroke-dashoffset", -offset);
+    arc.classList.toggle("dim", !!selectedStage && selectedStage !== stage);
+    offset += share;
+  }
+  const selected = segments.get(selectedStage);
+  $("stage-count").textContent = selected ? Math.round(100 * selected.count / total) + "%" : num(total);
+  $("stage-caption").textContent = selected ? labels[selectedStage] : "会话";
+}
+function renderStages(states) {
+  for (const [stage, segment] of segments) segment.count = states[stage] || 0;
+  if (!stageNames.some(stage => states[stage])) selectedStage = null;
+  paintStages();
+}
+$("logout").addEventListener("click", () => { selectedStage = null; pickedHour=null; });
+for (const link of document.querySelectorAll("[data-jump]")) {
+  link.onclick = () => {
+    // The overview includes records from suppressed sources, unlike the default lists.
+    if (link.dataset.jump === "alerts") {
+      state.alertOffset = 0;
+      $("alert-filter").value = "open";
+      $("alert-source-filter").value = "all";
+    }
+    if (link.dataset.jump === "sessions") {
+      state.offset = 0;
+      $("source-filter").value = "all";
+      for (const id of ["node-filter","classification","restore-stage"]) $(id).value = "";
+    }
+    openTab(link.dataset.jump);
+  };
+}
+$("activity-range").addEventListener("change", () => {
+  drawActivity();
+  showInteraction($("activity"));
+});
 $("inspect-nodes").addEventListener("click", () => openTab("nodes"));

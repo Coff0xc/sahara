@@ -21,7 +21,7 @@ const aiEvidence = node("pre", undefined, "evidence-content"); aiEvidence.hidden
 aiCard.append(aiStatus, aiWarnings, aiScenario, aiReload, aiScroll, aiEvidence);
 aiCard.append(node("p", "仅表示服务端收到投放凭据或推理请求。请求内容由客户端提交；响应为合成内容，不代表真实上游推理。", "muted"));
 aiPanel.append(aiCard);
-document.querySelector('#main-content > footer').before(aiPanel);
+document.querySelector("#main-content > footer").before(aiPanel);
 let aiGeneration = 0;
 function clearAIDecoyEvidence() {
   aiGeneration++;
@@ -75,10 +75,8 @@ async function loadAIDecoy() {
     aiRows.append(row);
   }
 }
-document.querySelector('[data-tab="aidecoy"]').addEventListener("click", () => loadAIDecoy().catch(e => notify(e.message, true)));
-$("refresh").addEventListener("click", () => { if (state.tab === "aidecoy") loadAIDecoy().catch(e => notify(e.message,true)); });
+onTask($("refresh"), "click", () => { if (state.tab === "aidecoy") return loadAIDecoy().catch(e => notify(e.message,true)); });
 function clearAIDecoy() { clearAIDecoyEvidence(); aiRows.replaceChildren(); aiScenario.replaceChildren(); aiWarnings.replaceChildren(); aiStatus.textContent="等待读取部署状态。"; }
 $("logout").addEventListener("click", clearAIDecoy);
-document.querySelectorAll('.nav-button').forEach(button => button.addEventListener('click', () => { if (button.dataset.tab !== 'aidecoy') clearAIDecoyEvidence(); }));
 document.addEventListener("visibilitychange", () => { if (document.hidden) clearAIDecoyEvidence(); });
 window.addEventListener("pagehide", clearAIDecoyEvidence);

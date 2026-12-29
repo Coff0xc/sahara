@@ -1,0 +1,44 @@
+.language-switch { padding:4px 8px; font-size:12px; min-width:37px; min-height:31px; white-space:nowrap; }
+#login-language { position:absolute; top:clamp(26px,3vw,60px); right:clamp(26px,3vw,60px); background:#ffffffc7; border-color:transparent; }
+#login-language:hover { background:white; }
+:lang(en) .print-caption strong { font-family:inherit; font-size:clamp(22px,2vw,34px); }
+html[lang=en] .nav-button { font-size:13px; gap:9px; }
+html[lang=en] .nav-button.active::after { flex:none; }
+html[lang=en] :is(button, .badge, th) { line-height:1.4; }
+html[lang=en] .readings span { padding-right:16px; }
+html[lang=en] .identity { max-width:24%; }
+html[lang=en] .signal-actions { flex-wrap:wrap; }
+html[lang=en] .stage { font-size:13px; }
+html[lang=en] .section-heading { flex-wrap:wrap; }
+html[lang=en] :is(.panel,.tab-panel,table,.entry) { overflow-wrap:anywhere; }
+@media(min-width:1000px) {
+ html[lang=en] #workspace:not(.compact){ --rail:222px; }
+ html[lang=en] .nav-button { padding-inline:10px; }
+}
+@media(max-width:1100px){
+ html[lang=en] #workspace-search kbd { display:none; }
+}
+@media(max-width:760px){
+ #login-language { top:20px; right:20px; }
+ html[lang=en] .identity { max-width:100%; }
+ .language-switch { min-width:30px; padding:4px; border-color:transparent; }
+ html[lang=en] #workspace-groups button { font-size:10px; min-width:0; }
+ html[lang=en] #workspace-groups button span { overflow:hidden; text-overflow:ellipsis; max-width:100%; white-space:nowrap; }
+ html[lang=en] .readings span { padding-right:10px; font-size:12px; }
+ html[lang=en] .briefing > div:first-child { max-width:78%; }
+ html[lang=en] #brief-title { font-size:18px; }
+ html[lang=en] #brief-description { font-size:12px; }
+ html[lang=en] .readings .icon { display:none; }
+ html[lang=en] #main-content:has(#overview-panel:not([hidden])) .view-head { flex-direction:column; align-items:stretch; }
+ html[lang=en] #main-content:has(#overview-panel:not([hidden])) .view-actions { flex-basis:auto; justify-content:flex-start; }
+ html[lang=en] #last-sync { width:auto; }
+ html[lang=en] .location { display:none; }
+ html[lang=en] #workspace { grid-template-columns:minmax(0,auto) minmax(0,1fr); }
+}
+@media(max-width:420px){
+ .toolbar .identity { order:3; flex-basis:100%; }
+ html[lang=en] .toolbar .identity { font-size:10px; }
+ html[lang=en] .print-caption strong { font-size:18px; }
+ html[lang=en] .stage { font-size:12px; }
+ html[lang=en] .breakdown { grid-template-columns: minmax(90px, .85fr) minmax(0,1.15fr); }
+}

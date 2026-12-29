@@ -203,7 +203,7 @@ function readRoutePolicy() {
   return p;
 }
 
-$("route-preview").addEventListener("click",async () => {
+onTask($("route-preview"), "click", async () => {
   clearRoutePreview();
   const request=routePreviewRequest;
   $("route-preview").disabled=true;
@@ -226,7 +226,7 @@ $("route-preview").addEventListener("click",async () => {
   } finally { if (request===routePreviewRequest) $("route-preview").disabled=false; }
 });
 
-$("connector-form").addEventListener("submit",async event => {
+onTask($("connector-form"), "submit", async event => {
   event.preventDefault();
   const generation=routeGeneration;
   $("route-save").disabled=true;

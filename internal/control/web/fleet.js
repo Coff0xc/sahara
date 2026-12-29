@@ -98,7 +98,7 @@ function fleetError(e) {
   return e.name === "SyntaxError" || e.name === "InvalidCharacterError" || e.name === "TypeError" ?
     "无法读取文件或联系控制中心，请核对文件和连接后重试。" : e.message;
 }
-$("fleet-form").addEventListener("submit", async event => {
+onTask($("fleet-form"), "submit", async event => {
   event.preventDefault();
   invalidateFleet();
   $("fleet-saved").value = "";
@@ -165,7 +165,7 @@ function showFleetBatch(saved, status) {
   fleetNotice(active ? (timely ? "注册已完成。请交付各自的配置并在节点列表核对心跳。" : "首次安装期限已过。已注册的设备仍保留原身份。") :
     status.state === "prepared" ? "批次校验通过。请逐台核对编号和公钥后再激活。" : "该批次无法激活。请核对有效期、节点变更和剩余名额。");
 }
-$("fleet-review").addEventListener("click", async () => {
+onTask($("fleet-review"), "click", async () => {
   invalidateFleet();
   const version = fleetGeneration;
   $("fleet-review").disabled = true;
@@ -181,7 +181,7 @@ $("fleet-review").addEventListener("click", async () => {
   } catch (e) { if (fleetCurrent(version)) fleetNotice(fleetError(e),true); }
   finally { if (fleetCurrent(version)) $("fleet-review").disabled = false; }
 });
-$("fleet-activate").addEventListener("click", async () => {
+onTask($("fleet-activate"), "click", async () => {
   const saved = fleetReview;
   if (!saved || !fleetCurrent(saved.version) || !confirm("确认已保存原批次，且已逐台核对公钥？将一次注册这 " + saved.batch.nodes.length + " 台设备。")) return;
   $("fleet-activate").disabled = true;

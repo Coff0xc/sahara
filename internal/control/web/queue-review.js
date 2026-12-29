@@ -443,7 +443,7 @@ const queueReview = (() => {
     filter = "";
     expire();
   });
-  $("refresh").addEventListener("click", () => { if (active()) load(); });
+  onTask($("refresh"), "click", () => { if (active()) return load(); });
   document.addEventListener("sahara:clear-workflow", () => { if (!state.token) clear(); });
   function pause() {
     if (state.tab !== tab) return;

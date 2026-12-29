@@ -5,75 +5,130 @@ const workspaceSearch = $("workspace-search-dialog");
 const workspaceQuery = $("workspace-query");
 const workspaceResults = $("workspace-results");
 
-const groups = $("workspace-groups");
-const deck = document.querySelector(".page-deck");
-const regions = [...deck.querySelectorAll(".nav-region")];
-const glyphs = [
-  "M3 12a9 9 0 1 0 9-9v9l6-6M6 7l-1-1",
-  "M2 12h5l3-8 4 16 3-8h5",
-  "M4 5h6l2 3h8v11H4ZM8 12h8m-8 3h5",
-  "M12 2 2 8l10 6 10-6ZM2 12l10 6 10-6M2 16l10 6 10-6",
-  "M5 5l7-3 7 3v6q0 7-7 11-7-4-7-11ZM9 12l2 2 4-5",
-  "M9 3h6m-5 0v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8",
-  "M3 6h4m4 0h10M3 12h10m4 0h4M3 18h5m4 0h9M7 4h4v4H7zm6 6h4v4h-4zm-5 6h4v4H8z"
-];
-const slider = node("div",undefined,"selection-glass");
-slider.setAttribute("aria-hidden","true");
-groups.append(slider);
-function alignGlass() {
-  const active = groups.querySelector("button[aria-pressed=true]");
-  slider.hidden = !active;
-  if (!active) return;
-  slider.style.transform = "translate3d("+active.offsetLeft+"px,"+active.offsetTop+"px,0)";
-  slider.style.width = active.offsetWidth+"px";
-  slider.style.height = active.offsetHeight+"px";
-  slider.style.color = getComputedStyle(active.querySelector("svg")).color;
+// Page links are the source of truth for role visibility, compact navigation and search.
+const deck = $("pages");
+const regions = Array.from(deck.querySelectorAll(".nav-region"));
+const pageIcons = {
+  automation: "M4 7h16M4 12h9M4 17h7M15 16l2 2 4-5M6 4v5m5 1v4m-4 1v4",
+  swarm: "M10 3h4v4h-4zM3 17h5v4H3zm13 0h5v4h-5zM12 7v5H5.5v5m6.5-5h6.5v5",
+  overview: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  alerts: "M5 10a7 7 0 1 1 14 0v4l2 3H3l2-3zM10 21h4",
+  "event-search": "M13 4H4v16h8M7 8h5m-5 4h2M20 14a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm-1 3 3 3",
+  aidecoy: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm-4 0L21 3",
+  "external-observations": "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
+  "case-queue": "M3 5h7l2 3h9v12H3zM7 12h9m-9 4h6",
+  sessions: "M3 4h18v13H9l-6 4zM7 9h10M7 13h6",
+  workflow: "M3 3h6v6H3zM6 9v8h8m0-3h7v6h-7zM13 6h8m-4-3 4 3-4 3",
+  "evidence-access": "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 5v2",
+  scenarios: "M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
+  operations: "M12 2l9 5v10l-9 5-9-5V7zm0 20V12L3 7m9 5 9-5M7 5l10 5",
+  defense: "M4 5l8-3 8 3v6q0 7-8 11-8-4-8-11ZM8 12l3 3 5-6",
+  "ai-trials": "M8 3h8m-6 0v6l-6 10q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8",
+  nodes: "M9 2h6v6H9zM2 16h6v6H2zm14 0h6v6h-6zM12 8v4m-7 4v-4h14v4",
+  agents: "M3 6h18v13H3zM9 11v3m6-3v3M12 6V2M1 11v3m22-3v3",
+  policy: "M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zm6 10h4v4h-4z",
+  sources: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM6 6l12 12",
+  "ops-report": "M4 3v17h17M9 15V9m5 6V5m5 10v-4",
+  "queue-review": "M3 7l3-4h12l3 4v13H3zM3 13h5l2 3h4l2-3h5m-9-8v4m0 2v.2",
+  audit: "M5 3h10l4 4v14H5zM9 9h4m-4 4h6m-6 4h5",
+  operators: "M3 20a6 6 0 0 1 12 0M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm4-3a4 4 0 0 1 0 7m0 3a6 6 0 0 1 4 6",
+  approvals: "M8 5H4v16h16V5h-4M8 3h8v4H8zm0 11 3 3 5-6"
+};
+function addPageIcon(button, tab) {
+  const icon = vector(button, "svg", {viewBox:"0 0 24 24", class:"icon", "aria-hidden":"true"});
+  vector(icon, "path", {d:pageIcons[tab]});
+  button.prepend(icon);
 }
-new ResizeObserver(alignGlass).observe(groups);
-const shortcuts = regions.map((region,i) => {
+const shortcuts = regions.map(region => {
+  const pages = region.querySelectorAll(".nav-button");
+  for (const page of pages) {
+    addPageIcon(page, page.dataset.tab);
+    page.title = workspaceTitles[page.dataset.tab];
+  }
+  const name = region.querySelector("h2").textContent;
   const button = node("button");
-  const icon = vector(button,"svg",{viewBox:"0 0 24 24","aria-hidden":"true"});
-  vector(icon,"path",{d:glyphs[i]});
-  const title = region.querySelector("h2").textContent;
-  button.append(node("span",title));
-  button.setAttribute("aria-label",title);
-  button.dataset.compact = ({"防御验证":"防御","AI 试验":"AI","运营管理":"运营"})[title] || title;
-  button.setAttribute("aria-controls",region.id);
+  button.type = "button";
+  button.setAttribute("aria-label", name);
+  button.setAttribute("aria-controls", region.id);
+  addPageIcon(button, pages[0].dataset.tab);
+  button.append(node("span", ({"防御验证":"防御", "AI 试验":"AI", "运营管理":"运营"})[name] || name));
   button.onclick = () => {
-    const target = region.querySelector(".active:not([hidden]):enabled") ||
+    const page = region.querySelector(".active:not([hidden]):enabled") ||
       region.querySelector(".nav-button:not([hidden]):enabled");
-    if (target) target.click();
+    page?.click();
   };
-  groups.append(button);
+  $("workspace-groups").append(button);
   return button;
 });
 
+function revealPage() {
+  const link = deck.querySelector(".active:not([hidden])");
+  if (!link || !deck.clientWidth) return;
+  const bounds = link.getBoundingClientRect(), viewport = deck.getBoundingClientRect();
+  if (bounds.left < viewport.left || bounds.right > viewport.right) {
+    deck.scrollLeft += bounds.left - viewport.left - 12;
+  }
+  if (bounds.top < viewport.top || bounds.bottom > viewport.bottom) {
+    deck.scrollTop += bounds.top - viewport.top - 12;
+  }
+}
 function syncWorkspaceNavigation() {
-  regions.forEach((region,i) => {
-    const pages = [...region.querySelectorAll(".nav-button")].filter(b => !b.hidden);
+  regions.forEach((region, i) => {
+    const pages = [...region.querySelectorAll(".nav-button:not([hidden])")];
     const active = pages.find(b => b.classList.contains("active"));
     region.hidden = shortcuts[i].hidden = !pages.length;
     shortcuts[i].disabled = pages.every(b => b.disabled);
-    shortcuts[i].setAttribute("aria-pressed", String(!!active));
-    for (const page of pages) page.tabIndex = active && pages.length > 1 ? 0 : -1;
-    if (!active) return;
-    const name = region.querySelector("h2").textContent;
-    const title = workspaceTitles[state.tab];
-    $("crumb").textContent = name === title ? title : name + " / " + title;
-    deck.classList.toggle("single-view",pages.length===1);
-    shortcuts[i].scrollIntoView({block:"nearest",inline:"nearest"});
-    deck.scrollLeft = 0;
-    region.scrollLeft = active.offsetLeft - 10;
+    shortcuts[i].setAttribute("aria-pressed", String(Boolean(active)));
+    if (active) {
+      const group = region.querySelector("h2").textContent, title = workspaceTitles[state.tab];
+      $("crumb").textContent = (group === title || group === (typeof englishUI !== "undefined" && englishUI[title])) ? title : group + " / " + title;
+    }
   });
-  alignGlass();
+  $("last-sync").hidden = state.tab !== "overview";
+  revealPage();
 }
-new ResizeObserver(() => {
-  const current = deck.querySelector(".active")?.closest(".nav-region");
-  if (current) {
-    deck.scrollLeft = 0;
-    current.scrollLeft = current.querySelector(".active").offsetLeft - 10;
+new ResizeObserver(revealPage).observe(deck);
+$("home").onclick = () => {
+  const first = deck.querySelector(".nav-button:not([hidden]):enabled");
+  if (first) { first.click(); window.scrollTo(0, 0); }
+};
+$("collapse").onclick = () => {
+  const compact = $("workspace").classList.toggle("compact");
+  const toggle = $("collapse");
+  toggle.setAttribute("aria-expanded", String(!compact));
+  toggle.title = compact ? "展开侧栏" : "折叠侧栏";
+  toggle.setAttribute("aria-label", toggle.title);
+};
+const motionButtons = [$("motion"), $("workspace-motion")];
+function setMotion(paused) {
+  document.documentElement.classList.toggle("motion-off", paused);
+  for (const button of motionButtons) {
+    button.title = paused ? "开启界面动效" : "关闭界面动效";
+    button.setAttribute("aria-label", button.title);
+    button.querySelector("path").setAttribute("d", paused ? "M7 5l11 7-11 7z" : "M9 5v14M15 5v14");
   }
-}).observe(deck);
+}
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+setMotion(reducedMotion.matches);
+reducedMotion.addEventListener("change", event => setMotion(event.matches));
+for (const button of motionButtons) {
+  button.onclick = () => setMotion(!document.documentElement.classList.contains("motion-off"));
+}
+
+// Only animate a changed reading or a deliberate interaction.
+function showInteraction(element) {
+  if (!document.documentElement.classList.contains("motion-off")) element.classList.add("responding");
+}
+function clearResponse(event) {
+  if (event.target.classList.contains("responding")) event.target.classList.remove("responding");
+}
+document.addEventListener("animationend", clearResponse);
+document.addEventListener("animationcancel", clearResponse);
+document.addEventListener("click", event => {
+  const button = event.target.closest("button:enabled");
+  if (button && !button.matches(".nav-button, #motion, #workspace-motion, .readings button, .stage")) showInteraction(button);
+}, true);
+
 function renderWorkspaceSearch() {
   const query = workspaceQuery.value.trim().toLocaleLowerCase();
   const terms = query.split(/\s+/).filter(Boolean);
@@ -85,10 +140,11 @@ function renderWorkspaceSearch() {
     const title = workspaceTitles[tab];
     const description = workspaceDescriptions[tab];
     const group = button.closest(".nav-region").querySelector(".nav-region-heading").textContent;
-    const keywords = [title, description, group, tab].join(" ").toLocaleLowerCase();
+    const keywords = [title, description, group, tab, englishUI[title],englishUI[description]].join(" ").toLocaleLowerCase();
     if (!terms.every(term => keywords.includes(term))) continue;
     const result = node("button", undefined, "workspace-result");
     result.type = "button";
+    addPageIcon(result, tab);
     result.append(node("strong", title), node("span", group + " · " + description));
     result.addEventListener("click", () => {
       workspaceSearch.close();
@@ -177,3 +233,18 @@ function pagedRows(label, size, render) {
   root.append(body,footer);
   return {root, update(items) {rows=items; show(0);}};
 }
+
+function returnControl(){
+  const back=$("return-top");
+  back.hidden=scrollY<Math.max(480,innerHeight*.7)||!state.token;
+  back.title=consoleText("回到顶部","Back to top");
+  back.setAttribute("aria-label",back.title);
+}
+$("return-top").onclick=()=>{
+  $("page-title").tabIndex=-1;
+  $("page-title").focus({preventScroll:true});
+  window.scrollTo({top:0,behavior:document.documentElement.classList.contains("motion-off")?"auto":"smooth"});
+};
+window.addEventListener("scroll",returnControl,{passive:true});
+window.addEventListener("sahara:language",returnControl);
+returnControl();
