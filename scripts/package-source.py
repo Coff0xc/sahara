@@ -34,6 +34,7 @@ STUDY_FILES = (
     "eval/study/testdata/attribution/plan.json", "eval/study/testdata/attribution/frame.json",
     "eval/study/testdata/attribution/predictions.jsonl",
     "eval/recovery/verify.go", "eval/recovery/site.py", "eval/recovery/reconcile.py",
+    "eval/recovery/enterprise_snapshot.py", "eval/recovery/enterprise_snapshot_test.py",
 )
 
 # Only these public synthetic data sets are used by the Go regression tests.
@@ -48,6 +49,12 @@ GO_TEST_FIXTURES = (
 # public source, fixed pins and synthetic tests together without including any
 # adjacent run directories or raw evaluation reports.
 ACCEPTANCE_FILES = {
+    "eval/enterprise/main.go", "eval/enterprise/main_test.go", "eval/enterprise/scope.synthetic.json",
+    "eval/enterprise/plan.go", "eval/enterprise/plan.synthetic.json", "eval/enterprise/events.go", "eval/enterprise/events_test.go",
+    "eval/enterprise/regional_drill_test.go", "eval/enterprise/events_multisite_test.go", "eval/enterprise/plan_test.go", "eval/enterprise/plan_scope_test.go",
+    "eval/enterprise/offline.go", "eval/enterprise/offline_test.go", "eval/enterprise/offline.synthetic.json",
+    "eval/enterprise/summary.go", "eval/enterprise/summary_test.go", "eval/enterprise/summary_demo.go", "eval/enterprise/region.go", "eval/enterprise/region_test.go", "eval/enterprise/region.synthetic.json",
+    "eval/enterprise/lifecycle.go", "eval/enterprise/lifecycle_test.go", "eval/enterprise/lifecycle.synthetic.json",
     *(f"eval/clientcheck/{name}" for name in (
         "README.zh-CN.md", "history-windows.json", "history.py", "review.py", "suite.py",
         "test_history.py", "test_review.py", "test_suite.py",
@@ -60,6 +67,8 @@ ACCEPTANCE_FILES = {
         "production.go", "production_load.go", "production_recovery.go", "production_rig.go", "production_test.go",
         "production_timeline.go", "production_timeline_test.go", "recovery.go", "workflow_test.go", "write_test.go",
         "run-acceptance.py", "summarize-acceptance.py", "host_metrics.py",
+        "enterprise_reconcile.py", "enterprise_reconcile_test.py", "workflow_pages_test.go",
+        "workflow_clock_windows_test.go", "workflow_clock_other_test.go",
     )),
     "tests/test_capacity_runner.py", "tests/test_capacity_summary.py",
 }

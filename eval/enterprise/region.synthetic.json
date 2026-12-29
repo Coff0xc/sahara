@@ -1,0 +1,125 @@
+{
+  "format": "sahara-regional-review-v1",
+  "source": "synthetic",
+  "baseline": {
+    "tenant_id": "lab-only",
+    "region_id": "apac",
+    "gateway_id": "gateway-apac",
+    "protocol": 1,
+    "valid_from": "2020-01-01T00:00:00Z",
+    "expires_at": "2037-01-01T00:00:00Z",
+    "change_id": "lab-wave-one",
+    "approval_ref": "lab-hq",
+    "revision": 1,
+    "representative_site": "site-1",
+    "batch_size": 1,
+    "targets": [
+      {
+        "site_id": "site-1",
+        "owner_region": "apac",
+        "authority_id": "controller-1",
+        "authority_epoch": 1,
+        "expected_revision": 2,
+        "target_revision": 3,
+        "plan_sha256": "54b9aad01fbc29fdd815275aed397fe2f8ca9a40498351a39adacfd54c063af6",
+        "change_types": [
+          "placement"
+        ]
+      },
+      {
+        "site_id": "site-2",
+        "owner_region": "apac",
+        "authority_id": "controller-2",
+        "authority_epoch": 1,
+        "expected_revision": 2,
+        "target_revision": 3,
+        "plan_sha256": "b371150095b240e208b1ca20648b78766196b2de12ec07507360f104b320686d",
+        "change_types": [
+          "placement"
+        ]
+      }
+    ]
+  },
+  "local": {
+    "tenant_id": "lab-only",
+    "region_id": "apac",
+    "gateway_id": "gateway-apac",
+    "protocol": 1,
+    "valid_from": "2020-01-01T00:00:00Z",
+    "expires_at": "2037-01-01T00:00:00Z",
+    "accepted_revision": 0,
+    "approval_ref": "lab-region",
+    "paused": false,
+    "allowed_changes": [
+      "placement",
+      "policy"
+    ],
+    "sites": [
+      {
+        "tenant_id": "lab-only",
+        "region_id": "apac",
+        "site_id": "site-1",
+        "owner_region": "apac",
+        "authority_id": "controller-1",
+        "authority_epoch": 1,
+        "lease_until": "2037-01-01T00:00:00Z",
+        "current_revision": 2,
+        "approved_plan_sha256": "54b9aad01fbc29fdd815275aed397fe2f8ca9a40498351a39adacfd54c063af6",
+        "approval_ref": "lab-site-1",
+        "allowed_changes": [
+          "placement"
+        ],
+        "delivery": "online",
+        "timezone": "Asia/Shanghai",
+        "maintenance": [
+          "14:00",
+          "00:00"
+        ]
+      },
+      {
+        "tenant_id": "lab-only",
+        "region_id": "apac",
+        "site_id": "site-2",
+        "owner_region": "apac",
+        "authority_id": "controller-2",
+        "authority_epoch": 1,
+        "lease_until": "2037-01-01T00:00:00Z",
+        "current_revision": 2,
+        "approved_plan_sha256": "b371150095b240e208b1ca20648b78766196b2de12ec07507360f104b320686d",
+        "approval_ref": "lab-site-2",
+        "allowed_changes": [
+          "placement"
+        ],
+        "delivery": "offline",
+        "package_review_ref": "lab-package-two",
+        "timezone": "Asia/Tokyo",
+        "maintenance": [
+          "14:00",
+          "00:00"
+        ]
+      },
+      {
+        "tenant_id": "lab-only",
+        "region_id": "apac",
+        "site_id": "site-3",
+        "owner_region": "apac",
+        "authority_id": "controller-3",
+        "authority_epoch": 1,
+        "lease_until": "2037-01-01T00:00:00Z",
+        "current_revision": 2,
+        "approved_plan_sha256": "077f667f996fd729537b113e7285d51a24b30e2c8354b1a49390a811a4bceac0",
+        "approval_ref": "lab-site-3",
+        "allowed_changes": [
+          "placement"
+        ],
+        "delivery": "online",
+        "timezone": "Asia/Singapore",
+        "maintenance": [
+          "14:00",
+          "00:00"
+        ]
+      }
+    ]
+  },
+  "receipts": []
+}

@@ -50,6 +50,12 @@ func TestComparisonStartsEachPolicyAtTheSameCheckpoint(t *testing.T) {
 		}
 	}
 	access := report.Branches[1]
+	diff := Explain(input, access.Policy, report.Branches[0].Receipts, access.Receipts)
+	isolate := Explain(input, report.Branches[2].Policy, report.Branches[0].Receipts, report.Branches[2].Receipts)
+	if diff.Direct != 2 || diff.Blocked != 1 || diff.First != "operator-write" || diff.Changes[1].Requires != diff.First ||
+		len(isolate.Lost) != 1 || isolate.Lost[0] != "release-inspection" {
+		t.Fatalf("policy consequences: %+v, %+v", diff, isolate)
+	}
 	if access.FirstContainmentMS == nil || *access.FirstContainmentMS != 0 ||
 		access.FirstForbiddenRefusalMS == nil || *access.FirstForbiddenRefusalMS != 2000 ||
 		access.Receipts[3].Outcome != "unreachable" || access.Receipts[2].Before != access.Receipts[2].After ||

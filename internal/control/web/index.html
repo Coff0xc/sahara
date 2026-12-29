@@ -3,19 +3,32 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>撒哈拉 · 控制台</title>
+  <link rel="preload" href="/assets/sahara.jpg" as="image">
+  <script src="/assets/tasks.js" defer></script>
   <script src="/assets/app.js" defer></script>
+  <template id="workspace-modules">
+    <script data-pages="queue-review operations approvals" src="/assets/queue-review.js"></script>
+    <script data-pages="ai-trials" src="/assets/fact-benchmark.js"></script>
+    <script data-pages="ai-trials" src="/assets/fact-review.js"></script>
+    <script data-pages="external-observations" src="/assets/intelligence.js"></script>
+    <script data-pages="external-observations" src="/assets/external-observations.js"></script>
+  </template>
+  <script src="/assets/workspace-entry.js" defer></script>
   <script src="/assets/overview.js" defer></script>
   <script src="/assets/operators.js" defer></script>
   <script src="/assets/aidecoy.js" defer></script>
+  <script src="/assets/workflow-replay.js" defer></script>
   <script src="/assets/workflow-timeline.js" defer></script>
   <script src="/assets/event-search.js" defer></script>
   <script src="/assets/fleet.js" defer></script>
   <script src="/assets/node-topology.js" defer></script>
+  <script src="/assets/directory.js" defer></script>
+  <script src="/assets/enterprise-policy.js" defer></script>
   <script src="/assets/notification-policy.js" defer></script>
   <script src="/assets/ops-report.js" defer></script>
-  <script src="/assets/queue-review.js" defer></script>
   <script src="/assets/terminal-replay.js" defer></script>
   <script src="/assets/case-graph.js" defer></script>
+  <script src="/assets/findings.js" defer></script>
   <script src="/assets/case-sources.js" defer></script>
   <script src="/assets/cases.js" defer></script>
   <script src="/assets/case-queue.js" defer></script>
@@ -23,7 +36,7 @@
   <script src="/assets/telemetry.js" defer></script>
   <script src="/assets/defense.js" defer></script>
   <script src="/assets/ai-trials.js" defer></script>
-  <script src="/assets/external-observations.js" defer></script>
+  <script src="/assets/receiver-reconcile.js" defer></script>
   <script src="/assets/triage.js" defer></script>
   <script src="/assets/swarm-planner.js" defer></script>
   <script src="/assets/swarm.js" defer></script>
@@ -32,12 +45,15 @@
   <script src="/assets/en.js" defer></script>
   <script src="/assets/assistant-skills.js" defer></script>
   <script src="/assets/assistant.js" defer></script>
+  <script src="/assets/training.js" defer></script>
   <script src="/assets/language.js" defer></script>
   <link rel="stylesheet" href="/assets/style.css">
   <link rel="stylesheet" href="/assets/workspace.css">
+  <link rel="stylesheet" href="/assets/workspace-entry.css">
   <link rel="stylesheet" href="/assets/overview.css">
   <link rel="stylesheet" href="/assets/investigation.css">
   <link rel="stylesheet" href="/assets/operations.css">
+  <link rel="stylesheet" href="/assets/fact-benchmark.css">
   <link rel="stylesheet" href="/assets/feedback.css">
   <link rel="stylesheet" href="/assets/swarm.css">
   <link rel="stylesheet" href="/assets/language.css">
@@ -89,6 +105,7 @@
       <nav aria-label="工作区页面" class="page-deck" id="pages">
         <section class="nav-region" id="nav-overview" aria-labelledby="nav-overview-label">
           <h2 id="nav-overview-label" class="nav-region-heading">总览</h2>
+          <button type="button" data-tab="enterprise" class="nav-button" aria-controls="enterprise-panel" hidden><span>区域治理</span></button>
           <button type="button" data-tab="overview" class="nav-button active" aria-current="page" aria-controls="overview-panel"><span>总览</span></button>
         </section>
         <section class="nav-region" id="nav-triage" aria-labelledby="nav-triage-label">
@@ -190,6 +207,83 @@
         <div id="workspace-results"></div>
       </dialog>
       <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+      <section id="enterprise-panel" class="tab-panel" hidden aria-labelledby="page-title">
+        <section id="regional-overview" class="panel" hidden aria-labelledby="regional-title">
+          <div class="section-heading"><h2 id="regional-title">跨区域运营总览</h2><button type="button" id="regional-refresh">重新读取汇总</button></div>
+          <p id="regional-window" class="muted" translate="no"></p>
+          <p class="muted">拒收率按有效样本的拒收数和请求总数计算。缺报、过期和冲突站点的运行指标未知。</p>
+          <p id="regional-feedback" role="status" translate="no"></p>
+          <div class="form-grid" id="regional-totals" translate="no"></div>
+          <div id="regional-details" translate="no"></div>
+        </section>
+        <section id="enterprise-duty" class="panel" hidden aria-labelledby="duty-title">
+          <div class="section-heading"><h2 id="duty-title">本地值班交接</h2><button type="button" id="duty-refresh">刷新队列</button></div>
+          <div class="table-scroll"><table aria-labelledby="duty-title">
+            <thead><tr><th>案件编号</th><th>状态</th><th>负责人</th><th>版本</th><th>待办事项</th><th>截止时间（UTC）</th></tr></thead>
+            <tbody id="duty-rows" translate="no"></tbody>
+          </table></div>
+          <div class="pagination"><button type="button" id="duty-prev">上一页</button><span id="duty-page" translate="no"></span><button type="button" id="duty-next">下一页</button></div>
+          <form id="duty-form" autocomplete="off" hidden>
+            <div class="form-grid">
+              <label>选择案件<select id="duty-case" required translate="no"></select></label>
+              <label>接收人<select id="duty-assignee" required translate="no"></select></label>
+              <label>待办事项<select id="duty-task" required>
+                <option value="">请选择</option><option value="triage">初筛</option><option value="verify">核验</option><option value="handoff">交接</option>
+              </select></label>
+              <label>截止时间（本地）<input type="datetime-local" id="duty-until" required></label>
+            </div>
+            <div class="form-footer"><p class="muted">请选择未来 365 天内的时间。</p><button type="submit" class="primary" id="duty-submit">确认交接</button></div>
+          </form>
+          <p id="duty-message" role="status" translate="no"></p>
+        </section>
+        <section id="enterprise-summary" class="panel" hidden>
+          <div class="section-heading"><h2>站点摘要</h2><button type="button" id="enterprise-export" hidden>导出摘要</button></div>
+          <p id="enterprise-scope" translate="no"></p>
+          <div class="form-grid" id="enterprise-counts" translate="no"></div>
+        </section>
+        <section class="panel fleet-panel" id="placement-panel" hidden>
+          <div class="section-heading"><h2>分批发布</h2><button type="button" id="placement-clear">清空本页</button></div>
+          <p class="muted">仅选择已脱敏的请求文件。预览不会发布。审批人与发布人须分别登录。</p>
+          <div class="fleet-actions">
+            <label>画像请求文件<input id="placement-file" type="file" accept=".json,application/json"></label>
+            <button type="button" id="placement-preview" disabled>只读预览</button>
+          </div>
+          <div id="placement-details" hidden>
+            <p id="placement-scope" translate="no"></p>
+            <p class="mono" id="placement-fingerprint" translate="no"></p>
+            <div class="table-scroll"><table>
+              <thead><tr><th>安全区标识</th><th>服务</th><th>变更</th><th>原实例</th><th>目标实例</th></tr></thead>
+              <tbody id="placement-changes" translate="no"></tbody>
+            </table></div>
+          </div>
+          <button type="button" id="placement-review" class="primary" disabled hidden>批准此计划</button>
+          <div id="placement-publisher" hidden>
+            <p class="muted">请核对审批回执。试用会更新一个节点。推广将应用完整计划，回滚会撤销当前试用。</p>
+            <div class="form-grid">
+              <label>审批回执编号<input id="placement-id" autocomplete="off" spellcheck="false" maxlength="36" placeholder="UUID"></label>
+              <label>已批准的计划摘要<input id="placement-digest" autocomplete="off" spellcheck="false" maxlength="64" placeholder="SHA-256"></label>
+            </div>
+            <div class="fleet-actions">
+              <button type="button" id="placement-trial" class="primary" disabled>开始单节点试用</button>
+              <button type="button" id="placement-promote" disabled>推广已试用的计划</button>
+              <button type="button" id="placement-rollback" disabled>回滚当前试用</button>
+            </div>
+          </div>
+          <div id="placement-receipt" translate="no"></div>
+          <p id="placement-message" role="status" translate="no"></p>
+        </section>
+        <form id="enterprise-hold" class="panel" hidden autocomplete="off">
+          <h2>证据保全</h2>
+          <p class="muted">保全仅延长留存期限，不授予读取权限。最长 365 天。</p>
+          <div class="form-grid">
+            <label>证据类型<select id="enterprise-resource"><option value="session">会话</option><option value="ssh">SSH</option><option value="agent">代理事件</option></select></label>
+            <label>对象编号<input id="enterprise-object" required minlength="36" maxlength="36" placeholder="UUID" spellcheck="false"></label>
+            <label>保全截止时间（本地）<input id="enterprise-until" type="datetime-local" required></label>
+            <button type="submit" class="primary">确认保全</button>
+          </div>
+        </form>
+        <p id="enterprise-feedback" role="status" translate="no"></p>
+      </section>
       <dialog id="operator-logins" class="evidence-request user-logins" aria-labelledby="login-list-title">
         <div class="login-list-header"><h2 id="login-list-title">我的登录</h2><button id="login-list-close" type="button" autofocus>关闭</button></div>
         <p id="login-list-info" role="status" aria-live="polite"></p>
@@ -212,6 +306,8 @@
       </dialog>
       <section id="ai-trials-panel" class="tab-panel" hidden>
         <p id="trial-message" role="status"></p>
+        <section class="panel" id="trial-fact-benchmark" aria-labelledby="fb-title"></section>
+        <details class="panel" id="trial-facts"></details>
         <section class="panel"><h2>合成任务目录</h2>
           <div class="catalog-filters">
             <label>试验范围 <select id="trial-plan-mode"><option value="current">合成任务</option><option value="owned">已授权的自有应用</option><option value="legacy">历史目录 v2 · 仅复算</option></select></label>
@@ -291,6 +387,7 @@
           <div id="external-sources"></div>
           <div class="pagination"><button id="external-source-first" type="button">首页</button><button id="external-source-next" type="button" disabled>下一页</button></div>
         </section>
+        <section class="panel" id="intelligence" translate="no"></section>
         <section class="panel" id="external-import-panel" hidden>
           <h2>导入已授权的脱敏批次</h2>
           <form id="external-import" class="audit-filter">
@@ -301,7 +398,9 @@
             <label><input name="approved" type="checkbox" required>我已核实该来源授权，且文件已脱敏。</label>
             <button class="primary" type="submit">导入</button><button id="external-prune" type="button">应用站点留存策略</button>
           </form>
+          <div translate="no"><button type="button" id="projection-check"></button><div id="projection-result" aria-live="polite"></div></div>
           <p id="external-import-status" role="status" class="muted"></p>
+          <section id="receiver-reconcile" translate="no"></section>
         </section>
         <section class="panel">
           <h2>留存观测记录</h2><p id="external-record-source" class="muted">请选择来源。</p>
@@ -375,6 +474,9 @@
         </section>
       </section>
       <section id="overview-panel" class="tab-panel" aria-labelledby="page-title">
+        <section class="panel" id="duty-watch" translate="no" hidden></section>
+        <section id="training-panel" translate="no"></section>
+        <details class="panel" id="capacity-trend" translate="no" hidden></details>
         <details class="walkthrough" id="local-walkthrough" hidden>
           <summary>从一次示例访问开始<span id="walkthrough-status"></span></summary>
           <ol>
@@ -613,6 +715,7 @@
           <div id="workflow-pages" class="pagination" hidden><button type="button" id="workflow-prev">上一页</button><button type="button" id="workflow-next">下一页</button></div>
           <section id="workflow-detail" aria-labelledby="workflow-detail-heading" hidden>
             <h2 id="workflow-detail-heading" tabindex="-1">任务时间线</h2>
+            <div id="workflow-replay" hidden></div>
             <div id="workflow-trace"></div>
             <section id="case-panel" class="workflow-card" aria-labelledby="case-heading" hidden>
               <h3 id="case-heading" tabindex="-1"></h3>
@@ -627,6 +730,50 @@
       <section id="swarm-panel" class="tab-panel" hidden translate="no"></section>
       <section id="nodes-panel" class="tab-panel" hidden>
         <section class="panel" id="node-topology"><div class="section-heading"><h2>站点与服务就绪</h2><button id="open-live-map" type="button">动态拓扑</button></div><p id="node-topology-status" aria-live="polite"></p><div id="node-topology-content"></div></section>
+        <details class="panel fleet-panel" id="enterprise-directory" hidden>
+          <summary>站点目录与安全区</summary>
+          <p id="directory-location" translate="no"></p>
+          <datalist id="directory-zones"></datalist>
+          <div class="table-scroll"><table>
+            <thead><tr><th>节点与登记代次</th><th>安全区标识</th><th>计划服务实例</th></tr></thead>
+            <tbody id="directory-rows" translate="no"></tbody>
+          </table></div>
+          <div class="form-grid">
+            <label>审批编号<input id="directory-approval" maxlength="63" autocomplete="off"></label>
+            <button id="directory-reload" type="button">重新读取目录</button>
+            <button id="directory-preview" type="button">预览归属变更</button>
+            <button id="directory-apply" type="button" disabled>确认保存归属</button>
+          </div>
+          <ul id="directory-diff" translate="no"></ul>
+          <p id="directory-status" class="muted" role="status" translate="no"></p>
+          <div class="form-grid">
+            <label>关系视图<select id="directory-layer">
+              <option value="placements">已确认的服务归属</option>
+              <option value="dependencies">合成业务依赖</option>
+              <option value="observations">有证据的交接</option>
+            </select></label>
+            <label>筛选登记节点<select id="directory-filter" translate="no"></select></label>
+          </div>
+          <p id="directory-legend" class="muted" translate="no"></p>
+          <div class="table-scroll"><table>
+            <thead><tr><th>起点</th><th>关系</th><th>终点</th><th>来源引用</th></tr></thead>
+            <tbody id="directory-edges" translate="no"></tbody>
+          </table></div>
+          <details id="directory-plan">
+            <summary>部署差异预检</summary>
+            <p class="muted">仅上传已批准的脱敏画像。预检不会发布变更。</p>
+            <div class="form-grid">
+              <label>画像请求文件<input type="file" id="directory-profile" accept=".json,application/json"></label>
+              <button type="button" id="directory-check">检查位置与容量</button>
+            </div>
+            <p id="directory-report" role="status" translate="no"></p>
+            <ul id="directory-gaps" translate="no"></ul>
+            <div class="table-scroll"><table>
+              <thead><tr><th>操作</th><th>安全区标识</th><th>计划服务实例</th><th>起点</th><th>终点</th></tr></thead>
+              <tbody id="directory-changes" translate="no"></tbody>
+            </table></div>
+          </details>
+        </details>
         <details class="panel fleet-panel" id="fleet-panel">
           <summary>批量接入设备 <span>分设备加密 · 最多 20 台</span></summary>
           <p id="fleet-unavailable" class="muted">需要通过独立控制中心的 HTTPS 入口使用批量接入。</p>
@@ -679,6 +826,7 @@
                 <label class="filter-label">业务时区<select id="scenario-zone"><option value="UTC">UTC</option><option value="Asia/Shanghai">上海</option><option value="Europe/Berlin">柏林</option><option value="America/New_York">纽约</option></select></label>
                 <label class="filter-label">预生成天数<input type="number" id="scenario-days" min="1" max="14" value="7" required></label>
                 <label class="filter-label">SSH 快照间隔（分钟）<input type="number" id="scenario-interval" min="2" max="15" value="5" required></label>
+                <label class="filter-label">停业日（当地日期，逗号分隔）<input type="text" id="scenario-closed-dates" maxlength="768" autocomplete="off" placeholder="YYYY-MM-DD, YYYY-MM-DD"></label>
                 <fieldset id="scenario-workdays"><legend>工作日</legend>
                   <label><input value="mon" type="checkbox" checked>周一</label>
                   <label><input value="tue" type="checkbox" checked>周二</label>

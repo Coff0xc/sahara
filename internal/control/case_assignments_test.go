@@ -119,9 +119,29 @@ func TestCaseQueueLifecycleAndRoleChecks(t *testing.T) {
 	list(admin, "?owner=test-analyst", 1)
 	send(analyst, input("close", 4, ""), 200)
 	list(admin, "?status=closed", 1)
+	var desk struct {
+		Watch []watchCase `json:"watch"`
+	}
+	page := f.request(t, "GET", "/api/v1/overview", admin, nil)
+	if err := json.Unmarshal(page.Body.Bytes(), &desk); err != nil || len(desk.Watch) != 1 || desk.Watch[0].ID == record.ID || desk.Watch[0].Event == "" {
+		t.Fatal("closed case still in shift queue or anchor missing", desk, err)
+	}
 	send(admin, input("release", 5, ""), 409)
 	send(admin, input("reopen", 5, ""), 200)
 	list(admin, "?scope=unassigned", 2)
+	page = f.request(t, "GET", "/api/v1/overview", admin, nil)
+	if err := json.Unmarshal(page.Body.Bytes(), &desk); err != nil || len(desk.Watch) != 2 {
+		t.Fatal("reopened case missing", err, desk)
+	}
+	found := false
+	for _, c := range desk.Watch {
+		if c.ID == record.ID && c.LastAction == "reopen" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("missing previous assignment action", desk.Watch)
+	}
 	if send(analyst, claim, 200) != receipt {
 		t.Fatal("late receipt changed")
 	}

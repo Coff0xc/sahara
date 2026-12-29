@@ -28,6 +28,12 @@ func runPilot(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		_, err := fmt.Fprintln(stdout, pilotUsage)
 		return err
 	}
+	if len(args) > 0 && args[0] == "drill" {
+		return runPilotDrill(ctx, args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "measure" {
+		return runPilotMeasure(ctx, args[1:], stdout, stderr)
+	}
 	c, err := parsePilot(args)
 	if err != nil {
 		return err
@@ -143,7 +149,12 @@ func runPilot(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		if report.Status == "observations_within_budget" && time.Now().Unix() < p.End() {
 			return pilot.ErrWindow
 		}
-		if err := json.NewEncoder(stdout).Encode(report); err != nil {
+		if c.readable {
+			_, err = io.WriteString(stdout, report.Readable())
+		} else {
+			err = json.NewEncoder(stdout).Encode(report)
+		}
+		if err != nil {
 			return err
 		}
 		if c.strict && report.Status != "observations_within_budget" {
@@ -175,7 +186,7 @@ func pilotPrivate(path string) (ed25519.PrivateKey, error) {
 }
 
 func (c *pilotOptions) paths() error {
-	for _, path := range []*string{&c.signing, &c.trust, &c.spec, &c.ledger, &c.receipts} {
+	for _, path := range []*string{&c.signing, &c.trust, &c.spec, &c.ledger, &c.receipts, &c.metrics} {
 		if *path == "" {
 			continue
 		}
@@ -209,7 +220,7 @@ func (c *pilotOptions) paths() error {
 		if a == "" {
 			continue
 		}
-		for _, b := range []string{c.signing, c.trust, c.spec, c.profile, c.site} {
+		for _, b := range []string{c.signing, c.trust, c.spec, c.profile, c.site, c.metrics} {
 			if b == "" {
 				continue
 			}
@@ -362,7 +373,14 @@ func (c pilotOptions) dayUnchanged(p pilot.Plan, d pilot.Day, witness []byte) bo
 }
 
 func (c pilotOptions) seal(ctx context.Context, p pilot.Plan, key ed25519.PrivateKey, d pilot.Day, out io.Writer) error {
-	data, err := pilot.Witness(p, c.pin, d, key)
+	var metrics *pilot.Measurements
+	if c.metrics != "" {
+		raw, err := readUpdateFile(c.metrics, 16<<10)
+		if err != nil || !decodeFleetJSON(raw, &metrics) || metrics == nil {
+			return pilot.ErrPolicy
+		}
+	}
+	data, err := pilot.WitnessWithMetrics(p, c.pin, d, key, metrics)
 	if err != nil {
 		return err
 	}

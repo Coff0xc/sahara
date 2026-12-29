@@ -64,8 +64,12 @@ func Sources(ctx context.Context, dir, after string, limit int) (SourcePage, err
 		return out, ErrLedger
 	}
 	defer tx.Rollback()
+	extra := ""
+	if hasSupplements(ctx, tx) {
+		extra = " + (SELECT COALESCE(sum(through_seq-first_seq+1),0) FROM supplements WHERE source=sources.id)"
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT id,authorization,cursor,
-        (SELECT COALESCE(sum(accepted),0) FROM batches WHERE source=sources.id),
+        (SELECT COALESCE(sum(accepted),0) FROM batches WHERE source=sources.id)`+extra+`,
         (SELECT count(*) FROM records WHERE source=sources.id)
         FROM sources WHERE id>? ORDER BY id LIMIT ?`, after, limit+1)
 	if err != nil {
@@ -224,6 +228,19 @@ func Lookup(ctx context.Context, dir, source, id string) (Reference, error) {
         WHERE b.source=? AND b.first_seq<=? AND b.through_seq>=?`, source, out.Sequence, out.Sequence).Scan(&r.Authorization, &r.First, &r.Through, &r.Accepted, &r.SHA256, &stamp); err != nil {
 		return out, ErrLedger
 	}
+	if hasSupplements(ctx, tx) {
+		var first, through int64
+		var digest, when string
+		err := tx.QueryRowContext(ctx, "SELECT first_seq,through_seq,digest,accepted_at FROM supplements WHERE source=? AND ? BETWEEN first_seq AND through_seq AND parent_digest=?", source, out.Sequence, r.SHA256).Scan(&first, &through, &digest, &when)
+		if err == nil {
+			if first < r.First || through > r.Through || through-first >= maxRecords {
+				return out, ErrLedger
+			}
+			r.Parent, r.First, r.Through, r.Accepted, r.SHA256, stamp = r.SHA256, first, through, int(through-first+1), digest, when
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return out, ErrLedger
+		}
+	}
 	r.AcceptedAt, err = time.Parse(time.RFC3339Nano, stamp)
 	if err != nil {
 		return out, ErrLedger
@@ -237,8 +254,8 @@ func Lookup(ctx context.Context, dir, source, id string) (Reference, error) {
 		r.Verification = "retained_digest_verified"
 	} else {
 		var retained int
-		if tx.QueryRowContext(ctx, "SELECT count(*) FROM retired_records WHERE source=? AND sequence BETWEEN ? AND ?", r.Source, r.First, r.Through).Scan(&r.Pruned) != nil ||
-			tx.QueryRowContext(ctx, "SELECT count(*) FROM records WHERE source=? AND sequence BETWEEN ? AND ?", r.Source, r.First, r.Through).Scan(&retained) != nil ||
+		if tx.QueryRowContext(ctx, "SELECT count(*) FROM retired_records WHERE "+receiptScope(ctx, tx, "retired_records", r), r.Source, r.First, r.Through).Scan(&r.Pruned) != nil ||
+			tx.QueryRowContext(ctx, "SELECT count(*) FROM records WHERE "+receiptScope(ctx, tx, "records", r), r.Source, r.First, r.Through).Scan(&retained) != nil ||
 			r.Pruned != r.Accepted || retained != 0 {
 			return out, ErrLedger
 		}

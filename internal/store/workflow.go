@@ -52,6 +52,27 @@ func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflo
 }
 
 func workflowTasks(ctx context.Context, tx *sql.Tx, session string, detail bool) ([]workflow.Task, error) {
+	data, err := readWorkflowRows(ctx, tx, session, detail, false)
+	if err != nil {
+		return nil, err
+	}
+	return workflow.Build(data.events, data.edges, data.missing), nil
+}
+
+// These are temporary inputs to the shared graph interpreter. Only the
+// requested investigation uses evidence detail. List reads do not join the
+// sealed evidence table or retrieve response bodies.
+type workflowRows struct {
+	events  []workflow.Event
+	edges   []workflow.Edge
+	missing map[string]bool
+}
+
+const timelineReplyVersion = `CASE WHEN json_valid(e.response) THEN
+ CASE COALESCE(json_type(e.response,'$.scenario_version'),'null')
+ WHEN 'text' THEN json_extract(e.response,'$.scenario_version') WHEN 'null' THEN '' END END`
+
+func readWorkflowRows(ctx context.Context, tx *sql.Tx, session string, detail, list bool) (*workflowRows, error) {
 	// The result is ordered by creation time. Without the partial index
 	// SQLite can prefer walking the complete chronological event index.
 	from := "FROM events e INDEXED BY events_workflow_candidates"
@@ -69,12 +90,19 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string, detail bool)
 	enrichment := `0,0`
 	detailFields := `'',''`
 	joins := ""
-	if detail {
+	replyColumn := "e.response"
+	if detail || list {
 		enrichment = `s.steps,(SELECT count(*) FROM events r WHERE r.session_id=s.id)`
+	}
+	if list {
+		replyColumn = timelineReplyVersion
+		detailFields = `'',COALESCE(r.decision,'')`
+		joins = " LEFT JOIN event_risk r ON r.event_id=e.id "
+	} else if detail {
 		detailFields = `COALESCE(v.node_id,''),COALESCE(r.decision,'')`
 		joins = " LEFT JOIN event_evidence v ON v.event_id=e.id LEFT JOIN event_risk r ON r.event_id=e.id "
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT e.id,e.session_id,s.transport,e.seq,e.created,e.target,e.signals,e.response,`+enrichment+`,
+	rows, err := tx.QueryContext(ctx, `SELECT e.id,e.session_id,s.transport,e.seq,e.created,e.target,e.signals,`+replyColumn+","+enrichment+`,
         COALESCE((SELECT json_group_array(a.id) FROM alerts a WHERE a.session_id=s.id AND a.created=e.created),'[]'),
         s.sensor_id,`+detailFields+" "+from+` JOIN sessions s ON s.id=e.session_id `+joins+`
  WHERE (`+qualifiedWorkflowPredicate(workflowEvidenceCandidates, "e.")+`)
@@ -89,10 +117,14 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string, detail bool)
 	defer rows.Close()
 	events := []workflow.Event{}
 	missing := map[string]bool{}
+	var event workflow.Event
+	var signals, alerts, riskJSON string
+	var response sql.NullString
+	var steps, retained int
 	for rows.Next() {
-		event := workflow.Event{EvidenceSource: "event"}
-		var signals, response, alerts, riskJSON string
-		var steps, retained int
+		// Reuse the Scan destinations. Reset the entire event first so JSON
+		// decoding cannot overwrite slices owned by an earlier row.
+		event = workflow.Event{EvidenceSource: "event"}
 		if err := rows.Scan(&event.ID, &event.Session, &event.Protocol, &event.Sequence, &event.Received, &event.Action,
 			&signals, &response, &steps, &retained, &alerts, &event.Sensor, &event.Node, &riskJSON); err != nil {
 			return nil, err
@@ -115,16 +147,22 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string, detail bool)
 		if risk != nil {
 			event.RiskLevel, event.RiskVersion = risk.Level, risk.Version
 		}
-		var reply model.Reply
-		if json.Unmarshal([]byte(response), &reply) == nil {
-			event.Failure = workflowFailure(reply)
-			event.ScenarioVersion = reply.ScenarioVersion
-			if object, found := job.ReadObject(reply.Body); found && object.Business != nil {
-				event.Business = &workflow.BusinessFact{Revision: object.Revision, View: *object.Business}
+		validReply := response.Valid
+		if list {
+			event.ScenarioVersion = response.String
+		} else {
+			var reply model.Reply
+			validReply = json.Unmarshal([]byte(response.String), &reply) == nil
+			if validReply {
+				event.Failure = workflowFailure(reply)
+				event.ScenarioVersion = reply.ScenarioVersion
+				if object, found := job.ReadObject(reply.Body); found && object.Business != nil {
+					event.Business = &workflow.BusinessFact{Revision: object.Revision, View: *object.Business}
+				}
 			}
-			if event.ScenarioVersion == "" && (job.Target(event.Action) || event.Action == job.Receipt) {
-				event.ScenarioVersion = "job-v1"
-			}
+		}
+		if validReply && event.ScenarioVersion == "" && (job.Target(event.Action) || event.Action == job.Receipt) {
+			event.ScenarioVersion = "job-v1"
 		}
 		switch {
 		case slices.Contains(event.Signals, "handoff_revoked"):
@@ -146,7 +184,7 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string, detail bool)
 		return nil, err
 	}
 	if len(events) == 0 {
-		return workflow.Build(nil, nil, nil), nil
+		return &workflowRows{}, nil
 	}
 	candidateSessions, err := json.Marshal(slices.Collect(maps.Keys(missing)))
 	if err != nil {
@@ -218,7 +256,7 @@ func workflowTasks(ctx context.Context, tx *sql.Tx, session string, detail bool)
 	if err := links.Err(); err != nil {
 		return nil, err
 	}
-	return workflow.Build(events, edges, missing), nil
+	return &workflowRows{events: events, edges: edges, missing: missing}, nil
 }
 
 func qualifiedWorkflowPredicate(predicate, alias string) string {

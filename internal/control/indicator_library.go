@@ -349,7 +349,7 @@ func (s *Server) collectIndicators(ctx context.Context, st libraryState, now tim
 			if s.library.state.Load().Version != st.Version {
 				return rev, stats, "changed"
 			}
-			allowed, err := s.reserveModel(ctx)
+			allowed, err := s.reserveModel(ctx, 0, 0)
 			if err != nil || !allowed {
 				return rev, stats, "model_unavailable"
 			}

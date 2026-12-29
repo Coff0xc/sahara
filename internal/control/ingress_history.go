@@ -45,7 +45,7 @@ func (s *Server) commitIngress() {
 	if len(m.receipts) == 0 {
 		return
 	}
-	until := time.Now().UnixNano()
+	until := m.now().UnixNano()
 	payload := make([]byte, 0, len(m.receipts)*9)
 	for _, r := range m.receipts {
 		if r.at < m.since {
@@ -59,7 +59,7 @@ func (s *Server) commitIngress() {
 	defer cancel()
 	if err := s.Store.AppendIngress(ctx, m.since, until, payload, s.Config.RetentionDays); err != nil {
 		m.writeFailures++
-		m.lastAttempt = time.Now().Add(5 * time.Second).UnixNano()
+		m.lastAttempt = m.now().Add(5 * time.Second).UnixNano()
 		return
 	}
 	m.since = until

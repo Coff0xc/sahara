@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/analytics"
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/delivery"
 	"github.com/Coff0xc/sahara/internal/engine"
@@ -41,6 +42,7 @@ type heartbeatInput struct {
 func (value *Server) interact(writer http.ResponseWriter, request *http.Request) {
 	var observation model.Observation
 	receipt := ingressReceipt{state: refusedIngress}
+	started := time.Now()
 	defer func() {
 		if value.telemetryMeter.record(receipt) {
 			value.tryFlushIngress()
@@ -149,6 +151,9 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		}
 		return
 	}
+	concurrent := value.flow.reading.Load() > 0
+	late := observedAt > 0 && float64(started.UnixNano())/1e9-observedAt >= analytics.LateSeconds
+	defer func() { value.flow.record(receipt, late, concurrent, time.Since(started)) }()
 	selected := value.Engine
 	if registered {
 		selected = &engine.Engine{Store: value.Store, MaxEvents: value.Config.MaxEvents, NodeID: identity.ID, HandoffFailure: value.workflowHandoffFailure,

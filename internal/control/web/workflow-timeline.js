@@ -2,6 +2,8 @@
 
 const timelineLabels = {
   en: {
+    replayChanged: "Evidence changed. Reload the task.",
+    changed: "The task list has changed. Reload to start at the first page.",
     title: "Task timeline", heading: "Investigation tasks", description: "Trace protocol handoffs and evidence provenance.",
     stage: "Stage", risk: "Permission risk", version: "Scenario version", gap: "Evidence gaps",
     all: "All", any: "Any gap", none: "No recorded gaps", prev: "Previous page", next: "Next page", back: "Back to tasks", clearFilters: "Clear filters", shown: "Tasks on this page", refresh: "Refresh", footer: "Retained evidence only · Times in UTC",
@@ -37,6 +39,8 @@ const timelineLabels = {
     review_reference_unavailable: "Reference unavailable", eligibility_unknown: "Eligibility unknown", showSession: "View task timeline",
   },
   zh: {
+    replayChanged: "证据已变化，请重新读取任务。",
+    changed: "任务清单已变化。请重新读取，从第一页开始查看。",
     title: "任务时间线", heading: "调查任务", description: "查看跨协议交接与证据出处。",
     stage: "阶段", risk: "权限风险", version: "场景版本", gap: "证据缺口",
     all: "全部", any: "存在缺口", none: "未记录缺口", prev: "上一页", next: "下一页", back: "返回任务列表", clearFilters: "清除筛选", shown: "本页任务", refresh: "刷新", footer: "仅显示留存证据 · 时间统一为 UTC",
@@ -72,7 +76,7 @@ const timelineLabels = {
   },
 };
 const timelineStages = ["display", "attempt", "admission", "use", "selection", "revision", "issuance", "redemption", "receipt", "handoff", "denial", "timeout", "stop", "alert"];
-const timeline = { language: navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en", generation: 0, offset: 0, session: "", index: null, detail: null, status: "idle" };
+const timeline = { language: navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en", generation: 0, offset: 0, cursor: "", session: "", index: null, detail: null, status: "idle" };
 
 function workflowText(key) { return timelineLabels[timeline.language][key] || key; }
 function workflowTime(seconds) {
@@ -123,6 +127,7 @@ function clearWorkflowTimeline() {
   timeline.index = null;
   timeline.detail = null;
   timeline.offset = 0;
+  timeline.cursor = "";
   timeline.status = "idle";
   $("workflow-version").replaceChildren(new Option(workflowText("all"), ""));
   $("workflow-stage").value = $("workflow-risk").value = $("workflow-gap").value = "";
@@ -147,6 +152,7 @@ async function openWorkflowTimeline(session = "") {
       timeline.detail = analysis;
     } else {
       const query = new URLSearchParams({offset: timeline.offset});
+      if (timeline.cursor) query.set("cursor", timeline.cursor);
       for (const name of ["stage", "risk", "version", "gap"]) {
         const value = $(`workflow-${name}`).value;
         if (value) query.set(name, value);
@@ -170,14 +176,18 @@ async function openWorkflowTimeline(session = "") {
   } catch (error) {
     if (!current()) return;
     if (error.status === 401) clearWorkflowTimeline();
-    timeline.status = error.status === 401 ? "unauthorized" : "failure";
+    if (!session && error.status === 409) {
+      timeline.cursor = "";
+      timeline.offset = 0;
+      timeline.status = "changed";
+    } else timeline.status = error.status === 401 ? "unauthorized" : "failure";
     renderWorkflowTimeline();
   }
 }
 
 function renderWorkflowTimeline() {
   $("workflow-status").textContent = workflowText(timeline.status);
-  $("workflow-reload").hidden = !["idle", "failure", "unauthorized"].includes(timeline.status);
+  $("workflow-reload").hidden = !["idle", "failure", "unauthorized", "changed", "replayChanged"].includes(timeline.status);
   $("workflow-filters").hidden = !!timeline.session || !["", "loading"].includes(timeline.status);
   $("workflow-index").replaceChildren();
   $("workflow-trace").replaceChildren();
@@ -210,6 +220,7 @@ function renderWorkflowTimeline() {
     }
   }
   if (timeline.detail) renderWorkflowTrace(timeline.detail);
+  if (typeof workflowReplay !== "undefined") workflowReplay.render(timeline.detail);
 }
 
 function workflowTimestamp(seconds) {
@@ -282,6 +293,14 @@ function renderWorkflowTrace(analysis) {
         // The state comes from the captured snapshot. Eligibility was
         // evaluated at observation, never inferred from the viewer's clock.
         const order = view.record?.maintenance;
+        const purchase=view.record?.purchase;
+        if(purchase&&purchase.revision===revision){
+          const t=(zh,en)=>timeline.language==="zh"?zh:en;
+          metadata.append(node("small",[purchase.number,purchase.warehouse,
+            t("预算预留 ","Budget reserved ")+purchase.reserved_cny+" / "+purchase.budget_cny+" CNY",
+            t("已分配 ","Allocated ")+purchase.allocated_units+" / "+purchase.units,
+            t("预计复核结果 ","Expected review ")+t(({ready:"可复核",withdrawn:"已撤回",closed:"已关闭",on_hold:"暂缓"})[purchase.review]||purchase.review,purchase.review)].join(" · ")));
+        }
         if (order && typeof view.preview_allowed === "boolean") {
           metadata.append(node("small", workflowText(view.preview_allowed ? "reviewEligible" : "reviewIneligible")));
           const cutoff = Date.parse(order.preview_until);
@@ -345,6 +364,7 @@ function renderWorkflowTrace(analysis) {
 async function refreshWorkflowTimeline() { await openWorkflowTimeline(timeline.session); }
 for (const name of ["stage", "risk", "version", "gap"]) $(`workflow-${name}`).addEventListener("change", () => {
   timeline.offset = 0;
+  timeline.cursor = "";
   openWorkflowTimeline();
 });
 $("workflow-filters").addEventListener("submit", event => event.preventDefault());
@@ -352,8 +372,18 @@ $("workflow-language").addEventListener("change", event => {
   timeline.language = event.currentTarget.value;
   workflowLocale();
 });
-$("workflow-prev").addEventListener("click", () => { timeline.offset = Math.max(0, timeline.offset - 20); openWorkflowTimeline(); });
-$("workflow-next").addEventListener("click", () => { timeline.offset += 20; openWorkflowTimeline(); });
+$("workflow-prev").addEventListener("click", () => {
+  if (!timeline.index || !timeline.offset) return;
+  timeline.cursor = timeline.index.previous_cursor || "";
+  timeline.offset = Math.max(0, timeline.offset - 20);
+  openWorkflowTimeline();
+});
+$("workflow-next").addEventListener("click", () => {
+  if (!timeline.index?.has_more) return;
+  timeline.cursor = timeline.index.next_cursor || "";
+  timeline.offset += 20;
+  openWorkflowTimeline();
+});
 $("workflow-back").addEventListener("click", async () => {
   const selected = timeline.session;
   await openWorkflowTimeline();
@@ -364,6 +394,7 @@ $("workflow-back").addEventListener("click", async () => {
 $("workflow-clear-filters").addEventListener("click", () => {
   for (const name of ["stage", "risk", "version", "gap"]) $(`workflow-${name}`).value = "";
   timeline.offset = 0;
+  timeline.cursor = "";
   $("workflow-stage").focus();
   openWorkflowTimeline();
 });

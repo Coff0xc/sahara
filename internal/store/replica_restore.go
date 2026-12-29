@@ -78,6 +78,9 @@ func MaterializeReplica(ctx context.Context, source, destination, key string) er
 			return err
 		}
 	}
+	if err = restoreManagementSchema(ctx, tx); err != nil {
+		return err
+	}
 	tables, err := mirrorTables(ctx, tx)
 	if err != nil {
 		return err

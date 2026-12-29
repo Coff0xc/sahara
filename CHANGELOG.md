@@ -7,6 +7,11 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ## [Unreleased]
 
+- Added an opt-in, site-bound inventory with explicit zones and exposure, previewed placement changes, separate reviewer and publisher roles, and recoverable canary releases.
+- Added scoped retention holds, verified summary windows, regional health views, and offline exercises for event replay, lifecycle receipts and disconnection.
+- Added an offline site scope check for three deployment modes. Synthetic reports never authorize field collection.
+- Separated ingress ledger setup and flush attempts in control metrics. Swarm and rule changes now persist with local update receipts and replica recovery.
+
 ### v3.0.0 development
 
 - Export a versioned redacted ECS feed with durable cursors, task provenance and retention gaps.

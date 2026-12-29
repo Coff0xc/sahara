@@ -15,6 +15,7 @@ type accessReport struct {
 	Status    string                 `json:"status"`
 	Reason    string                 `json:"reason,omitempty"`
 	Groups    map[string]accessGroup `json:"groups"`
+	Recovery  *recoveryReport        `json:"recovery,omitempty"`
 }
 type accessGroup struct {
 	Status      string         `json:"status"`
@@ -67,6 +68,33 @@ func (r accessReport) write(w io.Writer) error {
 		}
 		if _, err := fmt.Fprintln(w, line); err != nil {
 			return err
+		}
+	}
+	if d := r.Recovery; d != nil {
+		for _, part := range []struct {
+			name  string
+			delta recoveryDelta
+		}{{"留存事件 / Retained events", d.Events}, {"中心已入库事件（按入库序号） / Center commits by offset", d.Committed}, {"设备代次 / Node generations", d.Nodes}, {"未结案件 / Open cases", d.OpenCases}, {"策略记录 / Policies", d.Policies}} {
+			v := part.delta
+			if _, err := fmt.Fprintf(w, "%s  仅原站 / Current only %d  仅副本 / Restored only %d  同编号变化 / Changed %d  共有 / Shared %d\n", part.name, v.CurrentOnly, v.RestoredOnly, v.Changed, v.Compared); err != nil {
+				return err
+			}
+		}
+		if gap := d.Committed.Gap; gap != nil {
+			if _, err := fmt.Fprintf(w, "中心连续缺失最大数 / Longest missing commit run %d  最大跨度 / Max span %d ms  缺少入库依据（原站 / 副本） / Unverified current / restored %d / %d\n", gap.MaxConsecutive, gap.MaxSpanMS, d.UnverifiedCurrent, d.UnverifiedRestored); err != nil {
+				return err
+			}
+			if _, err := fmt.Fprintf(w, "仅原站且时间不晚于备份 / Historical current only %d  仍待解释的事件行 / Unexplained event rows %d  对账 / Comparison %d ms\n", d.Events.HistoricalOnly, d.Unexplained, d.Elapsed); err != nil {
+				return err
+			}
+			if _, err := fmt.Fprintln(w, "中心入库依据为请求指纹及交互序号。未核验客户端签收。 / Client receipts not assessed."); err != nil {
+				return err
+			}
+		}
+		if d.Events.First != nil {
+			if _, err := fmt.Fprintf(w, "仅原站留存事件范围 / Current-only range  %s → %s\n", time.Unix(int64(*d.Events.First), 0).UTC().Format(time.RFC3339), time.Unix(int64(*d.Events.Last), 0).UTC().Format(time.RFC3339)); err != nil {
+				return err
+			}
 		}
 	}
 	_, err := fmt.Fprintln(w, "只比较所给参照与隔离副本。须独立确认当前站点为最新权威来源，核对完成前保持隔离。")

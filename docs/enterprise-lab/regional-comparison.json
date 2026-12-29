@@ -1,0 +1,85 @@
+{
+  "builds": {
+    "a": {
+      "sahara-darwin-amd64": "3404db0cb721983acbc76a5e246044f48ab77cb25cc9ccc5348c42f3358d6b66",
+      "sahara-darwin-arm64": "69b084bcb9c48ef6c4890455df1ca414976a2196c8534b9c47f4054e89475646",
+      "sahara-guest-linux-amd64": "fe57011a35490f607bf81ce5316ab514135e2bc0e8e6fbe9d6a93732609affc0",
+      "sahara-hivm-linux-amd64": "9f5259b8111ff1ef1ee27c95a8bee6af8f0315c75847715d68f32905fe3267e2",
+      "sahara-linux-amd64": "13ac82b3e27c29496da6325850735bed32561056f9eca7344b99e76ca59c9b7b",
+      "sahara-linux-arm64": "7a064cd4c27540f4afe0dc5c10440396be8cc6d91985a76bf955d597fe4b5bf3",
+      "sahara-windows-amd64.exe": "76d89eb447145a975f153f5f0a55a776a12b10a8e5d584fab9db023b7250db79",
+      "sahara-windows-arm64.exe": "73e2966bbe227d2c9f745a7f9019f0a8be652680a18e0abc1724a58a05f82f28"
+    },
+    "b": {
+      "sahara-darwin-amd64": "3404db0cb721983acbc76a5e246044f48ab77cb25cc9ccc5348c42f3358d6b66",
+      "sahara-darwin-arm64": "69b084bcb9c48ef6c4890455df1ca414976a2196c8534b9c47f4054e89475646",
+      "sahara-guest-linux-amd64": "fe57011a35490f607bf81ce5316ab514135e2bc0e8e6fbe9d6a93732609affc0",
+      "sahara-hivm-linux-amd64": "9f5259b8111ff1ef1ee27c95a8bee6af8f0315c75847715d68f32905fe3267e2",
+      "sahara-linux-amd64": "13ac82b3e27c29496da6325850735bed32561056f9eca7344b99e76ca59c9b7b",
+      "sahara-linux-arm64": "7a064cd4c27540f4afe0dc5c10440396be8cc6d91985a76bf955d597fe4b5bf3",
+      "sahara-windows-amd64.exe": "76d89eb447145a975f153f5f0a55a776a12b10a8e5d584fab9db023b7250db79",
+      "sahara-windows-arm64.exe": "73e2966bbe227d2c9f745a7f9019f0a8be652680a18e0abc1724a58a05f82f28"
+    }
+  },
+  "dispositions": {
+    "exclude": 324,
+    "experiment": 120,
+    "include": 1681
+  },
+  "features": {
+    "automatic_sharing": "not_authorized",
+    "field_collection": "not_authorized",
+    "one_process_sqlite": "preserved",
+    "placement": "named_review_and_publish",
+    "regional_checks": "offline",
+    "regional_failover": "not_verified",
+    "regional_overview": "TRAP_ENTERPRISE_OVERVIEW_DIR",
+    "scope_check": "offline",
+    "scoped_operations": "TRAP_ENTERPRISE_POLICY_FILE",
+    "site_inventory": "TRAP_ENTERPRISE_SITE",
+    "zone_policy": "TRAP_ENTERPRISE_ZONES"
+  },
+  "format": "sahara-development-comparison-v1",
+  "inventory_sha256": "66721f50bfb73ff98804d3a60a71be1131e49a8e08cc9108def4f93381d3f714",
+  "lock_sha256": {
+    "cowrie-requirements.lock": "72546c55668402f0748ddd05861e6a7a1da242175f91c1530467f32cba369ce7",
+    "go.mod": "b497b2b60c3b47ef5bd41e789e421a60c9cfb25db61d68d4c09622333eda3b64",
+    "go.sum": "545f44aeec3c6426f0c56f5daa77923539c12c722793abcd8befacaac75c1113",
+    "requirements.lock": "f9469064b6cb107ff9726be649f8551fcd3ea384bf4439b6993685711b1f3ff6",
+    "uv.lock": "3a3dce780c8a14076a19fa419023602a83e3e215d62c9a406d2b9fcff99967af"
+  },
+  "product": "2.14.0-dev",
+  "release_authorized": false,
+  "rollback": {
+    "sahara-darwin-amd64": "c890eab45958527c57a0c3b7bafb8cd420dd07034acc5efd74eeb15d5ca732a0",
+    "sahara-darwin-arm64": "b87215c969b30f28fb2e6e113d5c7822a088f3e82324b11834bfb97af1ad5cb0",
+    "sahara-linux-amd64": "71eb9b2f93168052ef7defb35bae36bd463eea900b93f5f3b40204a1479695a5",
+    "sahara-linux-arm64": "95e58061cec69ccc55ecf2fc4a20361b7605512b90481c09f13c7d438e9331c5",
+    "sahara-windows-amd64.exe": "cdced36923e3b6f553eb581b7f3f0a3698e28b88f2f6e6ddf749c3c4a3cc4b16",
+    "sahara-windows-arm64.exe": "26d085420ea095b83df542e8390a8f40c4045e050b3762e5934816f3ab5cbf02"
+  },
+  "rollback_source": {
+    "base_commit": "5a5703b58c586907a03e85a19c74c5fb8fd3ec10",
+    "files": 1693,
+    "source_sha256": "be0e484f353da6fb0284af870f3193fe31aff2967e4363ea32f5aa503b1c1fce"
+  },
+  "schema": 23,
+  "signed": false,
+  "source": {
+    "base_commit": "5a5703b58c586907a03e85a19c74c5fb8fd3ec10",
+    "files": 1801,
+    "source_sha256": "b6a9e0fff8a11640dc557a81a8de950762dd9163d5fb9701ebcd6f32f500a538"
+  },
+  "states": {
+    "ignored": 15,
+    "modified": 141,
+    "tracked": 1751,
+    "untracked": 218
+  },
+  "tools": {
+    "go": "go version go1.27.5 windows/amd64",
+    "node": "v24.19.0",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "python": "3.12.10"
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "builds": {
+    "a": {
+      "sahara-darwin-amd64": "74d77ab8fdabc2180fbf5d66ba194cc6c56ce16226145abeec4005359af91348",
+      "sahara-darwin-arm64": "b14a27651b2d124560cbc622d83561a40802ee03f786b9f0c583c7ac69138455",
+      "sahara-guest-linux-amd64": "34d97afd27d46a159ce9290cd5e2dc01254b3fd638cdd8ef1d12624021860f94",
+      "sahara-hivm-linux-amd64": "936056ef6a7c479a09e76b084b7c6b8dacb4259ca3a9db5c771a76643f146074",
+      "sahara-linux-amd64": "ef1418333da7daa4700247dbab0d1fcc8b8d61fae30a1a9e74962f9ceeffa6c3",
+      "sahara-linux-arm64": "16710a2a6f1a3c90b52d5e11c12df4ccdd7c77f604d432d35df49d197be477d8",
+      "sahara-windows-amd64.exe": "02165c91e9ff10d1c44b72ed13db46422fff4345e97e74b4f8bb368d987a147a",
+      "sahara-windows-arm64.exe": "42b72c3f6efc152c89fdcd3012912aa6175975d54960b7a8593d511d7e2bb984"
+    },
+    "b": {
+      "sahara-darwin-amd64": "74d77ab8fdabc2180fbf5d66ba194cc6c56ce16226145abeec4005359af91348",
+      "sahara-darwin-arm64": "b14a27651b2d124560cbc622d83561a40802ee03f786b9f0c583c7ac69138455",
+      "sahara-guest-linux-amd64": "34d97afd27d46a159ce9290cd5e2dc01254b3fd638cdd8ef1d12624021860f94",
+      "sahara-hivm-linux-amd64": "936056ef6a7c479a09e76b084b7c6b8dacb4259ca3a9db5c771a76643f146074",
+      "sahara-linux-amd64": "ef1418333da7daa4700247dbab0d1fcc8b8d61fae30a1a9e74962f9ceeffa6c3",
+      "sahara-linux-arm64": "16710a2a6f1a3c90b52d5e11c12df4ccdd7c77f604d432d35df49d197be477d8",
+      "sahara-windows-amd64.exe": "02165c91e9ff10d1c44b72ed13db46422fff4345e97e74b4f8bb368d987a147a",
+      "sahara-windows-arm64.exe": "42b72c3f6efc152c89fdcd3012912aa6175975d54960b7a8593d511d7e2bb984"
+    }
+  },
+  "dispositions": {
+    "exclude": 351,
+    "experiment": 170,
+    "include": 1879
+  },
+  "features": {
+    "automatic_sharing": "not_authorized",
+    "field_collection": "not_authorized",
+    "one_process_sqlite": "preserved",
+    "regional_failover": "isolated_loopback_only",
+    "scope_check": "offline"
+  },
+  "format": "sahara-development-comparison-v1",
+  "inventory_sha256": "0174de2fe8fe5dd0fdf3b1937f479cb139829a8c53813e56085d3d979f25d541",
+  "lock_sha256": {
+    "cowrie-requirements.lock": "72546c55668402f0748ddd05861e6a7a1da242175f91c1530467f32cba369ce7",
+    "go.mod": "b497b2b60c3b47ef5bd41e789e421a60c9cfb25db61d68d4c09622333eda3b64",
+    "go.sum": "545f44aeec3c6426f0c56f5daa77923539c12c722793abcd8befacaac75c1113",
+    "requirements.lock": "f9469064b6cb107ff9726be649f8551fcd3ea384bf4439b6993685711b1f3ff6",
+    "uv.lock": "3a3dce780c8a14076a19fa419023602a83e3e215d62c9a406d2b9fcff99967af"
+  },
+  "product": "2.14.0-dev",
+  "release_authorized": false,
+  "rollback": {
+    "sahara-darwin-amd64": "2e18aebf945ff2c5510de59a622265df3bd8451f3498413914adb70d3bf20ca0",
+    "sahara-darwin-arm64": "cb2b6155e3acdbe1d2a3d37e042ca1f6bea9229001c65c8050085c813a9614bb",
+    "sahara-linux-amd64": "52e5a0a5971b657a9c494f1d4a57a6cdcb2bb42e73dc909c0b2af42a17377fae",
+    "sahara-linux-arm64": "afbe18160aa5d47dd556fdb4631643c497b3bd8f395abf8ab07b8fd5a762e51a",
+    "sahara-windows-amd64.exe": "b909ae1747cd196d2729390f3cdcf5d21823cdb209efcfdf5123b66b8ae959b6",
+    "sahara-windows-arm64.exe": "6b95c3e1c16fd22adbef86cbd734c90b76d5298a6771c618df9279a64ded48da"
+  },
+  "rollback_source": {
+    "base_commit": "5a5703b58c586907a03e85a19c74c5fb8fd3ec10",
+    "files": 1926,
+    "source_sha256": "0964e8d0ef537e7473e2ddebaecd9f634a39e97f979417609b38d54989ae5a87"
+  },
+  "schema": 23,
+  "signed": false,
+  "source": {
+    "base_commit": "5a5703b58c586907a03e85a19c74c5fb8fd3ec10",
+    "files": 2049,
+    "source_sha256": "2ec38a02ed213736a01d830d5dd28d50678fb6d6896ff2f3e4672ebd13e7b9d5"
+  },
+  "states": {
+    "ignored": 15,
+    "modified": 175,
+    "tracked": 1717,
+    "untracked": 493
+  },
+  "tools": {
+    "go": "go version go1.27.5 windows/amd64",
+    "node": "v24.19.0",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "python": "3.12.10"
+  }
+}

@@ -13,12 +13,15 @@ import (
 )
 
 func runDefenseReview(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	const usage = "usage: sahara defense-review plan|audit|verify|queue|verify-regression"
+	const usage = "usage: sahara defense-review plan|audit|verify|queue|verify-regression|check"
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
 	if args[0] == "queue" {
 		return runReviewQueue(ctx, args[1:], stdout, stderr)
+	}
+	if args[0] == "check" {
+		return runDefenseCheck(ctx, args[1:], stdout, stderr)
 	}
 	flags := flag.NewFlagSet("defense-review "+args[0], flag.ContinueOnError)
 	flags.SetOutput(stderr)

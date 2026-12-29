@@ -107,6 +107,51 @@ func TestPauseDuringConnectionAndBeforeBanner(t *testing.T) {
 	}
 }
 
+func TestFTPIncompleteControlFramesAndPause(t *testing.T) {
+	runtime, db := lureRuntime(t)
+	s, _ := startLures(t, runtime)
+	for _, input := range [][]byte{{telnetIAC}, {telnetIAC, telnetWILL}} {
+		conn := dial(t, s.Addr("ftp"))
+		defer conn.Close()
+		if got := readConnLine(t, conn); !strings.HasPrefix(got, "220 ") {
+			t.Fatal(got)
+		}
+		send(t, conn, string(input))
+		if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+			t.Fatal(err)
+		}
+		expectClosed(t, conn)
+	}
+	unsupported := dial(t, s.Addr("ftp"))
+	defer unsupported.Close()
+	if got := readConnLine(t, unsupported); !strings.HasPrefix(got, "220 ") {
+		t.Fatal(got)
+	}
+	send(t, unsupported, string([]byte{telnetIAC, telnetSB}))
+	expectBytes(t, unsupported, "500 Invalid command line.\r\n")
+	expectClosed(t, unsupported)
+
+	paused := dial(t, s.Addr("ftp"))
+	defer paused.Close()
+	if got := readConnLine(t, paused); !strings.HasPrefix(got, "220 ") {
+		t.Fatal(got)
+	}
+	send(t, paused, string([]byte{telnetIAC, telnetWILL}))
+	if _, _, err := db.ChangePolicy(t.Context(), model.PolicyChange{ExpectedVersion: 2, Mode: "paused", TTLSeconds: 900}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.Synchronize(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// The connection may already be closed by the policy check, or the
+	// final byte may arrive before the parser performs its second check.
+	_, _ = paused.Write([]byte{1})
+	expectClosed(t, paused)
+	if p := s.Stats()["ftp"]; p.Malformed != 3 || p.Rejected != 1 || p.Commands != 0 || p.Recorded+p.Queued+p.RecordErrors != 0 {
+		t.Fatal("control-frame accounting or policy enforcement", p)
+	}
+}
+
 func TestTimeoutAndListenerFailure(t *testing.T) {
 	runtime, _ := lureRuntime(t)
 	s, err := Open(runtime, Bind{Redis: "127.0.0.1:0", FTP: "127.0.0.1:0"})

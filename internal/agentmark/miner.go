@@ -93,9 +93,15 @@ const MaxMatches = 1024
 // reproduce the pattern AFTER the first three examples, without overlapping
 // their training windows. Count only once per source, even across sessions.
 func Mine(events []Observation) (Study, []Match) {
+	return Replay(events, events)
+}
+
+// Replay learns the vocabulary exclusively on training events. The second
+// pass cannot create new patterns or alter the source support counts.
+func Replay(events, evaluation []Observation) (Study, []Match) {
 	var out Study
 	counts := map[string]*support{}
-	walk := func(visit func(string, string, []point, []Step)) {
+	walk := func(events []Observation, visit func(string, string, []point, []Step)) {
 		windows := map[string][]point{}
 		for i, o := range events {
 			if o.Source == "" || o.Node == "" || o.Session == "" {
@@ -144,7 +150,7 @@ func Mine(events []Observation) (Study, []Match) {
 			}
 		}
 	}
-	walk(func(key, link string, span []point, steps []Step) {
+	walk(events, func(key, link string, span []point, steps []Step) {
 		c := counts[key]
 		if c == nil {
 			if len(counts) >= 20000 {
@@ -206,14 +212,14 @@ func Mine(events []Observation) (Study, []Match) {
 	out.Patterns = kept
 	var hits []Match
 	if len(kept) > 0 {
-		walk(func(key, link string, span []point, _ []Step) {
+		walk(evaluation, func(key, link string, span []point, _ []Step) {
 			c := counts[key]
 			if c == nil || !selected[c.pattern.ID] {
 				return
 			}
 			hit := Match{Pattern: c.pattern.ID}
 			for _, pt := range span {
-				hit.Events = append(hit.Events, events[pt.index].ID)
+				hit.Events = append(hit.Events, evaluation[pt.index].ID)
 			}
 			hits = append(hits, hit)
 			if len(hits) > MaxMatches*2 {

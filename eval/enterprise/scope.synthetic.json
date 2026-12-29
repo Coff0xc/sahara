@@ -1,0 +1,186 @@
+{
+  "format": "sahara-site-scope-v1",
+  "source": "synthetic",
+  "tenant_id": "lab-only",
+  "revision": 1,
+  "sites": [
+    {
+      "topology": "appliance",
+      "site_id": "site-1",
+      "region_id": "apac",
+      "owner_region": "apac",
+      "authority_id": "authority-1",
+      "timezone": "Asia/Shanghai",
+      "maintenance": [
+        "23:00",
+        "01:00"
+      ],
+      "approval_ref": "synthetic-1",
+      "expires_at": "2037-01-01T00:00:00Z",
+      "offline_seconds": 86400,
+      "retention_days": 30,
+      "positions": [
+        {
+          "zone_id": "office",
+          "position_id": "synthetic-position-0",
+          "approval_ref": "lab-only",
+          "services": [
+            "purchase"
+          ]
+        }
+      ],
+      "required": [
+        "purchase"
+      ],
+      "optional": [
+        "artifact"
+      ],
+      "claims": [
+        "analyst_time"
+      ],
+      "destinations": [
+        {
+          "receiver_id": "lab-receiver",
+          "region_id": "lab-hq",
+          "fields": [
+            "revision",
+            "health"
+          ],
+          "purpose": "operations",
+          "approval_ref": "lab-only"
+        }
+      ],
+      "owner": "lab-owner",
+      "reviewer": "lab-reviewer",
+      "observer": "lab-observer",
+      "sample_source": "synthetic-tasks",
+      "budget": {
+        "events_per_second": 50,
+        "burst_events": 0,
+        "outage_seconds": 1800,
+        "queue_events": 90000,
+        "recovery_seconds": 1800,
+        "recovery_events_per_second": 100,
+        "measured_event_bytes": 1024,
+        "queue_bytes": 100000000,
+        "rto_seconds": 900,
+        "rpo_seconds": 0
+      }
+    },
+    {
+      "topology": "independent",
+      "site_id": "site-2",
+      "region_id": "eu",
+      "owner_region": "eu",
+      "authority_id": "authority-2",
+      "timezone": "Europe/Paris",
+      "maintenance": [
+        "23:00",
+        "01:00"
+      ],
+      "approval_ref": "synthetic-2",
+      "expires_at": "2037-01-01T00:00:00Z",
+      "offline_seconds": 86400,
+      "retention_days": 30,
+      "positions": [
+        {
+          "zone_id": "office",
+          "position_id": "synthetic-position-1",
+          "approval_ref": "lab-only",
+          "services": [
+            "purchase"
+          ]
+        }
+      ],
+      "required": [
+        "purchase"
+      ],
+      "optional": [
+        "artifact"
+      ],
+      "claims": [
+        "analyst_time"
+      ],
+      "destinations": [
+        {
+          "receiver_id": "lab-receiver",
+          "region_id": "lab-hq",
+          "fields": [
+            "revision",
+            "health"
+          ],
+          "purpose": "operations",
+          "approval_ref": "lab-only"
+        }
+      ],
+      "owner": "lab-owner",
+      "reviewer": "lab-reviewer",
+      "observer": "lab-observer",
+      "sample_source": "synthetic-tasks",
+      "budget": {
+        "events_per_second": 50,
+        "burst_events": 0,
+        "outage_seconds": 1800,
+        "queue_events": 90000,
+        "recovery_seconds": 1800,
+        "recovery_events_per_second": 100,
+        "measured_event_bytes": 1024,
+        "queue_bytes": 100000000,
+        "rto_seconds": 900,
+        "rpo_seconds": 0
+      }
+    },
+    {
+      "topology": "regional_cluster",
+      "site_id": "site-3",
+      "region_id": "na",
+      "owner_region": "na",
+      "authority_id": "authority-3",
+      "timezone": "America/New_York",
+      "maintenance": [
+        "23:00",
+        "01:00"
+      ],
+      "approval_ref": "synthetic-3",
+      "expires_at": "2037-01-01T00:00:00Z",
+      "offline_seconds": 86400,
+      "retention_days": 30,
+      "positions": [
+        {
+          "zone_id": "office",
+          "position_id": "synthetic-position-2",
+          "approval_ref": "lab-only",
+          "services": [
+            "purchase"
+          ]
+        }
+      ],
+      "required": [
+        "purchase"
+      ],
+      "optional": [
+        "artifact"
+      ],
+      "claims": [
+        "analyst_time"
+      ],
+      "destinations": [],
+      "owner": "lab-owner",
+      "reviewer": "lab-reviewer",
+      "observer": "lab-observer",
+      "sample_source": "synthetic-tasks",
+      "budget": {
+        "events_per_second": 50,
+        "burst_events": 0,
+        "outage_seconds": 1800,
+        "queue_events": 90000,
+        "recovery_seconds": 1800,
+        "recovery_events_per_second": 100,
+        "measured_event_bytes": 1024,
+        "queue_bytes": 100000000,
+        "rto_seconds": 900,
+        "rpo_seconds": 0
+      }
+    }
+  ]
+}

@@ -166,7 +166,7 @@ const saharaAssistant=(()=>{
     if(current.messages.length>40)current.messages.splice(0,2);
     draw();
   }
-  async function ask(query){
+  async function ask(query,confirmed=false){
     const text=query.trim();
     if(!state.token||busy||!text||!dlg.open)return;
     if(text.length>600||text.includes(state.token)||/(?:bearer\s+\S+|password\s*[:=]|api[_-]?key\s*[:=]|密码\s*[:：=]|密钥\s*[:：=]|-----BEGIN .*PRIVATE KEY-----)/i.test(text)){
@@ -183,7 +183,7 @@ const saharaAssistant=(()=>{
     busy=true;
     add({user:true,text});
     try{
-      const result=await skills.answer(text,ctx,alive);
+      const result=await skills.answer(text,ctx,alive,confirmed);
       if(alive()){current.context=ctx;add(result);}
     }catch(err){
       if(alive())add({text:err.status===403?t("当前账号没有相应权限。","Not authorized for this operation."):t("未取得可用数据。请核对目标、连接和权限。","No verified result. Check the target, connection and permissions.")});
@@ -194,6 +194,7 @@ const saharaAssistant=(()=>{
   async function navigate(a){
     if(!state.token||busy||!dlg.open||(a.tab&&!operatorTabAllowed(a.tab)))return;
     if(a.kind==="ask")return ask(a.query);
+    if(a.kind==="run-plan")return ask(a.query,a.binding);
     if(a.kind==="follow"){
       current.context.session={id:a.id,protocol:a.protocol};
       return ask(t("分析会话 ","Analyze session ")+a.id);

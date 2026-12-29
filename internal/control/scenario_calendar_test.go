@@ -2,6 +2,7 @@ package control
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +41,7 @@ func TestScenarioCalendarZonesAndSnapshots(t *testing.T) {
 				t.Fatal("time zone", test.zone, i, points)
 			}
 			edited := points[3]
-			if edited.HTTP != edited.MCP || edited.HTTP.Status != "withdrawn" || edited.SSH.Status != "approved" || edited.SSH.Revision+1 != edited.HTTP.Revision || !edited.SSH.Snapshot.Equal(edited.UTC.Add(-4*time.Minute)) {
+			if !reflect.DeepEqual(edited.HTTP, edited.MCP) || edited.HTTP.Status != "withdrawn" || edited.SSH.Status != "approved" || edited.SSH.Revision+1 != edited.HTTP.Revision || !edited.SSH.Snapshot.Equal(edited.UTC.Add(-4*time.Minute)) {
 				t.Fatal("state mismatch", test.zone, i, edited)
 			}
 			projection := scenario.ProjectReview(reply.Spec.Workflow.Enterprise, edited.UTC)
@@ -75,6 +76,41 @@ func TestScenarioCalendarZonesAndSnapshots(t *testing.T) {
 		input.Calendar = &mutated
 		if r := f.request(t, "POST", path, f.admin, map[string]any{"template": input}); r.Code != 422 {
 			t.Fatal("invalid calendar accepted", mutated)
+		}
+	}
+}
+
+func TestScenarioCalendarClosedDates(t *testing.T) {
+	f := newControlFixture(t)
+	input := syntheticScenarioTemplate{
+		Name: "purchase-review", Site: "synthetic", Revision: 1, StartDate: "2027-03-12", Language: "zh-CN",
+		Calendar: &syntheticCalendar{TimeZone: "America/New_York", BusinessDays: []string{"fri", "sat", "sun"},
+			ScheduleDays: 3, SnapshotMinutes: 6, ClosedDates: []string{"2027-03-13"}},
+	}
+	preview := func() int {
+		res := f.request(t, "POST", "/api/v1/scenario-workflow-preview", f.admin, map[string]any{"template": input})
+		if res.Code == 200 {
+			var reply struct {
+				Days []calendarDay `json:"business_calendar"`
+				Spec scenario.Spec `json:"spec"`
+			}
+			if json.Unmarshal(res.Body.Bytes(), &reply) != nil || len(reply.Days) != 3 ||
+				reply.Days[0].Closed || !reply.Days[1].Closed || len(reply.Days[1].Points) != 0 ||
+				reply.Days[2].Closed || len(reply.Days[2].Points) != 6 ||
+				reply.Days[2].Points[2].HTTP.Edition != 43 ||
+				!reflect.DeepEqual(reply.Spec.Workflow.Enterprise.Input.ClosedDates, input.Calendar.ClosedDates) {
+				t.Fatal("closed date missing from preview, spec or edition sequence")
+			}
+		}
+		return res.Code
+	}
+	if status := preview(); status != 200 {
+		t.Fatal(status)
+	}
+	for _, dates := range [][]string{{input.StartDate}, {"2027-03-13", "2027-03-13"}, {"2027-04-11"}} {
+		input.Calendar.ClosedDates = dates
+		if status := preview(); status != 422 {
+			t.Fatalf("closed dates %v: %d", dates, status)
 		}
 	}
 }

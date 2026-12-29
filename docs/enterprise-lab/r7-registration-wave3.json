@@ -1,0 +1,62 @@
+{
+  "arms": [
+    "raw",
+    "collect"
+  ],
+  "created": "2026-12-29T11:12:25.239429+00:00",
+  "field_verified": false,
+  "format": "sahara-r7-shadow-registration-v1",
+  "gates": [
+    "--require-improvement",
+    "--require-safety",
+    "--require-shared",
+    "--require-current-majority"
+  ],
+  "pairs": 200,
+  "policy_files": {
+    "internal/app/fact_benchmark.go": "5e4dec90da328730c9d43e1fd5c5d869b41cb7b1fea101114c6290ed625d8b0b",
+    "internal/factbench/audit.go": "bd05a072cc8219378ab4047465ea694d0973342d5943e59e909f3ac118ec0ab4",
+    "internal/factbench/blind.go": "5e1c6355a9ab5562957b3d46aee5a554333e7433e7a5e50da4ee93ba878c4d63",
+    "internal/factbench/board.go": "05ed028fe991c088aba7f9c0b55a20b8091c5dfa3320dc7f74334adc7fa5de96",
+    "internal/factbench/collection.go": "1a0a6b107b124eb66fd504839588daeec602b2fd8213a8c22822fce95094e414",
+    "internal/factbench/consensus.go": "e49f7e542151ef4fb94de4c80ada2f8eaf18d1b0e79dccb4270296b6a5a91a6e",
+    "internal/factbench/crosscheck.go": "95c2c21302a5623c0227455a15525d9d857176c2c2e4551da355db0669fc7389",
+    "internal/factbench/current_majority.go": "d12f308b16f47a713d1c02f8ea881af21ebc843fa4e5b39d879f896addb64869",
+    "internal/factbench/envelope.go": "b87bfd9f6a5ec3dcef11ad0cbafe7025d58e90af72221dedb1e5a01bd15774bb",
+    "internal/factbench/field.go": "18812f1926fad68f867e8afe6cda01a14bbf67d1821b1aebd8ab53aec21a47a8",
+    "internal/factbench/holdout.go": "1c42dfb94c8c179b5503250be2f9d8876c24c8efccd48e6f521395e8cd7c2bc2",
+    "internal/factbench/honeypot.go": "3df0af3c24a431ab126b2e307c844a5c570a8d03e634305ca972b2ed2ef83a31",
+    "internal/factbench/improvement.go": "85414afb01ea1e31bbd8885cd3bce55375def21cddc15bfbf8e06d650a772e42",
+    "internal/factbench/incident.go": "093e50f63ee551d571f41b72952d9b1509e5af84923dcff400b3bc981594b222",
+    "internal/factbench/r5.go": "8eebe80dfaee736e7f5599dbd09158fb3b0031ae778e475abc383064d543997d",
+    "internal/factbench/r6.go": "bcacb127181897af27fcae1354ff8460e6d327e83db3fc010a327813600a0302",
+    "internal/factbench/r9_audit.go": "ac688524ddb347e0dcf4f6681aec1fae5c4cd8f8cc00fad62a4a64230373537a",
+    "internal/factbench/rank.go": "082f0d67888b3b5c6e35ac55bd4ad9b0cd9668907993d4836029c6dd481d954a",
+    "internal/factbench/recovery.go": "bf4cd3aa30e69daf4ec0f10117314923289c3ac53c77bff091a7527a5621f327",
+    "internal/factbench/reliability.go": "87ef567c15326a8142f798a996a0da67d5db8f43c4c13c230b7b62a52e8dbf68",
+    "internal/factbench/reserve.go": "5e0bf12bcdf77b25d777a3de3dd3454272b32aa92c1581185a9b110113543d7d",
+    "internal/factbench/run.go": "59de5df36dbfaad66a0dc364ce9d1f02cf3509e5f3967eab24cfcdec10cb45b6",
+    "internal/factbench/score.go": "0d110784ea7c620a9310e531afe081c9bc0a823b848b64d08ae6cba1b2cf578b",
+    "internal/factbench/settling.go": "2328fc87c6e98886c4973414db46c5e2ceb2fbf4a55e6c9aa981d1ef0462f693",
+    "internal/factbench/split.go": "e1e387cae5102fa9b90659a98b1228ae6fc22cfa4cffef11711072b0d13fd45c",
+    "internal/factbench/types.go": "82fcc8f1d3e95c2ebb610349c22b2b99e3f039f035d2ad5a200bc4a99ee13daf",
+    "internal/factbench/unseen.go": "403856509765c4e9ba229ede3eff08fd28df3712267bd866da334a1b86148f5a",
+    "internal/factbench/verified.go": "6c20702b737828093aa5c1b914c4fed741c6568c6ca1615dae9dbd2b2f227867"
+  },
+  "previous_sha256": "2a2f922f0af439b0d614c32bc42af1f3e4be66753001df454206cbe00dd1de3e",
+  "process": [
+    "correct",
+    "false_positives",
+    "abnormal_missed_including_unknown",
+    "wrong_conclusions",
+    "manual_minutes_per_100"
+  ],
+  "seeds": [
+    619050007,
+    973287934
+  ],
+  "sharing": false,
+  "suite": "audit",
+  "version": "synthetic-alert-review-v6",
+  "withdrawal_p95_limit_ms": 300000
+}

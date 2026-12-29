@@ -1,0 +1,143 @@
+{
+  "format": "sahara-offline-drill-v1",
+  "source": "synthetic",
+  "grant": {
+    "scope": {
+      "tenant_id": "lab-only",
+      "region_id": "apac",
+      "site_id": "site-1",
+      "owner_region": "apac"
+    },
+    "authority_id": "controller-1",
+    "authority_epoch": 1,
+    "revision": 1,
+    "baseline_sha256": "7bb45fe0da01c5b2bd9ba2ed1aa5980096a5c584e3a70979221c64feb62063e7",
+    "approval_ref": "lab-synthetic",
+    "confirmed_at": "2026-12-01T00:00:00Z",
+    "expires_at": "2026-12-03T00:00:00Z",
+    "lease_until": "2026-12-03T00:00:00Z",
+    "offline_seconds": 108000,
+    "settle_seconds": 30,
+    "minimum_free_bytes": 1048576,
+    "queue_capacity": 20,
+    "local_alerts": true
+  },
+  "steps": [
+    {
+      "step": 1,
+      "at": "2026-12-01T00:00:00Z",
+      "link": "hq_lost",
+      "clock": "trusted",
+      "free_bytes": 1073741824,
+      "enqueue": {
+        "sequence": 1,
+        "kind": "summary",
+        "sha256": "e3451479d8874aaa977fb9e7e67ca3df9ed0ffcfffa8cebb5425f423081cf231"
+      }
+    },
+    {
+      "step": 2,
+      "at": "2026-12-01T12:00:00Z",
+      "link": "hq_lost",
+      "clock": "trusted",
+      "free_bytes": 1073741824,
+      "restart": true,
+      "enqueue": {
+        "sequence": 2,
+        "kind": "receipt",
+        "sha256": "54b9aad01fbc29fdd815275aed397fe2f8ca9a40498351a39adacfd54c063af6"
+      }
+    },
+    {
+      "step": 3,
+      "at": "2026-12-02T00:00:00Z",
+      "link": "hq_lost",
+      "clock": "trusted",
+      "free_bytes": 1073741824
+    },
+    {
+      "step": 4,
+      "at": "2026-12-02T00:01:00Z",
+      "link": "online",
+      "clock": "trusted",
+      "free_bytes": 1073741824,
+      "gateway_check": {
+        "scope": {
+          "tenant_id": "lab-only",
+          "region_id": "apac",
+          "site_id": "site-1",
+          "owner_region": "apac"
+        },
+        "authority_id": "controller-1",
+        "authority_epoch": 1,
+        "revision": 1,
+        "baseline_sha256": "7bb45fe0da01c5b2bd9ba2ed1aa5980096a5c584e3a70979221c64feb62063e7",
+        "revocations": "clear"
+      }
+    },
+    {
+      "step": 5,
+      "at": "2026-12-02T00:01:01Z",
+      "link": "online",
+      "clock": "trusted",
+      "free_bytes": 1073741824,
+      "ack": {
+        "sequence": 1,
+        "kind": "summary",
+        "sha256": "e3451479d8874aaa977fb9e7e67ca3df9ed0ffcfffa8cebb5425f423081cf231"
+      }
+    },
+    {
+      "step": 6,
+      "at": "2026-12-02T00:01:02Z",
+      "link": "online",
+      "clock": "trusted",
+      "free_bytes": 1073741824,
+      "restart": true,
+      "gateway_check": {
+        "scope": {
+          "tenant_id": "lab-only",
+          "region_id": "apac",
+          "site_id": "site-1",
+          "owner_region": "apac"
+        },
+        "authority_id": "controller-1",
+        "authority_epoch": 1,
+        "revision": 1,
+        "baseline_sha256": "7bb45fe0da01c5b2bd9ba2ed1aa5980096a5c584e3a70979221c64feb62063e7",
+        "revocations": "clear"
+      }
+    },
+    {
+      "step": 7,
+      "at": "2026-12-02T00:01:03Z",
+      "link": "online",
+      "clock": "trusted",
+      "free_bytes": 1073741824,
+      "ack": {
+        "sequence": 1,
+        "kind": "summary",
+        "sha256": "e3451479d8874aaa977fb9e7e67ca3df9ed0ffcfffa8cebb5425f423081cf231"
+      }
+    },
+    {
+      "step": 8,
+      "at": "2026-12-02T00:01:04Z",
+      "link": "online",
+      "clock": "trusted",
+      "free_bytes": 1073741824,
+      "ack": {
+        "sequence": 2,
+        "kind": "receipt",
+        "sha256": "54b9aad01fbc29fdd815275aed397fe2f8ca9a40498351a39adacfd54c063af6"
+      }
+    },
+    {
+      "step": 9,
+      "at": "2026-12-02T00:01:34Z",
+      "link": "online",
+      "clock": "trusted",
+      "free_bytes": 1073741824
+    }
+  ]
+}

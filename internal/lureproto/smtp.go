@@ -35,7 +35,7 @@ func (c *session) smtpStage(host string, encrypted bool) (bool, error) {
 	greeted, extended, upgrade := false, false, false
 	authRefused := false
 	enabled := c.server.smtpTLS != nil
-	err := c.textStage(func(line []byte, buffered bool) (string, bool) {
+	err := c.textStage(readFrameLine, func(line []byte, buffered bool) (string, bool) {
 		name, arg, hasArg := bytes.Cut(line, []byte(" "))
 		if len(name) > len("STARTTLS") {
 			return "502 Command not implemented.\r\n", false

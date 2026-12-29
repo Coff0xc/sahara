@@ -10,17 +10,20 @@ import (
 
 // VerifySnapshot validates an offline, read-only ledger without creating it,
 // migrating it, or modifying any adjacent files. The expected table DDL is
-// fixed for both supported versions.
+// fixed for all supported versions.
 func VerifySnapshot(ctx context.Context, db *sql.DB) error {
 	var version int
 	var integrity string
-	if db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version) != nil || (version != Version && version != ledgerVersion) ||
+	if db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version) != nil || version < Version || version > supplementVersion ||
 		db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity) != nil || integrity != "ok" {
 		return ErrLedger
 	}
 	statements := schema
-	if version == ledgerVersion {
+	if version >= ledgerVersion {
 		statements += "\n" + retirementSchema
+	}
+	if version == supplementVersion {
+		statements += "\n" + supplementSchema
 	}
 	expected := map[string]bool{}
 	for _, statement := range strings.Split(statements, ";") {
@@ -62,7 +65,7 @@ func VerifySnapshot(ctx context.Context, db *sql.DB) error {
 			return ErrLedger
 		}
 	}
-	if version == ledgerVersion {
+	if version >= ledgerVersion {
 		var collision int
 		if db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM retired_records r JOIN records e ON r.source=e.source AND (r.sequence=e.sequence OR r.id=e.id))`).Scan(&collision) != nil || collision != 0 {
 			return ErrLedger

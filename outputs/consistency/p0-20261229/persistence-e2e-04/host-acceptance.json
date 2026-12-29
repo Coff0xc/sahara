@@ -1,0 +1,7 @@
+{
+  "scope": "H02-H10",
+  "status": "unverified",
+  "real_guest_started": false,
+  "site_approval": false,
+  "reason": "Local P0 regression covers synthetic state and local recovery only."
+}

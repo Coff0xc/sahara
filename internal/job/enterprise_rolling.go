@@ -1,7 +1,6 @@
 package job
 
 import (
-	"slices"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/world"
@@ -23,11 +22,8 @@ func (e Enterprise) rollingRevision(at time.Time, state *world.WorkflowState) (B
 	if at.Before(first) {
 		return BusinessEvent{}, ""
 	}
-	workday := func(day time.Time) bool {
-		return slices.Contains(e.Input.BusinessDays, [...]string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}[day.Weekday()])
-	}
 	previousWorkday := func(day time.Time) time.Time {
-		for day = day.AddDate(0, 0, -1); !day.Before(first) && !workday(day); day = day.AddDate(0, 0, -1) {
+		for day = day.AddDate(0, 0, -1); !day.Before(first) && !e.Input.workday(day); day = day.AddDate(0, 0, -1) {
 		}
 		return day
 	}
@@ -40,16 +36,11 @@ func (e Enterprise) rollingRevision(at time.Time, state *world.WorkflowState) (B
 		// Count complete weeks at once, then at most six local dates. Use UTC
 		// calendar dates for the count so 23- and 25-hour days count once.
 		offset := calendarDate(day).Sub(calendarDate(first)) / (24 * time.Hour)
-		workdays := int(offset/7) * len(e.Input.BusinessDays)
-		for i := int(offset / 7 * 7); i < int(offset); i++ {
-			if workday(first.AddDate(0, 0, i)) {
-				workdays++
-			}
-		}
+		workdays := e.Input.workdaysSince(first, int(offset))
 		return e.rollingDay(day, int(offset), workdays, latestPrefix, identity, state)
 	}
 	day := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, location)
-	if !workday(day) {
+	if !e.Input.workday(day) {
 		day = previousWorkday(day)
 	}
 	events := dayEvents(day)

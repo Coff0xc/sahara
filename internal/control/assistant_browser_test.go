@@ -14,7 +14,9 @@ func TestAssistantBrowser(t *testing.T) {
 	}
 	f := newControlFixture(t)
 	registeredRuntime(t, f, "http")
-	insertSyntheticSearchEvent(t, f, strings.Repeat("b", 64))
+	for range 23 {
+		insertSyntheticSearchEvent(t, f, strings.Repeat("b", 64))
+	}
 	site := httptest.NewServer(f.server.Handler)
 	defer site.Close()
 	out := os.Getenv("SAHARA_CAPTURE")
@@ -78,6 +80,15 @@ with sync_playwright() as p:
  ask('检索事件','本页核对')
  ask('最近 24 小时高风险 HTTP 事件','http · high')
  ask('分析最新会话，然后追踪它的关联来源','匿名来源引用')
+ pg.fill('#ask-input','检索事件，然后核对节点心跳，然后追踪任务')
+ pg.press('#ask-input','Enter')
+ run=pg.locator('.ask-reply').last.locator('[data-kind="run-plan"]')
+ expect(run).to_be_visible()
+ with pg.expect_response(lambda r:r.url.endswith('/event-search') and r.request.method=='POST') as event:
+  run.click()
+ target=event.value.json()['items'][0]['session_id']
+ pg.wait_for_function("id=>[...document.querySelectorAll('.ask-reply')].at(-1).innerText.includes(id)",arg=target)
+ assert '/api/v1/sessions/'+target+'/analysis' in pg.evaluate("performance.getEntriesByType('resource').map(x=>new URL(x.name).pathname)")
  ask('查看回归测试','防御验证')
  ask('还有多少未分配的案件','未结案件')
  ask('校验审计链','校验通过')
@@ -113,6 +124,16 @@ with sync_playwright() as p:
  pg.click('#ask-new')
  ask('Show open alerts','Open alerts returned')
  ask('Analyze the latest session','sensitive_path')
+ pg.fill('#ask-input','Find HTTP events in the last 24 hours then summarize it')
+ pg.press('#ask-input','Enter')
+ plan=pg.locator('.ask-reply').last.locator('[data-kind="run-plan"]')
+ expect(plan).to_be_visible()
+ with pg.expect_response(lambda r:r.url.endswith('/event-search') and r.request.post_data_json.get('cursor')) as page2:
+  plan.click()
+ assert page2.value.ok and page2.value.request.post_data_json["protocol"]=="http"
+ assert len(page2.value.json()["items"])==3
+ expect(pg.locator('.ask-reply').last).to_contain_text("Investigation summary")
+ expect(pg.locator('.ask-reply').last).to_contain_text("Matches 23")
  pg.click('#ask-library')
  assert pg.evaluate("async()=> (await Promise.all(assistantSkills.available().map(s=>assistantSkills.guide(s.id)))).every(t=>t.length>25&&!/[一-龥]/.test(t))")
  pg.keyboard.press('Escape')

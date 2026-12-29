@@ -108,7 +108,42 @@ func (s SiteSnapshot) Sign(key ed25519.PrivateKey) (SignedSite, error) {
 	return SignedSite{s, hash(msg), hex.EncodeToString(ed25519.Sign(key, msg))}, nil
 }
 
+type SourceCoverage struct {
+	Age        int64     `json:"age_seconds"`
+	Expires    time.Time `json:"trust_expires"`
+	From       time.Time `json:"from"`
+	Until      time.Time `json:"until"`
+	Retained   int64     `json:"stream_retained"`
+	High       int64     `json:"stream_high"`
+	Missing    int64     `json:"stream_missing"`
+	ClockAhead int64     `json:"clock_ahead_seconds"`
+	WindowLag  int64     `json:"window_end_to_signature_seconds"`
+	Records    int64     `json:"window_records"`
+	Timed      int64     `json:"timed_closures"`
+	Untimed    int64     `json:"untimed_closures"`
+}
+
+// Only input positions and a fixed vocabulary cross the API. Neither a
+// registry lookup nor an invalid signature can identify a registered site.
+type SiteDiagnosis struct {
+	Reason       string   `json:"reason"`
+	Entry        int      `json:"entry,omitempty"`
+	ComparedWith int      `json:"compared_with,omitempty"`
+	Fields       []string `json:"fields,omitempty"`
+}
+
+type VerificationTotals struct {
+	At        time.Time `json:"as_of"`
+	Sites     int       `json:"independent_sites"`
+	Stale     int       `json:"stale_operations"`
+	Ahead     int       `json:"ahead_operations"`
+	NoRecords int       `json:"sites_without_window_records"`
+	WithGaps  int       `json:"sites_with_stream_gaps"`
+}
+
 type VerifiedSites struct {
+	Coverage     map[string]SourceCoverage `json:"coverage_by_site"`
+	Verification VerificationTotals        `json:"verification"`
 	SiteRollup
 	Operations map[string]Operations `json:"operations"`
 	Digests    map[string]string     `json:"sha256_by_site"`
@@ -120,44 +155,117 @@ type VerifiedSites struct {
 // stream UUID, so both its signing identity and its declared ancestry must be
 // disjoint from the rest of this comparison.
 func VerifySites(sites []SignedSite, trust Trust, now time.Time) (VerifiedSites, error) {
-	if len(sites) < 2 || len(sites) > 32 {
-		return VerifiedSites{}, ErrRange
+	v, _, err := ReviewSites(sites, trust, now)
+	return v, err
+}
+
+func scopeDifferences(a, b Window) []string {
+	var fields []string
+	for _, pair := range []struct {
+		name string
+		diff bool
+	}{
+		{"from", !a.From.Equal(b.From)}, {"until", !a.Until.Equal(b.Until)},
+		{"timezone", a.Timezone != b.Timezone}, {"bucket", a.Bucket != b.Bucket},
+		{"protocol", a.Protocol != b.Protocol}, {"task_family", a.Task != b.Task}, {"evidence", a.Evidence != b.Evidence},
+	} {
+		if pair.diff {
+			fields = append(fields, pair.name)
+		}
 	}
-	summaries := make([]SiteSummary, 0, len(sites))
-	seen := map[string]bool{}
-	out := VerifiedSites{Operations: map[string]Operations{}, Digests: map[string]string{}, Stale: map[string]bool{}, Tasks: Distribution{}}
+	return fields
+}
+
+// ReviewSites authorizes the entire set before identifying any related
+// files or mismatched reporting fields. Refusal always returns zero totals.
+func ReviewSites(sites []SignedSite, trust Trust, now time.Time) (VerifiedSites, *SiteDiagnosis, error) {
+	if len(sites) < 2 || len(sites) > 32 {
+		return VerifiedSites{}, &SiteDiagnosis{Reason: "source_count"}, ErrRange
+	}
+	unknown := &SiteDiagnosis{Reason: "unverified_source"}
+	expired := false
 	for _, s := range sites {
 		id := s.Summary.Site
 		pin, ok := trust[id]
-		if !ok || !now.Before(pin.Expires) || pin.Lineage == "" || seen[pin.Lineage] || seen[pin.PublicKey] || s.Operations.Generated.After(now.Add(time.Minute)) {
-			return VerifiedSites{}, ErrSiteTrust
+		if !ok || pin.Lineage == "" {
+			return VerifiedSites{}, unknown, ErrSiteTrust
 		}
 		pub, err := hex.DecodeString(pin.PublicKey)
 		if err != nil || len(pub) != ed25519.PublicKeySize || hex.EncodeToString(pub) != pin.PublicKey {
-			return VerifiedSites{}, ErrSiteTrust
+			return VerifiedSites{}, unknown, ErrSiteTrust
 		}
 		msg, err := s.message()
 		if err != nil || hash(msg) != s.Digest {
-			return VerifiedSites{}, ErrSiteTrust
+			return VerifiedSites{}, unknown, ErrSiteTrust
 		}
 		sig, err := hex.DecodeString(s.Signature)
 		if err != nil || hex.EncodeToString(sig) != s.Signature || !ed25519.Verify(pub, msg, sig) {
-			return VerifiedSites{}, ErrSiteTrust
+			return VerifiedSites{}, unknown, ErrSiteTrust
 		}
-		seen[pin.Lineage], seen[pin.PublicKey] = true, true
+		expired = expired || !now.Before(pin.Expires)
+	}
+	if expired {
+		return VerifiedSites{}, &SiteDiagnosis{Reason: "authorization_expired"}, ErrSiteTrust
+	}
+	summaries := make([]SiteSummary, 0, len(sites))
+	streams, ancestry, signers := map[string]int{}, map[string]int{}, map[string]int{}
+	out := VerifiedSites{Coverage: map[string]SourceCoverage{}, Operations: map[string]Operations{}, Digests: map[string]string{}, Stale: map[string]bool{}, Tasks: Distribution{}}
+	out.Verification = VerificationTotals{At: now.UTC(), Sites: len(sites)}
+	for i, s := range sites {
+		id := s.Summary.Site
+		pin := trust[id]
+		if s.Operations.Generated.After(now.Add(time.Minute)) {
+			return VerifiedSites{}, &SiteDiagnosis{Reason: "clock_ahead", Entry: i + 1}, ErrSiteTrust
+		}
+		if first := streams[id]; first > 0 {
+			reason := "same_stream"
+			if sites[first-1].Digest == s.Digest {
+				reason = "duplicate_snapshot"
+			}
+			return VerifiedSites{}, &SiteDiagnosis{Reason: reason, Entry: i + 1, ComparedWith: first}, ErrSiteTrust
+		}
+		if first := ancestry[pin.Lineage]; first > 0 {
+			return VerifiedSites{}, &SiteDiagnosis{Reason: "shared_lineage", Entry: i + 1, ComparedWith: first}, ErrSiteTrust
+		}
+		if first := signers[pin.PublicKey]; first > 0 {
+			return VerifiedSites{}, &SiteDiagnosis{Reason: "shared_signer", Entry: i + 1, ComparedWith: first}, ErrSiteTrust
+		}
+		if fields := scopeDifferences(sites[0].Summary.Window, s.Summary.Window); len(fields) > 0 {
+			return VerifiedSites{}, &SiteDiagnosis{Reason: "incompatible_scope", Entry: i + 1, ComparedWith: 1, Fields: fields}, ErrRange
+		}
+		streams[id], ancestry[pin.Lineage], signers[pin.PublicKey] = i+1, i+1, i+1
 		summaries = append(summaries, s.Summary)
 		out.Operations[id] = s.Operations
 		out.Digests[id] = s.Digest
-		out.Stale[id] = now.Sub(s.Operations.Generated) >= 90*time.Second
+		age := now.Sub(s.Operations.Generated)
+		lag := s.Operations.Generated.Sub(s.Summary.Until)
+		totals := s.Summary.Totals
+		out.Coverage[id] = SourceCoverage{Age: max(0, int64(age/time.Second)), Expires: pin.Expires, From: s.Summary.From, Until: s.Summary.Until,
+			Retained: s.Summary.Retained, High: s.Summary.High, Missing: s.Summary.Missing,
+			ClockAhead: max(0, int64((-age+time.Second-1)/time.Second)), WindowLag: int64(lag / time.Second),
+			Records: totals.Records, Timed: totals.Timed, Untimed: totals.Closures - totals.Timed}
+		out.Stale[id] = age >= 90*time.Second
+		if out.Stale[id] {
+			out.Verification.Stale++
+		}
+		if age < 0 {
+			out.Verification.Ahead++
+		}
+		if s.Summary.Missing > 0 {
+			out.Verification.WithGaps++
+		}
+		if totals.Records == 0 {
+			out.Verification.NoRecords++
+		}
 		for k, v := range s.Tasks {
 			out.Tasks[k] = out.Tasks[k].add(v)
 		}
 	}
 	rollup, err := AggregateSites(summaries)
 	if err != nil {
-		return VerifiedSites{}, err
+		return VerifiedSites{}, &SiteDiagnosis{Reason: "incompatible_totals"}, err
 	}
 	out.SiteRollup = rollup
 	out.Scope = "verified_pinned_streams"
-	return out, nil
+	return out, nil, nil
 }

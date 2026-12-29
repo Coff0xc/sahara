@@ -200,24 +200,43 @@ func (value *Store) ReviewCase(ctx context.Context, id string, input CaseReviewI
 		if err != nil {
 			return err
 		}
+		// Preserve a revision for each active grouped link, including when
+		// unrelated single-event reviews race with a future split.
+		if record.Revision > casework.MaxRevisions/2 {
+			var reserved int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM investigation_case_reviews a
+ WHERE a.case_id=? AND a.operation_id<>? AND json_extract(a.request,'$.source_case') IS NOT NULL
+ AND json_extract(a.receipt,'$.action')='associate'
+ AND NOT EXISTS(SELECT 1 FROM investigation_case_reviews w WHERE w.case_id=a.case_id AND json_extract(w.receipt,'$.withdraws')=a.operation_id)`, id, input.Withdraws).Scan(&reserved); err != nil {
+				return err
+			}
+			if record.Revision+reserved > casework.MaxRevisions {
+				return ErrOperationCapacity
+			}
+		}
 		if err := value.applyCaseReview(ctx, tx, record, input, reviews, &receipt); err != nil {
 			return err
 		}
-		receipt.Revision, receipt.At = record.Revision+1, time.Now().UnixMilli()
-		content, err := json.Marshal(receipt)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO investigation_case_reviews(case_id,operation_id,revision,request,receipt) VALUES(?,?,?,?,?)`,
-			id, input.Operation, receipt.Revision, string(request), string(content)); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE investigation_cases SET revision=? WHERE id=?`, receipt.Revision, id); err != nil {
-			return err
-		}
-		return value.Audit(ctx, tx, "case_"+receipt.Action, map[string]any{"case_id": id, "revision": receipt.Revision, "receipt": receipt})
+		return value.appendCaseReview(ctx, tx, record, input, request, &receipt)
 	})
 	return receipt, err
+}
+
+func (value *Store) appendCaseReview(ctx context.Context, tx *sql.Tx, record casework.Case, input CaseReviewInput, request []byte, receipt *casework.Review) error {
+	id := record.ID
+	receipt.Revision, receipt.At = record.Revision+1, time.Now().UnixMilli()
+	content, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO investigation_case_reviews(case_id,operation_id,revision,request,receipt) VALUES(?,?,?,?,?)`,
+		id, input.Operation, receipt.Revision, string(request), string(content)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE investigation_cases SET revision=? WHERE id=?`, receipt.Revision, id); err != nil {
+		return err
+	}
+	return value.Audit(ctx, tx, "case_"+receipt.Action, map[string]any{"case_id": id, "revision": receipt.Revision, "receipt": receipt})
 }
 
 func activeCaseAssociations(reviews []casework.Review) map[string]string {

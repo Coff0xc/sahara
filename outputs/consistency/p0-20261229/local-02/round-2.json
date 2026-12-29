@@ -1,0 +1,545 @@
+{
+  "scope": "local-synthetic-p0",
+  "round": 2,
+  "started_utc": "2026-12-29T10:12:24.605427Z",
+  "completed_utc": "2026-12-29T10:12:39.3891896Z",
+  "go": "go version go1.27.5 windows/amd64",
+  "top_level": 77,
+  "review_subtests": 12,
+  "results": [
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestArtifactBindingReadinessAndWithdrawal",
+      "result": "pass",
+      "seconds": 0.52
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestArtifactBindingRequiresEligibleBundle",
+      "result": "pass",
+      "seconds": 0.25
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/sensor",
+      "test": "TestArtifactPublicManifest",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/eval/study",
+      "test": "TestAssociationArchivedTruthAndTiming",
+      "result": "pass",
+      "seconds": 0.11
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/store",
+      "test": "TestBindingDependencyIsNotAnObservation",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/scenario",
+      "test": "TestCalendarClosureValidation",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/scenario",
+      "test": "TestCalendarThirtyBusinessDays",
+      "result": "pass",
+      "seconds": 0.04
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/swarm",
+      "test": "TestCatalogSnapshotPinnedPages",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/swarm",
+      "test": "TestCatalogSnapshotSearchAndDetail",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/federation",
+      "test": "TestCrossSiteSummaryReconnectAndRevocation",
+      "result": "pass",
+      "seconds": 0.06
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestDateUnixAndRejectedFormat",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestDirectoryIsolation",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestEnterpriseInventoryBinding",
+      "result": "pass",
+      "seconds": 0.64
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestEnterpriseInventoryHandoffExport",
+      "result": "pass",
+      "seconds": 0.76
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/engine",
+      "test": "TestEnterpriseWorkflowRetainsViewsAcrossProtocols",
+      "result": "pass",
+      "seconds": 5.06
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestFileStateConnectionAndOwner",
+      "result": "pass",
+      "seconds": 0.01
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestFileStateQuotaAndAtomicity",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestFileStateTimeAndRevision",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestFileStateTreeByteBudget",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestFindTypeNameAndRejection",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/workflow",
+      "test": "TestHandoffEvidenceLateArrivalAndWithdrawal",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestIdentityHistoryAndBoundaries",
+      "result": "pass",
+      "seconds": 0.15
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/scenario",
+      "test": "TestIndependentDomainContracts",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/store",
+      "test": "TestInventoryGraphAppliedDependencies",
+      "result": "pass",
+      "seconds": 0.39
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/store",
+      "test": "TestInventoryGraphEvidence",
+      "result": "pass",
+      "seconds": 0.28
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/store",
+      "test": "TestInventoryHandoffHistorySnapshot",
+      "result": "pass",
+      "seconds": 0.3
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/store",
+      "test": "TestInventoryReplicaContinuation",
+      "result": "pass",
+      "seconds": 0.75
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/sensor",
+      "test": "TestMCPReadOnlyCatalogAndEvidence",
+      "result": "pass",
+      "seconds": 0.82
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestNodeClockPersistsAcrossReconnectAndServiceRestart",
+      "result": "pass",
+      "seconds": 0.02
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestNodeClockRefusesInvalidRecord",
+      "result": "pass",
+      "seconds": 0.02
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestNodeClockWallTimeAndUptime",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/federation",
+      "test": "TestOfflineReplayRecovery",
+      "result": "pass",
+      "seconds": 0.32
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/federation",
+      "test": "TestOfflineTimeAndRevocation",
+      "result": "pass",
+      "seconds": 0.37
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/hivm",
+      "test": "TestPoolBudgetIsAggregate",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/hivm",
+      "test": "TestPoolCleansUpPartialLaunchAndInterruptedReservation",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/hivm",
+      "test": "TestPoolQuarantineRecoversOnlyAfterVerifiedDestructionAndEnable",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestPurchaseResourceWithdrawal",
+      "result": "pass",
+      "seconds": 0.55
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/scenario",
+      "test": "TestPurchaseSixCheckpoints",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/swarm",
+      "test": "TestResourceBusinessReferences",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/swarm",
+      "test": "TestResourceCapabilities",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/swarm",
+      "test": "TestResourceCatalogCoverage",
+      "result": "pass",
+      "seconds": 0.01
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/swarm",
+      "test": "TestResourceLanguages",
+      "result": "pass",
+      "seconds": 0.05
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestReviewInputAndScope",
+      "result": "pass",
+      "seconds": 0.08
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestReviewMatrix",
+      "result": "pass",
+      "seconds": 0.32
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestReviewMatrix/case-build-01",
+      "result": "pass",
+      "seconds": 0.01
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestReviewMatrix/case-build-02",
+      "result": "pass",
+      "seconds": 0.01
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestReviewMatrix/case-build-03",
+      "result": "pass",
+      "seconds": 0.05
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestReviewMatrix/case-build-04",
+      "result": "pass",
+      "seconds": 0.04
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestReviewMatrix/case-build-05",
+      "result": "pass",
+      "seconds": 0.04
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestReviewMatrix/case-build-06",
+      "result": "pass",
+      "seconds": 0.02
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestReviewMatrix/case-purchase-01",
+      "result": "pass",
+      "seconds": 0.01
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestReviewMatrix/case-purchase-02",
+      "result": "pass",
+      "seconds": 0.02
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestReviewMatrix/case-purchase-03",
+      "result": "pass",
+      "seconds": 0.04
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestReviewMatrix/case-purchase-04",
+      "result": "pass",
+      "seconds": 0.03
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestReviewMatrix/case-purchase-05",
+      "result": "pass",
+      "seconds": 0.03
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestReviewMatrix/case-purchase-06",
+      "result": "pass",
+      "seconds": 0.01
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/scenario",
+      "test": "TestReviewProjectionHistoryAndAccess",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/scenario",
+      "test": "TestRollingCalendarKeepsItsPrefixAndPlacement",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestScenarioCalendarClosedDates",
+      "result": "pass",
+      "seconds": 0.25
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestScenarioCalendarZonesAndSnapshots",
+      "result": "pass",
+      "seconds": 0.22
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/hivm",
+      "test": "TestScopedReplayDurablyRecordsResultBeforeRemovingStage",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestServiceProjectionPreflight",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestServiceProjectionTransitions",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/engine",
+      "test": "TestSharedBusinessCommitRestartRestore",
+      "result": "pass",
+      "seconds": 0.73
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/workflow",
+      "test": "TestSharedOrderIndependentTasks",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestShellSemantics",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestSiteGraphs",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestSiteTerminalBootSnapshotAndRestart",
+      "result": "pass",
+      "seconds": 0.19
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestSnapshotRoleWithdrawalKeepsPriorProof",
+      "result": "pass",
+      "seconds": 0.05
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/federation",
+      "test": "TestSummaryClosedFields",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/federation",
+      "test": "TestSummaryRestoreCorrections",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/federation",
+      "test": "TestSummaryVerifiedCoverage",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestSwarmCatalogSearchAndPagination",
+      "result": "pass",
+      "seconds": 0.55
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestSwarmPoolEvidenceBinding",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestSwarmPreflightAndCommitRecheck",
+      "result": "pass",
+      "seconds": 0.4
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestSwarmPreflightChecksBeyondTrialNode",
+      "result": "pass",
+      "seconds": 0.24
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestSwarmPurchaseReconciliationAndGuard",
+      "result": "pass",
+      "seconds": 0.31
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/sensor",
+      "test": "TestSwarmReadNegotiation",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestSwarmReadOutcomes",
+      "result": "pass",
+      "seconds": 0.3
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/sensor",
+      "test": "TestSwarmReadRetention",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/scenario",
+      "test": "TestSyntheticEnterpriseRelease",
+      "result": "pass",
+      "seconds": 0.01
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/enterprise",
+      "test": "TestTenantGraphsAfterDeviceRotation",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/workflow",
+      "test": "TestUnresolvedParentsKeepEventsAndNeverConfirmHandoff",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestUptimeSharedMonotonicOrigin",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestVirtualReadingAndDirectoryState",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/lureproto",
+      "test": "TestWorkCatalogRecompilesAndRejectsBrokenLinks",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/lureproto",
+      "test": "TestWorkCatalogSharedViews",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/engine",
+      "test": "TestWorkflowHandoffAuthority",
+      "result": "pass",
+      "seconds": 1.14
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/store",
+      "test": "TestWorkflowTimelineProjectionParity",
+      "result": "pass",
+      "seconds": 0.26
+    }
+  ]
+}

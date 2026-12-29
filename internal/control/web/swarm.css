@@ -74,7 +74,17 @@
 .sw-service button { font-size:20px; padding:0 5px; }
 .sw-footer { border:0; padding-block:10px; font-size:12px; }
 .sw-dialog { width:min(540px,94vw); }
+#scenario-steps { width:100%; font:13px/1.5 var(--mono); resize:vertical; padding:10px; }
+#scenario-projections details { overflow-wrap:anywhere; }
 .sw-dialog .sw-form { display:grid; gap:14px; }
+.sw-dialog .sw-form label { display:grid; gap:5px; min-width:0; }
+.sw-form :is(input,select),.sw-form>* { min-width:0; max-width:100%; }
+.sw-dialog .sw-diff { overflow-wrap:anywhere; }
+.sw-dialog .sw-diff pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.sw-trial { padding:12px 18px; border-bottom:1px solid var(--line); }
+.sw-trial[hidden] {display:none}
+.sw-trial small { flex:1 1 180px; }
+@media(max-width:540px){ .sw-dialog { max-height:88vh; overflow-y:auto; } }
 .sw-form textarea { width:100%; padding:12px; }
 .sw-form .sw-controls button { min-height:28px; font-size:12px; padding:4px 10px; }
 .sw-dialog .error { color:var(--red); font-size:13px; }

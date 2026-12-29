@@ -165,6 +165,51 @@ func Summarize(tasks []Task) Summary {
 }
 
 func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
+	return buildTasks(events, edges, missing, false)
+}
+
+// BuildForTimeline shares all graph and evidence rules with Build. These
+// temporary tasks have only observed stages and no outer ordering. Project
+// them immediately into the sorted list. Use Build for investigation details.
+func BuildForTimeline(events []Event, edges []Edge, missing map[string]bool) []Task {
+	return buildTasks(events, edges, missing, true)
+}
+
+// Index only named handoff endpoints. A retained session can outlive the
+// particular event that issued or redeemed a reference. Legacy normalized
+// pairs without event IDs only carry the previously verified session link.
+func handoffOwners(events []Event, edges []Edge) map[string]string {
+	owners := make(map[string]string)
+	for _, edge := range edges {
+		if edge.Association == "verified_reference" {
+			if edge.OriginEvent != "" {
+				owners[edge.OriginEvent] = ""
+			}
+			if edge.DestinationEvent != "" {
+				owners[edge.DestinationEvent] = ""
+			}
+		}
+	}
+	if len(owners) == 0 {
+		return nil
+	}
+	ambiguous := map[string]bool{}
+	for _, event := range events {
+		previous, needed := owners[event.ID]
+		if !needed || ambiguous[event.ID] {
+			continue
+		}
+		if previous != "" && previous != event.Session {
+			owners[event.ID] = ""
+			ambiguous[event.ID] = true
+			continue
+		}
+		owners[event.ID] = event.Session
+	}
+	return owners
+}
+
+func buildTasks(events []Event, edges []Edge, missing map[string]bool, timeline bool) []Task {
 	bySession := map[string]*Task{}
 	for _, event := range events {
 		if bySession[event.Session] == nil {
@@ -177,12 +222,25 @@ func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
 	}
 	parents := map[string]string{}
 	brokenOrigin := map[string]bool{}
+	owners := handoffOwners(events, edges)
+	endpointGap := func(edge Edge) string {
+		if edge.OriginEvent == "" && edge.DestinationEvent == "" {
+			return ""
+		}
+		if edge.OriginEvent == "" || owners[edge.OriginEvent] != edge.OriginSession {
+			return "origin_missing"
+		}
+		if edge.DestinationEvent == "" || owners[edge.DestinationEvent] != edge.DestinationSession {
+			return "destination_missing"
+		}
+		return ""
+	}
 	for _, edge := range edges {
 		from, to := edge.OriginSession, edge.DestinationSession
 		if edge.Association != "verified_reference" || to == "" || bySession[to] == nil || brokenOrigin[to] {
 			continue
 		}
-		if from == "" || bySession[from] == nil || (parents[to] != "" && parents[to] != from) {
+		if from == "" || bySession[from] == nil || endpointGap(edge) != "" || (parents[to] != "" && parents[to] != from) {
 			// A missing parent must not remove its retained child. Conflicting
 			// parents must never be resolved by the order of the input rows.
 			delete(parents, to)
@@ -256,17 +314,25 @@ func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
 		if task == nil || len(task.Events) == 0 {
 			continue
 		}
-		if edge.Association == "verified_reference" && (edge.DestinationSession == "" || parents[edge.DestinationSession] != edge.OriginSession) {
-			edge.Association = "destination_missing"
+		if edge.Association == "verified_reference" {
+			if gap := endpointGap(edge); gap != "" {
+				edge.Association = gap
+			} else if edge.DestinationSession == "" || parents[edge.DestinationSession] != edge.OriginSession {
+				edge.Association = "destination_missing"
+			}
 		}
 		task.Edges = append(task.Edges, edge)
 		if edge.Association == "verified_reference" && edge.DestinationSession != "" {
 			task.Stages[Handoff] = "observed"
+		} else if edge.Association == "origin_missing" {
+			task.Gaps = append(task.Gaps, "retained_origin_missing")
 		} else if edge.DestinationEvent != "" {
 			task.Gaps = append(task.Gaps, "retained_destination_missing")
 		}
 	}
-	result := []Task{}
+	// Once broken and cyclic edges have been removed, every remaining
+	// parent mapping contributes one non-root session, never a separate task.
+	result := make([]Task, 0, len(bySession)-len(parents))
 	for session, task := range bySession {
 		if len(task.Events) == 0 {
 			continue
@@ -274,9 +340,11 @@ func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
 		if task.ID == "" || brokenOrigin[session] {
 			task.Gaps = append(task.Gaps, "origin_unavailable")
 		}
-		for _, stage := range timelineStages {
-			if task.Stages[stage] == "" {
-				task.Stages[stage] = "unknown"
+		if !timeline {
+			for _, stage := range timelineStages {
+				if task.Stages[stage] == "" {
+					task.Stages[stage] = "unknown"
+				}
 			}
 		}
 		slices.SortStableFunc(task.Events, func(a, b Event) int {
@@ -293,9 +361,11 @@ func Build(events []Event, edges []Edge, missing map[string]bool) []Task {
 		task.Gaps = slices.Compact(task.Gaps)
 		result = append(result, *task)
 	}
-	slices.SortFunc(result, func(a, b Task) int {
-		return slices.Compare(a.Sessions, b.Sessions)
-	})
+	if !timeline {
+		slices.SortFunc(result, func(a, b Task) int {
+			return slices.Compare(a.Sessions, b.Sessions)
+		})
+	}
 	return result
 }
 

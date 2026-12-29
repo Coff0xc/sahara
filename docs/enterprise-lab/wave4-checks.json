@@ -1,0 +1,487 @@
+{
+  "source": {
+    "base_commit": "5a5703b58c586907a03e85a19c74c5fb8fd3ec10",
+    "files": 2049,
+    "source_sha256": "2ec38a02ed213736a01d830d5dd28d50678fb6d6896ff2f3e4672ebd13e7b9d5"
+  },
+  "release_authorized": false,
+  "scope": "synthetic-local",
+  "archive_sha256": {
+    "source.zip": "290d137b31706e7c4c08b908641523cdb0312ed2ba3153c58f1678e79cea302d",
+    "original-source.zip": "fb925fa408fe58940b8238bccd08c6ff1ac3daae81aee5226cbe637fb2bf88a2"
+  },
+  "offline_tool": {
+    "sha256": "34423aebb54427322cabbece93ffd7c9bb1afdad881c30dc16969b72a0aa1c25"
+  },
+  "study_tool": {
+    "sha256": "c5b3ec571516e4ae2ffa186225bac551c252de5b0d354a9430377e09319af341"
+  },
+  "suite": {
+    "command": "go test -count=1 -timeout=20m -json -p=2 -mod=readonly -coverprofile=wave4-go.out ./...",
+    "top_level": {
+      "test_pass": 1716,
+      "pkg_pass": 96,
+      "test_skip": 72
+    },
+    "coverage": "74.0%",
+    "vet_exit": 0,
+    "log_sha256": "fd7b5b3a9fba5ed234fd7e443afd0993e8650e46bb6239b6484b36f60a3f0f6a",
+    "skipped": [
+      [
+        "internal/access",
+        "TestEntryLanguageBrowser",
+        "language_test.go:32: set SAHARA_UI_PYTHON to run Chrome checks"
+      ],
+      [
+        "internal/analytics",
+        "TestAnalyticsIntakeRefusals/segment_changed_after_open/changed_permissions",
+        "refusal_test.go:93: POSIX permission change case"
+      ],
+      [
+        "internal/control",
+        "TestAITrialConsole",
+        "ai_trials_browser_test.go:14: set SAHARA_UI_PYTHON to exercise the trial console"
+      ],
+      [
+        "internal/control",
+        "TestAssistantBrowser",
+        "assistant_browser_test.go:13: set SAHARA_UI_PYTHON to check the local assistant"
+      ],
+      [
+        "internal/control",
+        "TestDutyAndPairedReviewBrowser",
+        "automation_browser_test.go:23: requires Chrome"
+      ],
+      [
+        "internal/control",
+        "TestAutomationBrowser",
+        "automation_browser_test.go:86: set SAHARA_UI_PYTHON to exercise the review worker in the browser"
+      ],
+      [
+        "internal/control",
+        "TestLearningBrowser",
+        "automation_browser_test.go:228: set SAHARA_UI_PYTHON to test learned sequences"
+      ],
+      [
+        "internal/control",
+        "TestCaseQueueBrowser",
+        "case_assignments_test.go:184: set SAHARA_UI_PYTHON for Playwright"
+      ],
+      [
+        "internal/control",
+        "TestConsoleViews",
+        "console_views_test.go:14: set SAHARA_UI_PYTHON to check the responsive console"
+      ],
+      [
+        "internal/control",
+        "TestEnterpriseInventoryBrowser",
+        "directory_browser_test.go:14: set SAHARA_UI_PYTHON for the inventory console"
+      ],
+      [
+        "internal/control",
+        "TestDiscoveryPublic",
+        "discovery_test.go:17: public discovery is opt-in"
+      ],
+      [
+        "internal/control",
+        "TestEnterpriseDutyBrowser",
+        "enterprise_duty_browser_test.go:15: set SAHARA_UI_PYTHON for the local shift handover console"
+      ],
+      [
+        "internal/control",
+        "TestEnterpriseOverviewBrowser",
+        "enterprise_overview_browser_test.go:17: set SAHARA_UI_PYTHON for the regional overview console"
+      ],
+      [
+        "internal/control",
+        "TestEnterprisePolicyBrowser",
+        "enterprise_policy_browser_test.go:13: set SAHARA_UI_PYTHON for the regional access console"
+      ],
+      [
+        "internal/app",
+        "TestBackupWizardWindowsConsole",
+        "backup_wizard_windows_test.go:53: set SAHARA_BACKUP_WIZARD_CONSOLE=1 to run isolated ConPTY automation"
+      ],
+      [
+        "internal/control",
+        "TestEnterpriseReleaseBrowser",
+        "enterprise_release_browser_test.go:15: set SAHARA_UI_PYTHON for staged release tests"
+      ],
+      [
+        "internal/app",
+        "TestBehaviorReportBrowser",
+        "behavior_study_test.go:236: set SAHARA_UI_PYTHON for offline browser tests"
+      ],
+      [
+        "internal/app",
+        "TestCaseComparePage",
+        "case_compare_page_test.go:15: set SAHARA_UI_PYTHON to run the offline comparison browser check"
+      ],
+      [
+        "internal/control",
+        "TestEventSearchAndCaseGraphBrowser",
+        "event_search_test.go:113: set SAHARA_UI_PYTHON for Playwright"
+      ],
+      [
+        "internal/control",
+        "TestEvidenceApprovalConsole",
+        "evidence_approval_test.go:163: set SAHARA_UI_PYTHON to run the evidence console browser test"
+      ],
+      [
+        "internal/control",
+        "TestExternalObservationsConsole",
+        "external_observations_browser_test.go:12: set SAHARA_UI_PYTHON to exercise the observation console"
+      ],
+      [
+        "internal/control",
+        "TestFactBenchmarkBrowser",
+        "fact_benchmark_browser_test.go:15: set SAHARA_UI_PYTHON for the local benchmark console"
+      ],
+      [
+        "internal/control",
+        "TestFactReviewBrowser",
+        "fact_review_test.go:75: requires local browser"
+      ],
+      [
+        "internal/control",
+        "TestFindingsBrowser",
+        "findings_test.go:485: set SAHARA_UI_PYTHON for interactive findings"
+      ],
+      [
+        "internal/control",
+        "TestFleetConsole",
+        "fleet_test.go:115: set SAHARA_UI_PYTHON for embedded console checks"
+      ],
+      [
+        "internal/control",
+        "TestHealthConsole",
+        "health_console_test.go:20: set SAHARA_UI_PYTHON to run the local console browser test"
+      ],
+      [
+        "internal/control",
+        "TestIndicatorPublicSources",
+        "indicator_library_test.go:25: requires access to public GitHub rule sources"
+      ],
+      [
+        "internal/control",
+        "TestNotificationPolicyBrowser",
+        "notification_policy_test.go:97: set SAHARA_UI_PYTHON for Playwright"
+      ],
+      [
+        "internal/control",
+        "TestOperatorConsole",
+        "operator_auth_test.go:182: set SAHARA_UI_PYTHON to run the local console browser test"
+      ],
+      [
+        "internal/control",
+        "TestOIDCConsole",
+        "operator_oidc_test.go:317: set SAHARA_UI_PYTHON for isolated browser test"
+      ],
+      [
+        "internal/control",
+        "TestOrganizationLoginBrowser",
+        "operator_policy_test.go:349: set SAHARA_UI_PYTHON for synthetic organization login"
+      ],
+      [
+        "internal/app",
+        "TestControlUpgradePreviewBinary",
+        "control_upgrade_test.go:191: optional pinned schema 22 preview"
+      ],
+      [
+        "internal/control",
+        "TestOpsReportCalendarConsole",
+        "ops_report_calendar_test.go:142: set SAHARA_UI_PYTHON to test the calendar console"
+      ],
+      [
+        "internal/control",
+        "TestOpsReportConsole",
+        "ops_report_test.go:65: set SAHARA_UI_PYTHON to test local report console"
+      ],
+      [
+        "internal/control",
+        "TestQueueReviewBrowser",
+        "queue_review_test.go:134: set SAHARA_UI_PYTHON for queue review browser checks"
+      ],
+      [
+        "internal/app",
+        "TestControlWriterLegacyPrograms",
+        "control_writer_test.go:498: optional pinned historical programs"
+      ],
+      [
+        "internal/app",
+        "TestDirectoryReviewExecutable",
+        "directory_review_test.go:253: set SAHARA_DIRECTORY_REVIEW_EXECUTABLE=1 to build an isolated test candidate"
+      ],
+      [
+        "internal/control",
+        "TestScenarioManagementBrowser",
+        "scenario_catalog_test.go:131: set SAHARA_UI_PYTHON for Playwright"
+      ],
+      [
+        "internal/control",
+        "TestScenarioReviewBrowser",
+        "scenario_review_test.go:303: set SAHARA_UI_PYTHON for Playwright"
+      ],
+      [
+        "internal/control",
+        "TestOfflineSourceConsole",
+        "source_context_test.go:172: set SAHARA_UI_PYTHON for local browser integration"
+      ],
+      [
+        "internal/control",
+        "TestSwarmBrowser",
+        "swarm_browser_test.go:17: set SAHARA_UI_PYTHON to check the swarm console"
+      ],
+      [
+        "internal/control",
+        "TestTelemetryTrustBrowser",
+        "telemetry_signed_test.go:191: set SAHARA_UI_PYTHON for telemetry UI"
+      ],
+      [
+        "internal/control",
+        "TestTerminalReplayConsole",
+        "terminal_replay_test.go:106: set SAHARA_UI_PYTHON to test terminal replay in Chromium"
+      ],
+      [
+        "internal/control",
+        "TestTrainingBrowser",
+        "training_test.go:87: set SAHARA_UI_PYTHON for the training exercise"
+      ],
+      [
+        "internal/control",
+        "TestSessionTriageBrowser",
+        "triage_test.go:13: set SAHARA_UI_PYTHON to check session review"
+      ],
+      [
+        "internal/control",
+        "TestWorkflowReplayPrivacyBrowser",
+        "workflow_replay_privacy_test.go:12: set SAHARA_UI_PYTHON to run the replay privacy test"
+      ],
+      [
+        "internal/control",
+        "TestWorkflowReplayBrowser",
+        "workflow_replay_test.go:97: set SAHARA_UI_PYTHON to run the workflow replay browser test"
+      ],
+      [
+        "internal/control",
+        "TestWorkflowTimelineCursorBrowser",
+        "workflow_timeline_cursor_test.go:208: set SAHARA_UI_PYTHON for timeline pagination"
+      ],
+      [
+        "internal/control",
+        "TestWorkspaceEntryBrowser",
+        "workspace_entry_browser_test.go:28: set SAHARA_UI_PYTHON to run the isolated console test"
+      ],
+      [
+        "internal/decoyjournal",
+        "TestAIDecoyOfficialTextSDK/node",
+        "text_test.go:153: set PUBLICAI_NODE_MODULES to the installed local SDK directory"
+      ],
+      [
+        "internal/app",
+        "TestPersonalInvestigationBrowser",
+        "personal_investigation_test.go:43: set SAHARA_UI_PYTHON to run the isolated personal investigation"
+      ],
+      [
+        "internal/app",
+        "TestPersonalBrowser",
+        "personal_test.go:136: set SAHARA_UI_PYTHON to test the personal setup flow"
+      ],
+      [
+        "internal/app",
+        "TestQuarantineReportBrowser",
+        "quarantine_test.go:239: set SAHARA_UI_PYTHON for offline report browser checks"
+      ],
+      [
+        "internal/app",
+        "TestScenarioEditorBrowser",
+        "scenario_editor_test.go:69: set SAHARA_UI_PYTHON for offline scenario editor browser checks"
+      ],
+      [
+        "internal/app",
+        "TestWizardSensorHTTPSBrowser",
+        "setup_sensor_https_wizard_test.go:102: set SAHARA_UI_PYTHON for Playwright browser tests"
+      ],
+      [
+        "internal/app",
+        "TestManagedSiteOutageAcceptance",
+        "site_outage_test.go:251: explicit private local drill only: SAHARA_MANAGED_BINARY, SHA256, OUTAGE_SECONDS and REPORT"
+      ],
+      [
+        "internal/localproto",
+        "TestPostgresNormalClient",
+        "localproto_test.go:43: set SAHARA_TEST_LOCAL_POSTGRES=1 with the pinned offline client dependency"
+      ],
+      [
+        "internal/lureproto",
+        "TestLowInteractionClients",
+        "clients_test.go:23: set SAHARA_TEST_LURE_CLIENTS=1 to run optional driver tests"
+      ],
+      [
+        "internal/lureproto",
+        "TestTelnetRealClients",
+        "status_test.go:356: set SAHARA_TEST_TELNET_CLIENTS=1 with curl Telnet and Python 3.12"
+      ],
+      [
+        "internal/lureproto",
+        "TestStatusV2RealClients",
+        "status_test.go:360: set SAHARA_TEST_TELNET_CLIENTS=1 with curl Telnet and Python 3.12"
+      ],
+      [
+        "internal/publicai",
+        "TestOllamaOfficialClients/Python",
+        "ollama_test.go:357: install ollama or set OLLAMA_PYTHONPATH"
+      ],
+      [
+        "internal/publicai",
+        "TestOllamaOfficialClients/Node",
+        "ollama_test.go:385: set OLLAMA_NODE_MODULES to official ollama package parent"
+      ],
+      [
+        "internal/publicai",
+        "TestOfficialSDKCompatibility/Node",
+        "sdk_compat_test.go:79: node openai SDK unavailable; install with npm install openai or set PUBLICAI_NODE_MODULES"
+      ],
+      [
+        "internal/regional",
+        "TestRegionalCluster/PostgreSQL",
+        "cluster_test.go:199: use scripts/test_regional_postgres.py --bin <isolated PostgreSQL bin>"
+      ],
+      [
+        "internal/regional",
+        "TestRegionalHistory/PostgreSQL",
+        "history_test.go:210: use scripts/test_regional_postgres.py --bin <isolated PostgreSQL bin>"
+      ],
+      [
+        "internal/regional",
+        "TestRegionalProcessAPI/PostgreSQL",
+        "process_api_test.go:265: use scripts/test_regional_postgres.py --bin <isolated PostgreSQL bin>"
+      ],
+      [
+        "internal/app",
+        "TestSiteUpgradePreviewBinary",
+        "site_upgrade_test.go:176: optional pinned schema 22 preview"
+      ],
+      [
+        "internal/app",
+        "TestSitesHistoryPage",
+        "sites_history_test.go:610: set SAHARA_UI_PYTHON for offline browser verification"
+      ],
+      [
+        "internal/regional",
+        "TestRegionalMixedProcesses/PostgreSQL",
+        "process_mixed_test.go:43: use scripts/test_regional_postgres.py --bin <isolated PostgreSQL bin>"
+      ],
+      [
+        "internal/app",
+        "TestSitesStatusPage",
+        "sites_status_test.go:439: set SAHARA_UI_PYTHON for offline browser verification"
+      ],
+      [
+        "internal/regional",
+        "TestRegionalContract/PostgreSQL",
+        "regional_test.go:86: use scripts/test_regional_postgres.py --bin <isolated PostgreSQL bin>"
+      ],
+      [
+        "internal/regional",
+        "TestRegionalSwitch",
+        "switch_test.go:22: isolated physical PostgreSQL pair only: scripts/test_regional_ha.py"
+      ],
+      [
+        "internal/app",
+        "TestSplitSiteOutageAcceptance",
+        "split_outage_test.go:192: explicit private local drill only: SAHARA_SPLIT_BINARY, SHA256, OUTAGE_SECONDS and REPORT"
+      ],
+      [
+        "internal/app",
+        "TestSplitColdRecoveryAcceptance",
+        "split_outage_test.go:192: explicit private local drill only: SAHARA_SPLIT_COLD_BINARY, SHA256, OUTAGE_SECONDS and REPORT"
+      ],
+      [
+        "internal/app",
+        "TestStatusTemplateEditorBrowser",
+        "status_editor_test.go:161: set SAHARA_UI_PYTHON for offline editor browser checks"
+      ],
+      [
+        "internal/app",
+        "TestSupportReportBrowser",
+        "support_report_browser_test.go:118: set SAHARA_UI_PYTHON for offline report browser checks"
+      ],
+      [
+        "internal/sourcecontext",
+        "TestOfflineReferenceFinalFileCheck/changed_permissions",
+        "local_test.go:195: POSIX permission change case"
+      ],
+      [
+        "internal/store",
+        "TestControlSchemaDowngradeMatrix",
+        "downgrade_matrix_test.go:31: opt in with SAHARA_TEST_SCHEMA_MATRIX=1 and pinned test binaries"
+      ],
+      [
+        "internal/store",
+        "TestSourceRulesLegacyReleaseRefusesKeyringSchema",
+        "source_rules_test.go:384: set SAHARA_LEGACY_BINARY to a schema-7 release executable for rollback verification"
+      ],
+      [
+        "internal/app",
+        "TestUpgradeWizardWindowsConsole",
+        "upgrade_wizard_windows_test.go:21: set SAHARA_UPGRADE_WIZARD_CONSOLE=1 with a pinned schema 22 program for private ConPTY"
+      ],
+      [
+        "internal/app",
+        "TestWizardInstallBrowser",
+        "wizard_install_browser_test.go:24: set SAHARA_UI_PYTHON for the private executable and Chrome fixture"
+      ],
+      [
+        "internal/app",
+        "TestWizardBrowser",
+        "wizard_test.go:272: set SAHARA_UI_PYTHON for Playwright browser tests"
+      ],
+      [
+        "internal/terminal",
+        "TestSSHParamikoLoopback",
+        "ssh_client_test.go:40: set SAHARA_TEST_SSH_CLIENTS=1 to run the isolated Paramiko interoperability check"
+      ]
+    ]
+  },
+  "browser": {
+    "test_pass": 53,
+    "pkg_pass": 3
+  },
+  "chain_sha256": "dff33e1c3170c52a1b3ab4f318135b0e0ab0de7bff3a463f8d43d65bc45ccc5f",
+  "workflow_evidence_sha256": "793f7c8d5c43dcbf07c0acb3a9f8bfc2867d12b4d4dd0856f519d9f355da7f60",
+  "extra_archives": {
+    "public-guides.zip": "404cd532cea7bf7fcd840acb9c415c1bd45b4c4017e58350eb9cee18c7485bba",
+    "regional-evidence.zip": "e613ea76d4b05c388959cba0b1cf09c0730093ed61b96ef5522c963ce1739f3e"
+  },
+  "evidence_sha256": {
+    "wave4-go-summary.json": "eab5f9d6f6b635bd649465221d8cdb5d442307d624323e700fa598bfdc521ddd",
+    "wave4-ui-filter.txt": "2320b4c3bf31164bf0c5e25784ade5448f54b9b400e3b2341d277afcab4a2d84",
+    "wave4-ui.jsonl": "95a9c215398ecd77aa1eb377077c9633b7f97c0d6de6cd5450fbd2e78b32bf39",
+    "wave4-coverage.txt": "9fc799082482da3cfa0d2a6ea6dd3f14b0e3d5bd9b1ba5edb6a56623455ac235",
+    "wave4-vet.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "wave4-python.log": "bbded0cf8df7c813069fbc1c12af91072a02eda351c85896c4d8697c7152bf52",
+    "wave4-python-corrected.log": "37fc2e7a1041140779ced1772c2e53eb7c69f2c74a225cefddf2be39e0d32c8e",
+    "wave4-e31-stdin.log": "4808c0506135e6d6987071802b6c44751177d1ac18188d3527d26dc2a8b23103",
+    "wave4-audit.json": "51360dec3677c255056812ace6b5c37a9e237119d0ed19baf78ffddd187ea761",
+    "guide-pack-build-05.json": "ed542eb08dbbffe5f8851157f4739ec237cad4b63dab42f721f16c48be9ceeb8",
+    "guide-pack-verify-05.json": "ed542eb08dbbffe5f8851157f4739ec237cad4b63dab42f721f16c48be9ceeb8",
+    "wave4-guides-working.log": "552870f9ec336d22c25c78b8e23d81bfeaa0a81a8f1d44d1e80ec552a33f3dd9",
+    "wave4-guides.log": "924c17f07b2ff69c62e3121a592bb1e7b6b7da7e49a04f3a4d305998869fe9c5",
+    "chain-legacy-retest.log": "80e8c3830a5b86763356d5c44f9b9779291eb2f0140655e4783ad076087a7c4b",
+    "selector-cli-02.log": "de47ee2938eb5867bdd850f38e78858be983cad49d89a5e459bc5aa7d2e55787",
+    "e36-paced-v2.json": "7c87286ce61f0bd5dd3c2f0a4205b8782e104920f1533db139cbe35ee0b90d45",
+    "e36-audit-v2-closed.log": "de2ad3a7ca16937dcf2d8daff2a9f2efef2703a3b949a41185e0e1eecf136f9e"
+  },
+  "review_tools": {
+    "scripts/enterprise_regional_check.py": "83c514af7b48620de89aebc6ccb9691fcdbd3c10e4ffe62dfb57599ff324df76",
+    "scripts/verify_regional_receipts.py": "769dc0f97c85a31bfc99d9387af9808629e65fa58949b4e851bd45fb03636fae",
+    "scripts/verify_regional_ha.py": "9bcf228ea1c8420f4197968d6e4ed1e494e1d26045c3ff183ad6107c5df1cab3"
+  },
+  "limitations": [
+    "E20 before the association replacement fix. Requalify after any DDL changes.",
+    "No E36 WAL change in this build. Second paced run failed the 1 second admission limit.",
+    "Supplemental public documentation leaves 84 unresolved links. Full checkout passed.",
+    "No Windows race confirmation, native Linux/macOS verification, human sign-off or production deployment."
+  ]
+}

@@ -19,6 +19,8 @@ func appendWriteMetrics(lines []string, w store.WriteWait, wal store.ReplicaChec
 	add("ingest_full_groups", w.FullBatches)
 	add("ingest_wait_nanoseconds", w.WaitNanos)
 	add("write_starts", w.Starts)
+	add("ingress_ledger_init_starts", w.IngressInit)
+	add("ingress_flush_starts", w.IngressFlush)
 	add("write_mutex_nanoseconds", w.MutexNanos)
 	add("write_begin_nanoseconds", w.BeginNanos)
 	add("write_apply_nanoseconds", w.ApplyNanos)

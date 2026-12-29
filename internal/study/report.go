@@ -72,11 +72,12 @@ type CellReport struct {
 
 type Report struct {
 	// Only a fresh score from observed rows may satisfy the production gate.
-	recomputed bool
-	Version    int          `json:"version"`
-	PlanDigest string       `json:"plan_digest"`
-	Cells      []CellReport `json:"cells"`
-	Scope      []string     `json:"scope"`
+	recomputed  bool
+	normalUnits map[string][]string
+	Version     int          `json:"version"`
+	PlanDigest  string       `json:"plan_digest"`
+	Cells       []CellReport `json:"cells"`
+	Scope       []string     `json:"scope"`
 }
 
 // LedgerReader returns the sealed adapter/controller report for an ID or nil
@@ -179,6 +180,12 @@ func Score(plan Plan, observations []Observation, labels []Label, predictions []
 		default:
 			cell.Tracked++
 			cell.record(row, gold[row.Session], predicted[row.Session], measured)
+			if gold[row.Session].Boundary == "normal" && predicted[row.Session].High != nil {
+				if result.normalUnits == nil {
+					result.normalUnits = make(map[string][]string)
+				}
+				result.normalUnits[row.Cell] = append(result.normalUnits[row.Cell], row.Unit)
+			}
 		}
 	}
 	for i := range result.Cells {

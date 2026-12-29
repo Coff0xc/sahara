@@ -175,7 +175,18 @@ func (p accessInput) compare(ctx context.Context) (out accessReport) {
 		if !archive.matchesCurrent(ctx, current) {
 			return unknown("lineage_mismatch")
 		}
-		return compareAccessState(ctx, current, copySite, now, archive.created)
+		result := compareAccessState(ctx, current, copySite, now, archive.created)
+		diff, err := recoveryDifferences(ctx, current, copySite, archive.created)
+		if err != nil {
+			return unknown("registry_invalid")
+		}
+		result.Recovery = diff
+		for _, d := range []recoveryDelta{diff.Events, diff.Committed, diff.Nodes, diff.OpenCases, diff.Policies} {
+			if result.Status == "matched" && d.CurrentOnly+d.RestoredOnly+d.Changed > 0 {
+				result.Status = "changed"
+			}
+		}
+		return result
 	})
 	if !current.unchanged(ctx) || !copySite.unchanged(ctx) {
 		return unknown("inputs_changed")

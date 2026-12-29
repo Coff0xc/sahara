@@ -1,0 +1,584 @@
+{
+  "format": "sahara-entry-review-v1",
+  "baseline_commit": "5a5703b58c586907a03e85a19c74c5fb8fd3ec10",
+  "snapshot": {
+    "base_commit": "5a5703b58c586907a03e85a19c74c5fb8fd3ec10",
+    "files": 1693,
+    "source_sha256": "be0e484f353da6fb0284af870f3193fe31aff2967e4363ea32f5aa503b1c1fce"
+  },
+  "counts": {
+    "tracked": 1892,
+    "modified": 111,
+    "untracked": 97
+  },
+  "coverage": "按方案列出的入口核对，未列出的路径不推断完成。原始工作区逐文件清单在本地留存，outputs 未纳入源码。",
+  "entries": [
+    {
+      "id": "E01",
+      "entry_points": [
+        ".github/workflows/verify.yaml",
+        "scripts/accept-development.py",
+        "scripts/check-release-source.sh"
+      ],
+      "previous_edits": {
+        "scripts/accept-development.py": "untracked"
+      },
+      "baseline": "开发快照已有白名单和摘要，正式打包另走干净提交。需跨构建复核及回退件。"
+    },
+    {
+      "id": "E02",
+      "entry_points": [
+        "scripts/test-aidecoy-ui.cjs",
+        "internal/control/web/app.js",
+        "internal/control/web/aidecoy.js",
+        "internal/app/help_topics.go",
+        "docs/cli.md",
+        "scripts/check_guides.py",
+        "docs/production-readiness-research/round2.zh-CN.md"
+      ],
+      "previous_edits": {
+        "internal/app/help_topics.go": "modified",
+        "internal/control/web/app.js": "modified"
+      },
+      "baseline": "控制台 app.js 已有任务注册，界面测试单独加载消费者。旧 QA 目录两个 main 冲突。"
+    },
+    {
+      "id": "E03",
+      "entry_points": [
+        "eval/capacity/write_test.go",
+        "internal/control/telemetry.go",
+        "internal/store/ingress_batches.go"
+      ],
+      "previous_edits": {},
+      "baseline": "串行测试只统计全库写入，首次遥测启表与刷新跨越 5 秒回归不稳定。"
+    },
+    {
+      "id": "E04",
+      "entry_points": [
+        "docs/cutover-criteria.md",
+        "docs/production-acceptance.md",
+        "eval/study/cutover-policy.example.json"
+      ],
+      "previous_edits": {},
+      "baseline": "现有 cutover 样例为 split，缺三种站点的运行位置、审批和容量约束。"
+    },
+    {
+      "id": "E05",
+      "entry_points": [
+        "internal/control/swarm.go",
+        "internal/control/automation.go",
+        "internal/store/store.go",
+        "internal/control/swarm_release.go"
+      ],
+      "previous_edits": {
+        "internal/control/automation.go": "modified",
+        "internal/control/swarm.go": "modified",
+        "internal/control/swarm_release.go": "untracked"
+      },
+      "baseline": "整站发布和规则写库已有版本、审计和游标，SQL、迁移及临时建表在控制层。"
+    },
+    {
+      "id": "E06",
+      "entry_points": [
+        "internal/control/site_topology.go",
+        "internal/nodes",
+        "internal/world/inventory.go"
+      ],
+      "previous_edits": {},
+      "baseline": "节点有登记代次和心跳，站点拓扑缺租户、区域、安全区及实例键。"
+    },
+    {
+      "id": "E07",
+      "entry_points": [
+        "internal/control/operator_policy.go",
+        "internal/control/evidence_approval.go",
+        "internal/store/retention.go"
+      ],
+      "previous_edits": {},
+      "baseline": "已有操作员角色、证据审批和保留逻辑，缺企业范围交集与保全联动。"
+    },
+    {
+      "id": "E08",
+      "entry_points": [
+        "internal/control/swarm.go",
+        "internal/control/web/node-topology.js",
+        "internal/world/diff.go"
+      ],
+      "previous_edits": {
+        "internal/control/swarm.go": "modified"
+      },
+      "baseline": "已有节点拓扑、画布和业务差异，尚未按证据来源分图。"
+    },
+    {
+      "id": "E09",
+      "entry_points": [
+        "internal/model/model.go",
+        "internal/control/ingest.go",
+        "internal/sensor/runtime.go"
+      ],
+      "previous_edits": {
+        "internal/control/ingest.go": "modified"
+      },
+      "baseline": "观察已有事件号和会话信息，需补站点谱系、来源与代次隔离。"
+    },
+    {
+      "id": "E10",
+      "entry_points": [
+        "internal/app/setup.go",
+        "internal/app/capacity_plan.go",
+        "internal/world/inventory.go"
+      ],
+      "previous_edits": {},
+      "baseline": "安装向导、容量输入、合成资产已有，缺许可位置与现场画像的独立校验。"
+    },
+    {
+      "id": "E11",
+      "entry_points": [
+        "internal/control/web/swarm-planner.js",
+        "internal/control/swarm_validation.go",
+        "internal/swarm/catalog.go"
+      ],
+      "previous_edits": {
+        "internal/control/web/swarm-planner.js": "modified",
+        "internal/swarm/catalog.go": "modified",
+        "internal/control/swarm_validation.go": "untracked"
+      },
+      "baseline": "规划器推荐资源和节点，缺服务端分区约束、差异和确定性复算。"
+    },
+    {
+      "id": "E12",
+      "entry_points": [
+        "internal/control/swarm.go",
+        "internal/control/swarm_release.go",
+        "internal/control/scenario_deployments.go"
+      ],
+      "previous_edits": {
+        "internal/control/swarm.go": "modified",
+        "internal/control/swarm_release.go": "untracked"
+      },
+      "baseline": "已有试用、推广、撤回和版本复查，整站全量替换未保证范围外不变。"
+    },
+    {
+      "id": "E13",
+      "entry_points": [
+        "internal/fleet/batch.go",
+        "internal/app/fleet_node_runtime.go",
+        "internal/app/site_retire.go",
+        "docs/fleet-device.zh-CN.md"
+      ],
+      "previous_edits": {},
+      "baseline": "有批量登记、受管设备与撤场工具，缺区内执行回执的完整闭环。"
+    },
+    {
+      "id": "E14",
+      "entry_points": [
+        "internal/app/sites_status.go",
+        "internal/control/swarm_release.go"
+      ],
+      "previous_edits": {
+        "internal/control/swarm_release.go": "untracked"
+      },
+      "baseline": "巡检和本地发布可复用，尚无总部策略与区域准入交集。"
+    },
+    {
+      "id": "E15",
+      "entry_points": [
+        "internal/sensor/policy_cache.go",
+        "internal/sensor/runtime.go",
+        "internal/control/operational_health.go"
+      ],
+      "previous_edits": {
+        "internal/control/operational_health.go": "modified"
+      },
+      "baseline": "已有节点策略缓存和重投，缺分级许可期限、撤销优先及重连顺序。"
+    },
+    {
+      "id": "E16",
+      "entry_points": [
+        "internal/control/telemetry_signed.go",
+        "internal/analytics/federation.go",
+        "internal/analytics/sites_archive.go"
+      ],
+      "previous_edits": {
+        "internal/analytics/federation.go": "modified",
+        "internal/control/telemetry_signed.go": "modified"
+      },
+      "baseline": "已有签名汇总和谱系，仍需出区字段、窗口更正与审计联动。"
+    },
+    {
+      "id": "E17",
+      "entry_points": [
+        "internal/control/web/overview.js",
+        "internal/control/web/ops-report.js",
+        "internal/app/sites_history.go"
+      ],
+      "previous_edits": {
+        "internal/control/web/ops-report.js": "modified",
+        "internal/control/web/overview.js": "modified"
+      },
+      "baseline": "已有站点概览与历史，缺统一授权下钻和分区交接。"
+    },
+    {
+      "id": "E18",
+      "entry_points": [
+        "docs/sites-status.zh-CN.md",
+        "docs/swarm-data.zh-CN.md",
+        "eval/deploy-acceptance"
+      ],
+      "previous_edits": {},
+      "baseline": "已有单站部署验收脚本，未见三地六站长断联联合证据。"
+    },
+    {
+      "id": "E19",
+      "entry_points": [
+        "eval/capacity/RESULTS.md",
+        "internal/store/ingest.go",
+        "internal/store/write_wait.go",
+        "internal/control/write_metrics.go"
+      ],
+      "previous_edits": {},
+      "baseline": "已有容量样例、合批统计、受保护负荷测试，未完成本候选各档实测。"
+    },
+    {
+      "id": "E20",
+      "entry_points": [
+        "internal/store/workflow_summary.go",
+        "internal/store/workflow.go",
+        "internal/control/workflow_timeline.go"
+      ],
+      "previous_edits": {
+        "internal/control/workflow_timeline.go": "modified"
+      },
+      "baseline": "工作流代次和摘要读取存在，需万任务稳定翻页对比。"
+    },
+    {
+      "id": "E21",
+      "entry_points": [
+        "internal/store/store.go",
+        "internal/store/control_upgrade.go",
+        "internal/engine/engine.go",
+        "internal/store/replica.go"
+      ],
+      "previous_edits": {},
+      "baseline": "SQLite 主写及副本已有，分析导入不能承担 PostgreSQL 事务。"
+    },
+    {
+      "id": "E22",
+      "entry_points": [
+        "internal/control/server.go",
+        "internal/control/swarm.go",
+        "internal/control/automation.go",
+        "internal/control/telemetry.go"
+      ],
+      "previous_edits": {
+        "internal/control/automation.go": "modified",
+        "internal/control/server.go": "modified",
+        "internal/control/swarm.go": "modified"
+      },
+      "baseline": "进程内锁及调度器已有，无分区租约和过期写入隔离验证。"
+    },
+    {
+      "id": "E23",
+      "entry_points": [
+        "docs/recovery-operations.md",
+        "internal/app/control_recovery.go",
+        "eval/recovery/site.md"
+      ],
+      "previous_edits": {},
+      "baseline": "已有单站恢复演练，缺区域旧主隔离和新增数据回迁。"
+    },
+    {
+      "id": "E24",
+      "entry_points": [
+        "docs/capacity-plan.zh-CN.md",
+        "eval/capacity",
+        "internal/control/capacity.go"
+      ],
+      "previous_edits": {},
+      "baseline": "有容量规划与检查入口，无区域分档联合实测。"
+    },
+    {
+      "id": "E25",
+      "entry_points": [
+        "internal/world/inventory.go",
+        "internal/job/enterprise_rolling.go",
+        "internal/scenario/enterprise.go"
+      ],
+      "previous_edits": {},
+      "baseline": "有清单版本、业务日历和模板，需长期重放与审批来源。"
+    },
+    {
+      "id": "E26",
+      "entry_points": [
+        "internal/job/purchase.go",
+        "internal/job/domains.go",
+        "internal/control/swarm_purchase.go",
+        "internal/sensor/job.go"
+      ],
+      "previous_edits": {
+        "internal/control/swarm_purchase.go": "untracked",
+        "internal/job/purchase.go": "untracked"
+      },
+      "baseline": "有采购撤回和跨入口业务投影，缺两条业务线 12 例跨区闭环。"
+    },
+    {
+      "id": "E27",
+      "entry_points": [
+        "internal/llm/broker.go",
+        "internal/scenario/preflight.go",
+        "internal/scenario/review.go"
+      ],
+      "previous_edits": {},
+      "baseline": "已有模型代理、预检、审阅，缺受限草案和双语样本验收。"
+    },
+    {
+      "id": "E28",
+      "entry_points": [
+        "internal/control/web/assistant-skills.js",
+        "internal/llm/advice.go",
+        "internal/control/operational_health.go"
+      ],
+      "previous_edits": {
+        "internal/control/operational_health.go": "modified",
+        "internal/control/web/assistant-skills.js": "modified"
+      },
+      "baseline": "已有助手技能、建议和健康度，缺审批绑定动作执行与中止。"
+    },
+    {
+      "id": "E29",
+      "entry_points": [
+        "docs/directory-review.zh-CN.md",
+        "internal/world/workflow.go",
+        "internal/job/enterprise_inventory.go"
+      ],
+      "previous_edits": {},
+      "baseline": "有组织复核与合成角色，独立身份环境未验。"
+    },
+    {
+      "id": "E30",
+      "entry_points": [
+        "docs/swarm-resources.zh-CN.md",
+        "internal/swarm/catalog.go",
+        "internal/control/protocol_catalog.go",
+        "eval/clientcheck"
+      ],
+      "previous_edits": {
+        "docs/swarm-resources.zh-CN.md": "modified",
+        "internal/control/protocol_catalog.go": "modified",
+        "internal/swarm/catalog.go": "modified"
+      },
+      "baseline": "已有目录和客户端检查，缺参考系统与独立盲评。"
+    },
+    {
+      "id": "E31",
+      "entry_points": [
+        "internal/control/swarm_value.go",
+        "internal/opsreport"
+      ],
+      "previous_edits": {
+        "internal/control/swarm_value.go": "untracked"
+      },
+      "baseline": "有资源价值统计，稳定任务、工时及撤回分母待复算。"
+    },
+    {
+      "id": "E32",
+      "entry_points": [
+        "internal/control/telemetry.go",
+        "internal/control/event_search.go",
+        "internal/store/event_search.go"
+      ],
+      "previous_edits": {
+        "internal/control/event_search.go": "modified"
+      },
+      "baseline": "已有检索和遥测，七类事件与来源排除未统一。"
+    },
+    {
+      "id": "E33",
+      "entry_points": [
+        "internal/workflow/task.go",
+        "internal/control/workflow_handoffs.go",
+        "internal/control/findings.go"
+      ],
+      "previous_edits": {
+        "internal/control/findings.go": "untracked"
+      },
+      "baseline": "有任务交接、发现项和合成档案，对照补证及独立留出集待验。"
+    },
+    {
+      "id": "E34",
+      "entry_points": [
+        "docs/source-investigation.md",
+        "internal/siemimport/projections.go",
+        "internal/control/case_sources.go"
+      ],
+      "previous_edits": {
+        "internal/siemimport/projections.go": "modified"
+      },
+      "baseline": "有来源投影和案件来源，分级结论与跨区协查未闭环。"
+    },
+    {
+      "id": "E35",
+      "entry_points": [
+        "internal/control/cases.go",
+        "internal/casework/case.go",
+        "internal/control/web/case-queue.js"
+      ],
+      "previous_edits": {
+        "internal/control/cases.go": "modified"
+      },
+      "baseline": "有案件导出、队列与验签，跨区修订和签收矩阵待验。"
+    },
+    {
+      "id": "E36",
+      "entry_points": [
+        "internal/control/automation.go",
+        "internal/llm/review.go",
+        "internal/control/web/automation.js"
+      ],
+      "previous_edits": {
+        "internal/control/automation.go": "modified",
+        "internal/control/web/automation.js": "modified",
+        "internal/llm/review.go": "modified"
+      },
+      "baseline": "规则槽与预算已存在，仍需公平调度、版本续跑和突发核账。"
+    },
+    {
+      "id": "E37",
+      "entry_points": [
+        "internal/control/receiver_reconcile.go",
+        "docs/receiver-reconcile.zh-CN.md",
+        "internal/store/notification_routing.go"
+      ],
+      "previous_edits": {
+        "docs/receiver-reconcile.zh-CN.md": "untracked",
+        "internal/control/receiver_reconcile.go": "untracked"
+      },
+      "baseline": "已有接收端阶段对账，完整发送分母及实际签收待验。"
+    },
+    {
+      "id": "E38",
+      "entry_points": [
+        "docs/fact-benchmark.zh-CN.md",
+        "internal/app/fact_benchmark.go",
+        "internal/control/fact_review.go"
+      ],
+      "previous_edits": {
+        "docs/fact-benchmark.zh-CN.md": "untracked",
+        "internal/app/fact_benchmark.go": "untracked",
+        "internal/control/fact_review.go": "untracked"
+      },
+      "baseline": "有事实基准和历史失败记录，新批次、影子隔离和撤回流程待验。"
+    },
+    {
+      "id": "E39",
+      "entry_points": [
+        "docs/acceptance-workflows.zh-CN.md",
+        "internal/control/defense_regressions.go",
+        "eval/defense-lab/check.sh"
+      ],
+      "previous_edits": {
+        "internal/control/defense_regressions.go": "modified",
+        "docs/acceptance-workflows.zh-CN.md": "untracked"
+      },
+      "baseline": "已有离线检查和在线回归，缺两条主线的完整签收基准。"
+    },
+    {
+      "id": "E40",
+      "entry_points": [
+        "internal/control/web/index.html",
+        "internal/control/web/app.js",
+        "scripts/test-workflow-ui.cjs"
+      ],
+      "previous_edits": {
+        "internal/control/web/app.js": "modified",
+        "internal/control/web/index.html": "modified"
+      },
+      "baseline": "已有多页控制台与任务脚本，角色、范围切换和双语冷启动未测。"
+    },
+    {
+      "id": "E41",
+      "entry_points": [
+        "scripts/accept-development.py",
+        "docs/production-acceptance.md",
+        "eval/study/normal-risk.md",
+        "internal/pilot/policy.go",
+        "internal/pilot/assessment.go",
+        "eval/study"
+      ],
+      "previous_edits": {
+        "internal/pilot/policy.go": "modified",
+        "internal/pilot/assessment.go": "untracked",
+        "scripts/accept-development.py": "untracked"
+      },
+      "baseline": "已有开发包与试点验证器，缺候选锁定和扩展拓扑证据。"
+    },
+    {
+      "id": "E42",
+      "entry_points": [
+        "eval/recovery/site.md",
+        "docs/production-acceptance.md",
+        "docs/pilot-acceptance.zh-CN.md"
+      ],
+      "previous_edits": {},
+      "baseline": "已有恢复手册与演练代码，无获批候选的逐站记录。"
+    },
+    {
+      "id": "E43",
+      "entry_points": [
+        "eval/study/normal-risk.md",
+        "eval/study/cutover-policy.example.json"
+      ],
+      "previous_edits": {},
+      "baseline": "已有按注册单元的预算，真实独立任务来源和审批未提供。"
+    },
+    {
+      "id": "E44",
+      "entry_points": [
+        "eval/study/analyst-registration.md",
+        "eval/study/README.md"
+      ],
+      "previous_edits": {},
+      "baseline": "已有分析员登记与配对工具，无获批真人样本。"
+    },
+    {
+      "id": "E45",
+      "entry_points": [
+        "docs/pilot-acceptance.zh-CN.md",
+        "internal/pilot/verify.go"
+      ],
+      "previous_edits": {
+        "internal/pilot/verify.go": "modified"
+      },
+      "baseline": "已有采样及日签收核验，未开始本候选 30 日观测。"
+    },
+    {
+      "id": "E46",
+      "entry_points": [
+        "docs/cutover-criteria.md",
+        "docs/production-acceptance.md",
+        "docs/site-retirement.zh-CN.md"
+      ],
+      "previous_edits": {},
+      "baseline": "既有单站放行与退役规范可复用，缺区域见证和签署。"
+    },
+    {
+      "id": "E47",
+      "entry_points": [
+        "docs/high-interaction.md",
+        "docs/hivm-pool.zh-CN.md",
+        "internal/job/domains.go"
+      ],
+      "previous_edits": {},
+      "baseline": "已有隔离实验资料，扩展需按资源价值另行触发。"
+    },
+    {
+      "id": "E48",
+      "entry_points": [
+        "docs/recovery-operations.md",
+        "docs/swarm-data.zh-CN.md"
+      ],
+      "previous_edits": {},
+      "baseline": "已有本区恢复与分析汇总，未提供跨区灾备触发依据或获准目的地。"
+    }
+  ]
+}

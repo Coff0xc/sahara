@@ -4,6 +4,20 @@ permissions:
   contents: read
 
 jobs:
+  console-tasks:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node --test scripts/test-aidecoy-ui.cjs
+
   go:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -37,17 +51,24 @@ jobs:
               ($test | gsub("[\r\n]"; " "))' "$report"
             return 1
           }
-          run_suite unit
+          run_suite unit -count=1
+          go test -count=1 -coverprofile="$RUNNER_TEMP/clean.out" ./...
           run_suite race -race
           go vet ./...
+      - name: Retest the whole module after generating QA artifacts
+        run: |
+          python3 -B scripts/swarm-qa.py
+          go vet ./...
+          go test -count=1 ./...
+          go test -count=1 -coverprofile="$RUNNER_TEMP/generated.out" ./...
       - name: Capacity and disconnected replay smoke
         run: |
           set -euo pipefail
           go run ./eval/capacity -sizes 1000 -reads 3 -writes 40
           go run ./eval/capacity -recovery 1000 | tee "$RUNNER_TEMP/replay-result.json"
           go run ./eval/capacity -pressure 10000 | tee "$RUNNER_TEMP/pressure-result.json"
-      - name: Coverage
-        run: go test -coverprofile=coverage.out ./...
+      - name: Preserve clean-tree coverage report
+        run: cp "$RUNNER_TEMP/clean.out" coverage.out
       - name: Staticcheck
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
       - name: Vulnerability scan

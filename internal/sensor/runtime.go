@@ -103,6 +103,7 @@ type Runtime struct {
 	reportTraffic              bool // protected by operation
 	reportPilot                bool // negotiated on the same serialized heartbeat
 	reportPolicyReceipt        bool
+	reportReadBatches          bool // negotiated by the current HTTP heartbeat
 	reportProtocols            bool // registered HTTP role only
 	reportLocalModels          bool
 	modelUsage                 [model.LocalModelCount]localModelUsage
@@ -518,7 +519,11 @@ func (value *Runtime) Synchronize(ctx context.Context) error {
 		return errors.Join(flushErr, heartbeatErr, terminalErr)
 	}
 	value.reportLoadedScenario(ctx)
-	return errors.Join(flushErr, heartbeatErr)
+	var readsErr error
+	if heartbeatErr == nil && value.reportReadBatches {
+		readsErr = value.flushReadBatches(ctx)
+	}
+	return errors.Join(flushErr, heartbeatErr, readsErr)
 }
 
 type scenarioLoadedReport struct {
@@ -655,6 +660,11 @@ func (value *Runtime) deliver(ctx context.Context, observation model.Observation
 // Explicit cancellation of a synthetic read must not interrupt admission to
 // the durable outbox. Other callers use their original context for both steps.
 func (value *Runtime) deliverWithAdmission(ctx, admission context.Context, observation model.Observation) (_ model.Reply, _ Recording, deliveryErr error) {
+	return value.deliverWithPut(ctx, admission, observation, value.Outbox.PutVerified)
+}
+
+func (value *Runtime) deliverWithPut(ctx, admission context.Context, observation model.Observation,
+	put func(context.Context, model.Observation) error) (_ model.Reply, _ Recording, deliveryErr error) {
 	if observation.Respond {
 		defer func() {
 			if deliveryErr == nil {
@@ -682,7 +692,7 @@ func (value *Runtime) deliverWithAdmission(ctx, admission context.Context, obser
 		delete(value.waiting, observation.EventID)
 		value.waitingMu.Unlock()
 	}()
-	if err := value.Outbox.PutVerified(admission, observation); err != nil {
+	if err := put(admission, observation); err != nil {
 		return model.Reply{}, NotRecorded, err
 	}
 	if err := value.acquireOperation(ctx); err != nil {

@@ -4,6 +4,7 @@ const telemetry = (() => {
   const panel = $("ops-telemetry"), form = $("telemetry-query"), output = $("telemetry-result");
   const comparison = $("telemetry-sites"), files = $("telemetry-files");
   const base = "/api/v1/telemetry";
+  const t=(zh,en)=>document.documentElement.lang.startsWith("en")?en:zh;
   let version = 0, comparisonVersion = 0;
   const active = () => state.token && siteAdministrator() && state.tab === "ops-report" && panel.open;
   function clear() {
@@ -91,41 +92,94 @@ const telemetry = (() => {
     load();
   });
   form.addEventListener("submit", event => {event.preventDefault(); load();});
-  onTask($("telemetry-compare"), "click", async () => {
+  onTask($("telemetry-compare"), "click", () => compareSites([...files.files]));
+  files.addEventListener("change",()=>{comparisonVersion++;comparison.replaceChildren();});
+  async function compareSites(sources) {
     const seq = ++comparisonVersion;
-    const sources = [...files.files];
     if (sources.length < 2 || sources.length > 32 || sources.reduce((n,f) => n+f.size,0) > 512*1024) {
-      comparison.textContent = "请选择 2 至 32 份摘要，总计不超过 512 KiB。";
+      comparison.textContent = t("请选择 2 至 32 份摘要，总计不超过 512 KiB。","Select 2–32 summaries up to 512 KiB in total.");
       return;
     }
-    comparison.textContent = "正在核对摘要…";
+    comparison.textContent = t("正在核对摘要…","Checking summaries…");
     try {
       const sites = await Promise.all(sources.map(async f => JSON.parse(await f.text())));
       if (seq !== comparisonVersion || !active()) return;
       const signed = sites.some(s => s?.signature || s?.summary);
+      if(signed&&!sites.every(s=>s?.signature&&s?.summary)){
+        comparison.textContent=t("不能混合签名与普通摘要。请选择同一种来源格式。","Choose either signed or unsigned summaries for this comparison.");
+        return;
+      }
       const body = signed ? {signed_sites:sites} : {sites};
       const data = await json(base + "/aggregate", {method:"POST",body:JSON.stringify(body)});
       if (seq !== comparisonVersion || !active()) return;
-      comparison.replaceChildren(node("p", "同窗记录合计 " + num(data.totals.records) + (signed ? " · 已按登记公钥核验" : " · 来源由操作者提供")),
-        distribution("站点流",data.by_site), distribution("协议",data.by_protocol));
+      comparison.replaceChildren(node("p", t("同窗记录合计 ","Records in shared window ")+num(data.totals.records)+(signed?t(" · 已按登记公钥核验"," · Verified against registered keys"):t(" · 来源由操作者提供"," · Operator supplied, unverified"))),
+        distribution(t("站点流","Site stream"),data.by_site), distribution(t("协议","Protocol"),data.by_protocol));
       if (data.scope === "verified_pinned_streams") {
-        const counts = entries => Object.entries(entries || {}).map(([k,v]) => k + " " + v).join(" · ") || "无记录";
-        comparison.append(distribution("任务",data.by_task_family));
+        const counts = entries => Object.entries(entries || {}).map(([k,v]) => k + " " + v).join(" · ") || t("无记录","None");
+        const v=data.verification;
+        if(v){
+          const notice=node("p",[
+            t("独立来源 ","Independent sources ")+v.independent_sites+" / "+files.files.length,
+            t("运维快照过期 ","Stale operations ")+v.stale_operations,t("时钟略快 ","Clock ahead ")+v.ahead_operations,
+            t("无窗口记录 ","No window records ")+v.sites_without_window_records,t("全流有缺口 ","Stream gaps ")+v.sites_with_stream_gaps
+          ].join(" · "));
+          notice.id="telemetry-trust-summary";
+          comparison.prepend(notice,node("small",t("核对时间 ","Verified at ")+v.as_of+" · "+data.from+" → "+data.until+" · "+
+            [data.timezone,data.bucket,data.protocol,data.task_family,data.evidence].filter(Boolean).join(" · ")),
+            node("p",t("仅计入当前比对的独立来源。运维快照满 90 秒标为过期，历史窗口内记录仍计入。全流缺口无法定位到具体时段。","Only the compared independent sources contribute. Operations snapshots age out after 90 seconds, while historical window totals are retained. Stream gaps cannot be assigned to a specific window."),"muted"));
+        }
+        comparison.append(distribution(t("任务","Task family"),data.by_task_family));
         for (const [id, op] of Object.entries(data.operations)) {
           const site = node("details");
-          site.append(node("summary",id + " · " + op.generated_at + (data.stale_by_site[id] ? " · 快照已过期" : " · 快照在时限内")),
-            node("p","来源摘要 " + data.sha256_by_site[id],"mono"),
-            opsReportTable(["项目","签名时状态"],[
-              ["节点",counts(op.nodes)],["策略",counts(op.policies)],["场景",counts(op.scenarios)],
-              ["服务账号",counts(op.service_accounts)],["强制组织登录",op.operator_sso_required ? "是" : "否"],
+          site.append(node("summary",id + " · " + op.generated_at + (data.stale_by_site[id] ? t(" · 快照已过期"," · Stale snapshot") : t(" · 快照在时限内"," · Current snapshot"))),
+            node("p",t("来源摘要 ","Source digest ") + data.sha256_by_site[id],"mono"),
+            opsReportTable([t("项目","Metric"),t("签名时状态","State at signing")],[
+              [t("节点","Nodes"),counts(op.nodes)],[t("策略","Policies"),counts(op.policies)],[t("场景","Scenarios"),counts(op.scenarios)],
+              ...coverageRows(data.coverage_by_site[id]),
+              [t("服务账号","Service accounts"),counts(op.service_accounts)],[t("强制组织登录","SSO required"),op.operator_sso_required ? t("是","Yes") : t("否","No")],
               ...Object.entries(op.services).map(([name,states]) => [name,counts(states)])]));
           comparison.append(site);
         }
       }
     } catch (error) {
       if (seq !== comparisonVersion || !active()) return;
-      comparison.textContent = error instanceof SyntaxError || error.status === 422 ? "请检查文件格式、站点授权、重复来源、签名、时间范围和计数。" : error.message;
+      if(error.telemetry){explain(error.telemetry,sources);return;}
+      comparison.textContent = error instanceof SyntaxError || error.status === 422 ? t("请检查文件格式、站点授权、重复来源、签名、时间范围和计数。","Check file format, authorization, duplicate sources, signatures, time ranges and counts.") : error.message;
     }
-  });
+  }
+  function explain(issue,sources){
+    const reasons={
+      source_count:["需 2 至 32 份摘要。","Use 2–32 summaries."],
+      unverified_source:["来源、签名或摘要未通过整体核验。请在原站重新导出。","Source, signature or summary verification failed. Export again at the originating sites."],
+      authorization_expired:["来源授权已到期。请先由站点管理员独立确认有效授权。","Source authorization expired. Have site administrators confirm current authorization."],
+      clock_ahead:["生成时间超前超过 60 秒。请检查原站时钟。","Generated more than 60 seconds ahead. Check the source clock."],
+      duplicate_snapshot:["重复导入同一快照。","The same snapshot was selected twice."],
+      same_stream:["同一站点流有多份快照。","Multiple snapshots refer to the same stream."],
+      shared_lineage:["来源属于同一恢复链，不能重复计数。","These sources share a recovery lineage and cannot be counted independently."],
+      shared_signer:["来源使用相同签名身份，无法确认独立性。","The sources share a signing identity. Independence is unconfirmed."],
+      incompatible_scope:["统计口径不同，请按相同窗口和筛选重新导出。","Use identical windows and filters for both exports."],
+      incompatible_totals:["窗口或合计不符合汇总条件。","The window or totals cannot be aggregated."]
+    };
+    const fields={from:["开始","Start"],until:["结束","End"],timezone:["时区","Time zone"],bucket:["粒度","Bucket"],protocol:["协议","Protocol"],task_family:["任务","Task"],evidence:["证据","Evidence"]};
+    const row=node("p",t("整批未计入。","No sources were counted. ")+t(...(reasons[issue.reason]||reasons.unverified_source)),"error");
+    row.id="telemetry-rejection";row.setAttribute("role","alert");comparison.replaceChildren(row);
+    const differences=(issue.fields||[]).filter(k=>fields[k]).map(k=>t(...fields[k]));
+    if(differences.length)comparison.append(node("p",t("差异字段 ","Differing fields ")+differences.join(" · ")));
+    for(const n of [issue.compared_with,issue.entry]){
+      if(!Number.isInteger(n)||!sources[n-1])continue;
+      const entry=node("p","#"+n+" · "+sources[n-1].name);
+      if(sources.length>2)entry.append(actionButton(t("排除此份并重新核对","Exclude this file and recheck"),()=>compareSites(sources.filter((_,i)=>i!==n-1))));
+      comparison.append(entry);
+    }
+  }
+  function coverageRows(x){
+    return [[t("统计窗口","Reporting window"),x.from+" → "+x.until],
+      [t("签名年龄 / 授权到期","Signature age / pin expiry"),x.age_seconds+" s · "+x.trust_expires],
+      [t("时钟超前 / 窗口结束至签名","Clock ahead / window end to signature"),x.clock_ahead_seconds+" s · "+x.window_end_to_signature_seconds+" s"],
+      [t("窗口内记录","Records in window"),x.window_records],
+      [t("SSH 关闭含观测时间 / 缺时间","Timed / untimed SSH closures"),x.timed_closures+" / "+x.untimed_closures],
+      [t("独立来源 · 全流留存 / 水位","Distinct lineage · retained / stream watermark"),x.stream_retained+" / "+x.stream_high],
+      [t("全流不可用序号","Unavailable stream offsets"),x.stream_missing]];
+  }
   return {clear};
 })();

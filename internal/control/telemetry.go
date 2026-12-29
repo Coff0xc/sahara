@@ -53,7 +53,35 @@ func (r *ingressReceipt) storageError(err error) {
 
 const maxReceipts = 65536
 
+// The capacity suite supplies a per-server clock through its test context.
+// No request, environment variable or persistent setting can change it.
+type ingressClockKey struct{}
+
+func WithIngressClockForTest(t interface {
+	Helper()
+	Context() context.Context
+}, now func() time.Time) context.Context {
+	t.Helper()
+	return context.WithValue(t.Context(), ingressClockKey{}, now)
+}
+
+func newIngressMeter(ctx context.Context) ingressMeter {
+	now, _ := ctx.Value(ingressClockKey{}).(func() time.Time)
+	if now == nil {
+		now = time.Now
+	}
+	return ingressMeter{clock: now, since: now().UnixNano()}
+}
+
+func (m *ingressMeter) now() time.Time {
+	if m.clock != nil {
+		return m.clock()
+	}
+	return time.Now()
+}
+
 type ingressMeter struct {
+	clock         func() time.Time
 	mu            sync.Mutex
 	flushMu       sync.Mutex
 	lastAttempt   int64
@@ -66,7 +94,7 @@ type ingressMeter struct {
 func (m *ingressMeter) record(r ingressReceipt) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	r.at = max(m.since, time.Now().UnixNano())
+	r.at = max(m.since, m.now().UnixNano())
 	if len(m.receipts) < maxReceipts {
 		m.receipts = append(m.receipts, r)
 		return (len(m.receipts) >= 128 || r.at-m.since >= int64(5*time.Second)) && r.at >= m.lastAttempt
@@ -100,7 +128,7 @@ type ingressTotals struct {
 func (m *ingressMeter) snapshot(w analytics.Window) ingressTotals {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	v := ingressTotals{Since: time.Unix(0, m.since).UTC(), Through: time.Now().UTC(), State: "complete"}
+	v := ingressTotals{Since: time.Unix(0, m.since).UTC(), Through: m.now().UTC(), State: "complete"}
 	if !v.Since.Before(w.Until) || !w.From.Before(v.Through) {
 		v.State = "unavailable"
 		return v

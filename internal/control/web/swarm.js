@@ -7,6 +7,19 @@ labels.swarm_published = "发布蜜罐群";
 const swarmConsole = (() => {
   const root = $("swarm-panel");
   const tr = (zh,en) => document.documentElement.lang.startsWith("en") ? en : zh;
+  const evidenceLabel=key=>{
+    const labels={
+      protocol:["协议","Protocol"],exec:["单次命令","Exec"],pty:["交互终端","PTY"],directory:["目录","Directory"],pool:["隔离池","Pool"],
+      consistent:["状态一致","Consistent"],diverged:["状态不一致","Diverged"],unknown:["未知","Unknown"],pass:["通过","Pass"],fail:["失败","Fail"],
+      present:["已保留","Present"],missing:["缺失","Missing"],clear:["无残留","Clear"],detected:["有残留","Detected"],
+      draft:["草稿","Draft"],trial:["试用","Canary"],promote:["全量部署","Promotion"],rollback:["回退","Rollback"],
+      malicious:["已确认恶意","Malicious"],benign:["正常","Benign"],
+      operator_stop:["人工停止","Operator stop"],lease_expired:["租约到期","Lease expired"],interrupted_lifecycle:["生命周期中断","Interrupted lifecycle"],
+      running_unit_unverified:["未能核实运行状态","Running unit unverified"],pool_disabled:["资源池已禁用","Pool disabled"],launch_failed:["启动失败","Launch failed"],unverified_launch:["未核实启动","Unverified launch"],
+      unit_inactive_and_stage_absent:["单元停止且暂存已移除","Unit inactive and stage absent"],destruction_unverified:["销毁未核实","Destruction unverified"]
+    };
+    return labels[key]?tr(...labels[key]):key;
+  };
   const languages = {auto:"Auto", zh:"中文", en:"English", ja:"日本語", es:"Español", fr:"Français", de:"Deutsch"};
   const groupNames = {
     identity:["身份与接入","Identity"], office:["办公协作","Collaboration"], business:["企业业务","Business"],
@@ -16,9 +29,14 @@ const swarmConsole = (() => {
   const describe = group => tr(...(groupNames[group] || [group, group]));
   let data, cards, services, selected=-1, epoch=0, timer, loading=false, submitting=false, request=0;
   let history=[], mode="edit", base=0, dirty=false, drag=null, lastCounts={}, group="", search="", layoutHint="";
+  let reasons=new Map();
   const active = () => !root.hidden && state.tab==="swarm" && !!state.token && siteAdministrator();
   const copy = value => JSON.parse(JSON.stringify(value));
   const serviceName = s => tr(s.zh,s.en);
+  const isPurchase=id=>["erp","finance","oa","wms","supply-receipts"].includes(id);
+  const isArtifact=id=>["git","ci","registry"].includes(id);
+  const capability=s=>s.mode==="workflow_capable"?tr("可绑定业务场景","Workflow available")+" · "+s.template:
+    s.mode==="snapshot"?tr("静态快照","Static snapshot"):tr("未核实","Unverified");
   const registration = c => data.nodes.find(n=>n.id===c.node && n.registration_version===c.generation && n.registration==="active");
   const eligible = () => data.nodes.filter(n=>n.registration==="active");
   const rows = () => mode==="edit" ? cards : data.plan.cards;
@@ -67,7 +85,7 @@ const swarmConsole = (() => {
     el.hidden=!value;
   }
   function undoPoint(){
-    history.push({cards:copy(cards),selected,dirty,base});
+    history.push({cards:copy(cards),selected,dirty,base,reasons});
     layoutHint="";
     if(history.length>30)history.shift();
     dirty=true;
@@ -80,10 +98,11 @@ const swarmConsole = (() => {
   }
   function undo(){
     if(!history.length)return;
-    ({cards,selected,dirty,base}=history.pop());layoutHint="";
+    ({cards,selected,dirty,base,reasons}=history.pop());layoutHint="";
     paint();
   }
   function resetDraft(plan){
+    reasons=new Map();
     cards=copy(plan.cards);
     base=plan.revision;
     selected=cards.length?0:-1;
@@ -154,7 +173,8 @@ const swarmConsole = (() => {
         button(tr("自动排列","Arrange"),()=>change(()=>arrange(cards))),
         button(tr("＋ 节点","+ Node"),()=>newCard(),"","add"),
         button(tr("AI 规划","AI planner"),planDialog,"sw-ai","ai"),
-        button(tr("核对并部署","Review & deploy"),review,"primary","review"));
+        button(tr("版本与草稿","Revisions & drafts"),versions,"","versions"),
+        button(tr("核对并部署","Review & deploy"),()=>review(),"primary","review"));
     }else{
       controls.append(button(tr("管理设备","Manage devices"),()=>openTab("nodes")),
         button(tr("载入上一版","Load previous"),()=>{
@@ -163,12 +183,15 @@ const swarmConsole = (() => {
           message(tr("已将上一版载入草稿。核对并部署后才会生效。","Previous plan loaded into the draft. Review and deploy to apply."));
         },"","previous"));
       controls.lastChild.disabled=!data.previous;
+      controls.append(button(tr("调查历史","Investigation history"),investigations,"","investigations"),
+        button(tr("诱饵价值","Decoy value"),valueDialog,"","value"),
+        button(tr("协议与隔离池验收","Protocol & pool evidence"),()=>validationDialog(),"","validation"));
     }
     bar.append(modes,controls);
     const metrics=part("div","sw-metrics",undefined,"metrics");
     const info=part("p","notice",undefined,"feedback");info.hidden=true;info.setAttribute("role","status");
     const stage=part("div","sw-stage "+mode);
-    panel.append(bar,metrics,info,stage);
+    panel.append(bar,metrics,info,part("div","sw-controls sw-trial",undefined,"trial"),stage);
     root.append(panel);
     if(mode==="edit"){
       const shelf=part("aside","sw-shelf");
@@ -214,7 +237,7 @@ const swarmConsole = (() => {
       for(const s of filtered.slice(count,count+40)){
         const el=button("",()=>add(s.id),"sw-item");
         el.dataset.service=s.id;el.draggable=true;
-        el.title=serviceName(s)+" · GET "+s.path;
+        el.title=serviceName(s)+" · GET "+s.path+" · "+capability(s);
         el.ondragstart=e=>{e.dataTransfer.setData("text/plain",s.id);e.dataTransfer.effectAllowed="copy";};
         el.append(icon(s.group),node("span",serviceName(s)),node("span","+"));
         list.append(el);
@@ -256,19 +279,23 @@ const swarmConsole = (() => {
     if(n.desired_policy.mode==="paused")return [tr("策略暂停","Paused"),"warn"];
     if(mode==="edit"&&dirty)return [tr("草稿","Draft"),""];
     if(!a||a.generation!==c.generation||a.revision!==data.plan.revision)return [tr("等待回执","Pending"),"warn"];
-    if(data.now-a.at>30)return [tr("回执过期","Stale"),"warn"];
+    if(data.now-a.at>=30)return [tr("回执过期","Stale"),"warn"];
+    if(c.services.length&&a.failed_checks?.length)return [tr("自检失败","Check failed"),"danger"];
+    if(c.services.length&&!a.checks)return [tr("已应用，待自检","Applied, untested"),"warn"];
     if(h.policy_status==="matched"&&h.state==="reported")return [tr("配置已应用","Applied"),"good"];
     if(h.policy_status!=="matched"||h.state!=="ready")return [tr("待核查","Check status"),"warn"];
+    if(c.services.length&&!data.ready?.[c.node])return [tr("待核查","Check status"),"warn"];
+    if(c.services.length&&!countFor(c))return [tr("自检通过，无读取","Checked, no reads"),"good"];
     return [tr("运行中","Running"),"good"];
   }
   function countFor(c){
     const r=data.reports[c.node];
-    if(!r||r.generation!==c.generation||r.revision!==data.plan.revision)return null;
+    if(!confirmed(c))return null;
     return Object.values(r.counts).reduce((a,b)=>a+b,0);
   }
   function confirmed(c){
     const r=data.reports[c.node];
-    return registration(c)&&r?.generation===c.generation&&r.revision===data.plan.revision&&data.now-r.at<=30;
+    return registration(c)&&r?.generation===c.generation&&r.revision===data.plan.revision&&data.now-r.at<30;
   }
   function metrics(){
     const holder=$("sw-metrics");
@@ -281,7 +308,17 @@ const swarmConsole = (() => {
       node("span",rows().length+tr(" 个节点",rows().length===1?" node":" nodes")+" · "+count+tr(" 项服务",count===1?" service":" services")),
       node("small",tr("已登记 ","Registered ")+eligible().length+" / "+(data.max_nodes||20)));
     const status=part("div","sw-status");
-    status.append(node("span","v"+data.plan.revision+"  "+tr("部署回执 ","Acknowledged ")+done+" / "+n));
+    status.append(node("span","v"+data.plan.revision+"  "+tr("部署回执 ","Acknowledged ")+done+" / "+n),
+      node("small"," · "+tr("就绪 ","Ready ")+Object.values(data.ready||{}).filter(Boolean).length+" / "+data.plan.cards.length));
+    const trial=$("sw-trial");
+    trial.hidden=!data.trial;
+    if(data.trial){
+      const id=data.trial.node,ready=data.ready?.[id];
+      const promote=button(tr("核对后扩展","Review promotion"),()=>review("promote"),"primary","promote");
+      promote.disabled=!ready||submitting;
+      trial.replaceChildren(node("strong",tr("首批 ","Canary ")+id),node("small",ready?tr("当前代次已通过本机自检","Current generation passed local checks"):tr("扩展暂停。需当前代次的应用回执、策略匹配、监听就绪且自检通过。","Promotion paused until the current generation reports application, matching policy, listener readiness and passing checks.")),promote,
+        button(tr("核对回退","Review rollback"),()=>review("rollback"),"","rollback"));
+    }
     let progress=$("sw-progress");
     if(!progress){
       progress=part("progress","",undefined,"progress");
@@ -295,7 +332,7 @@ const swarmConsole = (() => {
     progress.style.setProperty("--part",(n?done/n*100:0)+"%");
     if(mode==="edit"){
       $("sw-undo").disabled=!history.length||submitting;
-      $("sw-review").disabled=submitting||(!dirty&&base===data.plan.revision);
+      $("sw-review").disabled=submitting||!!data.trial||(!dirty&&base===data.plan.revision);
       $("sw-add").disabled=cards.length>=20;
       if(data.plan.revision!==base)message(tr("中心已有较新的版本。请先载入已发布版本。","A newer revision exists. Restore the published plan first."),true);
     }
@@ -386,6 +423,18 @@ const swarmConsole = (() => {
         c.node=v;c.generation=eligible().find(n=>n.id===v)?.registration_version||0;
       }))));
       title.append(line(tr("响应语言","Response language"),select("language",tr("响应语言","Response language"),Object.entries(languages),c.language||"auto",v=>change(()=>{c.language=v;}))));
+      if(c.services.some(isPurchase)){
+        const required=part("input","",undefined,"require-purchase");required.type="checkbox";required.checked=!!c.require_purchase;
+        required.disabled=!!c.require_artifact;
+        required.onchange=()=>change(()=>{c.require_purchase=required.checked;});
+        title.append(line(tr("采购依赖动态场景，禁用静态回退","Require dynamic purchasing, disable static fallback"),required));
+      }
+      if(c.services.some(isArtifact)){
+        const required=part("input","",undefined,"require-artifact");required.type="checkbox";required.checked=!!c.require_artifact;
+        required.disabled=!!c.require_purchase;
+        required.onchange=()=>change(()=>{if(required.checked)c.require_artifact=true;else delete c.require_artifact;});
+        title.append(line(tr("制品依赖动态场景，禁用静态回退","Require dynamic artifacts, disable static fallback"),required));
+      }
       title.append(button(tr("移除节点","Remove node"),()=>change(()=>{cards.splice(selected,1);selected=Math.min(selected,cards.length-1);}),"text-button","remove"));
       if(!eligible().length)title.append(button(tr("登记设备","Register devices"),()=>openTab("nodes")));
     }else{
@@ -403,9 +452,15 @@ const swarmConsole = (() => {
       const chip=part("div","sw-service");
       const label=node("div");
       label.append(node("strong",serviceName(item)),node("code","GET "+item.path));
+      label.append(node("small",capability(item)));
+      if(mode==="edit"&&reasons.has(id))label.append(node("small",planReason(reasons.get(id))));
+      if(mode==="live"&&confirmed(c)){
+        const report=data.reports[c.node];
+        label.append(node("small",!report.checks?tr("未自检","Unchecked"):report.failed_checks?.includes(id)?tr("自检失败","Check failed"):tr("本机路由自检通过","Local route checked")));
+      }
       chip.append(label);
       if(mode==="edit"){
-        const remove=button("×",()=>change(()=>{c.services=c.services.filter(k=>k!==id);}),"text-button");
+        const remove=button("×",()=>change(()=>{c.services=c.services.filter(k=>k!==id);if(!c.services.some(isPurchase))delete c.require_purchase;if(!c.services.some(isArtifact))delete c.require_artifact;}),"text-button");
         remove.setAttribute("aria-label",tr("移除 ","Remove ")+serviceName(item));chip.append(remove);
       }else chip.append(node("small",amount??"—"));
       chips.append(chip);
@@ -413,7 +468,27 @@ const swarmConsole = (() => {
     if(c.services.length)box.append(chips);
     if(mode==="live"){
       const r=data.reports[c.node];
-      box.append(node("small",r?tr("最近回执 ","Last acknowledgement ")+fmtTime(r.at)+" · v"+r.revision+tr(" · 读取次数为本版本本次进程累计值"," · Reads since process start or revision change"):tr("该设备尚未回报。","No acknowledgement received.")));
+      box.append(node("small",r?tr("最近回执 ","Last acknowledgement ")+fmtTime(r.at)+" · v"+r.revision+
+        tr(" · 本机路由自检 "," · Local route checks ")+(r.checks??"—")+
+        tr(" · 仅统计本进程本配置读取，自检不计入访问。未验证外部可达性。"," · Reads since process or assignment change, excluding checks. External reachability is unverified."):tr("该设备尚未回报。","No acknowledgement received.")));
+      if(c.require_artifact)box.append(node("small",confirmed(c)&&r?.artifact?tr("制品自检通过，修订 ","Artifact checks passed, revision ")+r.artifact.revision+" · "+r.artifact.digest.slice(0,12):tr("未核实动态制品场景。","Dynamic artifacts not verified.")));
+      box.append(button(tr("响应历史","Response history"),()=>readHistory(c.node),"","read-history"));
+      if(confirmed(c)&&r?.read_results){
+        const reads=r.read_results, recent=node("details");
+        recent.append(node("summary",tr("近期响应","Recent responses")+" · "+reads.recent.length),
+          node("p",tr("生成失败 ","Render failures ")+reads.render_failed+tr(" · 写出失败 "," · Write failures ")+reads.write_failed),
+          node("small",tr("本机最近 8 条。中心已保存的记录见响应历史。写出完成不证明客户端收到。","Last 8 locally. See response history for saved records. A write does not confirm receipt.")));
+        const outcomes={render_failed:tr("生成失败","Render failed"),write_failed:tr("写出失败","Write failed"),write_succeeded:tr("已写出","Written"),result_unknown:tr("结果未知","Unknown")};
+        for(const entry of reads.recent.slice().reverse()){
+          recent.append(node("p",entry.method+" · "+entry.service+" · "+outcomes[entry.state]+" · "+entry.reason),
+            node("small",entry.event_id));
+        }
+        box.append(recent);
+      }
+      if(c.services.some(isPurchase)){
+        if(confirmed(c))box.append(node("small",r.purchase?tr("本机采购自检通过，修订 ","Local purchase checks passed, revision ")+(r.purchase_revision??"—")+" · "+(r.purchase_digest||"").slice(0,12):tr("未核实动态采购场景。","Dynamic purchasing not verified.")));
+        box.append(button(tr("核对订单和已发回执","Reconcile order and issued receipts"),()=>purchaseJournal(c.node),"","purchase-journal"));
+      }
     }
   }
   function paint(){
@@ -436,6 +511,10 @@ const swarmConsole = (() => {
     }else list.forEach((c,i)=>map.append(drawCard(c,i)));
     drawInspector(list);
   }
+  function planReason(r){
+    if(r.kind==="step")return r.after?tr("依赖 ","After ")+serviceName(services.get(r.after)):tr("业务入口","Workflow entry");
+    return r.kind==="retain"?tr("保留已有覆盖","Retain coverage"):r.kind==="match"?tr("匹配需求","Goal match"):tr("补充行业覆盖","Supplemental coverage");
+  }
   function planDialog(){
     const d=modal(tr("AI 自主规划","AI planner"));
     const form=part("form","sw-form");
@@ -443,9 +522,11 @@ const swarmConsole = (() => {
     prompt.required=true;prompt.maxLength=600;prompt.rows=3;
     prompt.placeholder=tr("例如，金融总部，三台设备，重点覆盖支付、办公和云资产","Example: a finance office with payments, collaboration and cloud services");
     const samples=part("div","sw-controls");
+    const addGoal=term=>{prompt.value=(prompt.value+" "+term).trim();form.oninput();prompt.focus();};
+    samples.append(button(tr("采购复核","Purchase review"),()=>addGoal(tr("采购复核","purchase review"))));
     for(const key of ["ics","kernel","finance","energy","telecom","cloud","compute","web3"]){
       const term=describe(key);
-      samples.append(button(term,()=>{prompt.value=(prompt.value+" "+term).trim();prompt.focus();}));
+      samples.append(button(term,()=>addGoal(term)));
     }
     function amount(id,value,max){
       const input=part("input","",undefined,id);
@@ -454,25 +535,59 @@ const swarmConsole = (() => {
     }
     const count=amount("count",Math.min(3,eligible().length||3),20);
     const limit=amount("limit",12,Math.min(20*data.max_services,data.catalog.length));
+    const maintenance=amount("maintenance",20*data.max_services,20*data.max_services);
+    maintenance.min=0;
     const lang=select("response",tr("响应语言","Language"),Object.entries(languages),"auto",()=>{});
     const settings=part("div","sw-controls");
-    settings.append(line(tr("节点数","Nodes"),count),line(tr("服务总数","Services"),limit),line(tr("响应语言","Responses"),lang));
+    const strategy=select("strategy",tr("目标","Goal"),[["wide",tr("高覆盖","Coverage")],["min",tr("最少资源","Minimum")]],"wide",()=>{});
+    settings.append(line(tr("节点数","Nodes"),count),line(tr("服务预算","Service budget"),limit),line(tr("新增或迁移上限","Max additions or moves"),maintenance),line(tr("响应语言","Responses"),lang),line(tr("目标","Goal"),strategy));
     const run=button(tr("生成并放入画布","Generate draft"),null,"primary","generate");run.type="submit";
     const error=part("p","error");error.setAttribute("role","alert");
+    const comparison=part("div","sw-diff",undefined,"comparison");
+    comparison.setAttribute("aria-live","polite");
+    const compare=button(tr("比较两种方案","Compare plans"),()=>{
+      if(!form.reportValidity())return;
+      const plans=[compute(true),compute(false)];
+      if(!plans.every(Boolean))return;
+      comparison.replaceChildren();
+      plans.forEach((p,i)=>{
+        const row=node("div"),ids=p.cards.flatMap(c=>c.services);
+        row.append(node("strong",i?tr("高覆盖","Coverage"):tr("最少资源","Minimum")),
+          node("p",[tr("服务 ","Services ")+ids.length,tr("重复 ","Duplicates ")+(ids.length-new Set(ids).size),
+            tr("完整资源链 ","Complete chains ")+p.done+"/"+p.goals,tr("缺少依赖 ","Missing dependencies ")+p.missed.length,
+            tr("原位保留 ","Retained in place ")+p.retained,tr("新增或迁移 ","Added or moved ")+p.changes,
+            tr("撤下（含迁移） ","Removed (incl. moves) ")+p.removed].join(" · ")));
+        if(p.changes>+maintenance.value)row.append(node("small",tr("超出维护预算","Maintenance limit exceeded")));
+        comparison.append(row);
+      });
+    },"","compare");
+    form.oninput=()=>{comparison.replaceChildren();error.textContent="";};
     form.append(node("p",tr("本地 AI 使用双语文本分类与容量约束分配服务。描述不会发送到外部。新方案会替换当前草稿，可撤销。","Local text classification matches services to your needs and device limits. No prompt leaves this browser. The new draft can be undone.")),
-      line(tr("业务需求","Requirements"),prompt),samples,settings,error,run);
+      line(tr("业务需求","Requirements"),prompt),samples,settings,compare,comparison,error,run);
     d.append(form);
-    form.onsubmit=e=>{
-      e.preventDefault();
+    function compute(minimal){
+      error.textContent="";
       if(!prompt.value.trim()||+limit.value<+count.value||+limit.value>+count.value*data.max_services){
         error.textContent=tr("请输入业务描述，每个节点需要 1 至 24 项服务。","Enter requirements and choose 1–24 services per node.");return;
       }
-      const ready=n=>n.services.some(s=>s.name==="http" && s.state==="ready") && n.desired_policy.mode!=="paused";
-      const candidates=eligible().slice().sort((a,b)=>Number(ready(b))-Number(ready(a)));
-      const plan=swarmPlanner.plan(prompt.value, data.catalog,candidates,+count.value,+limit.value,data.groups);
+      const rank=n=>n.desired_policy.mode==="paused"?-1:data.ready[n.id]?3:n.services.some(s=>s.name==="http"&&s.state==="ready")?2:0;
+      const candidates=eligible().slice().sort((a,b)=>rank(b)-rank(a));
+      return swarmPlanner.plan(prompt.value, data.catalog,candidates,+count.value,+limit.value,data.groups,data.plan.cards,minimal,+maintenance.value);
+    }
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const plan=compute(strategy.value==="min");
+      if(!plan)return;
+      if(plan.changes>+maintenance.value){
+        error.textContent=tr("新增或迁移超出维护预算，请调整目标或预算。","Additions or moves exceed the limit. Adjust the goal or budget.");return;
+      }
       d.close();
       change(()=>{
-        layoutHint=()=>tr("匹配方向 · ","Matched sector · ")+describe(plan.topic);
+        reasons=plan.reasons;
+        layoutHint=()=>[describe(plan.topic),tr("资源链 ","Resource chains ")+plan.done+"/"+plan.goals,
+          tr("最少资源 ","Minimum ")+plan.minimum,tr("保留 ","Retained ")+plan.retained,tr("新增或迁移 ","Added or moved ")+plan.changes,
+          plan.missed.length?tr("预算不足，缺少 ","Budget shortfall ")+plan.missed.map(id=>serviceName(services.get(id))).join(" / "):"",
+          tr("仅为资源方案，动态采购还需在同一节点配置对应场景。","Planned resources only. Dynamic purchasing also needs the matching scenario on each node.")].filter(Boolean).join(" · ");
         cards=plan.cards.map(c=>({...c,language:lang.value}));
         arrange(cards);selected=0;
       });
@@ -480,16 +595,27 @@ const swarmConsole = (() => {
     d.showModal();prompt.focus();
   }
 
-  function review(){
-    if(base!==data.plan.revision)return message(tr("版本已改变，请载入已发布版本。","Revision conflict. Restore the published plan."),true);
-    if(cards.some(c=>!registration(c)||!c.services.length))return message(tr("每个节点都要绑定已登记设备，并至少选择一项服务。","Bind each node to a registered device and choose at least one service."),true);
-    const desired=copy(cards), version=base, gen=epoch;
+  function review(action=""){
+    if(!action&&(data.trial||base!==data.plan.revision))return message(tr("请先处理试用或载入已发布版本。","Resolve the canary or restore the published plan."),true);
+    const desired=copy(action==="promote"?data.trial.desired:action==="rollback"?data.rollback:cards),version=data.plan.revision,gen=epoch;
+    if(desired.some(c=>!registration(c)||!c.services.length))return message(tr("每个节点都要绑定已登记设备，并至少选择一项服务。","Bind each node to a registered device and choose at least one service."),true);
     const d=modal(tr("核对部署","Review deployment"));
     d.append(node("p",tr("这将替换本站的企业 HTTP 服务配置。在线探针通过心跳自动应用，离线设备重连后应用。","This replaces the site's enterprise HTTP plan. Online sensors apply it on heartbeat. Offline devices apply it on reconnect.")));
     const items=part("div","sw-diff");
+    const candidates=[["",tr("整站应用","Whole site")]];
     for(const c of desired){
       const item=node("section");
-      item.append(node("strong",c.node+" · "+languages[c.language||"auto"]),node("p",c.services.map(id=>serviceName(services.get(id))).join(" · ")));
+      const before=data.plan.cards.find(v=>v.node===c.node);
+      const added=c.services.filter(id=>!before?.services.includes(id)),removed=before?.services.filter(id=>!c.services.includes(id))||[];
+      const changed=!before||added.length||removed.length||before.generation!==c.generation||before.language!==c.language||!!before.require_purchase!==!!c.require_purchase||!!before.require_artifact!==!!c.require_artifact||before.services.join()!==c.services.join();
+      if(changed)candidates.push([c.node,tr("仅试用 ","Canary only · ")+c.node]);
+      item.append(node("strong",c.node+" · "+(before?"g"+before.generation+" "+languages[before.language||"auto"]+" → ":"")+"g"+c.generation+" "+languages[c.language||"auto"]));
+      if(!changed)item.append(node("small",tr("配置不变","No service changes")));
+      if(before?.require_purchase||c.require_purchase)item.append(node("small",c.require_purchase?tr("必需动态采购，缺少业务自检不扩展。","Dynamic purchasing required. Promotion needs business checks."):tr("将允许回退为静态样本。","Static fallback will be allowed.")));
+      if(before?.require_artifact||c.require_artifact)item.append(node("small",c.require_artifact?tr("必需动态制品，缺少业务自检不扩展。","Artifact checks required for promotion."):tr("制品改为静态快照。","Artifacts will use static snapshots.")));
+      if(added.length)item.append(node("p","+ "+added.map(id=>serviceName(services.get(id))).join(" · ")));
+      if(removed.length)item.append(node("p","− "+removed.map(id=>serviceName(services.get(id))).join(" · ")));
+      item.append(node("small",c.services.map(id=>serviceName(services.get(id))).join(" · ")));
       items.append(item);
     }
     for(const c of data.plan.cards.filter(c=>!desired.some(t=>t.node===c.node)))items.append(node("p",tr("撤下服务 · ","Withdraw services · ")+c.node,"notice error"));
@@ -497,13 +623,52 @@ const swarmConsole = (() => {
     const check=node("label");check.append(agree,tr("已核对目标与变更，确认发布此版本","I reviewed the targets and approve this revision"));
     const submit=button(tr("确认部署","Deploy"),null,"primary","publish");
     const error=node("p",undefined,"error");error.setAttribute("role","alert");
-    submit.disabled=true;agree.onchange=()=>{submit.disabled=!agree.checked||submitting;};
-    d.append(items,check,error,submit);
+    const required=action!=="rollback"&&desired.some(c=>c.require_purchase||c.require_artifact);
+    let checked=!required, ready=!required;
+    const canSubmit=()=>checked&&(ready||(!action&&first.value!==""));
+    submit.disabled=true;
+    agree.onchange=()=>{submit.disabled=!agree.checked||submitting||!canSubmit();};
+    const first=select("scope",tr("应用范围","Rollout"),candidates,"",()=>{agree.checked=false;submit.disabled=true;});
+    if(action)d.append(node("strong",action==="promote"?tr("扩展到完整方案","Promote entire plan"):tr("恢复试用前的有效节点，跳过撤销或换代设备。","Restore pre-trial active nodes. Revoked or rotated devices are excluded.")));
+    else if(candidates.length>1)d.append(line(tr("应用范围","Rollout"),first),node("small",tr("试用只应用所选节点。其余变更（含撤下）需再次确认。","Only the canary changes initially. Other changes, including withdrawals, require a second approval.")));
+    d.append(items);
+    if(required){
+      const summary=part("div","notice",undefined,"preflight");
+      summary.setAttribute("role","status");
+      summary.textContent=tr("正在核对业务绑定…","Checking workflow bindings…");
+      d.append(summary);
+      agree.disabled=true;
+      const issues={
+        node_unavailable:["节点不可用","Node unavailable"],generation_mismatch:["节点代次已变","Node generation changed"],
+        missing_bundle:["未装载场景包","Missing bundle"],template_mismatch:["业务模板不符","Wrong template"],
+        site_mismatch:["站点不符","Wrong site"],
+        version_mismatch:["应用版本不匹配","Applied revision mismatch"],missing_asset:["缺少上游资产或快照","Missing asset or snapshot"],
+        permission_missing:["权限或策略不满足","Permission or policy missing"],expired:["已过期","Expired"],
+        step_missing:["缺少业务步骤","Missing workflow step"]
+      };
+      json("/api/v1/swarm",{method:"PUT",body:JSON.stringify({action:"preflight",expected:version,cards:desired})}).then(report=>{
+        if(!d.open||!active()||gen!==epoch)return;
+        if(report.revision!==version||!Array.isArray(report.checks)||!report.checks.length)throw new Error();
+        checked=true;
+        ready=report.ok===true&&report.checks.every(item=>item.reason==="ok");
+        summary.textContent=ready?tr("业务绑定已核对","Workflow bindings verified")+" · "+report.checks.length:
+          tr("正式发布受阻。请先解决以下问题或选择单节点试用。","Full rollout blocked. Resolve the issues below or select a canary.");
+        const missing={upstream_data:["缺少上游数据","Missing upstream data"],snapshot:["缺少快照","Missing snapshot"],alias:["缺少业务别名","Missing business alias"]};
+        for(const item of report.checks.filter(item=>item.reason!=="ok")){
+          const detail=item.reason==="missing_asset"&&missing[item.dependency];
+          summary.append(node("p",item.node+" · "+item.service+" · "+tr(...(detail||issues[item.reason]||["待核对","Unverified"]))));
+        }
+        agree.disabled=!ready&&(!!action||candidates.length===1);
+      }).catch(()=>{
+        if(d.open&&active()&&gen===epoch)summary.textContent=tr("未取得有效预检结果，请关闭后重试。","No valid preflight results. Close and retry.");
+      });
+    }
+    d.append(check,error,submit);
     onTask(submit,"click",async()=>{
-      if(!agree.checked||submitting||gen!==epoch||!active())return;
+      if(!agree.checked||submitting||gen!==epoch||!active()||!canSubmit())return;
       submitting=true;agree.disabled=submit.disabled=true;
       try{
-        await json("/api/v1/swarm",{method:"PUT",body:JSON.stringify({expected:version,cards:desired,confirm:true})});
+        await write({action:first.value?"trial":action,node:first.value,expected:version,cards:desired});
         if(!active()||gen!==epoch)return;
         d.close();dirty=false;mode="live";selected=0;
         await reload(true);
@@ -516,6 +681,382 @@ const swarmConsole = (() => {
       }
     });
     d.showModal();
+  }
+  const write=payload=>json("/api/v1/swarm",{method:"PUT",body:JSON.stringify({...payload,confirm:true})});
+  function evidenceWindow(title,render){
+    const d=modal(title),holder=part("div","sw-form");
+    const status=node("p",tr("正在读取…","Loading…"),"muted");
+    const run=async task=>{
+      if(!d.open||holder.inert)return;
+      holder.inert=true;
+      status.textContent="";
+      try{await task();}
+      catch(e){status.textContent=e.message;status.className="error";}
+      finally{holder.inert=false;}
+    };
+    d.append(holder,status);d.showModal();
+    run(()=>render(d,holder,run));
+  }
+  function historyPages(title,path,render){
+    evidenceWindow(title,async(d,box,run)=>{
+      const cursors=[0];
+      async function page(before,move){
+        const data=await json(path+"&limit=25"+(before?"&before="+before:""));
+        if(!d.open)return;
+        if(!Array.isArray(data.items)||!Number.isSafeInteger(data.next_before)||data.next_before<0)
+          throw new Error(tr("无法核对历史分页。","Could not verify history page."));
+        if(move===1)cursors.push(before);
+        if(move===-1)cursors.pop();
+        const list=part("div","sw-diff"), nav=part("div","sw-controls");
+        const prev=button(tr("上一页","Previous"),()=>run(()=>page(cursors.at(-2),-1)));
+        const next=button(tr("下一页","Next"),()=>run(()=>page(data.next_before,1)));
+        prev.disabled=cursors.length===1;
+        next.disabled=!data.next_before;
+        nav.append(prev,node("span",tr("第 "+cursors.length+" 页","Page "+cursors.length)),next);
+        box.replaceChildren();
+        render(data,box,list,run,d);
+        if(!data.items.length)list.append(node("p",tr("暂无已保存记录。","No saved records.")));
+        box.append(list,nav);
+      }
+      await page(0,0);
+    });
+  }
+  function readHistory(id){
+    historyPages(tr("响应历史","Response history"),"/api/v1/swarm?view=read-history&node="+encodeURIComponent(id),(data,box,list)=>{
+      box.append(node("strong",id+tr(" · 累计保存 "," · Recorded ")+data.total+tr(" · 原件已清理 "," · Originals removed ")+data.missing),
+        node("small",tr("只展示中心已收到且仍可核对的结果。缺报时状态未知，本地写出成功不等于完成复核。","Only retained results received by the hub are shown. Unreported outcomes are unknown. Writes do not confirm review.")));
+      const states={render_failed:tr("生成失败","Render failed"),write_failed:tr("写出失败","Write failed"),write_succeeded:tr("已写出，接收未知","Written, receipt unknown")};
+      for(const item of data.items){
+        const row=node("section");
+        row.append(node("strong",[item.method,item.service,states[item.state]||tr("未知","Unknown")].join(" · ")),
+          node("p",["g"+item.generation,"v"+item.plan_revision,item.reason,fmtTime(item.recorded)].join(" · ")), node("code",item.event_id));
+        list.append(row);
+      }
+    });
+  }
+  function investigations(){
+    const path="/api/v1/swarm?view=investigations";
+    const states={missing:tr("缺证","Missing evidence"),confirmed:tr("确认","Confirmed"),review:tr("待复核","Needs review")};
+    const reasons={
+      origin_missing:tr("缺少来源原件","Origin missing"),destination_missing:tr("缺少接收原件","Destination missing"),
+      evidence_supplemented:tr("已补齐原件","Evidence supplied"),evidence_withdrawn:tr("依据已撤回","Evidence withdrawn"),
+      handoff_revoked:tr("交接已撤销","Handoff revoked"),handoff_expired:tr("交接已过期","Handoff expired"),
+      generation_changed:tr("设备已换代","Device rotated"),evidence_pruned:tr("原件已清理","Evidence pruned")
+    };
+    const line=item=>["#"+item.watermark,"r"+item.revision,states[item.status]||tr("未知","Unknown"),reasons[item.reason]||item.reason,fmtTime(item.recorded_at)].join(" · ");
+    historyPages(tr("调查历史","Investigation history"),path,(data,box,list,run,d)=>{
+      box.append(node("small",tr("按记录顺序显示。查看当时依据只回放该水位及之前的修订，历史结论不授予当前权限。","Ordered by recording time. Each review shows revisions up to that watermark. Historical decisions grant no current access.")));
+      for(const item of data.items){
+        const row=node("section"), detail=node("div");
+        const inspect=button(tr("查看当时依据","Review at this point"),()=>run(async()=>{
+          const q=new URLSearchParams({origin:item.origin_event,generation:item.generation,watermark:item.watermark});
+          const history=await json(path+"&"+q);
+          if(!d.open||!detail.isConnected)return;
+          detail.replaceChildren(...history.items.map(entry=>node("p",line(entry))));
+        }));
+        row.append(node("strong",line(item)),node("p",item.node_id+" · g"+item.generation),
+          node("code",item.origin_event+" → "+(item.destination_event||"—")),inspect,detail);
+        list.append(row);
+      }
+    });
+  }
+  function purchaseJournal(id){
+    evidenceWindow(tr("采购修订与回执核对","Purchase revisions and receipts"),async(d,box)=>{
+      const journal=await json("/api/v1/swarm?view=purchase&node="+encodeURIComponent(id));
+      if(!d.open)return;
+      const p=journal.current;
+      box.append(node("strong",id+" · "+journal.version+" · g"+journal.generation),
+        node("p",p?[p.number,"r"+p.revision,p.warehouse,p.approval,tr("预算预留 ","Reserved ")+p.reserved_cny+"/"+p.budget_cny+" CNY",tr("分配 ","Allocated ")+p.allocated_units+"/"+p.units].join(" · "):tr("当前没有可读取的动态采购单。","No dynamic order is currently available.")),
+        node("p",tr("最近复核事件 ","Recent events checked ")+journal.scanned+"/200 · "+tr("本部署代次留存回执 ","Retained receipts for this deployment ")+journal.receipts+" · "+tr("不一致 ","Diverged ")+journal.diverged),
+        node("small",tr("仅统计已保留的成功读取，回执还须有关联的来源事件。缺少记录不能判定未曾发生。","Only retained successful reads are reconciled. Receipts also require an origin event. Missing records are inconclusive.")));
+      const results={matches:tr("与修订一致","Matches revision"),receipt:tr("已发回执","Issued receipt"),snapshot:tr("符合历史快照","Matches historical snapshot"),missing_origin:tr("来源已缺失","Origin missing"),diverged:tr("事实不符","Diverged")};
+      const list=part("div","sw-diff");
+      for(const read of journal.records){
+        const row=node("section");
+        row.append(node("strong",[read.number,"r"+read.revision,read.protocol,results[read.result]].join(" · ")),
+          node("p",tr("观测 ","Observed ")+new Date(read.observed_at).toLocaleString()+" · "+tr("快照 ","Snapshot ")+new Date(read.snapshot_at).toLocaleString()),node("code",read.event_id));
+        list.append(row);
+      }
+      box.append(list);
+    });
+  }
+  function versions(){
+    evidenceWindow(tr("版本与草稿","Revisions & drafts"),async(d,box,run)=>{
+      const {history:releases,draft}=await json("/api/v1/swarm?view=history");
+      if(!d.open)return;
+      const save=button(tr("保存当前草稿","Save draft"),()=>run(async()=>{
+        await write({action:"draft",expected:base,cards,draft:draft?.draft||0});
+        d.close();versions();
+      }),"","save");
+      save.disabled=base!==data.plan.revision||cards.some(c=>!registration(c)||!c.services.length);
+      box.append(save,node("small",tr("个人草稿仅保存已绑定的方案。可从最近 30 版载入，重新核对后应用。","Private drafts require bound nodes. Load any of the last 30 revisions for review.")));
+      const entries=part("div","sw-diff");
+      for(const item of [draft,...releases].filter(Boolean)){
+        const row=node("section");
+        row.append(node("strong",(item.draft?tr("草稿 #","Draft #")+item.draft+" · ":"")+"v"+item.revision+" · "+(item.owner||"—")),
+          node("p",[item.created?fmtTime(item.created):"",evidenceLabel(item.action),item.cards.map(c=>c.node+" × "+c.services.length).join(", ")].filter(Boolean).join(" · ")),
+          button(tr("载入画布","Load draft"),()=>{
+            d.close();
+            change(()=>{cards=copy(item.cards);base=data.plan.revision;selected=cards.length?0:-1;reasons=new Map();});
+          }));
+        entries.append(row);
+      }
+      box.append(entries);
+    });
+  }
+  function valueDialog(){
+    evidenceWindow(tr("诱饵价值与复核工时","Decoy value & effort"),async(d,box,run)=>{
+      const days=select("days",tr("窗口","Window"),[1,7,14,30,45].map(n=>[n,n+tr(" 天"," days")]),1,()=>run(load));
+      const output=part("div","sw-diff");
+      box.append(line(tr("相邻等长窗口","Adjacent windows"),days),
+        node("small",tr("HTTP 按会话，Agent 按执行标识去重。任务在两个窗口内首次保留已确认恶意证据时计一次。仅在每小时有同源观测时比较，建议不自动执行。","HTTP uses sessions, Agent uses execution IDs. Count each task’s first retained malicious finding across both windows. Comparisons require hourly source observations. Recommendations require review.")),output);
+      async function load(){
+        const {items,from,mid,through}=await json("/api/v1/swarm?view=value&days="+days.value);
+        if(!d.open)return;
+        output.replaceChildren(node("p",fmtTime(from)+" → "+fmtTime(mid)+" → "+fmtTime(through)));
+        if(!items.length)output.append(node("p",tr("暂无诱饵。","No decoys.")));
+        const advice={observe:["继续观察","Observe"],inactive:["未投放","Inactive"],review:["人工复核","Review"],rotate:["建议轮换","Consider rotation"],withdraw:["建议撤回","Consider withdrawal"]};
+        for(const item of items){
+          const row=node("section");
+          row.append(node("strong",item.label+" · v"+item.version+" · "+tr(...advice[item.action])),
+            node("small",item.observed_hours+" / "+(+days.value*48)+tr(" 小时 · "," hours · ")+(item.complete?tr("当前版本覆盖两个窗口","Current revision spans both windows"):tr("窗口或来源不完整，暂停比较","Incomplete window or source, comparison withheld"))));
+          for(const [name,a] of [[tr("本期","Current"),item.current],[tr("上期","Previous"),item.previous]]){
+            const rate=item.complete&&a.tasks?(100*a.evidence/a.tasks).toFixed(1):"—";
+            const cost=item.complete&&a.cases&&!a.effort_missing?(a.minutes/a.cases).toFixed(1):"—";
+            row.append(node("p",[name+" · "+a.hits+tr(" 次命中"," hits"),a.tasks+tr(" 个任务"," tasks"),
+              tr("重复 ","Repeats ")+a.repeats,tr("来源缺失 ","Unlinked ")+a.missing,tr("已确认 ","Confirmed ")+a.confirmed,
+              tr("正常命中工时 ","Benign minutes ")+a.benign_minutes,tr("缺工时 ","Missing effort ")+a.effort_missing,
+              tr("证据/百任务 ","Evidence per 100 ")+rate,tr("分钟/锚点案件 ","Minutes per anchored case ")+cost].join(" · ")));
+          }
+          const list=node("div");
+          row.append(button(tr("登记已判定命中的工时","Record reviewed hit effort"),()=>run(async()=>{
+            const {reviews}=await json("/api/v1/swarm?view=value&days="+days.value+"&id="+encodeURIComponent(item.id));
+            list.replaceChildren();
+            if(!reviews.length)list.append(node("small",tr("尚无人工判定，请先在诱饵管理中复核。","Review hits in decoy management first.")));
+            for(const h of reviews){
+              const minutes=part("input","");minutes.type="number";minutes.min=0;minutes.max=1440;minutes.value=h.version?h.minutes:"";minutes.required=true;
+              list.append(node("code",h.event),line(evidenceLabel(h.disposition)+" · "+tr("分钟","Minutes"),minutes),button(tr("保存","Save"),()=>run(async()=>{
+                if(!minutes.reportValidity())return;
+                await write({action:"effort",expected:h.version,effort:{event:h.event,minutes:+minutes.value}});
+                await load();
+              })));
+            }
+          })),list);
+          output.append(row);
+        }
+      }
+      await load();
+    });
+  }
+  async function caseEvidence(id){
+    if(!siteAdministrator()||!validCaseID(id))return;
+    wantLive=true;
+    await openTab("swarm");
+    if(active()&&data)validationDialog(id);
+  }
+  function validationDialog(caseID=""){
+    evidenceWindow(tr("授权验收记录","Authorized validation records"),async(d,box,run)=>{
+      const {catalog,records,by_mode,comparisons}=await json("/api/v1/swarm?view=validation"+(caseID?"&case_id="+encodeURIComponent(caseID):""));
+      if(!d.open)return;
+      const summary=part("div","sw-diff");
+      for(const [mode,v] of Object.entries(by_mode)){
+        summary.append(node("strong",evidenceLabel(mode)+" × "+v.records),node("p",[
+          tr("缺回放 ","Missing replay ")+v.missing,tr("有残留 ","Residue ")+v.residue,tr("未知 ","Unknown ")+v.unknown,
+          ...(mode==="pool"?[tr("已绑定案件快照 ","Bound to case snapshot ")+v.case_bound,tr("未清理核实 ","Unverified cleanup ")+v.uncleared,tr("中断后收回 ","Recovered ")+v.recovered,
+            tr("平均预留核秒 ","Mean reserved CPU seconds ")+(v.reserved_cpu_seconds/v.records).toFixed(1)]:[])].join(" · ")));
+      }
+      if(!records.length)summary.append(node("p",tr("还没有授权记录，现场验收未知。","No authorized records. Field validation unknown.")));
+      for(const p of comparisons)summary.append(node("p",[p.Task,p.Release,evidenceLabel(p.Mode),p.Clients+tr(" 个客户端"," clients"),evidenceLabel(p.Verdict)].join(" · ")));
+      for(const v of records){
+        const row=node("details");
+        row.append(node("summary",[v.protocol,evidenceLabel(v.mode),v.client,v.release,evidenceLabel(v.outcome),fmtTime(v.at),v.lease_proof?tr("已核对案件快照","Case snapshot matched"):v.replay_event?tr("已关联回放事件","Replay event linked"):tr("人工登记","Attested")].join(" · ")),node("pre",JSON.stringify(v,null,2)));
+        summary.append(row);
+      }
+      const form=part("form","sw-form");
+      const mode=select("mode",tr("模式","Mode"),["protocol","exec","pty","directory","pool"].map(v=>[v,evidenceLabel(v)]),"protocol",rebuild);
+      const protocol=select("protocol",tr("协议","Protocol"),catalog.services.map(s=>[s.protocol,s.protocol]),"http",rebuild);
+      const fields=node("div"),outcome=select("outcome",tr("结果","Outcome"),[["unknown",tr("未核实","Unknown")],["pass",tr("通过","Pass")],["fail",tr("失败","Fail")]],"unknown",toggleReason);
+      const reason=node("input");reason.maxLength=64;
+      const auth=node("input"),release=node("input"),client=node("input"),proof=node("input"),observed=node("input");
+      auth.id="sw-authorization";client.id="sw-client";
+      for(const input of [auth,client,release,proof,observed])input.required=true;
+      observed.type="datetime-local";proof.pattern="[0-9a-f]{64}";release.value=catalog.release;
+      for(const input of [reason,auth,client,release])input.pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{0,63}";
+      const supplemental={};
+      let leaseEvidence,replayEvent;
+      const time=at=>{
+        const date=new Date(at);
+        return new Date(date-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
+      };
+      observed.step=1;
+      function toggleReason(){reason.required=outcome.value!=="pass";reason.disabled=!reason.required;}
+      function localReport(){
+        const browse=part("input","","","proof-file");browse.type="file";browse.accept=".json,.jsonl,.ndjson";
+        const matches=node("div");
+        fields.append(line(mode.value==="pool"?tr("从本机 pool status JSON 提取","Read local pool status JSON"):tr("从本机 go test -json 提取","Read local go test -json output"),browse),matches);
+        browse.onchange=()=>run(async()=>{
+          matches.replaceChildren();
+          if(!browse.files.length)return;
+          const file=browse.files[0];
+          if(file.size>8*1024*1024||!crypto.subtle)throw new Error(tr("需安全上下文，文件上限 8 MiB。","Requires a secure context and a file up to 8 MiB."));
+          const raw=await file.text();
+          leaseEvidence=undefined;
+          const candidates=[];
+          if(mode.value==="pool"){
+            for(const lease of JSON.parse(raw).leases||[]){
+              const end=lease.events?.find(e=>e.state==="finalizing");
+              const last=lease.events?.at(-1);
+              if(!end||!last||!/^case-[a-f0-9-]{36}$/.test(lease.request?.task)||!["destroyed","quarantined"].includes(last.state)||last.state!==lease.state)continue;
+              if(!lease.request.case_replay||!lease.request.replay_world)continue;
+              candidates.push({label:lease.id+" · "+lease.state,raw:JSON.stringify(lease),set:()=>{
+                leaseEvidence={before_sha256:lease.request.before_sha256,after_sha256:lease.after_sha256,image_sha256:lease.image_sha256,
+                  case_result:lease.case_result,seconds:lease.request.seconds,effective_seconds:lease.effective_seconds,
+                  events:lease.events.map(({state,reason,at})=>({state,reason,at}))};
+                supplemental.event_id.value=lease.request.task.slice(5);
+                supplemental.lease.value=lease.id;
+                supplemental.end.value=end.reason;
+                supplemental.cleanup.value=last.reason;
+                supplemental.replay.value=lease.case_result==="matched"&&lease.after_sha256?"present":lease.case_result==="missing"?"missing":"unknown";
+                supplemental.residue.value="unknown";
+                supplemental.reserved_cpu_seconds.value=lease.effective_seconds*lease.request.vcpus;
+                observed.value=time(last.at);
+                outcome.value="unknown";reason.value="residue_unchecked";
+              }});
+            }
+          }else {
+            const tests=catalog.services.find(p=>p.protocol===protocol.value).client_regressions.flatMap(s=>s.match(/Test[A-Za-z0-9_]+/g)||[]);
+            const packageFor=test=>/^Test(SSH|DeviceHandoff)/.test(test)?"terminal":/^Test(HTTP|MCP|NormalModels|LocalResource)/.test(test)?"sensor":/^Test(DNS|Postgres|MQTT|Modbus)/.test(test)?"localproto":"lureproto";
+            const lowGroup=["redis","mysql"].includes(protocol.value)?"RedisAndMySQL":"FTPAndSMTP";
+            for(const row of raw.split(/\r?\n/)){
+              if(!row.trim())continue;
+              const entry=JSON.parse(row);
+              const test=entry.Test?.split("/")[0];
+              if(!tests.includes(test)||!["pass","fail","skip"].includes(entry.Action)||entry.Package!=="github.com/Coff0xc/sahara/internal/"+packageFor(test))continue;
+              if(test==="TestLowInteractionClients"?entry.Test!==test+"/"+lowGroup&&!(entry.Test===test&&entry.Action==="skip"):entry.Test!==test)continue;
+              candidates.push({label:entry.Test+" · "+entry.Action,raw:row,set:()=>{
+                observed.value=time(entry.Time);client.value=entry.Test.replace("/",".");
+                outcome.value=entry.Action==="skip"?"unknown":entry.Action;
+                reason.value=entry.Action==="skip"?"skipped":entry.Action==="fail"?"regression_failed":"";
+              }});
+            }
+          }
+          if(!candidates.length)throw new Error(tr("没有匹配的测试或已结束租约。","No matching tests or completed leases."));
+          const pick=select("result",tr("证据条目","Evidence item"),[["",tr("选择记录","Select record")],...candidates.map((c,i)=>[i,c.label])],"",i=>run(async()=>{
+            if(i==="")return;
+            const selected=candidates[i];
+            const digest=await fleetHash(new TextEncoder().encode(selected.raw));
+            selected.set();toggleReason();proof.value=digest;
+          }));
+          matches.append(pick,node("small",mode.value==="pool"?tr("仅导入案件回放租约。提交时中心重建已签名案件输入，核对摘要、核秒与生命周期。原文件留在本机。","Only case replay leases are eligible. The hub rebuilds the signed case input and checks the digest, CPU reservation and lifecycle. The file stays local."):tr("摘要取选中的测试结果行。请核对来源、版本和授权，原文件不会上传。","Digest covers the selected test line. Verify source, release and authorization. The file stays local.")));
+        });
+      }
+      function localReplay(){
+        const id=part("input","",undefined,"replay-session"),out=node("div");
+        id.pattern="[a-f0-9-]{36}";
+        const read=button(tr("读取授权回放","Read authorized replay"),()=>run(async()=>{
+          if(!id.value||!id.reportValidity()||!auth.reportValidity())return;
+          const session=id.value,rows=[];
+          let after=0,through;
+          out.replaceChildren();
+          do{
+            const page=await json("/api/v1/sessions/"+encodeURIComponent(session)+"/evidence?after="+after+(through?"&through="+through:""),{method:"POST"});
+            if(!d.open)return;
+            through??=page.through;
+            if(page.session_id!==session||page.through!==through||page.transport!=="ssh"||page.unavailable_events||page.events_without_evidence||through>1000||page.has_more&&page.next_seq<=after){
+              throw new Error(tr("需要完整、至多 1000 条事件的 SSH 演练回放。","A complete SSH training replay of up to 1,000 events is required."));
+            }
+            rows.push(...page.items);
+            if(!page.has_more)break;
+            after=page.next_seq;
+          }while(after<through);
+          const entries=[];
+          for(const item of rows){
+            const obs=item.observation,t=obs?.terminal;
+            if(item.terminal_extent!=="checked"||!t||t.input_rejected||t.metadata_only||t.output_truncated)continue;
+            if(mode.value==="directory"?t.action!=="directory":t.channel_mode!==mode.value||t.action!=="command")continue;
+            const command=t.stdin.trim();
+            if(!["pwd","ls","ls -l","ls -a","ls -la"].includes(command))continue;
+            const normalize=s=>s.replace(/\r\n/g,"\n");
+            const state=await fleetHash(new TextEncoder().encode(JSON.stringify([command,t.cwd,normalize(t.stdout),normalize(t.stderr)])));
+            const digest=await fleetHash(new TextEncoder().encode(JSON.stringify([obs.event_id,state,t.exit_status])));
+            entries.push({event:obs.event_id,seq:item.seq,state,digest,command,exit:t.exit_status,at:item.received_at});
+          }
+          if(!entries.length)throw new Error(tr("没有匹配的完整只读任务。","No matching complete read-only tasks."));
+          const choose=select("replay-result",tr("回放事件","Replay event"),[["",tr("选择回放事件","Select replay event")],...entries.map((v,i)=>[i,"#"+v.seq+" · "+v.command+" · "+v.exit])],"",index=>{
+            if(index==="")return;
+            const r=entries[index];
+            replayEvent=r.event;
+            proof.value=r.digest;observed.value=time(r.at*1000);
+            supplemental.replay.value="present";
+            supplemental.task.value=r.command.replaceAll(" ","-");
+            supplemental.state_sha256.value=r.state;supplemental.exit_code.value=r.exit;
+            outcome.value="unknown";reason.value="residue_unchecked";supplemental.residue.value="unknown";toggleReason();
+          });
+          out.append(choose);
+        }),"","read-replay");
+        fields.append(line(tr("已授权合成演练的 SSH 会话 ID","Authorized synthetic SSH session ID"),id),read,
+          node("small",tr("此操作使用原有证据权限并记录审计。仅取完整 pwd、ls 输出与目录的本机摘要和退出码。跨任务残留仍需确认。","Uses audited evidence permissions. Only complete pwd or ls results contribute to the local directory and output digest. Verify residue separately.")),out);
+      }
+      const protocolField=line(tr("协议","Protocol"),protocol);
+      function rebuild(){
+        leaseEvidence=replayEvent=undefined;
+        proof.value=observed.value=client.value=reason.value="";
+        outcome.value="unknown";toggleReason();
+        protocol.disabled=mode.value!=="protocol";
+        if(protocol.disabled)protocol.value="ssh";
+        protocolField.hidden=mode.value==="pool";
+        fields.replaceChildren(node("small",protocolField.hidden?tr("协议以本站保留事件为准。","Protocol is determined by the retained event."):catalog.services.find(p=>p.protocol===protocol.value).client_regressions.join(" · ")));
+        for(const k of Object.keys(supplemental))delete supplemental[k];
+        function add(key,label,options){
+          const input=options?select("evidence-"+key,label,options.map(k=>[k,evidenceLabel(k)]),options[0],()=>{}):node("input");
+          input.id="sw-evidence-"+key;input.required=true;supplemental[key]=input;fields.append(line(label,input));return input;
+        }
+        if(!protocol.disabled){localReport();return;}
+        add("replay",tr("回放","Replay"),["unknown","present","missing"]);
+        add("residue",tr("跨任务残留","Cross-task residue"),["unknown","clear","detected"]);
+        if(mode.value==="pool"){
+          localReport();
+          const caseInput=add("case_id",tr("本站案件 ID","Local case ID"));
+          caseInput.value=caseID;caseInput.readOnly=!!caseID;
+          add("event_id",tr("案件中保留的事件 ID","Retained case event ID"));
+          add("lease",tr("租约 ID","Lease ID")).pattern="[a-f0-9]{32}";
+          add("end",tr("结束原因","Termination"),["operator_stop","lease_expired","interrupted_lifecycle","running_unit_unverified","pool_disabled","launch_failed","unverified_launch"]);
+          add("cleanup",tr("清理证据","Cleanup evidence"),["unknown","unit_inactive_and_stage_absent","destruction_unverified"]);
+          const cost=add("reserved_cpu_seconds",tr("预留核秒","Reserved CPU seconds"));cost.type="number";cost.min=1;cost.max=115200;
+        }else{
+          localReplay();
+          add("task",tr("同一测试任务代号","Common test task"));
+          const digest=add("state_sha256",tr("状态 SHA-256","State SHA-256"));digest.pattern="[a-f0-9]{64}";digest.required=false;
+          const exit=add("exit_code",tr("退出码","Exit code"));exit.type="number";exit.min=0;exit.max=255;exit.required=false;
+        }
+      }
+      if(caseID){mode.value="pool";mode.disabled=true;}
+      toggleReason();rebuild();
+      const submit=button(tr("确认授权并登记","Confirm authorization & record"),null,"primary","record");submit.type="submit";
+      form.append(node("strong",tr("登记授权摘要","Record authorized summary")),
+        node("small",tr("保留最近 200 条的对照视图。仅填代号和摘要。通过需完整回放、无残留，以及清理证明或客户端结果。","Compare up to 200 recent records. Enter only identifiers and digests. Pass requires replay, no residue and cleanup or client results.")),
+        line(tr("模式","Mode"),mode),protocolField,line(tr("授权代号","Authorization reference"),auth),
+        line(tr("客户端代号","Client ID"),client),line(tr("验证版本","Tested release"),release),line(tr("观测时间","Observed at"),observed),
+        line(tr("证据 SHA-256","Evidence SHA-256"),proof),fields,line(tr("结果","Outcome"),outcome),line(tr("失败或未知原因代号","Failure or unknown reason code"),reason),submit);
+      form.onsubmit=e=>{
+        e.preventDefault();
+        const record={mode:mode.value,protocol:protocol.value,release:release.value,client:client.value,authorization:auth.value,
+          evidence_sha256:proof.value,at:Math.floor(Date.parse(observed.value)/1000),outcome:outcome.value,reason:reason.disabled?"":reason.value};
+        for(const [k,input] of Object.entries(supplemental))if(input.value!=="")record[k]=input.type==="number"?+input.value:input.value;
+        if(record.event_id)record.task="case-"+record.event_id;
+        run(async()=>{
+          if(replayEvent)record.replay_event=replayEvent;
+          try{await write({action:"validate",record,lease_evidence:leaseEvidence});}
+          catch(e){
+            if(e.status===409)throw new Error(tr("记录已存在，或案件与事件不匹配。","Duplicate proof or case event mismatch."));
+            if(e.status===422)throw new Error(tr("请检查结果、回放、清理与证据字段是否一致。","Check that the result, replay, cleanup and evidence fields agree."));
+            throw e;
+          }
+          if(d.open){d.close();validationDialog(caseID);}
+        });
+      };
+      box.append(summary,form);
+    });
   }
   async function reload(rebuild=false){
     if(!active())return;
@@ -547,7 +1088,7 @@ const swarmConsole = (() => {
     }catch(e){
       if(active()&&gen===epoch&&seq===request){
         if(data){
-          data.reports={};
+          data.reports={};data.ready={};
           if(!drag)paint();
           message(tr("同步失败，状态待核实。","Sync failed. Status unconfirmed.")+" "+e.message,true);
         }else root.replaceChildren(node("p",e.message,"notice error"));
@@ -560,6 +1101,7 @@ const swarmConsole = (() => {
     root.querySelector("dialog[open]")?.close();root.replaceChildren();
   }
   function logout(){
+    reasons=new Map();
     leave();cards=data=services=null;history=[];lastCounts={};base=0;mode="edit";dirty=false;
     selected=-1;group=search=layoutHint=lastLive="";wantLive=false;
   }
@@ -581,6 +1123,7 @@ const swarmConsole = (() => {
     if(!active()||!data||submitting||loading||proposal.revision!==data.plan.revision) return false;
     mode="edit";
     undoPoint();
+    reasons=new Map();
     cards=copy(proposal.cards);
     const needsLayout=cards.some(c=>!Number.isInteger(c.x)||!Number.isInteger(c.y));
     if(needsLayout)arrange(cards);
@@ -597,5 +1140,5 @@ const swarmConsole = (() => {
     review();
     return true;
   }
-  return {open,leave,logout,reload,stage,inspectDraft};
+  return {open,leave,logout,reload,stage,inspectDraft,caseEvidence};
 })();

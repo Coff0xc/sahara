@@ -1,6 +1,7 @@
 package study
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -22,7 +23,14 @@ type productSeat struct {
 	First        string `json:"first_product"`
 }
 
+type ProductGoal struct {
+	MinimumPairs     int     `json:"minimum_pairs"`
+	MinimumReduction float64 `json:"minimum_time_reduction_fraction"`
+	MaxAccuracyDrop  float64 `json:"max_accuracy_drop_fraction"`
+}
+
 type productPlan struct {
+	Goal          *ProductGoal   `json:"goal,omitempty"`
 	Version       int            `json:"version"`
 	Source        string         `json:"source"`
 	Hardware      string         `json:"hardware_sha256"`
@@ -78,6 +86,9 @@ type productResponses struct {
 }
 
 type productMetrics struct {
+	FalseMerges    int      `json:"false_merges"`
+	FalseSplits    int      `json:"false_splits"`
+	PairedErrors   int      `json:"paired_errors"`
 	Assigned       int      `json:"assigned"`
 	Ineligible     int      `json:"unverified_or_withdrawn"`
 	Missing        int      `json:"unobserved"`
@@ -93,18 +104,24 @@ type productMetrics struct {
 }
 
 type ProductComparison struct {
-	Scope          string                                `json:"scope"`
-	InputSHA256    map[string]string                     `json:"input_sha256"`
-	Hardware       string                                `json:"hardware_sha256"`
-	Builds         []productBuild                        `json:"builds"`
-	Registered     int                                   `json:"registered_investigators"`
-	VerifiedHumans int                                   `json:"verified_human_investigators"`
-	Pairs          int                                   `json:"complete_pairs"`
-	Orders         map[string]int                        `json:"first_product_in_complete_pairs"`
-	Balanced       bool                                  `json:"complete_pairs_balanced_by_task"`
-	Results        map[string]*productMetrics            `json:"by_product"`
-	ByTask         map[string]map[string]*productMetrics `json:"by_task_and_product"`
-	Reduction      *float64                              `json:"paired_median_time_reduction_fraction"`
+	LimitMS             int                                   `json:"limit_ms"`
+	Goal                *ProductGoal                          `json:"goal,omitempty"`
+	Gate                string                                `json:"gate"`
+	AccuracyDelta       *float64                              `json:"paired_accuracy_delta,omitempty"`
+	BaselineOnlyErrors  int                                   `json:"baseline_only_errors"`
+	CandidateOnlyErrors int                                   `json:"candidate_only_errors"`
+	Scope               string                                `json:"scope"`
+	InputSHA256         map[string]string                     `json:"input_sha256"`
+	Hardware            string                                `json:"hardware_sha256"`
+	Builds              []productBuild                        `json:"builds"`
+	Registered          int                                   `json:"registered_investigators"`
+	VerifiedHumans      int                                   `json:"verified_human_investigators"`
+	Pairs               int                                   `json:"complete_pairs"`
+	Orders              map[string]int                        `json:"first_product_in_complete_pairs"`
+	Balanced            bool                                  `json:"complete_pairs_balanced_by_task"`
+	Results             map[string]*productMetrics            `json:"by_product"`
+	ByTask              map[string]map[string]*productMetrics `json:"by_task_and_product"`
+	Reduction           *float64                              `json:"paired_median_time_reduction_fraction"`
 }
 
 var productVersion = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$`)
@@ -125,9 +142,18 @@ func (m *productMetrics) record(eligible bool, row productObservation, truth str
 	case "completed":
 		m.Completed++
 		m.Accuracy.record(row.Answer == truth)
+		if row.Answer == "linked" && truth == "separate" {
+			m.FalseMerges++
+		}
+		if row.Answer == "separate" && truth == "linked" {
+			m.FalseSplits++
+		}
 		m.Unknown.record(row.Answer == "unknown")
 		if paired {
 			m.PairedAccuracy.record(row.Answer == truth)
+			if row.Answer != "unknown" && row.Answer != truth {
+				m.PairedErrors++
+			}
 			m.PairedUnknown.record(row.Answer == "unknown")
 			m.times = append(m.times, row.Elapsed)
 		}
@@ -155,6 +181,9 @@ func CompareProducts(plan, truth, register, responses []byte, expected string, v
 		enrollment.Register == nil || answers.Rows == nil || p.Limit < 1 || p.Limit > 3600000 || verify == nil {
 		return empty, errors.New("invalid product comparison or mismatched input binding")
 	}
+	if g := p.Goal; g != nil && (g.MinimumPairs < 2 || g.MinimumPairs > len(p.Seats) || g.MinimumReduction <= 0 || g.MinimumReduction >= 1 || g.MaxAccuracyDrop < 0 || g.MaxAccuracyDrop >= 1) {
+		return empty, errors.New("invalid preregistered quality or time threshold")
+	}
 	proofs := map[string]bool{}
 	proof := func(digest string) bool {
 		if !behaviorPin(digest) || proofs[digest] {
@@ -167,7 +196,7 @@ func CompareProducts(plan, truth, register, responses []byte, expected string, v
 	if !proof(p.Hardware) || !proof(p.Authorization) {
 		return empty, errors.New("unverified environment or authorization")
 	}
-	out := ProductComparison{Scope: "synthetic_rehearsal_only", InputSHA256: map[string]string{"plan": expected, "truth": p.Truth, "register": behaviorDigest(register), "responses": behaviorDigest(responses)},
+	out := ProductComparison{LimitMS: p.Limit, Goal: p.Goal, Gate: "not_registered", Scope: "synthetic_rehearsal_only", InputSHA256: map[string]string{"plan": expected, "truth": p.Truth, "register": behaviorDigest(register), "responses": behaviorDigest(responses)},
 		Hardware: p.Hardware, Builds: p.Products, Registered: len(p.Seats), Results: map[string]*productMetrics{}, ByTask: map[string]map[string]*productMetrics{}, Orders: map[string]int{}}
 	if p.Source == "observed" {
 		out.Scope = "operator_attested_observations_only"
@@ -254,6 +283,17 @@ func CompareProducts(plan, truth, register, responses []byte, expected string, v
 			paired = paired && rows[[2]string{s.Investigator, b.Product}].Status == "completed"
 		}
 		if paired {
+			wrong := func(b productBuild) bool {
+				v := rows[[2]string{s.Investigator, b.Product}]
+				return v.Answer != "unknown" && v.Answer != tasks[s.Task].Answers[v.Order-1]
+			}
+			first, second := wrong(p.Products[0]), wrong(p.Products[1])
+			if first && !second {
+				out.BaselineOnlyErrors++
+			}
+			if second && !first {
+				out.CandidateOnlyErrors++
+			}
 			out.Pairs++
 			out.Orders[s.First]++
 			if s.First == p.Products[0].Product {
@@ -287,6 +327,42 @@ func CompareProducts(plan, truth, register, responses []byte, expected string, v
 	if out.Balanced {
 		diff := 1 - *out.Results[p.Products[1].Product].PairedMedian / *out.Results[p.Products[0].Product].PairedMedian
 		out.Reduction = &diff
+		delta := *out.Results[p.Products[1].Product].PairedAccuracy.Estimate - *out.Results[p.Products[0].Product].PairedAccuracy.Estimate
+		out.AccuracyDelta = &delta
+	}
+	if g := p.Goal; g != nil {
+		switch {
+		case p.Source != "observed":
+			out.Gate = "synthetic"
+		case !out.Balanced || out.Pairs < g.MinimumPairs:
+			out.Gate = "insufficient_pairs"
+		case *out.AccuracyDelta < -g.MaxAccuracyDrop:
+			out.Gate = "accuracy_regression"
+		case *out.Reduction < g.MinimumReduction:
+			out.Gate = "time_target_missed"
+		default:
+			out.Gate = "met"
+		}
 	}
 	return out, nil
+}
+
+// RegisterProducts checks both balanced allocation and every preregistered
+// artifact without manufacturing enrollment or timing observations.
+func RegisterProducts(plan, truth []byte, verify func(string) (bool, error)) (ProductComparison, error) {
+	var p productPlan
+	if !behaviorDecode(plan, &p) || p.Goal == nil {
+		return ProductComparison{}, errors.New("missing preregistration goal")
+	}
+	digest := behaviorDigest(plan)
+	enrollment, _ := json.Marshal(productEnrollment{Plan: digest, Source: p.Source, Register: []productConsent{}})
+	responses, _ := json.Marshal(productResponses{Plan: digest, Source: p.Source, Rows: []productObservation{}})
+	report, err := CompareProducts(plan, truth, enrollment, responses, digest, verify)
+	if err != nil {
+		return report, err
+	}
+	delete(report.InputSHA256, "register")
+	delete(report.InputSHA256, "responses")
+	report.Gate = "registered"
+	return report, nil
 }

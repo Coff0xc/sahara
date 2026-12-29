@@ -135,6 +135,9 @@ func open(runtime *sensor.Runtime, bind Bind, certificate *tls.Certificate) (*Se
 	if runtime == nil {
 		return nil, errors.New("lure runtime is required")
 	}
+	if catalogErr != nil && (bind.MySQL != "" || bind.Redis != "") {
+		return nil, catalogErr
+	}
 	s := &Server{
 		Runtime: runtime, timeout: readDeadline, stop: make(chan struct{}),
 		active: make(map[net.Conn]struct{}), stats: make(map[string]*ProtocolStats),

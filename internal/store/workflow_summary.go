@@ -14,7 +14,7 @@ import (
 
 // The revision is transactional, so rollbacks, maintenance and other writers
 // cannot leave readers with a newer result than their SQLite read snapshot.
-// The summary and the last requested timeline page share this revision.
+// The summary, the timeline projection and its pages share this revision.
 // Full task details are always reconstructed from the requested snapshot.
 func migrateWorkflowSummary(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS workflow_revision(
@@ -23,15 +23,30 @@ func migrateWorkflowSummary(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	bump := func(table, op, when string) error {
-		stmt := fmt.Sprintf(`CREATE TRIGGER IF NOT EXISTS refresh_%s_%s AFTER %s ON %s %s
- BEGIN UPDATE workflow_revision SET generation=generation+1 WHERE id=1; END`, table, strings.Fields(op)[0], op, table, when)
+		timing := "AFTER"
+		if table == "events" && op == "INSERT" {
+			// REPLACE may silently delete both an ID and a (session,seq)
+			// conflict without running DELETE triggers. Look at the previous
+			// candidate set before either disappears. A rolled-back insert
+			// also rolls back this revision, including for external writers.
+			timing = "BEFORE"
+			when += " OR " + workflowEventIDConflict
+		} else if table == "event_risk" && op == "INSERT" {
+			// Explicit rowid replacement can move a risk from a workflow
+			// event to a noncandidate without firing a DELETE trigger.
+			timing = "BEFORE"
+			when += " OR NEW.rowid IN (SELECT rowid FROM event_risk)"
+		}
+		stmt := fmt.Sprintf(`CREATE TRIGGER IF NOT EXISTS refresh_%s_%s %s %s ON %s %s
+ BEGIN UPDATE workflow_revision SET generation=generation+1 WHERE id=1; END`, table, strings.Fields(op)[0], timing, op, table, when)
 		_, err := tx.ExecContext(ctx, stmt)
 		return err
 	}
 	// Replace the old event triggers when migrating databases that only
 	// cached summary counts. Even an ordinary event can change a gap.
 	if _, err := tx.ExecContext(ctx, `DROP TRIGGER IF EXISTS refresh_events_INSERT;
- DROP TRIGGER IF EXISTS refresh_events_DELETE;`); err != nil {
+ DROP TRIGGER IF EXISTS refresh_events_DELETE;
+ DROP TRIGGER IF EXISTS refresh_event_risk_INSERT;`); err != nil {
 		return err
 	}
 	inTimeline := func(session string) string {
@@ -68,9 +83,10 @@ func migrateWorkflowSummary(ctx context.Context, tx *sql.Tx) error {
 }
 
 type summaryCache struct {
-	init    sync.Once
-	refresh chan struct{}
-	current atomic.Pointer[summarySnapshot]
+	timeline workflowTimelineCache
+	init     sync.Once
+	refresh  chan struct{}
+	current  atomic.Pointer[summarySnapshot]
 }
 type summarySnapshot struct {
 	generation int64
@@ -96,6 +112,15 @@ func (s *Store) WorkflowSummary(ctx context.Context) (workflow.Summary, error) {
 	}
 	if cached := cache.current.Load(); cached != nil && cached.generation == generation {
 		return cached.clone(), nil
+	}
+	if idx := cache.timeline.current.Load(); idx != nil && idx.generation == generation {
+		value, err := idx.summary(ctx)
+		if err != nil {
+			return workflow.Summary{}, err
+		}
+		selected := &summarySnapshot{generation: generation, value: value}
+		cache.current.Store(selected)
+		return selected.clone(), nil
 	}
 
 	cache.init.Do(func() { cache.refresh = make(chan struct{}, 1) })

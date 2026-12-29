@@ -46,6 +46,7 @@ type terminalSample struct {
 }
 
 type Server struct {
+	management    managementRepository
 	reviewer      reviewWorker
 	library       indicatorLibrary
 	learner       learningWorker
@@ -84,6 +85,7 @@ type Server struct {
 	lifecycleCapacity     atomic.Uint64
 	eventCapacity         atomic.Uint64
 	telemetryMeter        ingressMeter
+	flow                  flowMeter
 	queues                map[string]queueSample
 	listenerSamples       map[string]listenerSample
 	protocolSamples       map[string]protocolSample
@@ -188,7 +190,8 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		return nil, err
 	}
 	value := &Server{Notifications: notifications,
-		telemetryMeter: ingressMeter{since: time.Now().UnixNano()},
+		telemetryMeter: newIngressMeter(ctx),
+		flow:           flowMeter{pending: flowSample{From: time.Now().Unix()}},
 		Config:         cfg, Store: database, Registry: registry,
 		ScenarioProject: project,
 		Investigation:   investigation.New(database, registry),
@@ -218,12 +221,10 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		value.Close()
 		return nil, err
 	}
-	rules, err := value.readReviewState(ctx)
-	if err != nil {
+	if err := value.initReviews(ctx); err != nil {
 		value.Close()
 		return nil, err
 	}
-	value.reviewer.enabled.Store(rules.Config.Enabled)
 	if err := value.initLibrary(ctx); err != nil {
 		value.Close()
 		return nil, err
@@ -372,8 +373,10 @@ func (value *Server) buildHandler() {
 	mux.Handle("POST /internal/v1/agent-actions", value.node(http.HandlerFunc(value.recordAgentAction)))
 	mux.Handle("POST /internal/v1/agent-actions/preflight", value.node(http.HandlerFunc(value.preflightAgentAction)))
 	mux.Handle("POST /internal/v1/delivery", value.node(http.HandlerFunc(value.recordDelivery)))
+	mux.Handle("POST /internal/v1/swarm/read-results", value.node(http.HandlerFunc(value.recordSwarmReads)))
 
 	mux.Handle("GET /api/v1/overview", value.admin(http.HandlerFunc(value.overview)))
+	mux.Handle("POST /api/v1/training", value.admin(http.HandlerFunc(value.training)))
 	mux.Handle("GET /api/v1/telemetry", value.admin(http.HandlerFunc(value.telemetry)))
 	mux.Handle("POST /api/v1/telemetry/aggregate", value.admin(http.HandlerFunc(value.aggregateTelemetry)))
 	value.caseRoutes(mux)
@@ -391,6 +394,7 @@ func (value *Server) buildHandler() {
 	mux.Handle("DELETE /api/v1/gateway/rules/{id}", value.admin(http.HandlerFunc(value.deleteGatewayRule)))
 	mux.Handle("GET /api/v1/gateway/decisions", value.admin(http.HandlerFunc(value.gatewayDecisions)))
 	mux.Handle("GET /api/v1/sessions/{session_id}/analysis", value.admin(http.HandlerFunc(value.analysis)))
+	mux.Handle(workflowReplayRoute, value.admin(http.HandlerFunc(value.workflowReplay)))
 	mux.Handle("POST /api/v1/sessions/{session_id}/source-identity", value.admin(http.HandlerFunc(value.sourceIdentity)))
 	mux.Handle("POST /api/v1/sessions/{session_id}/evidence", value.admin(http.HandlerFunc(value.evidence)))
 	mux.Handle("POST /api/v1/sessions/{session_id}/report", value.admin(http.HandlerFunc(value.report)))
@@ -404,8 +408,22 @@ func (value *Server) buildHandler() {
 	mux.Handle("POST /api/v1/automation/learning", value.admin(http.HandlerFunc(value.changeLearning)))
 	mux.Handle("POST /api/v1/automation/library", value.admin(http.HandlerFunc(value.changeLibrary)))
 	mux.Handle("GET /api/v1/automation", value.admin(http.HandlerFunc(value.reviewStatus)))
+	mux.Handle("POST /api/v1/automation/feedback", value.admin(http.HandlerFunc(value.reviewFeedback)))
+	mux.Handle("POST /api/v1/automation/compare", value.admin(http.HandlerFunc(value.compareReviewTasks)))
+	mux.Handle("POST /api/v1/automation/advisory", value.admin(http.HandlerFunc(value.assessAdvisory)))
 	mux.Handle("PUT /api/v1/automation", value.admin(http.HandlerFunc(value.saveReviewRule)))
 	mux.Handle("POST /api/v1/sessions/{session_id}/review", value.admin(http.HandlerFunc(value.manualReview)))
+	value.enterprisePolicyRoutes(mux)
+	mux.Handle(dutyRead, value.namedOperator(http.HandlerFunc(value.enterpriseDuty)))
+	mux.Handle(dutyWrite, value.namedOperator(http.HandlerFunc(value.enterpriseDuty)))
+	mux.Handle(overviewRoute, value.namedOperator(http.HandlerFunc(value.enterpriseOverview)))
+	mux.Handle(reviewPlacementRoute, value.namedOperator(http.HandlerFunc(value.placementRelease)))
+	mux.Handle(publishPlacementRoute, value.namedOperator(http.HandlerFunc(value.placementRelease)))
+	mux.Handle("GET /api/v1/enterprise/events/{event_id}", value.admin(http.HandlerFunc(value.enterpriseEvent)))
+	mux.Handle("POST /api/v1/enterprise/plan/preview", value.admin(http.HandlerFunc(value.enterprisePlanPreview)))
+	mux.Handle("GET /api/v1/enterprise/inventory", value.admin(http.HandlerFunc(value.enterpriseInventory)))
+	mux.Handle("POST /api/v1/enterprise/inventory/preview", value.admin(http.HandlerFunc(value.enterpriseInventory)))
+	mux.Handle("PUT /api/v1/enterprise/inventory", value.admin(http.HandlerFunc(value.enterpriseInventory)))
 	mux.Handle("GET /api/v1/swarm", value.admin(http.HandlerFunc(value.swarmStatus)))
 	mux.Handle("PUT /api/v1/swarm", value.admin(http.HandlerFunc(value.publishSwarm)))
 	mux.Handle("GET /api/v1/site-topology", value.admin(http.HandlerFunc(value.siteTopology)))
@@ -434,6 +452,8 @@ func (value *Server) buildHandler() {
 	value.sshLifecycleRoutes(mux)
 	value.aiDecoyRoutes(mux)
 	value.aiTrialRoutes(mux)
+	mux.Handle("POST /api/v1/ai-trials/fact-review", value.admin(http.HandlerFunc(value.reviewFactTrace)))
+	mux.Handle("POST /api/v1/ai-trials/fact-benchmark", value.admin(http.HandlerFunc(value.runFactBenchmark)))
 	mux.HandleFunc("GET /", value.index)
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", uiHandler()))
 
@@ -483,6 +503,9 @@ func (value *Server) admin(next http.Handler) http.Handler {
 			return
 		}
 		ctx := store.WithActor(request.Context(), "legacy:admin", "admin", "")
+		if !value.enterpriseLegacyAllowed(writer, request.WithContext(ctx)) {
+			return
+		}
 		if value.Config.RequireEvidenceApproval {
 			resource, _ := scopeForEvidence(request)
 			if resource != "" || request.Pattern == "POST /api/v1/sessions/{session_id}/report" {
@@ -553,6 +576,9 @@ func (value *Server) maintenance(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
+			if err := value.sampleCapacity(ctx, now); err != nil && ctx.Err() == nil {
+				slog.Warn("capacity sample unavailable")
+			}
 			value.maintenanceTick(ctx, now)
 		}
 	}
@@ -565,8 +591,10 @@ func (value *Server) maintenanceTick(ctx context.Context, now time.Time) {
 	if value.Config.RetentionArchiveRequired {
 		return
 	}
-	if _, err := value.Store.Prune(ctx, value.Config.RetentionDays); err != nil {
+	if removed, err := value.Store.Prune(ctx, value.Config.RetentionDays); err != nil {
 		slog.Error("maintenance_failed", "component", "control", "error_class", "storage")
+	} else {
+		value.flow.pruned.Add(int64(removed))
 	}
 	value.maintainExternalObservations(ctx, now)
 }

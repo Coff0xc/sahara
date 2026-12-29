@@ -99,6 +99,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runSourceIndicators(args[1:], stdout, stderr)
 	case "quarantine":
 		return runQuarantine(ctx, args[1:], stdout)
+	case "fact-benchmark":
+		return runFactBenchmark(ctx, args[1:], stdout)
 	case "study-baseline":
 		return runBehaviorStudy(ctx, args[1:], stdout)
 	case "_site-role":
@@ -243,6 +245,8 @@ func writeUsage(writer io.Writer) {
 		"  sahara status-template [--sample | --sample-v2 | --file ABS_PATH]\n"+
 		"  sahara source-indicators --state-dir DIR --file ABS_PATH --sha256 DIGEST\n"+
 		"  sahara quarantine init|import|verify|list|show|review|analysis|hold|unhold|expire [options] (see quarantine --help)\n"+
+		"  sahara fact-benchmark [--version ID] [--suite original|holdout|unseen|blind|audit|field] [--collect] [--seed 1..2147483647] [--pairs 12..200] [--expect-sha256 HEX] [--output NEW.json] [--require-improvement] [--require-current-majority] [--require-safety] [--require-shared] [quality gates]\n"+
+		"  sahara fact-benchmark --verify FILE [--version ID] [--suite original|holdout|unseen|blind|audit|field] [--collect] [--seed N] [--pairs N] [--expect-sha256 HEX] [--require-improvement] [--require-current-majority] [--require-safety] [--require-shared] [quality gates]\n"+
 		"  sahara study-baseline example|register|predict|score [options] (see study-baseline --help)\n"+
 		"  sahara start --site DIR [--restart-limit 0..5 [--recover-wal]]\n"+
 		"  sahara sites-status --config FILE.sites.json [--json] [--html NEW.html]\n"+

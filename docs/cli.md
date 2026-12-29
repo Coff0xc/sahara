@@ -132,6 +132,7 @@ sahara version --json
 
 | 命令 | 作用与操作说明 |
 | --- | --- |
+| `fact-benchmark` | [离线复验合成蜜罐告警的事实与研判质量](fact-benchmark.zh-CN.md) |
 | `study-baseline` | [用授权的正常任务汇总做离线行为评测](behavior-study.zh-CN.md) |
 | `trial` | [登记、接纳、封存及核验独立签名试验](agent-boundary-trials.zh-CN.md) |
 | `defense-lab` | [在隔离材料上复核防御策略和历史](defense-lab.md) |

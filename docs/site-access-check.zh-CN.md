@@ -54,6 +54,22 @@ sahara site-access-check --current /srv/local --restored /srv/isolated --archive
 
 人员、服务账号、节点三组给出两边的注册数量，包含已撤销记录。`differences` 是按原因计数，同一条注册可命中多项，不能相加当作人数。`revocation_undone`、`suspension_undone` 表示副本未保留当前撤销或暂停状态。`inactive_to_active` 和 `active_without_reference` 表示副本内有效但当前已停用或查无同名注册。`role_changed` 表示角色不同，`approval_weakened` 表示当前已强制双人审批但副本没有。未知组的 `differences` 为 `null`，不输出虚构的零数量。报告不列账号、节点名、路径、密钥、摘要、证据或审批事由。
 
+## 恢复数据差异
+
+通过归档与来源核验后，`--json` 的 `recovery` 对每组给出仅原站、仅副本、双方共有和共有中发生变化的行数。即使所有授权组均一致，已核数据出现差异也会令总状态变为 `changed`。严格核对仍需保持两站停机。
+
+| 核对项 | 解释 |
+| --- | --- |
+| `retained_events` | 按事件编号核对留存信息，包括事件序号、时间、结构化状态、权限判断、请求记录、入库序号及响应状态。报告不输出原文。 |
+| `center_committed_events` | 按中心交互序号核对同时有留存事件和有效格式请求指纹的记录。SIEM 换流后仍保留原有序号。`current_without_commit_proof` 和 `restored_without_commit_proof` 单列缺少这些依据的事件。`client_receipts` 固定为 `not_assessed`。只有接收端独立证据才能确认客户端签收。 |
+| `node_generations` | 按节点比较注册代次。节点、人员和服务账号的撤销、停用及重新生效风险仍列在相应授权组。 |
+| `open_cases` | 按未结案件比较锚点、修订、分派版本与负责人。 |
+| `effective_policy_records` | 比较全局和逐节点策略记录。 |
+
+`center_committed_events.gap.max_consecutive_missing` 表示按原站交互序号顺序读取，副本连续缺少这些已入库记录的最大条数。相同序号的内容冲突计入变化行。`max_missing_span_ms` 取每段缺口内最晚与最早事件时间差的最大值。两项最大值可以来自不同段，单条缺失跨度为零。该指标仅覆盖仍有入库依据的范围，不推算两边均已清理的记录、站外队列或实际停机时长。
+
+`unexplained_retained_event_rows` 合计时间不晚于备份却仅见于原站的留存事件、仅副本记录及同编号变化。请核对补传台账、留存清理和历史版本。备份之后的新记录也计入差异，但不重复计为原因待查的历史行。`comparison_ms` 仅含数据对账。向导另报从确认恢复到预检和写入、以及到停机检查和严格差异核对结束的实测用时，均不含人工确认时间或业务切换。
+
 ## 来源校验与处置
 
 - 站点清单及审计密钥必须一致。原站 SIEM 流应与归档相同，副本应按恢复流程取得新流。除 SIEM 流及 SQLite 物理布局外，副本控制库结构及表内容应与归档一致。原站的受验证审计链必须包含归档所在的前缀。其他站内文件必须与归档相符，只有通过上述换证核验时，`sensor/` 内的 `sensor-cert.pem`、`sensor-key.pem`、`sensor-ca.pem` 才须同时换新。命令结束前复查输入清单与归档。`site_mismatch`、`lineage_mismatch`、`restore_mismatch` 或 `inputs_changed` 均需先核实来源并重新制作未改动的隔离副本。

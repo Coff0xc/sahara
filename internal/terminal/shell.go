@@ -3,7 +3,6 @@ package terminal
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"math"
 	"path"
@@ -84,12 +83,26 @@ func clip(value string, size int) string {
 type VirtualTree struct {
 	Files     map[string]string
 	Dirs      map[string]bool
+	metadata  map[string]virtualFileState
 	BaseFiles map[string]bool
-	started   time.Time
+	clock     *nodeClock
+	services  serviceSnapshot
 }
 
 func NewTree(scene persona.Persona) *VirtualTree {
+	return newTreeWithClock(scene, &nodeClock{read: time.Now, boot: time.Now().Truncate(time.Second)})
+}
+
+func newTreeWithClock(scene persona.Persona, clock *nodeClock) *VirtualTree {
 	files := scene.Files()
+	// The legacy in-memory constructor has no error channel. A failed
+	// projection leaves the simulated service commands unavailable.
+	snapshot, _ := compileServices(scene, files, clock.boot, clock.read(), nil)
+	return newServiceTree(files, clock, snapshot)
+}
+
+func newServiceTree(files map[string]string, clock *nodeClock, snapshot serviceSnapshot) *VirtualTree {
+	snapshot.project(files)
 	dirs := map[string]bool{
 		"/": true, "/tmp": true, "/var/tmp": true, "/proc": true, "/sys": true,
 		"/dev": true, "/run": true, "/bin": true, "/sbin": true, "/usr/bin": true,
@@ -106,7 +119,12 @@ func NewTree(scene persona.Persona) *VirtualTree {
 	for name := range files {
 		base[name] = true
 	}
-	return &VirtualTree{Files: files, Dirs: dirs, BaseFiles: base, started: time.Now()}
+	tree := &VirtualTree{Files: files, Dirs: dirs, BaseFiles: base, clock: clock, services: snapshot}
+	if snapshot.Revision > 1 {
+		state := virtualFileState{owner: "root", created: clock.boot, modified: snapshot.modified, revision: uint64(snapshot.Revision)}
+		tree.metadata = map[string]virtualFileState{serviceLogFile: state, serviceStatusFile: state}
+	}
+	return tree
 }
 
 func (value *VirtualTree) Writable(file, username string) bool {
@@ -128,7 +146,7 @@ func (value *VirtualTree) Writable(file, username string) bool {
 }
 
 func (value *VirtualTree) Write(file, content, username string, appendMode bool) error {
-	if !value.Writable(file, username) {
+	if !value.mayChange(file, username) {
 		return errPermission
 	}
 	if value.Dirs[file] {
@@ -137,7 +155,7 @@ func (value *VirtualTree) Write(file, content, username string, appendMode bool)
 	if !value.Dirs[path.Dir(file)] {
 		return errNotExist
 	}
-	previous := value.Files[file]
+	previous, exists := value.Files[file]
 	updated := content
 	if appendMode {
 		updated = previous + content
@@ -150,10 +168,11 @@ func (value *VirtualTree) Write(file, content, username string, appendMode bool)
 		total += len(item)
 	}
 	total += len(updated) - len(previous)
-	if total > TreeBytes || (previous == "" && !value.BaseFiles[file] && len(value.Files) >= MaxEntries) {
+	if total > TreeBytes || (!exists && len(value.Files)+len(value.Dirs) >= MaxEntries) {
 		return errQuota
 	}
 	value.Files[file] = updated
+	value.recordWrite(file, username, !exists)
 	return nil
 }
 
@@ -834,7 +853,7 @@ func (value *Shell) run(ctx context.Context, args []string, incoming string) (Co
 		}
 	}
 	if name == "curl" || name == "wget" {
-		if value.Retrieve == nil {
+		if value.Retrieve == nil || !value.Tree.services.HTTP.Running {
 			return CommandResult{Stderr: name + ": Network is unreachable\n", Status: 1}, nil
 		}
 		return value.Retrieve(ctx, args)
@@ -1059,16 +1078,10 @@ func (value *Shell) run(ctx context.Context, args []string, incoming string) (Co
 		return value.filesystem(name, rest), nil
 	case "find":
 		return value.find(rest), nil
-	case "ps":
-		return CommandResult{Stdout: fmt.Sprintf("  PID TTY          TIME CMD\n    1 ?        00:00:01 systemd\n  412 ?        00:00:00 nginx\n%5s pts/0    00:00:00 bash\n", value.pidValue)}, nil
-	case "ss":
-		return CommandResult{Stdout: fmt.Sprintf("State  Recv-Q Send-Q Local Address:Port Peer Address:Port\nLISTEN 0      128    0.0.0.0:%d         0.0.0.0:*\nLISTEN 0      511    127.0.0.1:%d     0.0.0.0:*\n", value.Persona.SSHPort, value.Persona.HTTPPort)}, nil
+	case "ps", "ss":
+		return value.Tree.services.display(name, value.pidValue), nil
 	case "date":
-		now := time.Now()
-		if contains(rest, "-u") || contains(rest, "--utc") {
-			now = now.UTC()
-		}
-		return CommandResult{Stdout: now.Format("Mon Jan  2 15:04:05 MST 2006") + "\n"}, nil
+		return value.date(rest), nil
 	case "which":
 		if len(rest) == 0 {
 			return CommandResult{Status: 1}, nil
@@ -1116,12 +1129,13 @@ func (value *Shell) ls(args []string) CommandResult {
 	}
 	output := toolOutput{fileBuffer: true}
 	writeLong := func(file, name string) {
+		info := value.Tree.fileState(file)
 		mode := "-rw-r--r--"
 		size := len(value.Tree.Files[file])
 		if value.Tree.Dirs[file] {
 			mode, size = "drwxr-xr-x", 0
 		}
-		output.write(mode + " 1 " + value.Username + " " + value.Username + " " + strconv.Itoa(size) + " Nov 24 00:00 " + name + "\n")
+		output.write(mode + " 1 " + info.owner + " " + info.owner + " " + strconv.Itoa(size) + " " + info.modified.Format("Jan _2 15:04") + " " + name + "\n")
 	}
 	for index, target := range targets {
 		resolved := value.Resolve(target)
@@ -1181,132 +1195,124 @@ func (value *Shell) ls(args []string) CommandResult {
 
 func (value *Shell) filesystem(name string, args []string) CommandResult {
 	paths := []string{}
+	var parents, recursive, force, endOptions bool
 	for _, item := range args {
-		if !strings.HasPrefix(item, "-") {
-			paths = append(paths, value.Resolve(item))
+		if !endOptions && item == "--" {
+			endOptions = true
+			continue
 		}
+		if !endOptions && strings.HasPrefix(item, "-") && item != "-" {
+			switch {
+			case name == "mkdir" && (item == "-p" || item == "--parents"):
+				parents = true
+			case name == "rm" && (item == "-r" || item == "-R" || item == "--recursive"):
+				recursive = true
+			case name == "rm" && (item == "-f" || item == "--force"):
+				force = true
+			case name == "rm" && (item == "-rf" || item == "-fr"):
+				recursive, force = true, true
+			default:
+				return toolError(name, "unsupported option")
+			}
+			continue
+		}
+		paths = append(paths, value.Resolve(item))
 	}
 	if len(paths) == 0 {
 		return CommandResult{Stderr: name + ": missing operand\n", Status: 1}
 	}
+	// Apply multi-path mutations to bounded copies. Other channels share
+	// the same tree pointer and must never see a failed command's prefix.
+	tree := value.Tree
+	if len(paths) > 1 {
+		staged := *tree
+		staged.Files, staged.Dirs, staged.metadata = maps.Clone(tree.Files), maps.Clone(tree.Dirs), maps.Clone(tree.metadata)
+		tree = &staged
+	}
 	switch name {
 	case "touch":
 		for _, file := range paths {
-			if err := value.Tree.Write(file, "", value.Username, true); err != nil {
+			if err := tree.Write(file, "", value.Username, true); err != nil {
 				return value.fileError(name, err)
 			}
 		}
 	case "mkdir":
-		parents := contains(args, "-p") || contains(args, "--parents")
-		missing := map[string]bool{}
 		for _, directory := range paths {
-			if !value.Tree.Writable(directory+"/x", value.Username) {
-				return value.fileError(name, errPermission)
+			if err := tree.makeDirectory(directory, value.Username, parents); err != nil {
+				return CommandResult{Stderr: name + ": " + err.Error() + "\n", Status: 1}
 			}
-			current := directory
-			for {
-				if _, exists := value.Tree.Files[current]; exists {
-					return value.fileError(name, errNotDirectory)
-				}
-				if value.Tree.Dirs[current] {
-					break
-				}
-				missing[current] = true
-				parent := path.Dir(current)
-				if parent == current {
-					break
-				}
-				if !parents {
-					if !value.Tree.Dirs[parent] {
-						return value.fileError(name, errNotExist)
-					}
-					break
-				}
-				current = parent
-			}
-		}
-		if len(value.Tree.Dirs)+len(value.Tree.Files)+len(missing) > MaxEntries {
-			return value.fileError(name, errQuota)
-		}
-		for directory := range missing {
-			value.Tree.Dirs[directory] = true
 		}
 	case "rm":
-		recursive := contains(args, "-r") || contains(args, "-rf")
-		force := contains(args, "-f") || contains(args, "-rf")
 		for _, file := range paths {
-			if value.Tree.BaseFiles[file] {
-				return value.fileError(name, errPermission)
-			}
-			if _, exists := value.Tree.Files[file]; exists {
-				delete(value.Tree.Files, file)
-				continue
-			}
-			if value.Tree.Dirs[file] {
-				if !recursive {
-					return value.fileError(name, errIsDirectory)
-				}
-				for item := range value.Tree.Files {
-					if strings.HasPrefix(item, file+"/") {
-						delete(value.Tree.Files, item)
-					}
-				}
-				for item := range value.Tree.Dirs {
-					if strings.HasPrefix(item, file+"/") {
-						delete(value.Tree.Dirs, item)
-					}
-				}
-				delete(value.Tree.Dirs, file)
-				continue
-			}
-			if !force {
-				return value.fileError(name, errNotExist)
+			if err := tree.removeEntry(file, value.Username, recursive); err != nil && !(force && err == errNotExist) {
+				return value.fileError(name, err)
 			}
 		}
+	}
+	if tree != value.Tree {
+		value.Tree.Files, value.Tree.Dirs, value.Tree.metadata = tree.Files, tree.Dirs, tree.metadata
 	}
 	return CommandResult{}
 }
 
 func (value *Shell) find(args []string) CommandResult {
-	if len(args) == 0 {
-		args = []string{"."}
+	root := value.Resolve(".")
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		root = value.Resolve(args[0])
+		args = args[1:]
 	}
-	root := value.Resolve(args[0])
+	// Validate the entire expression before reading the tree or redirecting.
+	pattern, kind, named := "*", "", false
+	for len(args) > 0 {
+		if len(args) < 2 {
+			return toolError("find", "missing argument")
+		}
+		switch args[0] {
+		case "-name":
+			if _, err := path.Match(args[1], ""); err != nil || named {
+				return toolError("find", "invalid or repeated name pattern")
+			}
+			pattern, named = args[1], true
+		case "-type":
+			if kind != "" || (args[1] != "f" && args[1] != "d") {
+				return toolError("find", "expected one file type f or d")
+			}
+			kind = args[1]
+		default:
+			return toolError("find", "unsupported expression")
+		}
+		args = args[2:]
+	}
 	if !value.Tree.Dirs[root] {
 		if _, ok := value.Tree.Files[root]; !ok {
 			return value.fileError("find", errNotExist)
 		}
 	}
-	pattern := "*"
-	for i := 0; i < len(args)-1; i++ {
-		if args[i] == "-name" {
-			pattern = args[i+1]
+	prefix := strings.TrimSuffix(root, "/") + "/"
+	match := func(name string) bool {
+		if name == "/" && pattern == "*" {
+			return root == "/"
 		}
+		ok, _ := path.Match(pattern, path.Base(name))
+		return (name == root || strings.HasPrefix(name, prefix)) && ok
 	}
 	names := []string{}
-	for file := range value.Tree.Files {
-		if (file == root || strings.HasPrefix(file, strings.TrimSuffix(root, "/")+"/")) && globMatch(pattern, path.Base(file)) {
-			names = append(names, file)
+	if kind != "d" {
+		for file := range value.Tree.Files {
+			if match(file) {
+				names = append(names, file)
+			}
 		}
 	}
-	for directory := range value.Tree.Dirs {
-		if (directory == root || strings.HasPrefix(directory, strings.TrimSuffix(root, "/")+"/")) && globMatch(pattern, path.Base(directory)) {
-			names = append(names, directory)
+	if kind != "f" {
+		for directory := range value.Tree.Dirs {
+			if match(directory) {
+				names = append(names, directory)
+			}
 		}
 	}
 	sort.Strings(names)
 	return CommandResult{Stdout: strings.Join(names, "\n") + suffixIf(names)}
-}
-
-func globMatch(pattern, value string) bool {
-	if pattern == "*" {
-		return true
-	}
-	expression := "^" + regexp.QuoteMeta(pattern)
-	expression = strings.ReplaceAll(expression, "\\*", ".*")
-	expression = strings.ReplaceAll(expression, "\\?", ".") + "$"
-	matched, _ := regexp.MatchString(expression, value)
-	return matched
 }
 
 func contains(values []string, needle string) bool {

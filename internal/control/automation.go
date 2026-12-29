@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -15,26 +14,26 @@ import (
 	"github.com/Coff0xc/sahara/internal/agentmark"
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/llm"
+	"github.com/Coff0xc/sahara/internal/store"
 )
 
 // Rules consume the committed observation stream, never the network request.
 // A version change creates a fresh watermark and invalidates pending work.
-type reviewScope struct {
-	Scenario   string `json:"scenario"`
-	Node       string `json:"node"`
-	Version    int    `json:"version"`
-	Revision   int    `json:"revision"`
-	Generation int    `json:"generation"`
-}
+type reviewScope = store.ReviewScope
 type reviewRule struct {
-	Task     string      `json:"task"`
-	Enabled  bool        `json:"enabled"`
-	Assist   bool        `json:"assist"`
-	Triggers []string    `json:"triggers"`
-	Scope    reviewScope `json:"scope"`
-	Cooldown int         `json:"cooldown"`
+	Merge         bool        `json:"merge,omitempty"`
+	Packet        string      `json:"packet_id,omitempty"`
+	PacketVersion int         `json:"packet_version,omitempty"`
+	DailyCap      int         `json:"daily_cap,omitempty"`
+	Task          string      `json:"task"`
+	Enabled       bool        `json:"enabled"`
+	Assist        bool        `json:"assist"`
+	Triggers      []string    `json:"triggers"`
+	Scope         reviewScope `json:"scope"`
+	Cooldown      int         `json:"cooldown"`
 }
 type reviewState struct {
+	Slot    int                  `json:"slot"`
 	Version int                  `json:"version"`
 	Cursor  int64                `json:"cursor"`
 	Config  reviewRule           `json:"config"`
@@ -50,6 +49,7 @@ type reviewResult struct {
 	Retained int    `json:"retained"`
 	Steps    int    `json:"steps"`
 	Related  int    `json:"related"`
+	ReviewEvidence
 }
 type reviewRun struct {
 	Sequence int64        `json:"sequence"`
@@ -69,37 +69,55 @@ type reviewWorker struct {
 	failed  atomic.Bool
 }
 
-const reviewSchema = `CREATE TABLE IF NOT EXISTS review_rules (
- id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL,cursor INTEGER NOT NULL,
- options BLOB NOT NULL,advisories BLOB NOT NULL);
- CREATE TABLE IF NOT EXISTS review_runs (
- seq INTEGER PRIMARY KEY,session TEXT NOT NULL,trigger TEXT NOT NULL,
- event TEXT UNIQUE NOT NULL REFERENCES events(id) ON DELETE CASCADE,
- version INTEGER NOT NULL,created INTEGER NOT NULL,record BLOB NOT NULL);
- CREATE INDEX IF NOT EXISTS review_recent ON review_runs(session,version,trigger,created);`
 const reviewLimit = 200
 
-var errReviewVersion = errors.New("review rule or assignment changed")
+var errReviewVersion = store.ErrReviewVersion
 var errReviewMissing = errors.New("no retained event for this session")
 
-func (s *Server) readReviewState(ctx context.Context) (reviewState, error) {
-	st := reviewState{Config: reviewRule{Triggers: []string{"anomaly", "agent", "workflow"}, Cooldown: 60}}
-	var exists bool
-	if err := s.Store.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='review_rules')`).Scan(&exists); err != nil || !exists {
-		return st, err
-	}
-	var rule, feed []byte
-	err := s.Store.DB.QueryRowContext(ctx, "SELECT version,cursor,options,advisories FROM review_rules WHERE id=1").Scan(&st.Version, &st.Cursor, &rule, &feed)
+func newReviewState(slot int) reviewState {
+	return reviewState{Slot: slot, Config: reviewRule{Triggers: []string{"anomaly", "agent", "workflow"}, Cooldown: 60}}
+}
+
+func (s *Server) reviewStates(ctx context.Context) ([]reviewState, error) {
+	records, err := s.managementStore().ReviewRules(ctx)
 	if err != nil {
-		return st, err
+		return nil, err
 	}
-	if json.Unmarshal(rule, &st.Config) != nil || json.Unmarshal(feed, &st.Feed) != nil || !validReviewRule(st.Config) || st.Version < 1 || st.Cursor < 0 {
-		return st, errors.New("invalid review configuration")
+	var states []reviewState
+	for _, item := range records {
+		st := reviewState{Slot: item.Slot, Version: item.Version, Cursor: item.Cursor}
+		if json.Unmarshal(item.Options, &st.Config) != nil || json.Unmarshal(item.Advisories, &st.Feed) != nil || !validReviewRule(st.Config) || st.Version < 1 || st.Cursor < 0 {
+			return nil, errors.New("invalid review configuration")
+		}
+		states = append(states, st)
 	}
-	return st, nil
+	return states, nil
+}
+
+func reviewAt(states []reviewState, slot int) reviewState {
+	for _, st := range states {
+		if st.Slot == slot {
+			return st
+		}
+	}
+	return newReviewState(slot)
+}
+
+func (s *Server) reloadReviews(ctx context.Context) error {
+	states, err := s.reviewStates(ctx)
+	if err == nil {
+		s.reviewer.enabled.Store(slices.ContainsFunc(states, func(st reviewState) bool { return st.Config.Enabled }))
+		for _, st := range states {
+			s.confirmManagement(ctx, "review", st.Slot, st.Version)
+		}
+	}
+	return err
 }
 func validReviewRule(r reviewRule) bool {
-	if !slices.Contains([]string{"", "auto", "trace_origin", "check_event_gap", "review_automation", "review_anomaly"}, r.Task) {
+	if (r.Packet != "" || r.PacketVersion != 0) && (!validUUID(r.Packet) || r.PacketVersion < 1) {
+		return false
+	}
+	if r.DailyCap < 0 || r.DailyCap > reviewLimit || !slices.Contains([]string{"", "auto", "trace_task", "trace_origin", "check_event_gap", "review_automation", "review_anomaly"}, r.Task) {
 		return false
 	}
 	if !slices.Contains([]int{0, 60, 300, 900}, r.Cooldown) || len(r.Triggers) < 1 || len(r.Triggers) > 6 {
@@ -113,59 +131,38 @@ func validReviewRule(r reviewRule) bool {
 	return r.Scope == (reviewScope{}) || r.Scope.Scenario != "" && r.Scope.Node != "" && r.Scope.Generation > 0 && r.Scope.Revision > 0 && r.Scope.Version > 0
 }
 
-type reviewDB interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-func reviewScopeCurrent(ctx context.Context, db reviewDB, x reviewScope) (bool, error) {
-	if x == (reviewScope{}) {
-		return true, nil
-	}
-	var ok bool
-	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM scenario_assignments a JOIN nodes n ON n.id=a.node_id
- WHERE a.scenario_id=? AND a.node_id=? AND a.version=? AND a.desired_revision=? AND n.version=? AND n.revoked=0
- AND a.applied_revision=a.desired_revision AND a.applied_sha256=a.desired_sha256
- AND NOT EXISTS(SELECT 1 FROM scenario_deployments d WHERE d.scenario_id=a.scenario_id AND d.node_id=a.node_id
- AND d.stage IN ('revoked','cleanup','cleanup_requested')))`, x.Scenario, x.Node, x.Version, x.Revision, x.Generation).Scan(&ok)
-	return ok, err
-}
-
 func (s *Server) reviewStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx := r.Context()
-	st, err := s.readReviewState(ctx)
+	slot, ok := reviewSlot(w, r)
+	if !ok {
+		return
+	}
+	states, err := s.reviewStates(ctx)
+	st := reviewAt(states, slot)
 	if err != nil {
 		s.storageError(w, err)
 		return
 	}
-	active, err := reviewScopeCurrent(ctx, s.Store.DB, st.Config.Scope)
+	active, err := s.managementStore().ReviewActive(ctx, st.Config.Scope)
 	if err != nil {
 		s.storageError(w, err)
 		return
 	}
 	runs := []reviewRun{}
 	if st.Version > 0 {
-		rows, err := s.Store.DB.QueryContext(ctx, `SELECT record FROM review_runs ORDER BY seq DESC LIMIT 30`)
+		records, err := s.managementStore().ReviewRecords(ctx, slot)
 		if err != nil {
 			s.storageError(w, err)
 			return
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var raw []byte
+		for _, raw := range records {
 			var run reviewRun
-			if err = rows.Scan(&raw); err == nil {
-				err = json.Unmarshal(raw, &run)
-			}
-			if err != nil {
+			if err = json.Unmarshal(raw, &run); err != nil {
 				s.storageError(w, err)
 				return
 			}
 			runs = append(runs, run)
-		}
-		if err = rows.Err(); err != nil {
-			s.storageError(w, err)
-			return
 		}
 	}
 	learning, err := s.learningResults(ctx, nil)
@@ -173,58 +170,55 @@ func (s *Server) reviewStatus(w http.ResponseWriter, r *http.Request) {
 		s.storageError(w, err)
 		return
 	}
-	api.JSON(w, 200, map[string]any{"learning": learning, "library": s.libraryStatus(), "rule": st, "runs": runs, "advisories": len(st.Feed), "scope_current": active, "model_configured": s.Config.ReviewURL != "" && s.Config.ReviewModel != "", "last_check": s.reviewer.last.Load(), "failed": s.reviewer.failed.Load(), "busy": s.reviewer.busy.Load(), "daily_limit": reviewLimit})
+	stats, err := s.reviewStats(ctx, st)
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
+	citation := ""
+	if st.Config.Packet != "" {
+		citation, err = s.managementStore().ReviewCitation(ctx, st.Config.Packet, st.Config.PacketVersion)
+		if err != nil {
+			s.storageError(w, err)
+			return
+		}
+	}
+	api.JSON(w, 200, map[string]any{"citation": citation, "rules": states, "stats": stats, "learning": learning, "library": s.libraryStatus(), "rule": st, "runs": runs, "advisories": len(st.Feed), "scope_current": active, "model_configured": s.Config.ReviewURL != "" && s.Config.ReviewModel != "", "last_check": s.reviewer.last.Load(), "failed": s.reviewer.failed.Load(), "busy": s.reviewer.busy.Load(), "daily_limit": reviewLimit})
 }
 func (s *Server) saveReviewRule(w http.ResponseWriter, r *http.Request) {
+	slot, ok := reviewSlot(w, r)
+	if !ok {
+		return
+	}
 	var input struct {
 		Expected   int                   `json:"expected"`
 		Confirm    bool                  `json:"confirm"`
+		Preview    bool                  `json:"preview"`
 		Config     reviewRule            `json:"config"`
 		Advisories *[]llm.ReviewAdvisory `json:"advisories,omitempty"`
 	}
 	if !api.DecodeJSON(w, r, &input, 270<<10) {
 		return
 	}
-	if !input.Confirm || input.Expected < 0 || !validReviewRule(input.Config) || input.Advisories != nil && llm.ValidateAdvisories(*input.Advisories, time.Now()) != nil {
+	if input.Confirm == input.Preview || input.Expected < 0 || !validReviewRule(input.Config) || input.Advisories != nil && llm.ValidateAdvisories(*input.Advisories, time.Now()) != nil {
 		api.Error(w, 422, "invalid_review_rule")
+		return
+	}
+	if input.Preview {
+		s.previewReviewRule(w, r, slot, input.Config, input.Advisories)
 		return
 	}
 	s.reviewer.write.Lock()
 	defer s.reviewer.write.Unlock()
 	ctx := r.Context()
-	err := s.Store.Write(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, reviewSchema); err != nil {
-			return err
-		}
-		var v int
-		feed := []byte("[]")
-		err := tx.QueryRowContext(ctx, "SELECT version,advisories FROM review_rules WHERE id=1").Scan(&v, &feed)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if v != input.Expected {
-			return errReviewVersion
-		}
-		if input.Config.Enabled {
-			ok, err := reviewScopeCurrent(ctx, tx, input.Config.Scope)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return errReviewVersion
-			}
-		}
-		if input.Advisories != nil {
-			feed, _ = json.Marshal(*input.Advisories)
-		}
-		raw, _ := json.Marshal(input.Config)
-		_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO review_rules(id,version,cursor,options,advisories)
- VALUES (1,?,coalesce((SELECT seq FROM sqlite_sequence WHERE name='siem_offsets'),0),?,?)`, v+1, raw, feed)
-		if err != nil {
-			return err
-		}
-		return s.Store.Audit(ctx, tx, "review_rule_updated", map[string]any{"version": v + 1, "config": input.Config, "feed_replaced": input.Advisories != nil})
-	})
+	options, err := json.Marshal(input.Config)
+	change := store.RuleChange{Slot: slot, Expected: input.Expected, Options: options}
+	if err == nil && input.Advisories != nil {
+		change.Advisories, err = json.Marshal(*input.Advisories)
+	}
+	if err == nil {
+		err = s.managementStore().SaveReviewRule(ctx, change)
+	}
 	if errors.Is(err, errReviewVersion) {
 		api.Error(w, 409, "review_conflict")
 		return
@@ -233,32 +227,20 @@ func (s *Server) saveReviewRule(w http.ResponseWriter, r *http.Request) {
 		s.storageError(w, err)
 		return
 	}
-	s.reviewer.enabled.Store(input.Config.Enabled)
+	if err = s.reloadReviews(ctx); err != nil {
+		s.storageError(w, err)
+		return
+	}
 	api.JSON(w, 200, map[string]int{"version": input.Expected + 1})
 }
 
-func (s *Server) reserveModel(ctx context.Context) (bool, error) {
-	used := false
-	err := s.Store.Write(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS review_usage (id INTEGER PRIMARY KEY CHECK(id=1),day TEXT NOT NULL,calls INTEGER NOT NULL)"); err != nil {
-			return err
-		}
-		result, err := tx.ExecContext(ctx, `INSERT INTO review_usage VALUES(1,?,1) ON CONFLICT(id) DO UPDATE SET
- day=excluded.day,calls=CASE WHEN review_usage.day=excluded.day THEN review_usage.calls+1 ELSE 1 END
- WHERE review_usage.day<>excluded.day OR review_usage.calls<?`, time.Now().UTC().Format("2006-01-02"), reviewLimit)
-		if err != nil {
-			return err
-		}
-		n, err := result.RowsAffected()
-		used = n == 1
-		return err
-	})
-	return used, err
+func (s *Server) reserveModel(ctx context.Context, slot, dailyCap int) (bool, error) {
+	return s.managementStore().ReserveReview(ctx, slot, dailyCap, reviewLimit)
 }
 
 // No model endpoint, raw input, prompt, source address or arbitrary action
 // is accepted from the browser. Usage is reserved before leaving the DB.
-func (s *Server) reviewAdvice(ctx context.Context, events []llm.ReviewEvent, protocol string, feed []llm.ReviewAdvisory, assist bool) (llm.ActivityReview, error) {
+func (s *Server) reviewAdvice(ctx context.Context, events []llm.ReviewEvent, protocol string, feed []llm.ReviewAdvisory, assist bool, slot, dailyCap int) (llm.ActivityReview, error) {
 	var cfg llm.AdviceConfig
 	reason := ""
 	if assist && s.Config.ReviewURL != "" && s.Config.ReviewModel != "" {
@@ -266,7 +248,7 @@ func (s *Server) reviewAdvice(ctx context.Context, events []llm.ReviewEvent, pro
 			reason = "busy"
 		} else {
 			defer s.reviewer.inModel.Store(false)
-			used, err := s.reserveModel(ctx)
+			used, err := s.reserveModel(ctx, slot, dailyCap)
 			if err != nil {
 				return llm.ActivityReview{}, err
 			}
@@ -277,66 +259,46 @@ func (s *Server) reviewAdvice(ctx context.Context, events []llm.ReviewEvent, pro
 			}
 		}
 	}
+	start := time.Now()
 	result, err := llm.ReviewActivity(ctx, events, protocol, feed, cfg)
+	result.ElapsedMS = time.Since(start).Milliseconds()
+	result.Reserved = cfg.Endpoint != ""
 	if reason != "" {
 		result.Reason = reason
 	}
 	return result, err
 }
 
-func (s *Server) reviewSession(ctx context.Context, id string, through int, feed []llm.ReviewAdvisory, assist bool, task string) (reviewResult, error) {
+func (s *Server) reviewSession(ctx context.Context, id string, through int, feed []llm.ReviewAdvisory, assist bool, task string, slot, dailyCap int) (reviewResult, error) {
 	var result reviewResult
 	result.Session = id
-	err := s.Store.DB.QueryRowContext(ctx, "SELECT transport,steps FROM sessions WHERE id=?", id).Scan(&result.Protocol, &result.Steps)
-	if errors.Is(err, sql.ErrNoRows) {
-		return result, errReviewMissing
-	}
+	events, err := s.reviewEvidence(ctx, &result, through)
 	if err != nil {
 		return result, err
 	}
-	if through > 0 {
-		result.Steps = min(result.Steps, through)
-	}
-	rows, err := s.Store.DB.QueryContext(ctx, `SELECT id,created,signals,count(*) OVER() FROM events WHERE session_id=? AND seq<=? ORDER BY seq DESC LIMIT 64`, id, result.Steps)
-	if err != nil {
-		return result, err
-	}
-	var events []llm.ReviewEvent
-	for rows.Next() {
-		var e llm.ReviewEvent
-		var raw string
-		if err = rows.Scan(&e.ID, &e.Created, &raw, &result.Retained); err == nil {
-			err = json.Unmarshal([]byte(raw), &e.Signals)
-		}
-		if err != nil {
-			rows.Close()
-			return result, err
-		}
-		events = append(events, e)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return result, err
-	}
-	if len(events) == 0 {
-		return result, errReviewMissing
-	}
-	slices.Reverse(events)
-	result.Sample = len(events)
-	if result.Sample < result.Steps {
+	if result.Retained < result.Steps {
 		events = append(events, llm.ReviewEvent{})
 	}
-	result.ActivityReview, err = s.reviewAdvice(ctx, events, result.Protocol, feed, assist)
+	traceFirst := result.Continuity != "unknown" || len(result.TaskGaps) > 0
+	// A forced task has no ranking decision for a model to improve.
+	assist = assist && !traceFirst && (task == "" || task == "auto")
+	result.ActivityReview, err = s.reviewAdvice(ctx, events, result.Protocol, feed, assist, slot, dailyCap)
 	if err != nil {
 		return result, err
 	}
 	// The selected task can only run a bounded read or an aggregation on
 	// the retained sample. A ranking never becomes a command or URL.
+	if traceFirst {
+		result.Baseline = "trace_task"
+		result.Tasks = append([]string{"trace_task"}, result.Tasks...)
+	}
 	result.Focus = task
 	if task == "" || task == "auto" {
 		result.Focus = result.Tasks[0]
 	}
 	switch result.Focus {
+	case "trace_task":
+		result.Count = len(result.Handoffs)
 	case "check_event_gap":
 		result.Count = max(0, result.Steps-result.Retained)
 	case "review_before":
@@ -359,11 +321,6 @@ func (s *Server) reviewSession(ctx context.Context, id string, through int, feed
 			}
 		}
 	case "trace_origin":
-		err = s.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM (
- SELECT DISTINCT v.session_id FROM event_evidence p JOIN events v ON v.id=p.event_id
- WHERE p.source_ref IN (SELECT DISTINCT e.source_ref FROM events t JOIN event_evidence e ON e.event_id=t.id
- WHERE t.session_id=? AND t.seq<=? AND e.source_ref<>'' LIMIT 8)
- AND v.session_id<>? LIMIT 20)`, id, result.Steps, id).Scan(&result.Related)
 		result.Count = result.Related
 	}
 	return result, err
@@ -386,20 +343,19 @@ func (s *Server) manualReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	st, err := s.readReviewState(ctx)
+	states, err := s.reviewStates(ctx)
+	st := reviewAt(states, 1)
 	if err != nil {
 		s.storageError(w, err)
 		return
 	}
-	result, err := s.reviewSession(ctx, id, 0, st.Feed, true, "auto")
+	result, err := s.reviewSession(ctx, id, 0, st.Feed, true, "auto", 0, 0)
 	if errors.Is(err, errReviewMissing) {
 		api.Error(w, 404, "no_retained_events")
 		return
 	}
 	if err == nil {
-		err = s.Store.Write(ctx, func(tx *sql.Tx) error {
-			return s.Store.Audit(ctx, tx, "session_reviewed", map[string]any{"session_id": id, "source": result.Source, "rule": st.Version})
-		})
+		err = s.managementStore().AuditReview(ctx, id, result.Source, st.Version)
 	}
 	if err != nil {
 		s.storageError(w, err)
@@ -479,20 +435,28 @@ func (s *Server) reviewBatch(ctx context.Context) error {
 		return nil
 	}
 	defer s.reviewer.busy.Store(false)
-	st, err := s.readReviewState(ctx)
-	if err != nil || !st.Config.Enabled {
+	states, err := s.reviewStates(ctx)
+	if err != nil {
 		return err
 	}
-	ok, err := reviewScopeCurrent(ctx, s.Store.DB, st.Config.Scope)
+	var first error
+	for _, st := range states {
+		if !st.Config.Enabled {
+			continue
+		}
+		if err := s.runReviewRule(ctx, st); err != nil && (first == nil || errors.Is(first, errReviewVersion)) {
+			first = err
+		}
+	}
+	return first
+}
+
+func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
+	ok, err := s.managementStore().ReviewActive(ctx, st.Config.Scope)
 	if err != nil || !ok {
 		return err
 	}
-	rows, err := s.Store.DB.QueryContext(ctx, `SELECT o.sequence,coalesce(v.id,''),coalesce(v.session_id,''),coalesce(v.seq,0),
- coalesce(v.signals,'[]'),coalesce(e.node_id,''),coalesce(s.sensor_id,'')
- FROM (SELECT sequence,kind,source_id FROM siem_offsets WHERE sequence>? ORDER BY sequence LIMIT 256) o
- LEFT JOIN events v ON o.kind='interaction' AND v.id=o.source_id
- LEFT JOIN event_evidence e ON e.event_id=v.id
- LEFT JOIN sessions s ON s.id=v.session_id ORDER BY o.sequence`, st.Cursor)
+	samples, err := s.managementStore().ReviewSamples(ctx, st.Cursor)
 	if err != nil {
 		return err
 	}
@@ -500,28 +464,22 @@ func (s *Server) reviewBatch(ctx context.Context) error {
 		sequence             int64
 		id, session, trigger string
 		step                 int
+		reason               string
 	}
 	var selected []sample
 	end := st.Cursor
-	for rows.Next() {
-		var item sample
-		var raw, node, sensor string
-		if err = rows.Scan(&item.sequence, &item.id, &item.session, &item.step, &raw, &node, &sensor); err != nil {
-			rows.Close()
-			return err
-		}
+	for _, r := range samples {
+		item := sample{sequence: r.Sequence, id: r.ID, session: r.Session, step: r.Step}
+		raw, node, sensor := r.Raw, r.Node, r.Sensor
 		end = item.sequence
 		if item.id == "" {
 			continue
 		}
-		if target := st.Config.Scope.Node; target != "" {
-			if node != "" && node != target || node == "" && sensor != target+"-http" && sensor != target+"-ssh" {
-				continue
-			}
+		if !reviewNodeMatches(st.Config.Scope.Node, node, sensor) {
+			continue
 		}
 		var signals []string
 		if err = json.Unmarshal([]byte(raw), &signals); err != nil {
-			rows.Close()
 			return err
 		}
 		item.trigger = reviewTrigger(st.Config.Triggers, signals)
@@ -529,25 +487,40 @@ func (s *Server) reviewBatch(ctx context.Context) error {
 			selected = append(selected, item)
 		}
 	}
-	rows.Close()
-	if err = rows.Err(); err != nil || end == st.Cursor {
-		return err
+	if end == st.Cursor {
+		return nil
 	}
 	now := time.Now().Unix()
 	var completed []reviewRun
+	var skipped []sample
+	var duplicate map[string]string
+	if st.Config.Merge && len(selected) > 0 {
+		duplicate, err = s.completedReviews(ctx, st, end)
+		if err != nil {
+			return err
+		}
+	}
 	seen := map[string]bool{}
 	for _, item := range selected {
+		if reason := duplicate[item.id]; reason != "" {
+			item.reason = reason
+			skipped = append(skipped, item)
+			continue
+		}
+		item.reason = "cooldown"
 		if st.Config.Cooldown > 0 {
 			key := item.session + "|" + item.trigger
 			if seen[key] {
+				skipped = append(skipped, item)
 				continue
 			}
 			seen[key] = true
-			var recent bool
-			if err = s.Store.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM review_runs WHERE session=? AND version=? AND trigger=? AND created>?)`, item.session, st.Version, item.trigger, now-int64(st.Config.Cooldown)).Scan(&recent); err != nil {
+			recent, err := s.managementStore().RecentReview(ctx, st.Slot, item.session, st.Version, item.trigger, now-int64(st.Config.Cooldown))
+			if err != nil {
 				return err
 			}
 			if recent {
+				skipped = append(skipped, item)
 				continue
 			}
 		}
@@ -556,18 +529,18 @@ func (s *Server) reviewBatch(ctx context.Context) error {
 		if !s.reviewer.enabled.Load() {
 			return errReviewVersion
 		}
-		var current int
-		if err = s.Store.DB.QueryRowContext(ctx, "SELECT version FROM review_rules WHERE id=1").Scan(&current); err != nil {
+		current, err := s.managementStore().ReviewVersion(ctx, st.Slot)
+		if err != nil {
 			return err
 		}
-		valid, err := reviewScopeCurrent(ctx, s.Store.DB, st.Config.Scope)
+		valid, err := s.managementStore().ReviewActive(ctx, st.Config.Scope)
 		if err != nil {
 			return err
 		}
 		if current != st.Version || !valid {
 			return errReviewVersion
 		}
-		result, err := s.reviewSession(ctx, item.session, item.step, st.Feed, st.Config.Assist, st.Config.Task)
+		result, err := s.reviewSession(ctx, item.session, item.step, st.Feed, st.Config.Assist, st.Config.Task, st.Slot, st.Config.DailyCap)
 		if errors.Is(err, errReviewMissing) {
 			continue
 		}
@@ -580,40 +553,16 @@ func (s *Server) reviewBatch(ctx context.Context) error {
 			break
 		}
 	}
-	return s.Store.Write(ctx, func(tx *sql.Tx) error {
-		ok, err := reviewScopeCurrent(ctx, tx, st.Config.Scope)
+	batch := store.ReviewBatch{Slot: st.Slot, Version: st.Version, Cursor: st.Cursor, End: end, Scope: st.Config.Scope}
+	for _, run := range completed {
+		raw, err := json.Marshal(run)
 		if err != nil {
 			return err
 		}
-		if !ok {
-			return errReviewVersion
-		}
-		res, err := tx.ExecContext(ctx, `UPDATE review_rules SET cursor=? WHERE id=1 AND version=? AND cursor=?`, end, st.Version, st.Cursor)
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n != 1 {
-			return errReviewVersion
-		}
-		for _, run := range completed {
-			raw, err := json.Marshal(run)
-			if err != nil {
-				return err
-			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO review_runs(seq,session,trigger,event,version,created,record)
- SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM events WHERE id=?)`, run.Sequence, run.Result.Session, run.Trigger, run.Event, run.Version, run.Created, raw, run.Event)
-			if err != nil {
-				return err
-			}
-		}
-		if len(completed) == 0 {
-			return nil
-		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM review_runs WHERE seq < (SELECT seq FROM review_runs ORDER BY seq DESC LIMIT 1 OFFSET 499)`)
-		return err
-	})
+		batch.Completed = append(batch.Completed, store.ReviewCompletion{Sequence: run.Sequence, Session: run.Result.Session, Trigger: run.Trigger, Event: run.Event, Created: run.Created, Raw: raw})
+	}
+	for _, item := range skipped {
+		batch.Skipped = append(batch.Skipped, store.ReviewOmission{Sequence: item.sequence, Event: item.id, Reason: item.reason})
+	}
+	return s.managementStore().CommitReviewBatch(ctx, batch)
 }

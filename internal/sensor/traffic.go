@@ -24,7 +24,7 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 	eligible := node != "" && (input.SensorID == node+"-http" || input.SensorID == node+"-ssh")
 	httpRole := eligible && input.SensorID == node+"-http" && input.SensorID == v.Config.SensorID
 	if httpRole {
-		input.Swarm = v.swarm.snapshot()
+		input.Swarm = v.swarmSnapshot()
 	}
 	input.Protocols = nil
 	input.PolicyReceipt = nil
@@ -58,6 +58,10 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 			return err
 		}
 		if len(heartbeat) > api.MaxDocumentBody && input.Swarm != nil {
+			if input.Swarm.ReadResults != nil {
+				input.Swarm.ReadResults = nil
+				continue
+			}
 			input.Swarm = nil
 			continue
 		}
@@ -77,6 +81,10 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 		response, err := v.controlRequest(ctx, http.MethodPost, "/internal/v1/heartbeat", heartbeat)
 		var status *controlclient.StatusError
 		if input.Swarm != nil && errors.As(err, &status) && (status.Status == 422 || status.Status == 413) {
+			if input.Swarm.ReadResults != nil {
+				input.Swarm.ReadResults = nil
+				continue
+			}
 			input.Swarm = nil
 			continue
 		}
@@ -117,6 +125,7 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 			Pilot      int                `json:"pilot_counters_version"`
 		}
 		accepted := eligible && json.Unmarshal(response, &ack) == nil && ack.Status == "ok"
+		v.reportReadBatches = httpRole && accepted && ack.Swarm != nil && ack.Swarm.ReadResultsVersion == 2
 		if httpRole && accepted {
 			now := time.Now
 			if v.now != nil {

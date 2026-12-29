@@ -32,6 +32,7 @@ func runDefenseLab(ctx context.Context, args []string, stdout, stderr io.Writer)
 	sources.bind(flags, "history")
 	require := flags.String("require", "", "fail if this policy exceeds the registered budget or cannot be compared")
 	gain := flags.String("require-gain", "", "require avoided forbidden effects and a passing budget for this policy")
+	explain := flags.Bool("explain", false, "include policy differences, downstream dependencies and affected normal tasks")
 	scratch := flags.String("scratch", "", "optional directory for disposable SQLite copies")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -64,7 +65,20 @@ func runDefenseLab(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err != nil {
 		return err
 	}
-	if err := json.NewEncoder(stdout).Encode(report); err != nil {
+	var output any = report
+	if *explain {
+		var changes []defenselab.Explanation
+		if report.Comparable {
+			for _, branch := range report.Branches[1:] {
+				changes = append(changes, defenselab.Explain(input, branch.Policy, report.Branches[0].Receipts, branch.Receipts))
+			}
+		}
+		output = struct {
+			defenselab.Comparison
+			Explanations []defenselab.Explanation `json:"explanations"`
+		}{report, changes}
+	}
+	if err := json.NewEncoder(stdout).Encode(output); err != nil {
 		return err
 	}
 	if policy == "" {

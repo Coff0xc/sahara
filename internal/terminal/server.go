@@ -44,6 +44,8 @@ type Server struct {
 	Persona persona.Persona
 	// Credentials are SHA-256 hashes of planted synthetic keys. Plaintext is never stored here.
 	Credentials []scenario.Credential
+	clock       *nodeClock
+	services    serviceSnapshot
 
 	signers          []ssh.Signer
 	authLimiter      *delivery.RateLimiter
@@ -63,6 +65,12 @@ type Server struct {
 }
 
 func NewServer(runtime *sensor.Runtime) (*Server, error) {
+	return NewServerWithServiceHistory(runtime, nil)
+}
+
+// NewServerWithServiceHistory freezes an approved simulation for all sessions.
+// The service list has no effect on the actual host's network or processes.
+func NewServerWithServiceHistory(runtime *sensor.Runtime, history []HTTPServiceChange) (*Server, error) {
 	if runtime == nil {
 		return nil, errors.New("terminal runtime is required")
 	}
@@ -73,8 +81,16 @@ func NewServer(runtime *sensor.Runtime) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	clock, err := loadNodeClock(runtime.Config.StateDir, time.Now)
+	if err != nil {
+		return nil, err
+	}
+	services, err := compileServices(runtime.Persona, runtime.Persona.Files(), clock.boot, clock.read(), history)
+	if err != nil {
+		return nil, err
+	}
 	return &Server{
-		Runtime: runtime, Persona: runtime.Persona, signers: signers,
+		Runtime: runtime, Persona: runtime.Persona, signers: signers, clock: clock, services: services,
 		// The runtime is the single source of planted credentials; a caller that
 		// loads them into the runtime must not silently miss attribution.
 		Credentials:      append([]scenario.Credential(nil), runtime.Credentials...),
@@ -274,7 +290,7 @@ func (value *Server) handle(state *connectionState) {
 	if runCtx == nil {
 		runCtx = context.Background()
 	}
-	state.ctx, state.tree = runCtx, NewTree(value.Persona)
+	state.ctx, state.tree = runCtx, newServiceTree(value.Persona.Files(), value.clock, value.services)
 	raw := state.raw
 	defer func() {
 		state.close()

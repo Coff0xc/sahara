@@ -173,7 +173,21 @@ func TestWorkflowTimelineTracesRetainedEventsAndSignedProvenance(t *testing.T) {
 		}
 		return result.Tasks[0]
 	}
+	review := func(session string) reviewResult {
+		t.Helper()
+		var got reviewResult
+		if err := json.Unmarshal(automationRequest(t, f, "POST", "/api/v1/sessions/"+session+"/review", f.admin, map[string]bool{"confirm": true}, 200), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
 	task := analysis(receipt.SessionID)
+	if r := review(receipt.SessionID); r.Focus != "trace_task" || r.Continuity != "verified" || r.Task != task.ID || len(r.Handoffs) != 2 || r.Automation != "unknown" {
+		t.Fatalf("manual task review lost verified evidence: %+v", r)
+	}
+	if r, err := f.server.reviewSession(t.Context(), task.ID, 4, nil, false, "auto", 0, 0); err != nil || len(r.Handoffs) > 0 || !slices.Contains(r.TaskGaps, "issued_only") {
+		t.Fatalf("later receipt entered earlier decision: %+v %v", r, err)
+	}
 	if task.Entry != "http" || len(task.Edges) != 2 || !slices.ContainsFunc(task.Edges, func(edge workflow.Edge) bool {
 		return edge.OriginEvent == sshEvent && edge.DestinationEvent == mcpEvent && edge.Association == "verified_reference"
 	}) || !slices.ContainsFunc(task.Edges, func(edge workflow.Edge) bool {
@@ -247,6 +261,9 @@ func TestWorkflowTimelineTracesRetainedEventsAndSignedProvenance(t *testing.T) {
 		t.Fatal("cached timeline hid a retention gap")
 	}
 	task = analysis(receipt.SessionID)
+	if r := review(receipt.SessionID); r.Task != "" || r.Continuity != "unknown" || !slices.Contains(r.TaskGaps, "origin_unavailable") || len(r.Handoffs) != 1 {
+		t.Fatalf("broken upstream was not isolated: %+v", r)
+	}
 	if task.Entry != "unknown" || len(task.Edges) != 1 || !slices.Contains(task.Gaps, "origin_unavailable") {
 		t.Fatalf("pruned edge was presented as proven: %s %+v", task.Entry, task.Gaps)
 	}

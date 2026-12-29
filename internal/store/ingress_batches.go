@@ -20,10 +20,10 @@ func (s *Store) AppendIngress(ctx context.Context, since, until int64, data []by
 	if days < 1 || days > 91 {
 		days = 91
 	}
-	if err := s.ensureLedger(ctx, "ingress_batches", ingressSchema, "ingress_ledger_enabled", &s.ingressReady); err != nil {
+	if err := s.ensureLedger(ctx, "ingress_batches", ingressSchema, "ingress_ledger_enabled", &s.ingressReady, &s.writeStats.ingressInit); err != nil {
 		return err
 	}
-	return s.Write(ctx, func(tx *sql.Tx) error {
+	return s.writeCounted(ctx, &s.writeStats.ingressFlush, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "INSERT INTO ingress_batches(since_ns,until_ns,payload) VALUES(?,?,?)", since, until, data); err != nil {
 			return err
 		}

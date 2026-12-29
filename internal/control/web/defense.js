@@ -1,5 +1,27 @@
 "use strict";
 
+const defenseEnglish = {
+  "对照期跨过发布时点":"Control ends after release", "现场额外复核分钟":"Additional review minutes", "下载冻结清单":"Download frozen manifest",
+  "从拒绝回溯":"Trace denial", "建议正常对照":"Suggested normal task", "建议反例":"Counterexample",
+  "允许读取事件":"Allowed read", "拒绝事件":"Denied event", "按此拒绝创建":"Create from denial",
+  "首个分歧":"First difference", "直接拒绝":"Direct denials", "后续不可达":"Unreachable dependencies",
+  "损失任务":"Lost tasks", "基准结果":"Original result", "新结果":"New result", "前置依赖":"Prerequisite",
+  "立案至首次复验":"Case opened to first replay", "源案件已经变化，建议已停用。":"Source case changed. Suggestions are disabled.",
+  "对照窗口":"Control window", "现场任务":"Observed task", "现场应用版本":"Observed application version",
+  "对照任务":"Control task", "对照应用版本":"Control application version", "授权摘要":"Authorization digest",
+  "对照证据摘要":"Control evidence digest", "并发变更数":"Concurrent changes", "对照期开始":"Control start",
+  "对照期结束":"Control end", "对照计划数":"Planned control tasks", "对照失败数":"Control failures", "对照未知数":"Control unknowns",
+  "观察覆盖率":"Observation coverage", "实际损失率":"Observed loss", "预测变化":"Predicted change", "观察变化":"Observed change",
+  "预测偏差":"Prediction error", "可比性":"Comparability", "没有对照":"No control", "范围不同":"Different scope",
+  "存在并发变更":"Concurrent changes", "时段不同":"Different time slot", "覆盖不匹配":"Coverage mismatch",
+  "无匹配任务":"No matching task", "可以比较":"Comparable",
+  "运行版本回归":"Check this build", "固定输入清单":"Pinned input list", "允许变化项数":"Maximum changes",
+  "回归清单格式无效。":"Invalid regression manifest.", "版本回归结果":"Build results",
+  "保持一致":"Unchanged", "结果已变化":"Changed", "历史缺失":"Missing history", "版本过时":"Stale input", "尚未签收通过":"No signed pass",
+  "证据不足":"Insufficient evidence", "核验失败":"Verification failed", "业务步骤":"Business step",
+  "对照与现场需为相同任务和版本，按整周对齐且时长相同，覆盖率相差不超过五个百分点。":"Match the same task and version at the same weekly time for equal durations. Coverage must be within five percentage points."
+};
+
 const defense = (() => {
   const base = "/api/v1/defense-regressions";
   const names = {
@@ -17,6 +39,73 @@ const defense = (() => {
   const rows = $("defense-list"), detail = $("defense-detail"), form = $("defense-create");
   const status = $("defense-status"), filter = $("defense-filter");
   const investigator = () => siteAdministrator() || state.operator?.role === "analyst";
+  const windowReasons = {no_control:"没有对照",post_release_control:"对照期跨过发布时点",scope_mismatch:"范围不同",concurrent_changes:"存在并发变更",period_mismatch:"时段不同",coverage_mismatch:"覆盖不匹配",task_unavailable:"无匹配任务",comparable:"可以比较"};
+  const gates = {unchanged:"保持一致",changed:"结果已变化",missing:"历史缺失",outdated:"版本过时",unreviewed:"尚未签收通过",insufficient:"证据不足",invalid:"核验失败"};
+  function checkBuild(r) {
+    const group=node("details"), wrap=node("label","固定输入清单"), entries=node("textarea"), allowed=node("input"), result=node("div");
+    entries.rows=4;
+    entries.value=JSON.stringify([{id:r.id,input_sha256:r.input_sha256,expected_sha256:r.runs_detail.at(-1).sha256}],null,2);
+    wrap.append(entries);
+    allowed.type="number"; allowed.min=0; allowed.max=50; allowed.value=0; allowed.required=true;
+    const limit=node("label","允许变化项数");
+    limit.append(allowed);
+    const run=actionButton("运行版本回归",async()=>{
+      const seq=generation;
+      let items;
+      try { items=JSON.parse(entries.value); } catch {result.textContent="回归清单格式无效。";return;}
+      if (!allowed.reportValidity()) return;
+      result.textContent="正在读取…";
+      try {
+        const source=entries.value,limit=allowed.value;
+        const data=await json(base+"/check",{method:"POST",body:JSON.stringify({entries:items,max_changed:Number(limit)})});
+        if (seq!==generation || source!==entries.value || limit!==allowed.value) return;
+        result.replaceChildren(node("h3","版本回归结果 · "+data.version+" · "+label(data.pass?"pass":"fail")),
+          opsReportTable(["任务","结果","策略","首个分歧","建议正常对照"],data.items.map(item=>[item.id,gates[item.status],label(item.difference_policy)||"—",item.first_difference?.operation||"—",item.normal_control||"—"])));
+        if(data.pass) result.append(actionButton("下载冻结清单",()=>{
+          const plan={entries:data.items.map(x=>({id:x.id,input_sha256:x.input_sha256,expected_sha256:x.expected_sha256})),max_changed:data.plan.max_changed};
+          const link=node("a");
+          link.href=URL.createObjectURL(new Blob([JSON.stringify(plan,null,2)],{type:"application/json"}));
+          link.download="sahara-regression-plan.json";
+          document.body.append(link);link.click();link.remove();
+          setTimeout(()=>URL.revokeObjectURL(link.href),1500);
+        }));
+      } catch(e) {result.textContent=e.status===422?"回归清单格式无效。":e.message;}
+    });
+    entries.oninput=allowed.oninput=()=>result.replaceChildren();
+    group.append(node("summary","运行版本回归"),wrap,limit,run,result);
+    return group;
+  }
+  function renderAnalysis(r,a,root) {
+    if(a.revision!==r.revision){root.textContent="案件或任务版本已变更，请刷新并核对后重试。";return;}
+    if(!a.source_current) root.append(node("p","源案件已经变化，建议已停用。","muted"));
+    if(a.case_to_replay_ms!=null) root.append(node("p","立案至首次复验 · "+a.case_to_replay_ms+" ms"));
+    if(a.suggestions?.length){
+      root.append(node("h3","从拒绝回溯"));
+      const page=pagedRows("任务",5,(body,rows)=>{
+        const table=opsReportTable(["允许读取事件","拒绝事件","建议正常对照","建议反例"],rows.map(p=>[p.allowed_read_event,p.denied_submit_event,p.normal_task,p.counterexample]));
+        if(investigator() && !r.denial_event_id) table.querySelectorAll("tbody tr").forEach((tr,i)=>{
+          const id=rows[i].denied_submit_event;
+          tr.children[1].append(actionButton("按此拒绝创建",()=>load("",{case_id:r.case_id,event_id:id,candidate:r.candidate})));
+        });
+        body.append(table);
+      });
+      page.update(a.suggestions); root.append(page.root);
+    }
+    if(a.policies?.length){
+      root.append(opsReportTable(["策略","首个分歧","直接拒绝","后续不可达","损失任务"],
+        a.policies.map(p=>[label(p.policy),p.first_difference||"—",p.direct_denials,p.downstream_unreachable,p.lost_tasks.join(", ")||"—"])));
+      for(const p of a.policies) if(p.changes.length) {
+        const group=node("details");
+        group.append(node("summary",label(p.policy)),opsReportTable(["业务步骤","任务","前置依赖","基准结果","新结果","原因"],p.changes.map(d=>[
+          d.operation,d.task,d.requires||"—",d.baseline+" v"+d.original_revision,d.candidate+" v"+d.revision,d.reason])));
+        root.append(group);
+      }
+    }
+    const pct=n=>n==null?"—":(n*100).toFixed(1)+"%";
+    if(a.observations?.length) root.append(opsReportTable(["发布单","可比性","并发变更数","现场额外复核分钟","观察覆盖率","实际损失率","预测变化","观察变化","预测偏差"],
+      a.observations.map(o=>[o.release_id,windowReasons[o.reason],o.concurrent_changes??"—",o.extra_review_minutes??"—",pct(o.coverage),pct(o.observed_loss),pct(o.predicted_change),pct(o.observed_change),pct(o.prediction_error)])));
+    if(investigator() && a.source_current && ["signed","released","reviewed"].includes(r.status) && r.verdict==="pass") root.append(checkBuild(r));
+  }
   let generation = 0, offset = 0, selected = "", scope = "", items = [];
   function clear() {
     generation++;
@@ -79,6 +168,24 @@ const defense = (() => {
       const field = node("details"), range = node("div",undefined,"defense-fields");
       field.append(node("summary","附现场观测记录（选填）"),range);
       const controls = {};
+      const matched = node("details"), grid=node("div",undefined,"defense-fields"), second={};
+      matched.append(node("summary","对照窗口"),node("p","对照与现场需为相同任务和版本，按整周对齐且时长相同，覆盖率相差不超过五个百分点。"),grid);
+      field.append(matched);
+      for(const [key,name,type] of [["authorization_sha256","授权摘要","text"],["control_sha256","对照证据摘要","text"],
+        ["task","现场任务","select"],["control_task","对照任务","select"],["version","现场应用版本","text"],["control_version","对照应用版本","text"],
+        ["from_unix_ms","对照期开始","datetime-local"],["until_unix_ms","对照期结束","datetime-local"],
+        ["planned","对照计划数"],["failed","对照失败数"],["unknown","对照未知数"],["concurrent_changes","并发变更数"]]){
+        const wrap=node("label",name),el=node(type==="select"?"select":"input");
+        if(type==="select"){
+          el.add(new Option("—",""));
+          for(const task of new Set(r.catalog.input.operations.filter(o=>o.class==="normal").map(o=>o.task))) el.add(new Option(task,task));
+        }else el.type=type||"number";
+        if(type==="datetime-local") el.step=1;
+        if(!type) el.min=0;
+        if(key.endsWith("sha256")) el.pattern="[0-9a-f]{64}";
+        el.required=true;
+        second[key]=el;wrap.append(el);grid.append(wrap);
+      }
       for (const [name,title,type] of [["from","开始时间","datetime-local"],["until","结束时间","datetime-local"],
         ["planned","计划数"],["completed","完成数"],["failed","失败数"],["unknown","未知数"],
         ["extra_review_minutes","额外复核分钟（可空）"],["evidence_sha256","观测证据 SHA-256","text"]]) {
@@ -94,7 +201,8 @@ const defense = (() => {
       }
       actions.append(outcome,field,actionButton(label("followup"), () => {
         const note={observation:outcome.value};
-        if (Object.values(controls).some(el=>el.value)) {
+        const hasControl=Object.values(second).some(el=>el.value);
+        if (hasControl||Object.values(controls).some(el=>el.value)) {
           field.open=true;
           if (Object.values(controls).some(el=>!el.reportValidity())) return;
           const release=r.events.findLast(e=>e.action==="release");
@@ -106,6 +214,11 @@ const defense = (() => {
           if (!observation.planned || observation.completed+observation.failed+observation.unknown!==observation.planned ||
             observation.from_unix_ms<release.at_unix_ms || observation.until_unix_ms<=observation.from_unix_ms ||
             observation.until_unix_ms>Date.now()) throw new Error("请核对发布后的观测时间和分类合计。");
+          if(hasControl){
+            matched.open=true;
+            if(Object.values(second).some(el=>!el.reportValidity())) return;
+            observation.matched_window=Object.fromEntries(Object.entries(second).map(([k,el])=>[k,el.type==="datetime-local"?new Date(el.value).getTime():el.type==="number"?Number(el.value):el.value]));
+          }
           note.field_observation=observation;
         }
         return submit("followup",note);
@@ -131,6 +244,11 @@ const defense = (() => {
     if (r.reasons?.length) detail.append(node("p", r.reasons.map(label).join("、"), "muted"));
     if (r.status === "pending") detail.append(node("p", "需由独立审批员核对固定输入并批准后才能运行。"));
     if (r.status === "unknown") detail.append(node("p", "证据不足，未计为通过。请先复核案件缺口。"));
+    const analysis=node("div"),seq=generation;
+    detail.append(analysis);
+    json(base+"/"+r.id+"/analysis").then(data=>{
+      if(seq===generation)renderAnalysis(r,data,analysis);
+    }).catch(e=>{if(seq===generation)analysis.textContent=e.message;});
     for (const [i, run] of Array.from(r.runs_detail.entries()).reverse()) {
       const group = node("details");
       group.open = i === r.runs - 1;
@@ -218,7 +336,7 @@ const defense = (() => {
     scope = id;
     form.elements.case_id.value = id;
     form.elements.case_id.readOnly = true;
-    const starts = facts.filter(f => f.business?.reply_status === 200)
+    const starts = facts.filter(f => f.business?.reply_status === 200 || (f.business?.reply_status === 403 && f.decision === "validated_write_denied"))
       .sort((a,b) => a.received_unix_ms - b.received_unix_ms || a.sequence - b.sequence);
     for (const f of starts) {
       const option = node("option");

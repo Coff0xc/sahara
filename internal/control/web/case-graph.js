@@ -15,7 +15,7 @@ function renderCaseGraph(root, data) {
   const short = id => id.slice(0, 8);
   const factBox = fact => ({
     title: fact.protocol.toUpperCase() + " #" + fact.sequence, code:short(fact.event_id), text:factLabel(fact),
-    anchor:fact.event_id === data.case.anchor_event_id
+    fact, anchor:fact.event_id === data.case.anchor_event_id
   });
   const caseBox = {title:word("案件", "Case"), code:short(data.case.case_id), text:data.case.case_id};
   const facts = new Map(data.facts.map(fact => [fact.event_id, fact]));
@@ -34,7 +34,7 @@ function renderCaseGraph(root, data) {
     const reference = gap.event_id || gap.session_id;
     const left = facts.has(gap.event_id) ? factBox(facts.get(gap.event_id)) :
       reference ? {title:gap.event_id ? word("事件引用","Event ref") : word("会话引用","Session ref"),code:short(reference),text:reference} : caseBox;
-    return {kind:"gap", left, right:{title:word("缺口 ","Gap ") + (i + 1),code:"!",text:caseText(gap.code)}};
+    return {kind:"gap", gap, left, right:{title:word("缺口 ","Gap ") + (i + 1),code:"!",text:caseText(gap.code)}};
   });
   const all = [...verified, ...manual, ...gaps, ...retained.filter((_, i) => !connected.has(data.facts[i].event_id))];
   const groups = {all, verified, fact:retained, manual, gap:gaps};
@@ -62,10 +62,38 @@ function renderCaseGraph(root, data) {
   const text = node("ol");
   alternative.append(node("summary",word("本页文字说明与完整编号","Text view and full references for this page")),text);
   const pages = node("div", undefined, "pagination operations-actions");
-  section.append(legend, select, figure, alternative, pages);
+  const search=node("input"), detail=node("div",undefined,"workflow-provenance");
+  search.type="search";
+  search.placeholder=word("筛选对象、会话、事件","Filter object, session or event");
+  search.setAttribute("aria-label",search.placeholder);
+  detail.setAttribute("role","status");
+  section.append(legend, select, search, figure, detail, alternative, pages);
+  function inspect(row) {
+    detail.replaceChildren(node("strong",names[row.kind]+" · r"+data.case.revision));
+    const endpoints=[row.left.fact,row.right?.fact].filter(Boolean);
+    for(const fact of endpoints){
+      detail.append(caseFactRow(fact));
+      if(fact.business)detail.append(actionButton(word("查看同一对象","Filter by object"),()=>{search.value=fact.business.asset;draw(0);}));
+      detail.append(actionButton(word("查看会话时间线","View session timeline"),()=>openWorkflowTimeline(fact.session_id)));
+    }
+    if(row.gap)detail.append(node("p",typeof evidenceRemedy==="function"?evidenceRemedy(row.gap.code,word):caseText(row.gap.code)));
+    if(row.kind==="manual")detail.append(node("p",word("撤回会从当前案卷移除此引用。影子规则只采用核实事实，原始案件与历史导出保留。","Withdrawal removes this reference from the case. Shadow rules use verified facts only. Original cases and historical exports remain intact.")));
+    const counters=new Set();
+    for(const rule of data.shadow_findings){
+      if(endpoints.some(f=>rule.supporting_events.includes(f.event_id)))for(const id of rule.counterexample_events)counters.add(id);
+    }
+    if(counters.size){
+      const list=node("details");list.append(node("summary",word("反例","Counterexamples")+" · "+counters.size));
+      for(const id of counters)if(facts.has(id))list.append(caseFactRow(facts.get(id)));
+      detail.append(list);
+    }
+  }
   root.append(section);
   function draw(offset) {
-    const group = groups[select.value], rows = group.slice(offset, offset + 6);
+    detail.replaceChildren();
+    const q=search.value.trim().toLowerCase();
+    const group=groups[select.value].filter(row=>!q||[row.left,row.right].some(x=>x&&(x.text+" "+(x.fact?.business?.asset||"")).toLowerCase().includes(q)));
+    const rows=group.slice(offset,offset+6);
     figure.replaceChildren();
     text.replaceChildren();
     const ns = "http://www.w3.org/2000/svg";
@@ -78,9 +106,12 @@ function renderCaseGraph(root, data) {
     }
     const width = Math.max(292,Math.min(740,figure.clientWidth || 580)), gap = width < 480 ? 50 : 114;
     const boxWidth = (width-gap-8)/2, rightX = width-boxWidth-4;
-    const svg = append(figure,"svg",{width,height:rows.length * 59 + 4,"aria-hidden":"true",focusable:false});
+    const svg = append(figure,"svg",{width,height:rows.length * 59 + 4,role:"group","aria-label":names[select.value]});
     function box(x, y, item, color, size) {
-      const g = append(svg,"g",{});
+      const row=rows[(y-5)/59];
+      const g=append(svg,"g",{role:"button",tabindex:0,"aria-label":names[row.kind]+" · "+item.text});
+      g.addEventListener("click",()=>inspect(row));
+      g.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();inspect(row);}});
       append(g,"title",{},item.text);
       append(g,"rect",{x,y,width:size,height:48,rx:6,fill:"#f8fafc",stroke:color,"stroke-width":1.5});
       const style = {x:x+size/2,"text-anchor":"middle",fill:"#182e44","font-size":12};
@@ -110,6 +141,7 @@ function renderCaseGraph(root, data) {
     count.setAttribute("role","status");
     pages.replaceChildren(prev,count,next);
   }
+  search.addEventListener("input",()=>draw(0));
   select.addEventListener("change", () => draw(0));
   draw(0);
 }

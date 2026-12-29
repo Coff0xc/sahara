@@ -76,6 +76,11 @@ def destinations(line: str):
                 yield dest[1]
 
 
+# Repository guides also use standalone named anchors. Keep them separate
+# from heading slug generation, including when an explicit id matches a title.
+NAMED_ANCHOR = re.compile(r""" {0,3}<a[ \t]+(?:id|name)=(["'])([\w.:-]+)\1[ \t]*></a>[ \t]*""")
+
+
 def headings(lines: list[str]) -> set[str]:
     result = set()
     for line in lines:
@@ -89,6 +94,13 @@ def headings(lines: list[str]) -> set[str]:
             n += 1
             slug = f"{base}-{n}"
         result.add(slug)
+    in_comment = False
+    for line in lines:  # prose() already removed fenced examples
+        if not in_comment and (anchor := NAMED_ANCHOR.fullmatch(line)):
+            result.add(anchor[2])
+        if in_comment or "<!--" in line:
+            for marker in re.finditer(r"<!--|-->", CODE.sub(" ", line)):
+                in_comment = marker[0] == "<!--"
     return result
 
 

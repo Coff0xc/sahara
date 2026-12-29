@@ -1,35 +1,136 @@
-<p align="center">
-  <img src="internal/control/web/mark.svg" alt="" width="64">
-</p>
-
+<p align="center"><img src="internal/control/web/mark.svg" width="76" alt="Sahara"></p>
 <h1 align="center">Sahara · 撒哈拉</h1>
+<p align="center"><strong>A self-hosted honeypot platform for investigating activity across simulated services.</strong></p>
+<p align="center">English · <a href="README_ZH.md">简体中文</a> · <a href="docs/README.md">Documentation</a> · <a href="https://github.com/Coff0xc/sahara/releases">Releases</a></p>
+<p align="center"><a href="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml"><img src="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml/badge.svg" alt="CI"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue" alt="AGPL-3.0"></a> <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.5-00ADD8" alt="Go"></a></p>
 
-<p align="center"><strong>Build a honeypot swarm. Follow a task across protocols. Verify the evidence.</strong></p>
+## What is Sahara?
 
-<p align="center">
-  <a href="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml"><img alt="CI" src="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml/badge.svg"></a>
-  <a href="go.mod"><img alt="Go 1.27.5" src="https://img.shields.io/badge/Go-1.27.5-137768"></a>
-  <a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-c94b21"></a>
-  <a href="https://github.com/Coff0xc/sahara/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Coff0xc/sahara?style=flat&amp;color=e99b4a"></a>
-</p>
+A honeypot is a simulated network service designed to observe how clients interact with it. Sahara provides virtual websites, terminals and synthetic business applications that security teams, developers and students can run in their own isolated environments.
 
-<p align="center">
-  <strong>English</strong> · <a href="README_ZH.md">简体中文</a> &nbsp; / &nbsp;
-  <a href="docs/showcase/sahara-tour.mp4"><strong>▶ 27s demo</strong></a> &nbsp;·&nbsp;
-  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
-  <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
-  <a href="docs/README.md">Docs</a>
-</p>
+A typical log reveals when a request arrived. Sahara helps investigators work out what happened before and after it, which records belong to a task, and which operations succeeded or were denied. Its browser console brings together sessions, events, cases and supporting evidence. Behavioral signals can suggest scripted or AI agent activity and require review alongside the original records.
 
-**Sahara is a self-hosted honeypot platform for investigating human, scripted and AI agent activity.** Give visitors a synthetic workplace with web apps, a virtual SSH shell and MCP tools. Follow the choices they make, even when a task moves from one service to another.
+![Sahara dashboard with synthetic example sessions](docs/showcase/overview-en.png)
 
-[![Sahara in English. The demo recorded 49 events in eight sessions and blocked two submissions.](docs/showcase/overview-en.png)](docs/showcase/overview-en.png)
+## See it in action
 
-**The first case you can reproduce** · Two sessions tried to submit a read-only plan. Both writes were blocked. Open the two sessions to compare what each saw, which clues they followed and where they tried to change state. The demo runs on loopback with synthetic data and needs no model key.
+[![Recorded walkthrough of the dashboard and honeypot planner](docs/showcase/sahara-tour.gif)](docs/showcase/sahara-tour.mp4)
 
-## Quick start
+Click the GIF for the original 27-second recording. The demonstration uses synthetic events, nodes and receipts.
 
-Install [Go 1.27.5 or later](go.mod), then run the disposable workbench from a checkout.
+## Screenshots and features
+
+### Honeypot management
+
+Manage simulated services through a visual workspace. Review node health, configuration revisions and deployment receipts. Organize synthetic business environments for controlled research and training.
+
+![Honeypot planner](docs/showcase/swarm-en.png)
+
+### Investigation and cases
+
+Search events, examine session histories and collect related records in cases. Team members can review findings and supporting evidence together.
+
+![Case investigation](docs/screenshots/case-en.png)
+
+### Evidence and receipts
+
+Inspect how records progress across services through the task timeline. Export redacted evidence for independent offline verification.
+
+![Evidence and receipts](docs/screenshots/receipt-en.png)
+
+| Feature | What you can do |
+| --- | --- |
+| Dashboard | Review events, sessions, alerts and node health |
+| HTTP and virtual SSH | Observe website and simulated terminal interactions |
+| MCP and synthetic AI APIs | Study tool interfaces and AI client behavior in a controlled lab |
+| Low-interaction services | Study limited read-only simulations of common network protocols |
+| Scenario management | Manage synthetic business data and lab configurations |
+| Node management | Register devices and review heartbeats and applied revisions |
+| Event search | Find records by event, session and time |
+| Task timeline | Review the order of records and receipts across services |
+| Case management | Collect evidence, assign investigations and review findings |
+| Behavior analysis | Find recurring steps and automation signals |
+| Operations assistant | Search and organize information using natural language |
+| Access and audit | Manage operator permissions, approvals and access logs |
+| Notifications and SIEM | Deliver events to teams or log management systems |
+| Defense lab | Compare defensive policies using existing experimental data |
+| Health, backup and recovery | Check service availability and verify recovery results |
+
+See the [capability and acceptance notes](docs/product-capabilities.md) and [documentation](docs/README.md) for implementation scope.
+
+## Product architecture
+
+![Sahara system architecture](docs/showcase/architecture-en.svg)
+
+Simulated services generate observations. Sensors collect and protect these records. The central controller manages nodes, receives records and maintains durable storage. Operators use the web console to investigate sessions and review evidence.
+
+See the [architecture and trust boundaries](docs/architecture.md) for further details.
+
+## Runtime states
+
+```mermaid
+flowchart TD
+    A["Start services"] --> B["Check configuration and storage"]
+    B --> C{"Controller and nodes ready?"}
+    C -->|Yes| D["Receive lab traffic"]
+    C -->|No| E["Report unhealthy state"]
+    E --> B
+    D --> F["Create and persist event"]
+    F --> G{"Controller accepted event?"}
+    G -->|Yes| H["Store, deduplicate and link session"]
+    G -->|No| I["Keep pending record in local queue"]
+    I --> G
+    H --> J["Search and investigate in console"]
+    J --> K["Export or archive evidence"]
+    D --> L["Stop services and check pending records"]
+```
+
+During a temporary disruption, locally queued observations can be retried. Services may reject requests in degraded states. Operators can check health, pending records and delivery receipts to verify recovery.
+
+## Comparison
+
+| Product | Primary use | Typical strengths |
+| --- | --- | --- |
+| [Sahara](https://github.com/Coff0xc/sahara) | Cross-service investigations and defensive training | Task timelines, cases and evidence review |
+| [T-Pot](https://github.com/telekom-security/tpotce) | Integrated honeypot monitoring | Multiple honeypots, log search and visualization |
+| [Cowrie](https://github.com/cowrie/cowrie) | SSH / Telnet observation | Virtual terminal, command recording and replay |
+| [OpenCanary](https://github.com/thinkst/opencanary) | Internal network alerting | Lightweight, multi-protocol notifications |
+| [Dionaea](https://github.com/DinoTools/dionaea) | Malware capture research | Network simulations and sample capture |
+
+The [capability review](docs/product-capabilities.md) records the official sources, reviewed revisions and implementation limits for this comparison.
+
+## Datasheet
+
+| Specification | Details |
+| --- | --- |
+| Development version | 2.14.0-dev, control schema 23 |
+| Language | Go, version in go.mod |
+| Management interface | Web, English and Simplified Chinese |
+| Storage | SQLite WAL and durable local delivery queues |
+| Core protocols | HTTP, SSH, MCP; optional synthetic OpenAI and Ollama-compatible APIs |
+| Additional services | Limited Redis, MySQL, FTP, SMTP and Telnet simulations; separate local Modbus/TCP and MQTT labs |
+| Management limits | Up to 20 configured nodes per controller and 24 resources per node in a plan. Throughput requires site-specific validation |
+| Evidence | Encrypted storage, redacted exports, auditing and offline verification |
+| Deployment | Local preview, standalone containers, split controller and nodes |
+| Preview platforms | Windows amd64, Linux amd64 and Linux arm64 |
+| Optional components | Configured model-assisted review; the demo needs no model key |
+| License | AGPL-3.0 |
+
+[Protocol catalog](docs/protocol-catalog.zh-CN.md) · [Capacity planning](docs/capacity-plan.zh-CN.md) · [Product acceptance](docs/product-acceptance.zh-CN.md)
+
+## Deployment options
+
+| Option | Suitable for | Guide |
+| --- | --- | --- |
+| Temporary local lab | Students, developers and first-time users | Quick start below |
+| Persistent local site | Personal research and isolated labs | [Setup wizard](docs/setup-wizard.zh-CN.md) |
+| Standalone containers | Dedicated test VM | [Standalone deployment](deploy/standalone.md) |
+| Split controller and nodes | Controlled multi-node defensive labs | [Operations reference](docs/operations-reference.md) |
+| Backup and upgrades | Existing site operators | [Recovery](docs/recovery-operations.md) · [Upgrade](docs/site-upgrade.zh-CN.md) |
+
+### Quick start
+
+With Go 1.27.5 or later installed, open a terminal and run:
 
 ```bash
 git clone https://github.com/Coff0xc/sahara.git
@@ -37,51 +138,32 @@ cd sahara
 go run ./eval/agent-lab -workbench
 ```
 
-1. Open the URL printed after `Workbench`. Sign in with the temporary token from the path printed next to `Token file`. Use **EN** to switch languages.
-2. Check **Overview**, then open **Sessions**. Compare the HTTP and SSH jobs. Open **Task timeline** to inspect the order of events and the denied submissions.
-3. Press **Ctrl+C** to stop. The lab cleans up its temporary state on exit and stops automatically after 15 minutes.
+Open the local Workbench URL printed in the terminal. Sign in using the temporary token from the displayed Token file. Explore Overview, Sessions and Task timeline using the supplied synthetic data. Press Ctrl+C to exit. The disposable workbench runs for at most 15 minutes.
 
-For a persistent site, [build the CLI and run the local setup wizard](docs/operations-reference.md#quick-start). This tree reports **2.14.0-dev · schema 23**. Before opening a schema 22 site, stop it, check its backup and [upgrade into a new directory](docs/site-upgrade.zh-CN.md).
+For a persistent site, follow the [installation and operations reference](docs/operations-reference.md). Evaluate development previews on isolated devices and verify access, network isolation, backup and recovery before deployment.
 
-## Build a swarm
+## Recommended proof of concept
 
-Drag a service onto a node, or open the assistant with **Alt + J** and try *“Plan three nodes with 18 services for finance and cloud infrastructure.”* Check the proposed assignments, confirm the revision, then follow each node's heartbeat. The planner uses a local bilingual catalog. Rollback restores the previous plan.
+| Experiment | Procedure | Acceptance criteria |
+| --- | --- | --- |
+| First investigation | Open the demo dashboard and sessions | Each event can be traced to a session |
+| Permission review | Inspect the denied actions in the sample timeline | Identify when the denial occurred |
+| Evidence handover | Organize and verify sample case evidence | A second investigator can independently review it |
+| Recovery exercise | Check health and backups at an isolated test site | Recovered records and site state can be verified |
 
-| English · offline builder | 简体中文 · 本地演示 |
-| --- | --- |
-| [![A draft with office, cloud and compute nodes in the English builder](docs/showcase/swarm-en.png)](docs/showcase/swarm-en.png) | [![中文编排画布中的办公中心、云平台与算力集群](docs/showcase/swarm-zh.png)](docs/showcase/swarm-zh.png) |
+[First investigation guide](docs/first-investigation.zh-CN.md) · [Acceptance workflows](docs/acceptance-workflows.zh-CN.md)
 
-[**▶ Watch the 27-second walkthrough**](docs/showcase/sahara-tour.mp4) · [Download MP4](https://raw.githubusercontent.com/Coff0xc/sahara/main/docs/showcase/sahara-tour.mp4) · [Chinese dashboard](docs/showcase/overview-zh.png)
+## Solutions
 
-The video uses simulated nodes and receipts. A live rollout needs registered HTTP sensors. **1,045 read-only HTTP resources** in **90 groups** share existing listeners. A plan can assign up to **24 resources per node** across **20 nodes**. Each resource has its own route and response fields. [Explore the catalog](docs/swarm-resources.zh-CN.md).
+- **Security operations:** Organize observations into investigation cases for human review and handover.
+- **Software development:** Validate access controls in synthetic business environments and retain reviewable records.
+- **Teaching and labs:** Learn protocols, logs, sessions and evidence analysis through simulated services.
+- **AI security research:** Study automated client behavior and compare defensive policies in authorized, reproducible experiments.
 
-## What you can investigate
+## Documentation and community
 
-| Question | Where to look |
-| --- | --- |
-| Did a task move from HTTP to SSH to MCP? | Trace single-use handoffs, revision changes and missing receipts in the [task timeline](docs/workflow-workbench.md). A shared address alone is insufficient to verify a handoff. |
-| What if the client has no recognizable signature? | Review recurring 3–5 step sequences across retained sessions. The miner checks for a later repeat from a separate source. Each step links to the underlying session. [Behavior learning](docs/agent-markers.zh-CN.md) |
-| Where did a framework label come from? | Inspect the matching channel and rule version. Start with 39 framework families. Opt into public source discovery, track candidates awaiting corroboration and roll back an update. [Detection rules](docs/agent-markers.zh-CN.md) |
-| Can I review an alert without sending traffic to a model? | Use [18 built-in assistant skills](docs/assistant.zh-CN.md), deterministic checks and [scheduled reviews](docs/automation.zh-CN.md). Optional local model review uses selected fields. |
-| Can another analyst check my conclusion? | Export a [signed, redacted case](docs/investigation-cases.md), verify it offline and compare policies against the same recorded events in the [defense lab](docs/defense-lab.md). |
+[English documentation](docs/README.md) · [中文文档](docs/README.zh-CN.md) · [CLI](docs/cli.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](docs/roadmap.zh-CN.md)
 
-**A useful distinction** · A task receipt can establish a handoff. Repeated timing and a framework marker can suggest automation. Neither proves who operated the client, whether an AI chose the action or whether an exploit succeeded.
+Use Sahara only in isolated environments that you own or have permission to operate. Keep real credentials and private traffic out of public issues. See [Security](SECURITY.md) and [Legal](LEGAL.md).
 
-## Architecture
-
-[![Nine steps from approved plan to sensor, durable outbox, hub, storage, review and export](docs/showcase/architecture-en.svg)](docs/showcase/architecture-en.svg)
-
-- **Management** · Operators approve a revision in the private console. Registered sensors fetch assignments on heartbeat and report the version they applied.
-- **Collection** · Nodes seal evidence and queue deliveries locally. The hub deduplicates event IDs, checks handoffs and persists sessions in SQLite. A synchronous recovery replica is optional.
-- **Review** · Learned labels remain separate from recorded events. Source reads are audited. Analysts can send [redacted ECS events](docs/siem-export.md) to a SIEM.
-- **Separate services** · The [AI decoy](docs/ai-decoy-v2.4.md) and [controlled agent trials](docs/agent-boundary-trials.md) keep independent records. [Modbus/TCP and MQTT fixtures](docs/industrial-local.zh-CN.md) run on loopback only.
-
-[Trust boundaries](docs/architecture.md) · [Protocol catalog](docs/protocol-catalog.zh-CN.md) · [Configuration](docs/operations-reference.md#configuration) · [Capacity results](docs/operations-reference.md#capacity-and-acceptance) · [Recovery](docs/recovery-operations.md)
-
-## Get involved
-
-A useful first contribution is a **synthetic scenario with an expected timeline**. Describe the normal task, the action that should be denied and the evidence a reviewer should find. [Contributing](CONTRIBUTING.md) · [Roadmap](docs/roadmap.zh-CN.md) · [Changes](CHANGELOG.md)
-
-If Sahara helped you reproduce an investigation, **[star the repository](https://github.com/Coff0xc/sahara)** to help other defenders find it.
-
-Use only on isolated systems you own or have written permission to instrument. Keep real traffic and credentials out of issues. [Report security concerns privately](SECURITY.md) · [Acceptable use](LEGAL.md) · [AGPL-3.0](LICENSE) · [Notices](NOTICE)
+[AGPL-3.0](LICENSE) · [Third-party notices](NOTICE)

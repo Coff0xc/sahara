@@ -51,7 +51,11 @@ func (value *Server) approver(next http.Handler) http.Handler {
 			api.Error(w, 401, "unauthorized")
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(store.WithActor(r.Context(), "legacy:approver", "approver", "")))
+		r = r.WithContext(store.WithActor(r.Context(), "legacy:approver", "approver", ""))
+		if !value.enterpriseLegacyAllowed(w, r) {
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 func (value *Server) operationsError(w http.ResponseWriter, err error) {

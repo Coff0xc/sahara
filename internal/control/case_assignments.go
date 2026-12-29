@@ -97,6 +97,8 @@ func (s *Server) activeAnalysts(ctx context.Context) ([]string, error) {
 }
 
 func (s *Server) caseQueue(w http.ResponseWriter, r *http.Request) {
+	s.flow.reading.Add(1)
+	defer s.flow.reading.Add(-1)
 	w.Header().Set("Cache-Control", "no-store")
 	filter, err := queueQuery(r, false)
 	if err != nil {

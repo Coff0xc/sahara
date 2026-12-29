@@ -101,6 +101,7 @@ var publicTopics = []helpTopic{
 	{"verify-report", "调查与交付", "Investigation and reporting", "cli.md", "核验调查或独立试验报告", "Verify an investigation or trial report"},
 	{"analytics", "调查与交付", "Investigation and reporting", "analytics.zh-CN.md", "汇总脱敏事件并按时段和协议查询趋势", "Summarize redacted events and query trends by time and protocol"},
 	{"siem", "调查与交付", "Investigation and reporting", "siem-delivery.zh-CN.md", "拉取、核对或交付脱敏 SIEM 数据", "Pull, check or deliver redacted SIEM records"},
+	{"fact-benchmark", "独立研究", "Research", "fact-benchmark.zh-CN.md", "离线复验合成蜜罐告警的事实与研判质量", "Replay synthetic honeypot alerts and check review quality offline"},
 	{"study-baseline", "独立研究", "Research", "behavior-study.zh-CN.md", "用授权的正常任务汇总做离线行为评测", "Score an offline baseline on approved task summaries"},
 	{"trial", "独立研究", "Research", "agent-boundary-trials.zh-CN.md", "登记、接纳、封存及核验独立签名试验", "Register, accept, seal and verify signed research trials"},
 	{"defense-lab", "独立研究", "Research", "defense-lab.md", "在隔离材料上复核防御策略和历史", "Compare defensive policies and history offline"},

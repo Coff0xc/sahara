@@ -26,11 +26,15 @@ type Handoff struct {
 }
 
 func InsertHandoff(ctx context.Context, tx *sql.Tx, h Handoff) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO workflow_handoffs
+	_, err := insertHandoff(ctx, tx, h)
+	return err
+}
+
+func insertHandoff(ctx context.Context, tx *sql.Tx, h Handoff) (sql.Result, error) {
+	return tx.ExecContext(ctx, `INSERT INTO workflow_handoffs
  (proof,node_id,destination,policy_scope,origin_event,expires_at,from_http)
  VALUES(?,?,?,?,?,?,?) ON CONFLICT(proof) DO NOTHING`,
 		h.Proof, h.NodeID, h.Destination, h.Scope, h.Origin, h.Expires, h.FromHTTP)
-	return err
 }
 
 func RedeemHandoff(ctx context.Context, tx *sql.Tx, proof, node, destination, scope, event string, now float64) (bool, bool, error) {

@@ -102,6 +102,7 @@ function renderRecent(items) {
 }
 function node(tag, text, cls) { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (cls) el.className = cls; return el; }
 function notify(message, error = false) {
+  if (message === "") return;
   const notice = $("notice");
   if (!notice.hidden && notice.dataset.message === message && notice.classList.contains("error") === error) return;
   notice.dataset.message = message;
@@ -111,40 +112,20 @@ function notify(message, error = false) {
   showInteraction(notice);
 }
 
-// Only user-initiated work owns the loading indicators. Background refreshes
-// share data functions with these handlers and should never flash the toolbar.
-const pendingTasks = new WeakMap();
-async function trackTask(button, task) {
-  const indicators = [$("task-line")];
-  if (button) indicators.push(button);
-  for (const target of indicators) {
-    pendingTasks.set(target, (pendingTasks.get(target) || 0) + 1);
-    target.setAttribute("aria-busy", "true");
-  }
-  try {
-    return await task();
-  } finally {
-    for (const target of indicators) {
-      const count = pendingTasks.get(target) - 1;
-      pendingTasks.set(target, count);
-      if (!count) target.removeAttribute("aria-busy");
-    }
-  }
-}
-function onTask(target, type, handler) {
-  target.addEventListener(type, event => {
-    const button = type === "submit" ? event.submitter : target;
-    return trackTask(button, () => handler(event));
-  });
-}
 async function api(path, options = {}) {
   const requestToken = state.token;
   const controller = new AbortController();
+  const view = (!options.method || options.method === "GET" || (options.method === "POST" && path === "/api/v1/event-search")) ? workspaceEntry.read() : null;
+  const leave = () => controller.abort();
+  const combined = view && typeof AbortSignal.any === "function";
+  const signal = combined ? AbortSignal.any([controller.signal,view.signal]) : controller.signal;
+  if (view && !combined) view.signal.addEventListener("abort", leave, {once:true});
   // The two bounded maintenance jobs can take up to 24 seconds.
   const maintenance=options.method==="POST"&&["/api/v1/automation/library","/api/v1/automation/learning"].includes(path);
   const timeout = setTimeout(() => controller.abort(), maintenance?28000:10000);
   try {
-    const response = await fetch(path, { ...options, signal: controller.signal, cache: "no-store", headers: { "Authorization": `Bearer ${state.token}`, ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers } });
+    const response = await fetch(path, { ...options, signal, cache: "no-store", headers: { "Authorization": `Bearer ${state.token}`, ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers } });
+    if (view && !view.current()) throw workspaceEntry.cancelled();
     if (!response.ok) {
       if (response.status === 401) {
         const failure = await response.json();
@@ -177,18 +158,39 @@ async function api(path, options = {}) {
         error.status = 503;
         throw error;
       }
+      if (response.status===422 && path==="/api/v1/scenario-workflow-preview"){
+        const issue=await response.json();
+        if(issue?.field&&issue.reason)throw new Error(issue.field+" · "+issue.reason);
+      }
       const failure = new Error(`请求失败（${response.status}），请检查输入和服务状态。`);
       failure.status = response.status;
+      if(response.status===422&&path==="/api/v1/telemetry/aggregate")failure.telemetry=(await response.json()).detail?.diagnosis;
+      if(response.status===422&&path==="/api/v1/ai-trials/fact-review")failure.step=(await response.json()).detail?.step;
       throw failure;
     }
     if (requestToken !== state.token) throw new Error("会话已退出，请重新连接。");
     return response;
   } catch (error) {
+    if (view && !view.current()) throw workspaceEntry.cancelled();
     if (error.name === "AbortError") throw new Error("连接超时，请检查管理端是否在线。");
     throw error;
-  } finally { clearTimeout(timeout); }
+  } finally {
+    clearTimeout(timeout);
+    view?.signal.removeEventListener("abort",leave);
+  }
 }
-async function json(path, options) { const token = state.token; const data = await (await api(path, options)).json(); if (!token || token !== state.token) throw new Error("会话已退出，请重新连接。"); return data; }
+async function json(path, options) {
+  const token = state.token, view = workspaceEntry.read();
+  try {
+    const data = await (await api(path, options)).json();
+    if (!token || token !== state.token) throw new Error("会话已退出，请重新连接。");
+    if (!view.current()) throw workspaceEntry.cancelled();
+    return data;
+  } catch (error) {
+    if (!view.current()) throw workspaceEntry.cancelled();
+    throw error;
+  }
+}
 function signOut() { recentChoice="";recentItems=[];sessionPage=[];$("session-preview").replaceChildren();$("session-preview").hidden=true;$("session-query").value="";automationDesk.sessionHits(); automationDesk.leave(); saharaAssistant.clear(); sessionTriage.clear(); swarmConsole.logout(); clearNodeTopology(); if ($("workspace-search-dialog").open) $("workspace-search-dialog").close(); $("detail").hidden = true; $("detail-empty").hidden = false; $("analysis-summary").replaceChildren(); state.token = ""; state.selected = null; state.detailRequest++; state.scenarioRequest++; $("scenario-rows").replaceChildren(); $("scenario-empty").hidden = true; $("scenario-load-state").textContent = ""; state.sessionRules = []; $("source-rule-rows").replaceChildren(); $("workspace").hidden = true; $("login").hidden = false; $("token").value = ""; clearEvidence(); clearProvisioning(); state.nodes = []; state.nodeAction = null; $("node-rows").replaceChildren(); $("alert-rows").replaceChildren(); $("session-rows").replaceChildren(); $("event-list").replaceChildren(); $("audit-rows").replaceChildren(); $("agent-event-rows").replaceChildren(); $("agent-baselines").replaceChildren(); $("agent-event-detail").hidden = true; state.agentEvents = []; state.agentBaselines = []; state.agentEditRef = ""; $("approval-token").value=""; $("connector-secret").value=""; $("decoy-body").value=""; ["decoy-list","connector-list","hit-list","delivery-rows"].forEach(id=>$(id).replaceChildren()); document.dispatchEvent(new Event("sahara:clear-workflow")); }
 async function overviewSnapshot() {
   try {
@@ -250,14 +252,15 @@ $("logout").addEventListener("click", () => {
   else location.reload();
 });
 function openTab(tab, options) {
-  return trackTask(null, () => renderTab(tab, options));
+  return trackTask(null, () => workspaceEntry.open(tab, options));
 }
 async function renderTab(tab, {workflowSession = "", overview, deliveryStatus = "", deliveryCursors, eventID = "", eventHour = null} = {}) {
   if (!operatorTabAllowed(tab)) return;
+  if (state.tab === "enterprise" && tab !== "enterprise") enterprisePolicy.clear();
   if (state.tab === "automation" && tab !== "automation") automationDesk.leave();
   if (state.tab === "swarm" && tab !== "swarm") swarmConsole.leave();
   if (state.tab === "aidecoy" && tab !== "aidecoy") clearAIDecoyEvidence();
-  if (state.tab === "ai-trials" && tab !== "ai-trials") aiTrials.clear();
+  if (state.tab === "ai-trials" && tab !== "ai-trials") {aiTrials.clear();factReview.clear();}
   if (state.tab === "external-observations" && tab !== "external-observations") externalObservations.clear();
   if (state.tab === "defense" && tab !== "defense") defense.clear();
   if (state.tab === "queue-review" && tab !== "queue-review") queueReview.clear();
@@ -293,10 +296,11 @@ async function renderTab(tab, {workflowSession = "", overview, deliveryStatus = 
   syncWorkspaceNavigation();
   $("page-description").textContent = workspaceDescriptions[tab];
   document.title = `撒哈拉 · ${title}`;
+  if (tab === "enterprise") return enterprisePolicy.open();
   if (tab === "automation") return automationDesk.open();
   if (tab === "swarm") return swarmConsole.open();
   if (tab === "aidecoy") return loadAIDecoy().catch(error => notify(error.message, true));
-  if (tab === "ai-trials") return aiTrials.load();
+  if (tab === "ai-trials") {factReview.open();return aiTrials.load();}
   if (tab === "external-observations") return externalObservations.load();
   if (tab === "defense") return defense.load();
   if (tab === "queue-review") return queueReview.load();
@@ -721,6 +725,7 @@ $("logout").addEventListener("click", () => {
 });
 async function refresh() {
   if (!state.token || state.refreshing) return;
+  if (state.tab === "enterprise") return enterprisePolicy.open();
   state.refreshing = true;
   try {
     if (state.tab === "ai-trials") return await aiTrials.load();
@@ -774,7 +779,11 @@ function syncNodeSelect(id, defaultText) {
   if (state.nodes.some((item) => item.id === previous)) select.value = previous;
 }
 async function loadNodes() {
-  const data = await json("/api/v1/nodes"); state.nodes = data.items;
+  const token = state.token;
+  const data = await json("/api/v1/nodes");
+  if (token !== state.token) return;
+  state.nodes = data.items;
+  siteDirectory.enable(siteAdministrator() && Boolean(data.enterprise_inventory));
   $("node-capacity").textContent = `${data.items.length} / ${data.limit} 台已注册`;
   $("legacy-warning").hidden = !data.legacy_enabled; $("node-empty").hidden = data.items.length > 0;
   $("node-rows").replaceChildren();

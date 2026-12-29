@@ -10,7 +10,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -104,6 +106,20 @@ func TestBackupWizardRoundTrip(t *testing.T) {
 	}
 	if _, err := exerciseBackup(t, root, "3\n"+archiveInput+"1\nRESTORE\n", &out); err != nil || !strings.Contains(out.String(), "试恢复完成") {
 		t.Fatal("failed strict rehearsal", err)
+	}
+	phase := func(label string) int64 {
+		m := regexp.MustCompile(regexp.QuoteMeta(label) + " ([0-9]+) ms").FindStringSubmatch(out.String())
+		if len(m) != 2 {
+			t.Fatalf("missing restore timing for %s", label)
+		}
+		ms, err := strconv.ParseInt(m[1], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ms
+	}
+	if phase("Restore through offline verification") < phase("Restore preflight and write")+phase("Comparison") {
+		t.Fatal("restore duration failed to include verification")
 	}
 	children, err := os.ReadDir(copies)
 	if err != nil || len(children) != 1 || !children[0].IsDir() || !strings.HasPrefix(children[0].Name(), "sahara-") {

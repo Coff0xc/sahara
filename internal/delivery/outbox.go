@@ -14,6 +14,8 @@ import (
 	archivepkg "github.com/Coff0xc/sahara/internal/archive"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/privatefile"
+	"github.com/Coff0xc/sahara/internal/swarm"
+	"github.com/google/uuid"
 
 	_ "modernc.org/sqlite"
 )
@@ -68,11 +70,12 @@ func (value *StoredRecordError) Error() string { return "invalid stored observat
 func (value *StoredRecordError) Unwrap() error { return value.Err }
 
 type Outbox struct {
-	DB      *sql.DB
-	Path    string
-	Limit   int
-	mu      sync.Mutex
-	refused atomic.Uint64
+	DB        *sql.DB
+	Path      string
+	Limit     int
+	mu        sync.Mutex
+	refused   atomic.Uint64
+	readOwner string
 }
 
 func OpenOutbox(ctx context.Context, path string, limit int) (*Outbox, error) {
@@ -91,7 +94,7 @@ func OpenOutbox(ctx context.Context, path string, limit int) (*Outbox, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	value := &Outbox{DB: db, Path: path, Limit: limit}
+	value := &Outbox{DB: db, Path: path, Limit: limit, readOwner: uuid.NewString()}
 	if _, err := db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS outbox(id TEXT PRIMARY KEY,payload TEXT NOT NULL,created REAL NOT NULL)"); err != nil {
 		db.Close()
 		return nil, err
@@ -201,10 +204,17 @@ func (value *Outbox) migrate(ctx context.Context) error {
  INSERT OR IGNORE INTO outbox_recovery(id,tracked_since) VALUES(1,?);`, model.Epoch(time.Now())); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, readOutboxSchema); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
 func (value *Outbox) Put(ctx context.Context, observation model.Observation) error {
+	return value.put(ctx, observation, nil)
+}
+
+func (value *Outbox) put(ctx context.Context, observation model.Observation, read *swarm.ReadBatch) error {
 	if err := observation.Validate(); err != nil {
 		return err
 	}
@@ -224,6 +234,10 @@ func (value *Outbox) Put(ctx context.Context, observation model.Observation) err
 	err = tx.QueryRowContext(ctx, "SELECT payload FROM outbox WHERE id=?", id).Scan(&retained)
 	switch {
 	case err == nil:
+		if read != nil {
+			// A second live HTTP writer must never own an existing event.
+			return ErrObservationConflict
+		}
 		if retained == string(payload) {
 			return nil
 		}
@@ -252,6 +266,11 @@ func (value *Outbox) Put(ctx context.Context, observation model.Observation) err
 	if err := tx.QueryRowContext(ctx, "SELECT depth FROM outbox_depth WHERE lane=?", lane).Scan(&count); err != nil {
 		return err
 	}
+	if read != nil && count < value.Limit {
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM swarm_read_outbox").Scan(&count); err != nil {
+			return err
+		}
+	}
 	if count >= value.Limit {
 		value.refused.Add(1)
 		if _, err := tx.ExecContext(ctx, "UPDATE outbox_recovery SET capacity_refusals=capacity_refusals+1 WHERE id=1"); err != nil {
@@ -265,6 +284,16 @@ func (value *Outbox) Put(ctx context.Context, observation model.Observation) err
 	if _, err := tx.ExecContext(ctx, "INSERT INTO outbox(id,payload,created,lane) VALUES(?,?,?,?)",
 		id, string(payload), model.Epoch(time.Now()), lane); err != nil {
 		return err
+	}
+	if read != nil {
+		payload, err := json.Marshal(read.Outcomes[0])
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO swarm_read_outbox(id,sensor_id,generation,owner,payload) VALUES(?,?,?,?,?)",
+			id, read.SensorID, read.Generation, value.readOwner, string(payload)); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

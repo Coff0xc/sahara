@@ -1159,20 +1159,13 @@ func (value *Shell) uptime(args []string) CommandResult {
 			return CommandResult{Stderr: "uptime: unsupported option or operand\n", Status: 1}
 		}
 	}
-	seed := sha256.Sum256([]byte(value.Persona.Hostname + ":" + value.Persona.Build))
-	base := time.Duration(2+int(seed[0])%28)*24*time.Hour + time.Duration(seed[1]%24)*time.Hour + time.Duration(seed[2]%60)*time.Minute
-	elapsed := time.Since(value.Tree.started)
-	if value.Tree.started.IsZero() || elapsed < 0 {
-		elapsed = 0
+	now, boot := value.Tree.now(), value.Tree.bootTime()
+	uptime := now.Sub(boot)
+	if uptime < 0 {
+		return CommandResult{Stderr: "uptime: node clock precedes startup\n", Status: 1}
 	}
-	uptime := base + elapsed
-	date, err := time.Parse("2006.01.2", value.Persona.Build)
-	if err != nil {
-		date = time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
-	}
-	clock := date.Add(12*time.Hour + time.Duration(seed[3]%60)*time.Minute)
 	if mode == "since" {
-		return CommandResult{Stdout: clock.Add(-base).Format("2006-01-02 15:04:05") + "\n"}
+		return CommandResult{Stdout: boot.In(now.Location()).Format(time.DateTime) + "\n"}
 	}
 	days, hours, minutes := int(uptime/(24*time.Hour)), int(uptime/time.Hour)%24, int(uptime/time.Minute)%60
 	if mode == "pretty" {
@@ -1189,7 +1182,11 @@ func (value *Shell) uptime(args []string) CommandResult {
 				parts = append(parts, strconv.Itoa(quantity.number)+" "+unit)
 			}
 		}
+		if len(parts) == 0 {
+			return CommandResult{Stdout: "up 0 minutes\n"}
+		}
 		return CommandResult{Stdout: "up " + strings.Join(parts, ", ") + "\n"}
 	}
-	return CommandResult{Stdout: fmt.Sprintf(" %s up %d days, %2d:%02d,  1 user,  load average: 0.%02d, 0.%02d, 0.%02d\n", clock.Add(elapsed).Format("15:04:05"), days, hours, minutes, seed[4]%20, seed[5]%15, seed[6]%10)}
+	seed := sha256.Sum256([]byte(value.Persona.Hostname))
+	return CommandResult{Stdout: fmt.Sprintf(" %s up %d days, %2d:%02d,  1 user,  load average: 0.%02d, 0.%02d, 0.%02d\n", now.Format(time.TimeOnly), days, hours, minutes, seed[4]%20, seed[5]%15, seed[6]%10)}
 }

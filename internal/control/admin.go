@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/investigation"
@@ -35,6 +36,15 @@ func (value *Server) overview(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	result["workflow_summary"] = tasks
+	now := time.Now()
+	if result["watch"], err = value.watchList(request.Context(), now); err != nil {
+		value.storageError(writer, err)
+		return
+	}
+	if result["capacity_trend"], err = value.capacityHistory(request.Context(), now); err != nil {
+		value.storageError(writer, err)
+		return
+	}
 	result["runtime_status"] = runtime
 	result["build"] = map[string]any{"version": Version, "database_schema": store.SchemaVersion}
 	result["require_evidence_approval"] = value.Config.RequireEvidenceApproval
@@ -132,6 +142,7 @@ func (value *Server) analysis(writer http.ResponseWriter, request *http.Request)
 		value.investigationError(writer, err)
 		return
 	}
+	result["workflow_snapshot"] = workflowSnapshot(result["workflow_tasks"])
 	api.JSON(writer, http.StatusOK, result)
 }
 
@@ -350,7 +361,11 @@ func (value *Server) listNodes(writer http.ResponseWriter, request *http.Request
 		value.storageError(writer, err)
 		return
 	}
-	api.JSON(writer, http.StatusOK, map[string]any{"items": items, "limit": value.Config.MaxNodes, "legacy_enabled": value.Config.AllowLegacy})
+	response := map[string]any{"items": items, "limit": value.Config.MaxNodes, "legacy_enabled": value.Config.AllowLegacy}
+	if value.Config.EnterpriseSite != "" {
+		response["enterprise_inventory"] = true
+	}
+	api.JSON(writer, http.StatusOK, response)
 }
 
 func (value *Server) createNode(writer http.ResponseWriter, request *http.Request) {

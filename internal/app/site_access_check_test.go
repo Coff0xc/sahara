@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/serviceaccount"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/google/uuid"
 )
 
 func TestSiteAccessCheckRecoveredSite(t *testing.T) {
@@ -79,7 +81,7 @@ func TestSiteAccessCheckRecoveredSite(t *testing.T) {
 	}
 	strict := append(slices.Clone(base), "--strict")
 	first := check(strict, nil, "matched", "")
-	if first.BackupAt == nil || !first.BackupAt.Equal(made.Created) || first.Groups["operators"].Current == nil || *first.Groups["operators"].Current != 2 || *first.Groups["nodes"].Current != 1 {
+	if first.Recovery == nil || first.Recovery.Events.CurrentOnly != 0 || first.Recovery.Policies.Changed != 0 || first.BackupAt == nil || !first.BackupAt.Equal(made.Created) || first.Groups["operators"].Current == nil || *first.Groups["operators"].Current != 2 || *first.Groups["nodes"].Current != 1 {
 		t.Fatal("incorrect baseline")
 	}
 	for _, g := range first.Groups {
@@ -112,6 +114,33 @@ func TestSiteAccessCheckRecoveredSite(t *testing.T) {
 	runSnapshotTest(t, true, "keygen", "--key", wrong)
 	check(with(8, wrong), errAccessUnknown, "unknown", "archive_invalid")
 
+	// A later ingestion can carry an older event time. The idempotency
+	// markers were committed centrally but we know nothing about delivery.
+	at := float64(made.Created.Unix()) + float64(made.Created.Nanosecond())/1e9
+	fresh, err := store.Open(ctx, filepath.Join(hub.StateDir, "control.db"), hub.AuditKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := recoveryEventFixture(t, fresh, site.NodeID, []float64{at + 0.25, at - 8, at + 0.5, at + 0.75})
+	if _, err = fresh.DB.Exec("DELETE FROM requests WHERE event_id=?", events[3]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = fresh.OpenCase(ctx, events[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err = fresh.Close(); err != nil {
+		t.Fatal(err)
+	}
+	late := check(strict, errAccessChanged, "changed", "").Recovery
+	if late == nil || late.Committed.Gap == nil || late.Events.CurrentOnly != 4 || late.Committed.CurrentOnly != 3 || late.OpenCases.CurrentOnly != 1 ||
+		late.ClientReceipts != "not_assessed" || late.Committed.Gap.MaxConsecutive != 3 || late.Committed.Gap.MaxSpanMS != 8500 ||
+		late.Unexplained != 1 || late.Events.HistoricalOnly != 1 || late.UnverifiedCurrent-late.UnverifiedRestored != 1 {
+		t.Fatal(late)
+	}
+	raw, err := json.Marshal(late)
+	if err != nil || strings.Contains(string(raw), events[0]) || strings.Contains(string(raw), strings.Repeat("a", 64)) {
+		t.Fatal("private event information in recovery report")
+	}
 	// These changes happen only on the original synthetic site, after backup.
 	if _, err := ops.Apply(ctx, operator.Mutation{Action: "role", ID: "private-operator", Revision: 1, Role: operator.Analyst}, time.Now()); err != nil {
 		t.Fatal(err)
@@ -156,6 +185,9 @@ func TestSiteAccessCheckRecoveredSite(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := check(strict, errAccessChanged, "changed", "")
+	if r.Recovery == nil || r.Recovery.Nodes.Changed != 1 || r.Recovery.Committed.CurrentOnly != 3 {
+		t.Fatal(r.Recovery)
+	}
 	for name, counts := range map[string]map[string]int{
 		"operators": {"inactive_to_active": 2, "suspension_undone": 1, "revocation_undone": 1, "role_changed": 1, "revision_changed": 2},
 		"services":  {"revocation_undone": 1, "inactive_to_active": 1, "current_only": 1},
@@ -243,5 +275,90 @@ func TestSiteAccessCheckRefusesUnexpectedOperatorWAL(t *testing.T) {
 	}
 	if !maps.Equal(before, storageFiles(t, root)) {
 		t.Fatal("operator sidecars created")
+	}
+}
+
+func recoveryEventFixture(t *testing.T, db *store.Store, node string, times []float64) []string {
+	t.Helper()
+	ids := make([]string, len(times))
+	ctx := t.Context()
+	err := db.Write(ctx, func(tx *sql.Tx) error {
+		session := store.Session{ID: uuid.NewString(), SensorID: node + "-http", SessionKey: strings.Repeat("c", 64), Transport: "http", PeerRef: strings.Repeat("e", 24),
+			FirstSeen: times[0], LastSeen: times[len(times)-1], State: "observed", Classification: "unknown", Steps: len(times)}
+		if err := db.SaveSession(ctx, tx, session); err != nil {
+			return err
+		}
+		for i, at := range times {
+			ids[i] = uuid.NewString()
+			event := store.Event{ID: ids[i], SessionID: session.ID, Seq: i + 1, Target: "config", Method: "GET", Created: at, State: "observed", Response: []byte(`{"status":200}`)}
+			if err := db.InsertEvent(ctx, tx, event, strings.Repeat("a", 64), "", "", ""); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ids
+}
+
+// Compare a synthetic pair below the archive authenticity gate. The CLI
+// separately rejects modified restores before exposing any difference.
+func TestRecoveryDeltaHolesAndRewrites(t *testing.T) {
+	ctx := t.Context()
+	open := func(path string) *store.Store {
+		t.Helper()
+		db, err := store.Open(ctx, path, strings.Repeat("k", 64))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	current := accessSite{dbPath: filepath.Join(siteSnapshotFolder(t), "current.db")}
+	restored := accessSite{dbPath: filepath.Join(siteSnapshotFolder(t), "restored.db")}
+	db := open(current.dbPath)
+	ids := recoveryEventFixture(t, db, "node", []float64{100, 900, 1000, 1010, 1030, 1020, 1120, 1130, 1140})
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := os.ReadFile(current.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = privatefile.WriteExclusive(restored.dbPath, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	change := func(stmt string, args ...any) {
+		t.Helper()
+		if _, err := db.DB.Exec(stmt, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db = open(restored.dbPath)
+	for _, index := range []int{0, 1, 3, 4, 5} {
+		change("DELETE FROM events WHERE id=?", ids[index])
+	}
+	change("UPDATE requests SET fingerprint=? WHERE event_id=?", strings.Repeat("b", 64), ids[6])
+	change(`UPDATE events SET response='{"status":403}' WHERE id=?`, ids[2])
+	change("UPDATE policy SET value=json_set(value,'$.version',999) WHERE id=1")
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db = open(current.dbPath)
+	change("DELETE FROM events WHERE id=?", ids[7])
+	change("DELETE FROM siem_offsets WHERE source_id=?", ids[8])
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	result, err := recoveryDifferences(ctx, current, restored, time.Unix(950, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gap := result.Committed.Gap
+	if result.Events.CurrentOnly != 5 || result.Events.Changed != 3 || result.Events.RestoredOnly != 1 || result.Events.HistoricalOnly != 2 ||
+		result.Unexplained != 6 || result.UnverifiedCurrent != 1 || result.Committed.Changed != 1 || result.Committed.RestoredOnly != 2 ||
+		gap.MaxConsecutive != 3 || gap.MaxSpanMS != 800000 || result.Policies.Changed != 1 {
+		t.Fatalf("report %+v gap %+v", result, gap)
 	}
 }

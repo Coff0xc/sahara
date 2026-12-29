@@ -87,42 +87,20 @@ func (v *Runtime) serveReviewStatus(w http.ResponseWriter, r *http.Request, path
 	if !active || p.NarrativeProfile != narrative.ProfileOpsPortal || p.SamplePercent != 100 || p.Version != q.PolicyVersion {
 		return fail(404)
 	}
-	query := q
-	query.EventID = obs.EventID.String()
-	body, err := json.Marshal(query)
-	if err != nil {
-		return fail(503)
+	review, status := v.admittedReview(r.Context(), q, obs.EventID.String())
+	if status != 200 {
+		return fail(status)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-	defer cancel()
-	raw, err := v.controlRequest(ctx, http.MethodPost, "/internal/v1/scenario/review-status", body)
-	if err != nil || len(raw) > 4096 || ctx.Err() != nil {
-		return fail(503)
-	}
-	var response struct {
-		Review *scenario.ReviewStatus `json:"review"`
-	}
-	if decodeStrict(raw, &response) != nil {
-		return fail(503)
-	}
-	if response.Review == nil {
-		return fail(404)
-	}
-	if !response.Review.Valid() || v.Paused() {
-		return fail(503)
-	}
-	if current, ok := v.reviewBinding(); !ok || current != q {
-		return fail(404)
-	}
+	var body []byte
 
 	if path == narrative.ReviewJSON {
-		body, err = json.Marshal(response.Review)
+		body, err = json.Marshal(review)
 		if err != nil {
 			return fail(503)
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	} else {
-		body = []byte(narrative.ReviewHTML(*response.Review))
+		body = []byte(narrative.ReviewHTML(*review))
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", narrative.ReviewCSP())
 	}
@@ -132,4 +110,32 @@ func (v *Runtime) serveReviewStatus(w http.ResponseWriter, r *http.Request, path
 		_, _ = w.Write(body)
 	}
 	return true
+}
+
+func (v *Runtime) admittedReview(parent context.Context, q scenario.ReviewQuery, event string) (*scenario.ReviewStatus, int) {
+	query := q
+	query.EventID = event
+	body, err := json.Marshal(query)
+	if err != nil {
+		return nil, 503
+	}
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+	defer cancel()
+	raw, err := v.controlRequest(ctx, http.MethodPost, "/internal/v1/scenario/review-status", body)
+	var response struct {
+		Review *scenario.ReviewStatus `json:"review"`
+	}
+	if err != nil || len(raw) > 4096 || ctx.Err() != nil || decodeStrict(raw, &response) != nil {
+		return nil, 503
+	}
+	if response.Review == nil {
+		return nil, 404
+	}
+	if !response.Review.Valid() || v.Paused() {
+		return nil, 503
+	}
+	if current, ok := v.reviewBinding(); !ok || current != q {
+		return nil, 404
+	}
+	return response.Review, 200
 }

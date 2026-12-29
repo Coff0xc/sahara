@@ -3,6 +3,7 @@
 package swarm
 
 import (
+	"encoding/hex"
 	"slices"
 )
 
@@ -68,21 +69,64 @@ func Valid(ids []string) bool {
 
 // The control plane only sends a node its own assignment.
 type Program struct {
-	Language   string   `json:"language"`
-	Revision   int      `json:"revision"`
-	Generation int      `json:"generation"`
-	Services   []string `json:"services"`
+	ReadResultsVersion int      `json:"read_results_version,omitempty"`
+	RequireArtifact    bool     `json:"require_artifact,omitempty"`
+	RequirePurchase    bool     `json:"require_purchase,omitempty"`
+	CheckVersion       int      `json:"check_version,omitempty"`
+	Language           string   `json:"language"`
+	Revision           int      `json:"revision"`
+	Generation         int      `json:"generation"`
+	Services           []string `json:"services"`
 }
 type Report struct {
-	Language   string           `json:"language"`
-	Revision   int              `json:"revision"`
-	Generation int              `json:"generation"`
-	Counts     map[string]int64 `json:"counts"`
+	ReadResults      *ReadResults     `json:"read_results,omitempty"`
+	Artifact         *ArtifactCheck   `json:"artifact,omitempty"`
+	Checks           int64            `json:"checks,omitempty"`
+	Failures         []string         `json:"failed_checks,omitempty"`
+	Purchase         string           `json:"purchase,omitempty"`
+	PurchaseRevision int              `json:"purchase_revision,omitempty"`
+	PurchaseDigest   string           `json:"purchase_digest,omitempty"`
+	Language         string           `json:"language"`
+	Revision         int              `json:"revision"`
+	Generation       int              `json:"generation"`
+	Counts           map[string]int64 `json:"counts"`
 }
 
 func (r Report) Valid() bool {
-	if r.Revision < 0 || r.Generation < 1 || len(r.Counts) > MaxServices {
+	if r.ReadResults != nil && !r.ReadResults.valid(r) {
 		return false
+	}
+	if a := r.Artifact; a != nil {
+		if r.Checks == 0 || a.Revision < 1 || len(a.Bundle) != 64 || len(a.Digest) != 64 || r.Purchase != "" {
+			return false
+		}
+		if _, err := hex.DecodeString(a.Bundle + a.Digest); err != nil {
+			return false
+		}
+	}
+	if r.Revision < 0 || r.Generation < 1 || len(r.Counts) > MaxServices || r.Checks < 0 || len(r.Failures) > len(r.Counts) || r.Checks == 0 && (len(r.Failures) > 0 || r.Purchase != "") {
+		return false
+	}
+	if r.Purchase != "" {
+		if len(r.Purchase) != 64 {
+			return false
+		}
+		if _, err := hex.DecodeString(r.Purchase); err != nil {
+			return false
+		}
+	}
+	if r.PurchaseRevision != 0 || r.PurchaseDigest != "" {
+		if r.Purchase == "" || r.PurchaseRevision < 1 || len(r.PurchaseDigest) != 64 {
+			return false
+		}
+		if _, err := hex.DecodeString(r.PurchaseDigest); err != nil {
+			return false
+		}
+	}
+	for i, id := range r.Failures {
+		if _, ok := r.Counts[id]; !ok || slices.Contains(r.Failures[:i], id) {
+			return false
+		}
 	}
 	for id, n := range r.Counts {
 		if _, ok := Lookup(id); !ok || n < 0 {
@@ -98,4 +142,45 @@ func ValidLanguage(lang string) bool {
 		return true
 	}
 	return false
+}
+
+func IsPurchaseService(id string) bool {
+	switch id {
+	case "erp", "finance", "oa", "wms", "supply-receipts":
+		return true
+	}
+	return false
+}
+
+type ArtifactCheck struct {
+	Bundle   string `json:"bundle"`
+	Revision int    `json:"revision"`
+	Digest   string `json:"digest"`
+}
+
+func IsArtifactService(id string) bool {
+	return id == "git" || id == "ci" || id == "registry"
+}
+
+// Capability describes the catalog contract. Runtime checks are reported by
+// the individual node and never inferred from this declaration.
+type Capability struct {
+	Service
+	Mode     string `json:"mode"`
+	Template string `json:"template,omitempty"`
+}
+
+func Capabilities() []Capability {
+	items := make([]Capability, len(Catalog))
+	for i, service := range Catalog {
+		entry := Capability{Service: service, Mode: "snapshot"}
+		switch {
+		case IsPurchaseService(service.ID):
+			entry.Mode, entry.Template = "workflow_capable", "purchase-review"
+		case IsArtifactService(service.ID):
+			entry.Mode, entry.Template = "workflow_capable", "artifact-search"
+		}
+		items[i] = entry
+	}
+	return items
 }

@@ -94,6 +94,11 @@ func TestDefenseRegressionsAPI(t *testing.T) {
 	if err = f.server.saveRegression(t.Context(), &regressionArchive{bundle, r}); err != nil {
 		t.Fatal(err)
 	}
+	denial, err := defensereview.NewRegression(bundle, snap.Facts[1].ID, "access-control", uuid.NewString(), r.Events[0], key)
+	if err != nil || denial.Controls == nil || len(denial.Controls.Operations) != 2 || denial.Controls.Operations[0].Evidence != c.Anchor ||
+		denial.Controls.Operations[1].Evidence != denial.Denial || denial.Verify(t.Context(), bundle, pub) != nil {
+		t.Fatal("could not recover denial controls", err, denial.Reasons)
+	}
 	detail := path + "/" + r.ID
 	reference := store.SourceDecision{Action: "associate", Operation: uuid.NewString(), Revision: c.Revision, Kind: "regression", Event: r.Selected, Record: r.ID, Digest: r.InputSHA}
 	request("POST", "/api/v1/cases/"+c.ID+"/sources", analyst, reference, 201, nil)
@@ -132,6 +137,32 @@ func TestDefenseRegressionsAPI(t *testing.T) {
 	change(analyst, "run", 2, 200)
 	change(auditor, "verify", 3, 200)
 	change(approver, "signoff", 4, 200)
+	var analysis defensereview.Analysis
+	request("GET", detail+"/analysis", auditor, nil, 200, &analysis)
+	if !analysis.SourceCurrent || len(analysis.Suggestions) != 1 || analysis.Suggestions[0].Denied != snap.Facts[1].ID ||
+		analysis.Suggestions[0].Normal == "" || len(analysis.Policies) != 3 || analysis.Elapsed == nil {
+		t.Fatalf("analysis lost signed sources %+v", analysis)
+	}
+	expected := []map[string]string{{"id": r.ID, "input_sha256": r.InputSHA}}
+	var check struct {
+		Pass  bool
+		Items []defensereview.BuildCheck
+	}
+	request("POST", path+"/check", auditor, map[string]any{"entries": expected}, 403, nil)
+	request("POST", path+"/check", analyst, map[string]any{"entries": expected}, 200, &check)
+	if !check.Pass || len(check.Items) != 1 || check.Items[0].Actual != r.Details[0].SHA {
+		t.Fatal("build did not reproduce", check)
+	}
+	expected[0]["expected_sha256"] = strings.Repeat("e", 64)
+	request("POST", path+"/check", analyst, map[string]any{"entries": expected, "max_changed": 1}, 200, &check)
+	if check.Pass || check.Items[0].Status != "outdated" {
+		t.Fatal("different pinned outcome accepted", check)
+	}
+	expected[0]["expected_sha256"] = r.Details[0].SHA
+	request("POST", path+"/check", analyst, map[string]any{"entries": expected}, 200, &check)
+	if !check.Pass || check.Items[0].Expected != r.Details[0].SHA {
+		t.Fatal("pinned outcome not checked", check)
+	}
 	setSource := func(revision int) {
 		t.Helper()
 		if _, err := f.server.Store.DB.ExecContext(t.Context(), "UPDATE investigation_cases SET revision=? WHERE id=?", revision, c.ID); err != nil {
@@ -139,6 +170,16 @@ func TestDefenseRegressionsAPI(t *testing.T) {
 		}
 	}
 	setSource(2)
+	analysis = defensereview.Analysis{}
+	request("GET", detail+"/analysis", analyst, nil, 200, &analysis)
+	if analysis.SourceCurrent || len(analysis.Suggestions) != 0 {
+		t.Fatal("stale evidence generated advice")
+	}
+	expected = append(expected, map[string]string{"id": uuid.NewString(), "input_sha256": r.InputSHA})
+	request("POST", path+"/check", analyst, map[string]any{"entries": expected, "max_changed": 2}, 200, &check)
+	if check.Pass || len(check.Items) != 2 || check.Items[0].Status != "outdated" || check.Items[1].Status != "missing" {
+		t.Fatal("stale or missing accepted", check)
+	}
 	change(approver, "release", 5, 409)
 	change(analyst, "run", 5, 409)
 	setSource(1)

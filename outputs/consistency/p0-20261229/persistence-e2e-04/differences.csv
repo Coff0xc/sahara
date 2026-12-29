@@ -1,0 +1,6 @@
+item,expected,before,after,check,scope
+R03 原件完整性,两端原件均完整才确认,仅存事件行时可能确认,缺证或待复核,TestWorkflowInvestigationRequiresBothEnvelopes,本机合成
+D10 清理,清理计划和实删相符,未列出连带删除的结果,持有保护时删除0条且解除后预计与实删均为1条,TestSwarmReadRetentionPlan,本机合成
+D10 确认,缺字段不得清队,缺少新增数会当成0,缺失或null保留待发且显式0可确认重复批次,TestSwarmReadRequiresExactAcknowledgement,本机合成
+两线05,缺原件时拒绝成功回执,缺证仍可能返回200,首次409且重放404共18个反例通过,TestBusinessReceiptEvidenceGaps,本机合成
+两线03,当期与快照按时间收敛,09时04分起两入口处于不同修订,09时06分均为r2且10时均为r3,TestBusinessSnapshotBoundaries,固定时钟下符合预期的差异

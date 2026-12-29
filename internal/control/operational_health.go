@@ -203,6 +203,7 @@ func (value *Server) readHealth(ctx context.Context, now time.Time) (healthSnaps
 
 func (value *Server) operationalHealth(writer http.ResponseWriter, request *http.Request) {
 	status, _, _, err := value.readHealth(request.Context(), time.Now())
+	value.protocolChecks(request.Context(), &status.ProtocolCatalog)
 	if err != nil {
 		// The HTTP request succeeded. A failed diagnostic query must not
 		// manufacture zero queue depths or empty event tables.

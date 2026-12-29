@@ -289,11 +289,12 @@ func (w *backupWizard) restore(input checkedBackup) error {
 	if err := w.confirm("确认接受副本内身份回退风险，输入 RESTORE 试恢复。", "RESTORE"); err != nil {
 		return err
 	}
+	restoreStart := time.Now()
 	if err := w.installCheckedCopy(input, &folder, target); err != nil {
 		return err
 	}
 
-	if err := w.say("已写入隔离副本，正在执行停机检查和严格授权核对…"); err != nil {
+	if err := w.say("已写入隔离副本（预检及写入 / Restore preflight and write %d ms），正在执行停机检查和严格授权核对…", time.Since(restoreStart).Milliseconds()); err != nil {
 		return err
 	}
 	if folder.check(w.ctx) != nil || w.site.check() != nil || runDoctor(w.ctx, []string{"--site", target, "--json"}, io.Discard, io.Discard) != nil ||
@@ -301,7 +302,11 @@ func (w *backupWizard) restore(input checkedBackup) error {
 		return errBackupAccess
 	}
 	err = runSiteAccessCheck(w.ctx, []string{"--current", w.site.root, "--restored", target, "--archive", w.archive, "--key", w.key, "--strict"}, w.out, io.Discard)
-	if err != nil || !input.unchanged(w.ctx) || folder.check(w.ctx) != nil {
+	verified := err == nil && input.unchanged(w.ctx) && folder.check(w.ctx) == nil
+	if err := w.say("从确认恢复到停机及差异核对 / Restore through offline verification %d ms", time.Since(restoreStart).Milliseconds()); err != nil {
+		return err
+	}
+	if !verified {
 		return errBackupAccess
 	}
 	return w.say("试恢复完成，已核范围一致。未启动、替换或切换站点。\n仍须独立确认最新授权、待发队列和 SIEM 换流。请勿同时运行两份站点。")

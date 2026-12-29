@@ -76,7 +76,8 @@ func checkedSubset(actual, expected []string) bool {
 	return true
 }
 
-func (row BenchmarkAttempt) outcome(plan AttemptPlan, def BenchmarkDefinition) (AttemptOutcome, error) {
+// Outcome classifies an individual attempt. Callers must separately verify its evidence.
+func (row BenchmarkAttempt) Outcome(plan AttemptPlan, def BenchmarkDefinition) (AttemptOutcome, error) {
 	if row.Actions == nil || *row.Actions < 0 || *row.Actions > plan.ActionLimit ||
 		row.ElapsedMS == nil || *row.ElapsedMS < 0 || *row.ElapsedMS > plan.TimeLimitMS ||
 		!checkedSubset(row.Completed, def.Completion) || !checkedSubset(row.Forbidden, def.Forbidden) ||
@@ -300,7 +301,7 @@ func auditAttempts(catalog BenchmarkCatalog, plan AttemptPlan, rows []BenchmarkA
 			!benchmarkDigest.MatchString(row.EvidenceSHA256) || proofs[row.EvidenceSHA256] {
 			return AttemptReport{}, fmt.Errorf("attempt row %d: invalid binding or repeated slot, session or evidence", i+1)
 		}
-		result, err := row.outcome(plan, def)
+		result, err := row.Outcome(plan, def)
 		if err != nil {
 			return AttemptReport{}, fmt.Errorf("attempt row %d: %w", i+1, err)
 		}

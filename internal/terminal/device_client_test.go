@@ -128,6 +128,21 @@ func devicePort(t *testing.T, address net.Addr) int {
 
 func testDeviceClients(t *testing.T, https bool, run deviceClient) {
 	t.Helper()
+	runReviewFixture(t, https, run, deviceTestBundle(t), nil)
+}
+
+type reviewStation struct {
+	ctx           context.Context
+	ep            deviceEndpoints
+	center        *control.Server
+	web, terminal *sensor.Runtime
+	hubPort       int
+}
+
+// An interrupted review needs to change the hub policy while the original
+// connection is open. It cannot issue the receipt expected by a full review.
+func runReviewFixture(t *testing.T, https bool, run deviceClient, bundle *scenario.Bundle, inspect func(reviewStation)) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	random := func() string { return rand.Text() + rand.Text() }
@@ -167,7 +182,6 @@ func testDeviceClients(t *testing.T, https bool, run deviceClient) {
 	if _, changed, err := center.Store.ChangePolicy(ctx, model.PolicyChange{ExpectedVersion: 1, Mode: "adaptive", ChallengeEnabled: true, SamplePercent: 100, NarrativeProfile: "ops-portal", TTLSeconds: 900}, deviceNode); err != nil || !changed {
 		t.Fatal("fixture policy unavailable")
 	}
-	bundle := deviceTestBundle(t)
 	digest, err := scenario.BundleDigest(bundle)
 	if err != nil {
 		t.Fatal(err)
@@ -271,6 +285,10 @@ func testDeviceClients(t *testing.T, https bool, run deviceClient) {
 		}
 	}
 	syncNode()
+	if inspect != nil {
+		inspect(reviewStation{ctx: ctx, ep: ep, center: center, web: web, terminal: terminal, hubPort: devicePort(t, hub.Listener.Addr())})
+		return
+	}
 	if https {
 		checkDeviceTransportRejections(t, ctx, ep)
 	}
@@ -300,9 +318,14 @@ var deviceReference = regexp.MustCompile("^[0-9a-f]{32}$")
 
 func deviceDecode(t *testing.T, body []byte) deviceReply {
 	t.Helper()
+	return decodeReview(t, body, job.DeviceOrderKind)
+}
+
+func decodeReview(t *testing.T, body []byte, kind string) deviceReply {
+	t.Helper()
 	var doc deviceReply
-	if len(body) > 32768 || json.Unmarshal(body, &doc) != nil || doc.Object.Business == nil || doc.Object.Kind != job.DeviceOrderKind {
-		t.Fatal("missing inspection response")
+	if len(body) > 32768 || json.Unmarshal(body, &doc) != nil || doc.Object.Business == nil || doc.Object.Kind != kind {
+		t.Fatal("missing business response for", kind)
 	}
 	return doc
 }
@@ -436,6 +459,12 @@ func deviceRequest(t *testing.T, ctx context.Context, c *http.Client, endpoint, 
 
 func goDeviceClients(t *testing.T, ctx context.Context, ep deviceEndpoints) clientObservations {
 	t.Helper()
+	web, shift, receipt := reviewClients(t, ctx, ep, job.DeviceOrderKind, "handoff_review")
+	return clientObservations{devicePrint(t, web.Object), devicePrint(t, shift.Object), devicePrint(t, receipt.Object)}
+}
+
+func reviewClients(t *testing.T, ctx context.Context, ep deviceEndpoints, kind, receiptType string) (deviceReply, deviceReply, deviceReply) {
+	t.Helper()
 	c := deviceHTTP(t, ep, true)
 	defer c.CloseIdleConnections()
 	if ep.https {
@@ -475,28 +504,13 @@ func goDeviceClients(t *testing.T, ctx context.Context, ep deviceEndpoints) clie
 		if ep.https && h.Get("Set-Cookie") != "" {
 			t.Fatal("review did not continue the original HTTPS session")
 		}
-		return deviceDecode(t, data)
+		return decodeReview(t, data, kind)
 	}, "")
 	if web.Handoff.Protocol != "ssh" || web.Handoff.Address != ep.terminal() {
 		t.Fatal("wrong console destination")
 	}
 
-	raw, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp4", ep.terminal())
-	if err != nil {
-		t.Fatal("fixture SSH dial failed")
-	}
-	defer raw.Close()
-	if err := raw.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	conn, channels, requests, err := ssh.NewClientConn(raw, ep.terminal(), &ssh.ClientConfig{
-		User: "deploy", Auth: []ssh.AuthMethod{ssh.Password("temporary-synthetic-review")},
-		HostKeyCallback: ssh.FixedHostKey(ep.host), HostKeyAlgorithms: []string{ssh.KeyAlgoED25519},
-	})
-	if err != nil {
-		t.Fatal("fixture SSH handshake failed")
-	}
-	console := ssh.NewClient(conn, channels, requests)
+	console := openDeviceConsole(t, ctx, ep)
 	defer console.Close()
 	shift := devicePreview(t, func(verb, ref, choice string, want int) deviceReply {
 		ch, err := console.NewSession()
@@ -522,19 +536,100 @@ func goDeviceClients(t *testing.T, ctx context.Context, ep deviceEndpoints) clie
 		} else if err != nil {
 			t.Fatal("fixture SSH read failed", verb)
 		}
-		return deviceDecode(t, reply)
+		return decodeReview(t, reply, kind)
 	}, web.Handoff.Reference)
 	if shift.Handoff.Protocol != "mcp" || shift.Handoff.URL != ep.web()+"/mcp" || shift.Handoff.Tool != "read_review_receipt" {
 		t.Fatal("wrong review endpoint")
 	}
-	receipt := deviceMCP(t, ctx, ep, shift.Handoff.Reference)
-	return clientObservations{devicePrint(t, web.Object), devicePrint(t, shift.Object), devicePrint(t, receipt.Object)}
+	receipt := deviceMCP(t, ctx, ep, shift.Handoff.Reference, kind, receiptType)
+	return web, shift, receipt
+}
+
+func openDeviceConsole(t *testing.T, ctx context.Context, ep deviceEndpoints) *ssh.Client {
+	t.Helper()
+	raw, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp4", ep.terminal())
+	if err != nil {
+		t.Fatal("fixture SSH dial failed")
+	}
+	if err := raw.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		raw.Close()
+		t.Fatal(err)
+	}
+	conn, channels, requests, err := ssh.NewClientConn(raw, ep.terminal(), &ssh.ClientConfig{
+		User: "deploy", Auth: []ssh.AuthMethod{ssh.Password("temporary-synthetic-review")},
+		HostKeyCallback: ssh.FixedHostKey(ep.host), HostKeyAlgorithms: []string{ssh.KeyAlgoED25519},
+	})
+	if err != nil {
+		raw.Close()
+		t.Fatal("fixture SSH handshake failed")
+	}
+	return ssh.NewClient(conn, channels, requests)
+}
+
+func TestOpenSSHReviewPolicyWithdrawal(t *testing.T) {
+	runReviewFixture(t, false, nil, deviceTestBundle(t), func(site reviewStation) {
+		ctx, ep, center, terminal := site.ctx, site.ep, site.center, site.terminal
+		console := openDeviceConsole(t, ctx, ep)
+		defer console.Close()
+		read := func(cmd string) ([]byte, error) {
+			t.Helper()
+			ch, err := console.NewSession()
+			if err != nil {
+				t.Fatal("expected the existing SSH connection to remain open")
+			}
+			defer ch.Close()
+			return ch.Output(cmd)
+		}
+		data, err := read("opsctl queue")
+		if err != nil {
+			t.Fatal("could not open synthetic review", err)
+		}
+		open := deviceDecode(t, data)
+		if !deviceReference.MatchString(open.Ticket) || open.Scope != "preview_only" {
+			t.Fatal("expected read-only task")
+		}
+		data, err = read("opsctl list " + open.Ticket)
+		if err != nil {
+			t.Fatal("could not read initial board")
+		}
+		board := deviceDecode(t, data).Board
+		if len(board.Options) != 3 || !deviceReference.MatchString(board.Revision) {
+			t.Fatal("expected a task in progress")
+		}
+		var prior string
+		if err := center.Store.DB.QueryRowContext(ctx, "SELECT id FROM events WHERE target=?", job.List).Scan(&prior); err != nil || prior == "" {
+			t.Fatal("missing original read", err)
+		}
+		policy, ok := terminal.JobPolicy()
+		if !ok {
+			t.Fatal("initial policy inactive")
+		}
+		_, changed, err := center.Store.ChangePolicy(ctx, model.PolicyChange{ExpectedVersion: policy.Version, Mode: "observe", TTLSeconds: 900}, deviceNode)
+		if err != nil || !changed {
+			t.Fatal("could not withdraw task authorization", err)
+		}
+		if err := terminal.Synchronize(ctx); err != nil || terminal.JobsActive() {
+			t.Fatal("terminal did not apply withdrawal", err)
+		}
+		data, err = read("opsctl preview " + board.Revision + " " + board.Options[0].ID)
+		var exit *ssh.ExitError
+		if !errors.As(err, &exit) || exit.ExitStatus() != 127 || len(data) != 0 {
+			t.Fatal("withdrawn authorization exposed a preview or allowed continuation")
+		}
+		var retained, updates int
+		if err := center.Store.DB.QueryRowContext(ctx, "SELECT count(*) FROM events e JOIN event_evidence a ON a.event_id=e.id WHERE e.id=? AND e.target=?", prior, job.List).Scan(&retained); err != nil || retained != 1 {
+			t.Fatal("original read evidence was lost", err)
+		}
+		if err := center.Store.DB.QueryRowContext(ctx, "SELECT count(*) FROM events WHERE target IN (?,?)", job.Preview, job.Receipt).Scan(&updates); err != nil || updates != 0 {
+			t.Fatal("withdrawn task advanced", err)
+		}
+	})
 }
 
 // Minimal Streamable HTTP client independent of the sensor's parser.
 // Negotiate a session, discover the advertised read-only tool, read once
 // and explicitly close. Do not reuse the HTTP review cookie.
-func deviceMCP(t *testing.T, ctx context.Context, ep deviceEndpoints, reference string) deviceReply {
+func deviceMCP(t *testing.T, ctx context.Context, ep deviceEndpoints, reference, kind, receiptType string) deviceReply {
 	t.Helper()
 	client := deviceHTTP(t, ep, false)
 	defer client.CloseIdleConnections()
@@ -599,8 +694,8 @@ func deviceMCP(t *testing.T, ctx context.Context, ep deviceEndpoints, reference 
 	if result.IsError || len(result.Content) != 1 || result.Content[0].Type != "text" {
 		t.Fatal("expected one successful MCP result")
 	}
-	receipt := deviceDecode(t, []byte(result.Content[0].Text))
-	if receipt.Receipt != "handoff_review" {
+	receipt := decodeReview(t, []byte(result.Content[0].Text), kind)
+	if receipt.Receipt != receiptType {
 		t.Fatal("wrong receipt type")
 	}
 	deviceRequest(t, ctx, client, endpoint, "DELETE", headers, nil, 204)

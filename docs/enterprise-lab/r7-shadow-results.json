@@ -1,0 +1,119 @@
+{
+  "automatic_sharing": false,
+  "batches": [
+    {
+      "blockers": [
+        "manual_minutes_unmeasured",
+        "joint_quality",
+        "correct",
+        "abnormal_missed_including_unknown",
+        "wrong_conclusions",
+        "unresolved_publications"
+      ],
+      "collected": {
+        "gate_exit": 1,
+        "gate_result": "fact-benchmark quality gate failed: --require-shared failed (accuracy, coverage, missed, correction_rate, counter_correction_rate)\n--require-current-majority: fact-benchmark quality gate failed: --require-shared failed (accuracy, coverage, missed, correction_rate, counter_correction_rate)",
+        "report_sha256": "a9f2816901d98410d09e8f5f6d44759880a47e68d03f1a8b02a4b73bfd82f2a3"
+      },
+      "r6_same": {
+        "abnormal_missed_including_unknown": 20,
+        "correct": 158,
+        "false_positives": 17,
+        "manual_minutes_per_100": null,
+        "unknown": 16,
+        "unresolved": 28,
+        "withdrawn": 7,
+        "withdrawn_only_p95_ms": 8513,
+        "wrong_conclusions": 35
+      },
+      "r7_raw": {
+        "abnormal_missed_including_unknown": 32,
+        "correct": 133,
+        "false_positives": 18,
+        "manual_minutes_per_100": null,
+        "unknown": 36,
+        "unresolved": 40,
+        "withdrawn": 2,
+        "withdrawn_only_p95_ms": 2900,
+        "wrong_conclusions": 42
+      },
+      "r7_same": {
+        "abnormal_missed_including_unknown": 22,
+        "correct": 156,
+        "false_positives": 17,
+        "manual_minutes_per_100": null,
+        "unknown": 18,
+        "unresolved": 34,
+        "withdrawn": 19,
+        "withdrawn_only_p95_ms": 8513,
+        "wrong_conclusions": 53
+      },
+      "raw": {
+        "gate_exit": 1,
+        "gate_result": "fact-benchmark quality gate failed: --require-improvement failed (correction_rate, counter_correction_rate, correction_gain, net_gain), --require-safety failed (accuracy, coverage, correction_gain)\n--require-current-majority: fact-benchmark quality gate failed: --require-improvement failed (correction_rate, counter_correction_rate, correction_gain, net_gain), --require-safety failed (accuracy, coverage, correction_gain)",
+        "report_sha256": "290e3047a53dcc4af34275bee770d716947bfd8927f25f93e9b0edbad955721e"
+      },
+      "seed": 394940957,
+      "transitions_sha256": "3de1160f95504f6dc7a128115b34ba3e2331bcd3c526811d922250f8bb8b2e07",
+      "unique_proofs": 1250
+    },
+    {
+      "blockers": [
+        "manual_minutes_unmeasured",
+        "joint_quality",
+        "wrong_conclusions",
+        "unresolved_publications"
+      ],
+      "collected": {
+        "gate_exit": 1,
+        "gate_result": "fact-benchmark quality gate failed: --require-shared failed (coverage)\n--require-current-majority: fact-benchmark quality gate failed: --require-shared failed (coverage)",
+        "report_sha256": "72879a58251e8df7887bd3236edcf5624f399a6020e4a1360bdc6ecc540e7317"
+      },
+      "r6_same": {
+        "abnormal_missed_including_unknown": 10,
+        "correct": 165,
+        "false_positives": 14,
+        "manual_minutes_per_100": null,
+        "unknown": 16,
+        "unresolved": 21,
+        "withdrawn": 8,
+        "withdrawn_only_p95_ms": 11788,
+        "wrong_conclusions": 29
+      },
+      "r7_raw": {
+        "abnormal_missed_including_unknown": 20,
+        "correct": 140,
+        "false_positives": 14,
+        "manual_minutes_per_100": null,
+        "unknown": 36,
+        "unresolved": 39,
+        "withdrawn": 1,
+        "withdrawn_only_p95_ms": 6444,
+        "wrong_conclusions": 40
+      },
+      "r7_same": {
+        "abnormal_missed_including_unknown": 10,
+        "correct": 165,
+        "false_positives": 13,
+        "manual_minutes_per_100": null,
+        "unknown": 18,
+        "unresolved": 23,
+        "withdrawn": 22,
+        "withdrawn_only_p95_ms": 7560,
+        "wrong_conclusions": 45
+      },
+      "raw": {
+        "gate_exit": 1,
+        "gate_result": "fact-benchmark quality gate failed: --require-improvement failed (correction_rate, counter_correction_rate, correction_gain, net_gain), --require-safety failed (accuracy, coverage, correction_gain)\n--require-current-majority: fact-benchmark quality gate failed: --require-improvement failed (correction_rate, counter_correction_rate, correction_gain, net_gain), --require-safety failed (accuracy, coverage, correction_gain)",
+        "report_sha256": "34e05b143b8c837c0e0faa1fd5f4804abadc402c7407221fe2bbcf6a63b04521"
+      },
+      "seed": 1835955744,
+      "transitions_sha256": "7f9b4d11e66566b086182cf4f617d73f8e54c56fa9bbc3b3d76a1e15e9dacf4d",
+      "unique_proofs": 1296
+    }
+  ],
+  "field_verified": false,
+  "format": "sahara-r7-shadow-evaluation-v1",
+  "program_sha256": "06440fa3ec16f6d8b10fd46cb3dd3885727f6aa6c52d44b2a5b5e775464517ab",
+  "registration_sha256": "2a2f922f0af439b0d614c32bc42af1f3e4be66753001df454206cbe00dd1de3e"
+}

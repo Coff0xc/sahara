@@ -182,6 +182,9 @@ func (d Definition) Validate() error {
 		seen[link.From] = true
 	}
 	if d.Enterprise != nil {
+		if err := d.Enterprise.Input.validateSteps(d.Roles); err != nil {
+			return err
+		}
 		if domain, ok := FindDomain(d.Enterprise.Input.Template); ok && domain.Reviewer != "" && (d.ObjectKind != domain.Kind || d.ReceiptName != domain.Receipt) {
 			return invalid("enterprise", "object and receipt must match the review domain")
 		}

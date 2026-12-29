@@ -59,6 +59,7 @@ type Batch struct {
 }
 
 type Receipt struct {
+	Parent        string    `json:"supplements_batch_sha256,omitempty"`
 	Verification  string    `json:"verification,omitempty"`
 	Pruned        int       `json:"pruned"`
 	Version       int       `json:"schema_version"`
@@ -239,7 +240,7 @@ func open(ctx context.Context, dir string, write bool) (*sql.DB, error) {
 			_, err = tx.ExecContext(ctx, retirementSchema)
 			version = ledgerVersion
 		}
-		if err == nil && (version == Version || version == ledgerVersion) {
+		if err == nil && (version == Version || version == ledgerVersion || version == supplementVersion) {
 			var check string
 			if tx.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&check) != nil || check != "ok" {
 				err = ErrLedger
@@ -258,6 +259,14 @@ func open(ctx context.Context, dir string, write bool) (*sql.DB, error) {
 }
 
 func Import(ctx context.Context, dir, source, authorization string, input io.Reader, now time.Time) (Receipt, error) {
+	return acceptBatch(ctx, dir, source, authorization, input, now, false, false)
+}
+
+func Supplement(ctx context.Context, dir, source, authorization string, input io.Reader, now time.Time, preview bool) (Receipt, error) {
+	return acceptBatch(ctx, dir, source, authorization, input, now, true, preview)
+}
+
+func acceptBatch(ctx context.Context, dir, source, authorization string, input io.Reader, now time.Time, supplement, preview bool) (Receipt, error) {
 	b, err := Decode(input, source, authorization)
 	if err != nil {
 		return Receipt{}, err
@@ -269,7 +278,15 @@ func Import(ctx context.Context, dir, source, authorization string, input io.Rea
 	sum := sha256.Sum256(raw)
 	receipt := Receipt{Version: Version, Verification: "retained_digest_verified", Source: source, Authorization: authorization, First: b.First, Through: b.Through,
 		Accepted: len(b.Events), Missing: b.Through - b.First + 1 - int64(len(b.Events)), SHA256: hex.EncodeToString(sum[:]), AcceptedAt: now.UTC()}
-	db, err := open(ctx, dir, true)
+	if supplement {
+		if receipt.Missing != 0 || receipt.Accepted == 0 {
+			return Receipt{}, ErrInput
+		}
+		if exists, err := Exists(dir); err != nil || !exists {
+			return Receipt{}, ErrConflict
+		}
+	}
+	db, err := open(ctx, dir, !preview)
 	if err != nil {
 		return Receipt{}, err
 	}
@@ -283,7 +300,7 @@ func Import(ctx context.Context, dir, source, authorization string, input io.Rea
 	var bound string
 	err = tx.QueryRowContext(ctx, "SELECT authorization,cursor FROM sources WHERE id=?", source).Scan(&bound, &cursor)
 	if errors.Is(err, sql.ErrNoRows) {
-		if b.First != 1 {
+		if supplement || b.First != 1 {
 			return Receipt{}, ErrConflict
 		}
 		if _, err = tx.ExecContext(ctx, "INSERT INTO sources VALUES(?,?,0)", source, authorization); err != nil {
@@ -294,7 +311,49 @@ func Import(ctx context.Context, dir, source, authorization string, input io.Rea
 	} else if bound != authorization {
 		return Receipt{}, ErrConflict
 	}
-	if b.First <= cursor {
+	if supplement {
+		if b.Through > cursor {
+			return Receipt{}, ErrConflict
+		}
+		s := Source{ID: source, Authorization: authorization, Through: cursor, Protocols: map[string]int64{}, Outcomes: map[string]int64{}}
+		var history []Receipt
+		if err := reconcile(ctx, tx, &s, &history); err != nil {
+			return Receipt{}, err
+		}
+		for _, prior := range history {
+			if prior.Parent != "" && prior.SHA256 == receipt.SHA256 {
+				prior.Replay = true
+				return prior, nil
+			}
+			if prior.Parent == "" && b.First >= prior.First && b.Through <= prior.Through {
+				receipt.Parent = prior.SHA256
+			}
+		}
+		if receipt.Parent == "" {
+			return Receipt{}, ErrConflict
+		}
+		if preview {
+			retired, err := hasRetired(ctx, tx)
+			if err != nil {
+				return Receipt{}, ErrLedger
+			}
+			for _, e := range b.Events {
+				for _, table := range []string{"records", "retired_records"} {
+					if table == "retired_records" && !retired {
+						continue
+					}
+					var duplicate bool
+					if tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+table+" WHERE source=? AND (sequence=? OR id=?))", source, e.Sequence, e.ID).Scan(&duplicate) != nil {
+						return Receipt{}, ErrLedger
+					}
+					if duplicate {
+						return Receipt{}, ErrConflict
+					}
+				}
+			}
+			return receipt, nil
+		}
+	} else if b.First <= cursor {
 		var digest, timestamp string
 		if err := tx.QueryRowContext(ctx, "SELECT digest,accepted_at FROM batches WHERE source=? AND first_seq=?", source, b.First).Scan(&digest, &timestamp); err != nil || digest != receipt.SHA256 {
 			return Receipt{}, ErrConflict
@@ -304,7 +363,7 @@ func Import(ctx context.Context, dir, source, authorization string, input io.Rea
 			return Receipt{}, ErrLedger
 		}
 		receipt.Replay = true
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM retired_records WHERE source=? AND sequence BETWEEN ? AND ?", source, b.First, b.Through).Scan(&receipt.Pruned); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM retired_records WHERE "+receiptScope(ctx, tx, "retired_records", receipt), source, b.First, b.Through).Scan(&receipt.Pruned); err != nil {
 			return Receipt{}, ErrLedger
 		}
 		if receipt.Pruned > 0 {
@@ -320,7 +379,7 @@ func Import(ctx context.Context, dir, source, authorization string, input io.Rea
 		}
 		return receipt, nil
 	}
-	if b.First != cursor+1 {
+	if !supplement && b.First != cursor+1 {
 		return Receipt{}, ErrConflict
 	}
 	for _, e := range b.Events {
@@ -339,6 +398,17 @@ func Import(ctx context.Context, dir, source, authorization string, input io.Rea
 		if err != nil || n != 1 {
 			return Receipt{}, ErrConflict
 		}
+	}
+	if supplement {
+		if !hasSupplements(ctx, tx) {
+			if _, err := tx.ExecContext(ctx, supplementSchema); err != nil {
+				return Receipt{}, ErrLedger
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO supplements VALUES(?,?,?,?,?,?)", source, b.First, b.Through, receipt.Parent, receipt.SHA256, receipt.AcceptedAt.Format(time.RFC3339Nano)); err != nil || tx.Commit() != nil {
+			return Receipt{}, ErrLedger
+		}
+		return receipt, nil
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO batches VALUES(?,?,?,?,?,?)", source, b.First, b.Through, len(b.Events), receipt.SHA256, receipt.AcceptedAt.Format(time.RFC3339Nano)); err != nil {
 		return Receipt{}, ErrLedger
@@ -424,13 +494,20 @@ func reconcile(ctx context.Context, tx *sql.Tx, s *Source, receipts *[]Receipt) 
 	if err != nil {
 		return ErrLedger
 	}
+	if hasSupplements(ctx, tx) {
+		fills, err := supplements(ctx, tx, s)
+		if err != nil {
+			return err
+		}
+		own = append(own, fills...)
+	}
 	for _, r := range own {
 		b, err := batchRecords(ctx, tx, r)
 		if err != nil {
 			return err
 		}
 		if retired {
-			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM retired_records WHERE source=? AND sequence BETWEEN ? AND ?", s.ID, r.First, r.Through).Scan(&r.Pruned); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM retired_records WHERE "+receiptScope(ctx, tx, "retired_records", r), s.ID, r.First, r.Through).Scan(&r.Pruned); err != nil {
 				return ErrLedger
 			}
 		}
@@ -455,6 +532,9 @@ func reconcile(ctx context.Context, tx *sql.Tx, s *Source, receipts *[]Receipt) 
 		s.Retained += int64(len(b.Events))
 		s.Pruned += int64(r.Pruned)
 		s.Missing += r.Missing
+		if r.Parent != "" {
+			s.Missing -= int64(r.Accepted)
+		}
 		*receipts = append(*receipts, r)
 	}
 	var count int64
@@ -469,7 +549,7 @@ func reconcile(ctx context.Context, tx *sql.Tx, s *Source, receipts *[]Receipt) 
 
 func batchRecords(ctx context.Context, tx *sql.Tx, r Receipt) (Batch, error) {
 	b := Batch{Version: Version, Source: r.Source, Authorization: r.Authorization, First: r.First, Through: r.Through, Events: []Event{}}
-	rows, err := tx.QueryContext(ctx, "SELECT id,sequence,observed,protocol,outcome FROM records WHERE source=? AND sequence BETWEEN ? AND ? ORDER BY sequence", r.Source, r.First, r.Through)
+	rows, err := tx.QueryContext(ctx, "SELECT id,sequence,observed,protocol,outcome FROM records WHERE "+receiptScope(ctx, tx, "records", r)+" ORDER BY sequence", r.Source, r.First, r.Through)
 	if err != nil {
 		return Batch{}, ErrLedger
 	}

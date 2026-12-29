@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/terminal"
 )
 
 const maxRestartLimit = 5
@@ -229,7 +230,7 @@ func restartInputs(m siteManifest) (fixed []siteEntry, hot bool, host string) {
 		switch e.Name {
 		case "terminal/ssh_host_ed25519_key":
 			host = e.Hash
-		case "control/" + restartFile, "control/control-backup-rehearsal.json", "terminal/policy-cache.json", "sensor/policy-cache.json", "terminal/terminal-health.json":
+		case "control/" + restartFile, "control/control-backup-rehearsal.json", "terminal/policy-cache.json", "sensor/policy-cache.json", "terminal/terminal-health.json", "terminal/" + terminal.NodeBootFile:
 		default:
 			if strings.HasPrefix(e.Name, "control/service-accounts/") {
 				continue

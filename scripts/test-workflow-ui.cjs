@@ -5,14 +5,13 @@ const path = require('node:path');
 const {chromium} = require('playwright');
 
 const root = path.join(__dirname, '../internal/control/web');
-const assets = {
-  '/': ['index.html', 'text/html'],
-  '/assets/app.js': ['app.js', 'text/javascript'],
-  '/assets/aidecoy.js': ['aidecoy.js', 'text/javascript'],
-  '/assets/cases.js': ['cases.js', 'text/javascript'],
-  '/assets/workflow-timeline.js': ['workflow-timeline.js', 'text/javascript'],
-  '/assets/style.css': ['style.css', 'text/css'],
-};
+// Keep the isolated fixture on the same module graph as the embedded
+// console. Serve only flat JS and CSS references declared by this page.
+const assets = new Map([['/', ['index.html', 'text/html']]]);
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+for (const [, file, type] of html.matchAll(/(?:src|href)="\/assets\/([a-z0-9-]+\.(js|css))"/g)) {
+  assets.set('/assets/' + file, [file, type === 'js' ? 'text/javascript' : 'text/css']);
+}
 const now = 1780585200;
 const token = 'a'.repeat(48);
 const event = (event_id, session_id, protocol, stages, offset) => ({
@@ -44,7 +43,7 @@ function fixture() {
   const hooks = {wait: null, deny: false, sourceReads: 0, overviewThrottle: 0, overviewRequests: 0};
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
-    const file = assets[url.pathname];
+    const file = assets.get(url.pathname);
     if (file) {
       response.writeHead(200, {'Content-Type': file[1]});
       response.end(fs.readFileSync(path.join(root, file[0])));
@@ -110,6 +109,7 @@ function fixture() {
   return {server, hooks};
 }
 
+const pageErrors = [];
 const settings = [
   {name: 'desktop English', width: 1440, locale: 'en-GB', keyboard: false},
   {name: 'narrow Chinese', width: 390, locale: 'zh-CN', keyboard: false},
@@ -117,15 +117,31 @@ const settings = [
 ];
 const focusEvent = page => page.evaluate(() => document.activeElement.dataset.workflowEvent);
 const waitFor = async (page, selector) => page.locator(selector).first().waitFor({state: 'visible'});
-async function setup(browser, url, options, omitTimeline = false) {
+async function setup(browser, url, options, omitTimeline = false, operator = false) {
   const page = await browser.newPage({viewport: {width: options.width, height: 900}, locale: options.locale, timezoneId: 'Pacific/Auckland'});
+  page.on('pageerror', err => pageErrors.push(err.message));
   if (omitTimeline) await page.route('**/assets/workflow-timeline.js', route => route.fulfill({status: 429}));
   await page.goto(url);
-  await page.locator('#token').fill(token);
+  if (operator) {
+    await page.route('**/api/v1/operator/session', route => {
+      assert.equal(route.request().method(), 'POST');
+      return route.fulfill({json: {
+        token, idle_seconds: 600,
+        session: {account: {id: 'synthetic-admin', role: 'administrator'}, expires_at: new Date(Date.now() + 3600000).toISOString()},
+      }});
+    });
+    await page.locator('#token').fill('op1.' + token);
+    await page.locator('#operator-password').fill('synthetic-local-fixture');
+  } else await page.locator('#token').fill(token);
   await page.locator('#login-form button').click();
   await waitFor(page, '.nav-button[data-tab="workflow"]');
   assert.deepEqual(await page.locator('.nav-button').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
-    ['overview', 'alerts', 'sessions', 'workflow', 'aidecoy', 'nodes', 'scenarios', 'operations', 'policy', 'sources', 'agents', 'audit']);
+    ['enterprise', 'overview', 'alerts', 'event-search', 'aidecoy', 'external-observations', 'case-queue',
+      'sessions', 'workflow', 'evidence-access', 'swarm', 'automation', 'scenarios', 'operations',
+      'defense', 'ai-trials', 'nodes', 'agents', 'policy', 'sources', 'ops-report', 'queue-review',
+      'audit', 'operators', 'approvals']);
+  assert.deepEqual(await page.locator('.nav-button[hidden]').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
+    ['enterprise', 'evidence-access', 'approvals']);
   return page;
 }
 
@@ -294,10 +310,10 @@ async function privacy(browser, url, hooks) {
 }
 
 async function investigationCasePrivacy(browser, url) {
-  const page = await setup(browser, url, settings[1]);
+  const page = await setup(browser, url, settings[1], false, true);
   const anchor = '11111111-1111-4111-8111-111111111111';
   const caseID = '22222222-2222-4222-8222-222222222222';
-  const pendingCase = gate();
+  const pendingCase = gate(), pendingLogout = gate();
   try {
     await page.route('**/api/v1/sessions/receipt/analysis', route => route.fulfill({json: {
       session_id: 'receipt', related_sessions: [], workflow_tasks: [{
@@ -309,11 +325,11 @@ async function investigationCasePrivacy(browser, url) {
       assert.deepEqual(route.request().postDataJSON(), {event_id: anchor});
       return route.fulfill({json: {case_id: caseID}});
     });
-    await page.route(`**/api/v1/cases/${caseID}`, async route => {
+    await page.route(`**/api/v1/cases/${caseID}?findings=1`, async route => {
       await pendingCase.promise;
       return route.fulfill({json: {
-        case: {case_id: caseID, revision: 1},
-        facts: [{event_id: anchor, protocol: 'mcp', stages: ['receipt']}], reviews: [],
+        case: {case_id: caseID, anchor_event_id: anchor, revision: 1},
+        facts: [{event_id: anchor, session_id: 'receipt', sequence: 1, action: 'receipt', protocol: 'mcp', stages: ['receipt']}], reviews: [],
         verified_handoffs: [], gaps: [{code: 'handoff_origin_missing', event_id: anchor}],
         reviewed_related_facts: [], shadow_findings: [{result: 'insufficient_evidence', version: 'case-shadow-v1'}],
       }});
@@ -330,12 +346,12 @@ async function investigationCasePrivacy(browser, url) {
     const panel = page.locator('#case-panel');
     await waitFor(page, '#case-panel');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'case-heading');
-    const loaded = page.waitForResponse(`**/api/v1/cases/${caseID}`);
+    const loaded = page.waitForResponse(`**/api/v1/cases/${caseID}?findings=1`);
     pendingCase.release();
     await loaded;
     await page.getByText('案件修订 1').waitFor();
     await panel.getByText('证据缺口 · 1').click();
-    await panel.getByText('交接起点不可用', {exact: false}).waitFor();
+    await panel.getByText('交接起点不可用 · ' + anchor, {exact: true}).waitFor();
     assert.equal(await panel.evaluate(element => element.scrollWidth <= element.clientWidth), true);
     await page.locator('#workflow-language').selectOption('en');
     await panel.getByRole('heading', {name: 'Investigation case'}).waitFor();
@@ -356,15 +372,35 @@ async function investigationCasePrivacy(browser, url) {
     const request = page.waitForRequest(`**/api/v1/cases/${caseID}/export`);
     await panel.getByRole('button', {name: 'Download signed case'}).click();
     await request;
+    // Token-only logout reloads immediately, canceling outstanding requests.
+    // A named session clears its UI before waiting for the logout receipt.
+    // Deliver the entire pending export in that interval, before navigation.
+    await page.route('**/api/v1/operator/session', async route => {
+      assert.equal(route.request().method(), 'DELETE');
+      await pendingLogout.promise;
+      await route.fulfill({status: 204});
+    });
+    const deleting = page.waitForRequest('**/api/v1/operator/session');
     await page.locator('#logout').click();
+    await deleting;
+    await waitFor(page, '#login');
+    assert.equal(await panel.isVisible(), false);
     const responded = page.waitForResponse(`**/api/v1/cases/${caseID}/export`);
     pendingExport.release();
-    await responded;
+    const lateExport = await responded;
+    assert.equal(lateExport.status(), 200);
+    await lateExport.finished();
     await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
     assert.equal(await panel.locator('#case-content').textContent(), '');
     assert.equal(downloaded, false, 'logged-out UI downloaded a late signed case');
+    const reloaded = page.waitForEvent('load');
+    pendingLogout.release();
+    await reloaded;
+    await waitFor(page, '#login');
+    assert.equal(downloaded, false);
   } finally {
     pendingCase.release();
+    pendingLogout.release();
     await page.close();
   }
 }
@@ -409,6 +445,7 @@ async function main() {
     for (const setting of settings) results.push(await assess(browser, url, setting));
     await privacy(browser, url, hooks);
     await investigationCasePrivacy(browser, url);
+    assert.deepEqual(pageErrors, [], 'unexpected page errors, including when the timeline module is missing');
     const output = {browser: browser.version(), scripted: true, results, privacy: 'passed', caseWorkflow: 'passed'};
     process.stdout.write(JSON.stringify(output, null, 2) + '\n');
     if (process.env.WORKFLOW_UI_RESULT) fs.writeFileSync(process.env.WORKFLOW_UI_RESULT, JSON.stringify(output, null, 2) + '\n');

@@ -16,6 +16,48 @@ import runpy
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = runpy.run_path(str(ROOT / "scripts" / "package-source.py"))
 FIXED = {
+    "scripts/enterprise_regional_check.py", "scripts/test_enterprise_regional_check.py",
+    "scripts/verify_regional_receipts.py", "scripts/test_verify_regional_receipts.py",
+    "scripts/enterprise_guide_pack.py", "scripts/test_enterprise_guide_pack.py",
+    "eval/enterprise/fairness_audit.py", "eval/enterprise/fairness_audit_test.py",
+    "docs/enterprise-lab/regional-partitions.zh-CN.md", "docs/enterprise-lab/regional-chain.zh-CN.md",
+    "docs/enterprise-lab/wave4-comparison.json",
+    # Public lab instructions only. Never include a local database, private approval or raw field log.
+    *(f"docs/enterprise-lab/{name}" for name in (
+        "README.md", "admission.zh-CN.md", "ai-drafts.zh-CN.md",
+        "ai-remediation.zh-CN.md", "association.zh-CN.md", "authorization.zh-CN.md",
+        "calendar.zh-CN.md", "capability-study.zh-CN.md", "capability.zh-CN.md",
+        "capacity-tiers.zh-CN.md", "classification.zh-CN.md", "delivery.zh-CN.md",
+        "event-envelope.zh-CN.md", "failover.zh-CN.md", "fairness.zh-CN.md",
+        "field-gates.zh-CN.md", "field-release.zh-CN.md", "identity.zh-CN.md",
+        "inquiry.zh-CN.md", "lifecycle.zh-CN.md", "local-ranking.zh-CN.md",
+        "migration.zh-CN.md", "offline.zh-CN.md", "planner.zh-CN.md",
+        "process-api.zh-CN.md", "process-mixed.zh-CN.md", "r7-shadow.zh-CN.md",
+        "receiver-stages.zh-CN.md", "region.zh-CN.md", "regional-dr.zh-CN.md",
+        "regional-drill.zh-CN.md", "regional-integration.zh-CN.md", "regional-store.zh-CN.md",
+        "regression.zh-CN.md", "review-chain.zh-CN.md", "summary.zh-CN.md",
+        "value.zh-CN.md", "workflow-timeline.zh-CN.md", "workspace-entry.zh-CN.md",
+    )),
+    "docs/enterprise-lab/r7-shadow-results.json", "docs/enterprise-lab/baseline-map.json",
+    "eval/capacity/workflow_audit.py", "eval/capacity/workflow_audit_test.py", "eval/enterprise/value_audit_test.py",
+    "scripts/enterprise_baseline.py", "scripts/test_enterprise_baseline.py", "scripts/test_regional_postgres.py", "scripts/test_regional_postgres_test.py",
+    "scripts/test_regional_ha.py", "scripts/test_regional_ha_test.py", "scripts/verify_regional_ha.py",
+    "docs/enterprise-lab/regional-rehearsal-v2.ndjson", "docs/enterprise-lab/regional-rehearsal.ndjson",
+    "scripts/swarm-qa.py", "scripts/test-aidecoy-ui.cjs", "scripts/test-workflow-ui.cjs",
+    "scripts/accept-development.py", "internal/control/web/mark.svg", "internal/control/web/sahara.jpg",
+    "docs/AOF-Tracker-LICENSE.txt", "docs/ThreatDefence-LICENSE.txt",
+    "eval/recovery/site.py", "eval/recovery/reconcile.py", "eval/enterprise/value_audit.py",
+    "docs/enterprise-lab/r7-registration-wave3.json", "docs/enterprise-lab/r7-shadow-results-wave3.json",
+    "eval/enterprise/verify_shadow.py", "eval/enterprise/test_verify_shadow.py", "docs/enterprise-lab/r7-registration.json",
+    "eval/recovery/enterprise_dr.py", "eval/recovery/enterprise_dr_test.py",
+    "eval/recovery/enterprise_release.py", "eval/recovery/enterprise_release_test.py",
+    "eval/recovery/enterprise_gates.py", "eval/recovery/enterprise_gates_test.py",
+    "eval/recovery/enterprise_snapshot.py", "eval/recovery/enterprise_snapshot_test.py",
+    "eval/capacity/enterprise_reconcile.py", "eval/capacity/enterprise_reconcile_test.py",
+    "eval/capacity/enterprise_tiers.py", "eval/capacity/enterprise_tiers_test.py",
+    "eval/capacity/run-acceptance.py", "eval/capacity/summarize-acceptance.py", "eval/capacity/host_metrics.py",
+    "tests/test_capacity_runner.py", "tests/test_capacity_summary.py",
+    *(f"eval/enterprise/{mode}.synthetic.json" for mode in ("scope", "plan", "lifecycle", "region", "offline")),
     *SOURCE["CONSOLE_FILES"], *SOURCE["SHOWCASE_FILES"],
     "LICENSE", "NOTICE", "LEGAL.md", "SECURITY.md", "go.mod", "go.sum", "README.md", "README_ZH.md",
     "deploy/backup_support.py", "deploy/standalone.md", "scripts/build-release.py", "scripts/package-source.py",
@@ -50,7 +92,7 @@ PUBLIC_EXAMPLES = {
     "docs/status-template-v1": {"packing.example.json", "schema.json"},
     "docs/status-template-v2": {"README.zh-CN.md", "editor.html", "packing-line.example.json", "print-queue.example.json", "schema.json"},
 }
-EVAL_GO = {"agent-lab", "capacity", "corpus-hash", "credential-chain-demo", "guestcheck", "mcp-recovery",
+EVAL_GO = {"enterprise", "agent-lab", "capacity", "corpus-hash", "credential-chain-demo", "guestcheck", "mcp-recovery",
            "migration-rehearsal", "recovery", "scenario-01", "score", "study"}
 MAX_FILE = 16 << 20
 MAX_TREE = 128 << 20
@@ -73,6 +115,8 @@ def allowed(name: str) -> bool:
     if name.startswith("eval/") and len(path.parts) == 3 and path.suffix == ".go":
         return path.parts[1] in EVAL_GO
     if name.startswith("internal/"):
+        if re.fullmatch(r"internal/control/web/skills/[a-z-]+/SKILL\.md", name):
+            return True
         if path.parent.as_posix() in {"internal/app/wizardweb", "internal/control/web", "internal/access/web"}:
             return path.suffix in {".js", ".css", ".html"} or path.name == "browser.py"
         if path.parent.as_posix() in {"internal/control/testdata", "internal/lureproto/testdata",
