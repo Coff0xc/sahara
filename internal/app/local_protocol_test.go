@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net"
@@ -12,7 +13,7 @@ import (
 )
 
 func TestLocalProtocolCLI(t *testing.T) {
-	for _, role := range []string{"local-dns", "local-postgres"} {
+	for _, role := range []string{"local-dns", "local-postgres", "local-modbus", "local-mqtt"} {
 		t.Run(role, func(t *testing.T) {
 			var port int
 			if role == "local-dns" {
@@ -49,6 +50,12 @@ func TestLocalProtocolCLI(t *testing.T) {
 				} else {
 					conn, err := (&net.Dialer{}).DialContext(attempt, "tcp4", address)
 					if err == nil {
+						switch role {
+						case "local-modbus":
+							checkLocalCLIReply(t, conn, []byte{0, 1, 0, 0, 0, 6, 1, 4, 0, 0, 0, 1}, []byte{0, 1, 0, 0, 0, 5, 1, 4, 2, 0, 236})
+						case "local-mqtt":
+							checkLocalCLIReply(t, conn, []byte("\x10\x10\x00\x04MQTT\x04\x02\x00\x3c\x00\x04demo"), []byte{0x20, 2, 0, 0})
+						}
 						_ = conn.Close()
 						reachable = true
 					}
@@ -72,5 +79,32 @@ func TestLocalProtocolCLI(t *testing.T) {
 				t.Fatal("CLI did not stop local fixture")
 			}
 		})
+	}
+}
+
+func checkLocalCLIReply(t *testing.T, conn net.Conn, request, want []byte) {
+	t.Helper()
+	if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write(request); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, len(want))
+	if _, err := io.ReadFull(conn, got); err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("unexpected local protocol response %x, want %x, err %v", got, want, err)
+	}
+}
+
+func TestIndustrialCLIRejectsNetworkOptions(t *testing.T) {
+	for _, role := range []string{"local-modbus", "local-mqtt"} {
+		for _, opts := range [][]string{{"--host", "127.0.0.1"}, {"--port", "0"}, {"--port", "65536"}, {"unexpected"}} {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			err := Run(ctx, append([]string{"serve", role}, opts...), io.Discard, io.Discard)
+			cancel()
+			if err == nil {
+				t.Fatalf("unexpectedly accepted %s %v", role, opts)
+			}
+		}
 	}
 }

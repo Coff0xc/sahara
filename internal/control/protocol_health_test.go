@@ -121,9 +121,14 @@ func TestProtocolHealthRegisteredLoopback(t *testing.T) {
 		if capabilities[capability.Protocol] || len(capability.Versions) == 0 || len(capability.Config) == 0 || len(capability.Operations) == 0 || len(capability.Clients) == 0 || capability.Observation == "" || capability.Boundary == "" || capability.Source == "" {
 			t.Fatalf("incomplete protocol capability: %s", capability.Protocol)
 		}
+		if capability.Protocol == "modbus" || capability.Protocol == "mqtt" {
+			if capability.Source != "standalone:"+capability.Protocol || len(capability.Config) != 1 || !strings.HasPrefix(capability.Config[0], "serve local-"+capability.Protocol+" --port ") {
+				t.Fatalf("expected standalone local capability: %s", capability.Protocol)
+			}
+		}
 		capabilities[capability.Protocol] = true
 	}
-	for _, protocol := range []string{"http", "ssh", "mcp", "redis", "mysql", "ftp", "smtp", "status", "telnet", "file-model", "cloud-model", "dns", "postgresql"} {
+	for _, protocol := range []string{"http", "ssh", "mcp", "redis", "mysql", "ftp", "smtp", "status", "telnet", "file-model", "cloud-model", "dns", "postgresql", "modbus", "mqtt"} {
 		if !capabilities[protocol] {
 			t.Fatalf("missing protocol capability: %s", protocol)
 		}

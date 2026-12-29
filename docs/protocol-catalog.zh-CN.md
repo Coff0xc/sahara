@@ -21,10 +21,12 @@ HTTP 采集器附带六项合成本机只读模型，用于检查正常 HTTP 客
 
 ## 独立本机协议模型
 
-两个独立命令运行时只绑定 IPv4 回环地址 `127.0.0.1`，使用固定合成数据，不需要站点配置、中心连接或数据库文件。终端按 Ctrl+C 停止服务。
+四个独立命令运行时只绑定 IPv4 回环地址 `127.0.0.1`，使用固定合成数据，不需要站点配置、中心连接或数据库文件。终端按 Ctrl+C 停止服务。
 
 - `sahara serve local-dns --port 15353`。使用支持自定义端口的 DNS 客户端查询 `inventory.sahara.test.` 的 A 记录，将得到文档保留地址 `192.0.2.10`。其他名称返回否定结果。UDP 服务不递归、不转发，也不查询系统解析器。
 - `sahara serve local-postgres --port 15432`。使用 PostgreSQL 3.0 简单查询客户端连接 `127.0.0.1:15432`，数据库和用户名为 `demo`，本机模型不要求密码，关闭客户端 TLS。仅提供 `SELECT service, status FROM demo_inventory`，返回两行固定文本。每次会话最长五秒，最多八次查询，其余简单查询得到固定错误，其余协议操作结束连接。
+- `sahara serve local-modbus --port 1502` 只读四个 Modbus/TCP 输入寄存器。
+- `sahara serve local-mqtt --port 11883` 仅在订阅固定主题后提供一条 MQTT 3.1.1 快照。两项服务的对应读数和协议限制见[工业遥测仿真](industrial-local.zh-CN.md)。
 
 这些服务没有节点心跳，目录中的状态需在启动服务的本机核对。它们不会存储请求、收集密码或执行 SQL，不访问宿主数据库与网络服务。
 

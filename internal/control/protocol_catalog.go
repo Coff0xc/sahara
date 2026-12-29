@@ -86,5 +86,13 @@ func currentProtocolCatalog() protocolCatalog {
 			[]string{"fixed demo catalog", "text result set", "normal query rejection"},
 			[]string{"lib/pq v1.12.3 (optional): TestPostgresNormalClient"},
 			"Loopback-only fixed user and catalog; no passwords, TLS, prepared statements, arbitrary SQL or real database", "Managed query completions and rejections; standalone unreported", "model:postgresql"},
+		{"modbus", []string{"Modbus/TCP"}, []string{"serve local-modbus --port 1502"},
+			[]string{"unit 1", "read input registers 0 to 3 (FC04)"},
+			[]string{"Go TCP: TestModbusLocalRead"},
+			"Loopback-only synthetic registers, no writes or field device access", "Standalone local process, no heartbeat", "standalone:modbus"},
+		{"mqtt", []string{"MQTT 3.1.1"}, []string{"serve local-mqtt --port 11883"},
+			[]string{"clean session", "subscribe to demo/plant/line1/telemetry", "one QoS 0 snapshot", "ping"},
+			[]string{"Go TCP: TestMQTTLocalSubscription"},
+			"Loopback-only synthetic telemetry, no client publishing, credentials or forwarding", "Standalone local process, no heartbeat", "standalone:mqtt"},
 	}}
 }
