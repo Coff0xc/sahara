@@ -1,0 +1,130 @@
+{
+  "format": "sahara-lifecycle-replay-v1",
+  "goal": "business",
+  "placement": {
+    "request": {
+      "format": "sahara-placement-v1",
+      "source": "synthetic",
+      "tenant_id": "lab-only",
+      "region_id": "apac",
+      "site_id": "site-1",
+      "owner_region": "apac",
+      "directory_revision": 1,
+      "plan_revision": 2,
+      "profile": {
+        "revision": 1,
+        "approval_ref": "lab-profile",
+        "valid_from": "2020-01-01T00:00:00Z",
+        "expires_at": "2037-01-01T00:00:00Z",
+        "minimum_cpus": 1,
+        "minimum_free_mib": 64,
+        "positions": [
+          {
+            "zone_id": "dmz",
+            "position_id": "mock-1",
+            "approval_ref": "lab-only",
+            "node_id": "node-1",
+            "generation": 1,
+            "slots": 4,
+            "services": [
+              "vpn"
+            ],
+            "capabilities": [
+              "vpn"
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "asset_id": "demo-vpn",
+          "zone_id": "dmz",
+          "service": "vpn"
+        }
+      ],
+      "withdraw": []
+    },
+    "directory": {
+      "tenant_id": "lab-only",
+      "region_id": "apac",
+      "site_id": "site-1",
+      "owner_region": "apac",
+      "revision": 1,
+      "plan_revision": 2,
+      "nodes": [
+        {
+          "node_id": "node-1",
+          "generation": 1,
+          "zone_id": "dmz",
+          "key": "lab-only/site-1/node-1/1",
+          "revoked": false,
+          "instances": []
+        }
+      ]
+    }
+  },
+  "target": {
+    "position_id": "mock-1",
+    "instance_id": "lab-only/site-1/node-1/1/vpn",
+    "plan_sha256": "c39b6ab5252234f71109d04eca13914b7162ec046f64b51719468ae5c06adf7d",
+    "batch_id": "11bed435bc7fbac99595922862177421",
+    "batch_sha256": "1706ea57fb658307dafd5b8360fb4335b810e5a2c4bf96ad6c0ed1f1625d5a26",
+    "bundle_sha256": "46f0ace27f10892f689b2bc39eb089b5ce13190b0fd6ed2e6f16236f3d4b9744"
+  },
+  "registration": {
+    "batch_id": "11bed435bc7fbac99595922862177421",
+    "digest": "1706ea57fb658307dafd5b8360fb4335b810e5a2c4bf96ad6c0ed1f1625d5a26",
+    "state": "active",
+    "nodes": [
+      {
+        "id": "node-1",
+        "version": 1,
+        "state": "active"
+      }
+    ],
+    "created": 1609459200,
+    "expires": 1609462800
+  },
+  "materials": {
+    "position_ready_at": 1609459230,
+    "materials_ready_at": 1609459260,
+    "registered_at": 1609459245,
+    "bundle_sha256": "46f0ace27f10892f689b2bc39eb089b5ce13190b0fd6ed2e6f16236f3d4b9744",
+    "available_cpus": 2,
+    "free_mib": 1024
+  },
+  "receipts": [
+    {
+      "operation_id": "sample-1",
+      "stage": "installed",
+      "at": 1609459320,
+      "outcome": "passed",
+      "target_sha256": "6d1e723d3316c8960701a8379dc6f59959bab26ce373b6c6cb83e8b37aaad370",
+      "evidence_sha256": "89f94368cee64361c7d0fdfc0f2cf31b5b5c960578c2dc4aefd3482bd3eb77d8"
+    },
+    {
+      "operation_id": "sample-2",
+      "stage": "loaded",
+      "at": 1609459380,
+      "outcome": "passed",
+      "target_sha256": "6d1e723d3316c8960701a8379dc6f59959bab26ce373b6c6cb83e8b37aaad370",
+      "evidence_sha256": "8b35ba4a7a2f0a8590279c00ac1981e5eef2cbf97010f7e7de8b69e1700b3520"
+    },
+    {
+      "operation_id": "sample-3",
+      "stage": "loopback_checked",
+      "at": 1609459440,
+      "outcome": "passed",
+      "target_sha256": "6d1e723d3316c8960701a8379dc6f59959bab26ce373b6c6cb83e8b37aaad370",
+      "evidence_sha256": "2cd4831a1105bdfe355c1b380510f5983119ba7eea7c5b50d715db014864d486"
+    },
+    {
+      "operation_id": "sample-4",
+      "stage": "business_checked",
+      "at": 1609459500,
+      "outcome": "passed",
+      "target_sha256": "6d1e723d3316c8960701a8379dc6f59959bab26ce373b6c6cb83e8b37aaad370",
+      "evidence_sha256": "cf53264bd7f8c8958be6964c2f7ef87fa902e05b5c7f231b205cc7dad980dddf"
+    }
+  ]
+}

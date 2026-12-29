@@ -1,0 +1,860 @@
+{
+  "format": "sahara-m0-checks-v1",
+  "profile": "Windows amd64 · Go 1.27.5 · isolated · M0 before M1",
+  "source_sha256": "286a19df5be69dfb45d36f620de263d47a464287305320957af2594104152f02",
+  "notes": [
+    "package and test counts are separate",
+    "test counts are top-level only, skipped subtests are listed separately below",
+    "CI across platforms and Go race detector not verified"
+  ],
+  "checks": [
+    "format clean 0 files=0",
+    "tidy clean 0",
+    "vet clean 0",
+    "clean-unit 0 2026-12-29T15:25:50.3516847+08:00",
+    "clean-cover 0 2026-12-29T15:32:20.1914562+08:00",
+    "QA generate 0",
+    "format generated 0 files=0",
+    "tidy generated 0",
+    "vet generated 0",
+    "generated-unit 0 2026-12-29T15:38:36.8708713+08:00",
+    "generated-cover 0 2026-12-29T15:44:50.8137304+08:00",
+    "association 0"
+  ],
+  "suites": {
+    "clean-unit": {
+      "pkg_skip": 10,
+      "test_pass": 1418,
+      "pkg_pass": 84,
+      "test_skip": 62,
+      "test_fail": 0,
+      "exit_code": 0,
+      "log_sha256": "c1e39639295f6486529c76ef660ed99d375be4716eb1fbe801e7b071506c09e1"
+    },
+    "clean-cover": {
+      "test_pass": 1418,
+      "pkg_pass": 94,
+      "test_skip": 62,
+      "test_fail": 0,
+      "exit_code": 0,
+      "log_sha256": "d46b8c513f93961b2614b21f956f0344a890dcc4806868baa955db46116ec45e",
+      "statements": 68993,
+      "covered": 50242,
+      "coverprofile_sha256": "686ae45352a39f4cd0abc61b6e0846700c2cd93c6ea39af08584548abd8fc4cb"
+    },
+    "generated-unit": {
+      "pkg_skip": 10,
+      "test_pass": 1418,
+      "pkg_pass": 84,
+      "test_skip": 62,
+      "test_fail": 0,
+      "exit_code": 0,
+      "log_sha256": "462c67dc5cd12100a23274c58ba7dbafc9e99bfe64abdb424f006248a21e2c39"
+    },
+    "generated-cover": {
+      "test_pass": 1418,
+      "pkg_pass": 94,
+      "test_skip": 62,
+      "test_fail": 0,
+      "exit_code": 0,
+      "log_sha256": "9c5ddf37467dac3dfc7fe9609ec481fcf7ed53edfb6722c32967cd139c3ea3f6",
+      "statements": 68993,
+      "covered": 50242,
+      "coverprofile_sha256": "4992b0ee41ea0a8361dc44eafc7e66783998d421ec096a52c37742bc0e4ccb59"
+    }
+  },
+  "skips": [
+    {
+      "package": "internal/access",
+      "test": "TestEntryLanguageBrowser",
+      "reason": "language_test.go:32: set SAHARA_UI_PYTHON to run Chrome checks",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/analytics",
+      "test": "TestAnalyticsIntakeRefusals/segment_changed_after_open/changed_permissions",
+      "reason": "refusal_test.go:93: POSIX permission change case",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestBackupWizardWindowsConsole",
+      "reason": "backup_wizard_windows_test.go:53: set SAHARA_BACKUP_WIZARD_CONSOLE=1 to run isolated ConPTY automation",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestBehaviorReportBrowser",
+      "reason": "behavior_study_test.go:236: set SAHARA_UI_PYTHON for offline browser tests",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestCaseComparePage",
+      "reason": "case_compare_page_test.go:15: set SAHARA_UI_PYTHON to run the offline comparison browser check",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestControlUpgradePreviewBinary",
+      "reason": "control_upgrade_test.go:191: optional pinned schema 22 preview",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestControlWriterLegacyPrograms",
+      "reason": "control_writer_test.go:498: optional pinned historical programs",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestDirectoryReviewExecutable",
+      "reason": "directory_review_test.go:253: set SAHARA_DIRECTORY_REVIEW_EXECUTABLE=1 to build an isolated test candidate",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestManagedSiteOutageAcceptance",
+      "reason": "site_outage_test.go:251: explicit private local drill only: SAHARA_MANAGED_BINARY, SHA256, OUTAGE_SECONDS and REPORT",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestPersonalBrowser",
+      "reason": "personal_test.go:136: set SAHARA_UI_PYTHON to test the personal setup flow",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestPersonalInvestigationBrowser",
+      "reason": "personal_investigation_test.go:43: set SAHARA_UI_PYTHON to run the isolated personal investigation",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestQuarantineReportBrowser",
+      "reason": "quarantine_test.go:239: set SAHARA_UI_PYTHON for offline report browser checks",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestScenarioEditorBrowser",
+      "reason": "scenario_editor_test.go:69: set SAHARA_UI_PYTHON for offline scenario editor browser checks",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestSiteUpgradePreviewBinary",
+      "reason": "site_upgrade_test.go:176: optional pinned schema 22 preview",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestSitesHistoryPage",
+      "reason": "sites_history_test.go:610: set SAHARA_UI_PYTHON for offline browser verification",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestSitesStatusPage",
+      "reason": "sites_status_test.go:439: set SAHARA_UI_PYTHON for offline browser verification",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestSplitColdRecoveryAcceptance",
+      "reason": "split_outage_test.go:192: explicit private local drill only: SAHARA_SPLIT_COLD_BINARY, SHA256, OUTAGE_SECONDS and REPORT",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestSplitSiteOutageAcceptance",
+      "reason": "split_outage_test.go:192: explicit private local drill only: SAHARA_SPLIT_BINARY, SHA256, OUTAGE_SECONDS and REPORT",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestStatusTemplateEditorBrowser",
+      "reason": "status_editor_test.go:161: set SAHARA_UI_PYTHON for offline editor browser checks",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestSupportReportBrowser",
+      "reason": "support_report_browser_test.go:118: set SAHARA_UI_PYTHON for offline report browser checks",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestUpgradeWizardWindowsConsole",
+      "reason": "upgrade_wizard_windows_test.go:21: set SAHARA_UPGRADE_WIZARD_CONSOLE=1 with a pinned schema 22 program for private ConPTY",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestWizardBrowser",
+      "reason": "wizard_test.go:272: set SAHARA_UI_PYTHON for Playwright browser tests",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestWizardInstallBrowser",
+      "reason": "wizard_install_browser_test.go:24: set SAHARA_UI_PYTHON for the private executable and Chrome fixture",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/app",
+      "test": "TestWizardSensorHTTPSBrowser",
+      "reason": "setup_sensor_https_wizard_test.go:102: set SAHARA_UI_PYTHON for Playwright browser tests",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestAITrialConsole",
+      "reason": "ai_trials_browser_test.go:14: set SAHARA_UI_PYTHON to exercise the trial console",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestAssistantBrowser",
+      "reason": "assistant_browser_test.go:13: set SAHARA_UI_PYTHON to check the local assistant",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestAutomationBrowser",
+      "reason": "automation_browser_test.go:86: set SAHARA_UI_PYTHON to exercise the review worker in the browser",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestCaseQueueBrowser",
+      "reason": "case_assignments_test.go:184: set SAHARA_UI_PYTHON for Playwright",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestConsoleViews",
+      "reason": "console_views_test.go:14: set SAHARA_UI_PYTHON to check the responsive console",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestDiscoveryPublic",
+      "reason": "discovery_test.go:17: public discovery is opt-in",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestDutyAndPairedReviewBrowser",
+      "reason": "automation_browser_test.go:23: requires Chrome",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestEventSearchAndCaseGraphBrowser",
+      "reason": "event_search_test.go:113: set SAHARA_UI_PYTHON for Playwright",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestEvidenceApprovalConsole",
+      "reason": "evidence_approval_test.go:163: set SAHARA_UI_PYTHON to run the evidence console browser test",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestExternalObservationsConsole",
+      "reason": "external_observations_browser_test.go:12: set SAHARA_UI_PYTHON to exercise the observation console",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestFactBenchmarkBrowser",
+      "reason": "fact_benchmark_browser_test.go:15: set SAHARA_UI_PYTHON for the local benchmark console",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestFactReviewBrowser",
+      "reason": "fact_review_test.go:75: requires local browser",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestFindingsBrowser",
+      "reason": "findings_test.go:485: set SAHARA_UI_PYTHON for interactive findings",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestFleetConsole",
+      "reason": "fleet_test.go:115: set SAHARA_UI_PYTHON for embedded console checks",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestHealthConsole",
+      "reason": "health_console_test.go:20: set SAHARA_UI_PYTHON to run the local console browser test",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestIndicatorPublicSources",
+      "reason": "indicator_library_test.go:25: requires access to public GitHub rule sources",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestLearningBrowser",
+      "reason": "automation_browser_test.go:228: set SAHARA_UI_PYTHON to test learned sequences",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestNotificationPolicyBrowser",
+      "reason": "notification_policy_test.go:97: set SAHARA_UI_PYTHON for Playwright",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestOIDCConsole",
+      "reason": "operator_oidc_test.go:317: set SAHARA_UI_PYTHON for isolated browser test",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestOfflineSourceConsole",
+      "reason": "source_context_test.go:172: set SAHARA_UI_PYTHON for local browser integration",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestOperatorConsole",
+      "reason": "operator_auth_test.go:182: set SAHARA_UI_PYTHON to run the local console browser test",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestOpsReportCalendarConsole",
+      "reason": "ops_report_calendar_test.go:142: set SAHARA_UI_PYTHON to test the calendar console",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestOpsReportConsole",
+      "reason": "ops_report_test.go:65: set SAHARA_UI_PYTHON to test local report console",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestOrganizationLoginBrowser",
+      "reason": "operator_policy_test.go:349: set SAHARA_UI_PYTHON for synthetic organization login",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestQueueReviewBrowser",
+      "reason": "queue_review_test.go:134: set SAHARA_UI_PYTHON for queue review browser checks",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestScenarioManagementBrowser",
+      "reason": "scenario_catalog_test.go:131: set SAHARA_UI_PYTHON for Playwright",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestScenarioReviewBrowser",
+      "reason": "scenario_review_test.go:303: set SAHARA_UI_PYTHON for Playwright",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestSessionTriageBrowser",
+      "reason": "triage_test.go:13: set SAHARA_UI_PYTHON to check session review",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestSwarmBrowser",
+      "reason": "swarm_browser_test.go:16: set SAHARA_UI_PYTHON to check the swarm console",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestTelemetryTrustBrowser",
+      "reason": "telemetry_signed_test.go:191: set SAHARA_UI_PYTHON for telemetry UI",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestTerminalReplayConsole",
+      "reason": "terminal_replay_test.go:106: set SAHARA_UI_PYTHON to test terminal replay in Chromium",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/control",
+      "test": "TestTrainingBrowser",
+      "reason": "training_test.go:87: set SAHARA_UI_PYTHON for the training exercise",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/decoyjournal",
+      "test": "TestAIDecoyOfficialTextSDK/node",
+      "reason": "text_test.go:153: set PUBLICAI_NODE_MODULES to the installed local SDK directory",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/localproto",
+      "test": "TestPostgresNormalClient",
+      "reason": "localproto_test.go:43: set SAHARA_TEST_LOCAL_POSTGRES=1 with the pinned offline client dependency",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/lureproto",
+      "test": "TestLowInteractionClients",
+      "reason": "clients_test.go:23: set SAHARA_TEST_LURE_CLIENTS=1 to run optional driver tests",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/lureproto",
+      "test": "TestStatusV2RealClients",
+      "reason": "status_test.go:360: set SAHARA_TEST_TELNET_CLIENTS=1 with curl Telnet and Python 3.12",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/lureproto",
+      "test": "TestTelnetRealClients",
+      "reason": "status_test.go:356: set SAHARA_TEST_TELNET_CLIENTS=1 with curl Telnet and Python 3.12",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/publicai",
+      "test": "TestOfficialSDKCompatibility/Node",
+      "reason": "sdk_compat_test.go:79: node openai SDK unavailable; install with npm install openai or set PUBLICAI_NODE_MODULES",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/publicai",
+      "test": "TestOllamaOfficialClients/Node",
+      "reason": "ollama_test.go:385: set OLLAMA_NODE_MODULES to official ollama package parent",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/publicai",
+      "test": "TestOllamaOfficialClients/Python",
+      "reason": "ollama_test.go:357: install ollama or set OLLAMA_PYTHONPATH",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/sourcecontext",
+      "test": "TestOfflineReferenceFinalFileCheck/changed_permissions",
+      "reason": "local_test.go:195: POSIX permission change case",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/store",
+      "test": "TestControlSchemaDowngradeMatrix",
+      "reason": "downgrade_matrix_test.go:31: opt in with SAHARA_TEST_SCHEMA_MATRIX=1 and pinned test binaries",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/store",
+      "test": "TestSourceRulesLegacyReleaseRefusesKeyringSchema",
+      "reason": "source_rules_test.go:384: set SAHARA_LEGACY_BINARY to a schema-7 release executable for rollback verification",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    },
+    {
+      "package": "internal/terminal",
+      "test": "TestSSHParamikoLoopback",
+      "reason": "ssh_client_test.go:40: set SAHARA_TEST_SSH_CLIENTS=1 to run the isolated Paramiko interoperability check",
+      "suites": [
+        "clean-unit",
+        "clean-cover",
+        "generated-unit",
+        "generated-cover"
+      ]
+    }
+  ],
+  "association": {
+    "build": {
+      "binary_sha256": "acdb8475b64a80bde60722bd00b377e9da2ca6716e3d42ba66addeb59f7fadc8",
+      "go": "go1.27.5",
+      "platform": "windows/amd64"
+    },
+    "input_sha256": "39e5ed7ca8d3d160c2cbf0550e2beed2ee6f92c1b83b45e815f41e37d2137cdc",
+    "rounds": 30,
+    "scope": "synthetic_offline_only",
+    "source": {
+      "applicable": 24,
+      "correct_links": 6,
+      "correct_separation": 4,
+      "wrong_links": 5,
+      "missed_links": 5,
+      "unknown": 4,
+      "unknown_positive": 4,
+      "failed": 0,
+      "not_applicable": 2,
+      "correct_fraction": 0.4166666666666667,
+      "median_batch_ns": 565,
+      "p95_batch_ns": 625,
+      "timed_sweeps": 232576
+    },
+    "truth_sha256": "2460bc99943257aabc5a11dfaa569c9971b65bc8e3ecd6713d6f6bbe161070b4",
+    "version": "association-v1",
+    "workflow": {
+      "applicable": 24,
+      "correct_links": 10,
+      "correct_separation": 8,
+      "wrong_links": 0,
+      "missed_links": 0,
+      "unknown": 6,
+      "unknown_positive": 5,
+      "failed": 0,
+      "not_applicable": 2,
+      "correct_fraction": 0.75,
+      "median_batch_ns": 76903,
+      "p95_batch_ns": 100015,
+      "timed_sweeps": 1664
+    },
+    "workflow_version": "workflow-evidence-v2"
+  },
+  "association_log_sha256": "6688f47bec9c761e35f4aed59095b71e249b29f94dd737b2c77af943377ffc5b"
+}

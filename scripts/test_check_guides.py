@@ -53,6 +53,21 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(8, check.counts["local_links"])
         self.assertEqual(2, check.counts["external_skipped"])
 
+    def test_standalone_anchors_are_case_sensitive_and_do_not_change_slugs(self):
+        body = """<a id="Start"></a>
+  <a name='next-step'></a>
+<a id="title"></a>
+# Title
+[one](#Start) [two](#next-step) [three](#title)
+"""
+        self.assertEqual([], self.document(body).issues)
+        for fragment in ("start", "title-1"):
+            self.assertEqual(1, len(self.document(body + f"[bad](#{fragment})").issues))
+        for example in ('`<a id="fake"></a>`', '    <a id="fake"></a>', '<a id="fake">',
+                        '~~~html\n<a id="fake"></a>\n~~~', '<!--\n<a id="fake"></a>\n-->'):
+            with self.subTest(example=example):
+                self.assertEqual(1, len(self.document(example + "\n[bad](#fake)").issues))
+
     def test_missing_and_unsafe_destinations(self):
         for target in ("", "<>", "#", "#nowhere", "?q=test", "docs/MISSING.md", "Docs/one.md",
                        "main.go/", "main.go#L0", "main.go#L3", "main.go#L2-L1", "docs/one.md#unknown",

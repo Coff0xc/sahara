@@ -283,6 +283,9 @@ class PackageSourceTests(unittest.TestCase):
             "eval/clientcheck/session.jsonl", "eval/clientcheck/local.directory.json",
             "eval/guestcheck/results/guest.log", "eval/guestcheck/drill.json",
             "eval/capacity/run-01/status.json", "eval/capacity/participant.directory.json",
+            "eval/enterprise/unreviewed.go", "eval/enterprise/customer.synthetic.json",
+            "eval/enterprise/archive/plan.go", "eval/enterprise/predictions.ndjson",
+            "eval/recovery/enterprise_site.json", "eval/recovery/enterprise_debug.py",
             "tests/actual-report.json",
         }
         for name in accepted | excluded:
@@ -292,6 +295,12 @@ class PackageSourceTests(unittest.TestCase):
         with tarfile.open(self.output) as archive:
             inventory = {name for name in archive.getnames() if name.startswith(("eval/", "tests/"))}
             self.assertEqual(inventory, accepted)
+            self.assertLessEqual({
+                "eval/enterprise/admission.go", "eval/enterprise/regression.go", "eval/enterprise/remediation.go",
+                "eval/enterprise/receiver_stages.go", "eval/enterprise/verify_shadow.py",
+                "eval/capacity/enterprise_tiers.py", "eval/capacity/workflow_fixed_test.go",
+                "eval/capacity/workflow_peak_windows_test.go",
+            }, inventory)
 
     def release_sources(self):
         for name in packager.REQUIRED_RELEASE_FILES:
@@ -322,6 +331,10 @@ class PackageSourceTests(unittest.TestCase):
             self.assertNotIn("docs/evidence/operations.json", names)
             for name in ("LEGAL.md", "SECURITY.md", "docs/status-template-v2/editor.html",
                          *packager.SWARM_EXAMPLES, *packager.SWARM_RESULTS,
+                         "docs/enterprise-honeynet-worklist.json",
+                         "docs/enterprise-lab/r7-registration.json", "docs/enterprise-lab/regional-rehearsal.ndjson",
+                         "docs/enterprise-lab/verify_delivery.py", "docs/enterprise-lab/review-samples.json",
+                         "eval/recovery/enterprise_dr.py", "eval/recovery/enterprise_gates.py",
                          *(f"docs/{n}.zh-CN.md" for n in packager.SWARM_GUIDES),
                          "internal/app/wizardweb/install.html", "internal/app/wizardweb/install_browser.py",
                          "docs/wizard-install.zh-CN.md",
@@ -344,7 +357,8 @@ class PackageSourceTests(unittest.TestCase):
         for name in ("docs/scenarios/editor.html", "docs/scenarios/README.zh-CN.md",
                      "docs/status-template-v2/editor.html", "docs/setup.zh-CN.md",
                      "docs/site-upgrade.zh-CN.md", "docs/offline-updates.zh-CN.md",
-                     "docs/status-template-v2/print-queue.example.json"):
+                     "docs/status-template-v2/print-queue.example.json", "docs/enterprise-lab/regional-rehearsal.ndjson",
+                     "eval/enterprise/admission.go"):
             with self.subTest(name=name):
                 self.git("rm", "--cached", "--", name)
                 with self.assertRaisesRegex(packager.PackageError, "Missing release documentation"):
@@ -387,6 +401,9 @@ class PackageSourceTests(unittest.TestCase):
     def test_unreviewed_local_documents_and_runtime_data_cannot_ship(self):
         for name in (
             "docs/status-template-v2/another.example.json", "docs/status-template-v2/editor.old.html",
+            "docs/enterprise-lab/regional-private.ndjson", "docs/enterprise-lab/experimental.py",
+            "docs/enterprise-lab/local/checks.json", "docs/enterprise-lab/customer-comparison.json",
+            "docs/enterprise-honeynet-worklist.local.json",
             "docs/handoff-v1/receipt.json", "docs/scenarios/site.json", "docs/vps-access.md.bak",
             "docs/vps-access.md", "docs/VPS-access.md", "docs/.local/operator.md",
             "docs/agent-pilot/my-report.pdf", "docs/screenshots/staff.png",

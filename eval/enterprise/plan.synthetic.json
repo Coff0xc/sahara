@@ -1,0 +1,166 @@
+{
+  "request": {
+    "format": "sahara-placement-v1",
+    "source": "synthetic",
+    "tenant_id": "lab-only",
+    "region_id": "apac",
+    "site_id": "site-1",
+    "owner_region": "apac",
+    "directory_revision": 1,
+    "plan_revision": 2,
+    "profile": {
+      "revision": 1,
+      "approval_ref": "lab-profile",
+      "valid_from": "2020-01-01T00:00:00Z",
+      "expires_at": "2037-01-01T00:00:00Z",
+      "minimum_cpus": 1,
+      "minimum_free_mib": 64,
+      "positions": [
+        {
+          "zone_id": "dmz",
+          "position_id": "mock-1",
+          "approval_ref": "lab-only",
+          "node_id": "node-1",
+          "generation": 1,
+          "slots": 4,
+          "services": [
+            "vpn"
+          ],
+          "capabilities": [
+            "vpn"
+          ]
+        },
+        {
+          "zone_id": "business",
+          "position_id": "mock-2",
+          "approval_ref": "lab-only",
+          "node_id": "node-2",
+          "generation": 1,
+          "slots": 4,
+          "services": [
+            "erp",
+            "crm"
+          ],
+          "capabilities": [
+            "erp",
+            "crm"
+          ]
+        },
+        {
+          "zone_id": "business",
+          "position_id": "mock-3",
+          "approval_ref": "lab-only",
+          "node_id": "node-3",
+          "generation": 1,
+          "slots": 4,
+          "services": [
+            "erp",
+            "crm"
+          ],
+          "capabilities": [
+            "erp",
+            "crm"
+          ]
+        },
+        {
+          "zone_id": "office",
+          "position_id": "mock-4",
+          "approval_ref": "lab-only",
+          "node_id": "node-4",
+          "generation": 1,
+          "slots": 4,
+          "services": [
+            "oa",
+            "wiki"
+          ],
+          "capabilities": [
+            "oa",
+            "wiki"
+          ]
+        }
+      ]
+    },
+    "targets": [
+      {
+        "asset_id": "web",
+        "zone_id": "dmz",
+        "service": "vpn"
+      },
+      {
+        "asset_id": "orders",
+        "zone_id": "business",
+        "service": "erp",
+        "from_instance_id": "lab-only/site-1/node-2/1/erp",
+        "suggested_node_id": "node-3"
+      },
+      {
+        "asset_id": "customers",
+        "zone_id": "business",
+        "service": "crm",
+        "requires": [
+          "orders"
+        ],
+        "co_locate_with": "orders"
+      }
+    ],
+    "withdraw": [
+      "lab-only/site-1/node-4/1/wiki"
+    ]
+  },
+  "directory": {
+    "tenant_id": "lab-only",
+    "region_id": "apac",
+    "site_id": "site-1",
+    "owner_region": "apac",
+    "revision": 1,
+    "plan_revision": 2,
+    "nodes": [
+      {
+        "node_id": "node-1",
+        "generation": 1,
+        "zone_id": "dmz",
+        "key": "lab-only/site-1/node-1/1",
+        "revoked": false,
+        "instances": []
+      },
+      {
+        "node_id": "node-2",
+        "generation": 1,
+        "zone_id": "business",
+        "key": "lab-only/site-1/node-2/1",
+        "revoked": false,
+        "instances": [
+          {
+            "service": "erp",
+            "instance_id": "lab-only/site-1/node-2/1/erp"
+          }
+        ]
+      },
+      {
+        "node_id": "node-3",
+        "generation": 1,
+        "zone_id": "business",
+        "key": "lab-only/site-1/node-3/1",
+        "revoked": false,
+        "instances": []
+      },
+      {
+        "node_id": "node-4",
+        "generation": 1,
+        "zone_id": "office",
+        "key": "lab-only/site-1/node-4/1",
+        "revoked": false,
+        "instances": [
+          {
+            "service": "oa",
+            "instance_id": "lab-only/site-1/node-4/1/oa"
+          },
+          {
+            "service": "wiki",
+            "instance_id": "lab-only/site-1/node-4/1/wiki"
+          }
+        ]
+      }
+    ]
+  }
+}

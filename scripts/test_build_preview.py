@@ -12,12 +12,22 @@ CAPTURE = BUILD["CAPTURE"]
 
 
 class PreviewArchiveTests(unittest.TestCase):
+    def test_enterprise_lab_only_includes_named_manuals_and_rehearsals(self):
+        for name in ("regional-partitions.zh-CN.md", "regional-chain.zh-CN.md",
+                     "process-mixed.zh-CN.md", "regional-rehearsal-v2.ndjson", "local-ranking.zh-CN.md",
+                     "capability-study.zh-CN.md", "workflow-timeline.zh-CN.md"):
+            self.assertTrue(CAPTURE["allowed"]("docs/enterprise-lab/" + name), name)
+        for name in ("private-notes.md", "station.db", "observations.json", "sahara-ai-authority.json",
+                     "sahara-ai-review.json", "private/regional-rehearsal-v2.ndjson"):
+            self.assertFalse(CAPTURE["allowed"]("docs/enterprise-lab/" + name), name)
+
     def test_inventory_includes_program_fixtures_but_no_private_state(self):
         self.assertTrue(CAPTURE["allowed"]("scripts/test-windows.ps1"))
         self.assertTrue(CAPTURE["allowed"]("scripts/test-scenario-review.ps1"))
         for name in [
             "internal/app/site_runtime.go", "internal/app/wizardweb/wizard.js", "internal/control/web/index.html",
             "internal/access/web/login.html", "internal/control/testdata/fleet_console.py",
+            "internal/control/web/skills/event-search/SKILL.md", "internal/control/web/sahara.jpg", "internal/control/web/mark.svg",
             "internal/app/testdata/sites_status.py",
             "internal/app/testdata/behavior_report.py", "internal/app/testdata/status_editor.py",
             "internal/app/wizardweb/install_browser.py", "internal/app/wizardweb/install.html",

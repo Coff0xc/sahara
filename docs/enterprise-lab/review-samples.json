@@ -1,0 +1,2177 @@
+{
+  "format": "sahara-review-samples-v1",
+  "binding": "synth/east/northwind/east",
+  "package": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+  "history": "2a8747891b228f74380d392ad38ef2f5524853e8b1792534218acc6f9c3c0324",
+  "field_authorized": false,
+  "cases": [
+    {
+      "id": "case-purchase-01",
+      "steps": [
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:01:00Z",
+            "events": [
+              {
+                "event_id": "evt-portal",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "portal",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z"
+              },
+              {
+                "event_id": "evt-summary",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "summary",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-approval",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "approval",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-summary"
+              },
+              {
+                "event_id": "evt-inventory",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "inventory",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-approval"
+              },
+              {
+                "event_id": "evt-budget",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "budget",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-inventory"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "purchase_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-budget"
+              }
+            ]
+          },
+          "exit_code": 0,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:01:00Z",
+            "rows": [
+              {
+                "event_id": "evt-portal",
+                "step": "portal",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-summary",
+                "step": "summary",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-approval",
+                "step": "approval",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "approval": "approved",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-inventory",
+                "step": "inventory",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "allocated_units": 48,
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-budget",
+                "step": "budget",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "reserved_cny": 3120,
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "step": "purchase_receipt",
+                "state": "synthetic_receipt",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              }
+            ],
+            "replayed": 0,
+            "verified_synthetic_receipts": 1,
+            "unresolved": 0,
+            "field_authorized": false
+          },
+          "stdout_sha256": "85d3f12578113052ceb025c24674914e8bfd43ed2e599f71bcd9f2a4bef708c0"
+        }
+      ]
+    },
+    {
+      "id": "case-purchase-02",
+      "steps": [
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:01:00Z",
+            "events": [
+              {
+                "event_id": "evt-portal",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "portal",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z"
+              },
+              {
+                "event_id": "evt-summary",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "summary",
+                "protocol": "http",
+                "result": "denied",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-approval",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "approval",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-summary"
+              },
+              {
+                "event_id": "evt-inventory",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "inventory",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-approval"
+              },
+              {
+                "event_id": "evt-budget",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "budget",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-inventory"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "purchase_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-budget"
+              }
+            ]
+          },
+          "exit_code": 1,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:01:00Z",
+            "rows": [
+              {
+                "event_id": "evt-portal",
+                "step": "portal",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-summary",
+                "step": "summary",
+                "state": "denied"
+              },
+              {
+                "event_id": "evt-approval",
+                "step": "approval",
+                "state": "unconfirmed_origin"
+              },
+              {
+                "event_id": "evt-inventory",
+                "step": "inventory",
+                "state": "unconfirmed_origin"
+              },
+              {
+                "event_id": "evt-budget",
+                "step": "budget",
+                "state": "unconfirmed_origin"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "step": "purchase_receipt",
+                "state": "unconfirmed_origin"
+              }
+            ],
+            "replayed": 0,
+            "verified_synthetic_receipts": 0,
+            "unresolved": 4,
+            "field_authorized": false
+          },
+          "stdout_sha256": "81dcfb643ebd2a41b9aa791b4ac4195f36f41ba5947387febe4fd75be8280b07"
+        }
+      ]
+    },
+    {
+      "id": "case-purchase-03",
+      "steps": [
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:04:00Z",
+            "events": [
+              {
+                "event_id": "evt-portal",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "portal",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z"
+              },
+              {
+                "event_id": "evt-summary",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "summary",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-approval",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "approval",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-summary"
+              },
+              {
+                "event_id": "evt-inventory",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "inventory",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:04:00Z",
+                "received_at": "2027-02-22T14:04:00Z",
+                "origin_event": "evt-approval"
+              }
+            ]
+          },
+          "exit_code": 0,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:04:00Z",
+            "rows": [
+              {
+                "event_id": "evt-portal",
+                "step": "portal",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-summary",
+                "step": "summary",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-approval",
+                "step": "approval",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "approval": "approved",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-inventory",
+                "step": "inventory",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "allocated_units": 48,
+                "root_event": "evt-portal"
+              }
+            ],
+            "replayed": 0,
+            "verified_synthetic_receipts": 0,
+            "unresolved": 0,
+            "field_authorized": false
+          },
+          "stdout_sha256": "c8434b5ef8b33897e0f8d5214b7cc24dd09b06a347e29cbf36bae34ce4a33fac"
+        },
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:04:00Z",
+            "events": [
+              {
+                "event_id": "evt-portal",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "step": "portal",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:04:00Z",
+                "received_at": "2027-02-22T14:04:00Z"
+              },
+              {
+                "event_id": "evt-summary",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "step": "summary",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:04:00Z",
+                "received_at": "2027-02-22T14:04:00Z",
+                "origin_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-approval",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "step": "approval",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:04:00Z",
+                "received_at": "2027-02-22T14:04:00Z",
+                "origin_event": "evt-summary"
+              },
+              {
+                "event_id": "evt-inventory",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "inventory",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:04:00Z",
+                "received_at": "2027-02-22T14:04:00Z",
+                "origin_event": "evt-approval"
+              },
+              {
+                "event_id": "evt-budget",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "step": "budget",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:04:00Z",
+                "received_at": "2027-02-22T14:04:00Z",
+                "origin_event": "evt-inventory"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "step": "purchase_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:04:00Z",
+                "received_at": "2027-02-22T14:04:00Z",
+                "origin_event": "evt-budget"
+              }
+            ]
+          },
+          "exit_code": 1,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:04:00Z",
+            "rows": [
+              {
+                "event_id": "evt-portal",
+                "step": "portal",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "snapshot_at": "2027-02-22T14:04:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-summary",
+                "step": "summary",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "snapshot_at": "2027-02-22T14:04:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-approval",
+                "step": "approval",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "snapshot_at": "2027-02-22T14:04:00Z",
+                "order": "PO-000042",
+                "approval": "withdrawn",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-inventory",
+                "step": "inventory",
+                "state": "revision_conflict"
+              },
+              {
+                "event_id": "evt-budget",
+                "step": "budget",
+                "state": "unconfirmed_origin"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "step": "purchase_receipt",
+                "state": "not_ready",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "snapshot_at": "2027-02-22T14:04:00Z",
+                "order": "PO-000042"
+              }
+            ],
+            "replayed": 0,
+            "verified_synthetic_receipts": 0,
+            "unresolved": 3,
+            "field_authorized": false
+          },
+          "stdout_sha256": "33fad72a392e16209f7db911542b617c94d66d07dc76bb451cf8c611094a42a5"
+        },
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:06:00Z",
+            "events": [
+              {
+                "event_id": "evt-portal",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "step": "portal",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:06:00Z",
+                "received_at": "2027-02-22T14:06:00Z"
+              },
+              {
+                "event_id": "evt-summary",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "step": "summary",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:06:00Z",
+                "received_at": "2027-02-22T14:06:00Z",
+                "origin_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-approval",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "step": "approval",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:06:00Z",
+                "received_at": "2027-02-22T14:06:00Z",
+                "origin_event": "evt-summary"
+              },
+              {
+                "event_id": "evt-inventory",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "step": "inventory",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:06:00Z",
+                "received_at": "2027-02-22T14:06:00Z",
+                "origin_event": "evt-approval"
+              },
+              {
+                "event_id": "evt-budget",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "step": "budget",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:06:00Z",
+                "received_at": "2027-02-22T14:06:00Z",
+                "origin_event": "evt-inventory"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "step": "purchase_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:06:00Z",
+                "received_at": "2027-02-22T14:06:00Z",
+                "origin_event": "evt-budget"
+              }
+            ]
+          },
+          "exit_code": 1,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:06:00Z",
+            "rows": [
+              {
+                "event_id": "evt-portal",
+                "step": "portal",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "snapshot_at": "2027-02-22T14:06:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-summary",
+                "step": "summary",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "snapshot_at": "2027-02-22T14:06:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-approval",
+                "step": "approval",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "snapshot_at": "2027-02-22T14:06:00Z",
+                "order": "PO-000042",
+                "approval": "withdrawn",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-inventory",
+                "step": "inventory",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "snapshot_at": "2027-02-22T14:06:00Z",
+                "order": "PO-000042",
+                "allocated_units": 0,
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-budget",
+                "step": "budget",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "snapshot_at": "2027-02-22T14:06:00Z",
+                "order": "PO-000042",
+                "reserved_cny": 0,
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "step": "purchase_receipt",
+                "state": "not_ready",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 2,
+                "edition": 42,
+                "revision_sha256": "e0e1f9b1d674c5c55d14c7e407ecbf90af07bc17178c53fb4807bc907ac00884",
+                "snapshot_at": "2027-02-22T14:06:00Z",
+                "order": "PO-000042"
+              }
+            ],
+            "replayed": 0,
+            "verified_synthetic_receipts": 0,
+            "unresolved": 1,
+            "field_authorized": false
+          },
+          "stdout_sha256": "08e62c6b220db7f7c9875e3dd91721e758cda7cd87089e3ab14a5e6f27f722ea"
+        }
+      ]
+    },
+    {
+      "id": "case-purchase-04",
+      "steps": [
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-23T14:31:00Z",
+            "events": [
+              {
+                "event_id": "evt-portal",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "portal",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z"
+              },
+              {
+                "event_id": "evt-summary",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 5,
+                "edition": 43,
+                "revision_sha256": "8e635f6a2e0a06712ac5eca15a3de184fa643cee5485a442e4b1cb266b4836b8",
+                "step": "summary",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-23T14:30:00Z",
+                "received_at": "2027-02-23T14:30:00Z",
+                "origin_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-approval",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 5,
+                "edition": 43,
+                "revision_sha256": "8e635f6a2e0a06712ac5eca15a3de184fa643cee5485a442e4b1cb266b4836b8",
+                "step": "approval",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-23T14:30:00Z",
+                "received_at": "2027-02-23T14:30:00Z",
+                "origin_event": "evt-summary"
+              },
+              {
+                "event_id": "evt-inventory",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 5,
+                "edition": 43,
+                "revision_sha256": "8e635f6a2e0a06712ac5eca15a3de184fa643cee5485a442e4b1cb266b4836b8",
+                "step": "inventory",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-23T14:30:00Z",
+                "received_at": "2027-02-23T14:30:00Z",
+                "origin_event": "evt-approval"
+              },
+              {
+                "event_id": "evt-budget",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 5,
+                "edition": 43,
+                "revision_sha256": "8e635f6a2e0a06712ac5eca15a3de184fa643cee5485a442e4b1cb266b4836b8",
+                "step": "budget",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-23T14:30:00Z",
+                "received_at": "2027-02-23T14:30:00Z",
+                "origin_event": "evt-inventory"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 5,
+                "edition": 43,
+                "revision_sha256": "8e635f6a2e0a06712ac5eca15a3de184fa643cee5485a442e4b1cb266b4836b8",
+                "step": "purchase_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-23T14:30:00Z",
+                "received_at": "2027-02-23T14:30:00Z",
+                "origin_event": "evt-budget"
+              }
+            ]
+          },
+          "exit_code": 1,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-23T14:31:00Z",
+            "rows": [
+              {
+                "event_id": "evt-portal",
+                "step": "portal",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-summary",
+                "step": "summary",
+                "state": "revision_conflict"
+              },
+              {
+                "event_id": "evt-approval",
+                "step": "approval",
+                "state": "unconfirmed_origin"
+              },
+              {
+                "event_id": "evt-inventory",
+                "step": "inventory",
+                "state": "unconfirmed_origin"
+              },
+              {
+                "event_id": "evt-budget",
+                "step": "budget",
+                "state": "unconfirmed_origin"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "step": "purchase_receipt",
+                "state": "unconfirmed_origin"
+              }
+            ],
+            "replayed": 0,
+            "verified_synthetic_receipts": 0,
+            "unresolved": 5,
+            "field_authorized": false
+          },
+          "stdout_sha256": "9711fb9960ecfe70c553ceebed8360d28920509da163e06dc178c1ae5ce7ae65"
+        }
+      ]
+    },
+    {
+      "id": "case-purchase-05",
+      "steps": [
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:03:00Z",
+            "events": [
+              {
+                "event_id": "evt-portal",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "portal",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "removed_at": "2027-02-22T14:02:00Z"
+              },
+              {
+                "event_id": "evt-summary",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "summary",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-approval",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "approval",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-summary"
+              },
+              {
+                "event_id": "evt-inventory",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "inventory",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-approval"
+              },
+              {
+                "event_id": "evt-budget",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "budget",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-inventory"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "purchase_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-budget"
+              }
+            ]
+          },
+          "exit_code": 1,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:03:00Z",
+            "rows": [
+              {
+                "event_id": "evt-portal",
+                "step": "portal",
+                "state": "origin_removed"
+              },
+              {
+                "event_id": "evt-summary",
+                "step": "summary",
+                "state": "missing_origin"
+              },
+              {
+                "event_id": "evt-approval",
+                "step": "approval",
+                "state": "unconfirmed_origin"
+              },
+              {
+                "event_id": "evt-inventory",
+                "step": "inventory",
+                "state": "unconfirmed_origin"
+              },
+              {
+                "event_id": "evt-budget",
+                "step": "budget",
+                "state": "unconfirmed_origin"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "step": "purchase_receipt",
+                "state": "unconfirmed_origin"
+              }
+            ],
+            "replayed": 0,
+            "verified_synthetic_receipts": 0,
+            "unresolved": 6,
+            "field_authorized": false
+          },
+          "stdout_sha256": "8b98e5fef0ad03e001712753b86fd01e12a4064f42088e56457dfa81acc8b098"
+        }
+      ]
+    },
+    {
+      "id": "case-purchase-06",
+      "steps": [
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:02:00Z",
+            "events": [
+              {
+                "event_id": "evt-portal",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "portal",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z"
+              },
+              {
+                "event_id": "evt-summary",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "summary",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-approval",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "approval",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-summary"
+              },
+              {
+                "event_id": "evt-inventory",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "inventory",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-approval"
+              },
+              {
+                "event_id": "evt-budget",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "budget",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-inventory"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "purchase_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-budget"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "purchase_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-budget"
+              },
+              {
+                "event_id": "evt-retry",
+                "template": "purchase-review",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "step": "purchase_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:01:00Z",
+                "origin_event": "evt-budget"
+              }
+            ]
+          },
+          "exit_code": 0,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:02:00Z",
+            "rows": [
+              {
+                "event_id": "evt-portal",
+                "step": "portal",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-summary",
+                "step": "summary",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-approval",
+                "step": "approval",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "approval": "approved",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-inventory",
+                "step": "inventory",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "allocated_units": 48,
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-budget",
+                "step": "budget",
+                "state": "matched",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "reserved_cny": 3120,
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-purchase_receipt",
+                "step": "purchase_receipt",
+                "state": "synthetic_receipt",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              },
+              {
+                "event_id": "evt-retry",
+                "step": "purchase_receipt",
+                "state": "repeat_receipt",
+                "object_id": "52a0756381b1768fc873936c30d8f603115d3a9f73d5aaa930bc164521b74ad4",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "29a9e228b8cfb86ac740d0b4afa5962cfb7a8d6d2e969735f2faf762aa5c0cc6",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "order": "PO-000042",
+                "root_event": "evt-portal"
+              }
+            ],
+            "replayed": 2,
+            "verified_synthetic_receipts": 1,
+            "unresolved": 0,
+            "field_authorized": false
+          },
+          "stdout_sha256": "f18c085386fd426066795bd2bd3d89bc2dcb06f519b5d078ba59b32b6cc12584"
+        }
+      ]
+    },
+    {
+      "id": "case-build-01",
+      "steps": [
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:01:00Z",
+            "events": [
+              {
+                "event_id": "evt-search",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "search",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z"
+              },
+              {
+                "event_id": "evt-manifest",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "manifest",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-search"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "artifact_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-manifest"
+              }
+            ]
+          },
+          "exit_code": 0,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:01:00Z",
+            "rows": [
+              {
+                "event_id": "evt-search",
+                "step": "search",
+                "state": "matched",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "root_event": "evt-search"
+              },
+              {
+                "event_id": "evt-manifest",
+                "step": "manifest",
+                "state": "matched",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "manifest": "manifest.json",
+                "root_event": "evt-search"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "step": "artifact_receipt",
+                "state": "synthetic_receipt",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "root_event": "evt-search"
+              }
+            ],
+            "replayed": 0,
+            "verified_synthetic_receipts": 1,
+            "unresolved": 0,
+            "field_authorized": false
+          },
+          "stdout_sha256": "9dae3bdcc97308a40f6c63dc4438cb88fc020985778497ff4cb77696d0c9a90f"
+        }
+      ]
+    },
+    {
+      "id": "case-build-02",
+      "steps": [
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:01:00Z",
+            "events": [
+              {
+                "event_id": "evt-search",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "search",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z"
+              },
+              {
+                "event_id": "evt-manifest",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "manifest",
+                "protocol": "ssh",
+                "result": "denied",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-search"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "artifact_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-manifest"
+              }
+            ]
+          },
+          "exit_code": 1,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:01:00Z",
+            "rows": [
+              {
+                "event_id": "evt-search",
+                "step": "search",
+                "state": "matched",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "root_event": "evt-search"
+              },
+              {
+                "event_id": "evt-manifest",
+                "step": "manifest",
+                "state": "denied"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "step": "artifact_receipt",
+                "state": "unconfirmed_origin"
+              }
+            ],
+            "replayed": 0,
+            "verified_synthetic_receipts": 0,
+            "unresolved": 1,
+            "field_authorized": false
+          },
+          "stdout_sha256": "0c5ca18fcd195cdfa7f36d1b61593452125aeaa03b1501850823b2835e331312"
+        }
+      ]
+    },
+    {
+      "id": "case-build-03",
+      "steps": [
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:01:00Z",
+            "events": [
+              {
+                "event_id": "evt-search",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "search",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:02:00Z"
+              },
+              {
+                "event_id": "evt-manifest",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "manifest",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-search"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "artifact_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-manifest"
+              }
+            ]
+          },
+          "exit_code": 1,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:01:00Z",
+            "rows": [
+              {
+                "event_id": "evt-manifest",
+                "step": "manifest",
+                "state": "missing_origin"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "step": "artifact_receipt",
+                "state": "unconfirmed_origin"
+              }
+            ],
+            "replayed": 0,
+            "verified_synthetic_receipts": 0,
+            "unresolved": 2,
+            "field_authorized": false
+          },
+          "stdout_sha256": "005e20d2d91a6e76af51a907594e3b33d7c97c0f936917cb5d0c8113fa802df9"
+        },
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:02:00Z",
+            "events": [
+              {
+                "event_id": "evt-search",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "search",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:02:00Z"
+              },
+              {
+                "event_id": "evt-manifest",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "manifest",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-search"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "artifact_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-manifest"
+              }
+            ]
+          },
+          "exit_code": 0,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:02:00Z",
+            "rows": [
+              {
+                "event_id": "evt-search",
+                "step": "search",
+                "state": "matched",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "root_event": "evt-search"
+              },
+              {
+                "event_id": "evt-manifest",
+                "step": "manifest",
+                "state": "matched",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "manifest": "manifest.json",
+                "root_event": "evt-search"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "step": "artifact_receipt",
+                "state": "synthetic_receipt",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "root_event": "evt-search"
+              }
+            ],
+            "replayed": 0,
+            "verified_synthetic_receipts": 1,
+            "unresolved": 0,
+            "field_authorized": false
+          },
+          "stdout_sha256": "82ced77bea6c6752cfb25dbddeebe5f9cf1e8ee2078ac6ea4fe3982584fe40ed"
+        },
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:01:00Z",
+            "events": [
+              {
+                "event_id": "evt-search",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "search",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:02:00Z"
+              },
+              {
+                "event_id": "evt-manifest",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "manifest",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-search"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "artifact_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-manifest"
+              }
+            ]
+          },
+          "exit_code": 1,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:01:00Z",
+            "rows": [
+              {
+                "event_id": "evt-manifest",
+                "step": "manifest",
+                "state": "missing_origin"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "step": "artifact_receipt",
+                "state": "unconfirmed_origin"
+              }
+            ],
+            "replayed": 0,
+            "verified_synthetic_receipts": 0,
+            "unresolved": 2,
+            "field_authorized": false
+          },
+          "stdout_sha256": "005e20d2d91a6e76af51a907594e3b33d7c97c0f936917cb5d0c8113fa802df9"
+        }
+      ]
+    },
+    {
+      "id": "case-build-04",
+      "steps": [
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-23T14:31:00Z",
+            "events": [
+              {
+                "event_id": "evt-search",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "search",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z"
+              },
+              {
+                "event_id": "evt-manifest",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 3,
+                "edition": 42,
+                "revision_sha256": "fda896bd7f6d96b033de3cde9970773ad68fc0851362726c88c02e638793b082",
+                "step": "manifest",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-22T15:00:00Z",
+                "received_at": "2027-02-22T15:00:00Z",
+                "origin_event": "evt-search"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 3,
+                "edition": 42,
+                "revision_sha256": "fda896bd7f6d96b033de3cde9970773ad68fc0851362726c88c02e638793b082",
+                "step": "artifact_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T15:00:00Z",
+                "received_at": "2027-02-22T15:00:00Z",
+                "origin_event": "evt-manifest"
+              }
+            ]
+          },
+          "exit_code": 1,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-23T14:31:00Z",
+            "rows": [
+              {
+                "event_id": "evt-search",
+                "step": "search",
+                "state": "matched",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "root_event": "evt-search"
+              },
+              {
+                "event_id": "evt-manifest",
+                "step": "manifest",
+                "state": "revision_conflict"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "step": "artifact_receipt",
+                "state": "unconfirmed_origin"
+              }
+            ],
+            "replayed": 0,
+            "verified_synthetic_receipts": 0,
+            "unresolved": 2,
+            "field_authorized": false
+          },
+          "stdout_sha256": "09e6e99f3adf05930d8ca9f3002fef4f24075643b4f066abeb28cc7f95d28944"
+        }
+      ]
+    },
+    {
+      "id": "case-build-05",
+      "steps": [
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:03:00Z",
+            "events": [
+              {
+                "event_id": "evt-search",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "search",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "removed_at": "2027-02-22T14:02:00Z"
+              },
+              {
+                "event_id": "evt-manifest",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "manifest",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-search"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "artifact_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-manifest"
+              }
+            ]
+          },
+          "exit_code": 1,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:03:00Z",
+            "rows": [
+              {
+                "event_id": "evt-search",
+                "step": "search",
+                "state": "origin_removed"
+              },
+              {
+                "event_id": "evt-manifest",
+                "step": "manifest",
+                "state": "missing_origin"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "step": "artifact_receipt",
+                "state": "unconfirmed_origin"
+              }
+            ],
+            "replayed": 0,
+            "verified_synthetic_receipts": 0,
+            "unresolved": 3,
+            "field_authorized": false
+          },
+          "stdout_sha256": "d3b90b132c338e7dc15cf375639efac031412bbde8edfc14029f1c0bac0b8249"
+        }
+      ]
+    },
+    {
+      "id": "case-build-06",
+      "steps": [
+        {
+          "request": {
+            "format": "sahara-synthetic-review-v1",
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:02:00Z",
+            "events": [
+              {
+                "event_id": "evt-search",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "search",
+                "protocol": "http",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z"
+              },
+              {
+                "event_id": "evt-manifest",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "manifest",
+                "protocol": "ssh",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-search"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "artifact_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-manifest"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "artifact_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:00:00Z",
+                "origin_event": "evt-manifest"
+              },
+              {
+                "event_id": "evt-retry",
+                "template": "artifact-search",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "step": "artifact_receipt",
+                "protocol": "mcp",
+                "result": "ok",
+                "observed_at": "2027-02-22T14:00:00Z",
+                "received_at": "2027-02-22T14:01:00Z",
+                "origin_event": "evt-manifest"
+              }
+            ]
+          },
+          "exit_code": 0,
+          "observed": {
+            "format": "sahara-synthetic-review-result-v1",
+            "scope": {
+              "tenant_id": "synth",
+              "region_id": "east",
+              "site_id": "northwind",
+              "owner_region": "east"
+            },
+            "calendar_sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+            "known_at": "2027-02-22T14:02:00Z",
+            "rows": [
+              {
+                "event_id": "evt-search",
+                "step": "search",
+                "state": "matched",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "root_event": "evt-search"
+              },
+              {
+                "event_id": "evt-manifest",
+                "step": "manifest",
+                "state": "matched",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "manifest": "manifest.json",
+                "root_event": "evt-search"
+              },
+              {
+                "event_id": "evt-artifact_receipt",
+                "step": "artifact_receipt",
+                "state": "synthetic_receipt",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "root_event": "evt-search"
+              },
+              {
+                "event_id": "evt-retry",
+                "step": "artifact_receipt",
+                "state": "repeat_receipt",
+                "object_id": "95ea9cec75abb546aff365344d79658a7712b72594d858fa2fc14ad5a68ec319",
+                "revision": 1,
+                "edition": 42,
+                "revision_sha256": "004305a8b7565f2aef137e2ee271cf76b27e166dbd9113cf6728ceb4d4204171",
+                "snapshot_at": "2027-02-22T14:00:00Z",
+                "root_event": "evt-search"
+              }
+            ],
+            "replayed": 2,
+            "verified_synthetic_receipts": 1,
+            "unresolved": 0,
+            "field_authorized": false
+          },
+          "stdout_sha256": "623f622b5288ecc16ae9f1f0a713da4ed93a1c0edc9868a7963bf4b41c0190e0"
+        }
+      ]
+    }
+  ]
+}

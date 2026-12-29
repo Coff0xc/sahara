@@ -34,6 +34,10 @@ STUDY_FILES = (
     "eval/study/testdata/attribution/plan.json", "eval/study/testdata/attribution/frame.json",
     "eval/study/testdata/attribution/predictions.jsonl",
     "eval/recovery/verify.go", "eval/recovery/site.py", "eval/recovery/reconcile.py",
+    "eval/recovery/enterprise_snapshot.py", "eval/recovery/enterprise_snapshot_test.py",
+    "eval/recovery/enterprise_dr.py", "eval/recovery/enterprise_dr_test.py",
+    "eval/recovery/enterprise_gates.py", "eval/recovery/enterprise_gates_test.py",
+    "eval/recovery/enterprise_release.py", "eval/recovery/enterprise_release_test.py",
 )
 
 # Only these public synthetic data sets are used by the Go regression tests.
@@ -48,6 +52,18 @@ GO_TEST_FIXTURES = (
 # public source, fixed pins and synthetic tests together without including any
 # adjacent run directories or raw evaluation reports.
 ACCEPTANCE_FILES = {
+    *(f"eval/enterprise/{module}{suffix}" for module in (
+        "admission", "association", "calendar", "capability", "capability_study", "chain", "classification", "delivery",
+        "draft", "draft_local", "events", "fairness", "identity", "inquiry", "lifecycle", "main", "offline", "plan",
+        "receiver_stages", "region", "regression", "summary", "value",
+    ) for suffix in (".go", "_test.go")),
+    *(f"eval/enterprise/{name}" for name in (
+        "events_multisite_test.go", "plan_scope_test.go", "regional_drill_test.go",
+        "remediation.go", "summary_demo.go",
+        "lifecycle.synthetic.json", "offline.synthetic.json", "plan.synthetic.json", "region.synthetic.json",
+        "scope.synthetic.json", "test_verify_shadow.py", "fairness_audit.py", "fairness_audit_test.py",
+        "value_audit.py", "value_audit_test.py", "verify_shadow.py",
+    )),
     *(f"eval/clientcheck/{name}" for name in (
         "README.zh-CN.md", "history-windows.json", "history.py", "review.py", "suite.py",
         "test_history.py", "test_review.py", "test_suite.py",
@@ -60,18 +76,38 @@ ACCEPTANCE_FILES = {
         "production.go", "production_load.go", "production_recovery.go", "production_rig.go", "production_test.go",
         "production_timeline.go", "production_timeline_test.go", "recovery.go", "workflow_test.go", "write_test.go",
         "run-acceptance.py", "summarize-acceptance.py", "host_metrics.py",
+        "enterprise_reconcile.py", "enterprise_reconcile_test.py", "enterprise_tiers.py", "enterprise_tiers_test.py",
+        "workflow_clock_windows_test.go", "workflow_clock_other_test.go", "workflow_fixed_test.go",
+        "workflow_pages_test.go", "workflow_peak_windows_test.go", "workflow_fullscan_test.go",
+        "workflow_audit.py", "workflow_audit_test.py",
     )),
     "tests/test_capacity_runner.py", "tests/test_capacity_summary.py",
 }
 SWARM_GUIDES = ("swarm-console", "swarm-business", "swarm-data", "swarm-evidence",
                 "swarm-association", "swarm-receivers", "swarm-benchmark")
 SWARM_RESULTS = {"docs/swarm-association-results.json"}
+# The public examples and offline verifiers use these synthetic fixtures and
+# build summaries. Do not collect neighboring test runs or operator evidence.
+ENTERPRISE_LAB_FILES = {
+    f"docs/enterprise-lab/{name}" for name in (
+        "baseline-map.json", "console-comparison.json", "delivery-checks.json", "delivery-comparison.json",
+        "integrated-checks.json", "integrated-comparison.json", "m0-checks.json", "m0-comparison.json",
+        "r7-registration.json", "r7-registration-wave3.json", "r7-shadow-results.json", "r7-shadow-results-wave3.json",
+        "regional-checks.json", "regional-comparison.json", "regional-rehearsal-v2.ndjson",
+        "regional-rehearsal.ndjson", "replay-comparison.json", "review-samples.json", "wave2-checks.json",
+        "wave2-comparison.json", "wave4-checks.json", "wave4-comparison.json", "wave5-checks.json",
+        "wave5-comparison.json", "wave6-checks.json", "wave6-comparison.json", "workflow_tail.py",
+        "test_verify_delivery.py", "test_verify_wave6.py",
+        "verify_delivery.py", "verify_wave2.py", "verify_wave4.py", "verify_wave5.py", "verify_wave6.py",
+    )
+}
 SWARM_EXAMPLES = {
     f"docs/scenarios/enterprise-{domain}-review{suffix}.json"
     for domain in ("purchase", "shipment", "training") for suffix in ("", "-inventory")
 }
 PUBLIC_EXAMPLES = {
-    *SWARM_EXAMPLES, *SWARM_RESULTS,
+    *SWARM_EXAMPLES, *SWARM_RESULTS, *ENTERPRISE_LAB_FILES,
+    "docs/enterprise-honeynet-worklist.json",
     "docs/directory-review.schema.json", "docs/scenarios/editor.html",
     "docs/scenarios/artifact-search.json", "docs/scenarios/data-catalog.json",
     "docs/scenarios/enterprise-artifact-search.json", "docs/scenarios/enterprise-data-catalog.json",

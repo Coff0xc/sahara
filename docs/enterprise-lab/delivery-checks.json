@@ -1,0 +1,866 @@
+{
+  "format": "sahara-enterprise-lab-delivery-v1",
+  "scope": "Windows amd64 synthetic, offline or loopback. No field or release acceptance. Top-level test totals overlap.",
+  "field_authorized": false,
+  "release_authorized": false,
+  "source": {
+    "base_commit": "5a5703b58c586907a03e85a19c74c5fb8fd3ec10",
+    "files": 1819,
+    "source_sha256": "9af1f3fb979893f34d7834fb85c416f500fbc54a91e69072f6a52d674079039b"
+  },
+  "tools": {
+    "go": "go version go1.27.5 windows/amd64",
+    "node": "v24.19.0",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "python": "3.12.10"
+  },
+  "build": "delivery-comparison.json",
+  "test_source": {
+    "base_commit": "5a5703b58c586907a03e85a19c74c5fb8fd3ec10",
+    "files": 1819,
+    "source_sha256": "5f8deb0dabaea6da2cd10f172726fb535574aa28e5f248c3d3cebfa437eb1e82"
+  },
+  "test_build": "replay-comparison.json",
+  "changed_after_go_tests_started": [
+    "scripts/check_guides.py",
+    "scripts/test_check_guides.py"
+  ],
+  "same_go_files_and_build_outputs": true,
+  "independent_worktree_changes": [
+    "docs/honeynet-consistency-upgrade.zh-CN.md",
+    "internal/lureproto/ftp.go",
+    "internal/lureproto/ftp_control.go",
+    "internal/lureproto/protocol_test.go",
+    "internal/lureproto/session.go",
+    "internal/lureproto/smtp.go"
+  ],
+  "archive_sha256": {
+    "source.zip": "314def1400a983aaca375044179a3269a08934bc11cdf18071d18c61ec326fdf",
+    "original-source.zip": "f539a98c5574ef03f82ef7e152ef353e77909399653acae92a5437522f278464"
+  },
+  "offline_tool": {
+    "sha256": "4598eae4211db513cd10b2e2d0d663400fdeb6d36795940ddadf848e366e5481",
+    "command": "go build -mod=readonly -trimpath -buildvcs=false -o <output> ./eval/enterprise",
+    "two_builds_equal": true,
+    "synthetic_cases": 12,
+    "process_replays": 16,
+    "command_exits": {
+      "scope": "0",
+      "plan": "0",
+      "region": "0",
+      "offline": "0",
+      "lifecycle": "0"
+    }
+  },
+  "coverage_run": {
+    "command": "scripts/test-windows.ps1 -Packages @('-json','-p=2','-mod=readonly','-coverprofile=<lab>/replay-all.out','./...')",
+    "test_pass": 1505,
+    "pkg_pass": 96,
+    "test_skip": 68,
+    "test_fail": 0,
+    "pkg_fail": 0,
+    "exit_code": 0,
+    "completed_at": "2026-12-29T17:36:55.0330233+08:00",
+    "coverage": {
+      "covered_statements": 53082,
+      "total_statements": 72731,
+      "percent": 72.984
+    },
+    "nested_skip": 7,
+    "log_sha256": "7a10d04a754df8dc26557744cfd9e68a6f580ff8fe9bb9d42d76449db9675ce5",
+    "profile_sha256": "a25ceb81382c876a0c38d3434067f65d8c302944fc1593cc199fcb329a8f1f4d"
+  },
+  "extended_run": {
+    "command": "scripts/test-windows.ps1 -Packages @('-json','-p=3','-mod=readonly','./...')",
+    "scope": "Frozen private copy, local Chrome, console wizards, pinned legacy programs, protocol and SDK clients.",
+    "test_pass": 1567,
+    "pkg_pass": 87,
+    "pkg_skip": 9,
+    "test_skip": 6,
+    "failures": [],
+    "exit_code": 0,
+    "completed_at": "2026-12-29T17:39:27.5998138+08:00",
+    "nested_skip": 3,
+    "log_sha256": "4c94716a277def57e4333e8c473d174f416c3f3240abca7ee6a7340155442bfa"
+  },
+  "skips": [
+    {
+      "package": "internal/access",
+      "test": "TestEntryLanguageBrowser",
+      "cover_skip": "language_test.go:32: set SAHARA_UI_PYTHON to run Chrome checks",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/analytics",
+      "test": "TestAnalyticsIntakeRefusals/segment_changed_after_open/changed_permissions",
+      "cover_skip": "refusal_test.go:93: POSIX permission change case",
+      "unit_skip": "refusal_test.go:93: POSIX permission change case",
+      "separate_pass": null
+    },
+    {
+      "package": "internal/app",
+      "test": "TestBackupWizardWindowsConsole",
+      "cover_skip": "backup_wizard_windows_test.go:53: set SAHARA_BACKUP_WIZARD_CONSOLE=1 to run isolated ConPTY automation",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestBehaviorReportBrowser",
+      "cover_skip": "behavior_study_test.go:236: set SAHARA_UI_PYTHON for offline browser tests",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestCaseComparePage",
+      "cover_skip": "case_compare_page_test.go:15: set SAHARA_UI_PYTHON to run the offline comparison browser check",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestControlUpgradePreviewBinary",
+      "cover_skip": "control_upgrade_test.go:191: optional pinned schema 22 preview",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestControlWriterLegacyPrograms",
+      "cover_skip": "control_writer_test.go:498: optional pinned historical programs",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestDirectoryReviewExecutable",
+      "cover_skip": "directory_review_test.go:253: set SAHARA_DIRECTORY_REVIEW_EXECUTABLE=1 to build an isolated test candidate",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestManagedSiteOutageAcceptance",
+      "cover_skip": "site_outage_test.go:251: explicit private local drill only: SAHARA_MANAGED_BINARY, SHA256, OUTAGE_SECONDS and REPORT",
+      "unit_skip": "site_outage_test.go:251: explicit private local drill only: SAHARA_MANAGED_BINARY, SHA256, OUTAGE_SECONDS and REPORT",
+      "separate_pass": "replay-outage"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestPersonalBrowser",
+      "cover_skip": "personal_test.go:136: set SAHARA_UI_PYTHON to test the personal setup flow",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestPersonalInvestigationBrowser",
+      "cover_skip": "personal_investigation_test.go:43: set SAHARA_UI_PYTHON to run the isolated personal investigation",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestQuarantineReportBrowser",
+      "cover_skip": "quarantine_test.go:239: set SAHARA_UI_PYTHON for offline report browser checks",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestScenarioEditorBrowser",
+      "cover_skip": "scenario_editor_test.go:69: set SAHARA_UI_PYTHON for offline scenario editor browser checks",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestSiteUpgradePreviewBinary",
+      "cover_skip": "site_upgrade_test.go:176: optional pinned schema 22 preview",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestSitesHistoryPage",
+      "cover_skip": "sites_history_test.go:610: set SAHARA_UI_PYTHON for offline browser verification",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestSitesStatusPage",
+      "cover_skip": "sites_status_test.go:439: set SAHARA_UI_PYTHON for offline browser verification",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestSplitColdRecoveryAcceptance",
+      "cover_skip": "split_outage_test.go:192: explicit private local drill only: SAHARA_SPLIT_COLD_BINARY, SHA256, OUTAGE_SECONDS and REPORT",
+      "unit_skip": "split_outage_test.go:192: explicit private local drill only: SAHARA_SPLIT_COLD_BINARY, SHA256, OUTAGE_SECONDS and REPORT",
+      "separate_pass": "replay-outage"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestSplitSiteOutageAcceptance",
+      "cover_skip": "split_outage_test.go:192: explicit private local drill only: SAHARA_SPLIT_BINARY, SHA256, OUTAGE_SECONDS and REPORT",
+      "unit_skip": "split_outage_test.go:192: explicit private local drill only: SAHARA_SPLIT_BINARY, SHA256, OUTAGE_SECONDS and REPORT",
+      "separate_pass": "replay-outage"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestStatusTemplateEditorBrowser",
+      "cover_skip": "status_editor_test.go:161: set SAHARA_UI_PYTHON for offline editor browser checks",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestSupportReportBrowser",
+      "cover_skip": "support_report_browser_test.go:118: set SAHARA_UI_PYTHON for offline report browser checks",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestUpgradeWizardWindowsConsole",
+      "cover_skip": "upgrade_wizard_windows_test.go:21: set SAHARA_UPGRADE_WIZARD_CONSOLE=1 with a pinned schema 22 program for private ConPTY",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestWizardBrowser",
+      "cover_skip": "wizard_test.go:272: set SAHARA_UI_PYTHON for Playwright browser tests",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestWizardInstallBrowser",
+      "cover_skip": "wizard_install_browser_test.go:24: set SAHARA_UI_PYTHON for the private executable and Chrome fixture",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/app",
+      "test": "TestWizardSensorHTTPSBrowser",
+      "cover_skip": "setup_sensor_https_wizard_test.go:102: set SAHARA_UI_PYTHON for Playwright browser tests",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestAITrialConsole",
+      "cover_skip": "ai_trials_browser_test.go:14: set SAHARA_UI_PYTHON to exercise the trial console",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestAssistantBrowser",
+      "cover_skip": "assistant_browser_test.go:13: set SAHARA_UI_PYTHON to check the local assistant",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestAutomationBrowser",
+      "cover_skip": "automation_browser_test.go:86: set SAHARA_UI_PYTHON to exercise the review worker in the browser",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestCaseQueueBrowser",
+      "cover_skip": "case_assignments_test.go:184: set SAHARA_UI_PYTHON for Playwright",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestConsoleViews",
+      "cover_skip": "console_views_test.go:14: set SAHARA_UI_PYTHON to check the responsive console",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestDiscoveryPublic",
+      "cover_skip": "discovery_test.go:17: public discovery is opt-in",
+      "unit_skip": "discovery_test.go:17: public discovery is opt-in",
+      "separate_pass": null
+    },
+    {
+      "package": "internal/control",
+      "test": "TestDutyAndPairedReviewBrowser",
+      "cover_skip": "automation_browser_test.go:23: requires Chrome",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestEnterpriseDutyBrowser",
+      "cover_skip": "enterprise_duty_browser_test.go:15: set SAHARA_UI_PYTHON for the local shift handover console",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestEnterpriseInventoryBrowser",
+      "cover_skip": "directory_browser_test.go:14: set SAHARA_UI_PYTHON for the inventory console",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestEnterpriseOverviewBrowser",
+      "cover_skip": "enterprise_overview_browser_test.go:17: set SAHARA_UI_PYTHON for the regional overview console",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestEnterprisePolicyBrowser",
+      "cover_skip": "enterprise_policy_browser_test.go:13: set SAHARA_UI_PYTHON for the regional access console",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestEnterpriseReleaseBrowser",
+      "cover_skip": "enterprise_release_browser_test.go:15: set SAHARA_UI_PYTHON for staged release tests",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestEventSearchAndCaseGraphBrowser",
+      "cover_skip": "event_search_test.go:113: set SAHARA_UI_PYTHON for Playwright",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestEvidenceApprovalConsole",
+      "cover_skip": "evidence_approval_test.go:163: set SAHARA_UI_PYTHON to run the evidence console browser test",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestExternalObservationsConsole",
+      "cover_skip": "external_observations_browser_test.go:12: set SAHARA_UI_PYTHON to exercise the observation console",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestFactBenchmarkBrowser",
+      "cover_skip": "fact_benchmark_browser_test.go:15: set SAHARA_UI_PYTHON for the local benchmark console",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestFactReviewBrowser",
+      "cover_skip": "fact_review_test.go:75: requires local browser",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestFindingsBrowser",
+      "cover_skip": "findings_test.go:485: set SAHARA_UI_PYTHON for interactive findings",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestFleetConsole",
+      "cover_skip": "fleet_test.go:115: set SAHARA_UI_PYTHON for embedded console checks",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestHealthConsole",
+      "cover_skip": "health_console_test.go:20: set SAHARA_UI_PYTHON to run the local console browser test",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestIndicatorPublicSources",
+      "cover_skip": "indicator_library_test.go:25: requires access to public GitHub rule sources",
+      "unit_skip": "indicator_library_test.go:25: requires access to public GitHub rule sources",
+      "separate_pass": null
+    },
+    {
+      "package": "internal/control",
+      "test": "TestLearningBrowser",
+      "cover_skip": "automation_browser_test.go:228: set SAHARA_UI_PYTHON to test learned sequences",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestNotificationPolicyBrowser",
+      "cover_skip": "notification_policy_test.go:97: set SAHARA_UI_PYTHON for Playwright",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestOIDCConsole",
+      "cover_skip": "operator_oidc_test.go:317: set SAHARA_UI_PYTHON for isolated browser test",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestOfflineSourceConsole",
+      "cover_skip": "source_context_test.go:172: set SAHARA_UI_PYTHON for local browser integration",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestOperatorConsole",
+      "cover_skip": "operator_auth_test.go:182: set SAHARA_UI_PYTHON to run the local console browser test",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestOpsReportCalendarConsole",
+      "cover_skip": "ops_report_calendar_test.go:142: set SAHARA_UI_PYTHON to test the calendar console",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestOpsReportConsole",
+      "cover_skip": "ops_report_test.go:65: set SAHARA_UI_PYTHON to test local report console",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestOrganizationLoginBrowser",
+      "cover_skip": "operator_policy_test.go:349: set SAHARA_UI_PYTHON for synthetic organization login",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestQueueReviewBrowser",
+      "cover_skip": "queue_review_test.go:134: set SAHARA_UI_PYTHON for queue review browser checks",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestScenarioManagementBrowser",
+      "cover_skip": "scenario_catalog_test.go:131: set SAHARA_UI_PYTHON for Playwright",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestScenarioReviewBrowser",
+      "cover_skip": "scenario_review_test.go:303: set SAHARA_UI_PYTHON for Playwright",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestSessionTriageBrowser",
+      "cover_skip": "triage_test.go:13: set SAHARA_UI_PYTHON to check session review",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestSwarmBrowser",
+      "cover_skip": "swarm_browser_test.go:16: set SAHARA_UI_PYTHON to check the swarm console",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestTelemetryTrustBrowser",
+      "cover_skip": "telemetry_signed_test.go:191: set SAHARA_UI_PYTHON for telemetry UI",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestTerminalReplayConsole",
+      "cover_skip": "terminal_replay_test.go:106: set SAHARA_UI_PYTHON to test terminal replay in Chromium",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestTrainingBrowser",
+      "cover_skip": "training_test.go:87: set SAHARA_UI_PYTHON for the training exercise",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/control",
+      "test": "TestWorkflowTimelineCursorBrowser",
+      "cover_skip": "workflow_timeline_cursor_test.go:208: set SAHARA_UI_PYTHON for timeline pagination",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/decoyjournal",
+      "test": "TestAIDecoyOfficialTextSDK/node",
+      "cover_skip": "text_test.go:153: set PUBLICAI_NODE_MODULES to the installed local SDK directory",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/localproto",
+      "test": "TestPostgresNormalClient",
+      "cover_skip": "localproto_test.go:43: set SAHARA_TEST_LOCAL_POSTGRES=1 with the pinned offline client dependency",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/lureproto",
+      "test": "TestLowInteractionClients",
+      "cover_skip": "clients_test.go:23: set SAHARA_TEST_LURE_CLIENTS=1 to run optional driver tests",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/lureproto",
+      "test": "TestStatusV2RealClients",
+      "cover_skip": "status_test.go:360: set SAHARA_TEST_TELNET_CLIENTS=1 with curl Telnet and Python 3.12",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/lureproto",
+      "test": "TestTelnetRealClients",
+      "cover_skip": "status_test.go:356: set SAHARA_TEST_TELNET_CLIENTS=1 with curl Telnet and Python 3.12",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/publicai",
+      "test": "TestOfficialSDKCompatibility/Node",
+      "cover_skip": "sdk_compat_test.go:79: node openai SDK unavailable; install with npm install openai or set PUBLICAI_NODE_MODULES",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/publicai",
+      "test": "TestOllamaOfficialClients/Node",
+      "cover_skip": "ollama_test.go:385: set OLLAMA_NODE_MODULES to official ollama package parent",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/publicai",
+      "test": "TestOllamaOfficialClients/Python",
+      "cover_skip": "ollama_test.go:357: install ollama or set OLLAMA_PYTHONPATH",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/regional",
+      "test": "TestRegionalContract/PostgreSQL",
+      "cover_skip": "regional_test.go:86: use scripts/test_regional_postgres.py --bin <isolated PostgreSQL bin>",
+      "unit_skip": "regional_test.go:86: use scripts/test_regional_postgres.py --bin <isolated PostgreSQL bin>",
+      "separate_pass": "replay-pg"
+    },
+    {
+      "package": "internal/sourcecontext",
+      "test": "TestOfflineReferenceFinalFileCheck/changed_permissions",
+      "cover_skip": "local_test.go:195: POSIX permission change case",
+      "unit_skip": "local_test.go:195: POSIX permission change case",
+      "separate_pass": null
+    },
+    {
+      "package": "internal/store",
+      "test": "TestControlSchemaDowngradeMatrix",
+      "cover_skip": "downgrade_matrix_test.go:31: opt in with SAHARA_TEST_SCHEMA_MATRIX=1 and pinned test binaries",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    },
+    {
+      "package": "internal/store",
+      "test": "TestSourceRulesLegacyReleaseRefusesKeyringSchema",
+      "cover_skip": "source_rules_test.go:384: set SAHARA_LEGACY_BINARY to a schema-7 release executable for rollback verification",
+      "unit_skip": "source_rules_test.go:384: set SAHARA_LEGACY_BINARY to a schema-7 release executable for rollback verification",
+      "separate_pass": null
+    },
+    {
+      "package": "internal/terminal",
+      "test": "TestSSHParamikoLoopback",
+      "cover_skip": "ssh_client_test.go:40: set SAHARA_TEST_SSH_CLIENTS=1 to run the isolated Paramiko interoperability check",
+      "unit_skip": null,
+      "separate_pass": "replay-unit"
+    }
+  ],
+  "still_unverified_top_level": 3,
+  "still_unverified_nested": 2,
+  "regional_transactions": {
+    "profile": "isolated shadow, no production authority",
+    "backends": [
+      "SQLite",
+      "PostgreSQL 16.2"
+    ],
+    "concurrent_requests_per_backend": 24,
+    "effects_per_backend": 1,
+    "child_exit_codes": [
+      41,
+      42
+    ],
+    "verified_receipts_per_backend": 3,
+    "audit_head": "55c7fc1c8b98cda2e48063640e990d9546c6803a77af899ab0628295de45afc0"
+  },
+  "outage_rehearsals": {
+    "actual_loopback": true,
+    "duration_seconds_per_scenario": 40,
+    "regional_ha_verified": false,
+    "reports": {
+      "MANAGED": {
+        "scope": "local_loopback_three_role_snapshot_rehearsal",
+        "platform": "windows/amd64",
+        "binary_sha256": "e5cf5e2aaafb1bfbfe39d357d1a80cbdb9405aa3498d959a07230ff4f2b7fff5",
+        "started_utc": "2026-12-29T09:32:07.3631777Z",
+        "finished_utc": "2026-12-29T09:32:52.1976423Z",
+        "target_outage_seconds": 40,
+        "outage_before_recovery_ms": 40000,
+        "outage_requests": 4,
+        "unavailable_http_503": 4,
+        "pending_before_sensor_restart": 2,
+        "pending_after_sensor_restart": 2,
+        "durable_before_restore": 4,
+        "durable_after_restore": 4,
+        "capacity_refusals": 0,
+        "restored_export_stream_changed": true,
+        "confirmed_before_fault": 1,
+        "verified_evidence_after_recovery": 6,
+        "verified_replayed": 4,
+        "confirmed_after_recovery": 1,
+        "missing_durable": 0,
+        "duplicate_events": 0,
+        "mismatched_evidence": 0,
+        "restore_start_to_live_confirmation_ms": 3593,
+        "restore_start_to_reconciled_ms": 3645,
+        "outage_to_reconciled_ms": 43645,
+        "passed": true
+      },
+      "SPLIT": {
+        "format": "sahara-split-outage-v1",
+        "binary_sha256": "e5cf5e2aaafb1bfbfe39d357d1a80cbdb9405aa3498d959a07230ff4f2b7fff5",
+        "os": "windows",
+        "arch": "amd64",
+        "started_utc": "2026-12-29T09:32:52.6407532Z",
+        "ended_utc": "2026-12-29T09:33:53.1257111Z",
+        "outage_target_seconds": 40,
+        "interval_seconds": 10,
+        "last_phase": "complete",
+        "nodes": [
+          {
+            "outage_reads": 4,
+            "outage_http_503": 4,
+            "persisted_ids": 4,
+            "passive_ids": 1,
+            "capacity_refusals": 0,
+            "unattributed_reads": 0,
+            "collector_restarted": true,
+            "pre_restart_ids_preserved": 3,
+            "wal_rehearsals": 1,
+            "peak_observed_depth": 4,
+            "last_observed_depth": 0
+          },
+          {
+            "outage_reads": 4,
+            "outage_http_503": 4,
+            "persisted_ids": 4,
+            "passive_ids": 1,
+            "capacity_refusals": 0,
+            "unattributed_reads": 0,
+            "collector_restarted": true,
+            "pre_restart_ids_preserved": 3,
+            "wal_rehearsals": 1,
+            "peak_observed_depth": 4,
+            "last_observed_depth": 0
+          }
+        ],
+        "confirmed_warmup": 2,
+        "confirmed_after_recovery": 2,
+        "center_offline_checks": 6,
+        "max_schedule_lag_ms": 37,
+        "center_offline_ms": 40002,
+        "restart_to_storage_ready_ms": 248,
+        "restart_to_backlog_reconciled_ms": 11687,
+        "restart_to_new_events_verified_ms": 11744,
+        "outage_to_new_events_verified_ms": 51747,
+        "rpo_missing_persisted_ids": 0,
+        "duplicate_rows": 0,
+        "unexpected_rows": 0,
+        "missing_warmup_ids": 0,
+        "passed": true,
+        "full_1800s_accepted": false
+      },
+      "SPLIT_COLD": {
+        "format": "sahara-split-cold-v1",
+        "binary_sha256": "e5cf5e2aaafb1bfbfe39d357d1a80cbdb9405aa3498d959a07230ff4f2b7fff5",
+        "os": "windows",
+        "arch": "amd64",
+        "started_utc": "2026-12-29T09:33:53.7582885Z",
+        "ended_utc": "2026-12-29T09:34:50.597684Z",
+        "outage_target_seconds": 40,
+        "interval_seconds": 10,
+        "last_phase": "complete",
+        "nodes": [
+          {
+            "outage_reads": 4,
+            "outage_http_503": 4,
+            "persisted_ids": 4,
+            "passive_ids": 1,
+            "capacity_refusals": 0,
+            "unattributed_reads": 0,
+            "collector_restarted": true,
+            "pre_restart_ids_preserved": 3,
+            "wal_rehearsals": 2,
+            "peak_observed_depth": 4,
+            "last_observed_depth": 0
+          },
+          {
+            "outage_reads": 4,
+            "outage_http_503": 4,
+            "persisted_ids": 4,
+            "passive_ids": 1,
+            "capacity_refusals": 0,
+            "unattributed_reads": 0,
+            "collector_restarted": true,
+            "pre_restart_ids_preserved": 3,
+            "wal_rehearsals": 2,
+            "peak_observed_depth": 4,
+            "last_observed_depth": 0
+          }
+        ],
+        "confirmed_warmup": 2,
+        "confirmed_after_recovery": 2,
+        "center_offline_checks": 8,
+        "max_schedule_lag_ms": 77,
+        "center_offline_ms": 40003,
+        "restart_to_storage_ready_ms": 5864,
+        "restart_to_backlog_reconciled_ms": 8540,
+        "restart_to_new_events_verified_ms": 8592,
+        "outage_to_new_events_verified_ms": 48595,
+        "rpo_missing_persisted_ids": 0,
+        "duplicate_rows": 0,
+        "unexpected_rows": 0,
+        "missing_warmup_ids": 0,
+        "passed": true,
+        "full_1800s_accepted": false,
+        "cold_recovery": {
+          "controller_checkpoint_verified": true,
+          "controller_restored_to_new_directory": true,
+          "devices_archived_and_verified": 2,
+          "devices_queue_ids_matched_before_start": 2,
+          "device_authorizations_rotated": 2,
+          "old_registration_hashes_replaced": 2,
+          "verified_offline_before_center_start_ms": 45714
+        }
+      }
+    }
+  },
+  "capacity_fixture": {
+    "fixture": "synthetic",
+    "input_files": 9,
+    "tool_elapsed_ms": 533,
+    "exit_code": 1,
+    "capacity_approved": false,
+    "specification_tiers": [],
+    "issues": [
+      "E22_multi_instance_evidence_not_verified",
+      "E23_failover_evidence_not_verified",
+      "synthetic_only",
+      "E19_measurement_incomplete"
+    ],
+    "actions": [
+      "independent_review_only",
+      "complete_evidence_and_retest"
+    ],
+    "numeric_tier": "small"
+  },
+  "synthetic_calendar": {
+    "frozen": false,
+    "sha256": "9ab7ad877826f1b12c272e09fad57445bdcdd70bc2b015b6d5f549e1ca10b587",
+    "scope": "synth/east/northwind/east",
+    "published_files": 1,
+    "revisions": 240,
+    "equal_across_processes": true,
+    "days": 30,
+    "wrong_digest_status": 2,
+    "history_sha256": "2a8747891b228f74380d392ad38ef2f5524853e8b1792534218acc6f9c3c0324",
+    "objects": 2,
+    "field_authorized": false
+  },
+  "checks": [
+    "go vet -p=2 ./...",
+    "go mod tidy -diff",
+    "gofmt -l cmd internal pkg eval",
+    "42 Python unit tests passed",
+    "delivery archive negative tests passed"
+  ],
+  "failure_history": [
+    "Prior console and M2 attempts are retained in integrated-checks.json.",
+    "Primary data model rejected a shared inspection and review role. The fixture was split into independent roles.",
+    "The guide checker did not recognize standalone explicit anchors. Corrected the parser. An escaped newline in a new test fixture was fixed after the first failed test.",
+    "Synthetic capacity reports exit 1 with no approved tiers.",
+    "E20 two of six paired write P95 regressions exceeded 10 percent."
+  ],
+  "known_limits": [
+    "No live deployment or real customer materials",
+    "Native macOS/Linux, race and consecutive CI not verified",
+    "No full v23 to PostgreSQL migration or regional HA",
+    "E25/E26/E32 offline only",
+    "No field authorization, human blind test or real-time 24-hour or 30-day observation"
+  ],
+  "local_log_sha256": {
+    "replay-all-summary.json": "a67dd35004e3930f2979470c710fe64fd89d5e24759b48c3f06af1de24c71cc6",
+    "replay-unit-summary.json": "527f992f5ea760105e437404cc5f9c5d020e8d876ead054393c0885d370cdc1a",
+    "replay-pg.log": "70cb9dc93b85c243f1903776b7ee3971473ebe989ce1f85cd5fbc6325d8d9097",
+    "replay-outage.log": "5fb35da457b226857ab7d479a772ae10ce3aff115f5e92f83190680684cc9134",
+    "delivery-verify.log": "ebdf545a4e801afcdeec3d289b953c1a28c22ef6e2c9c9eacd0a63e4eee7c493",
+    "replay-verify.log": "fae73b94449c4e0d75c1a8a512184d82a64a38675a09258b75e276ee584ce5b8",
+    "replay-python-02.log": "e8ad51a177c8a11b32c05d5e14d57aeb04109eae78a27a7549fc0fe575d634aa",
+    "replay-guides-first.log": "dc00cf96b55fc28a91e2023687383df65065f930bf46c0fad985d5dc7889db99",
+    "replay-anchors.log": "ebef155a8986562ff005d9249ecd913271b7dbe81d9d7f340f003448000b6c8e",
+    "replay-anchors-02.log": "93c116f209d0a846067c8a98614453ff7a24f4ac69cc12a316fdc116c0cdc222",
+    "replay-vet.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "replay-tidy.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "e24-cli-02.log": "391578746fbb83e34f4c8ced1e9215eaff27627de0748d7d956a3c23c04c46f9",
+    "e24-unit-02.log": "694403d1e6ac8ab87392db366879e3b417933b91df6430bc03f72b6865e33f7c",
+    "e24-regression-03.log": "1813915de74327c79e63023bf0a296894ab28d6120ffe957ade11f507533c155",
+    "e25-final.log": "85665158c249531a0a5fa354791d74d46149a496ad1ee4374b3e229f8955ab70",
+    "e25-compat.log": "33d876f166b1708da466f859971609bd2366344718df81f7524f106a17c43432",
+    "e25-cli.log": "1c486aeef4e58b082ff5aa7e4584bbec2c4e8509282021509bacef03afbeba68",
+    "e26-01.log": "e974226131bf9b0c1d326ac8f5bf4218c10dc7d8ad0e3dcaec832cecc0a897f2",
+    "e26-02.log": "719975fc734104477e96470f7980ecb8ec139338bc2c58fe759c498061a93b40",
+    "e32-repeat.log": "ded9ee978dd751f0a44acf75e04132bccfe373fd1db34253e4a9ebd76ea879c3",
+    "e32-cli.log": "2d854c63b1acabf1f86394c2fe872498fe5f1456b0dc42a1ce43acca89cabf2f",
+    "e32-packages.log": "8151b6245d3f5ce7c242c9779f937af86b2fe0c337563bcae4dd10b46095d44e",
+    "delivery-verify-test.log": "532933ebbc800c52c9c045c9d1887e4fbfc3f3690db41babe6b93f14f7905e57",
+    "offline-tools/validate-review.log": "d30494d554718db0b84a705922d4ff692a069c1134174f8d2cf7be50f45ad7a1",
+    "offline-tools/checks.log": "7174d867b1d02e2319cb5a35e4fc5da64b4a80f341d3768b2e7b389371ccc7d6",
+    "replay-rehearsals/MANAGED.json": "d7401b846e80a9721bedabf7c3b8299ec9731aca089a99284014674c568ae17c",
+    "replay-rehearsals/SPLIT.json": "145bf98e0572541dbcdd6bc6155035d4550d8066aded515c8977154162327869",
+    "replay-rehearsals/SPLIT_COLD.json": "c85590db40248800405ac3a0384bbdc07e25a0011ce523111a588168413a351e"
+  }
+}

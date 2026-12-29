@@ -4,6 +4,20 @@ permissions:
   contents: read
 
 jobs:
+  console-tasks:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node --test scripts/test-aidecoy-ui.cjs
+
   go:
     runs-on: ubuntu-24.04
     # The complete recovery and browser rehearsal can exceed the
@@ -58,15 +72,20 @@ jobs:
             return 1
           }
           run_suite unit -count=1 -timeout=20m
+          go test -count=1 -timeout=20m -coverprofile=coverage.out ./...
           go vet ./...
+      - name: Retest the whole module after generating QA artifacts
+        run: |
+          python3 -B scripts/swarm-qa.py
+          go vet ./...
+          go test -count=1 -timeout=20m ./...
+          go test -count=1 -timeout=20m -coverprofile="$RUNNER_TEMP/generated.out" ./...
       - name: Capacity and disconnected replay smoke
         run: |
           set -euo pipefail
           go run ./eval/capacity -sizes 1000 -reads 3 -writes 40
           go run ./eval/capacity -recovery 1000 | tee "$RUNNER_TEMP/replay-result.json"
           go run ./eval/capacity -pressure 10000 | tee "$RUNNER_TEMP/pressure-result.json"
-      - name: Coverage
-        run: go test -coverprofile=coverage.out ./...
       - name: Verify standalone source archive and release notices
         run: bash scripts/check-release-source.sh
       - name: Cross-build Linux and macOS
@@ -194,7 +213,9 @@ jobs:
           for file in scripts/test_*.py; do
             if [ "$file" != scripts/test_backup.py ]; then tests+=("$file"); fi
           done
-          python -B -m unittest "${tests[@]}" eval/guestcheck/test_*.py eval/clientcheck/test_*.py
+          python -B -m unittest "${tests[@]}" eval/guestcheck/test_*.py eval/clientcheck/test_*.py \
+            eval/enterprise/test_*.py eval/enterprise/fairness_audit_test.py \
+            eval/capacity/*_test.py eval/recovery/enterprise*_test.py
       - name: Offline scenario and deployment checks
         run: |
           # Backup tests assert the production invariant that backup files
