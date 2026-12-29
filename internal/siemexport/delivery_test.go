@@ -224,7 +224,7 @@ func TestUncertainReceiptIsNotAutomaticallyReplayed(t *testing.T) {
 				case "malformed":
 					_, _ = io.WriteString(w, `{"ackId":2,"ackID":3}`)
 				case "redirect":
-					http.Redirect(w, r, "/forbidden", 307)
+					http.Redirect(w, r, "/forbidden", http.StatusTemporaryRedirect)
 				case "body_lost":
 					w.Header().Set("Content-Length", "100")
 					_, _ = io.WriteString(w, "{")

@@ -36,7 +36,7 @@ function addFleetDevice() {
   for (const [name,title,limit,pattern] of [
     ["id","节点编号",32,"[a-z0-9][a-z0-9\\-]{0,31}"],
     ["label","设备名称",64,""],
-    ["recipient","设备公钥",80,"age1[a-z0-9]{58}"]
+    ["recipient","设备公钥",2048,"age1[a-z0-9]{58}|age1pq1[a-z0-9]{1,2041}"]
   ]) {
     const label = node("label", title), input = node("input");
     input.name = name;
@@ -44,7 +44,7 @@ function addFleetDevice() {
     input.maxLength = limit;
     input.spellcheck = false;
     if (pattern) input.pattern = pattern;
-    input.placeholder = {id:"edge-01", label:"一号设备", recipient:"age1…"}[name];
+    input.placeholder = {id:"edge-01", label:"一号设备", recipient:"age1pq1…"}[name];
     label.append(input);
     group.append(label);
   }

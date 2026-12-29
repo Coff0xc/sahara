@@ -212,14 +212,6 @@ func (t siteTarget) observe(ctx context.Context) siteObservation {
 	return t.observeHealth(ctx, nil)
 }
 
-func (t siteTarget) observeWith(ctx context.Context, capture func([]byte)) siteObservation {
-	return t.observeHealth(ctx, func(raw []byte, center *observedCenter, _ http.Header) {
-		if capture != nil && center.Readings != nil {
-			capture(raw)
-		}
-	})
-}
-
 func (t siteTarget) observeHealth(ctx context.Context, capture func([]byte, *observedCenter, http.Header)) siteObservation {
 	start := time.Now()
 	fail := func(code string) siteObservation {

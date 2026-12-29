@@ -34,7 +34,7 @@ var (
 	errLoginConflict    = errors.New("unexpected login entry or owner; nothing will be overwritten, inspect the named item with the current user's OS tools")
 	errLoginStale       = errors.New("registration is incomplete or the program or profile changed; review site-autostart remove before enabling again")
 	errLoginIO          = errors.New("cannot verify the login configuration; check permissions and run site-autostart status before retrying")
-	errLoginLength      = errors.New("Windows login command exceeds 260 UTF-16 units; use shorter private paths")
+	errLoginLength      = errors.New("login command for Windows exceeds 260 UTF-16 units; use shorter private paths")
 	errLoginUsage       = errors.New("usage: sahara site-autostart plan|status|enable|remove --site DIR [--confirm] [--json]")
 )
 

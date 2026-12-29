@@ -180,7 +180,7 @@ func TestReadOnlyTransport(t *testing.T) {
 	dest := httptest.NewServer(endpoint)
 	defer dest.Close()
 	redir := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, dest.URL, 302)
+		http.Redirect(w, r, dest.URL, http.StatusFound)
 	}))
 	defer redir.Close()
 	tlsServer := httptest.NewTLSServer(endpoint)

@@ -102,7 +102,7 @@ func New(runtime *sensor.Runtime, cfg Config) (*Server, error) {
 		cfg.Model = defaultModel
 	}
 	if cfg.EnableOllama && !scenario.ValidModelID(cfg.Model) {
-		return nil, errors.New("Ollama requires a valid scenario model ID")
+		return nil, errors.New("a valid scenario model ID is required for Ollama")
 	}
 	if cfg.MaxBodyBytes <= 0 {
 		cfg.MaxBodyBytes = maxBodyDefault

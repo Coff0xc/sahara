@@ -33,4 +33,4 @@
 - `POST /api/v1/fleet/prepare` 接收 `sahara-fleet-plan-v1`。字段为 `format`、`origin`、`minutes`、`ca`（PEM 字节的标准 Base64）、`nodes`。每项仅含 `id`、`label`、`recipient`。成功返回 HTTP 201 与 `sahara-fleet-batch-v1`。保存服务端返回的原始紧凑 JSON 去掉结尾换行，避免重新排版。
 - `POST /api/v1/fleet/status` 和 `POST /api/v1/fleet/activate` 都以批次为正文，最多 2 MiB。激活须额外带 `X-Sahara-Fleet-Confirm`，值为原始紧凑批次的十六进制小写 SHA-256。每站每分钟最多 30 次批量请求。遇到 429、503 或网络失败时先核对原批次。状态响应的 `active` 表示对应节点的初始注册仍匹配，交付时效独立见 `expires`。
 - 中心生成准备记录 `fleet_prepared` 后，将该记录与各设备包绑定在本站密封信息内。激活、重复确认和核对分别记为 `fleet_activated`、`fleet_activation_rechecked`、`fleet_status_read`。逐节点写入 `node_created`。审计记录不含设备私钥、传感器令牌或明文证据密钥。
-- 设备包使用 [age Go 库](https://pkg.go.dev/filippo.io/age) 的 X25519 收件人接口。只接收明确的身份字段。`TRAP_ADMIN_TOKEN`、SSH 登录口令、脚本和任意环境变量不会由此交付。
+- 设备包使用 [age Go 库](https://pkg.go.dev/filippo.io/age) 的收件人接口。新生成的设备密钥使用 X25519 + ML-KEM-768 混合方案，公钥以 `age1pq1` 开头。既有 X25519 设备密钥和 v1 交付包仍可用于登记与恢复。只接收明确的身份字段。`TRAP_ADMIN_TOKEN`、SSH 登录口令、脚本和任意环境变量不会由此交付。

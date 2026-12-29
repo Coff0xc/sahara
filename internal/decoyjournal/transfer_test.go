@@ -310,8 +310,10 @@ func (brokenTransferSink) Write([]byte) (int, error) { return 0, io.ErrShortWrit
 func TestTransferRejectsUnknownSchemaAndMissingRow(t *testing.T) {
 	for _, statement := range []string{"DELETE FROM journal_events WHERE seq=1", "UPDATE sqlite_sequence SET seq=200", "UPDATE journal_events SET sealed='broken'", "UPDATE journal_events SET received_at='invalid'", "CREATE TABLE unsupported(id INTEGER)", "UPDATE journal_meta SET version=2"} {
 		j, path, key := transferFixture(t, 2)
-		if j.Record(t.Context(), sample()) != nil || j.Record(t.Context(), sample()) != nil {
-			t.Fatal("fixture")
+		for range 2 {
+			if err := j.Record(t.Context(), sample()); err != nil {
+				t.Fatal("fixture", err)
+			}
 		}
 		if _, err := j.db.Exec(statement); err != nil {
 			t.Fatal(err)

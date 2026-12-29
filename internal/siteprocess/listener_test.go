@@ -76,3 +76,21 @@ func TestSupervisedTransportRejectsReplacementEndpointBeforeSending(t *testing.T
 		t.Fatal("authenticated request reached an unowned endpoint")
 	}
 }
+
+func TestSupervisedTransportRejectsCustomTLSHooks(t *testing.T) {
+	guard := WithControlGuard(t.Context(), func() bool { return true })
+	contextDial := func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("unexpected fixture dial")
+	}
+	legacyDial := func(string, string) (net.Conn, error) {
+		return nil, errors.New("unexpected fixture dial")
+	}
+	legacy := &http.Transport{}
+	//lint:ignore SA1019 exercise rejection of the legacy hook used by older callers
+	legacy.DialTLS = legacyDial
+	for _, transport := range []*http.Transport{legacy, {DialTLSContext: contextDial}} {
+		if err := GuardClient(guard, &http.Client{Transport: transport}); err == nil {
+			t.Fatal("custom TLS dial hook accepted in a supervised transport")
+		}
+	}
+}

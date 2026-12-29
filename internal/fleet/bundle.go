@@ -25,10 +25,11 @@ import (
 )
 
 const (
-	MaxBundleBytes = 128 << 10
-	MaxCABytes     = 32 << 10
-	MaxValidity    = 24 * time.Hour
-	Format         = "sahara-fleet-device-v1"
+	MaxBundleBytes    = 128 << 10
+	MaxCABytes        = 32 << 10
+	MaxRecipientBytes = 2048
+	MaxValidity       = 24 * time.Hour
+	Format            = "sahara-fleet-device-v1"
 )
 
 var (
@@ -59,7 +60,7 @@ type wire struct {
 }
 
 func GenerateKey() (identity, recipient string, err error) {
-	key, err := age.GenerateX25519Identity()
+	key, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return "", "", ErrBundle
 	}
@@ -126,8 +127,43 @@ func CheckCA(data []byte, now time.Time) error {
 }
 
 func ValidRecipient(recipient string) bool {
-	r, err := age.ParseX25519Recipient(recipient)
-	return err == nil && r.String() == recipient
+	_, err := parseDeviceRecipient(recipient)
+	return err == nil
+}
+
+func parseDeviceRecipient(raw string) (age.Recipient, error) {
+	if len(raw) > MaxRecipientBytes {
+		return nil, ErrBundle
+	}
+	if strings.HasPrefix(raw, "age1pq1") {
+		r, err := age.ParseHybridRecipient(raw)
+		if err != nil || r.String() != raw {
+			return nil, ErrBundle
+		}
+		return r, nil
+	}
+	// Existing device keys must remain usable for enrollment and recovery.
+	//lint:ignore SA1019 compatibility with existing classic age recipients
+	r, err := age.ParseX25519Recipient(raw)
+	if err != nil || r.String() != raw {
+		return nil, ErrBundle
+	}
+	return r, nil
+}
+
+func parseDeviceIdentity(raw string) (age.Identity, string, error) {
+	if strings.HasPrefix(raw, "AGE-SECRET-KEY-PQ-1") {
+		key, err := age.ParseHybridIdentity(raw)
+		if err != nil || key.String() != raw {
+			return nil, "", ErrBundle
+		}
+		return key, key.Recipient().String(), nil
+	}
+	key, err := age.ParseX25519Identity(raw)
+	if err != nil || key.String() != raw {
+		return nil, "", ErrBundle
+	}
+	return key, key.Recipient().String(), nil
 }
 
 func lowerHex(raw string, n int) bool {
@@ -187,7 +223,7 @@ func seal(b Bundle, format string) ([]byte, error) {
 	if !b.valid(time.Unix(b.Created, 0)) {
 		return nil, ErrBundle
 	}
-	recipient, err := age.ParseX25519Recipient(b.Recipient)
+	recipient, err := parseDeviceRecipient(b.Recipient)
 	if err != nil {
 		return nil, ErrBundle
 	}
@@ -223,8 +259,8 @@ func open(data []byte, identity, expectedSHA256, expectedID, expectedOrigin stri
 		!config.ValidNodeID(expectedID) || !ValidOrigin(expectedOrigin) {
 		return Bundle{}, ErrBundle
 	}
-	key, err := age.ParseX25519Identity(identity)
-	if err != nil || key.String() != identity {
+	key, recipient, err := parseDeviceIdentity(identity)
+	if err != nil {
 		return Bundle{}, ErrBundle
 	}
 	r, err := age.Decrypt(bytes.NewReader(data), key)
@@ -238,7 +274,7 @@ func open(data []byte, identity, expectedSHA256, expectedID, expectedOrigin stri
 	}
 	var w wire
 	if json.Unmarshal(raw, &w) != nil || w.Format != format || w.ID != expectedID || w.Origin != expectedOrigin ||
-		w.Recipient != key.Recipient().String() || !w.Bundle.valid(now) {
+		w.Recipient != recipient || !w.Bundle.valid(now) {
 		return Bundle{}, ErrBundle
 	}
 	// Require byte-identical schema encoding. Reject duplicate, case-folded,

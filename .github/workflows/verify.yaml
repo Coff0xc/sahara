@@ -22,10 +22,14 @@ jobs:
         run: |
           test -z "$(gofmt -l cmd internal pkg eval)"
           go mod tidy -diff
-      - name: Evidence privacy and trusted proxy regressions
+      - name: Staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: Vulnerability scan
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Focused security and storage regressions
         run: |
-          go test -count=1 -v -race ./internal/api ./internal/evidence ./internal/control ./internal/sensor ./internal/access ./internal/engine ./internal/publicai \
-            -run '^(TestRedactSensitiveFormats|TestPropertyRedactRemovesCapturedSecretsAndKeepsUTF8|TestHistoricalEvidenceExportRedactsRetainedFields|TestControlTrustedProxyRequiresSecureForwardedTransport|TestTrustedProxy.*|TestForwardedHeadersIgnoredByDefault|TestGatewayPreservesTrustedProxyMetadata|TestWeightDoesNotDependOnCompatibilitySnapshot|TestMCPSessionCapacity.*|TestMCPFeedCapacityAndSweep|TestEmbeddingsSharePersistentBudgetsAndFailClosed|TestModelEnumerationIsRateLimitedAndAlerted|TestLatencySynthesisIsRecorded)$'
+          go test -count=1 -v -race ./internal/api ./internal/evidence ./internal/control ./internal/sensor ./internal/access ./internal/engine ./internal/publicai ./internal/fleet ./internal/siteprocess \
+            -run '^(TestRedactSensitiveFormats|TestPropertyRedactRemovesCapturedSecretsAndKeepsUTF8|TestHistoricalEvidenceExportRedactsRetainedFields|TestControlTrustedProxyRequiresSecureForwardedTransport|TestTrustedProxy.*|TestForwardedHeadersIgnoredByDefault|TestGatewayPreservesTrustedProxyMetadata|TestWeightDoesNotDependOnCompatibilitySnapshot|TestMCPSessionCapacity.*|TestMCPFeedCapacityAndSweep|TestEmbeddingsSharePersistentBudgetsAndFailClosed|TestModelEnumerationIsRateLimitedAndAlerted|TestLatencySynthesisIsRecorded|TestFleetBundle|TestFleetPlan|TestSupervisedTransportRejectsCustomTLSHooks)$'
       - name: Unit, race, and vet
         run: |
           set -euo pipefail
@@ -60,10 +64,6 @@ jobs:
           go run ./eval/capacity -pressure 10000 | tee "$RUNNER_TEMP/pressure-result.json"
       - name: Coverage
         run: go test -coverprofile=coverage.out ./...
-      - name: Staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-      - name: Vulnerability scan
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Verify standalone source archive and release notices
         run: bash scripts/check-release-source.sh
       - name: Cross-build Linux and macOS
