@@ -307,10 +307,19 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                 assert (await public.get(origin + "/internal/v1/policy")).status_code == 401
                 scenario_report = origin + "/internal/v1/scenario/report"
                 cleanup_report = origin + "/internal/v1/scenario/cleanup-report"
-                for route in (scenario_report, cleanup_report):
+                read_results = origin + "/internal/v1/swarm/read-results"
+                for route in (scenario_report, cleanup_report, read_results):
                     for credentials in ({}, admin):
                         report = await public.post(route, headers=credentials, json={})
                         assert report.status_code == 401
+                for path in ("/internal/v1/swarm/", "/internal/v1/swarm/read-results/extra"):
+                    blocked = await public.post(origin + path, json={})
+                    assert blocked.status_code == 404
+                    assert blocked.headers["content-type"].startswith("text/html")
+                # Nginx must reject oversized bodies before node authentication.
+                read_body = b"{}".ljust(16 * 1024)
+                oversized = await public.post(read_results, content=read_body + b" ")
+                assert oversized.status_code == 413
             node_envs = []
             scenario = scenario_dir(directory)
             node_tokens = {}
@@ -366,6 +375,14 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                     response = await public.post(delivery, headers=node_auth, json={})
                     assert response.status_code == 422
                     if node_id == "lab-a":
+                        # Exactly 16 KiB reaches the node handler without storing any results.
+                        invalid = await public.post(
+                            read_results,
+                            headers={**node_auth, "Content-Type": "application/json"},
+                            content=read_body,
+                        )
+                        assert invalid.status_code == 422
+                        assert invalid.json()["detail"]["code"] == "invalid_swarm_reads"
                         # The real TLS ingress must overwrite external forwarding
                         # metadata and the hub must see the outer source address.
                         event_id = str(uuid.uuid4())
