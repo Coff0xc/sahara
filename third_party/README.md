@@ -11,7 +11,7 @@ Notices are copied from the versioned Go module cache. The inventory includes li
 | github.com/dustin/go-humanize | v1.1.0 | [LICENSE](github.com_dustin_go-humanize@v1.1.0/LICENSE) |
 | github.com/envoyproxy/go-control-plane/envoy | v1.40.1-0.20261014170222-9c4befd3c419 | [LICENSE](github.com_envoyproxy_go-control-plane_envoy@v1.40.1-0.20261014170222-9c4befd3c419/LICENSE) |
 | github.com/envoyproxy/protoc-gen-validate | v1.3.3 | [LICENSE](github.com_envoyproxy_protoc-gen-validate@v1.3.3/LICENSE) |
-| github.com/go-jose/go-jose/v4 | v4.1.8 | [LICENSE](github.com_go-jose_go-jose_v4@v4.1.8/LICENSE) |
+| github.com/go-jose/go-jose/v4 | v4.1.9 | [LICENSE](github.com_go-jose_go-jose_v4@v4.1.9/LICENSE) |
 | github.com/google/pprof | v0.0.0-20261016150608-1facf8f91b50 | [LICENSE](github.com_google_pprof@v0.0.0-20261016150608-1facf8f91b50/LICENSE) |
 | github.com/google/uuid | v1.6.0 | [LICENSE](github.com_google_uuid@v1.6.0/LICENSE) |
 | github.com/hashicorp/golang-lru/v2 | v2.0.7 | [LICENSE](github.com_hashicorp_golang-lru_v2@v2.0.7/LICENSE) |

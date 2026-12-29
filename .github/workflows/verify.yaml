@@ -305,6 +305,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
+      - name: Fetch Go modules before the offline Windows test run
+        if: runner.os == 'Windows'
+        run: go mod download
       - name: Test all packages with a private Windows temporary directory
         if: runner.os == 'Windows'
         shell: pwsh
