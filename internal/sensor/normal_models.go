@@ -29,9 +29,9 @@ var normalModels = map[string]normalRepresentation{
 	normalModelsPath + "/desktops/training-01.json":                               {model.LocalDesktops, "application/json; charset=utf-8", `{"version":1,"id":"training-01","display":{"width":1366,"height":768},"applications":["inventory-api"],"guide":"/_sensor/models/files/service-guide.txt"}`},
 }
 
-func (v *Runtime) serveNormalModel(w http.ResponseWriter, r *http.Request, clean, peer string) {
+func (v *Runtime) serveNormalModel(w http.ResponseWriter, r *http.Request, clean string) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !loopbackPeer(peer) {
+	if !api.DirectLoopback(r) {
 		api.Text(w, http.StatusNotFound, "Not found\n")
 		return
 	}

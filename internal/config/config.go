@@ -122,6 +122,9 @@ type Config struct {
 	LLMSessionCalls              int
 	LLMTimeout                   time.Duration
 	MinimumDiskMB                int
+
+	// TrustedProxyCIDRs identifies HTTP reverse proxies permitted to supply the client address.
+	TrustedProxyCIDRs string
 }
 
 func Defaults() Config {
@@ -236,6 +239,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_TRIAL_TLS_CERT": &value.TrialTLSCert, "TRAP_TRIAL_TLS_KEY": &value.TrialTLSKey,
 		"TRAP_LLM_MODEL": &value.LLMModel, "TRAP_LLM_KEY": &value.LLMKey,
 	}
+	stringsMap["TRAP_TRUSTED_PROXY_CIDRS"] = &value.TrustedProxyCIDRs
 	for name, target := range stringsMap {
 		if raw, ok := environment[name]; ok {
 			*target = raw

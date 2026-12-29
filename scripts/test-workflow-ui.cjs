@@ -5,16 +5,17 @@ const path = require('node:path');
 const {chromium} = require('playwright');
 
 const root = path.join(__dirname, '../internal/control/web');
-const assets = {
-  '/': ['index.html', 'text/html'],
-  '/assets/app.js': ['app.js', 'text/javascript'],
-  '/assets/aidecoy.js': ['aidecoy.js', 'text/javascript'],
-  '/assets/cases.js': ['cases.js', 'text/javascript'],
-  '/assets/workflow-timeline.js': ['workflow-timeline.js', 'text/javascript'],
-  '/assets/style.css': ['style.css', 'text/css'],
-};
+// Serve the same local static resources as the shipped management UI.
+const staticTypes = {'.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml'};
+const assets = new Map([['/', ['index.html', 'text/html']]]);
+for (const entry of fs.readdirSync(root, {withFileTypes: true})) {
+  const type = staticTypes[path.extname(entry.name)];
+  if (entry.isFile() && type) assets.set('/assets/' + entry.name, [entry.name, type]);
+}
 const now = 1780585200;
 const token = 'a'.repeat(48);
+const operatorKey = 'op1.' + 'synthetic-ui-test-'.repeat(3);
+const operatorPassword = 'synthetic-ui-password';
 const event = (event_id, session_id, protocol, stages, offset) => ({
   event_id, session_id, protocol, stages, received_at: now + offset, evidence_source: 'event',
   sensor_id: 'pilot-' + (protocol === 'mcp' ? 'http' : protocol), node_id: 'pilot',
@@ -44,7 +45,7 @@ function fixture() {
   const hooks = {wait: null, deny: false, sourceReads: 0, overviewThrottle: 0, overviewRequests: 0};
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
-    const file = assets[url.pathname];
+    const file = assets.get(url.pathname);
     if (file) {
       response.writeHead(200, {'Content-Type': file[1]});
       response.end(fs.readFileSync(path.join(root, file[0])));
@@ -54,11 +55,29 @@ function fixture() {
       response.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
       response.end(JSON.stringify(value));
     };
+    if (url.pathname === '/api/v1/operator/session' && request.method === 'POST') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      if (request.headers.authorization !== `Bearer ${operatorKey}` ||
+          JSON.parse(raw).password !== operatorPassword) {
+        send({detail: {code: 'unauthorized'}}, 401);
+      } else {
+        send({token, idle_seconds: 3600, session: {
+          account: {id: 'test-admin', role: 'administrator'},
+          expires_at: new Date(Date.now() + 3600000).toISOString(),
+        }});
+      }
+      return;
+    }
     if (request.headers.authorization !== `Bearer ${token}` || hooks.deny) {
       send({detail: {code: 'unauthorized'}}, 401);
       return;
     }
-    if (url.pathname === '/api/v1/overview') {
+    if (url.pathname === '/api/v1/operator/session' && request.method === 'DELETE') {
+      // Simulate a temporarily unavailable logout endpoint. The browser must
+      // immediately clear local state even when remote logout cannot finish.
+      send({detail: {code: 'unavailable'}}, 503);
+    } else if (url.pathname === '/api/v1/overview') {
       hooks.overviewRequests++;
       if (hooks.overviewThrottle > 0) {
         hooks.overviewThrottle--;
@@ -121,11 +140,15 @@ async function setup(browser, url, options, omitTimeline = false) {
   const page = await browser.newPage({viewport: {width: options.width, height: 900}, locale: options.locale, timezoneId: 'Pacific/Auckland'});
   if (omitTimeline) await page.route('**/assets/workflow-timeline.js', route => route.fulfill({status: 429}));
   await page.goto(url);
-  await page.locator('#token').fill(token);
-  await page.locator('#login-form button').click();
+  await page.locator('#token').fill(options.namedAdmin ? operatorKey : token);
+  if (options.namedAdmin) await page.locator('#operator-password').fill(operatorPassword);
+  await page.locator('#login-form button[type=submit]').click();
   await waitFor(page, '.nav-button[data-tab="workflow"]');
   assert.deepEqual(await page.locator('.nav-button').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
-    ['overview', 'alerts', 'sessions', 'workflow', 'aidecoy', 'nodes', 'scenarios', 'operations', 'policy', 'sources', 'agents', 'audit']);
+    ['overview', 'alerts', 'event-search', 'aidecoy', 'external-observations', 'case-queue',
+      'sessions', 'workflow', 'evidence-access', 'swarm', 'automation', 'scenarios', 'operations',
+      'defense', 'ai-trials', 'nodes', 'agents', 'policy', 'sources', 'ops-report',
+      'queue-review', 'audit', 'operators', 'approvals']);
   return page;
 }
 
@@ -294,7 +317,7 @@ async function privacy(browser, url, hooks) {
 }
 
 async function investigationCasePrivacy(browser, url) {
-  const page = await setup(browser, url, settings[1]);
+  const page = await setup(browser, url, {...settings[1], namedAdmin: true});
   const anchor = '11111111-1111-4111-8111-111111111111';
   const caseID = '22222222-2222-4222-8222-222222222222';
   const pendingCase = gate();
@@ -312,8 +335,8 @@ async function investigationCasePrivacy(browser, url) {
     await page.route(`**/api/v1/cases/${caseID}`, async route => {
       await pendingCase.promise;
       return route.fulfill({json: {
-        case: {case_id: caseID, revision: 1},
-        facts: [{event_id: anchor, protocol: 'mcp', stages: ['receipt']}], reviews: [],
+        case: {case_id: caseID, anchor_event_id: anchor, revision: 1},
+        facts: [{event_id: anchor, session_id: 'receipt', sequence: 1, action: 'receipt', protocol: 'mcp', stages: ['receipt']}], reviews: [],
         verified_handoffs: [], gaps: [{code: 'handoff_origin_missing', event_id: anchor}],
         reviewed_related_facts: [], shadow_findings: [{result: 'insufficient_evidence', version: 'case-shadow-v1'}],
       }});
@@ -335,7 +358,7 @@ async function investigationCasePrivacy(browser, url) {
     await loaded;
     await page.getByText('案件修订 1').waitFor();
     await panel.getByText('证据缺口 · 1').click();
-    await panel.getByText('交接起点不可用', {exact: false}).waitFor();
+    await panel.getByText(`交接起点不可用 · ${anchor}`, {exact: true}).waitFor();
     assert.equal(await panel.evaluate(element => element.scrollWidth <= element.clientWidth), true);
     await page.locator('#workflow-language').selectOption('en');
     await panel.getByRole('heading', {name: 'Investigation case'}).waitFor();
@@ -356,11 +379,17 @@ async function investigationCasePrivacy(browser, url) {
     const request = page.waitForRequest(`**/api/v1/cases/${caseID}/export`);
     await panel.getByRole('button', {name: 'Download signed case'}).click();
     await request;
-    await page.locator('#logout').click();
+    const logoutResponse = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/v1/operator/session' && response.request().method() === 'DELETE');
     const responded = page.waitForResponse(`**/api/v1/cases/${caseID}/export`);
+    await page.locator('#logout').click();
+    assert.equal((await logoutResponse).status(), 503);
+    await waitFor(page, '#login-form');
+    // The failed remote logout keeps this document alive, so the export
+    // really completes after local logout and must be discarded by the UI.
     pendingExport.release();
-    await responded;
-    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
+    assert.equal((await responded).status(), 200);
+    await page.waitForFunction(() => !document.getElementById('task-line').hasAttribute('aria-busy'));
     assert.equal(await panel.locator('#case-content').textContent(), '');
     assert.equal(downloaded, false, 'logged-out UI downloaded a late signed case');
   } finally {

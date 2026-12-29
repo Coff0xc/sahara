@@ -405,7 +405,7 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 	}
 	switch message.Method {
 	case "initialize":
-		if !value.mcpSessions.add(sessionKey, value.now().Unix(), sessionExpiry) {
+		if !value.mcpSessions.add(sessionKey, peerRef, value.now().Unix(), sessionExpiry) {
 			usage.sessionsRefused.Add(1)
 			writer.Header().Set("Retry-After", "60")
 			writeRPCError(writer, requestID, -32000, "Service temporarily unavailable", http.StatusServiceUnavailable)

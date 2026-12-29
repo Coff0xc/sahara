@@ -6,12 +6,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
 func TestPreparedNodeAuthenticationAfterLegacyMigration(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "control.db")
+	if err := privatefile.EnsureStateDatabase(path); err != nil {
+		t.Fatal(err)
+	}
 	// Legacy nodes predate evidence_key. Initialization must migrate the
 	// column before preparing the authentication statement.
 	legacy, err := sql.Open("sqlite", path)

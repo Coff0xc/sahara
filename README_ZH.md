@@ -41,7 +41,9 @@ go run ./eval/agent-lab -workbench
 2. 在 **总览** 查看两条告警，进入 **会话** 对照 HTTP 和 SSH 记录。打开 **任务时间线**，查看工单发放、只读操作和提交被拒绝的先后顺序。
 3. 按 **Ctrl+C** 退出并清理临时数据。工作台最长运行 15 分钟，只监听本机回环地址。
 
-长期使用可按[建站指南](docs/operations-reference.zh-CN.md#快速开始)编译并启动本地向导。当前开发版为 **2.14.0-dev，数据库版本 23**。已有版本 22 的站点需先停机、核对备份，再[升级到新目录](docs/site-upgrade.zh-CN.md)。
+**当前开发版 · 2.14.0-dev · schema 23**
+
+长期使用可按[建站指南](docs/operations-reference.zh-CN.md#快速开始)编译并启动本地向导。已有版本 22 的站点需先停机、核对备份，再[升级到新目录](docs/site-upgrade.zh-CN.md)。
 
 ## 搭建你的蜜罐群
 

@@ -21,7 +21,7 @@ const (
 	SourceFormat = "sahara-directory-snapshot-v1"
 )
 
-var invalidDocument = errors.New("invalid directory snapshot")
+var errInvalidDocument = errors.New("invalid directory snapshot")
 
 type snapshot struct {
 	source, issuer, client string
@@ -117,7 +117,7 @@ func readEntry(d *json.Decoder) (entry, bool) {
 
 func parse(raw []byte) (snapshot, error) {
 	if len(raw) == 0 || len(raw) > MaxInput || !utf8.Valid(raw) {
-		return snapshot{}, invalidDocument
+		return snapshot{}, errInvalidDocument
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	var s snapshot
@@ -148,13 +148,13 @@ func parse(raw []byte) (snapshot, error) {
 	})
 	if !ok || format != SourceFormat || (s.source != "ad" && s.source != "ldap") ||
 		!strings.HasPrefix(s.issuer, "https://") || len(s.issuer) == len("https://") {
-		return snapshot{}, invalidDocument
+		return snapshot{}, errInvalidDocument
 	}
 	if _, err := d.Token(); !errors.Is(err, io.EOF) {
-		return snapshot{}, invalidDocument
+		return snapshot{}, errInvalidDocument
 	}
 	if s.captured, ok = utc(captured); !ok {
-		return snapshot{}, invalidDocument
+		return snapshot{}, errInvalidDocument
 	}
 	return s, nil
 }

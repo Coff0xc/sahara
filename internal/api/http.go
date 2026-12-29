@@ -116,7 +116,7 @@ func Method(request *http.Request, allowed ...string) bool {
 	return false
 }
 
-func Peer(request *http.Request) string {
+func transportPeer(request *http.Request) string {
 	host, _, err := net.SplitHostPort(strings.TrimSpace(request.RemoteAddr))
 	if err == nil && net.ParseIP(host) != nil {
 		return host

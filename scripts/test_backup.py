@@ -168,7 +168,11 @@ class BackupTests(unittest.TestCase):
                 CREATE TABLE node_evidence_key_history(node_id);
                 CREATE TABLE requests(id);
                 CREATE TABLE event_evidence(id);
-                CREATE TABLE recovery_pair(id);
+                CREATE TABLE recovery_pair (
+                    id INTEGER PRIMARY KEY CHECK(id=1),
+                    commit_id TEXT NOT NULL,
+                    writing INTEGER NOT NULL DEFAULT 0
+                );
                 CREATE TABLE siem_stream(id);
                 CREATE TABLE siem_offsets(id);
                 CREATE TABLE credential_links(id);
@@ -219,6 +223,63 @@ class BackupTests(unittest.TestCase):
                              [("claim", 1)])
             self.assertEqual(copied.execute("SELECT state,version FROM evidence_access_requests").fetchall(),
                              [("pending", 1)])
+
+    def pair_control_fixture(self, path):
+        # Extract the guard template independently from the Go writer. This
+        # catches drift between the actual persisted SQL and the backup check.
+        replica = Path(__file__).resolve().parents[1] / "internal" / "store" / "replica.go"
+        source = replica.read_text(encoding="utf-8")
+        match = re.search(r"guard := fmt.Sprintf\(`(CREATE TRIGGER [^`]+)`", source, re.DOTALL)
+        self.assertIsNotNone(match)
+        tables = (
+            "investigation_case_assignments",
+            "investigation_case_assignment_history",
+            "evidence_access_requests",
+        )
+        with closing(sqlite3.connect(path)) as writer:
+            writer.execute("INSERT INTO recovery_pair(id,commit_id) VALUES(1,'synthetic')")
+            for table in tables:
+                for action in ("INSERT", "UPDATE", "DELETE"):
+                    writer.execute(match[1] % (
+                        f'"protect_{action}_{table}"', action, f'"{table}"',
+                    ))
+            writer.commit()
+
+    def test_control_schema23_snapshot_preserves_paired_writer_guards(self):
+        source = self.control_layout_fixture("paired")
+        self.pair_control_fixture(source)
+        before = source.read_bytes()
+        target = self.root / "paired-snapshot.db"
+        expected = {"user_version": 23, "counts": {"audit": 1, "events": 2, "nodes": 1}}
+        self.assertEqual(support.snapshot(source, target, "control"), expected)
+        self.assertEqual(source.read_bytes(), before)
+        self.assertEqual(support.db_summary(target, "control"), expected)
+        with closing(sqlite3.connect(target)) as copied:
+            self.assertEqual(copied.execute(
+                "SELECT count(*) FROM sqlite_schema WHERE type='trigger'"
+            ).fetchone()[0], 9)
+
+    def test_control_schema23_rejects_inconsistent_paired_writer_guards(self):
+        guard = "protect_INSERT_investigation_case_assignments"
+        for name in ("missing", "changed", "extra", "unpaired"):
+            with self.subTest(name=name):
+                path = self.control_layout_fixture("paired-" + name)
+                self.pair_control_fixture(path)
+                with closing(sqlite3.connect(path)) as writer:
+                    if name == "missing":
+                        writer.execute("DROP TRIGGER " + guard)
+                    elif name == "changed":
+                        sql = writer.execute("SELECT sql FROM sqlite_schema WHERE name=?", (guard,)).fetchone()[0]
+                        writer.execute("DROP TRIGGER " + guard)
+                        writer.execute(sql.replace("protected control writer required", "unexpected message"))
+                    elif name == "extra":
+                        writer.execute("""CREATE TRIGGER unexpected_review AFTER INSERT
+ ON investigation_case_assignments BEGIN SELECT 1; END""")
+                    else:
+                        writer.execute("DELETE FROM recovery_pair")
+                    writer.commit()
+                with self.assertRaisesRegex(support.BackupError, "incomplete_control_schema"):
+                    support.db_summary(path, "control")
 
     def test_control_schema23_requires_new_and_baseline_tables(self):
         for table in ("investigation_case_assignments", "investigation_case_assignment_history",

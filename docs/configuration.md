@@ -110,6 +110,7 @@ Trial 使用审计密钥保护账本/报告；独立协议和运维流程见 [Tr
 | TRAP_SSH_LIFECYCLE_MAX_EVENTS | 100000 | 整数 3–10000000 | 中心 SSH lifecycle 全局容量。 |
 | TRAP_SSH_LIFECYCLE_MAX_EVENTS_PER_NODE | 100000 | 整数 3 到全局容量，且不能超过全局值 | 单节点 SSH lifecycle 容量。 |
 | TRAP_REQUESTS_PER_MINUTE | 120 | 整数 1–10000 | 基准请求限流；仍受路径/节点限流和并发闸门约束。 |
+| TRAP_TRUSTED_PROXY_CIDRS | 空 | 逗号分隔 IP 或 CIDR，control / sensor | HTTP 可信代理名单，仅对名单中的直接 TCP 对端解析 X-Forwarded-For。默认忽略转发头。 |
 | TRAP_MINIMUM_DISK_MB | 64 | 非负整数，换算字节后须在 int64 范围内 | control readyz 最低磁盘剩余阈值，单位按 MiB 计算。使用[存储巡检](storage-operations.zh-CN.md)提前检查容量并预留恢复空间。 |
 | TRAP_SSH_CONNECTIONS | 64 | 整数 1–1024 | SSH 并发连接上限。 |
 | TRAP_SSH_IDLE_SECONDS | 300 | 整数，至少 1 | SSH idle 超时秒。 |
@@ -161,3 +162,10 @@ sahara serve aidecoy 不经通用 serve role 和统一配置 loader；它使用 
 角色启动前检查必需密钥、节点/sensor ID 组合、TLS 文件配对、监听端口冲突、远端 HTTP 限制及磁盘阈值。`ai-backup`、`ai-migrate`、`ai-verify` 从进程环境读取 `TRAP_AIDECOY_EVIDENCE_KEY`，不读配置目录 `.env`。Compose 端口映射、管理入口和部署边界见 [README](../README.md) 与 [架构说明](architecture.md)。
 
 包括备份、离线校验与所有试验命令的参数、输出和写入边界见[完整 CLI 参考](cli.md)。
+
+
+### HTTP 可信代理
+
+使用反向代理时，在中心或 HTTP 探针的角色环境文件中配置 `TRAP_TRUSTED_PROXY_CIDRS`。仅填入实际代理的 IP 或受控 CIDR，例如单机回环代理使用 `127.0.0.1`。直连部署保持为空。代理必须覆盖外部提供的 `X-Forwarded-For` 和 `X-Forwarded-Proto`；多级部署必须保证各可信跳正确追加来源并由最后一跳提供可信的协议值。无效的地址链被拒绝。未受信任的直接对端提供的转发头不会用于来源识别。
+
+通过可信代理转发的管理员请求仅在实际 TLS 或可信的 `X-Forwarded-Proto: https` 下满足安全传输校验。探针本地健康及本地模型入口仍要求直接回环。按部署边界限制中心和探针的直接监听端口，避免外部调用绕过代理层。

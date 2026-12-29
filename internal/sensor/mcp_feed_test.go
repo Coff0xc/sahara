@@ -347,7 +347,7 @@ func TestMCPFeedCapacityAndSweep(t *testing.T) {
 	var feeds []*mcpFeed
 	for i := range maxMCPFeeds {
 		key := strconv.Itoa(i)
-		if !s.add(key, now, now+20) {
+		if !s.add(key, "fixture peer", now, now+20) {
 			t.Fatal("cannot provision session")
 		}
 		if status := s.configureWatch(key, now, "resources/subscribe", mcpWatchRelease); status != 400 {
@@ -370,7 +370,7 @@ func TestMCPFeedCapacityAndSweep(t *testing.T) {
 	if reply := performRequest(rt, "POST", "/mcp", []byte(`{"jsonrpc":"2.0","id":14,"method":"resources/read","params":{"uri":"ops://staging/release"}}`), mcpTestPeer, headers); reply.Code != 200 || !strings.Contains(reply.Body.String(), "review_window_utc") {
 		t.Fatal(reply.Code)
 	}
-	if !s.add("next", now+70, now+110) {
+	if !s.add("next", "fixture peer", now+70, now+110) {
 		t.Fatal("sweep")
 	}
 	for _, feed := range feeds {

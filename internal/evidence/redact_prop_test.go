@@ -38,19 +38,51 @@ func TestPropertyClipNeverSplitsARune(t *testing.T) {
 	}
 }
 
-func TestCounterexampleRedactLeavesSuffixSecretsAndBearerTokens(t *testing.T) {
+func TestRedactSensitiveFormats(t *testing.T) {
 	t.Parallel()
-	// The production regex requires the keyword to sit immediately before : or =.
-	// These forms are used in the wild and currently survive.
-	visible := "still-visible"
-	for _, item := range []string{
-		"secret_key=" + visible,
-		"token_id=" + visible,
-		"password1=" + visible,
-		"Authorization: Bearer " + visible,
-	} {
-		if !strings.Contains(Redact(item), visible) {
-			t.Fatalf("counterexample disappeared; redact is stricter than documented: %q -> %q", item, Redact(item))
+	const secret = "fixture-sensitive-value"
+	cases := []string{
+		"secret_key=" + secret,
+		"token_id=" + secret,
+		"password1=" + secret,
+		"Authorization: Bearer " + secret,
+		"Authorization: [redacted] " + secret,
+		"password = correct words " + secret,
+		"password = [redacted] words " + secret,
+		"Cookie: session=" + secret + "; csrftoken=" + secret,
+		"mysql -u root -p" + secret + " database",
+		"mysql --password " + secret,
+		"GITHUB_TOKEN=" + secret,
+		"Bearer " + secret,
+		"https://alice:" + secret + "@example.test/",
+		"https://example.test/?%74oken=" + secret + "&page=1",
+		"https://example.test/#access_token=" + secret,
+		"https://example.test/?auth=" + secret,
+		`{"auth":"` + secret + `"}`,
+		`{"password":"` + secret + `","user":"alice"}`,
+		`{"values":[{"apiKey":"` + secret + `"}]}`,
+		`{"password":"` + secret + `","password":"[redacted]"}`,
+		`curl -d '{"password":"` + secret + `"}'`,
+		"Authorization:\n " + secret,
+		"-----BEGIN PRIVATE KEY-----\n" + secret + "\n-----END PRIVATE KEY-----",
+	}
+	for i, value := range cases {
+		got := Redact(value)
+		if strings.Contains(got, secret) || !utf8.ValidString(got) {
+			t.Fatalf("case %d did not redact the fixture", i)
 		}
+		if Redact(got) != got {
+			t.Fatalf("case %d is not idempotent", i)
+		}
+	}
+	if got := Redact(`{"password":"fixture","user":"alice"}`); got != `{"password":"[redacted]","user":"alice"}` {
+		t.Fatal("structured redaction lost an unrelated field")
+	}
+	if got := Redact("mkdir -p /srv/example"); got != "mkdir -p /srv/example" {
+		t.Fatal("ordinary shell flag changed")
+	}
+	const summary = "AI API /v1/models auth=none outcome=model_enumeration messages=0 latency_ms=0"
+	if Redact(summary) != summary {
+		t.Fatal("normalized API observation metadata changed")
 	}
 }

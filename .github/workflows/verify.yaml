@@ -6,7 +6,9 @@ permissions:
 jobs:
   go:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The complete recovery and browser rehearsal can exceed the
+    # former job budget on hosted runners.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -20,7 +22,15 @@ jobs:
         run: |
           test -z "$(gofmt -l cmd internal pkg eval)"
           go mod tidy -diff
-      - name: Unit, race, and vet
+      - name: Staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: Vulnerability scan
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Focused security and storage regressions
+        run: |
+          go test -count=1 -v -race ./internal/api ./internal/evidence ./internal/control ./internal/sensor ./internal/access ./internal/engine ./internal/publicai ./internal/fleet ./internal/siteprocess \
+            -run '^(TestRedactSensitiveFormats|TestPropertyRedactRemovesCapturedSecretsAndKeepsUTF8|TestHistoricalEvidenceExportRedactsRetainedFields|TestControlTrustedProxyRequiresSecureForwardedTransport|TestTrustedProxy.*|TestForwardedHeadersIgnoredByDefault|TestGatewayPreservesTrustedProxyMetadata|TestWeightDoesNotDependOnCompatibilitySnapshot|TestMCPSessionCapacity.*|TestMCPFeedCapacityAndSweep|TestEmbeddingsSharePersistentBudgetsAndFailClosed|TestModelEnumerationIsRateLimitedAndAlerted|TestLatencySynthesisIsRecorded|TestFleetBundle|TestFleetPlan|TestSupervisedTransportRejectsCustomTLSHooks)$'
+      - name: Unit and vet
         run: |
           set -euo pipefail
           run_suite() {
@@ -31,14 +41,19 @@ jobs:
               return 0
             fi
             printf 'Go %s suite failed\n' "$suite"
+            jq -rs '
+              . as $events |
+              [$events[] | select(.Action == "fail" and .Test != null) | [.Package, .Test]] as $failed |
+              $events[] | select(.Output != null) as $event |
+              select(any($failed[]; .[0] == $event.Package and .[1] == $event.Test)) | .Output
+            ' "$report"
             jq -r 'select(.Output != null) | .Output' "$report" | tail -220
             jq -r --arg suite "$suite" 'select(.Action == "fail" and has("Package")) |
               (.Test // "package") as $test | "::error title=Go " + $suite + " failure::" + .Package + " " +
               ($test | gsub("[\r\n]"; " "))' "$report"
             return 1
           }
-          run_suite unit
-          run_suite race -race
+          run_suite unit -count=1 -timeout=20m
           go vet ./...
       - name: Capacity and disconnected replay smoke
         run: |
@@ -48,10 +63,6 @@ jobs:
           go run ./eval/capacity -pressure 10000 | tee "$RUNNER_TEMP/pressure-result.json"
       - name: Coverage
         run: go test -coverprofile=coverage.out ./...
-      - name: Staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-      - name: Vulnerability scan
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Verify standalone source archive and release notices
         run: bash scripts/check-release-source.sh
       - name: Cross-build Linux and macOS
@@ -193,26 +204,33 @@ jobs:
           python deploy/check-production.py --self-test
           python -m compileall -q scripts deploy .github/scripts
           bash -n deploy/bootstrap-host.sh
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-      - name: Management UI privacy regression
-        run: node --test scripts/test-aidecoy-ui.cjs
-      - name: Task timeline browser and export privacy regression
-        run: |
-          browser_dir="$RUNNER_TEMP/workflow-browser"
-          npm install --prefix "$browser_dir" --no-package-lock --no-audit --no-fund --ignore-scripts playwright@1.62.1
-          chrome=$(command -v google-chrome || command -v chromium || true)
-          if [ -z "$chrome" ]; then
-            "$browser_dir/node_modules/.bin/playwright" install chromium
-          fi
-          NODE_PATH="$browser_dir/node_modules" WORKFLOW_CHROMIUM="$chrome" WORKFLOW_UI_RESULT="$RUNNER_TEMP/workflow-ui-result.json" node scripts/test-workflow-ui.cjs
       - uses: actions/upload-artifact@v7
-        if: always()
         with:
-          name: workflow-ui-result
-          path: ${{ runner.temp }}/workflow-ui-result.json
-          if-no-files-found: ignore
+          name: coverage
+          path: coverage.out
+          if-no-files-found: error
+
+  deployment-acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install uv==0.12.5
+      - run: uv sync --locked --extra dev
+      - name: Build Linux acceptance binary
+        run: |
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/sahara-linux-amd64 ./cmd/sahara
       - name: Generate synthetic v2.4 Compose fixtures
         run: |
           python .github/scripts/prepare-v24-ci.py --binary dist/sahara-linux-amd64 --output "$RUNNER_TEMP/sahara-v24"
@@ -281,11 +299,51 @@ jobs:
           export BROWSER_DEPLOYMENT="$(find artifacts -name result.json -print -quit)"
           test -s "$BROWSER_DEPLOYMENT"
           uv run --locked --extra dev pytest tests/test_capture_completion.py tests/test_ui.py -s
-      - uses: actions/upload-artifact@v7
+
+  browser-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          name: coverage
-          path: coverage.out
-          if-no-files-found: error
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Management UI privacy regression
+        run: node --test scripts/test-aidecoy-ui.cjs
+      - name: Task timeline browser and export privacy regression
+        run: |
+          browser_dir="$RUNNER_TEMP/workflow-browser"
+          npm install --prefix "$browser_dir" --no-package-lock --no-audit --no-fund --ignore-scripts playwright@1.62.1
+          chrome=$(command -v google-chrome || command -v chromium || true)
+          if [ -z "$chrome" ]; then
+            "$browser_dir/node_modules/.bin/playwright" install chromium
+          fi
+          NODE_PATH="$browser_dir/node_modules" WORKFLOW_CHROMIUM="$chrome" WORKFLOW_UI_RESULT="$RUNNER_TEMP/workflow-ui-result.json" node scripts/test-workflow-ui.cjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: workflow-ui-result
+          path: ${{ runner.temp }}/workflow-ui-result.json
+          if-no-files-found: ignore
+
+  go-race:
+    runs-on: ubuntu-24.04
+    # The full instrumented app package includes high-cost password hashing
+    # and recovery drills. Run it independently from deployment acceptance.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Full race suite
+        run: go test -count=1 -race -timeout=45m ./...
 
   native-platforms:
     strategy:
@@ -314,7 +372,12 @@ jobs:
         run: ./scripts/test-windows.ps1
       - name: Test all packages on macOS
         if: runner.os == 'macOS'
-        run: go test -count=1 -timeout=20m ./...
+        run: |
+          set -euo pipefail
+          # macOS exposes /var as an alias of /private/var. Use a private,
+          # canonical temporary directory for tests of strict local paths.
+          export TMPDIR="$(python3 -c 'import os, tempfile; print(tempfile.mkdtemp(prefix="sahara-go-test-", dir=os.path.realpath(os.environ["RUNNER_TEMP"])))')"
+          go test -count=1 -timeout=20m ./...
 
   release-rehearsal:
     runs-on: ubuntu-24.04

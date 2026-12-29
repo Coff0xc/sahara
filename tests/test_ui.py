@@ -17,8 +17,10 @@ pytestmark = pytest.mark.skipif(
 
 
 WORKSPACE_TABS = (
-    "overview", "alerts", "sessions", "workflow", "aidecoy", "nodes",
-    "scenarios", "operations", "policy", "sources", "agents", "audit",
+    "overview", "alerts", "event-search", "aidecoy", "external-observations", "case-queue",
+    "sessions", "workflow", "evidence-access", "swarm", "automation", "scenarios", "operations",
+    "defense", "ai-trials", "nodes", "agents", "policy", "sources", "ops-report", "queue-review",
+    "audit", "operators", "approvals",
 )
 
 
@@ -31,6 +33,17 @@ async def assert_workspace_navigation(page):
         ])"""
     )
     assert actual == [[tab, f"{tab}-panel"] for tab in WORKSPACE_TABS]
+
+
+async def logout_while_pending(page):
+    """Exercise the local logout handler without destroying its JavaScript context.
+
+    The ordinary logout button is exercised separately. Here the real pending
+    reader must finish in the same document after the local logout reset.
+    """
+    await page.evaluate("() => { signOut(); resetOperatorView(); }")
+    await expect(page.locator("#workspace")).to_be_hidden()
+    await expect(page.locator("#login-form")).to_be_visible()
 
 
 def delayed_response(started, release, finished):
@@ -138,8 +151,7 @@ async def test_policy_scope_ignores_delayed_response_and_disables_pending_writes
             started, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
             await page.locator("#policy-node").select_option(first_node)
             await asyncio.wait_for(started.wait(), timeout=10)
-            await page.locator("#logout").click()
-            await expect(page.locator("#workspace")).to_be_hidden()
+            await logout_while_pending(page)
             await page.locator("#token").fill(env["TRAP_ADMIN_TOKEN"])
             await page.locator("#login-form button").click()
             await expect(page.locator("#workspace")).to_be_visible()
@@ -156,6 +168,9 @@ async def test_policy_scope_ignores_delayed_response_and_disables_pending_writes
             await page.screenshot(
                 path=str(result_file.parent / "policy-scope-mobile.png"), full_page=True
             )
+            await page.locator("#logout").click()
+            await expect(page.locator("#workspace")).to_be_hidden()
+            await expect(page.locator("#login-form")).to_be_visible()
             assert not errors
         finally:
             release.set()
@@ -387,6 +402,37 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                             {
                                 "scenario_id": "ui-fixture",
                                 "node_id": node_id,
+                                "version": 1,
+                                "desired_revision": 2,
+                                "desired_sha256": "a" * 64,
+                                "reported_revision": 1,
+                                "reported_sha256": "b" * 64,
+                                "reported_at": 1780585200,
+                                "applied_revision": 0,
+                                "applied_sha256": "",
+                                "applied_at": 0,
+                                "applied": False,
+                                "verified": False,
+                                "state": "active",
+                            },
+                            {
+                                "scenario_id": "ui-waiting",
+                                "node_id": node_id,
+                                "version": 1,
+                                "desired_revision": 2,
+                                "desired_sha256": "a" * 64,
+                                "reported_revision": 0,
+                                "reported_sha256": "",
+                                "reported_at": 0,
+                                "applied_revision": 0,
+                                "applied_sha256": "",
+                                "applied_at": 0,
+                                "applied": False,
+                                "state": "active",
+                            },
+                            {
+                                "scenario_id": "ui-incomplete",
+                                "node_id": node_id,
                                 "desired_revision": 2,
                                 "desired_sha256": "a" * 64,
                                 "reported_revision": 1,
@@ -394,7 +440,6 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                                 "applied_revision": 0,
                                 "applied_sha256": "",
                                 "applied": False,
-                                "verified": False,
                                 "state": "active",
                             }
                         ],
@@ -413,25 +458,32 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
             for tab in WORKSPACE_TABS:
                 if tab in ("overview", "sessions"):
                     continue
+                if tab in ("evidence-access", "approvals"):
+                    await expect(page.locator(f'[data-tab="{tab}"]')).to_be_hidden()
+                    continue
                 await page.locator(f'[data-tab="{tab}"]').click()
                 await expect(page.locator(f"#{tab}-panel")).to_be_visible()
                 await expect(page.locator(f'[data-tab="{tab}"]')).to_have_attribute(
                     "aria-current", "page"
                 )
                 if tab == "scenarios":
-                    await expect(page.locator("#scenario-rows tr")).to_have_count(1)
-                    await expect(page.locator("#scenario-rows")).to_contain_text("ui-fixture")
-                    await expect(page.locator("#scenario-rows")).to_contain_text("与期望不匹配")
-                    await expect(page.locator("#scenario-rows")).to_contain_text(
-                        "活动 · 等待版本确认"
-                    )
+                    rows = page.locator("#scenario-rows tr")
+                    await expect(rows).to_have_count(3)
+                    mismatched = rows.filter(has_text="ui-fixture")
+                    waiting = rows.filter(has_text="ui-waiting")
+                    incomplete = rows.filter(has_text="ui-incomplete")
+                    await expect(mismatched).to_contain_text("活动 · 自报告与期望不匹配")
+                    await expect(waiting).to_contain_text("活动 · 等待版本确认")
+                    await expect(incomplete).to_contain_text("活动 · 报告信息不完整")
+                    await expect(mismatched.get_by_role("button", name="管理")).to_be_visible()
+                    await expect(waiting.get_by_role("button", name="管理")).to_be_visible()
                     await expect(page.locator("#scenario-verification-state")).to_have_text(
                         "端到端验证不可用"
                     )
                     scenario_text = await page.locator("#scenarios-panel").inner_text()
                     assert "a" * 64 not in scenario_text
                     assert "b" * 64 not in scenario_text
-                    assert await page.locator("#scenario-rows button").count() == 0
+                    assert await incomplete.get_by_role("button").count() == 0
             await page.locator('[data-tab="overview"]').click()
             await page.locator("#review-signals").click()
             # review-signals now opens the aidecoy tab (app.js), it no longer
@@ -520,7 +572,7 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                     elif clear_action == "tab":
                         await page.locator('[data-tab="overview"]').click()
                     else:
-                        await page.locator("#logout").click()
+                        await logout_while_pending(page)
                     release.set()
                     await asyncio.wait_for(finished.wait(), timeout=10)
                     # Logout may reject a response without consuming its body, so wait for
@@ -538,6 +590,19 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                     await page.locator('[data-tab="sessions"]').click()
                     await page.locator(f'[data-session-id="{session_id}"] button').click()
                     await expect(page.locator("#source-address")).to_contain_text(expected_address)
+            # Also exercise the ordinary navigation-producing logout with
+            # loaded source evidence, independently of the in-flight read.
+            await page.locator("#token").fill(env["TRAP_ADMIN_TOKEN"])
+            await page.locator("#login-form button").click()
+            await expect(page.locator("#workspace")).to_be_visible()
+            await page.locator('[data-tab="sessions"]').click()
+            await page.locator(f'[data-session-id="{session_id}"] button').click()
+            await expect(page.locator("#source-address")).to_contain_text(expected_address)
+            await page.locator("#logout").click()
+            await expect(page.locator("#workspace")).to_be_hidden()
+            await expect(page.locator("#login-form")).to_be_visible()
+            await expect(page.locator("#source-address")).not_to_contain_text(expected_address)
+            await expect(page.locator("#rule-source")).to_have_value("")
             assert await page.evaluate("localStorage.length === 0 && sessionStorage.length === 0")
             assert not errors
         finally:
@@ -688,7 +753,7 @@ async def test_login_waits_for_script_before_accepting_credentials():
             await expect(page.locator("#login-form")).to_be_visible()
             await expect(page.locator("#token")).to_be_disabled()
             await expect(page.locator("#login-form button")).to_be_disabled()
-            await expect(page.locator("#login-form button")).to_have_text("脚本加载中…")
+            await expect(page.locator("#login-form button")).to_have_text("正在加载…")
             await expect(page.locator("#login-form")).to_have_attribute("method", "post")
             await expect(page.locator("#login-form")).to_have_attribute("action", "/")
             await expect(page.locator("#login-form")).to_have_attribute("aria-busy", "true")
@@ -862,7 +927,7 @@ async def test_ssh_connection_evidence_clears_loaded_and_late_responses(clear_ac
                 await expect(row.get_by_role("button", name="查看登录会话")).to_be_visible()
                 return row
 
-            async def clear_connection():
+            async def clear_connection(*, pending=False):
                 if clear_action == "hide":
                     await page.locator("#ssh-hide-evidence").click()
                 elif clear_action == "tab":
@@ -881,6 +946,8 @@ async def test_ssh_connection_evidence_clears_loaded_and_late_responses(clear_ac
                         )
                     finally:
                         await page.evaluate("delete document.hidden")
+                elif pending:
+                    await logout_while_pending(page)
                 else:
                     await page.locator("#logout").click()
                 await expect(page.locator("#ssh-evidence")).to_be_hidden()
@@ -937,7 +1004,7 @@ async def test_ssh_connection_evidence_clears_loaded_and_late_responses(clear_ac
                     await page.evaluate("clearSSHConnectionEvidence()")
                     await expect(page.locator("#ssh-evidence-content")).to_have_text("")
                 else:
-                    await clear_connection()
+                    await clear_connection(pending=True)
                 release.set()
                 await asyncio.wait_for(finished.wait(), timeout=10)
                 await page.wait_for_function(

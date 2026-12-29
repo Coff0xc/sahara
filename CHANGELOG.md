@@ -17,6 +17,10 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ### v2.14.0 development
 
+- Apply the current evidence text redaction policy at capture and authorized historical export, including structured credentials and terminal recordings.
+- Add opt-in trusted HTTP proxy attribution and per-source MCP session capacity; keep scoring weights stable against accidental mutation.
+- Generate hybrid X25519 and ML-KEM-768 fleet enrollment keys while retaining compatibility with existing classic device keys and recovery artifacts.
+- Validate the stock writer guards in paired database backups and accommodate cold management page asset loads within separate bounded gateway quotas.
 - Plan and publish groups of HTTP decoys, review node deployment status and roll back a plan from the bilingual console. Add loopback-only Modbus and MQTT telemetry fixtures.
 - Tag agent indicators and review correlated activity across sessions, nodes and protocols. Add optional public rule discovery with source checks, version history and rollback.
 - Learn recurring behavior sequences from retained events on demand or on a schedule. Link matches to session evidence and support optional local model review.

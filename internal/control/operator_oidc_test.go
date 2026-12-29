@@ -74,7 +74,7 @@ func fixtureSSO(t *testing.T, origin string, scenario string) (*controlFixture, 
 		}
 		code := p.register(q)
 		result := url.Values{"state": {q.Get("state")}, "code": {code}, "iss": {p.URL}}
-		http.Redirect(w, r, origin+staffsso.CallbackPath+"?"+result.Encode(), 302)
+		http.Redirect(w, r, origin+staffsso.CallbackPath+"?"+result.Encode(), http.StatusFound)
 	})
 	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
@@ -119,7 +119,7 @@ func fixtureSSO(t *testing.T, origin string, scenario string) (*controlFixture, 
 		case "unexpected-audience":
 			claims["aud"] = []string{fixtureClient, "third-service"}
 		case "redirect":
-			http.Redirect(w, r, p.URL+"/unexpected", 307)
+			http.Redirect(w, r, p.URL+"/unexpected", http.StatusTemporaryRedirect)
 			return
 		}
 		body, _ := json.Marshal(claims)
