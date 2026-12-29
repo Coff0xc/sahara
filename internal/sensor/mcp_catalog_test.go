@@ -202,6 +202,10 @@ func TestMCPSessionCapacityAndRecovery(t *testing.T) {
 	if sessions.add("one more", "new peer", now, now+11) || !sessions.active("0", now+10) {
 		t.Fatal("full table exceeded capacity or removed a live session")
 	}
+	status := sessions.capacityStatus(now)
+	if status["global_refused"] != 1 || status["source_refused"] != 0 || status["active"] != maxMCPSessions {
+		t.Fatal("global capacity diagnostics are inconsistent")
+	}
 	if !sessions.add("replacement", "new peer", now+10, now+11) || len(sessions.expires) != 1 {
 		t.Fatal("expired slots did not become available")
 	}
@@ -218,11 +222,20 @@ func TestMCPSessionCapacityIsSharedFairly(t *testing.T) {
 	if sessions.add("extra", "first peer", now, now+11) || !sessions.add("second", "second peer", now, now+11) {
 		t.Fatal("source capacity was not isolated")
 	}
+	status := sessions.capacityStatus(now)
+	if status["source_refused"] != 1 || status["global_refused"] != 0 ||
+		status["max_active_per_source"] != maxMCPSessionsPerPeer || status["active"] != maxMCPSessionsPerPeer+1 {
+		t.Fatal("source capacity diagnostics are inconsistent")
+	}
 	if !sessions.remove("0") || !sessions.add("replacement", "first peer", now, now+11) {
 		t.Fatal("closed session did not return its source budget")
 	}
 	if !sessions.add("after-expiry", "first peer", now+10, now+11) {
 		t.Fatal("expired sessions did not return their source budget")
+	}
+	status = sessions.capacityStatus(now + 10)
+	if status["active"] != 3 || status["max_active_per_source"] != 2 {
+		t.Fatal("expired sessions still appear in capacity gauges")
 	}
 }
 

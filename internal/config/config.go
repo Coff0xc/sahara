@@ -66,6 +66,7 @@ type Config struct {
 	TrialTLSKey                  string
 	TrialAllowHTTP               bool
 	RetentionDays                int
+	EvidenceAdmissionDays        int
 	RetentionArchiveRequired     bool
 	PilotCounters                bool
 	GeoIPCountryDB               string
@@ -125,6 +126,10 @@ type Config struct {
 
 	// TrustedProxyCIDRs identifies HTTP reverse proxies permitted to supply the client address.
 	TrustedProxyCIDRs string
+	// ManagedProxyCIDRs adds known host-bridge addresses from the deployment.
+	ManagedProxyCIDRs string
+	// RequiredProxyCIDRs identifies dedicated proxies that must send forwarding metadata.
+	RequiredProxyCIDRs string
 }
 
 func Defaults() Config {
@@ -240,6 +245,8 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_LLM_MODEL": &value.LLMModel, "TRAP_LLM_KEY": &value.LLMKey,
 	}
 	stringsMap["TRAP_TRUSTED_PROXY_CIDRS"] = &value.TrustedProxyCIDRs
+	stringsMap["TRAP_MANAGED_PROXY_CIDRS"] = &value.ManagedProxyCIDRs
+	stringsMap["TRAP_REQUIRED_PROXY_CIDRS"] = &value.RequiredProxyCIDRs
 	for name, target := range stringsMap {
 		if raw, ok := environment[name]; ok {
 			*target = raw
@@ -278,7 +285,8 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 	}
 	ints := map[string]*int{
 		"TRAP_MAX_NODES": &value.MaxNodes, "TRAP_RETENTION_DAYS": &value.RetentionDays,
-		"TRAP_MAX_EVENTS": &value.MaxEvents, "TRAP_SPOOL_LIMIT": &value.SpoolLimit,
+		"TRAP_EVIDENCE_ADMISSION_DAYS": &value.EvidenceAdmissionDays,
+		"TRAP_MAX_EVENTS":              &value.MaxEvents, "TRAP_SPOOL_LIMIT": &value.SpoolLimit,
 		"TRAP_SSH_LIFECYCLE_MAX_EVENTS":          &value.SSHLifecycleMaxEvents,
 		"TRAP_SSH_LIFECYCLE_MAX_EVENTS_PER_NODE": &value.SSHLifecycleMaxEventsPerNode,
 		"TRAP_NOTIFICATION_PER_MINUTE":           &value.NotificationPerMinute,
@@ -360,6 +368,9 @@ func (value Config) Validate() error {
 	if value.SSHLifecycleMaxEvents < 3 || value.SSHLifecycleMaxEvents > 10000000 ||
 		value.SSHLifecycleMaxEventsPerNode < 3 || value.SSHLifecycleMaxEventsPerNode > value.SSHLifecycleMaxEvents {
 		return errors.New("SSH lifecycle capacities must be between 3 and 10000000; per-node capacity must not exceed global capacity")
+	}
+	if value.EvidenceAdmissionDays < 0 || value.EvidenceAdmissionDays > value.RetentionDays {
+		return errors.New("TRAP_EVIDENCE_ADMISSION_DAYS must be zero or within the retention period")
 	}
 	if value.RetentionDays < 1 || value.RetentionDays > 365 ||
 		value.MaxEvents < 100 || value.MaxEvents > 10000000 ||

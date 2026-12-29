@@ -44,6 +44,7 @@ func (value *Server) aiDecoyOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for index := range items {
+		items[index] = aidecoy.RedactForExport(items[index])
 		items[index].PeerIP = ""
 		items[index].Excerpt = ""
 		items[index].UserAgent = ""
@@ -106,5 +107,5 @@ func (value *Server) aiDecoyEvidence(w http.ResponseWriter, r *http.Request) {
 		value.storageError(w, err)
 		return
 	}
-	api.JSON(w, 200, event)
+	api.JSON(w, 200, aidecoy.RedactForExport(event))
 }

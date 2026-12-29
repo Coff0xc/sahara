@@ -11,6 +11,7 @@ import socket
 import ssl
 import subprocess
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -364,6 +365,32 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                     assert (await public.post(delivery, headers=admin, json={})).status_code == 401
                     response = await public.post(delivery, headers=node_auth, json={})
                     assert response.status_code == 422
+                    if node_id == "lab-a":
+                        # The real TLS ingress must overwrite external forwarding
+                        # metadata and the hub must see the outer source address.
+                        event_id = str(uuid.uuid4())
+                        action = await public.post(
+                            origin + "/internal/v1/agent-actions",
+                            headers={
+                                **node_auth, "X-Forwarded-For": "192.0.2.99",
+                                "X-Forwarded-Proto": "http",
+                            },
+                            json={
+                                "event_id": event_id, "agent_id": "proxy-fixture",
+                                "principal": "synthetic", "action": "read",
+                                "resource": "/srv/example", "observed_at": time.time(),
+                            },
+                        )
+                        assert action.status_code == 202
+                        read = await control.post(
+                            f"/api/v1/agent-events/{event_id}/evidence",
+                        )
+                        assert read.status_code == 200
+                        peer = read.json()["observation"]["peer_ip"]
+                        ingress_ips = {n["IPAddress"] for n in ingress_networks.values()}
+                        gateways = {n["Gateway"] for n in ingress_networks.values()}
+                        assert peer not in ingress_ips and peer != "192.0.2.99"
+                        assert peer in gateways or ipaddress.ip_address(peer).is_loopback
                 deployment_env = registered_env.replace(
                     "TRAP_MCP_ENABLED=false", f"TRAP_MCP_ENABLED={str(node_id == 'lab-a').lower()}"
                 )

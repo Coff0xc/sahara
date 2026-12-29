@@ -68,6 +68,31 @@ def agent_peer_matches_gateway(network, peer):
                     for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")))
 
 
+def hub_peer_matches_ingress(network, ingress, required_peer, control):
+    blocks = network.get("ipam", {}).get("config", [])
+    if len(blocks) != 1 or not required_peer:
+        return False
+    pinned = ingress.get("networks", {}).get("ingestion", {})
+    if not isinstance(pinned, dict) or pinned.get("ipv4_address") != required_peer:
+        return False
+    control_network = control.get("networks", {}).get("ingestion", {})
+    if not isinstance(control_network, dict):
+        return False
+    try:
+        address = ipaddress.ip_address(required_peer)
+        control_address = ipaddress.ip_address(control_network.get("ipv4_address", ""))
+        subnet = ipaddress.ip_network(blocks[0].get("subnet", ""))
+    except ValueError:
+        return False
+    gateway = blocks[0].get("gateway", str(subnet.network_address + 1))
+    return (address.version == 4 and address in subnet and str(address) != gateway
+            and address not in (subnet.network_address, subnet.broadcast_address)
+            and control_address in subnet and str(control_address) != gateway
+            and control_address not in (address, subnet.network_address, subnet.broadcast_address)
+            and any(address in ipaddress.ip_network(cidr)
+                    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
+
+
 def pinned_hub(service, control_url):
     try:
         hostname = urlsplit(control_url).hostname
@@ -90,8 +115,21 @@ def violations(topology, config, active, private_admin):
         return ["unexpected_service_layout"]
     issues = []
     networks = config.get("networks", {})
-    if topology == "hub" and networks.get("ingestion", {}).get("internal") is not True:
-        issues.append("hub_ingestion_network_not_internal")
+    if topology == "hub":
+        ingestion = networks.get("ingestion", {})
+        if ingestion.get("internal") is not True:
+            issues.append("hub_ingestion_network_not_internal")
+        peer = services["control"].get("environment", {}).get("TRAP_REQUIRED_PROXY_CIDRS")
+        if not hub_peer_matches_ingress(ingestion, services["ingress"], peer, services["control"]):
+            issues.append("hub:untrusted_ingress_proxy")
+    if topology == "standalone":
+        for role in ("control", "public-ai"):
+            peer = services[role].get("environment", {}).get("TRAP_MANAGED_PROXY_CIDRS")
+            if not agent_peer_matches_gateway(networks.get("isolated", {}), peer):
+                issues.append(f"{role}:untrusted_management_bridge_gateway")
+        peer = services["aidecoy"].get("environment", {}).get("TRAP_AIDECOY_TRUSTED_PROXY")
+        if not agent_peer_matches_gateway(networks.get("aidecoy", {}), peer):
+            issues.append("aidecoy:untrusted_bridge_gateway")
     for name, prefix in BRIDGES[topology].items():
         interface = networks.get(name, {}).get("driver_opts", {}).get("com.docker.network.bridge.name", "")
         expected = prefix if topology == "standalone" else prefix + r"[a-z0-9]*"

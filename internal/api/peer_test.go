@@ -71,3 +71,40 @@ func TestForwardedHeadersIgnoredByDefault(t *testing.T) {
 		}
 	})).ServeHTTP(httptest.NewRecorder(), r)
 }
+
+func TestRequiredProxyRejectsMissingMetadata(t *testing.T) {
+	proxies, required, err := ParseProxyConfiguration("192.0.2.9", "127.0.0.1", "192.0.2.8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []struct {
+		remote, source, protocol string
+		status                   int
+	}{
+		{"192.0.2.8:1000", "", "", 400},
+		{"192.0.2.8:1000", "198.51.100.20", "", 400},
+		{"192.0.2.8:1000", "198.51.100.20", "https", 200},
+		{"192.0.2.8:1000", "198.51.100.20", "invalid", 400},
+		{"127.0.0.1:1000", "", "", 200},
+		{"192.0.2.9:1000", "198.51.100.20", "https", 200},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = item.remote
+		if item.source != "" {
+			r.Header.Set("X-Forwarded-For", item.source)
+		}
+		if item.protocol != "" {
+			r.Header.Set("X-Forwarded-Proto", item.protocol)
+		}
+		w := httptest.NewRecorder()
+		proxies.WrapRequired(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if item.source != "" && (Peer(r) != item.source || !SecureTransport(r) || DirectLoopback(r)) {
+				t.Error("incorrect forwarded attribution")
+			}
+			w.WriteHeader(http.StatusOK)
+		}), required).ServeHTTP(w, r)
+		if w.Code != item.status {
+			t.Fatalf("proxy policy returned %d, want %d", w.Code, item.status)
+		}
+	}
+}

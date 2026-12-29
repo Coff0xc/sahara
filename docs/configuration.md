@@ -109,8 +109,11 @@ Trial 使用审计密钥保护账本/报告；独立协议和运维流程见 [Tr
 | TRAP_SPOOL_LIMIT | 10000 | 整数 10–100000 | 节点本地交付队列容量，多个组件各自使用配置值；Agent 待发队列和死信分别受此上限约束。增大前评估磁盘和恢复耗时。 |
 | TRAP_SSH_LIFECYCLE_MAX_EVENTS | 100000 | 整数 3–10000000 | 中心 SSH lifecycle 全局容量。 |
 | TRAP_SSH_LIFECYCLE_MAX_EVENTS_PER_NODE | 100000 | 整数 3 到全局容量，且不能超过全局值 | 单节点 SSH lifecycle 容量。 |
+| TRAP_EVIDENCE_ADMISSION_DAYS | 0 | 0 到 TRAP_RETENTION_DAYS，control | 可选的已认证加密证据新事件接纳时间窗。0 保持原离线补传；启用时拒绝过期或超前 5 分钟的首次接纳，留存事件的相同重试仍按原幂等机制处理。 |
 | TRAP_REQUESTS_PER_MINUTE | 120 | 整数 1–10000 | 基准请求限流；仍受路径/节点限流和并发闸门约束。 |
-| TRAP_TRUSTED_PROXY_CIDRS | 空 | 逗号分隔 IP 或 CIDR，control / sensor | HTTP 可信代理名单，仅对名单中的直接 TCP 对端解析 X-Forwarded-For。默认忽略转发头。 |
+| TRAP_TRUSTED_PROXY_CIDRS | 空 | 逗号分隔 IP 或 CIDR，control / sensor / publicai | HTTP 可信代理名单，仅对名单中的直接 TCP 对端解析 X-Forwarded-For。默认忽略转发头。 |
+| TRAP_MANAGED_PROXY_CIDRS | 空 | 逗号分隔 IP 或 CIDR | 由内置部署追加的可信代理地址，与手工配置并存。共享回环或宿主桥接入口允许未带头的直连。 |
+| TRAP_REQUIRED_PROXY_CIDRS | 空 | 逗号分隔 IP 或 CIDR | 专用代理地址，必须同时提供有效来源链和单一 http/https 协议值；缺失或无效时拒绝。 |
 | TRAP_MINIMUM_DISK_MB | 64 | 非负整数，换算字节后须在 int64 范围内 | control readyz 最低磁盘剩余阈值，单位按 MiB 计算。使用[存储巡检](storage-operations.zh-CN.md)提前检查容量并预留恢复空间。 |
 | TRAP_SSH_CONNECTIONS | 64 | 整数 1–1024 | SSH 并发连接上限。 |
 | TRAP_SSH_IDLE_SECONDS | 300 | 整数，至少 1 | SSH idle 超时秒。 |
@@ -166,6 +169,8 @@ sahara serve aidecoy 不经通用 serve role 和统一配置 loader；它使用 
 
 ### HTTP 可信代理
 
-使用反向代理时，在中心或 HTTP 探针的角色环境文件中配置 `TRAP_TRUSTED_PROXY_CIDRS`。仅填入实际代理的 IP 或受控 CIDR，例如单机回环代理使用 `127.0.0.1`。直连部署保持为空。代理必须覆盖外部提供的 `X-Forwarded-For` 和 `X-Forwarded-Proto`；多级部署必须保证各可信跳正确追加来源并由最后一跳提供可信的协议值。无效的地址链被拒绝。未受信任的直接对端提供的转发头不会用于来源识别。
+使用反向代理时，在中心、HTTP 探针或 PublicAI 的角色环境文件中配置 `TRAP_TRUSTED_PROXY_CIDRS`。仅填入实际代理的 IP 或受控 CIDR，例如单机回环代理使用 `127.0.0.1`。直连部署保持为空。代理必须覆盖外部提供的 `X-Forwarded-For` 和 `X-Forwarded-Proto`；多级部署必须保证各可信跳正确追加来源并由最后一跳提供可信的协议值。无效的地址链被拒绝。未受信任的直接对端提供的转发头不会用于来源识别。
 
 通过可信代理转发的管理员请求仅在实际 TLS 或可信的 `X-Forwarded-Proto: https` 下满足安全传输校验。探针本地健康及本地模型入口仍要求直接回环。按部署边界限制中心和探针的直接监听端口，避免外部调用绕过代理层。
+
+内置单机 Compose 为仅回环发布的中心和 PublicAI 配置宿主桥接网关 `172.30.80.1`，不会改变公网直连探针的默认信任。分离中心 Compose 使用独立 ingestion 网络和固定入口 IP `172.30.83.2`、固定中心 IP `172.30.83.3`，强制入口提供完整转发头。若网段冲突，同时设置 `TRAP_HUB_INGRESS_SUBNET`、`TRAP_HUB_INGRESS_PROXY_IP` 与 `TRAP_HUB_CONTROL_IP`，并通过角色隔离检查。已有动态 ingestion 网络升级时，先停机并完成经过验证的数据库备份，保留数据卷，按新的网络定义重建网络后再启动，禁止把整个 Docker 网段列为可信代理。

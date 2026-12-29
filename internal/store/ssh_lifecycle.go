@@ -71,12 +71,18 @@ func (value *Store) RecordSSHLifecycle(ctx context.Context, nodeID, sourceRef st
 
 // RecordSSHLifecycleDelivery reports a replay only for an identical committed record.
 func (value *Store) RecordSSHLifecycleDelivery(ctx context.Context, nodeID, sourceRef string, observation model.Observation, observedAt float64, maximum int, nodeMaximum ...int) (bool, error) {
+	return value.RecordSSHLifecycleDeliveryWithin(ctx, nodeID, sourceRef, observation, observedAt, maximum, EvidenceAdmissionWindow{}, nodeMaximum...)
+}
+
+// RecordSSHLifecycleDeliveryWithin checks freshness after the existing receipt
+// and ordinary-event identity checks, before writing a new lifecycle event.
+func (value *Store) RecordSSHLifecycleDeliveryWithin(ctx context.Context, nodeID, sourceRef string, observation model.Observation, observedAt float64, maximum int, window EvidenceAdmissionWindow, nodeMaximum ...int) (bool, error) {
 	var replayed bool
-	err := value.recordLifecycle(ctx, nodeID, sourceRef, observation, observedAt, maximum, &replayed, nodeMaximum...)
+	err := value.recordLifecycle(ctx, nodeID, sourceRef, observation, observedAt, maximum, window, &replayed, nodeMaximum...)
 	return replayed && err == nil, err
 }
 
-func (value *Store) recordLifecycle(ctx context.Context, nodeID, sourceRef string, observation model.Observation, observedAt float64, maximum int, replayed *bool, nodeMaximum ...int) error {
+func (value *Store) recordLifecycle(ctx context.Context, nodeID, sourceRef string, observation model.Observation, observedAt float64, maximum int, window EvidenceAdmissionWindow, replayed *bool, nodeMaximum ...int) error {
 	if err := observation.Validate(); err != nil {
 		return err
 	}
@@ -123,6 +129,9 @@ func (value *Store) recordLifecycle(ctx context.Context, nodeID, sourceRef strin
 		}
 		if count != 0 {
 			return ErrSSHLifecycleConflict
+		}
+		if !window.Allows(observedAt) {
+			return ErrEvidenceAdmissionWindow
 		}
 		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM ssh_lifecycle").Scan(&count); err != nil {
 			return err

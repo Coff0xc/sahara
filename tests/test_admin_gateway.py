@@ -110,7 +110,10 @@ async def test_https_admin_authentication_isolation_limits_and_private_logs():
                         "image": IMAGE,
                         "command": ["serve", "control", "--host", "127.0.0.1", "--port", "9000"],
                         "env_file": [hub_env.as_posix()],
-                        "environment": {"TRAP_STATE_DIR": "/data"},
+                        "environment": {
+                            "TRAP_STATE_DIR": "/data",
+                            "TRAP_MANAGED_PROXY_CIDRS": "127.0.0.1",
+                        },
                         "volumes": ["control-data:/data"],
                         "ports": [f"127.0.0.1:{port}:443"],
                         "healthcheck": {

@@ -14,7 +14,6 @@ import (
 	"mime"
 	"net"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Coff0xc/sahara/internal/aisynthetic"
+	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/google/uuid"
 )
@@ -433,13 +433,27 @@ func peerIP(remote string) string {
 	return ip.String()
 }
 
-var keyPattern = regexp.MustCompile(`(?i)(?:sk-[a-z0-9_-]{8,}|AKIA[A-Z0-9]{16}|ASIA[A-Z0-9]{16}|Bearer\s+[a-z0-9._~+/=-]+)`)
-var assignmentPattern = regexp.MustCompile(`(?i)(?:api[_-]?key|password|passwd|secret|token)\s*[=:]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)`)
+// RedactForExport applies the current evidence policy to a decrypted copy of
+// an AI journal event, including older opt-in excerpts and User-Agent strings.
+func RedactForExport(event Event) Event {
+	event.Excerpt = redact(event.Excerpt, "", MaxExcerptBytes)
+	event.UserAgent = redact(event.UserAgent, "", 256)
+	if event.RequestModel != "" {
+		digest, hashed := strings.CutPrefix(event.RequestModel, "sha256:")
+		if !(hashed && scenario.ValidTokenHash(digest)) &&
+			(!scenario.ValidModelID(event.RequestModel) || evidence.Redact(event.RequestModel) != event.RequestModel) {
+			sum := sha256.Sum256([]byte(event.RequestModel))
+			event.RequestModel = "sha256:" + hex.EncodeToString(sum[:])
+		}
+	}
+	return event
+}
 
 func redact(value, key string, limit int) string {
-	value = strings.ReplaceAll(value, key, "[REDACTED]")
-	value = keyPattern.ReplaceAllString(value, "[REDACTED]")
-	value = assignmentPattern.ReplaceAllString(value, "[REDACTED]")
+	if key != "" {
+		value = strings.ReplaceAll(value, key, "[redacted]")
+	}
+	value = evidence.Redact(value)
 	value = strings.Map(func(c rune) rune {
 		if unicode.IsControl(c) {
 			return ' '

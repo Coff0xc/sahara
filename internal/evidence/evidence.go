@@ -124,7 +124,7 @@ func Capture(key, peer, protocol, summary, raw string, eventID uuid.UUID, sensor
 	value := model.Evidence{
 		Version: version, EventID: eventID, SensorID: sensorID,
 		ObservedAt: model.Epoch(time.Now()), PeerIP: peer, Protocol: protocol,
-		Summary: safeSummary, InputSHA256: hex.EncodeToString(sum[:]), Indicators: indicators,
+		Summary: safeSummary, InputSHA256: hex.EncodeToString(sum[:]), Indicators: sanitizeIndicators(indicators),
 		Terminal: safeTerminal,
 	}
 	if err := value.Validate(); err != nil {

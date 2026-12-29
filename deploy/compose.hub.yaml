@@ -11,9 +11,13 @@ services:
       TRAP_STATE_DIR: /data
       TRAP_ALLOW_LEGACY_SENSORS: "false"
       TRAP_RECOVERY_REPLICA: /recovery/control-replica.db
+      TRAP_REQUIRED_PROXY_CIDRS: ${TRAP_HUB_INGRESS_PROXY_IP:-172.30.83.2}
     ports: ["127.0.0.1:${TRAP_ADMIN_PORT:-9000}:9000"]
     volumes: [hub-data:/data, control-recovery:/recovery]
-    networks: [ingestion, model-egress]
+    networks:
+      ingestion:
+        ipv4_address: ${TRAP_HUB_CONTROL_IP:-172.30.83.3}
+      model-egress: {}
     dns: [127.0.0.1]
     dns_search: ["."]
     restart: unless-stopped
@@ -41,7 +45,10 @@ services:
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - ${TRAP_TLS_DIR:-./certs}:/certs:ro
-    networks: [ingestion, edge]
+    networks:
+      ingestion:
+        ipv4_address: ${TRAP_HUB_INGRESS_PROXY_IP:-172.30.83.2}
+      edge: {}
     dns: [127.0.0.1]
     dns_search: ["."]
     restart: unless-stopped
@@ -63,7 +70,11 @@ services:
     stop_grace_period: 20s
 
 networks:
-  ingestion: {internal: true}
+  ingestion:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${TRAP_HUB_INGRESS_SUBNET:-172.30.83.0/24}
   edge:
     driver_opts:
       com.docker.network.bridge.name: ${TRAP_HUB_EDGE_BRIDGE:-br-sah-edge}

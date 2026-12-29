@@ -2,6 +2,7 @@ package evidence
 
 import (
 	"encoding/json"
+	"net"
 	"net/url"
 	"regexp"
 	"strings"
@@ -19,6 +20,7 @@ var (
 	mysqlCommand  = regexp.MustCompile(`(?i)(?:^|[ \t/;|&])(?:mysql|mysqldump|mariadb|mariadb-dump)(?:[ \t]|$)`)
 	shortPassword = regexp.MustCompile(`(?i)(?:^|[ \t;|&])(-p)[^ \t\r\n]`)
 	privateKey    = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)`)
+	standaloneKey = regexp.MustCompile(`(?i)\b(?:sk-[a-z0-9_-]{8,}|(?:AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[a-z0-9]{16,}|github_pat_[a-z0-9_]{16,}|xox[baprs]-[a-z0-9-]{12,})`)
 )
 
 func sensitiveKey(key string) bool {
@@ -68,6 +70,15 @@ func redactJSON(value any) (any, bool) {
 	changed := false
 	switch typed := value.(type) {
 	case map[string]any:
+		// Keys can themselves contain credential-shaped values. Preserve other
+		// fields without retaining an arbitrary secret as an object member name.
+		for key := range typed {
+			if standaloneKey.MatchString(key) {
+				delete(typed, key)
+				typed[redaction] = redaction
+				changed = true
+			}
+		}
 		for key, item := range typed {
 			if structuredSensitiveKey(key) {
 				if text, ok := item.(string); !ok || text != redaction {
@@ -107,7 +118,7 @@ func redactPlain(value string) string {
 		if continuation {
 			line = line[:end] + redaction
 		}
-		lines[i] = urlPattern.ReplaceAllStringFunc(line, redactURL)
+		lines[i] = standaloneKey.ReplaceAllString(urlPattern.ReplaceAllStringFunc(line, redactURL), redaction)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -132,7 +143,8 @@ func credentialBoundary(line string, urls [][]int) int {
 				key = decoded
 			}
 		}
-		if sensitiveKey(strings.Trim(key, "\"'")) {
+		key = strings.Trim(key, "\"'")
+		if sensitiveKey(key) || (strings.EqualFold(key, "auth") && !normalizedAuth(line, match[0], match[1])) {
 			end = match[1]
 			break
 		}
@@ -150,6 +162,58 @@ func credentialBoundary(line string, urls [][]int) int {
 	return end
 }
 
+// normalizedAuth preserves the fixed synthetic API summary vocabulary, which
+// never contains an authentication credential. Other auth assignments mask.
+func normalizedAuth(line string, start, end int) bool {
+	if !strings.HasPrefix(line, "AI API ") || start < len("AI API ") {
+		return false
+	}
+	for _, kind := range []string{"none", "planted", "unknown_key"} {
+		if strings.HasPrefix(line[end:], kind+" outcome=") {
+			return true
+		}
+	}
+	return false
+}
+
+// sanitizeIndicators retains only ordinary IP addresses and ASCII DNS host
+// names. These remain unverified, potentially sensitive investigation leads.
+// Historical invalid or credential-shaped strings are omitted on export;
+// encrypted records and their integrity metadata are never rewritten.
+func sanitizeIndicators(values []string) []string {
+	result := make([]string, 0, len(values))
+	seen := map[string]bool{}
+	for _, host := range values {
+		if standaloneKey.MatchString(host) || !validIndicatorHost(host) || seen[host] {
+			continue
+		}
+		result = append(result, host)
+		seen[host] = true
+	}
+	return result
+}
+
+func validIndicatorHost(host string) bool {
+	if net.ParseIP(host) != nil {
+		return true
+	}
+	name := strings.TrimSuffix(host, ".")
+	if len(name) == 0 || len(name) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(name, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, ch := range label {
+			if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func redactURL(raw string) string {
 	// Older captures used a literal redaction marker in userinfo.
 	legacy := strings.Replace(raw, "://[redacted]@", "://%5Bredacted%5D@", 1)
@@ -162,6 +226,11 @@ func redactURL(raw string) string {
 		parsed.User = url.User(redaction)
 		changed = true
 	}
+	// A token in a URL host, path or fragment cannot safely be retained as a
+	// display URL. Query values have structured boundaries and can be masked.
+	if standaloneKey.MatchString(parsed.Hostname()) || standaloneKey.MatchString(parsed.Path) || standaloneKey.MatchString(parsed.Fragment) {
+		return redaction
+	}
 	if parsed.RawQuery != "" {
 		query, err := url.ParseQuery(parsed.RawQuery)
 		if err != nil {
@@ -169,12 +238,16 @@ func redactURL(raw string) string {
 			changed = true
 		} else {
 			for key, values := range query {
+				if standaloneKey.MatchString(key) {
+					return redaction
+				}
 				for i, value := range values {
 					if structuredSensitiveKey(key) {
 						values[i] = redaction
 					} else if end := credentialBoundary(value, nil); end >= 0 {
 						values[i] = value[:end] + redaction
 					}
+					values[i] = standaloneKey.ReplaceAllString(values[i], redaction)
 					changed = changed || values[i] != value
 				}
 			}
@@ -207,6 +280,9 @@ func RedactForExport(value model.Evidence) model.Evidence {
 		}
 	}
 	value.Summary = clip(redactText(summary), 2048-len(marker)) + marker
+	if value.Indicators != nil {
+		value.Indicators = sanitizeIndicators(value.Indicators)
+	}
 	if value.Terminal != nil {
 		record := *value.Terminal
 		record.CWD = clip(redactText(record.CWD), 256)
