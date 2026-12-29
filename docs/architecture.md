@@ -34,7 +34,7 @@ SSH 传输采用 Go `golang.org/x/crypto/ssh`，自有 `Shell` / `VirtualTree` �
 
 可选 MCP `/mcp` 与 HTTP 共用探针身份和可靠交付管道，使用 HMAC 签名、绑定节点及源地址、有效期 30 分钟的随机会话标识。普通 Web 与 MCP 会话分开。四种工具映射到已有目标和状态机，工具参数仅参与输入散列与离线信号提取，不写入证据摘要。默认关闭，节点独立启用。有状态 2025-11-25 入口的 JSON、只读 POST SSE 和受限资源订阅 GET SSE 见 [MCP 入口](mcp.md)与[兼容范围](mcp-compatibility.zh-CN.md)。独立 [`/mcp/readonly`](mcp-readonly.zh-CN.md) 采用 2026-07-28 的无状态合成目录与订阅契约。
 
-节点保存来源 IP、观察时间、输入 SHA-256、受限脱敏摘要及 URL 主机线索，用每节点 Fernet 密钥加密后进入 SQLite outbox。中心核对证据的事件、协议和节点身份，并基于源地址计算中心 HMAC 进行跨节点关联。SSH 用户名/密码和 HTTP Authorization/Cookie 不采集；HTTP 表单正文不保存。任意命令或路径的脱敏不能保证完全去除敏感信息，故证据仍受加密、鉴权和审计保护。
+节点保存来源 IP、观察时间、输入 SHA-256、受限脱敏摘要及 URL 主机线索，用每节点 Fernet 密钥加密后进入 SQLite outbox。中心核对证据的事件、协议和节点身份，并基于源地址计算中心 HMAC 进行跨节点关联。SSH 用户名/密码和 HTTP Authorization/Cookie 不采集；HTTP 表单正文不保存。采集与授权解密导出均按当前规则脱敏，包括旧版留存证据；输入散列、密文、事件标识及采集元数据保留。任意命令或路径的脱敏不能保证完全去除敏感信息，故证据仍受加密、鉴权和审计保护。解密调查报告仅供获授权人员处理，外发前需核查内容。
 
 可选 `serve agent` 默认只接收回环连接。分布式 Compose 还允许专用网桥的指定网关地址，宿主端口只绑定回环。该服务使用独立的 `agent_outbox`，待发队列和 `agent_deadletter` 的容量都使用 `TRAP_SPOOL_LIMIT`。普通网络/中心暂时失败时记录保留并在后续同步重试；中心明确返回 payload 身份/校验类 400、409、422 时转入 `agent_deadletter`。启动后读到结构损坏或 SQL row ID 与 JSON `event_id` 不一致时，按原始 payload 和创建时间事务性隔离到同一死信表，再继续同批健康项。死信表满时，拒绝新的转入并保留 outbox 原件；不自动丢弃旧证据。死信数量非零会使 Agent health 降为 503。当前没有管理端清理/导出接口，需运维离线处理。它只说明本地队列状态，不证明观测覆盖或客户端接收。
 

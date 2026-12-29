@@ -83,6 +83,17 @@ func New(username, passwordHash, origin, upstream string) (*Gateway, error) {
 	value.proxy = &httputil.ReverseProxy{
 		Rewrite: func(request *httputil.ProxyRequest) {
 			request.SetURL(target)
+			// The outer loopback-only HTTPS gateway receives an overwritten
+			// single client IP from nginx. Preserve it for an opted-in hub.
+			peers := request.In.Header.Values("X-Forwarded-For")
+			if len(peers) == 1 {
+				if peer := net.ParseIP(peers[0]); peer != nil {
+					request.Out.Header.Set("X-Forwarded-For", peer.String())
+					if protocol := request.In.Header.Values("X-Forwarded-Proto"); len(protocol) == 1 && protocol[0] == "https" {
+						request.Out.Header.Set("X-Forwarded-Proto", "https")
+					}
+				}
+			}
 			// The inner application uses Bearer authentication; outer cookies never reach it.
 			request.Out.Header.Del("Cookie")
 		},

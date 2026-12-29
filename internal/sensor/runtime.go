@@ -140,6 +140,8 @@ type Runtime struct {
 	scenarioBundle         *scenario.Bundle
 	scenarioRoleID         string
 
+	trustedProxies api.TrustedProxies
+
 	metricsMu sync.Mutex
 	now       func() time.Time
 	interval  time.Duration
@@ -153,6 +155,10 @@ func (value *Runtime) syncInterval() time.Duration {
 }
 
 func New(ctx context.Context, cfg config.Config, outboxName string) (*Runtime, error) {
+	proxies, err := api.ParseTrustedProxies(cfg.TrustedProxyCIDRs)
+	if err != nil {
+		return nil, err
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -186,6 +192,7 @@ func New(ctx context.Context, cfg config.Config, outboxName string) (*Runtime, e
 		_ = outbox.Close()
 		return nil, err
 	}
+	value.trustedProxies = proxies
 	value.restoreCachedPolicy()
 	return value, nil
 }

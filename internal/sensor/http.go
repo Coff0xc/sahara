@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"path"
 	"strconv"
@@ -27,18 +26,18 @@ import (
 const maxProbeBody = 16 << 10
 
 func (value *Runtime) Handler() http.Handler {
-	return api.SecureHeaders(http.HandlerFunc(value.serveHTTP))
+	return api.SecureHeaders(value.trustedProxies.Wrap(http.HandlerFunc(value.serveHTTP)))
 }
 
 func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 	clean := path.Clean("/" + request.URL.Path)
 	peer := api.Peer(request)
 	if clean == normalModelsPath || strings.HasPrefix(clean, normalModelsPath+"/") {
-		value.serveNormalModel(writer, request, clean, peer)
+		value.serveNormalModel(writer, request, clean)
 		return
 	}
 	if clean == "/_sensor/healthz" {
-		if loopbackPeer(peer) {
+		if api.DirectLoopback(request) {
 			value.health(writer, request)
 			return
 		}
@@ -445,11 +444,6 @@ func (value *Runtime) health(writer http.ResponseWriter, request *http.Request) 
 		}
 	}
 	api.JSON(writer, code, report)
-}
-
-func loopbackPeer(peer string) bool {
-	ip := net.ParseIP(peer)
-	return ip != nil && ip.IsLoopback()
 }
 
 func boundedHeader(value string, limit int) string {

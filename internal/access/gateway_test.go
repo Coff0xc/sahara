@@ -286,3 +286,28 @@ func TestInvalidConfigurationFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+func TestGatewayPreservesTrustedProxyMetadata(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Forwarded-For") != "198.51.100.20" || r.Header.Get("X-Forwarded-Proto") != "https" {
+			t.Error("trusted forwarding metadata was lost")
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	gateway, err := New("operator", testHash(), testOrigin, upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := login(t, gateway)
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
+	r.Header.Set("X-Forwarded-For", "198.51.100.20")
+	r.Header.Set("X-Forwarded-Proto", "https")
+	r.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	gateway.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("management request: %d", w.Code)
+	}
+}

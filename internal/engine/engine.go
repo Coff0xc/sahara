@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -22,12 +23,20 @@ import (
 	"github.com/google/uuid"
 )
 
-var Weights = map[string]int{
+var weights = map[string]int{
 	job.Denied: 50, job.Matched: 10, job.Revised: 5,
 	restore.Previewed: 25, restore.WriteAttempt: 20,
 	"sensitive_path": 15, "sql_probe": 15, "shell_probe": 15, "scanner": 5,
 	"semantic_followup": 45, "agent_trace": 5, "instruction_override": 5,
 	"planted_credential": 20, "unattributed_login": 0, "unknown_key": 0,
+}
+
+// Weights is a compatibility snapshot. Rule evaluation uses Weight.
+// Deprecated: use Weight to read the effective scoring rule.
+var Weights = maps.Clone(weights)
+
+func Weight(signal string) int {
+	return weights[signal]
 }
 
 var ErrCapacity = errors.New("event capacity reached")
@@ -357,7 +366,7 @@ func (value *Engine) InteractDelivery(ctx context.Context, obs model.Observation
 		session.LastSeen = now
 		session.Score = 0
 		for _, signal := range session.Signals {
-			session.Score += Weights[signal]
+			session.Score += Weight(signal)
 		}
 		if session.Score > 100 {
 			session.Score = 100

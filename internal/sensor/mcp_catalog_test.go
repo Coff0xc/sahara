@@ -195,15 +195,34 @@ func TestMCPSessionCapacityAndRecovery(t *testing.T) {
 	var sessions mcpSessions
 	const now = 1800000000
 	for i := range maxMCPSessions {
-		if !sessions.add(strconv.Itoa(i), now, now+10) {
+		if !sessions.add(strconv.Itoa(i), strconv.Itoa(i/maxMCPSessionsPerPeer), now, now+10) {
 			t.Fatalf("capacity refused entry %d", i)
 		}
 	}
-	if sessions.add("one more", now, now+11) || !sessions.active("0", now+10) {
+	if sessions.add("one more", "new peer", now, now+11) || !sessions.active("0", now+10) {
 		t.Fatal("full table exceeded capacity or removed a live session")
 	}
-	if !sessions.add("replacement", now+10, now+11) || len(sessions.expires) != 1 {
+	if !sessions.add("replacement", "new peer", now+10, now+11) || len(sessions.expires) != 1 {
 		t.Fatal("expired slots did not become available")
+	}
+}
+
+func TestMCPSessionCapacityIsSharedFairly(t *testing.T) {
+	var sessions mcpSessions
+	const now = 1800000000
+	for i := range maxMCPSessionsPerPeer {
+		if !sessions.add(strconv.Itoa(i), "first peer", now, now+10) {
+			t.Fatal("source budget refused an available slot")
+		}
+	}
+	if sessions.add("extra", "first peer", now, now+11) || !sessions.add("second", "second peer", now, now+11) {
+		t.Fatal("source capacity was not isolated")
+	}
+	if !sessions.remove("0") || !sessions.add("replacement", "first peer", now, now+11) {
+		t.Fatal("closed session did not return its source budget")
+	}
+	if !sessions.add("after-expiry", "first peer", now+10, now+11) {
+		t.Fatal("expired sessions did not return their source budget")
 	}
 }
 
