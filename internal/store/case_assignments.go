@@ -222,6 +222,10 @@ func (s *Store) AssignmentHistory(ctx context.Context, id string, offset, limit 
 // Check is called inside the serialized write to revalidate the requesting
 // account and (for assign) the new target against the external registry.
 func (s *Store) ChangeAssignment(ctx context.Context, id string, in AssignmentInput, check func(context.Context, string) error) (AssignmentChange, error) {
+	return s.changeAssignment(ctx, id, in, check, nil)
+}
+
+func (s *Store) changeAssignment(ctx context.Context, id string, in AssignmentInput, check func(context.Context, string) error, duty *scopedDuty) (AssignmentChange, error) {
 	var change AssignmentChange
 	if !casework.ValidID(id) || !in.Valid() {
 		return change, ErrAssignmentInput
@@ -234,6 +238,11 @@ func (s *Store) ChangeAssignment(ctx context.Context, id string, in AssignmentIn
 	}
 
 	err := s.Write(ctx, func(tx *sql.Tx) error {
+		if duty != nil {
+			if err := requireEnterpriseHome(ctx, tx, duty.home, false); err != nil {
+				return err
+			}
+		}
 		var old AssignmentChange
 		err := old.scan(tx.QueryRowContext(ctx, assignmentColumns+" AND operation_id=?", id, in.Operation))
 		if err == nil {
@@ -243,6 +252,11 @@ func (s *Store) ChangeAssignment(ctx context.Context, id string, in AssignmentIn
 			}
 			if err := check(ctx, ""); err != nil {
 				return err
+			}
+			if duty != nil {
+				if err := checkDutyReplay(ctx, tx, duty, old); err != nil {
+					return err
+				}
 			}
 			change = old
 			return nil
@@ -267,7 +281,7 @@ func (s *Store) ChangeAssignment(ctx context.Context, id string, in AssignmentIn
 			}
 			state.Owner = self
 		case "assign":
-			if state.Owner == in.Assignee {
+			if state.Owner == in.Assignee && duty == nil {
 				return ErrStateConflict
 			}
 			state.Owner = in.Assignee
@@ -296,6 +310,11 @@ func (s *Store) ChangeAssignment(ctx context.Context, id string, in AssignmentIn
             (case_id,version,operation_id,actor,action,owner,status,changed_ms) VALUES(?,?,?,?,?,?,?,?)`,
 			id, state.Version, in.Operation, actor.ID, in.Action, state.Owner, state.Status, state.Updated); err != nil {
 			return err
+		}
+		if duty != nil {
+			if err := s.writeDuty(ctx, tx, duty, state); err != nil {
+				return err
+			}
 		}
 		return s.Audit(ctx, tx, "case_assignment_"+in.Action, map[string]any{"case_id": id, "operation_id": in.Operation,
 			"version": state.Version, "owner": state.Owner, "status": state.Status})

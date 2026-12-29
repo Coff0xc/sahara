@@ -15,16 +15,16 @@ const regressionSchema = `CREATE TABLE defense_regressions (
 CREATE INDEX defense_regressions_case ON defense_regressions(case_id);`
 
 func (s *Store) EnsureRegressions(ctx context.Context) error {
-	return s.ensureLedger(ctx, "defense_regressions", regressionSchema, "regression_ledger_enabled", &s.regressionsReady)
+	return s.ensureLedger(ctx, "defense_regressions", regressionSchema, "regression_ledger_enabled", &s.regressionsReady, nil)
 }
 
 // Each optional v23 ledger is enabled independently. Table and DDL names are
 // internal constants, never derived from a request or backup.
-func (s *Store) ensureLedger(ctx context.Context, table, ddl, action string, ready *atomic.Bool) error {
+func (s *Store) ensureLedger(ctx context.Context, table, ddl, action string, ready *atomic.Bool, starts *atomic.Uint64) error {
 	if ready.Load() {
 		return nil
 	}
-	err := s.Write(ctx, func(tx *sql.Tx) error {
+	err := s.writeCounted(ctx, starts, func(tx *sql.Tx) error {
 		var exists bool
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE name=? AND type='table')", table).Scan(&exists); err != nil {
 			return err

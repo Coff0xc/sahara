@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/enterprise"
 	"github.com/Coff0xc/sahara/internal/fernet"
 	"github.com/Coff0xc/sahara/internal/narrative"
 )
@@ -26,13 +27,17 @@ var (
 )
 
 type Config struct {
-	StateDir            string
-	RecoveryReplica     string
-	ApproverToken       string
-	WebhookAllowedCIDRs string
-	AdminToken          string
-	SensorToken         string
-	PrivacyKey          string
+	EnterpriseSite        string
+	EnterprisePolicyFile  string
+	EnterpriseOverviewDir string
+	EnterpriseZones       string
+	StateDir              string
+	RecoveryReplica       string
+	ApproverToken         string
+	WebhookAllowedCIDRs   string
+	AdminToken            string
+	SensorToken           string
+	PrivacyKey            string
 	// CorrelationKey links one planted credential across nodes and protocols.
 	// It must be identical on every node; PrivacyKey is per-node and must not
 	// silently stand in for it on multi-node deployments.
@@ -220,6 +225,10 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_GEOIP_ASN_DB":              &value.GeoIPASNDB,
 		"TRAP_SOURCE_INDICATORS_FILE":    &value.SourceIndicatorsFile,
 		"TRAP_SOURCE_INDICATORS_SHA256":  &value.SourceIndicatorsSHA256,
+		"TRAP_ENTERPRISE_SITE":           &value.EnterpriseSite,
+		"TRAP_ENTERPRISE_POLICY_FILE":    &value.EnterprisePolicyFile,
+		"TRAP_ENTERPRISE_ZONES":          &value.EnterpriseZones,
+		"TRAP_ENTERPRISE_OVERVIEW_DIR":   &value.EnterpriseOverviewDir,
 		"TRAP_RECOVERY_REPLICA":          &value.RecoveryReplica,
 		"TRAP_OPERATOR_OIDC_FILE":        &value.OperatorOIDCFile,
 		"TRAP_NOTIFICATION_MAIL_FILE":    &value.NotificationMailFile,
@@ -356,6 +365,20 @@ func loadEnvFile(directory string, environment map[string]string) error {
 }
 
 func (value Config) Validate() error {
+	if value.EnterpriseOverviewDir != "" && (!filepath.IsAbs(value.EnterpriseOverviewDir) || value.EnterprisePolicyFile == "") {
+		return errors.New("TRAP_ENTERPRISE_OVERVIEW_DIR requires a private absolute directory and enterprise policy")
+	}
+	if value.EnterpriseSite == "" && (value.EnterprisePolicyFile != "" || value.EnterpriseZones != "") {
+		return errors.New("enterprise policy and zones require TRAP_ENTERPRISE_SITE")
+	}
+	if value.EnterpriseSite != "" {
+		if _, err := enterprise.Zones(value.EnterpriseZones); err != nil {
+			return errors.New("invalid TRAP_ENTERPRISE_ZONES")
+		}
+		if _, err := enterprise.ParseBinding(value.EnterpriseSite); err != nil {
+			return errors.New("invalid TRAP_ENTERPRISE_SITE")
+		}
+	}
 	if value.MinimumDiskMB < 0 || int64(value.MinimumDiskMB) > math.MaxInt64>>20 {
 		return errors.New("TRAP_MINIMUM_DISK_MB must be a nonnegative MiB value representable in bytes")
 	}

@@ -2,8 +2,10 @@ package llm
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"regexp"
 	"slices"
@@ -52,20 +54,29 @@ type ReviewEvent struct {
 // DisclosureMatch records why the local rule matched, independently of the
 // chosen ranking. The model receives no identifiers, timestamps or labels.
 type DisclosureMatch struct {
-	Advisory  string   `json:"advisory"`
-	Observed  float64  `json:"observed"`
-	Published string   `json:"published"`
-	Signals   []string `json:"signals"`
+	Event         string   `json:"event"`
+	IssuerDigest  string   `json:"issuer_sha256"`
+	ProductDigest string   `json:"product_sha256"`
+	Revision      string   `json:"revision"`
+	Protocol      string   `json:"protocol"`
+	Applicability string   `json:"applicability"`
+	Advisory      string   `json:"advisory"`
+	Observed      float64  `json:"observed"`
+	Published     string   `json:"published"`
+	Signals       []string `json:"signals"`
 }
 
 type ActivityReview struct {
-	Matches []DisclosureMatch `json:"matches,omitempty"`
-	Source  string            `json:"source"`
-	Reason  string            `json:"reason"`
-	Tasks   []string          `json:"tasks"`
-	Before  []string          `json:"before"`
-	After   []string          `json:"after"`
-	Signals []string          `json:"signals"`
+	Baseline  string            `json:"baseline,omitempty"`
+	ElapsedMS int64             `json:"elapsed_ms"`
+	Reserved  bool              `json:"reserved,omitempty"`
+	Matches   []DisclosureMatch `json:"matches,omitempty"`
+	Source    string            `json:"source"`
+	Reason    string            `json:"reason"`
+	Tasks     []string          `json:"tasks"`
+	Before    []string          `json:"before"`
+	After     []string          `json:"after"`
+	Signals   []string          `json:"signals"`
 }
 
 var (
@@ -123,6 +134,7 @@ func observedSignal(s string) bool {
 }
 
 type retainedSample struct {
+	id      string
 	created float64
 	signals map[string]bool
 }
@@ -145,7 +157,8 @@ func (r *ActivityReview) compare(samples []retainedSample, protocol string, feed
 			}
 			if len(*bucket) < limit {
 				*bucket = append(*bucket, a.ID)
-				r.Matches = append(r.Matches, DisclosureMatch{Advisory: a.ID, Observed: sample.created, Published: a.Published, Signals: slices.Clone(a.Signals)})
+				body, _ := json.Marshal(a)
+				r.Matches = append(r.Matches, DisclosureMatch{Event: sample.id, IssuerDigest: fmt.Sprintf("%x", sha256.Sum256([]byte(a.Issuer))), ProductDigest: fmt.Sprintf("%x", sha256.Sum256([]byte(a.Product))), Protocol: a.Protocol, Revision: fmt.Sprintf("%x", sha256.Sum256(body)), Applicability: "unverified", Advisory: a.ID, Observed: sample.created, Published: a.Published, Signals: slices.Clone(a.Signals)})
 			}
 			break // First same-event overlap only, as in the session view.
 		}
@@ -215,7 +228,7 @@ func ReviewActivity(ctx context.Context, events []ReviewEvent, protocol string, 
 			continue
 		}
 		seen[e.ID] = true
-		sample := retainedSample{e.Created, make(map[string]bool)}
+		sample := retainedSample{e.ID, e.Created, make(map[string]bool)}
 		for _, s := range e.Signals {
 			if !observedSignal(s) {
 				continue
@@ -233,6 +246,7 @@ func ReviewActivity(ctx context.Context, events []ReviewEvent, protocol string, 
 	slices.Sort(result.Signals)
 	result.compare(samples, protocol, feed)
 	input := result.options(has, len(seen) > 0, gap)
+	result.Baseline = input.Candidates[0].Kind
 	ranking, err := Advise(ctx, input, cfg)
 	if err != nil {
 		// A rejected endpoint must never prevent local review.

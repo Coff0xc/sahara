@@ -80,9 +80,12 @@ func (s *Store) Ingest(ctx context.Context, apply func(*sql.Tx) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	item := &ingestRequest{enqueued: time.Now(), ctx: ctx, apply: apply, done: make(chan bool, 1)}
+	item := &ingestRequest{enqueued: time.Now(), ctx: ctx, apply: apply}
 	q := &s.ingest
 	q.mu.Lock()
+	if q.active {
+		item.done = make(chan bool, 1)
+	}
 	q.enqueue(item)
 	if q.active {
 		q.mu.Unlock()
@@ -98,6 +101,17 @@ func (s *Store) Ingest(ctx context.Context, apply func(*sql.Tx) error) error {
 	} else {
 		q.active = true
 	}
+	// A control write can still be committing. Keep admitting followers
+	// during that wait, without adding a timer to a free writer. Never
+	// block on writeMu while holding the queue mutex.
+	queued := time.Now()
+	if !s.writeMu.TryLock() {
+		q.mu.Unlock()
+		s.writeMu.Lock()
+		q.mu.Lock()
+	}
+	writerWait := time.Since(queued)
+	defer s.writeMu.Unlock()
 	n := min(len(q.pending), maxIngestBatch)
 	batch := q.pending[:n:n]
 	q.pending = q.pending[n:]
@@ -110,6 +124,10 @@ func (s *Store) Ingest(ctx context.Context, apply func(*sql.Tx) error) error {
 	}
 	s.writeStats.batches.Add(1)
 	s.writeStats.items.Add(uint64(n))
+	// Only the active queue leader dispatches a batch. Readers sample atomically.
+	if uint64(n) > s.writeStats.maxGroup.Load() {
+		s.writeStats.maxGroup.Store(uint64(n))
+	}
 	s.writeStats.waitNanos.Add(uint64(wait))
 	if n == maxIngestBatch {
 		s.writeStats.fullBatches.Add(1)
@@ -134,13 +152,13 @@ func (s *Store) Ingest(ctx context.Context, apply func(*sql.Tx) error) error {
 		q.mu.Unlock()
 	}()
 	if len(batch) == 1 {
-		failure = s.Write(ctx, apply)
+		failure = s.writeLocked(ctx, nil, writerWait, apply)
 		return failure
 	}
 	// A single disconnected client cannot cancel an unrelated commit.
 	groupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	failure = s.Write(groupCtx, func(tx *sql.Tx) error {
+	failure = s.writeLocked(groupCtx, nil, writerWait, func(tx *sql.Tx) error {
 		// Bind once per group. The transaction closes both handles, including
 		// on rollback, and the compiled programs stay on the writer.
 		savepoint := tx.StmtContext(groupCtx, s.observations.savepoint)

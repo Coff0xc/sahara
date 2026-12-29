@@ -67,6 +67,7 @@ type ScenarioWindow struct {
 	TimeZone           string    `json:"time_zone"`
 	Start              string    `json:"start_date"`
 	BusinessDays       []string  `json:"business_days"`
+	ClosedDates        []string  `json:"closed_dates,omitempty"`
 	ScheduleDays       int       `json:"schedule_days"`
 	SnapshotMinutes    int       `json:"snapshot_minutes"`
 	Rolling            bool      `json:"rolling"`
@@ -183,7 +184,7 @@ func releaseProfile(ctx context.Context, tx *sql.Tx, id string, revision int, no
 		ssh, snapshot := e.ProjectAt("ssh", now)
 		p.Calendar = &ScenarioWindow{
 			Template: i.Template, Language: i.Language, TimeZone: i.TimeZone, Start: i.StartDate,
-			BusinessDays: i.BusinessDays, ScheduleDays: i.ScheduleDays, SnapshotMinutes: i.SnapshotMins,
+			BusinessDays: i.BusinessDays, ClosedDates: i.ClosedDates, ScheduleDays: i.ScheduleDays, SnapshotMinutes: i.SnapshotMins,
 			Rolling: i.Rolling, HistoryEnd: e.HistoryEnd, PlacementEnd: i.PlacementUntil,
 			State: view.Status, Revision: n, SSHState: ssh.Status, SSHRevision: snapshot,
 			PlacementExpired: !now.Before(i.PlacementUntil), HistoryExpired: !now.Before(e.HistoryEnd),

@@ -1,0 +1,399 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+const reviewUsageSchema = "CREATE TABLE IF NOT EXISTS review_usage (id INTEGER PRIMARY KEY CHECK(id=1),day TEXT NOT NULL,calls INTEGER NOT NULL)"
+
+const reviewBudgetSchema = `CREATE TABLE IF NOT EXISTS review_budget(slot INTEGER PRIMARY KEY,day TEXT NOT NULL,calls INTEGER NOT NULL)`
+
+const reviewSchema = `CREATE TABLE IF NOT EXISTS review_rules (
+ id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 8),version INTEGER NOT NULL,cursor INTEGER NOT NULL,
+ options BLOB NOT NULL,advisories BLOB NOT NULL);
+ CREATE TABLE IF NOT EXISTS review_runs (
+ slot INTEGER NOT NULL,seq INTEGER NOT NULL,session TEXT NOT NULL,trigger TEXT NOT NULL,
+ event TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+ version INTEGER NOT NULL,created INTEGER NOT NULL,record BLOB NOT NULL,
+ PRIMARY KEY(slot,seq), UNIQUE(slot,event));
+ CREATE INDEX IF NOT EXISTS review_by_slot ON review_runs(slot,session,version,trigger,created);
+ CREATE TABLE IF NOT EXISTS review_skips (
+ slot INTEGER NOT NULL,seq INTEGER NOT NULL,event TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+ version INTEGER NOT NULL,reason TEXT NOT NULL,PRIMARY KEY(slot,seq));
+ CREATE TABLE IF NOT EXISTS review_feedback (
+ slot INTEGER NOT NULL,seq INTEGER NOT NULL,outcome TEXT NOT NULL,currency TEXT NOT NULL,cost REAL,
+ seconds INTEGER NOT NULL, PRIMARY KEY(slot,seq), FOREIGN KEY(slot,seq) REFERENCES review_runs(slot,seq) ON DELETE CASCADE);`
+
+var ErrReviewVersion = errors.New("review rule or assignment changed")
+
+type ReviewScope struct {
+	Scenario   string `json:"scenario"`
+	Node       string `json:"node"`
+	Version    int    `json:"version"`
+	Revision   int    `json:"revision"`
+	Generation int    `json:"generation"`
+}
+type reviewDB interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func reviewScopeCurrent(ctx context.Context, db reviewDB, x ReviewScope) (bool, error) {
+	if x == (ReviewScope{}) {
+		return true, nil
+	}
+	var ok bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM scenario_assignments a JOIN nodes n ON n.id=a.node_id
+ WHERE a.scenario_id=? AND a.node_id=? AND a.version=? AND a.desired_revision=? AND n.version=? AND n.revoked=0
+ AND a.applied_revision=a.desired_revision AND a.applied_sha256=a.desired_sha256
+ AND NOT EXISTS(SELECT 1 FROM scenario_deployments d WHERE d.scenario_id=a.scenario_id AND d.node_id=a.node_id
+ AND d.stage IN ('revoked','cleanup','cleanup_requested')))`, x.Scenario, x.Node, x.Version, x.Revision, x.Generation).Scan(&ok)
+	return ok, err
+}
+
+// The singleton CHECK and global event uniqueness must change together.
+// Preserve the committed cursor and every retained report in slot one.
+func (s *Store) MigrateReviews(ctx context.Context) error {
+	var legacy bool
+	if err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info('review_runs')) AND NOT EXISTS(SELECT 1 FROM pragma_table_info('review_runs') WHERE name='slot')`).Scan(&legacy); err != nil {
+		return err
+	}
+	if legacy {
+		if s.replica != nil {
+			return errors.New("migrate legacy review tables on an isolated unpaired snapshot before pairing")
+		}
+		err := s.Write(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `ALTER TABLE review_rules RENAME TO review_rules_v1;
+    ALTER TABLE review_runs RENAME TO review_runs_v1;`+reviewSchema+`
+    INSERT INTO review_rules SELECT id,version,cursor,options,advisories FROM review_rules_v1;
+    INSERT INTO review_runs SELECT 1,seq,session,trigger,event,version,created,record FROM review_runs_v1;
+    DROP TABLE review_runs_v1;
+    DROP TABLE review_rules_v1;`)
+			if err != nil {
+				return err
+			}
+			return s.Audit(ctx, tx, "review_rules_migrated", map[string]any{"slot": 1})
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func packetCitation(ctx context.Context, db reviewDB, id string, version int) (string, error) {
+	var exists bool
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='intelligence_versions')").Scan(&exists); err != nil || !exists {
+		return "missing", err
+	}
+	var raw []byte
+	err := db.QueryRowContext(ctx, "SELECT record FROM intelligence_versions WHERE id=? ORDER BY version DESC LIMIT 1", id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "missing", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var v struct {
+		Packet struct {
+			Version int
+			Status  string
+			Expires int64
+		}
+	}
+	if err = json.Unmarshal(raw, &v); err != nil {
+		return "", err
+	}
+	p := v.Packet
+	switch {
+	case p.Status == "withdrawn":
+		return p.Status, nil
+	case p.Version != version:
+		return "superseded", nil
+	case p.Expires <= time.Now().Unix():
+		return "expired", nil
+	}
+	return p.Status, nil
+}
+
+func (s *Store) ReviewCitation(ctx context.Context, id string, version int) (string, error) {
+	return packetCitation(ctx, s.DB, id, version)
+}
+
+func (s *Store) ReviewActive(ctx context.Context, scope ReviewScope) (bool, error) {
+	return reviewScopeCurrent(ctx, s.DB, scope)
+}
+
+type ReviewRuleRecord struct {
+	Slot, Version       int
+	Cursor              int64
+	Options, Advisories []byte
+}
+
+func (s *Store) ReviewRules(ctx context.Context) ([]ReviewRuleRecord, error) {
+	var exists bool
+	if err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='review_rules')`).Scan(&exists); err != nil || !exists {
+		return nil, err
+	}
+	rows, err := s.DB.QueryContext(ctx, "SELECT id,version,cursor,options,advisories FROM review_rules ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []ReviewRuleRecord
+	for rows.Next() {
+		var r ReviewRuleRecord
+		if err = rows.Scan(&r.Slot, &r.Version, &r.Cursor, &r.Options, &r.Advisories); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ReviewRecords(ctx context.Context, slot int) ([][]byte, error) {
+	rows, err := s.DB.QueryContext(ctx, "SELECT record FROM review_runs WHERE slot=? ORDER BY seq DESC LIMIT 30", slot)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result [][]byte
+	for rows.Next() {
+		var raw []byte
+		if err = rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		result = append(result, raw)
+	}
+	return result, rows.Err()
+}
+
+type RuleChange struct {
+	Slot, Expected      int
+	Options, Advisories json.RawMessage
+}
+
+func (s *Store) SaveReviewRule(ctx context.Context, c RuleChange) error {
+	var rule struct {
+		Enabled       bool
+		Packet        string `json:"packet_id"`
+		PacketVersion int    `json:"packet_version"`
+		Scope         ReviewScope
+	}
+	if err := json.Unmarshal(c.Options, &rule); err != nil {
+		return err
+	}
+	// Audit used to receive the typed config. Preserve its canonical member
+	// order and integer encoding instead of inserting raw JSON verbatim.
+	var config map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(c.Options))
+	decoder.UseNumber()
+	if err := decoder.Decode(&config); err != nil || config == nil {
+		return errors.New("invalid review options")
+	}
+	if c.Advisories != nil && !json.Valid(c.Advisories) {
+		return errors.New("invalid advisories")
+	}
+	return s.Write(ctx, func(tx *sql.Tx) error {
+		if err := s.managementSchema(ctx, tx, reviewSchema, "review_rules", "review_runs", "review_skips", "review_feedback"); err != nil {
+			return err
+		}
+		var version int
+		feed := []byte("[]")
+		err := tx.QueryRowContext(ctx, "SELECT version,advisories FROM review_rules WHERE id=?", c.Slot).Scan(&version, &feed)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if version != c.Expected {
+			return ErrReviewVersion
+		}
+		if rule.Enabled {
+			if rule.Packet != "" {
+				state, err := packetCitation(ctx, tx, rule.Packet, rule.PacketVersion)
+				if err != nil {
+					return err
+				}
+				if state != "reviewed" {
+					return ErrReviewVersion
+				}
+			}
+			ok, err := reviewScopeCurrent(ctx, tx, rule.Scope)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return ErrReviewVersion
+			}
+		}
+		if c.Advisories != nil {
+			feed = c.Advisories
+		}
+		// Use UPDATE on replacement so recovery mirrors see the previous row.
+		if _, err = tx.ExecContext(ctx, `INSERT INTO review_rules(id,version,cursor,options,advisories)
+ VALUES (?,?,coalesce((SELECT seq FROM sqlite_sequence WHERE name='siem_offsets'),0),?,?)
+ ON CONFLICT(id) DO UPDATE SET version=excluded.version,cursor=excluded.cursor,options=excluded.options,advisories=excluded.advisories`,
+			c.Slot, version+1, []byte(c.Options), feed); err != nil {
+			return err
+		}
+		if err = s.Audit(ctx, tx, "review_rule_updated", map[string]any{"slot": c.Slot, "version": version + 1, "config": config, "feed_replaced": c.Advisories != nil}); err != nil {
+			return err
+		}
+		return s.queueManagement(ctx, tx, ManagementUpdate{Topic: "review", Slot: c.Slot, Revision: version + 1})
+	})
+}
+
+func (s *Store) ReserveReview(ctx context.Context, slot, dailyCap, reviewLimit int) (bool, error) {
+	used := false
+	err := s.Write(ctx, func(tx *sql.Tx) error {
+		if err := s.managementSchema(ctx, tx, reviewUsageSchema, "review_usage"); err != nil {
+			return err
+		}
+		day := time.Now().UTC().Format("2006-01-02")
+		if dailyCap > 0 {
+			if err := s.managementSchema(ctx, tx, reviewBudgetSchema, "review_budget"); err != nil {
+				return err
+			}
+			var exhausted bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM review_budget WHERE slot=? AND day=? AND calls>=?)`, slot, day, dailyCap).Scan(&exhausted); err != nil || exhausted {
+				return err
+			}
+		}
+		result, err := tx.ExecContext(ctx, `INSERT INTO review_usage VALUES(1,?,1) ON CONFLICT(id) DO UPDATE SET
+ day=excluded.day,calls=CASE WHEN review_usage.day=excluded.day THEN review_usage.calls+1 ELSE 1 END
+ WHERE review_usage.day<>excluded.day OR review_usage.calls<?`, day, reviewLimit)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		used = n == 1
+		if err == nil && used && dailyCap > 0 {
+			_, err = tx.ExecContext(ctx, `INSERT INTO review_budget VALUES(?,?,1) ON CONFLICT(slot) DO UPDATE SET day=excluded.day,calls=CASE WHEN review_budget.day=excluded.day THEN calls+1 ELSE 1 END`, slot, day)
+		}
+		return err
+	})
+	return used, err
+}
+
+func (s *Store) AuditReview(ctx context.Context, id, source string, version int) error {
+	return s.Write(ctx, func(tx *sql.Tx) error {
+		return s.Audit(ctx, tx, "session_reviewed", map[string]any{"session_id": id, "source": source, "rule": version})
+	})
+}
+
+func (s *Store) RecentReview(ctx context.Context, slot int, session string, version int, trigger string, since int64) (bool, error) {
+	var recent bool
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM review_runs WHERE slot=? AND session=? AND version=? AND trigger=? AND created>?)`, slot, session, version, trigger, since).Scan(&recent)
+	return recent, err
+}
+
+func (s *Store) ReviewVersion(ctx context.Context, slot int) (int, error) {
+	var version int
+	err := s.DB.QueryRowContext(ctx, "SELECT version FROM review_rules WHERE id=?", slot).Scan(&version)
+	return version, err
+}
+
+type ReviewSample struct {
+	Sequence          int64
+	ID, Session       string
+	Step              int
+	Raw, Node, Sensor string
+}
+
+func (s *Store) ReviewSamples(ctx context.Context, cursor int64) ([]ReviewSample, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT o.sequence,coalesce(v.id,''),coalesce(v.session_id,''),coalesce(v.seq,0),
+ coalesce(v.signals,'[]'),coalesce(e.node_id,''),coalesce(s.sensor_id,'')
+ FROM (SELECT sequence,kind,source_id FROM siem_offsets WHERE sequence>? ORDER BY sequence LIMIT 256) o
+ LEFT JOIN events v ON o.kind='interaction' AND v.id=o.source_id
+ LEFT JOIN event_evidence e ON e.event_id=v.id
+ LEFT JOIN sessions s ON s.id=v.session_id ORDER BY o.sequence`, cursor)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+	var samples []ReviewSample
+	for rows.Next() {
+		var r ReviewSample
+		if err = rows.Scan(&r.Sequence, &r.ID, &r.Session, &r.Step, &r.Raw, &r.Node, &r.Sensor); err != nil {
+			return nil, err
+		}
+		samples = append(samples, r)
+	}
+	return samples, rows.Err()
+}
+
+type ReviewCompletion struct {
+	Sequence, Created       int64
+	Session, Trigger, Event string
+	Raw                     []byte
+}
+type ReviewOmission struct {
+	Sequence      int64
+	Event, Reason string
+}
+type ReviewBatch struct {
+	Slot, Version int
+	Cursor, End   int64
+	Scope         ReviewScope
+	Completed     []ReviewCompletion
+	Skipped       []ReviewOmission
+}
+
+func (s *Store) CommitReviewBatch(ctx context.Context, b ReviewBatch) error {
+	if b.End <= b.Cursor {
+		return ErrReviewVersion
+	}
+	return s.Write(ctx, func(tx *sql.Tx) error {
+		ok, err := reviewScopeCurrent(ctx, tx, b.Scope)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrReviewVersion
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE review_rules SET cursor=? WHERE id=? AND version=? AND cursor=?`, b.End, b.Slot, b.Version, b.Cursor)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrReviewVersion
+		}
+		for _, run := range b.Completed {
+			if !json.Valid(run.Raw) || run.Sequence <= b.Cursor || run.Sequence > b.End {
+				return errors.New("invalid review result")
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO review_runs(slot,seq,session,trigger,event,version,created,record)
+ SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM events WHERE id=?)`, b.Slot, run.Sequence, run.Session, run.Trigger, run.Event, b.Version, run.Created, run.Raw, run.Event)
+			if err != nil {
+				return err
+			}
+		}
+		for _, item := range b.Skipped {
+			if item.Sequence <= b.Cursor || item.Sequence > b.End {
+				return errors.New("invalid review skip")
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO review_skips SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM events WHERE id=?)`, b.Slot, item.Sequence, item.Event, b.Version, item.Reason, item.Event); err != nil {
+				return err
+			}
+		}
+		if len(b.Skipped) > 0 {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM review_skips WHERE slot=? AND seq < (SELECT seq FROM review_skips WHERE slot=? ORDER BY seq DESC LIMIT 1 OFFSET 499)`, b.Slot, b.Slot); err != nil {
+				return err
+			}
+		}
+		if len(b.Completed) == 0 {
+			return nil
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM review_runs WHERE slot=? AND seq < (SELECT seq FROM review_runs WHERE slot=? ORDER BY seq DESC LIMIT 1 OFFSET 499)`, b.Slot, b.Slot)
+		return err
+	})
+}

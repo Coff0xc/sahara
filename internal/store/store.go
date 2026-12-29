@@ -423,13 +423,26 @@ func (value *Store) Read(ctx context.Context, fn func(*sql.Tx) error) error {
 }
 
 func (value *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
+	return value.writeCounted(ctx, nil, fn)
+}
+
+// A classified attempt counts at exactly the same boundary as writeStarts,
+// including BeginTx failures and excluding preflight replica refusals.
+func (value *Store) writeCounted(ctx context.Context, class *atomic.Uint64, fn func(*sql.Tx) error) error {
 	// BEGIN IMMEDIATE also covers other processes sharing the database. The
 	// in-process lock keeps high-contention API writes deterministic and avoids
 	// spending the SQLite busy timeout competing with ourselves.
 	queued := time.Now()
 	value.writeMu.Lock()
-	acquired := time.Now()
+	wait := time.Since(queued)
 	defer value.writeMu.Unlock()
+	return value.writeLocked(ctx, class, wait, fn)
+}
+
+// The caller owns writeMu. A waiting ingestion leader may take its bounded
+// batch only once it actually owns this mutex, before opening the transaction.
+func (value *Store) writeLocked(ctx context.Context, class *atomic.Uint64, wait time.Duration, fn func(*sql.Tx) error) error {
+	acquired := time.Now()
 	if !value.ReplicaReady() {
 		return ErrReplica
 	}
@@ -438,9 +451,12 @@ func (value *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 		begin = value.replica.writer.BeginTx
 	}
 	tx, err := begin(ctx, &sql.TxOptions{})
-	value.lockWaitNanos.Add(uint64(acquired.Sub(queued)))
+	value.lockWaitNanos.Add(uint64(wait))
 	value.beginWaitNanos.Add(uint64(time.Since(acquired)))
 	value.writeStarts.Add(1)
+	if class != nil {
+		class.Add(1)
+	}
 	if err != nil {
 		return err
 	}
@@ -456,14 +472,20 @@ func (value *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 			return err
 		}
 	}
+	timelineFrom := value.summary.timeline.beginCapture(ctx, tx)
 	started := time.Now()
 	applyErr := fn(tx)
 	value.writeStats.applyNanos.Add(uint64(time.Since(started)))
 	if applyErr != nil {
 		return applyErr
 	}
+	delta := captureTimeline(ctx, tx, timelineFrom)
 	if value.replica == nil {
-		return value.commitTimed(tx)
+		if err := value.commitTimed(tx); err != nil {
+			return err
+		}
+		value.summary.timeline.changes.committed(delta)
+		return nil
 	}
 	// The RETURNING expression ran before SQLite counted the guard update.
 	// Pure policy reads and exact retries do not need a new durable commit.
@@ -495,6 +517,7 @@ func (value *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 	if !value.ReplicaReady() {
 		return ErrReplica
 	}
+	value.summary.timeline.changes.committed(delta)
 	return nil
 }
 func (value *Store) Audit(ctx context.Context, tx *sql.Tx, action string, detail map[string]any) error {
@@ -722,7 +745,10 @@ func (value *Store) InsertEvent(ctx context.Context, tx *sql.Tx, event Event, fi
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO event_commands(event_id,command_ref) VALUES(?,?)", event.ID, event.CommandRef)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return value.observeWorkflowReceipt(ctx, tx, event)
 }
 
 func (value *Store) CachedReply(ctx context.Context, eventID string) (model.Reply, bool, error) {
@@ -1022,13 +1048,22 @@ func (value *Store) verifyAudit(ctx context.Context, source auditSource) (bool, 
 func (value *Store) Prune(ctx context.Context, days int) (int, error) {
 	removed := 0
 	err := value.Write(ctx, func(tx *sql.Tx) error {
-		counts, err := deleteExpired(ctx, tx, time.Now().UTC(), days)
+		counts, err := value.deleteExpired(ctx, tx, time.Now().UTC(), days)
 		if err != nil {
 			return err
 		}
 		removed = int(counts["events"])
-		if removed > 0 || counts["agent_events"] > 0 || counts["ssh_lifecycle"] > 0 {
-			return value.Audit(ctx, tx, "retention_pruned", map[string]any{"events": removed, "agent_events": counts["agent_events"], "ssh_lifecycle": counts["ssh_lifecycle"]})
+		history := counts["workflow_investigation_revisions"]
+		reads := counts["swarm_read_results"]
+		if removed > 0 || counts["agent_events"] > 0 || counts["ssh_lifecycle"] > 0 || history > 0 || reads > 0 {
+			detail := map[string]any{"events": removed, "agent_events": counts["agent_events"], "ssh_lifecycle": counts["ssh_lifecycle"]}
+			if history > 0 {
+				detail["workflow_investigation_revisions"] = history
+			}
+			if reads > 0 {
+				detail["swarm_read_results"] = reads
+			}
+			return value.Audit(ctx, tx, "retention_pruned", detail)
 		}
 		return nil
 	})

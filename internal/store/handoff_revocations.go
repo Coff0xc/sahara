@@ -81,6 +81,9 @@ func (value *Store) ChangeHandoff(ctx context.Context, origin string, clock func
 					return err
 				}
 				state.Status, state.RevokedAt = "revoked", &now
+				if err := value.reconcileInvestigations(ctx, tx, origin, now); err != nil {
+					return err
+				}
 				return value.Audit(ctx, tx, "workflow_handoff_revoked", map[string]any{
 					"origin_event": state.Origin, "node_id": state.Node,
 					"destination": state.Destination, "revoked_at": now,
