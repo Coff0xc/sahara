@@ -35,7 +35,9 @@ try {
     $toolRoot = go env GOROOT
     if ($LASTEXITCODE -ne 0 -or -not $toolRoot) { throw 'Local Go toolchain unavailable.' }
     $env:GOSUMDB = 'off'
-    & (Join-Path $toolRoot 'bin/go.exe') test -count=1 -timeout=20m @Packages
+    # The full app test package can exceed 20 minutes on slower hosted Windows
+    # runners. Retain a per-package deadline within the 40-minute CI job budget.
+    & (Join-Path $toolRoot 'bin/go.exe') test -count=1 -timeout=30m @Packages
     if ($LASTEXITCODE -ne 0) { throw "Go tests failed with exit code $LASTEXITCODE." }
     $passed = $true
 }
