@@ -16,6 +16,7 @@ import runpy
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = runpy.run_path(str(ROOT / "scripts" / "package-source.py"))
 FIXED = {
+    *SOURCE["CONSOLE_FILES"], *SOURCE["SHOWCASE_FILES"],
     "LICENSE", "NOTICE", "LEGAL.md", "SECURITY.md", "go.mod", "go.sum", "README.md", "README_ZH.md",
     "deploy/backup_support.py", "deploy/standalone.md", "scripts/build-release.py", "scripts/package-source.py",
     "scripts/check-release-notices.py", "scripts/schema-15.commit",
