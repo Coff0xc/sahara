@@ -4,6 +4,7 @@
 
 | Version | Status |
 | ------- | ------ |
+| 3.0.x   | Current release |
 | 2.10.x  | Supported |
 | < 2.10  | Unsupported for security fixes (retrieve from git history if you must) |
 

@@ -29,8 +29,13 @@ $passed = $false
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
     $env:TEMP = $env:TMP = $env:GOTMPDIR = $root.FullName
-    $env:GOPROXY = $env:GOSUMDB = $env:GOWORK = 'off'
-    go test -count=1 -timeout=20m @Packages
+    $env:GOPROXY = $env:GOWORK = 'off'
+    # Resolve the cached module toolchain before going fully offline. A
+    # bootstrap go.exe cannot verify an auto-selected toolchain with sumdb off.
+    $toolRoot = go env GOROOT
+    if ($LASTEXITCODE -ne 0 -or -not $toolRoot) { throw 'Local Go toolchain unavailable.' }
+    $env:GOSUMDB = 'off'
+    & (Join-Path $toolRoot 'bin/go.exe') test -count=1 -timeout=20m @Packages
     if ($LASTEXITCODE -ne 0) { throw "Go tests failed with exit code $LASTEXITCODE." }
     $passed = $true
 }

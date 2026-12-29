@@ -55,6 +55,8 @@ func GuardClient(ctx context.Context, client *http.Client) error {
 		return nil
 	}
 	transport, ok := client.Transport.(*http.Transport)
+	// The legacy TLS hook remains honored by net/http and must be rejected as well.
+	//lint:ignore SA1019 reject the deprecated hook so the supervised guard cannot be bypassed
 	if !ok || transport.DialTLSContext != nil || transport.DialTLS != nil {
 		return errors.New("unsupported supervised control transport")
 	}

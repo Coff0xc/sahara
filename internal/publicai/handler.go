@@ -102,7 +102,7 @@ func New(runtime *sensor.Runtime, cfg Config) (*Server, error) {
 		cfg.Model = defaultModel
 	}
 	if cfg.EnableOllama && !scenario.ValidModelID(cfg.Model) {
-		return nil, errors.New("Ollama requires a valid scenario model ID")
+		return nil, errors.New("a valid scenario model ID is required for Ollama")
 	}
 	if cfg.MaxBodyBytes <= 0 {
 		cfg.MaxBodyBytes = maxBodyDefault
@@ -138,7 +138,7 @@ func New(runtime *sensor.Runtime, cfg Config) (*Server, error) {
 func (value *Server) Close() error { return value.budget.db.Close() }
 
 func (value *Server) Handler() http.Handler {
-	return api.SecureHeaders(http.HandlerFunc(value.serve))
+	return value.Runtime.HTTPHandler(http.HandlerFunc(value.serve))
 }
 
 func (value *Server) serve(writer http.ResponseWriter, request *http.Request) {
@@ -149,18 +149,18 @@ func (value *Server) serve(writer http.ResponseWriter, request *http.Request) {
 		api.Text(writer, http.StatusOK, "ok"+string(rune(10)))
 		return
 	}
-	if path == "/_publicai/recording" && request.Method == http.MethodGet && net.ParseIP(peer).IsLoopback() {
+	if path == "/_publicai/recording" && request.Method == http.MethodGet && api.DirectLoopback(request) {
 		writer.Header().Set("Cache-Control", "no-store")
 		writeJSON(writer, http.StatusOK, map[string]uint64{"queued": value.acceptedLocal.Load(), "confirmed": value.acceptedCenter.Load(), "capacity_refused": value.failedCapacity.Load(), "recording_failed": value.failedStorage.Load()})
 		return
 	}
-	if path == "/_publicai/budget" && request.Method == http.MethodGet && net.ParseIP(peer).IsLoopback() {
+	if path == "/_publicai/budget" && request.Method == http.MethodGet && api.DirectLoopback(request) {
 		value.budgetStatus(writer, request)
 		return
 	}
 	ollama, catalog, method := ollamaEndpoint(path)
 	if ollama || path == "/_publicai/ollama" {
-		if !value.Config.EnableOllama || !directLocal(request, peer) {
+		if !value.Config.EnableOllama || !directLocal(request) {
 			writeError(writer, http.StatusNotFound, "not_found_error", "Unknown request URL.")
 			return
 		}

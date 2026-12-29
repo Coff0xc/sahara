@@ -77,7 +77,10 @@ func TestWorkflowTimelineProjectionParity(t *testing.T) {
 	if !reflect.DeepEqual(idx.rows, ref.rows) || !slices.Equal(idx.versions, ref.versions) {
 		t.Fatal("all rows, stages, gaps and aliases must match investigation details")
 	}
-	items, _, more := idx.Page("", "", "", "", 0)
+	items, versions, more := idx.Page("", "", "", "", 0)
+	if !slices.IsSorted(versions) || !slices.Contains(versions, "alias@2") || !slices.Contains(versions, "receipt@3") {
+		t.Fatalf("missing or unsorted filter options for event versions: %v", versions)
+	}
 	tail, _, again := idx.Page("", "", "", "", 20)
 	if !more || again || len(items) != 20 || len(tail) != 8 ||
 		items[0] != (WorkflowListItem{Session: "s29", Entry: "http", Version: "root@1", Risk: "high", Last: 3}) ||

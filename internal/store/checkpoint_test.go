@@ -158,7 +158,11 @@ func TestCheckpointTailRechecksActualWAL(t *testing.T) {
 			if grow {
 				exec("INSERT INTO rows_for_checkpoint VALUES(zeroblob(300000))")
 			}
-			s.checkpointTail(ctx, &c.primary)
+			// This test exercises real WAL I/O and revalidation, rather than
+			// the production writer deadline measured in the timeout test.
+			tailCtx, cancelTail := context.WithTimeout(ctx, 10*time.Second)
+			s.checkpointTailWithinBudget(tailCtx, &c.primary)
+			cancelTail()
 			got := s.ReplicaCheckpoint()
 			if got.Errors != 0 || got.PrimaryTailTimeouts != 0 || got.PrimaryBackgroundRuns != 1 || got.PrimaryBackgroundNanos == 0 {
 				t.Fatalf("checkpoint counters: %+v", got)
@@ -172,8 +176,13 @@ func TestCheckpointTailRechecksActualWAL(t *testing.T) {
 			if got.PrimaryTailSkipped != 1 || got.PrimaryTailRuns != 0 || got.PrimaryTailNanos != 0 || got.PrimaryPending <= checkpointTailFrames {
 				t.Fatalf("stale tail was backfilled under writer: %+v", got)
 			}
-			s.checkpointVolume(ctx, db, &c.primary)
-			if got = s.ReplicaCheckpoint(); got.PrimaryPending != 0 || got.PrimaryBackgroundRuns != 2 || got.PrimaryTailRuns != 0 {
+			backgroundCtx, cancelBackground := context.WithTimeout(ctx, 10*time.Second)
+			if c.background(backgroundCtx, db, &c.primary) {
+				cancelBackground()
+				t.Fatal("deferred background work still required a writer tail")
+			}
+			cancelBackground()
+			if got = s.ReplicaCheckpoint(); got.PrimaryPending != 0 || got.PrimaryBackgroundRuns != 2 || got.PrimaryBackgroundTimeouts != 0 || got.PrimaryTailRuns != 0 {
 				t.Fatalf("deferred work did not drain in background: %+v", got)
 			}
 		})

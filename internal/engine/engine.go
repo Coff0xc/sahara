@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -22,12 +23,20 @@ import (
 	"github.com/google/uuid"
 )
 
-var Weights = map[string]int{
+var weights = map[string]int{
 	job.Denied: 50, job.Matched: 10, job.Revised: 5,
 	restore.Previewed: 25, restore.WriteAttempt: 20,
 	"sensitive_path": 15, "sql_probe": 15, "shell_probe": 15, "scanner": 5,
 	"semantic_followup": 45, "agent_trace": 5, "instruction_override": 5,
 	"planted_credential": 20, "unattributed_login": 0, "unknown_key": 0,
+}
+
+// Weights is a compatibility snapshot. Rule evaluation uses Weight.
+// Deprecated: use Weight to read the effective scoring rule.
+var Weights = maps.Clone(weights)
+
+func Weight(signal string) int {
+	return weights[signal]
 }
 
 var ErrCapacity = errors.New("event capacity reached")
@@ -57,7 +66,13 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 
 // InteractDelivery reports replay from the same transaction as admission.
 // Only use the replay flag on success.
-func (value *Engine) InteractDelivery(ctx context.Context, obs model.Observation, sourceRef string, enabled bool) (reply model.Reply, narrate, replayed bool, err error) {
+func (value *Engine) InteractDelivery(ctx context.Context, obs model.Observation, sourceRef string, enabled bool) (model.Reply, bool, bool, error) {
+	return value.InteractDeliveryWithin(ctx, obs, sourceRef, enabled, 0, store.EvidenceAdmissionWindow{})
+}
+
+// InteractDeliveryWithin applies a window only when accepting a new event.
+// Retained retries continue to use their original, content-bound receipt.
+func (value *Engine) InteractDeliveryWithin(ctx context.Context, obs model.Observation, sourceRef string, enabled bool, observedAt float64, window store.EvidenceAdmissionWindow) (reply model.Reply, narrate, replayed bool, err error) {
 	if err := obs.Validate(); err != nil {
 		return model.Reply{}, false, false, err
 	}
@@ -195,6 +210,9 @@ func (value *Engine) InteractDelivery(ctx context.Context, obs model.Observation
 				return err
 			}
 			return nil
+		}
+		if !window.Allows(observedAt) {
+			return store.ErrEvidenceAdmissionWindow
 		}
 		if admission.Count >= value.MaxEvents {
 			return ErrCapacity
@@ -361,7 +379,7 @@ func (value *Engine) InteractDelivery(ctx context.Context, obs model.Observation
 		session.LastSeen = now
 		session.Score = 0
 		for _, signal := range session.Signals {
-			session.Score += Weights[signal]
+			session.Score += Weight(signal)
 		}
 		if session.Score > 100 {
 			session.Score = 100

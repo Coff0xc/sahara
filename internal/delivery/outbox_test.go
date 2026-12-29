@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 
 	"github.com/google/uuid"
 )
@@ -148,6 +149,10 @@ func TestLifecycleCapacityReservesOrdinaryQueue(t *testing.T) {
 func TestOutboxMigrationPreservesOriginalPayloadAndOldSQL(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "outbox.db")
+	// Legacy writers also keep their database private.
+	if err := privatefile.EnsureStateDatabase(path); err != nil {
+		t.Fatal(err)
+	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)

@@ -36,7 +36,7 @@ func TestTechniqueReviewCountsAndRetention(t *testing.T) {
 	if _, err := f.database.DB.Exec(`UPDATE events SET signals='["sensitiveXpath"]' WHERE id=?`, second); err != nil {
 		t.Fatal(err)
 	}
-	s, report = f.summary(t)
+	s, _ = f.summary(t)
 	if len(s.SupportingEvidence) != 0 {
 		t.Fatal("an underscore in a signal must be literal")
 	}

@@ -16,6 +16,8 @@ except ImportError:  # Keep the offline kit browsable in a standard-library-only
 
 HOME = "START-HERE.zh-CN.md"
 OFFLINE_EDITORS = {"docs/status-template-v2/editor.html", "docs/scenarios/editor.html"}
+# The mutable engineering worklist is reviewed and packaged separately.
+SOURCE_ONLY_REFERENCES = {"docs/enterprise-honeynet-worklist.json"}
 GROUPS = (
     ("开始使用", "setup-wizard wizard-install self-test capacity-plan private-dir first-investigation product-acceptance local-preview setup site-runtime event-search case-queue"),
     ("企业工作台", "swarm-console swarm-business swarm-data swarm-evidence swarm-association swarm-receivers swarm-benchmark"),
@@ -75,6 +77,8 @@ def portable_markdown(name: str, contents: str, paths: set[str], editors: set[st
             return match.group(0)
         # Missing operations documents in the same directory are packaging errors.
         base = posixpath.normpath(posixpath.join(posixpath.dirname(name), href.split("#")[0]))
+        if base in SOURCE_ONLY_REFERENCES:
+            return text + "（源码参考）"
         if base.startswith("docs/") and base.count("/") == 1 and base.endswith((".md", ".json")):
             raise ValueError("unresolved operational document: " + name + " -> " + base)
         if name == HOME:

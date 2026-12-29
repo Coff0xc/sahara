@@ -309,7 +309,7 @@ func (value *Server) agentEventEvidence(writer http.ResponseWriter, request *htt
 		return
 	}
 	record.Evidence = ""
-	api.JSON(writer, http.StatusOK, map[string]any{"event": record, "observation": opened})
+	api.JSON(writer, http.StatusOK, map[string]any{"event": record, "observation": evidence.RedactForExport(opened)})
 }
 
 func safeAgentField(value string) string {

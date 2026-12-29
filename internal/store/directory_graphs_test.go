@@ -13,10 +13,13 @@ import (
 	"github.com/Coff0xc/sahara/internal/world"
 )
 
-func confirmLabNode(t *testing.T, s *Store, b enterprise.Binding, node string) enterprise.Inventory {
+func confirmLabNode(t *testing.T, s *Store, b enterprise.Binding, nodes ...string) enterprise.Inventory {
 	t.Helper()
 	ctx := t.Context()
-	c := enterprise.DirectoryChange{Operation: "confirm", Approval: "lab", Assignments: []enterprise.Assignment{{Node: node, Generation: 1, Zone: "dmz"}}}
+	c := enterprise.DirectoryChange{Operation: "confirm", Approval: "lab"}
+	for _, node := range nodes {
+		c.Assignments = append(c.Assignments, enterprise.Assignment{Node: node, Generation: 1, Zone: "dmz"})
+	}
 	p, err := s.Inventory(ctx, b, &c, false)
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +67,8 @@ func TestInventoryGraphAppliedDependencies(t *testing.T) {
 	s, spec, _ := impactFixture(t)
 	b, _ := enterprise.ParseBinding("one/east/workshop/east")
 	zones, _ := enterprise.Zones("")
-	confirmLabNode(t, s, b, "edge-01")
+	searchExec(t, s, "INSERT INTO nodes(id,label,token_hash,persona_seed,version,created,revoked,evidence_key) VALUES('edge-02','other','unused2','sample',1,1,0,'')")
+	confirmLabNode(t, s, b, "edge-01", "edge-02")
 	raw, err := os.ReadFile("../../docs/scenarios/enterprise-device-inventory.json")
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +85,9 @@ func TestInventoryGraphAppliedDependencies(t *testing.T) {
 	if _, err = s.PublishWorkflow(t.Context(), next, bundle); err != nil {
 		t.Fatal(err)
 	}
-	searchExec(t, s, "INSERT INTO scenario_assignments(scenario_id,node_id,desired_revision,desired_sha256,version,updated) VALUES(?,'edge-01',?,?,1,100)", spec.ID, next.Revision, bundle)
+	for _, node := range []string{"edge-01", "edge-02"} {
+		searchExec(t, s, "INSERT INTO scenario_assignments(scenario_id,node_id,desired_revision,desired_sha256,version,updated) VALUES(?,?,?,?,1,100)", spec.ID, node, next.Revision, bundle)
+	}
 	check := func(count int) {
 		t.Helper()
 		v, err := s.InventoryGraphs(t.Context(), b, zones, true)
@@ -94,8 +100,10 @@ func TestInventoryGraphAppliedDependencies(t *testing.T) {
 	if len(in.Dependencies) == 0 {
 		t.Fatal("empty fixture")
 	}
-	check(len(in.Dependencies))
+	check(2 * len(in.Dependencies))
 	searchExec(t, s, "INSERT INTO scenario_deployments VALUES(?,'edge-01','cleanup',?,102)", spec.ID, next.Revision)
+	check(len(in.Dependencies))
+	searchExec(t, s, "INSERT INTO scenario_deployments VALUES(?,'edge-02','cleanup',?,103)", spec.ID, next.Revision)
 	check(0)
 }
 

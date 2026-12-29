@@ -5,15 +5,17 @@ const path = require('node:path');
 const {chromium} = require('playwright');
 
 const root = path.join(__dirname, '../internal/control/web');
-// Keep the isolated fixture on the same module graph as the embedded
-// console. Serve only flat JS and CSS references declared by this page.
+// Expose only flat assets declared by the embedded console, including deferred modules.
+const staticTypes = {js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', jpg: 'image/jpeg'};
 const assets = new Map([['/', ['index.html', 'text/html']]]);
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-for (const [, file, type] of html.matchAll(/(?:src|href)="\/assets\/([a-z0-9-]+\.(js|css))"/g)) {
-  assets.set('/assets/' + file, [file, type === 'js' ? 'text/javascript' : 'text/css']);
+for (const [, file, type] of html.matchAll(/(?:src|href)="\/assets\/([a-z0-9-]+\.(js|css|svg|jpg))"/g)) {
+  assets.set('/assets/' + file, [file, staticTypes[type]]);
 }
 const now = 1780585200;
 const token = 'a'.repeat(48);
+const operatorKey = 'op1.' + 'synthetic-ui-test-'.repeat(3);
+const operatorPassword = 'synthetic-ui-password';
 const event = (event_id, session_id, protocol, stages, offset) => ({
   event_id, session_id, protocol, stages, received_at: now + offset, evidence_source: 'event',
   sensor_id: 'pilot-' + (protocol === 'mcp' ? 'http' : protocol), node_id: 'pilot',
@@ -53,11 +55,29 @@ function fixture() {
       response.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
       response.end(JSON.stringify(value));
     };
+    if (url.pathname === '/api/v1/operator/session' && request.method === 'POST') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      if (request.headers.authorization !== `Bearer ${operatorKey}` ||
+          JSON.parse(raw).password !== operatorPassword) {
+        send({detail: {code: 'unauthorized'}}, 401);
+      } else {
+        send({token, idle_seconds: 3600, session: {
+          account: {id: 'test-admin', role: 'administrator'},
+          expires_at: new Date(Date.now() + 3600000).toISOString(),
+        }});
+      }
+      return;
+    }
     if (request.headers.authorization !== `Bearer ${token}` || hooks.deny) {
       send({detail: {code: 'unauthorized'}}, 401);
       return;
     }
-    if (url.pathname === '/api/v1/overview') {
+    if (url.pathname === '/api/v1/operator/session' && request.method === 'DELETE') {
+      // Simulate a temporarily unavailable logout endpoint. The browser must
+      // immediately clear local state even when remote logout cannot finish.
+      send({detail: {code: 'unavailable'}}, 503);
+    } else if (url.pathname === '/api/v1/overview') {
       hooks.overviewRequests++;
       if (hooks.overviewThrottle > 0) {
         hooks.overviewThrottle--;
@@ -117,23 +137,14 @@ const settings = [
 ];
 const focusEvent = page => page.evaluate(() => document.activeElement.dataset.workflowEvent);
 const waitFor = async (page, selector) => page.locator(selector).first().waitFor({state: 'visible'});
-async function setup(browser, url, options, omitTimeline = false, operator = false) {
+async function setup(browser, url, options, omitTimeline = false) {
   const page = await browser.newPage({viewport: {width: options.width, height: 900}, locale: options.locale, timezoneId: 'Pacific/Auckland'});
   page.on('pageerror', err => pageErrors.push(err.message));
   if (omitTimeline) await page.route('**/assets/workflow-timeline.js', route => route.fulfill({status: 429}));
   await page.goto(url);
-  if (operator) {
-    await page.route('**/api/v1/operator/session', route => {
-      assert.equal(route.request().method(), 'POST');
-      return route.fulfill({json: {
-        token, idle_seconds: 600,
-        session: {account: {id: 'synthetic-admin', role: 'administrator'}, expires_at: new Date(Date.now() + 3600000).toISOString()},
-      }});
-    });
-    await page.locator('#token').fill('op1.' + token);
-    await page.locator('#operator-password').fill('synthetic-local-fixture');
-  } else await page.locator('#token').fill(token);
-  await page.locator('#login-form button').click();
+  await page.locator('#token').fill(options.namedAdmin ? operatorKey : token);
+  if (options.namedAdmin) await page.locator('#operator-password').fill(operatorPassword);
+  await page.locator('#login-form button[type=submit]').click();
   await waitFor(page, '.nav-button[data-tab="workflow"]');
   assert.deepEqual(await page.locator('.nav-button').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
     ['enterprise', 'overview', 'alerts', 'event-search', 'aidecoy', 'external-observations', 'case-queue',
@@ -309,8 +320,8 @@ async function privacy(browser, url, hooks) {
   }
 }
 
-async function investigationCasePrivacy(browser, url) {
-  const page = await setup(browser, url, settings[1], false, true);
+async function investigationCasePrivacy(browser, url, logoutStatus) {
+  const page = await setup(browser, url, {...settings[1], namedAdmin: true});
   const anchor = '11111111-1111-4111-8111-111111111111';
   const caseID = '22222222-2222-4222-8222-222222222222';
   const pendingCase = gate(), pendingLogout = gate();
@@ -351,7 +362,7 @@ async function investigationCasePrivacy(browser, url) {
     await loaded;
     await page.getByText('案件修订 1').waitFor();
     await panel.getByText('证据缺口 · 1').click();
-    await panel.getByText('交接起点不可用 · ' + anchor, {exact: true}).waitFor();
+    await panel.getByText(`交接起点不可用 · ${anchor}`, {exact: true}).waitFor();
     assert.equal(await panel.evaluate(element => element.scrollWidth <= element.clientWidth), true);
     await page.locator('#workflow-language').selectOption('en');
     await panel.getByRole('heading', {name: 'Investigation case'}).waitFor();
@@ -372,32 +383,39 @@ async function investigationCasePrivacy(browser, url) {
     const request = page.waitForRequest(`**/api/v1/cases/${caseID}/export`);
     await panel.getByRole('button', {name: 'Download signed case'}).click();
     await request;
-    // Token-only logout reloads immediately, canceling outstanding requests.
-    // A named session clears its UI before waiting for the logout receipt.
-    // Deliver the entire pending export in that interval, before navigation.
-    await page.route('**/api/v1/operator/session', async route => {
-      assert.equal(route.request().method(), 'DELETE');
-      await pendingLogout.promise;
-      await route.fulfill({status: 204});
-    });
-    const deleting = page.waitForRequest('**/api/v1/operator/session');
+    // A named session must discard late exports both after a failed logout
+    // and while waiting for a successful logout that will reload the page.
+    if (logoutStatus === 204) {
+      await page.route('**/api/v1/operator/session', async route => {
+        assert.equal(route.request().method(), 'DELETE');
+        await pendingLogout.promise;
+        await route.fulfill({status: 204});
+      });
+    }
+    const deleting = page.waitForRequest(request =>
+      new URL(request.url()).pathname === '/api/v1/operator/session' && request.method() === 'DELETE');
     await page.locator('#logout').click();
-    await deleting;
-    await waitFor(page, '#login');
+    const logout = await deleting;
+    assert.equal(logout.headers().authorization, `Bearer ${token}`);
+    if (logoutStatus === 503) assert.equal((await logout.response()).status(), 503);
+    await waitFor(page, '#login-form');
     assert.equal(await panel.isVisible(), false);
     const responded = page.waitForResponse(`**/api/v1/cases/${caseID}/export`);
     pendingExport.release();
     const lateExport = await responded;
     assert.equal(lateExport.status(), 200);
-    await lateExport.finished();
-    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
+    assert.equal(await lateExport.finished(), null);
+    await page.waitForFunction(() => !document.getElementById('task-line').hasAttribute('aria-busy'));
     assert.equal(await panel.locator('#case-content').textContent(), '');
     assert.equal(downloaded, false, 'logged-out UI downloaded a late signed case');
-    const reloaded = page.waitForEvent('load');
-    pendingLogout.release();
-    await reloaded;
-    await waitFor(page, '#login');
-    assert.equal(downloaded, false);
+    if (logoutStatus === 204) {
+      const reloaded = page.waitForEvent('load');
+      pendingLogout.release();
+      assert.equal((await logout.response()).status(), 204);
+      await reloaded;
+      await waitFor(page, '#login');
+      assert.equal(downloaded, false);
+    }
   } finally {
     pendingCase.release();
     pendingLogout.release();
@@ -444,7 +462,7 @@ async function main() {
     }
     for (const setting of settings) results.push(await assess(browser, url, setting));
     await privacy(browser, url, hooks);
-    await investigationCasePrivacy(browser, url);
+    for (const status of [503, 204]) await investigationCasePrivacy(browser, url, status);
     assert.deepEqual(pageErrors, [], 'unexpected page errors, including when the timeline module is missing');
     const output = {browser: browser.version(), scripted: true, results, privacy: 'passed', caseWorkflow: 'passed'};
     process.stdout.write(JSON.stringify(output, null, 2) + '\n');

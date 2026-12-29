@@ -188,7 +188,16 @@ def write_sbom(output, version, revision, builds, helpers, image, packages):
     })
 
 
-def release_notes(revision, metadata, image):
+def release_changes(source, version):
+    label = "Unreleased" if "-" in version else version
+    sections = (source / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")
+    entries = [s.partition("\n")[2].strip() for s in sections[1:] if s.split(maxsplit=1)[:1] == [f"[{label}]"]]
+    if len(entries) != 1 or not entries[0]:
+        raise ValueError(f"expected one nonempty changelog entry for {label}")
+    return entries[0]
+
+
+def release_notes(revision, metadata, image, changes):
     version, schema = metadata["version"], metadata["control_schema"]
     guides = f"{SOURCE}/blob/{revision}/docs"
     return (
@@ -196,6 +205,7 @@ def release_notes(revision, metadata, image):
         f"Built from `{revision}`. Control schema **{schema}**. Use `sahara version --json` to confirm both. "
         "Cross-build checks do not certify operation on the target device. "
         "Development and prerelease builds are for isolated evaluation only.\n\n"
+        f"{changes}\n\n"
         "## Native installation / 原生安装\n\n"
         "Select one standalone file for your operating system and CPU. "
         "The local preview kit and its START-HERE.html are separate from this delivery.\n\n"
@@ -315,7 +325,8 @@ def build(output, expected_version):
         if (run("git", "rev-parse", "HEAD", capture=True) != revision
                 or run("git", "status", "--porcelain", "--untracked-files=no", capture=True)):
             raise ValueError("tracked source changed during release verification")
-        (stage / "release-notes.md").write_text(release_notes(revision, metadata, image), encoding="utf-8")
+        changes = release_changes(source, version)
+        (stage / "release-notes.md").write_text(release_notes(revision, metadata, image, changes), encoding="utf-8")
         write_release_inventory(stage, revision, tree, metadata, image, builds, helpers)
         run("sha256sum", "--strict", "--check", "SHA256SUMS", cwd=stage)
         stage.rename(output)

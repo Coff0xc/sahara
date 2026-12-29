@@ -5,7 +5,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from sahara.engine import WEIGHTS
-from sahara.evidence import open_evidence
+from sahara.evidence import open_evidence, redact_for_export
 from sahara.nodes import NodeConflict, NodeRegistry
 from sahara.store import Store
 
@@ -144,7 +144,9 @@ class Investigation:
                 item["signals"] = json.loads(item["signals"])
                 sealed = item.pop("sealed")
                 item["observation"] = (
-                    open_evidence(self.nodes.evidence_key(item["node_id"]), sealed)
+                    redact_for_export(
+                        open_evidence(self.nodes.evidence_key(item["node_id"]), sealed)
+                    )
                     if sealed
                     else None
                 )
@@ -232,9 +234,9 @@ class Investigation:
                 "seq": row["seq"],
                 "received_at": row["created"],
                 "node_id": row["node_id"],
-                "observation": open_evidence(
+                "observation": redact_for_export(open_evidence(
                     self.nodes.evidence_key(row["node_id"]), row["sealed"]
-                ),
+                )),
             }
             for row in rows
         ]

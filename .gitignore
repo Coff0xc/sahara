@@ -94,6 +94,7 @@ var/
 
 # Build
 dist/
+/outputs/
 deploy/firecracker/bin/
 deploy/firecracker/*.ext4
 coverage.out

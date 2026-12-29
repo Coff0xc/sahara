@@ -20,7 +20,6 @@ import (
 	"github.com/Coff0xc/sahara/internal/control"
 	"github.com/Coff0xc/sahara/internal/nodes"
 	"github.com/Coff0xc/sahara/internal/operator"
-	"github.com/Coff0xc/sahara/internal/privacy"
 	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 	"github.com/Coff0xc/sahara/internal/store"
@@ -260,7 +259,7 @@ func (r *doctorReport) inspectDatabase(ctx context.Context, hub, node config.Con
 	}
 	id, active, err := registry.Authenticate(ctx, node.SensorToken)
 	if err != nil || !active || id.ID != node.NodeID || id.PersonaSeed != node.PersonaSeed || id.EvidenceKey != node.EvidenceKey ||
-		node.CorrelationKey != privacy.Digest(registry.Wrapping, "correlation-v1", 64) {
+		node.CorrelationKey != registry.SharedCorrelationKey() {
 		r.add("node.registration", "fail", "Local node is inactive, revoked or mismatched. Check registration and key rotation.")
 		return
 	}

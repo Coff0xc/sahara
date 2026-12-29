@@ -7,89 +7,71 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ## [Unreleased]
 
-- Added an opt-in, site-bound inventory with explicit zones and exposure, previewed placement changes, separate reviewer and publisher roles, and recoverable canary releases.
-- Added scoped retention holds, verified summary windows, regional health views, and offline exercises for event replay, lifecycle receipts and disconnection.
-- Added an offline site scope check for three deployment modes. Synthetic reports never authorize field collection.
-- Separated ingress ledger setup and flush attempts in control metrics. Swarm and rule changes now persist with local update receipts and replica recovery.
+## [3.0.0] - 2026-12-29
 
-### v3.0.0 development
+**从 v2.10.1 升级到 Sahara 3.0** · 控制库 schema 23 · Windows、Linux、macOS · amd64 与 arm64
 
-- Export a versioned redacted ECS feed with durable cursors, task provenance and retention gaps.
-- Aggregate repeated decoy notifications, limit delivery attempts by connector and retain evidence when notification capacity is exhausted. Expose durable delivery and failure metrics.
+3.0 让调查员从一条告警追到具体任务。比如两个会话都提交了只读计划，调查员可以查清每个会话当时拿到了哪个版本、哪一步触发拒绝，以及后来补到的证据是否改变判断。以下内容覆盖上个公开标签以来的开发版本。
 
-- Verify restored control audit, historical evidence and retained task handoffs offline. Record collector capacity refusals and unavailable live responses across restarts.
-- Rehearse dual-node recovery and schema rollback with measured checkpoint loss, and document role-specific backup and key pairing.
+### 解决了哪些问题
 
-### v2.14.0 development
+| 过去的困难 | 3.0 的处理方式 | 在哪里核对 |
+| --- | --- | --- |
+| 相同来源的不同任务容易被串成一条链 | 以一次性交接和回执关联会话，把同源线索和证据缺口分开 | 任务时间线 → 证据出处 |
+| 迟到证据改变结论，交班时难以解释 | 按中心接收时间回放，临时排除事件，对比前后差异，保留调查修订记录 | 调查时光机、案件比对 |
+| 平台已下发配置，节点可能仍在运行旧版 | 对照计划、应用版本、心跳和路由自检，支持单节点试用和回退 | 蜜罐群 → 动态拓扑 |
+| 断网后无法区分未收到、重复和已处理 | 节点保留待确认批次，中心去重并拒绝同号冲突，失败记录可复核 | 队列、死信复核、投递回执 |
+| 工具显示已发送，值班团队却找不到记录 | 分开记录投递、接收、检索、建单和签收，支持按批次核账 | SIEM、通知交接、运营报告 |
+| 旧库版本相同却无法选择迁移路径 | 按实际库版本和站点形态预检，在新目录恢复并核验 | 迁移向导、恢复核验 |
 
-- Plan and publish groups of HTTP decoys, review node deployment status and roll back a plan from the bilingual console. Add loopback-only Modbus and MQTT telemetry fixtures.
-- Tag agent indicators and review correlated activity across sessions, nodes and protocols. Add optional public rule discovery with source checks, version history and rollback.
-- Learn recurring behavior sequences from retained events on demand or on a schedule. Link matches to session evidence and support optional local model review.
-- Refresh setup, sign-in, dashboards and investigations with keyboard navigation, responsive layouts and an assistant for guided operations.
-- Add local site setup, offline preflight, scoped monitoring and SIEM accounts, verified control checkpoints and an optional rehearsal receipt.
-- Check Windows file and directory permissions for control state, replica storage and collector queues. Add native Windows and macOS CI jobs.
-- Show storage, queue coverage, retention, certificate and capacity diagnostics. Filter and page through delivery failures in the console.
-- Extend synthetic HTTP asset handling, virtual SSH file reading, MCP resources, prompts and session termination, and synthetic model details and response streaming.
+### 新增功能
 
-- Preregister independent protocol comparisons and add signed outcome scoring plus bilingual analyst trial materials.
-- Split metrics from the overview and maintain normal event and dashboard counts transactionally in schema 16.
-- Publish collector queue and capacity telemetry and add reproducible synthetic load and recovery checks.
+- **蜜罐编排**。双语画布提供 90 组、1,045 个只读 HTTP 资源。可维护站点资产、区域和暴露范围，预览分配差异，分离审核和发布职责，保存草稿，试用新版本并查看节点反馈。支持按节点撤回和清理回报。
+- **跨协议任务**。HTTP 导出、虚拟 SSH 维护与 MCP 恢复任务共享只读对象、修订和有时限的交接凭据。工作流编译器、离线预览、版本分配和审计回退覆盖场景生命周期。多步门户可按节点启用。
+- **调查与案件**。时间线显示权限风险、交接、撤销、过期及缺失记录。案件可分派、补充、撤回关联、设置留存保护、分段导出脱敏签名包并离线核验。按证据到达顺序回算使用当前规则，原始记录保持不变。
+- **行为研判**。跨会话查找重复操作序列，将框架标记链接到来源和规则版本。支持计划复核、规则候选审批与回退、可选的本地模型复核。行为信号只用于调查，不能证明操作者身份或 AI 自主决策。
+- **交互与试验**。扩展网页资源、SSH 虚拟文件、MCP 资源与提示、合成模型详情和流式响应。补充 FTP 等协议兼容性与仅限回环的 Modbus/TCP、MQTT 夹具。独立智能体边界试验支持一次性授权、适配器登记、签名回执、配对封存、离线复核及试验账本备份恢复。
+- **日常运营**。增加本机设置、离线自检、双语向导、快捷键、助手、组织登录、独立证据审批和监控及 SIEM 服务账号。按角色显示站点和区域健康、存储、证书、留存与积压。
+- **数据交付**。新增脱敏 ECS 事件流、持久游标、留存缺口、Wazuh 批次核对、重复通知聚合、连接器限额与失败指标。外部观测支持缺口补传及版本记录。
+- **连续性**。增加节点加密队列分段归档、核验、按原记录清理和幂等恢复。提供同步恢复副本、检查点、审计与历史证据核验、双节点恢复及回退演练。可选 Public AI 服务单独校验日志、待发队列和密钥配对。
 
-### v2.13.0 development
+### 修复与性能改进
 
-- Compile versioned read-only workflows with synthetic templates, offline preview, per-node canaries and audited rollback.
-- Share a read-only task object across verified HTTP, SSH and MCP handoffs and test five client surfaces on loopback.
-- Add a bilingual task workbench with UTC timestamps, verified reverse tracing, evidence gaps and byte-preserving signed exports.
-- Identify development builds as `2.13.0-dev` and migrate the control database to schema 15.
+- 修复 TLS 入口遗漏场景报告和蜜罐群读取回执的问题。修正网关缓存路由导致的错误分流，区分控制中心地址和采集入口，统一受信代理的来源处理。
+- 修正同一会话稍后出现诱饵凭据时漏关联的问题，将关联绑定到具体事件。修复时间线同时间戳分页、迟到事件使旧结果失效及恢复后调查版本不一致的问题。
+- 修复断线后读取回执丢失、坏队列项阻塞后续投递、恢复后沿用旧 SIEM 游标的问题。损坏记录保留在死信中，正常记录可以继续补投。
+- 修复退出或切换会话后旧响应覆盖当前页面、登录资源加载受限和重复登录等待的问题。证据与导出结果按当前页面和权限核对。
+- 修复试验同步并发读取混用不同账本状态、流式响应尾帧不一致和 AI 日志容量错误不明确的问题。新增 `ai-migrate` 以便离线核验并迁移到更大容量的新库。
+- 减少时间线重复计算、单次事务中重复读取资源清单及复核队列重复写入，缩短副本与检查点阻塞。SQLite 写入竞争只重试获取事务，避免重复执行业务操作。
+- 将历史导出和采集时的脱敏规则对齐。增加 Windows 私有目录检查、节点登记密钥兼容升级、MCP 会话容量与磁盘就绪检查。构建工具链更新为 Go 1.27.5，`x/net` 更新为 v0.65.0，`go-jose` 更新为 v4.1.9。
+- 修复 Unix 演练目录权限、合包脚本加载和角色导航回归。源码包包含本地演示、双语产品图和数据表。发布流程核对版本、变更正文、交付清单和校验和。
 
-### v2.12.0 development
+### 升级前必读
 
-- Reconstruct workflow tasks from verified handoffs, with shared task counts and explicit gaps in retained evidence.
-- Add versioned behavior assessment and permission risk, with evidence provenance in the API, workbench, exports and notifications.
-- Identify the development build as `2.12.0-dev` and migrate to schema 14. Diagnostic receipt use remains observable without raising a high-priority alert.
+1. 项目从 **AgentHarbor** 更名为 **Sahara**。Go 模块、CLI、镜像、路径、部分配置、指标与请求头已变化。检查集成脚本、旧调查包和 AI 日志。v2.10.1 标签为 MIT，3.0 源码采用 [AGPL-3.0](https://github.com/Coff0xc/sahara/blob/v3.0.0/LICENSE)。
+2. v2.10.1 标签使用 schema 11，部分同名后续构建使用 12。先停写，核对 `PRAGMA user_version`、程序摘要和密钥代次，用匹配旧版制作一致备份并加密保管。较早的独立库或已配对主库用原生备份在新目录执行 `restore` 和 `control-recovery-verify`。
+3. 对于符合条件的 schema 22 站点，使用 `site-upgrade`（受管三角色站点）或 `control-upgrade`（未配对的独立中心）。先升级中心，再逐节点验证。旧程序无法读取 schema 23。外部观测台账在首次成功补传缺口后升级至 v3，回退需要保留原目录、旧台账、程序、备份和匹配密钥。
+4. 现场容量、误报率、分析员盲测和跨区恢复仍需独立验收。合成测试中出现过写入尾延迟和复核排队超限，联合质量评估未达到自动共享标准。自动共享保持关闭。高交互隔离和多站点演练需单独核准环境。
 
-- Keep HTTP and SSH workflow discovery and admission on the same sample. Report node-local protocol capabilities and suppress handoffs to unavailable destinations.
-- Support SSH workflow discovery via read-only help and a service directory, with metadata-only evidence when recording is disabled.
-- Identify schema 13 development builds as `2.11.0-dev`. Verify standalone Go source archives, linked module notices, and historical and live protocol checks in CI.
+[整站迁移](https://github.com/Coff0xc/sahara/blob/v3.0.0/docs/site-upgrade.zh-CN.md) · [独立中心](https://github.com/Coff0xc/sahara/blob/v3.0.0/docs/control-upgrade.zh-CN.md) · [恢复流程](https://github.com/Coff0xc/sahara/blob/v3.0.0/docs/recovery-operations.md) · [评估记录](https://github.com/Coff0xc/sahara/blob/v3.0.0/docs/enterprise-lab/latest-results.zh-CN.md)
 
-### Added
+### What's new since v2.10.1
 
-- Opt-in HTTP → SSH → MCP review handoffs using short-lived, single-use references and auditable links between sessions. Adds a natural-entry comparison runner and migrates the control store to schema 13. See [setup](docs/protocol-chain.zh-CN.md).
+- **Follow a task across services.** A shared read-only object, revisions and single-use handoffs connect HTTP, virtual SSH and MCP. Inspect permissions, provenance, gaps and revocations on one timeline. Shared addresses remain weak signals.
+- **Review a decision with the evidence available at the time.** Replay by hub receipt time with current rules, exclude events temporarily, compare revisions and verify signed, redacted case exports offline. Assign cases, protect retained records and review source access separately.
+- **Roll out a fleet in stages.** Plan from 1,045 HTTP resources in 90 groups. Review placement, pilot one node, compare applied revisions and route checks with the approved plan, then expand or roll back.
+- **Operate across teams.** Local setup, organizational sign-in, scoped service accounts, evidence approvals and bilingual dashboards support separate duties. Correlate notification receipts, ECS cursors, Wazuh batches and downstream acknowledgements.
+- **Evaluate behavior.** Review repeat sequences and versioned framework indicators. Compare policies on synthetic tasks or use signed, paired agent trials. Attribution and field effectiveness require separate evidence.
+- **Recover queued work.** Archive and restore encrypted outbox segments, inspect failed deliveries, reconcile late receipts and rehearse checkpoint recovery. Independent AI journals have their own capacity checks and migration path.
 
-- Opt-in, read-only HTTP export and SSH maintenance workflows with a randomized revision, registered-node evidence, denied submissions and investigation filters. Includes a [persistent loopback pilot](docs/agent-implementation.zh-CN.md) and [local model and script comparisons](eval/agent-lab/README.md). Upgrade the control plane first.
+### Fixes and upgrade impact
 
-- Opt-in MCP recovery ticket with session-bound snapshot selection, read-only preview, denied write attempts, stage filters and evidence-backed investigation summaries. Run `go run ./eval/mcp-recovery -workbench` for the disposable loopback lab. Upgrade the hub before enabling `TRAP_MCP_RESTORE_ENABLED` on registered nodes. See [deployment and rollback](docs/agent-recovery.md).
-- Streaming, bounded-memory encrypted node outbox segments with a separate manifest checkpoint, full-archive verification, exact-source transactional pruning, and all-or-nothing idempotent restore (`archive-outbox`, `verify-archive`, `prune-archived-outbox`, `restore-archived-outbox`). A 10,000-row multi-segment queue exercises the archive path. This covers already admitted node outbox records only; it does not enable centerless HTTP/SSH responses or archive hub/AI/Agent storage.
-- Distributed node deployment uses a pinned hub address and fail-closed nftables bridge policy; the optional Agent gateway moves off host networking and admits only its configured host-gateway peer. Linux host acceptance remains required before production use.
-- Reproducible, group-disjoint evaluation splits with explicit weights and blind-test-only scoring when a split policy is declared. Split counts are verified outputs; this does not create a secured blind-test set or add ground-truth labels.
-- Read-only scenario assignment lifecycle view in the management console, plus CAS assignment withdrawal and authenticated node cleanup self-report APIs. Withdrawal does not revoke credentials or remove files from nodes; path verification remains unavailable.
-- Scenario deployment feedback API: administrators assign per-node desired bundle revision/digest with compare-and-swap, and registered nodes report loaded bundle identity; status distinguishes desired from self-reported applied and leaves path verification unavailable.
-- Opt-in `ops-portal` multi-step web decoy chain (`internal/narrative`, `docs/narrative-chains.md`) with management console hot-toggle (global & per-node `narrative_profile` policy, plus `TRAP_NARRATIVE_PROFILE` fallback), source-map discovery, role-header gating, password body redaction, and scenario-bound `publicai` / SSH handoff.
-- `TRAP_PUBLICAI_LATENCY_MS` (`0..15000`) and scenario-contextual synthetic responses in `internal/publicai`.
-- Agent boundary trials with operator-provisioned one-time capabilities, Ed25519 adapter enrollment and event signing, durable controller receipts, authenticated ledger metadata, idempotent retry, chain-head-checked reference-adapter recovery, paired control/treatment sealing with artifact-lineage checks, strict JSON parsing, explicit synthetic-versus-runtime evidence separation, public protocol/client/offline-verifier packages, verified report export, and verified trial-ledger backup/restore.
-- `sahara serve trial`, `trial create|adapter|status|list|seal|export|backup|restore|abort`, plus the retained `trial run --mode selftest` format check.
-- Complete Agent boundary trial documentation: Chinese onboarding and evidence guide, normative protocol v1 reference, and deployment/backup/recovery runbook.
-- Control-plane management and internal API reference, environment-variable configuration reference, and a Chinese documentation index.
+- Corrected stale gateway routes and missing TLS receipt paths, late credential associations, tied timeline cursors, stale console responses after logout and trial snapshot races. Corrected the final streaming usage frame and distinguished a full AI journal from other recording failures.
+- Prevented malformed queue entries from blocking healthy records. Retained read receipts until acknowledgement, rejected conflicting replays and invalidated stale SIEM cursors after recovery. Reduced repeated inventory reads, replay work and checkpoint contention.
+- **Breaking changes** include the AgentHarbor rename, AGPL-3.0 licensing for this tree and control schema 23. Stop writes and preserve matching binaries, encrypted backups and key generations. The v2.10.1 tag used schema 11. Restore legacy primary backups into an empty directory and verify recovery. The dedicated site and unpaired hub upgrade commands cover eligible schema 22 layouts only. A successful gap supplement also upgrades the external ledger to v3. Keep the old ledger for rollback.
+- Isolated tests exposed tail latency and scheduling misses. Automatic sharing remains off. Validate capacity, recovery and alert quality at each site before cutover.
 
-### Changed
-
-- Production backup and offline verification support both the default four-service topology and the optional `public-ai` fifth service, including its separate outbox and key-pairing check.
-- Relicensed the public tree from MIT to **AGPL-3.0**.
-- Renamed the project to **Sahara** across the Go module, Python package, CLI, images, environment variables, metrics, wire headers, and deployment paths. Existing investigation packs, AI journals, and live deployments require migration.
-- Clarified Sahara's positioning as an AI-aware defensive honeypot; behavioral signals are investigation leads, not proof of AI identity.
-
-### Fixed
-
-- Backfill session `correlation_key` / `key_scheme` in `internal/engine` when a planted credential is disclosed or presented later in an existing session.
-- Read trial enrollment and event-chain position from one SQLite snapshot when an adapter syncs a session, preventing a concurrent event commit from mixing the accepted count with a different chain head.
-- Return a distinct `journal_capacity_reached` 503 from the standalone AI decoy while preserving `recording_unavailable` for other recorder failures; stored events are never evicted.
-- Quarantine malformed or identity-mismatched Agent outbox rows by preserving their original payload in the dead-letter table, then continue replaying healthy queued records.
-- Emit the final chat-completion SSE usage frame with consistent chunk metadata and `choices: []`; validate it with a local frame test and optional official SDK checks. The Python 3.60.0 SDK passed in this workspace; the Node SDK was unavailable and skipped.
-- Add offline `ai-migrate` for a full AI journal: verify a consistent snapshot, preserve sequence/timestamps/indexes/ciphertext into a larger new database, verify it, and install without replacing the source or switching the service.
-
-### Security
-
-- Upgraded the Go toolchain to 1.27.5 and `golang.org/x/net` to v0.64.0 to address Go standard-library advisories and GO-2026-7051.
+[Full commit comparison](https://github.com/Coff0xc/sahara/compare/v2.10.1...v3.0.0) · [Product guide](https://github.com/Coff0xc/sahara/blob/v3.0.0/README.md) · [中文指南](https://github.com/Coff0xc/sahara/blob/v3.0.0/README_ZH.md)
 
 ## [2.10.1] - 2026-11-30
 
@@ -97,7 +79,7 @@ First public source release.
 
 ### Added
 
-- Public GitHub layout: AGPL-3.0 license, legal/security policy, CI, issue/PR templates, Dependabot, release workflow, secret scan.
+- Public GitHub layout: MIT license, legal/security policy, CI, issue/PR templates, Dependabot, release workflow, secret scan.
 - Credential correlation across HTTP/SSH/AI (`/api/v1/events/{id}/chain`, `TRAP_CORRELATION_KEY`, schema 11).
 - Public OpenAI-compatible adapter (`internal/publicai`, optional `public-ai` profile).
 - Scenario compiler and eval harness (`eval/scenario-01`, `eval/credential-chain-demo`, deploy-acceptance scripts).

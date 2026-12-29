@@ -20,6 +20,7 @@ test('the console loads task registration before both deferred consumers', () =>
   });
   assert.ok(indices[0] < indices[1] && indices[1] < indices[2]);
 });
+
 function deferred() {
   let resolve, reject;
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -27,18 +28,19 @@ function deferred() {
 }
 function fixture() {
   class Element {
-    constructor() { this.children = []; this.textContent = ''; this.hidden = false; this.listeners = new Map(); this.dataset = {}; }
+    constructor() { this.children = []; this.textContent = ''; this.hidden = false; this.listeners = new Map(); this.attributes = new Map(); this.dataset = {}; }
     append(...items) { this.children.push(...items); }
     replaceChildren(...items) { this.children = items; }
-    setAttribute(name, value) { this[name] = value; }
-    removeAttribute(name) { delete this[name]; }
+    setAttribute(name, value) { this.attributes.set(name, value); }
+    getAttribute(name) { return this.attributes.get(name); }
+    removeAttribute(name) { this.attributes.delete(name); }
     before() {}
     addEventListener(type, handler) { const list = this.listeners.get(type) || []; list.push(handler); this.listeners.set(type, list); }
-    dispatch(type) { for (const handler of this.listeners.get(type) || []) handler(); }
+    dispatch(type) { return Promise.all((this.listeners.get(type) || []).map(handler => handler({currentTarget: this}))); }
   }
   const nav = [new Element(), new Element()];
   nav[0].dataset.tab = 'aidecoy'; nav[1].dataset.tab = 'overview';
-  const elements = {'task-line': new Element(), refresh: new Element(), logout: new Element()};
+  const elements = {refresh: new Element(), logout: new Element(), 'task-line': new Element()};
   const document = new Element(); document.hidden = false;
   document.querySelector = selector => selector.includes('data-tab') ? nav[0] : new Element();
   document.querySelectorAll = () => nav;
@@ -81,6 +83,25 @@ test('refresh immediately clears evidence even when the refresh fails', async ()
   const refresh = f.evaluate('loadAIDecoy()');
   try { f.clear(); } finally { pending.reject(Error('offline')); await assert.rejects(refresh); }
   f.clear();
+});
+
+test('toolbar refresh clears evidence while the shared task handler is busy', async () => {
+  const f = fixture(); await f.load();
+  f.context.json = async () => ({peer_ip: '192.0.2.1', excerpt: 'private-one'});
+  await f.reveal();
+  const pending = deferred(); f.context.json = () => pending.promise;
+  const refresh = f.elements.refresh.dispatch('click');
+  try {
+    f.clear();
+    assert.equal(f.elements.refresh.getAttribute('aria-busy'), 'true');
+    assert.equal(f.elements['task-line'].getAttribute('aria-busy'), 'true');
+  } finally {
+    pending.reject(Error('offline'));
+    await refresh;
+  }
+  f.clear();
+  assert.equal(f.elements.refresh.getAttribute('aria-busy'), undefined);
+  assert.equal(f.elements['task-line'].getAttribute('aria-busy'), undefined);
 });
 
 test('opening another event clears old evidence before failure', async () => {
@@ -128,7 +149,7 @@ test('overlapping actions keep busy status until the final failure settles', asy
   const handler = elements.refresh.listeners.get('check')[0];
   const first = handler(), second = handler();
   a.resolve(); await first;
-  for (const target of [elements.refresh, elements['task-line']]) assert.equal(target['aria-busy'], 'true');
+  for (const target of [elements.refresh, elements['task-line']]) assert.equal(target.getAttribute('aria-busy'), 'true');
   b.reject(Error('offline')); await assert.rejects(second, /offline/);
-  for (const target of [elements.refresh, elements['task-line']]) assert.equal(target['aria-busy'], undefined);
+  for (const target of [elements.refresh, elements['task-line']]) assert.equal(target.getAttribute('aria-busy'), undefined);
 });

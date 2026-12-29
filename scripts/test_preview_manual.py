@@ -56,6 +56,15 @@ class ReaderTests(unittest.TestCase):
         for dest in ("//example.invalid/x", "file:///login.md", "C:/", "../../x", "data:text/plain,x"):
             self.assertIsNone(GUIDE["destination"](dest, GUIDE["HOME"], set(self.miniature())))
 
+    def test_mutable_worklist_is_a_source_reference_in_the_preview(self):
+        link = "[工作清单](enterprise-honeynet-worklist.json)"
+        docs = {"docs/enterprise-honeynet-upgrade.zh-CN.md"}
+        self.assertEqual("工作清单（源码参考）", GUIDE["portable_markdown"](
+            "docs/enterprise-honeynet-upgrade.zh-CN.md", link, docs))
+        docs.add("docs/enterprise-honeynet-worklist.json")
+        self.assertEqual(link, GUIDE["portable_markdown"](
+            "docs/enterprise-honeynet-upgrade.zh-CN.md", link, docs))
+
     def test_shipped_editor_link_stays_in_markdown_but_reader_remains_inert(self):
         files = self.miniature()
         files["docs/scenarios/README.zh-CN.md"] = b"# Editor\n[Open the editor](editor.html)\n"

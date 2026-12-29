@@ -11,6 +11,7 @@ import socket
 import ssl
 import subprocess
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -306,10 +307,19 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                 assert (await public.get(origin + "/internal/v1/policy")).status_code == 401
                 scenario_report = origin + "/internal/v1/scenario/report"
                 cleanup_report = origin + "/internal/v1/scenario/cleanup-report"
-                for route in (scenario_report, cleanup_report):
+                read_results = origin + "/internal/v1/swarm/read-results"
+                for route in (scenario_report, cleanup_report, read_results):
                     for credentials in ({}, admin):
                         report = await public.post(route, headers=credentials, json={})
                         assert report.status_code == 401
+                for path in ("/internal/v1/swarm/", "/internal/v1/swarm/read-results/extra"):
+                    blocked = await public.post(origin + path, json={})
+                    assert blocked.status_code == 404
+                    assert blocked.headers["content-type"].startswith("text/html")
+                # Nginx must reject oversized bodies before node authentication.
+                read_body = b"{}".ljust(16 * 1024)
+                oversized = await public.post(read_results, content=read_body + b" ")
+                assert oversized.status_code == 413
             node_envs = []
             scenario = scenario_dir(directory)
             node_tokens = {}
@@ -364,6 +374,40 @@ async def test_two_real_nodes_tls_ssh_evidence_outage_and_response():
                     assert (await public.post(delivery, headers=admin, json={})).status_code == 401
                     response = await public.post(delivery, headers=node_auth, json={})
                     assert response.status_code == 422
+                    if node_id == "lab-a":
+                        # Exactly 16 KiB reaches the node handler without storing any results.
+                        invalid = await public.post(
+                            read_results,
+                            headers={**node_auth, "Content-Type": "application/json"},
+                            content=read_body,
+                        )
+                        assert invalid.status_code == 422
+                        assert invalid.json()["detail"]["code"] == "invalid_swarm_reads"
+                        # The real TLS ingress must overwrite external forwarding
+                        # metadata and the hub must see the outer source address.
+                        event_id = str(uuid.uuid4())
+                        action = await public.post(
+                            origin + "/internal/v1/agent-actions",
+                            headers={
+                                **node_auth, "X-Forwarded-For": "192.0.2.99",
+                                "X-Forwarded-Proto": "http",
+                            },
+                            json={
+                                "event_id": event_id, "agent_id": "proxy-fixture",
+                                "principal": "synthetic", "action": "read",
+                                "resource": "/srv/example", "observed_at": time.time(),
+                            },
+                        )
+                        assert action.status_code == 202
+                        read = await control.post(
+                            f"/api/v1/agent-events/{event_id}/evidence",
+                        )
+                        assert read.status_code == 200
+                        peer = read.json()["observation"]["peer_ip"]
+                        ingress_ips = {n["IPAddress"] for n in ingress_networks.values()}
+                        gateways = {n["Gateway"] for n in ingress_networks.values()}
+                        assert peer not in ingress_ips and peer != "192.0.2.99"
+                        assert peer in gateways or ipaddress.ip_address(peer).is_loopback
                 deployment_env = registered_env.replace(
                     "TRAP_MCP_ENABLED=false", f"TRAP_MCP_ENABLED={str(node_id == 'lab-a').lower()}"
                 )

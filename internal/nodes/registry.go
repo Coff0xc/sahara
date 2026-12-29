@@ -203,7 +203,7 @@ func (value *Registry) Create(ctx context.Context, input CreateInput) (map[strin
 	// It is stable across restarts and identical for every node, so the same
 	// planted credential joins one chain. PrivacyKey is per-node and would split
 	// the chain, so it is never used for this purpose on the deployment path.
-	correlationKey := correlation.Digest(value.Wrapping, "correlation-v1", 64)
+	correlationKey := value.SharedCorrelationKey()
 	deployment := fmt.Sprintf("# Private node credentials. Store with mode 600; never commit.\n"+
 		"TRAP_NODE_ID=%s\nTRAP_SENSOR_ID=%s-http\nTRAP_SENSOR_TOKEN=%s\nTRAP_PRIVACY_KEY=%s\n"+
 		"TRAP_CORRELATION_KEY=%s\n"+
@@ -301,6 +301,12 @@ func (value *Registry) Credential(ctx context.Context, nodeID string, expectedVe
 		return value.Store.Audit(ctx, tx, action, map[string]any{"node_id": nodeID, "version": version + 1})
 	})
 	return result, err
+}
+
+// SharedCorrelationKey derives the active cluster key without relying on a
+// node's per-deployment privacy key.
+func (value *Registry) SharedCorrelationKey() string {
+	return correlation.Digest(value.Wrapping, "correlation-v1", 64)
 }
 
 func (value *Registry) RotateEvidenceKey(ctx context.Context, nodeID string, expectedVersion int) (map[string]any, error) {

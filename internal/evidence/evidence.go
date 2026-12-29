@@ -21,19 +21,11 @@ import (
 )
 
 var (
-	credentialPattern    = regexp.MustCompile(`(?i)(password|passwd|secret|token|api[_-]?key|authorization)(\s*[:=]\s*)([^\s&;]+)`)
-	urlCredentialPattern = regexp.MustCompile(`(?i)(https?://)[^\s/@]+:[^\s/@]+@`)
-	urlPattern           = regexp.MustCompile(`(?i)https?://[^\s"'<>]+`)
+	urlPattern = regexp.MustCompile(`(?i)https?://[^\s"'<>]+`)
 )
 
 func Redact(value string) string {
 	return clip(redactText(value), 2048)
-}
-
-func redactText(value string) string {
-	value = credentialPattern.ReplaceAllString(value, `${1}${2}[redacted]`)
-	value = urlCredentialPattern.ReplaceAllString(value, `${1}[redacted]@`)
-	return value
 }
 
 const (
@@ -132,7 +124,7 @@ func Capture(key, peer, protocol, summary, raw string, eventID uuid.UUID, sensor
 	value := model.Evidence{
 		Version: version, EventID: eventID, SensorID: sensorID,
 		ObservedAt: model.Epoch(time.Now()), PeerIP: peer, Protocol: protocol,
-		Summary: safeSummary, InputSHA256: hex.EncodeToString(sum[:]), Indicators: indicators,
+		Summary: safeSummary, InputSHA256: hex.EncodeToString(sum[:]), Indicators: sanitizeIndicators(indicators),
 		Terminal: safeTerminal,
 	}
 	if err := value.Validate(); err != nil {

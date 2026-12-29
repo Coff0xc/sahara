@@ -143,7 +143,7 @@ func retainedActivity(ctx context.Context, tx *sql.Tx, session sessionValue) ([]
 			basis = "命中公开规则库中的客户端标记，需结合行为链复核。"
 		}
 		explanations = append(explanations, map[string]any{
-			"signal": signal, "basis": basis, "weight": engine.Weights[signal],
+			"signal": signal, "basis": basis, "weight": engine.Weight(signal),
 			"events": list[:min(len(list), exampleLimit)], "events_truncated": len(list) > exampleLimit,
 		})
 		delete(samples, signal)

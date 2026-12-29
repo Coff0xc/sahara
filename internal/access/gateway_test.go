@@ -55,6 +55,7 @@ func request(value *Gateway, method, target string, fields url.Values, cookies .
 	r := httptest.NewRequest(method, target, body)
 	r.RemoteAddr = "127.0.0.1:1234"
 	r.Header.Set("X-Forwarded-For", "198.51.100.20")
+	r.Header.Set("X-Forwarded-Proto", "https")
 	if fields != nil {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("Origin", testOrigin)
@@ -122,6 +123,8 @@ func TestOuterGateBlocksContentAndPreservesInnerAuthentication(t *testing.T) {
 	r := httptest.NewRequest("GET", "/api/v1/overview", nil)
 	r.RemoteAddr = "127.0.0.1:1"
 	r.AddCookie(cookie)
+	r.Header.Set("X-Forwarded-For", "198.51.100.20")
+	r.Header.Set("X-Forwarded-Proto", "https")
 	r.Header.Set("Authorization", "Bearer synthetic-inner-token")
 	w := httptest.NewRecorder()
 	value.Handler().ServeHTTP(w, r)
@@ -284,5 +287,56 @@ func TestInvalidConfigurationFailsClosed(t *testing.T) {
 		if _, err := New(args[0], args[1], args[2], args[3]); err == nil {
 			t.Fatal("invalid configuration accepted")
 		}
+	}
+}
+
+func TestGatewayPreservesTrustedProxyMetadata(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Forwarded-For") != "198.51.100.20" || r.Header.Get("X-Forwarded-Proto") != "https" {
+			t.Error("trusted forwarding metadata was lost")
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	gateway, err := New("operator", testHash(), testOrigin, upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := login(t, gateway)
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
+	r.Header.Set("X-Forwarded-For", "198.51.100.20")
+	r.Header.Set("X-Forwarded-Proto", "https")
+	r.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	gateway.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("management request: %d", w.Code)
+	}
+}
+
+func TestGatewayRejectsIncompleteAuthenticatedForwarding(t *testing.T) {
+	gateway, calls := fixture(t)
+	cookie := login(t, gateway)
+	for _, item := range []struct{ source, protocol string }{
+		{"", ""}, {"198.51.100.20", ""}, {"", "https"}, {"invalid", "https"}, {"198.51.100.20", "http"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = "127.0.0.1:1000"
+		r.AddCookie(cookie)
+		if item.source != "" {
+			r.Header.Set("X-Forwarded-For", item.source)
+		}
+		if item.protocol != "" {
+			r.Header.Set("X-Forwarded-Proto", item.protocol)
+		}
+		w := httptest.NewRecorder()
+		gateway.Handler().ServeHTTP(w, r)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("invalid forwarding status: %d", w.Code)
+		}
+	}
+	if calls.Load() != 0 {
+		t.Fatal("incomplete forwarding reached the upstream")
 	}
 }

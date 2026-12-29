@@ -307,8 +307,9 @@ func (value *Investigation) Report(ctx context.Context, sessionID string, after 
 				if opened.EventID.String() != event.ID || opened.SensorID != session.SensorID || opened.Protocol != session.Transport {
 					return errors.New("report evidence binding mismatch")
 				}
-				observation = opened
-				for _, host := range opened.Indicators {
+				cleaned := evidence.RedactForExport(opened)
+				observation = cleaned
+				for _, host := range cleaned.Indicators {
 					indicators[host] = append(indicators[host], event.ID)
 				}
 			}
@@ -465,7 +466,7 @@ func (value *Investigation) EvidencePage(ctx context.Context, sessionID string, 
 			return nil, errors.New("event evidence binding mismatch")
 		}
 		item := map[string]any{"seq": row.seq, "received_at": row.receivedAt,
-			"node_id": row.nodeID, "observation": observation}
+			"node_id": row.nodeID, "observation": evidence.RedactForExport(observation)}
 		if session.Transport == "ssh" {
 			item["terminal_extent"] = evidence.TerminalExtent(observation)
 		}

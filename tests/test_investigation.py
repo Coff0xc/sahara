@@ -5,10 +5,11 @@ from uuid import uuid4
 
 import pytest
 from conftest import observation
+from cryptography.fernet import Fernet
 from test_nodes import enroll, node_auth, sealed_observation
 
 from sahara.engine import Engine
-from sahara.evidence import capture, verify_report
+from sahara.evidence import capture, redact, verify_report
 from sahara.persona import Persona
 from sahara.privacy import http_intent, ssh_intent
 
@@ -157,3 +158,42 @@ def test_corrupt_evidence_refuses_report_and_does_not_audit_success(client, admi
         item["action"] != "investigation_exported"
         for item in client.get("/api/v1/audit", headers=admin).json()["items"]
     )
+
+
+def test_legacy_evidence_redaction_is_applied_on_reads(client, admin):
+    env = enroll(client, admin, "node-a")
+    obs = sealed_observation(env)
+    cipher = Fernet(env["TRAP_EVIDENCE_KEY"])
+    record = json.loads(cipher.decrypt(obs.evidence.encode()))
+    secret = "sk-sahara-" + "b" * 64
+    record["summary"] = "Authorization: [redacted] " + secret
+    record["indicators"] = ["example.test", secret + ".example.test"]
+    obs.evidence = cipher.encrypt(json.dumps(record).encode()).decode()
+    sid = client.post(
+        "/internal/v1/interact", headers=node_auth(env), json=obs.model_dump(mode="json")
+    ).json()["session_id"]
+    for endpoint in ("evidence", "report"):
+        response = client.post(f"/api/v1/sessions/{sid}/{endpoint}", headers=admin)
+        assert response.status_code == 200 and secret not in response.text
+        assert "example.test" in response.text and record["input_sha256"] in response.text
+        if endpoint == "report":
+            assert verify_report(b"d" * 48, response.json())
+    assert json.loads(cipher.decrypt(obs.evidence.encode())) == record
+
+
+def test_legacy_redaction_handles_structured_and_terminal_credentials():
+    fixture = "sk-sahara-" + "a" * 64
+    for text in (
+        f"Authorization: Bearer {fixture}",
+        f'{{"password":"{fixture}","user":"alice"}}',
+        f"password = fixture words {fixture}",
+        f"mysql --password {fixture}",
+        f"Cookie: session={fixture}; csrftoken=synthetic",
+        f"https://example.test/?token={fixture}",
+    ):
+        clean = redact(text)
+        assert fixture not in clean
+        assert redact(clean) == clean
+    assert json.loads(redact('{"password":"fixture","user":"alice"}')) == {
+        "password": "[redacted]", "user": "alice",
+    }

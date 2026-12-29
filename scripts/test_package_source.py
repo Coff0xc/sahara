@@ -31,6 +31,19 @@ GIT = shutil.which("git")
 
 
 class ReleaseReadmeTests(unittest.TestCase):
+    def test_release_notes_use_exact_version_and_exclude_adjacent_entries(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root)
+            path = source / "CHANGELOG.md"
+            entry = "## [3.0.0] - 2026-12-29\n\n### Added\n\n调查回放\n"
+            path.write_text("# Changelog\n## [Unreleased]\nNext\n" + entry + "## [2.10.1]\nOld\n", encoding="utf-8")
+            self.assertEqual(release.release_changes(source, "3.0.0"), "### Added\n\n调查回放")
+            self.assertEqual(release.release_changes(source, "3.1.0-dev"), "Next")
+            for content in ("", "## [3.0.0]\n", entry + entry, "## [3.0.01]\nOther\n"):
+                path.write_text("# Changelog\n" + content, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "changelog entry"):
+                    release.release_changes(source, "3.0.0")
+
     def test_backup_schema_ceiling_must_match_built_candidate(self):
         identity = {"version": "2.14.0-dev", "control_schema": 23}
         with tempfile.TemporaryDirectory() as root:
@@ -103,7 +116,8 @@ class ReleaseAssetTests(unittest.TestCase):
         self.info = {"GoVersion": "go1.26.0"}
         self.builds = {k: (self.stage / v, self.info) for k, v in self.programs.items()}
         self.helpers = {k: (self.stage / v, self.info) for k, v in self.helper_names.items()}
-        notes = release.release_notes(self.revision, self.metadata, self.image)
+        notes = release.release_notes(self.revision, self.metadata, self.image, "### Added\n\nInvestigation replay")
+        self.assertIn("### Added\n\nInvestigation replay", notes)
         (self.stage / "release-notes.md").write_bytes(notes.encode())
 
     def finish(self):
@@ -283,6 +297,9 @@ class PackageSourceTests(unittest.TestCase):
             "eval/clientcheck/session.jsonl", "eval/clientcheck/local.directory.json",
             "eval/guestcheck/results/guest.log", "eval/guestcheck/drill.json",
             "eval/capacity/run-01/status.json", "eval/capacity/participant.directory.json",
+            "eval/enterprise/unreviewed.go", "eval/enterprise/customer.synthetic.json",
+            "eval/enterprise/archive/plan.go", "eval/enterprise/predictions.ndjson",
+            "eval/recovery/enterprise_site.json", "eval/recovery/enterprise_debug.py",
             "tests/actual-report.json",
         }
         for name in accepted | excluded:
@@ -292,6 +309,12 @@ class PackageSourceTests(unittest.TestCase):
         with tarfile.open(self.output) as archive:
             inventory = {name for name in archive.getnames() if name.startswith(("eval/", "tests/"))}
             self.assertEqual(inventory, accepted)
+            self.assertLessEqual({
+                "eval/enterprise/admission.go", "eval/enterprise/regression.go", "eval/enterprise/remediation.go",
+                "eval/enterprise/receiver_stages.go", "eval/enterprise/verify_shadow.py",
+                "eval/capacity/enterprise_tiers.py", "eval/capacity/workflow_fixed_test.go",
+                "eval/capacity/workflow_peak_windows_test.go",
+            }, inventory)
 
     def release_sources(self):
         for name in packager.REQUIRED_RELEASE_FILES:
@@ -321,7 +344,13 @@ class PackageSourceTests(unittest.TestCase):
             self.assertNotIn("eval/agent-lab/results/private.jsonl", names)
             self.assertNotIn("docs/evidence/operations.json", names)
             for name in ("LEGAL.md", "SECURITY.md", "docs/status-template-v2/editor.html",
+                         *packager.SHOWCASE_FILES, "eval/agent-lab/main.go",
+                         "docs/datasheet.md", "docs/datasheet.zh-CN.md",
                          *packager.SWARM_EXAMPLES, *packager.SWARM_RESULTS,
+                         "docs/enterprise-honeynet-worklist.json",
+                         "docs/enterprise-lab/r7-registration.json", "docs/enterprise-lab/regional-rehearsal.ndjson",
+                         "docs/enterprise-lab/verify_delivery.py", "docs/enterprise-lab/review-samples.json",
+                         "eval/recovery/enterprise_dr.py", "eval/recovery/enterprise_gates.py",
                          *(f"docs/{n}.zh-CN.md" for n in packager.SWARM_GUIDES),
                          "internal/app/wizardweb/install.html", "internal/app/wizardweb/install_browser.py",
                          "docs/wizard-install.zh-CN.md",
@@ -344,7 +373,8 @@ class PackageSourceTests(unittest.TestCase):
         for name in ("docs/scenarios/editor.html", "docs/scenarios/README.zh-CN.md",
                      "docs/status-template-v2/editor.html", "docs/setup.zh-CN.md",
                      "docs/site-upgrade.zh-CN.md", "docs/offline-updates.zh-CN.md",
-                     "docs/status-template-v2/print-queue.example.json"):
+                     "docs/status-template-v2/print-queue.example.json", "docs/enterprise-lab/regional-rehearsal.ndjson",
+                     "eval/enterprise/admission.go"):
             with self.subTest(name=name):
                 self.git("rm", "--cached", "--", name)
                 with self.assertRaisesRegex(packager.PackageError, "Missing release documentation"):
@@ -387,6 +417,9 @@ class PackageSourceTests(unittest.TestCase):
     def test_unreviewed_local_documents_and_runtime_data_cannot_ship(self):
         for name in (
             "docs/status-template-v2/another.example.json", "docs/status-template-v2/editor.old.html",
+            "docs/enterprise-lab/regional-private.ndjson", "docs/enterprise-lab/experimental.py",
+            "docs/enterprise-lab/local/checks.json", "docs/enterprise-lab/customer-comparison.json",
+            "docs/enterprise-honeynet-worklist.local.json",
             "docs/handoff-v1/receipt.json", "docs/scenarios/site.json", "docs/vps-access.md.bak",
             "docs/vps-access.md", "docs/VPS-access.md", "docs/.local/operator.md",
             "docs/agent-pilot/my-report.pdf", "docs/screenshots/staff.png",

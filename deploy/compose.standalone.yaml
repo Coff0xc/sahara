@@ -1,7 +1,7 @@
 name: sahara-production
 
 x-runtime: &runtime
-  image: ${SAHARA_IMAGE:-sahara:2.14.0-dev}
+  image: ${SAHARA_IMAGE:-sahara:3.0.0}
   user: "10001:10001"
   restart: unless-stopped
   read_only: true
@@ -24,6 +24,7 @@ services:
       TRAP_STATE_DIR: /data
       TRAP_ALLOW_LEGACY_SENSORS: "false"
       TRAP_RECOVERY_REPLICA: /recovery/control-replica.db
+      TRAP_MANAGED_PROXY_CIDRS: 172.30.80.1
       TRAP_AIDECOY_DATABASE: /ai-data/ai-events.db
       TRAP_AIDECOY_GATEWAY: /scenario/gateway.json
     volumes:
@@ -113,6 +114,7 @@ services:
       TRAP_CONTROL_URL: http://control:9000
       TRAP_CONTROL_ALLOW_HTTP: "true"
       TRAP_SENSOR_ID: ${TRAP_NODE_ID:-public-01}-http
+      TRAP_MANAGED_PROXY_CIDRS: 172.30.80.1
       TRAP_SCENARIO_BUNDLE: /scenario/bundle.json
     volumes:
       - public-ai-data:/data
@@ -153,13 +155,13 @@ networks:
     driver_opts:
       com.docker.network.bridge.name: br-sah-public
     ipam:
-      config: [{subnet: 172.30.80.0/24}]
+      config: [{subnet: 172.30.80.0/24, gateway: 172.30.80.1}]
   aidecoy:
     driver: bridge
     driver_opts:
       com.docker.network.bridge.name: br-sah-ai
     ipam:
-      config: [{subnet: 172.30.81.0/24}]
+      config: [{subnet: 172.30.81.0/24, gateway: 172.30.81.1}]
 
 volumes:
   control-recovery: {}

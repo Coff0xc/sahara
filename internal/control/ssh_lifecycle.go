@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/privacy"
 	"github.com/Coff0xc/sahara/internal/store"
@@ -64,7 +65,7 @@ func (value *Server) sshConnectionEvidence(writer http.ResponseWriter, request *
 			api.Error(writer, http.StatusServiceUnavailable, "evidence_integrity_failed")
 			return
 		}
-		items = append(items, result{record.EventID, record.ReceivedAt, record.Lifecycle, opened})
+		items = append(items, result{record.EventID, record.ReceivedAt, record.Lifecycle, evidence.RedactForExport(opened)})
 	}
 	api.JSON(writer, http.StatusOK, map[string]any{"connection": connection, "items": items})
 }

@@ -522,32 +522,42 @@ func TestReplayFailureKeepsControlRefreshAtNormalInterval(t *testing.T) {
 	if err := runtime.Outbox.Put(context.Background(), replayObservation(runtime, true)); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := runtime.Start(ctx)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	delays := make(chan time.Duration)
+	resume := make(chan struct{})
+	// Observe each delay selected by the real synchronization loop after the
+	// actual HTTP refresh and failed durable replay. A handshake avoids making
+	// scheduling or disk latency on a loaded runner part of the assertion.
+	go func() {
+		defer close(done)
+		runtime.syncLoop(ctx, func(ctx context.Context, delay time.Duration) bool {
+			select {
+			case delays <- delay:
+			case <-ctx.Done():
+				return false
+			}
+			select {
+			case <-resume:
+				return true
+			case <-ctx.Done():
+				return false
+			}
+		})
+	}()
 	defer func() { cancel(); <-done }()
-	deadline := time.Now().Add(2 * time.Second)
-	for runtime.controlRefreshes.Load() == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("initial control refresh did not complete")
+	for refresh := uint64(1); refresh <= 2; refresh++ {
+		select {
+		case delay := <-delays:
+			if delay != runtime.syncInterval() || runtime.controlRefreshes.Load() != refresh || runtime.replayFailures.Load() == 0 {
+				t.Fatalf("failed replay changed successful control refresh cadence: delay=%v refreshes=%d replay_failures=%d", delay, runtime.controlRefreshes.Load(), runtime.replayFailures.Load())
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("synchronization loop did not complete its refresh")
 		}
-		time.Sleep(time.Millisecond)
-	}
-	// A healthy control refresh followed by failed replay still observes the
-	// configured interval. The timeout is below nextDelay's 1s floor so a
-	// backoff bug cannot hide inside a long wait.
-	half := time.Now().Add(runtime.syncInterval() / 2)
-	for time.Now().Before(half) {
-		if runtime.controlRefreshes.Load() != 1 {
-			t.Fatalf("replay failure changed successful control refresh cadence: %d refreshes", runtime.controlRefreshes.Load())
+		if refresh == 1 {
+			resume <- struct{}{}
 		}
-		time.Sleep(time.Millisecond)
-	}
-	deadline = time.Now().Add(200 * time.Millisecond)
-	for runtime.controlRefreshes.Load() < 2 {
-		if time.Now().After(deadline) {
-			t.Fatal("failed replay delayed a successful control refresh beyond its normal interval")
-		}
-		time.Sleep(time.Millisecond)
 	}
 }
 

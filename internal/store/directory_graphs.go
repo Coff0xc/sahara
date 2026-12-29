@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/enterprise"
+	"github.com/Coff0xc/sahara/internal/world"
 )
 
 // HandoffHistoryPage is a page in a single snapshot stream. The last page
@@ -97,6 +98,14 @@ func (s *Store) InventoryGraphs(ctx context.Context, b enterprise.Binding, zones
 		if prior.Revision == 0 {
 			return nil
 		}
+		// A release is immutable within this read transaction. Keep node
+		// receipts separate, but decode each shared definition only once.
+		type releaseKey struct {
+			id       string
+			revision int
+		}
+		inventories := make(map[releaseKey]*world.Frozen)
+		now := time.Now()
 		for _, node := range v.Nodes {
 			if node.Revoked || !slices.Contains(zones, node.Zone) {
 				continue
@@ -116,18 +125,19 @@ func (s *Store) InventoryGraphs(ctx context.Context, b enterprise.Binding, zones
 			if err != nil {
 				return err
 			}
-			_, definition, err := releaseProfile(ctx, tx, id, revision, time.Now())
-			if errors.Is(err, ErrScenarioAssignmentConflict) {
-				continue
+			key := releaseKey{id, revision}
+			frozen, cached := inventories[key]
+			if !cached {
+				_, definition, err := releaseProfile(ctx, tx, id, revision, now)
+				if err != nil && !errors.Is(err, ErrScenarioAssignmentConflict) {
+					return err
+				}
+				if err == nil && definition != nil && definition.Enterprise != nil {
+					frozen = definition.Enterprise.Inventory
+				}
+				inventories[key] = frozen
 			}
-			if err != nil {
-				return err
-			}
-			if definition == nil || definition.Enterprise == nil || definition.Enterprise.Inventory == nil {
-				continue
-			}
-			frozen := definition.Enterprise.Inventory
-			if frozen.ScenarioID != id || frozen.ScenarioRevision != revision {
+			if frozen == nil || frozen.ScenarioID != id || frozen.ScenarioRevision != revision {
 				continue
 			}
 			if err = g.AddDependencies(b, node, *frozen); err != nil {

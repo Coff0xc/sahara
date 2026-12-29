@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"path"
 	"strconv"
@@ -27,18 +26,24 @@ import (
 const maxProbeBody = 16 << 10
 
 func (value *Runtime) Handler() http.Handler {
-	return api.SecureHeaders(http.HandlerFunc(value.serveHTTP))
+	return value.HTTPHandler(http.HandlerFunc(value.serveHTTP))
+}
+
+// HTTPHandler applies the node's source attribution and security headers to
+// each HTTP adapter using this runtime, including PublicAI.
+func (value *Runtime) HTTPHandler(next http.Handler) http.Handler {
+	return api.SecureHeaders(value.trustedProxies.WrapRequired(next, value.requiredProxies))
 }
 
 func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 	clean := path.Clean("/" + request.URL.Path)
 	peer := api.Peer(request)
 	if clean == normalModelsPath || strings.HasPrefix(clean, normalModelsPath+"/") {
-		value.serveNormalModel(writer, request, clean, peer)
+		value.serveNormalModel(writer, request, clean)
 		return
 	}
 	if clean == "/_sensor/healthz" {
-		if loopbackPeer(peer) {
+		if api.DirectLoopback(request) {
 			value.health(writer, request)
 			return
 		}
@@ -433,7 +438,9 @@ func (value *Runtime) health(writer http.ResponseWriter, request *http.Request) 
 		},
 	}
 	if value.Config.MCPEnabled {
-		report["mcp"] = value.mcpSessions.status(value.now().Unix())
+		now := value.now().Unix()
+		report["mcp"] = value.mcpSessions.status(now)
+		report["mcp_session_capacity"] = value.mcpSessions.capacityStatus(now)
 		report["mcp_readonly"] = map[string]any{
 			"path": mcpReadOnlyPath, "protocol_version": mcpReadOnlyVersion,
 			"read_only": true, "tools": false, "subscriptions": true, "resumable": false,
@@ -445,11 +452,6 @@ func (value *Runtime) health(writer http.ResponseWriter, request *http.Request) 
 		}
 	}
 	api.JSON(writer, code, report)
-}
-
-func loopbackPeer(peer string) bool {
-	ip := net.ParseIP(peer)
-	return ip != nil && ip.IsLoopback()
 }
 
 func boundedHeader(value string, limit int) string {

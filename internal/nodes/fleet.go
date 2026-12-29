@@ -15,7 +15,6 @@ import (
 	"github.com/Coff0xc/sahara/internal/fernet"
 	"github.com/Coff0xc/sahara/internal/fleet"
 	"github.com/Coff0xc/sahara/internal/model"
-	"github.com/Coff0xc/sahara/internal/privacy"
 )
 
 // The issuer keeps no queued plaintext enrollment data. A prepared package
@@ -61,7 +60,7 @@ func (r *Registry) PrepareFleet(ctx context.Context, p fleet.Plan, now time.Time
 		data, err := fleet.Seal(fleet.Bundle{
 			ID: target.ID, Origin: b.Origin, BatchID: b.BatchID, Created: b.Created, Expires: b.Expires,
 			Recipient: target.Recipient, CA: p.CA, SensorToken: secret.Token, PrivacyKey: secret.Privacy,
-			EvidenceKey: secret.Evidence, PersonaSeed: record.Seed, CorrelationKey: privacy.Digest(r.Wrapping, "correlation-v1", 64),
+			EvidenceKey: secret.Evidence, PersonaSeed: record.Seed, CorrelationKey: r.SharedCorrelationKey(),
 		})
 		if err != nil {
 			return fleet.Batch{}, err

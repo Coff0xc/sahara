@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"filippo.io/age"
 	"github.com/Coff0xc/sahara/internal/fernet"
 	"github.com/Coff0xc/sahara/internal/testutil"
 )
@@ -20,6 +21,9 @@ func TestFleetBundle(t *testing.T) {
 	key, recipient, err := GenerateKey()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.HasPrefix(recipient, "age1pq1") || !strings.HasPrefix(key, "AGE-SECRET-KEY-PQ-1") || !ValidRecipient(recipient) {
+		t.Fatal("new device key is not hybrid")
 	}
 	other, _, _ := GenerateKey()
 	evidence, _ := fernet.GenerateKey()
@@ -68,6 +72,27 @@ func TestFleetBundle(t *testing.T) {
 	}
 	if CheckCA(ca, now.Add(48*time.Hour)) == nil {
 		t.Fatal("expired root")
+	}
+	// Previously enrolled devices must still read and receive v1 artifacts.
+	//lint:ignore SA1019 generate a classic fixture for backward-compatibility coverage
+	legacy, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Recipient = legacy.Recipient().String()
+	legacySealed, err := Seal(b)
+	if err != nil {
+		t.Fatal("legacy enrollment", err)
+	}
+	if _, err := Open(legacySealed, legacy.String(), SHA256(legacySealed), b.ID, b.Origin, now); err != nil {
+		t.Fatal("legacy enrollment read", err)
+	}
+	legacyRecovery, err := SealRecovery(b)
+	if err != nil {
+		t.Fatal("legacy recovery", err)
+	}
+	if _, err := OpenRecovery(legacyRecovery, legacy.String(), SHA256(legacyRecovery), b.ID, b.Origin, now); err != nil {
+		t.Fatal("legacy recovery read", err)
 	}
 	b.PrivacyKey = b.SensorToken
 	if _, err := Seal(b); err == nil {

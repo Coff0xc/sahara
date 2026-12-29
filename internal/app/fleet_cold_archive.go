@@ -55,7 +55,7 @@ func (d fleetDevice) coldInventory(ctx context.Context) (siteManifest, error) {
 	return m, nil
 }
 
-// The X25519 device identity never enters the archive. The existing age
+// The age device identity never enters the archive. The existing age
 // scrypt writer authenticates both the encrypted manifest and both queues;
 // possession of just the public recipient cannot forge a backup.
 func fleetPass(identity string) string { return "sahara/fleet/cold/v1:" + identity }

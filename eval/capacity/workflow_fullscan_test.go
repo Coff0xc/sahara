@@ -13,7 +13,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
-// Overlay-only correctness test. Do not add these requests to the E20 latency samples.
+// Keep full traversal checks separate from the E20 latency samples.
 func TestWorkflowFullScanFixedGeneration(t *testing.T) {
 	const size, width, tie = 10000, 20, 37
 	const base = "/api/v1/workflow-timeline"

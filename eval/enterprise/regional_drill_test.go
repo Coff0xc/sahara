@@ -17,6 +17,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/analytics"
 	"github.com/Coff0xc/sahara/internal/enterprise"
 	"github.com/Coff0xc/sahara/internal/federation"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/google/uuid"
 )
 
@@ -72,7 +73,10 @@ func queueRegionalCorrection(t *testing.T, old federation.SignedSummary, key ed2
 	if _, err := rand.Read(secret[:]); err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
+	dir, err := privatefile.MkdirTemp(t.TempDir(), "sahara-drill-")
+	if err != nil {
+		t.Fatal(err)
+	}
 	open := func(create bool) *federation.OfflineJournal {
 		j, err := federation.OpenOffline(t.Context(), dir, secret, a.grant, create)
 		if err != nil {

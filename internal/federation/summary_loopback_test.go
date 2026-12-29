@@ -23,7 +23,7 @@ import (
 // The receiver reopens its independently retained batches on each review.
 func TestCrossSiteSummaryLoopbackRecovery(t *testing.T) {
 	f := summaryFixture(t)
-	aDir, bDir := t.TempDir(), t.TempDir()
+	aDir, bDir := drillDir(t), drillDir(t)
 	a, b := f.entries[0], f.entries[1]
 	window := f.window
 	window.Sites = window.Sites[:2]

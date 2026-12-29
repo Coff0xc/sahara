@@ -104,7 +104,7 @@ func TestSiteCaseSigningRecovery(t *testing.T) {
 	if err = validateSnapshotSite(t.Context(), root, m); err != nil {
 		t.Fatal("site preflight:", err)
 	}
-	key, archive, restore := filepath.Join(siteSnapshotFolder(t), "archive.key"), filepath.Join(folder, "site.tar.age"), filepath.Join(t.TempDir(), "restored")
+	key, archive, restore := filepath.Join(siteSnapshotFolder(t), "archive.key"), filepath.Join(folder, "site.tar.age"), filepath.Join(folder, "restored")
 	runSnapshotTest(t, true, "keygen", "--key", key)
 	runSnapshotTest(t, true, "create", "--site", root, "--key", key, "--output", archive)
 	runSnapshotTest(t, true, "restore", "--input", archive, "--key", key, "--restore-to", restore, "--accept-identity-rollback")

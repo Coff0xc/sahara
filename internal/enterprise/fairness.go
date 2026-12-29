@@ -253,8 +253,12 @@ func (q *FairQueue) enqueue(ctx context.Context, events []fairEvent) error {
 	if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(seq),0) FROM fair_events").Scan(&end); err != nil || end > 100000 {
 		return ErrFairness
 	}
+	// Drive the rowid range from each active rule. Otherwise SQLite can
+	// rebuild an automatic category index over all prior events per input.
 	if _, err = tx.ExecContext(ctx, `INSERT INTO fair_work(slot,version,seq,task,revision,state)
-        SELECT r.slot,r.version,e.seq,e.task,e.revision,'waiting' FROM fair_rules r JOIN fair_events e ON e.seq>r.scan AND e.category=r.category WHERE r.active=1`); err != nil {
+        SELECT r.slot,r.version,e.seq,e.task,e.revision,'waiting'
+        FROM fair_rules r CROSS JOIN fair_events e NOT INDEXED
+        WHERE r.active=1 AND e.seq>r.scan AND e.category=r.category`); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE fair_rules SET scan=? WHERE active=1", end); err != nil {

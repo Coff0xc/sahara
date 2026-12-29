@@ -127,19 +127,29 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		api.Error(writer, http.StatusBadRequest, "registered_evidence_required")
 		return
 	}
+	window := store.EvidenceAdmissionWindow{}
+	if observedAt > 0 && value.Config.EvidenceAdmissionDays > 0 {
+		now := time.Now()
+		window = store.EvidenceAdmissionWindow{
+			NotBefore: model.Epoch(now.Add(-time.Duration(value.Config.EvidenceAdmissionDays) * 24 * time.Hour)),
+			NotAfter:  model.Epoch(now.Add(5 * time.Minute)),
+		}
+	}
 	if observation.Lifecycle != nil {
 		if !registered || sourceRef == "" {
 			api.Error(writer, http.StatusBadRequest, "registered_evidence_required")
 			return
 		}
-		replayed, err := value.Store.RecordSSHLifecycleDelivery(request.Context(), identity.ID, sourceRef, observation, observedAt,
-			value.Config.SSHLifecycleMaxEvents, value.Config.SSHLifecycleMaxEventsPerNode)
+		replayed, err := value.Store.RecordSSHLifecycleDeliveryWithin(request.Context(), identity.ID, sourceRef, observation, observedAt,
+			value.Config.SSHLifecycleMaxEvents, window, value.Config.SSHLifecycleMaxEventsPerNode)
 		switch {
 		case errors.Is(err, store.ErrSSHLifecycleCapacity):
 			receipt.capacity = true
 			value.lifecycleCapacity.Add(1)
 			writer.Header().Set("Retry-After", "60")
 			api.Error(writer, http.StatusServiceUnavailable, "capacity_reached")
+		case errors.Is(err, store.ErrEvidenceAdmissionWindow):
+			api.Error(writer, http.StatusConflict, "evidence_outside_admission_window")
 		case errors.Is(err, store.ErrSSHLifecycleConflict):
 			api.Error(writer, http.StatusConflict, "connection_conflict")
 		case err != nil:
@@ -159,7 +169,7 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		selected = &engine.Engine{Store: value.Store, MaxEvents: value.Config.MaxEvents, NodeID: identity.ID, HandoffFailure: value.workflowHandoffFailure,
 			Persona: persona.FromSeed(identity.PersonaSeed, value.Config.SSHPort, value.Config.HTTPPort).WithProject(value.ScenarioProject)}
 	}
-	reply, narrate, replayed, err := selected.InteractDelivery(request.Context(), observation, sourceRef, value.Config.LLMURL != "")
+	reply, narrate, replayed, err := selected.InteractDeliveryWithin(request.Context(), observation, sourceRef, value.Config.LLMURL != "", observedAt, window)
 	if err != nil {
 		switch {
 		case errors.Is(err, engine.ErrCapacity):
@@ -167,6 +177,8 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 			value.eventCapacity.Add(1)
 			writer.Header().Set("Retry-After", "60")
 			api.Error(writer, http.StatusServiceUnavailable, "capacity_reached")
+		case errors.Is(err, store.ErrEvidenceAdmissionWindow):
+			api.Error(writer, http.StatusConflict, "evidence_outside_admission_window")
 		case errors.Is(err, engine.ErrConflict), errors.Is(err, engine.ErrDuplicateContent):
 			api.Error(writer, http.StatusConflict, "session_conflict")
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
@@ -179,6 +191,9 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	receipt.accept(replayed, true, observedAt)
+	if registered && !replayed {
+		value.recordCorrelationBindings(observation)
+	}
 	if narrate {
 		reply, err = value.resolveNarrative(request.Context(), observation.EventID.String(), observation.Transport, reply)
 		if err != nil {

@@ -100,11 +100,16 @@ func timelineLess(a, b workflowListRow) int {
 func (idx *WorkflowTimelineIndex) rebuildVersions() {
 	idx.versions = []string{}
 	seen := map[string]bool{}
-	for i := range idx.rows {
-		version := idx.rows[i].item.Version
+	add := func(version string) {
 		if !seen[version] {
 			seen[version] = true
 			idx.versions = append(idx.versions, version)
+		}
+	}
+	for i := range idx.rows {
+		add(idx.rows[i].item.Version)
+		for _, alias := range idx.rows[i].aliases {
+			add(alias)
 		}
 	}
 	slices.Sort(idx.versions)

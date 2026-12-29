@@ -52,8 +52,16 @@ type replayInput struct {
 // A late counterpart must not turn an issuance into a verified reference
 // before both events arrived. Session-only legacy links cannot date a proof.
 func replayAt(task Task, through float64) replayInput {
-	p := replayInput{missing: make(map[string]bool)}
-	seen := map[string]string{}
+	// Imported tasks need not be ordered. Size the prefix without copying
+	// full event records during repeated slice growth.
+	n := 0
+	for i := range task.Events {
+		if task.Events[i].Received <= through {
+			n++
+		}
+	}
+	p := replayInput{events: make([]Event, 0, n), missing: make(map[string]bool)}
+	seen := make(map[string]string, n)
 	for _, e := range task.Events {
 		if e.Received <= through {
 			p.events = append(p.events, e)
@@ -85,22 +93,14 @@ func replayAt(task Task, through float64) replayInput {
 	return p
 }
 
-func (p replayInput) frame(drop map[string]bool) ReplayFrame {
-	events := make([]Event, 0, len(p.events))
-	for _, e := range p.events {
-		if !drop[e.ID] {
-			events = append(events, e)
-		}
-	}
-	edges := make([]Edge, 0, len(p.edges))
-	for _, edge := range p.edges {
-		if !drop[edge.OriginEvent] {
-			edges = append(edges, edge)
-		}
-	}
-	tasks := Build(events, edges, p.missing)
-	f := ReplayFrame{Events: len(events), Risk: "unknown", Stages: []string{}, Gaps: []string{}, Findings: []string{}}
+func (p replayInput) frame() ReplayFrame {
+	return p.summarize(Build(p.events, p.edges, p.missing), true)
+}
+
+func (p replayInput) summarize(tasks []Task, includeFindings bool) ReplayFrame {
+	f := ReplayFrame{Risk: "unknown", Stages: []string{}, Gaps: []string{}, Findings: []string{}}
 	for _, task := range tasks {
+		f.Events += len(task.Events)
 		f.Sessions += len(task.Sessions)
 		// Excluding an upstream handoff can leave another job_open in
 		// a downstream session. It cannot replace the original entry.
@@ -128,9 +128,11 @@ func (p replayInput) frame(drop map[string]bool) ReplayFrame {
 				f.Gaps = append(f.Gaps, code)
 			}
 		}
-		for _, finding := range EvaluateBehavior(task).Findings {
-			if finding.State == "observed" && !slices.Contains(f.Findings, finding.Code) {
-				f.Findings = append(f.Findings, finding.Code)
+		if includeFindings {
+			for _, finding := range EvaluateBehavior(task).Findings {
+				if finding.State == "observed" && !slices.Contains(f.Findings, finding.Code) {
+					f.Findings = append(f.Findings, finding.Code)
+				}
 			}
 		}
 		for _, edge := range task.Edges {
@@ -141,7 +143,7 @@ func (p replayInput) frame(drop map[string]bool) ReplayFrame {
 				continue
 			}
 			f.Links++
-			if rooted && slices.ContainsFunc(task.Events, func(e Event) bool {
+			if rooted && !f.ReceiptPath && slices.ContainsFunc(task.Events, func(e Event) bool {
 				return e.ID == edge.DestinationEvent && slices.Contains(e.Stages, Receipt)
 			}) {
 				f.ReceiptPath = true
@@ -149,6 +151,32 @@ func (p replayInput) frame(drop map[string]bool) ReplayFrame {
 		}
 	}
 	return f
+}
+
+// Each experiment reuses its own buffers. Only the unfiltered prefix and
+// an explicit manual exclusion need the full, ordered set of findings.
+func (p replayInput) exclusions(claim string) func(map[string]bool) ReplayFrame {
+	build := Build
+	if claim != "" {
+		build = BuildForTimeline // Scans only check whether a state is observed.
+	}
+	includeFindings := claim == "" || strings.HasPrefix(claim, "finding:")
+	events := make([]Event, 0, len(p.events))
+	edges := make([]Edge, 0, len(p.edges))
+	return func(drop map[string]bool) ReplayFrame {
+		events, edges = events[:0], edges[:0]
+		for _, e := range p.events {
+			if !drop[e.ID] {
+				events = append(events, e)
+			}
+		}
+		for _, edge := range p.edges {
+			if !drop[edge.OriginEvent] {
+				edges = append(edges, edge)
+			}
+		}
+		return p.summarize(build(events, edges, p.missing), includeFindings)
+	}
 }
 
 func (f ReplayFrame) supports(claim string) bool {
@@ -170,7 +198,7 @@ func (f ReplayFrame) supports(claim string) bool {
 // throughout. Its greedy witness is not necessarily the shortest one.
 func Replay(task Task, through float64, exclude []string, claim string) (ReplayResult, error) {
 	var out ReplayResult
-	ids := map[string]bool{}
+	visible := make(map[string]bool, len(task.Events))
 	validTime := false
 	latest := through
 	var previous float64
@@ -183,10 +211,10 @@ func Replay(task Task, through float64, exclude []string, claim string) (ReplayR
 		}
 	}
 	for _, e := range task.Events {
-		if e.ID == "" || e.Session == "" || ids[e.ID] {
+		if _, seen := visible[e.ID]; e.ID == "" || e.Session == "" || seen {
 			return out, ErrReplayInput
 		}
-		ids[e.ID] = true
+		visible[e.ID] = e.Received <= through
 		observe(e.Received)
 	}
 	for _, e := range task.Edges {
@@ -200,47 +228,41 @@ func Replay(task Task, through float64, exclude []string, claim string) (ReplayR
 	p := replayAt(task, through)
 	drop := map[string]bool{}
 	for _, id := range exclude {
-		if drop[id] || !ids[id] {
+		if drop[id] || !visible[id] {
 			return out, ErrReplayInput
 		}
 		drop[id] = true
 	}
-	selected := 0
-	for _, e := range p.events {
-		if drop[e.ID] {
-			selected++
-		}
-	}
-	if selected != len(exclude) || len(p.events) == 0 {
+	if len(p.events) == 0 || claim != "" && (len(p.events) > ScanLimit || len(drop) != 0) {
 		return out, ErrReplayInput
 	}
-	out.At = p.frame(nil)
+	groups := Build(p.events, p.edges, p.missing)
+	out.At = p.summarize(groups, true)
 	if hasPrevious {
 		if prior := replayAt(task, previous); len(prior.events) > 0 {
-			f := prior.frame(nil)
+			f := prior.frame()
 			out.Previous = &f
 		}
 	}
 	out.Latest, out.Without = out.At, out.At
 	if latest > through {
-		out.Latest = replayAt(task, latest).frame(nil)
+		out.Latest = replayAt(task, latest).frame()
 	}
-	if selected > 0 || claim != "" {
-		// Establish admissible entry sessions from the prefix, never
-		// from an entry inferred using evidence after the cutoff.
-		p.roots = make(map[string]bool)
-		for _, group := range Build(p.events, p.edges, p.missing) {
-			p.roots[group.ID] = true
-		}
-	}
-	if selected > 0 {
-		out.Without = p.frame(drop)
-	}
-	if claim == "" {
+	if claim == "" && len(drop) == 0 {
 		return out, nil
 	}
-	if len(p.events) > ScanLimit || !out.At.supports(claim) || selected != 0 {
+	if claim != "" && !out.At.supports(claim) {
 		return ReplayResult{}, ErrReplayInput
+	}
+	// Only roots in the original prefix are admissible after exclusions.
+	p.roots = make(map[string]bool, len(groups))
+	for _, group := range groups {
+		p.roots[group.ID] = true
+	}
+	without := p.exclusions(claim)
+	if claim == "" {
+		out.Without = without(drop)
+		return out, nil
 	}
 	scan := &Sensitivity{Claim: claim, Critical: []string{}, Support: []string{}}
 	// Equal timestamps can span sessions. Stabilize the greedy witness
@@ -250,11 +272,15 @@ func Replay(task Task, through float64, exclude []string, claim string) (ReplayR
 			cmp.Compare(a.Sequence, b.Sequence), cmp.Compare(a.ID, b.ID))
 	})
 	for _, e := range p.events {
-		if !p.frame(map[string]bool{e.ID: true}).supports(claim) {
+		supported := without(map[string]bool{e.ID: true}).supports(claim)
+		if !supported {
 			scan.Critical = append(scan.Critical, e.ID)
 		}
 		drop[e.ID] = true
-		if !p.frame(drop).supports(claim) {
+		if len(drop) > 1 {
+			supported = without(drop).supports(claim)
+		}
+		if !supported {
 			delete(drop, e.ID)
 			scan.Support = append(scan.Support, e.ID)
 		}

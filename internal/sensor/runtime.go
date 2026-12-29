@@ -141,6 +141,9 @@ type Runtime struct {
 	scenarioBundle         *scenario.Bundle
 	scenarioRoleID         string
 
+	trustedProxies  api.TrustedProxies
+	requiredProxies api.TrustedProxies
+
 	metricsMu sync.Mutex
 	now       func() time.Time
 	interval  time.Duration
@@ -154,6 +157,10 @@ func (value *Runtime) syncInterval() time.Duration {
 }
 
 func New(ctx context.Context, cfg config.Config, outboxName string) (*Runtime, error) {
+	proxies, requiredProxies, err := api.ParseProxyConfiguration(cfg.TrustedProxyCIDRs, cfg.ManagedProxyCIDRs, cfg.RequiredProxyCIDRs)
+	if err != nil {
+		return nil, err
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -187,6 +194,8 @@ func New(ctx context.Context, cfg config.Config, outboxName string) (*Runtime, e
 		_ = outbox.Close()
 		return nil, err
 	}
+	value.trustedProxies = proxies
+	value.requiredProxies = requiredProxies
 	value.restoreCachedPolicy()
 	return value, nil
 }
@@ -363,22 +372,27 @@ func (value *Runtime) Start(ctx context.Context) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		value.syncLoop(ctx)
+		value.syncLoop(ctx, waitSyncDelay)
 	}()
 	return done
 }
 
-func (value *Runtime) syncLoop(ctx context.Context) {
+func waitSyncDelay(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func (value *Runtime) syncLoop(ctx context.Context, wait func(context.Context, time.Duration) bool) {
 	delay := time.Duration(0)
 	for {
-		if delay > 0 {
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-timer.C:
-			}
+		if delay > 0 && !wait(ctx, delay) {
+			return
 		}
 		if ctx.Err() != nil {
 			return

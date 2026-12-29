@@ -23,6 +23,16 @@ func drillGrant() OfflineGrant {
 		Confirmed: start, Until: start.Add(48 * time.Hour), OfflineSeconds: 30 * 3600, SettleSeconds: 30, MinimumFree: 1, Capacity: 2, Alerts: true}
 }
 
+func drillDir(t testing.TB) string {
+	t.Helper()
+	// TempDir owns cleanup, but its numbered subdirectory can be mode 0755.
+	dir, err := privatefile.MkdirTemp(t.TempDir(), "sahara-drill-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func openDrill(t testing.TB, dir string, g OfflineGrant, create bool) *OfflineJournal {
 	t.Helper()
 	j, err := OpenOffline(t.Context(), dir, offlineTestKey, g, create)
@@ -53,7 +63,7 @@ func readStep(t *testing.T, j *OfflineJournal, in OfflineStep, phase, reason str
 }
 
 func TestOfflineReplayRecovery(t *testing.T) {
-	dir := t.TempDir()
+	dir := drillDir(t)
 	g := drillGrant()
 	j := openDrill(t, dir, g, true)
 	before := replayStep(1, "hq_lost")
@@ -167,7 +177,7 @@ func TestOfflineTimeAndRevocation(t *testing.T) {
 			v := g
 			step := replayStep(1, "hq_lost")
 			c.change(&step, &v)
-			dir := t.TempDir()
+			dir := drillDir(t)
 			j := openDrill(t, dir, v, true)
 			readStep(t, j, step, "paused", c.reason)
 			if c.reason == "revoked" {
@@ -183,7 +193,7 @@ func TestOfflineTimeAndRevocation(t *testing.T) {
 
 func TestOfflineConservativeCache(t *testing.T) {
 	g := drillGrant()
-	j := openDrill(t, t.TempDir(), g, true)
+	j := openDrill(t, drillDir(t), g, true)
 	s := replayStep(1, "center_lost")
 	s.CacheAt = g.Confirmed
 	s.Cache = &model.PolicyReceipt{State: "cached", Policy: model.Policy{Version: 1, Mode: "observe"}}
@@ -212,7 +222,7 @@ func TestOfflineConservativeCache(t *testing.T) {
 }
 
 func TestOfflineJournalIntegrity(t *testing.T) {
-	dir := t.TempDir()
+	dir := drillDir(t)
 	g := drillGrant()
 	if _, err := OpenOffline(t.Context(), dir, offlineTestKey, g, false); err == nil {
 		t.Fatal("missing checkpoint recreated")
@@ -279,10 +289,7 @@ func TestOfflineInterruptedWrite(t *testing.T) {
 		}
 		os.Exit(77)
 	}
-	dir, err := privatefile.MkdirTemp(t.TempDir(), "sahara-drill-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := drillDir(t)
 	db := openDrill(t, dir, g, true)
 	a, b := replayStep(1, "hq_lost"), replayStep(2, "hq_lost")
 	a.Enqueue = &OfflineItem{Sequence: 1, Kind: "summary", Digest: strings.Repeat("b", 64)}
@@ -293,7 +300,7 @@ func TestOfflineInterruptedWrite(t *testing.T) {
 	ack := replayStep(4, "online")
 	ack.Ack = a.Enqueue
 	readStep(t, db, ack, "replay_pending", "")
-	if err = db.Close(); err != nil {
+	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestOfflineInterruptedWrite$")
@@ -317,7 +324,7 @@ func TestOfflineInterruptedWrite(t *testing.T) {
 }
 
 func BenchmarkOfflineCheckpoint(b *testing.B) {
-	db := openDrill(b, b.TempDir(), drillGrant(), true)
+	db := openDrill(b, drillDir(b), drillGrant(), true)
 	step := replayStep(1, "hq_lost")
 	for b.Loop() {
 		if got, err := db.Advance(b.Context(), step); err != nil || got.Phase != "autonomous" {

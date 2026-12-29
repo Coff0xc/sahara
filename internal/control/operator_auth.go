@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"time"
 
@@ -130,7 +129,7 @@ func (s *Server) operatorKey(w http.ResponseWriter, r *http.Request) (string, bo
 		api.Error(w, 403, "organization_login_required")
 		return "", false
 	}
-	if r.TLS == nil && !net.ParseIP(api.Peer(r)).IsLoopback() {
+	if !api.SecureTransport(r) {
 		api.Error(w, 403, "secure_transport_required")
 		return "", false
 	}

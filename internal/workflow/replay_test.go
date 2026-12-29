@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/Coff0xc/sahara/internal/job"
@@ -153,5 +154,67 @@ func TestReplayScanStableForTiesAndAlternatives(t *testing.T) {
 	second, err := Replay(task, 1, nil, Attempt)
 	if err != nil || !reflect.DeepEqual(first.Scan, second.Scan) {
 		t.Fatal(first.Scan, second.Scan, err)
+	}
+	// Duplicate IDs outside the prefix must still invalidate the source.
+	task.Events = append(task.Events, task.Events[0])
+	if _, err := Replay(task, 1, nil, ""); err != ErrReplayInput {
+		t.Fatal("duplicate future ID", err)
+	}
+}
+
+func replayAtScanLimit() Task {
+	task := replayTask()
+	for i := len(task.Events); i < ScanLimit; i++ {
+		task.Events = append(task.Events, Event{
+			ID: "list-" + strconv.Itoa(i), Session: "a", Protocol: "http", Sequence: i, Received: 1,
+			Action: job.List, Signals: []string{job.Listed},
+		})
+	}
+	return Build(task.Events, task.Edges, map[string]bool{"b": true})[0]
+}
+
+func TestReplayScanLimit(t *testing.T) {
+	task := replayAtScanLimit()
+	slices.Reverse(task.Events)
+	before, _ := json.Marshal(task)
+	r, err := Replay(task, 4, nil, "receipt_path")
+	want := []string{"open", "redeem", "issue", "pass", "receipt"}
+	if err != nil || r.Scan == nil || !slices.Equal(r.Scan.Critical, want) || !slices.Equal(r.Scan.Support, want) {
+		t.Fatal(err, r.Scan)
+	}
+	after, _ := json.Marshal(task)
+	if string(before) != string(after) {
+		t.Fatal("scan reordered or mutated the original evidence")
+	}
+	task.Events = append(task.Events, Event{ID: "extra", Session: "a", Received: 4})
+	if _, err := Replay(task, 4, nil, "receipt_path"); err != ErrReplayInput {
+		t.Fatal("scan above limit", err)
+	}
+	if r, err := Replay(task, 4, []string{"extra"}, ""); err != nil || !r.Without.ReceiptPath || r.Without.Events != ScanLimit {
+		t.Fatal("manual exclusion above scan limit", err, r.Without)
+	}
+}
+
+func BenchmarkReplay(b *testing.B) {
+	task := replayAtScanLimit()
+	for _, tc := range []struct {
+		name    string
+		at      float64
+		exclude []string
+		claim   string
+	}{
+		{"prefix", 3, nil, ""},
+		{"exclude", 4, []string{"pass"}, ""},
+		{"receipt", 4, nil, "receipt_path"},
+		{"finding", 4, nil, "finding:context_use"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := Replay(task, tc.at, tc.exclude, tc.claim); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

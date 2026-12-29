@@ -36,7 +36,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/traffic"
 )
 
-const Version = "2.14.0-dev"
+const Version = "3.0.0"
 
 var ErrAlreadyServed = errors.New("control server has already been served")
 
@@ -84,6 +84,9 @@ type Server struct {
 	throttled             atomic.Uint64
 	lifecycleCapacity     atomic.Uint64
 	eventCapacity         atomic.Uint64
+	correlationVerified   atomic.Uint64
+	correlationFallback   atomic.Uint64
+	correlationMismatch   atomic.Uint64
 	telemetryMeter        ingressMeter
 	flow                  flowMeter
 	queues                map[string]queueSample
@@ -107,6 +110,10 @@ type Server struct {
 }
 
 func New(ctx context.Context, cfg config.Config) (*Server, error) {
+	proxies, requiredProxies, err := api.ParseProxyConfiguration(cfg.TrustedProxyCIDRs, cfg.ManagedProxyCIDRs, cfg.RequiredProxyCIDRs)
+	if err != nil {
+		return nil, err
+	}
 	if err := cfg.RequireSecrets("control"); err != nil {
 		return nil, err
 	}
@@ -233,7 +240,7 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		value.Close()
 		return nil, err
 	}
-	value.buildHandler()
+	value.buildHandler(proxies, requiredProxies)
 	return value, nil
 }
 
@@ -356,7 +363,7 @@ func (value *Server) Shutdown(ctx context.Context) error {
 	return err
 }
 
-func (value *Server) buildHandler() {
+func (value *Server) buildHandler(proxies, requiredProxies api.TrustedProxies) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", value.health)
 	mux.HandleFunc("GET /readyz", value.ready)
@@ -457,7 +464,7 @@ func (value *Server) buildHandler() {
 	mux.HandleFunc("GET /", value.index)
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", uiHandler()))
 
-	value.Handler = api.SecureHeaders(value.bounded(mux))
+	value.Handler = api.SecureHeaders(proxies.WrapRequired(value.bounded(mux), requiredProxies))
 }
 
 func (value *Server) bounded(next http.Handler) http.Handler {

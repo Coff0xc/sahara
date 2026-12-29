@@ -49,8 +49,8 @@ type ollamaWriter struct {
 
 func (w *ollamaWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-func directLocal(r *http.Request, peer string) bool {
-	if !net.ParseIP(peer).IsLoopback() || r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.User != nil {
+func directLocal(r *http.Request) bool {
+	if !api.DirectLoopback(r) || r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.User != nil {
 		return false
 	}
 	host := (&url.URL{Host: r.Host}).Hostname()

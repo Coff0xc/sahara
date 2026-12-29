@@ -158,9 +158,9 @@ func (s *Store) InsertHandoffTx(ctx context.Context, tx *sql.Tx, h Handoff, now 
 	if err := tx.QueryRowContext(ctx, "SELECT version FROM nodes WHERE id=?", h.NodeID).Scan(&generation); err != nil {
 		return err
 	}
-	r, err := investigationHead(ctx, tx, h.Origin, generation)
+	_, err = investigationHead(ctx, tx, h.Origin, generation)
 	if errors.Is(err, sql.ErrNoRows) {
-		r = WorkflowInvestigationRevision{OriginEvent: h.Origin, NodeID: h.NodeID, Generation: generation}
+		r := WorkflowInvestigationRevision{OriginEvent: h.Origin, NodeID: h.NodeID, Generation: generation}
 		return s.appendInvestigation(ctx, tx, r, "missing", "destination_missing", now)
 	}
 	return err

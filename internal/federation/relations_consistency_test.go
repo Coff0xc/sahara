@@ -64,7 +64,7 @@ func TestCrossSiteSummaryReconnectAndRevocation(t *testing.T) {
 	grant := drillGrant()
 	grant.Home = a.Summary.Binding
 	grant.Confirmed, grant.Until, grant.Lease = f.now, f.now.Add(time.Hour), f.now.Add(2*time.Hour)
-	journal := openDrill(t, t.TempDir(), grant, true)
+	journal := openDrill(t, drillDir(t), grant, true)
 	disconnected := replayStep(1, "region_lost")
 	disconnected.At = f.now.Add(time.Second)
 	readStep(t, journal, disconnected, "autonomous", "")
