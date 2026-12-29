@@ -600,7 +600,9 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
             await expect(page.locator("#source-address")).to_contain_text(expected_address)
             await page.locator("#logout").click()
             await expect(page.locator("#workspace")).to_be_hidden()
-            await expect(page.locator("#source-address")).to_have_text("来源地址已隐藏")
+            await expect(page.locator("#login-form")).to_be_visible()
+            await expect(page.locator("#source-address")).not_to_contain_text(expected_address)
+            await expect(page.locator("#rule-source")).to_have_value("")
             assert await page.evaluate("localStorage.length === 0 && sessionStorage.length === 0")
             assert not errors
         finally:
