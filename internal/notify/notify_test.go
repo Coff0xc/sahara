@@ -368,8 +368,6 @@ func TestEditedConnectorCannotReceiveOldDeliveryOrRetraction(t *testing.T) {
 }
 
 func TestInflightCancellationCannotBeOverwrittenByLateWorker(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	m, db := fixture(t)
 	started := make(chan struct{})
 	release := make(chan struct{})
@@ -379,7 +377,7 @@ func TestInflightCancellationCannotBeOverwrittenByLateWorker(t *testing.T) {
 			close(started)
 			select {
 			case <-release:
-			case <-ctx.Done():
+			case <-r.Context().Done():
 			}
 		}
 		w.WriteHeader(204)
@@ -387,6 +385,10 @@ func TestInflightCancellationCannotBeOverwrittenByLateWorker(t *testing.T) {
 	defer receiver.Close()
 	m.Client = receiver.Client()
 	connector := approved(t, m, receiver.URL)
+	// Budget the concurrent cancellation itself, after the database and
+	// approved connector have been initialized on the hosted runner.
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
 	id := connector + ":inflight"
 	if err := db.EnqueueNotification(ctx, "inflight", "alert.raised", nil); err != nil {
 		t.Fatal(err)
