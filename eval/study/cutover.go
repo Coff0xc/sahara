@@ -22,6 +22,8 @@ func runCutover(flags *flag.FlagSet, args []string, output *json.Encoder) error 
 	siteRoot := flags.String("site-root", "", "site evidence directory for the three field exercises")
 	pins := flags.String("site-pins", "", "independently approved manifest digests outside site-root")
 	key := flags.String("site-review-key", "", "trusted reviewer public key outside site-root")
+	budgetFile := flags.String("enterprise-budget", "", "preregistered enterprise study exposure and roster pins")
+	walkFile := flags.String("enterprise-walkthroughs", "", "de-identified walkthrough NDJSON")
 	requireReady := flags.Bool("require-ready", false, "return an error if a cutover criterion is outstanding")
 	if err := parseFlags(flags, args); err != nil {
 		return err
@@ -80,11 +82,34 @@ func runCutover(flags *flag.FlagSet, args []string, output *json.Encoder) error 
 			return err
 		}
 	}
-	report, err := study.AssessCutover(plan, *policy, study.CutoverInputs{Report: scored, Recovery: readings, Analysts: responses, Register: register, Field: field})
-	if err != nil {
-		return err
+	inputs := study.CutoverInputs{Report: scored, Recovery: readings, Analysts: responses, Register: register, Field: field}
+	var report study.CutoverReport
+	var document any
+	if *budgetFile != "" || *walkFile != "" {
+		if *budgetFile == "" || *walkFile == "" {
+			return errors.New("both enterprise budget and walkthrough inputs are required")
+		}
+		budget, err := readCutoverDocument[study.EnterpriseStudyBudget](*budgetFile)
+		if err != nil {
+			return err
+		}
+		walks, err := readRows[study.Walkthrough](*walkFile)
+		if err != nil {
+			return err
+		}
+		full, err := study.AssessEnterpriseStudy(plan, *policy, inputs, *budget, walks)
+		if err != nil {
+			return err
+		}
+		report, document = full.CutoverReport, full
+	} else {
+		report, err = study.AssessCutover(plan, *policy, inputs)
+		if err != nil {
+			return err
+		}
+		document = report
 	}
-	if err := output.Encode(report); err != nil {
+	if err := output.Encode(document); err != nil {
 		return err
 	}
 	if report.FieldStatus == "failed" {

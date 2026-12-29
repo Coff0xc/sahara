@@ -19,23 +19,26 @@ const EnterpriseVersion = 1
 var syntheticSite = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}[a-z0-9]$|^[a-z]$`)
 
 type EnterpriseInput struct {
-	Version        int       `json:"version"`
-	Site           string    `json:"site"`
-	Organization   string    `json:"organization"`
-	Industry       string    `json:"industry"`
-	Size           string    `json:"size"`
-	Region         string    `json:"region"`
-	Language       string    `json:"language"`
-	Template       string    `json:"template"`
-	Seed           uint64    `json:"seed"`
-	StartDate      string    `json:"start_date"`
-	TimeZone       string    `json:"time_zone"`
-	BusinessDays   []string  `json:"business_days"`
-	ScheduleDays   int       `json:"schedule_days"`
-	SnapshotMins   int       `json:"snapshot_minutes"`
-	MaxEvents      int       `json:"max_events"`
-	PlacementUntil time.Time `json:"placement_until"`
-	Rolling        bool      `json:"rolling,omitempty"`
+	Version        int           `json:"version"`
+	Site           string        `json:"site"`
+	Organization   string        `json:"organization"`
+	Industry       string        `json:"industry"`
+	Size           string        `json:"size"`
+	Region         string        `json:"region"`
+	Language       string        `json:"language"`
+	Template       string        `json:"template"`
+	Seed           uint64        `json:"seed"`
+	StartDate      string        `json:"start_date"`
+	TimeZone       string        `json:"time_zone"`
+	BusinessDays   []string      `json:"business_days"`
+	ClosedDates    []string      `json:"closed_dates,omitempty"`
+	ScheduleDays   int           `json:"schedule_days"`
+	SnapshotMins   int           `json:"snapshot_minutes"`
+	MaxEvents      int           `json:"max_events"`
+	PlacementUntil time.Time     `json:"placement_until"`
+	Rolling        bool          `json:"rolling,omitempty"`
+	Purchase       *PurchaseFlow `json:"purchase,omitempty"`
+	Steps          []ReviewStep  `json:"steps,omitempty"`
 }
 
 type Enterprise struct {
@@ -69,6 +72,8 @@ type BusinessRecord struct {
 	Edition     int               `json:"edition"`
 	Permission  string            `json:"permission"`
 	Maintenance *MaintenanceOrder `json:"maintenance,omitempty"`
+	Purchase    *PurchaseOrder    `json:"purchase,omitempty"`
+	Steps       []StepStatus      `json:"steps,omitempty"`
 }
 
 type BusinessView struct {
@@ -100,6 +105,18 @@ func CompileEnterprise(input EnterpriseInput) (*Enterprise, error) {
 // CompileEnterpriseForInventory applies only the frozen synthetic workflow
 // graph. Older inventories have no workflow binding and keep their calendar.
 func CompileEnterpriseForInventory(input EnterpriseInput, inventory *world.Frozen) (*Enterprise, error) {
+	if len(input.ClosedDates) > maxClosedDates {
+		return nil, fmt.Errorf("closed_dates exceeds the limit of %d dates", maxClosedDates)
+	}
+	if input.Purchase != nil {
+		if err := input.Purchase.Validate(input.Template); err != nil {
+			return nil, err
+		}
+	}
+	input = input.clone()
+	if err := input.validateSteps(ReviewDefinition().Roles); err != nil {
+		return nil, err
+	}
 	domain, known := FindDomain(input.Template)
 	if input.Version != EnterpriseVersion ||
 		!syntheticSite.MatchString(input.Site) || !safeLabel.MatchString(input.Organization) ||
@@ -127,7 +144,7 @@ func CompileEnterpriseForInventory(input EnterpriseInput, inventory *world.Froze
 		return nil, errors.New("invalid start date; expected YYYY-MM-DD in 2020–2100")
 	}
 	workdays := make(map[time.Weekday]bool, len(input.BusinessDays))
-	days := []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
+	days := weekdayNames[:]
 	for _, label := range input.BusinessDays {
 		day := slices.Index(days, label)
 		if day < 0 || workdays[time.Weekday(day)] {
@@ -146,6 +163,12 @@ func CompileEnterpriseForInventory(input EnterpriseInput, inventory *world.Froze
 	if input.PlacementUntil.Before(historyEnd) || input.PlacementUntil.After(historyEnd.AddDate(1, 0, 0)) {
 		return nil, errors.New("placement expiration must cover the calendar and end within one year after it")
 	}
+	if input.Rolling {
+		historyEnd = input.PlacementUntil
+	}
+	if err := input.normalizeClosedDates(start, historyEnd); err != nil {
+		return nil, err
+	}
 
 	if inventory != nil {
 		if err := inventory.Validate(input.Site); err != nil {
@@ -163,9 +186,6 @@ func CompileEnterpriseForInventory(input EnterpriseInput, inventory *world.Froze
 		Input: input, Project: input.Template + "-" + content[:8],
 		Groups: []string{"artifact-maintainers", "catalog-maintainers"},
 		Device: "backup-" + content[8:16], ObjectID: identifier[:32], HistoryEnd: historyEnd, Inventory: inventory,
-	}
-	if input.Rolling {
-		enterprise.HistoryEnd = input.PlacementUntil
 	}
 	if domain.Reviewer != "" {
 		if inventory != nil && (state == nil || (input.Template != DeviceHandoff && enterprise.reviewBlock(state) != "")) {
@@ -211,7 +231,7 @@ func CompileEnterpriseForInventory(input EnterpriseInput, inventory *world.Froze
 	}
 	for offset := range input.ScheduleDays {
 		day := start.AddDate(0, 0, offset)
-		if !workdays[day.Weekday()] {
+		if !input.workday(day) {
 			continue
 		}
 		if input.Template == DeviceHandoff {
@@ -248,7 +268,7 @@ func enterpriseDigest(value any) string {
 }
 
 func (e Enterprise) Clone() Enterprise {
-	e.Input.BusinessDays = slices.Clone(e.Input.BusinessDays)
+	e.Input = e.Input.clone()
 	e.Groups = slices.Clone(e.Groups)
 	e.Events = slices.Clone(e.Events)
 	if e.Inventory != nil {
@@ -318,6 +338,12 @@ func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int
 			if !access.PreviewObject || !access.UpstreamReady {
 				record.Permission = "metadata_only"
 			}
+		}
+		if flow := e.Input.Purchase; flow != nil && view.Status != "unavailable" && record.Permission == "preview_only" {
+			record.Purchase = flow.Order(event.Edition, event.Revision, view.Status)
+		}
+		if view.Status != "unavailable" {
+			record.Steps = e.reviewSteps(event, record, view.InventoryAccess == nil || view.InventoryAccess.ReviewReceipt)
 		}
 		view.Record = &record
 		if record.Maintenance != nil {

@@ -83,6 +83,35 @@ func TestMatchedProductComparison(t *testing.T) {
 	if err != nil || observed.VerifiedHumans != 7 || observed.Pairs != 3 || observed.Results["fixture-b"].Ineligible != 1 || observed.Reduction != nil {
 		t.Fatal(observed, err)
 	}
+	plan.Goal = &ProductGoal{MinimumPairs: 4, MinimumReduction: 0.05}
+	if scored, err := run(); err != nil || scored.Gate != "insufficient_pairs" {
+		t.Fatal(scored, err)
+	}
+	register.Register[0].Consent = true
+	if scored, err := run(); err != nil || scored.Gate != "accuracy_regression" || scored.CandidateOnlyErrors != 1 || scored.AccuracyDelta == nil || *scored.AccuracyDelta >= 0 {
+		t.Fatal(scored, err)
+	}
+	// Exercise the independently attested input format with fixture rows.
+	// Solving the errors alone must not bypass a missed time target.
+	for i, row := range responses.Rows {
+		if row.Status != "completed" {
+			continue
+		}
+		for _, task := range truth.Tasks {
+			if task.ID == row.Task {
+				responses.Rows[i].Answer = task.Answers[row.Order-1]
+			}
+		}
+	}
+	plan.Goal.MinimumReduction = 0.25
+	if scored, err := run(); err != nil || scored.Gate != "time_target_missed" || scored.Reduction == nil || *scored.Reduction >= 0.25 {
+		t.Fatal(scored, err)
+	}
+	plan.Goal.MinimumReduction = 0.05
+	if scored, err := run(); err != nil || scored.Gate != "met" || scored.AccuracyDelta == nil || *scored.AccuracyDelta != 0 {
+		t.Fatal(scored, err)
+	}
+	register.Register[0].Consent = false
 	responses.Rows = []productObservation{}
 	none, err := run()
 	if err != nil || none.Results["fixture-a"].Missing != 7 || none.Results["fixture-b"].PairedMedian != nil || none.Results["fixture-a"].Accuracy.Estimate != nil {

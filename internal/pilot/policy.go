@@ -51,6 +51,7 @@ type Spec struct {
 	Candidate     string        `json:"candidate_sha256"`
 	Configuration string        `json:"deployment_manifest_sha256"`
 	Authorization string        `json:"authorization_sha256"`
+	Objectives    *Objectives   `json:"objectives,omitempty"`
 }
 
 type Plan struct {
@@ -83,6 +84,9 @@ func (p Plan) Slot(at int64) int {
 
 func (p Plan) validate() error {
 	s := p.Spec
+	if s.Objectives != nil && !s.Objectives.valid(s.Site) {
+		return ErrPolicy
+	}
 	if p.Format != "sahara-pilot-plan-v1" || s.Format != SpecFormat || !hexID(s.Site, 32) ||
 		(s.Scope != "field" && s.Scope != "synthetic") || (s.Topology != "personal" && s.Topology != "single" && s.Topology != "split") ||
 		s.Nodes < 1 || s.Nodes > MaxNodes || s.Topology != "split" && s.Nodes != 1 ||

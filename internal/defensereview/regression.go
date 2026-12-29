@@ -53,6 +53,7 @@ type Regression struct {
 	Events    []Decision                `json:"events"`
 	KeyID     string                    `json:"key_id"`
 	Signature string                    `json:"signature,omitempty"`
+	Denial    string                    `json:"denial_event_id,omitempty"`
 }
 
 type Decision struct {
@@ -69,15 +70,16 @@ type Decision struct {
 // FieldObservation is an operator's independently collected, aggregate
 // follow-up. A nil ExtraReviewMinutes is distinct from a measured zero.
 type FieldObservation struct {
-	ReleaseID          string `json:"release_id"`
-	EvidenceSHA256     string `json:"evidence_sha256"`
-	From               int64  `json:"from_unix_ms"`
-	Until              int64  `json:"until_unix_ms"`
-	Planned            int    `json:"planned"`
-	Completed          int    `json:"completed"`
-	Failed             int    `json:"failed"`
-	Unknown            int    `json:"unknown"`
-	ExtraReviewMinutes *int   `json:"extra_review_minutes"`
+	ReleaseID          string         `json:"release_id"`
+	EvidenceSHA256     string         `json:"evidence_sha256"`
+	From               int64          `json:"from_unix_ms"`
+	Until              int64          `json:"until_unix_ms"`
+	Planned            int            `json:"planned"`
+	Completed          int            `json:"completed"`
+	Failed             int            `json:"failed"`
+	Unknown            int            `json:"unknown"`
+	ExtraReviewMinutes *int           `json:"extra_review_minutes"`
+	Window             *MatchedWindow `json:"matched_window,omitempty"`
 }
 
 func (f *FieldObservation) UnmarshalJSON(raw []byte) error {
@@ -158,7 +160,17 @@ func NewRegression(bundle casework.Bundle, selected, candidate, id string, creat
 	if err != nil {
 		return Regression{}, err
 	}
-	r, err := prepareRegression(bundle, selected, candidate, id, creator, defenselab.CatalogVersion)
+	denial := ""
+	if selected == "" {
+		selected = bundle.Snapshot.Case.Anchor
+	}
+	for _, fact := range bundle.Snapshot.Facts {
+		if fact.ID == selected && fact.Decision == "validated_write_denied" && fact.Business != nil && fact.Business.ReplyStatus == 403 {
+			denial = selected
+			break
+		}
+	}
+	r, err := prepareRegression(bundle, selected, candidate, id, creator, defenselab.CatalogVersion, denial)
 	if err != nil {
 		return Regression{}, err
 	}
@@ -166,7 +178,7 @@ func NewRegression(bundle casework.Bundle, selected, candidate, id string, creat
 	return r, err
 }
 
-func prepareRegression(bundle casework.Bundle, selected, candidate, id string, creator Decision, catalogVersion string) (Regression, error) {
+func prepareRegression(bundle casework.Bundle, selected, candidate, id string, creator Decision, catalogVersion, denial string) (Regression, error) {
 	c := bundle.Snapshot.Case
 	if selected == "" {
 		selected = c.Anchor
@@ -178,6 +190,10 @@ func prepareRegression(bundle casework.Bundle, selected, candidate, id string, c
 	}
 	r := Regression{Summary: Summary{ID: id, CaseID: c.ID, CaseRevision: c.Revision, Candidate: candidate, Revision: 1, Status: "pending", Verdict: "unknown", Reasons: []string{}},
 		Version: 1, Rules: rulesVersion, KeyID: bundle.KeyID, Selected: selected, CaseSHA: bundle.Digest, Details: []Run{}, Events: []Decision{creator}}
+	if denial != "" {
+		r.Denial = denial
+		selected = denialStart(bundle, r.Denial)
+	}
 	plan, err := Build(bundle, selected)
 	if err != nil {
 		r.Reasons = append(r.Reasons, "business_history_unavailable")
@@ -195,7 +211,22 @@ func prepareRegression(bundle casework.Bundle, selected, candidate, id string, c
 		r.Catalog = &catalog
 		r.Reasons = append(r.Reasons, plan.Reasons...)
 		if len(r.Reasons) == 0 {
-			r.Controls = retainedControls(h, plan)
+			if r.Denial != "" {
+				step := &plan.Steps[len(plan.Steps)-1]
+				// Keep the complete signed proposal, but execute only the
+				// selected causal pair as historical controls.
+				for _, pair := range step.Controls {
+					if pair.Denied == r.Denial {
+						narrow := plan
+						narrow.Steps = slices.Clone(plan.Steps)
+						narrow.Steps[len(plan.Steps)-1].Inputs = []string{pair.Read, pair.Denied}
+						r.Controls = retainedControls(h, narrow)
+						break
+					}
+				}
+			} else {
+				r.Controls = retainedControls(h, plan)
+			}
 			if r.Controls == nil {
 				r.Reasons = append(r.Reasons, "unsupported_control_scope")
 			}

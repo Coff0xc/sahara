@@ -61,7 +61,7 @@ func testEntry(t *testing.T, p Plan, pin, previous string, slot int, key ed25519
 
 func TestPilotSyntheticRecompute(t *testing.T) {
 	p, pin, obs, review := testPlan(t)
-	approval, _ := sign(Receipt{"sahara-pilot-witness-v1", pin, 0, 0, pin, p.Created}, review)
+	approval, _ := sign(Receipt{"sahara-pilot-witness-v1", pin, 0, 0, pin, p.Created, nil}, review)
 	var records, receipts [Days + 1][]byte
 	for day := 1; day <= Days; day++ {
 		d, err := ReadDay(p, pin, day, nil)
@@ -102,13 +102,16 @@ func TestPilotSyntheticRecompute(t *testing.T) {
 		if day == 1 {
 			n--
 		}
-		receipts[day], _ = sign(Receipt{"sahara-pilot-witness-v1", pin, day, n, head, p.Spec.Start + int64(day)*DaySeconds}, review)
+		receipts[day], _ = sign(Receipt{"sahara-pilot-witness-v1", pin, day, n, head, p.Spec.Start + int64(day)*DaySeconds, nil}, review)
 	}
 	load := func(day int) ([]byte, []byte, error) { return records[day], receipts[day], nil }
 	r, err := Verify(p, pin, approval, load)
 	if err != nil || r.Status != "synthetic" || r.Due != 2880 || r.Captured != 2879 || r.Missing != 1 || r.MaintenanceDown != 1 || r.Unplanned != 2 || r.Unknown != 2 ||
 		r.FreeUnknown != 2 || r.MissingCounters != 2 || r.Refused != 2 || r.Resets != 1 || r.IdentityChanges == 0 || r.ProbeP99 == nil || *r.ProbeP99 != 3 || r.RuntimeAttested || r.EventsReconciled {
 		t.Fatal("incorrect synthetic totals", err, r.Issues)
+	}
+	if len(r.Gaps) != 1 || r.Gaps[0].From != p.Spec.Start+4*900 || r.Gaps[0].Until != p.Spec.Start+5*900 {
+		t.Fatalf("incorrect outage window %+v", r.Gaps)
 	}
 	for _, code := range []string{"not_field_evidence", "downtime_budget", "refusal_budget", "unknown_budget", "counter_reset", "membership_changed", "missing_slots"} {
 		if !slices.Contains(r.Issues, code) {
@@ -153,5 +156,51 @@ func TestPilotBindings(t *testing.T) {
 	s.Maintenance = []Maintenance{{0, 7}, {4, 9}}
 	if _, err := Create(s, "test", 23, p.Profile, obs, p.Reviewer); err == nil {
 		t.Fatal("overlap")
+	}
+}
+
+func TestPilotMeasuredRecoveryAndTenantCoverage(t *testing.T) {
+	p, _, observer, reviewer := testPlan(t)
+	tenants := []Tenant{{p.Spec.Site, Digest([]byte("s1")), Digest([]byte("a1"))}, {strings.Repeat("a", 32), Digest([]byte("s2")), Digest([]byte("a2"))}}
+	p.Spec.Objectives = &Objectives{MinWritesPerSecond: 20, MaxRecoveryMS: 1000, MaxMinutes: 60, MinDrills: 1, Tenants: tenants}
+	tenants[1].Authority = tenants[0].Authority
+	if p.validate() == nil {
+		t.Fatal("shared tenant authority was accepted")
+	}
+	tenants[1].Authority = Digest([]byte("a2"))
+	raw, _ := sign(p, observer)
+	pin := Digest(raw)
+	approval, _ := sign(Receipt{Format: "sahara-pilot-witness-v1", Plan: pin, Head: pin, At: p.Created}, reviewer)
+	zero, one, two := int64(0), int64(1), int64(2)
+	m := Measurements{Plan: pin, Day: 1, Evidence: Digest([]byte("field-day")), Writes: 6000, Seconds: 300, Conflicts: &zero, Minutes: &two, Alerts: &two, Effective: &one,
+		Handoff: "confirmed", Recovery: &Drill{1001, 2, &one, "pass"}, Checks: []BoundaryCheck{{0, 1, 1, &one}}}
+	first, err := ReadDay(p, pin, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seal, _ := sign(Receipt{Format: "sahara-pilot-witness-v1", Plan: pin, Day: 1, Head: first.Head, At: p.Spec.Start + DaySeconds, Metrics: &m}, reviewer)
+	report, err := Verify(p, pin, approval, func(day int) ([]byte, []byte, error) {
+		if day == 1 {
+			return nil, seal, nil
+		}
+		return nil, nil, nil
+	})
+	if err != nil || report.Status != "synthetic" || report.Assessment == nil || report.Assessment.Lost != 1 || report.Assessment.SlowDrills != 1 ||
+		report.Assessment.Pairs != 1 || report.Assessment.Crossed != 1 || report.Assessment.ReleaseApproved {
+		t.Fatal("invalid measured drill", report.Assessment, err)
+	}
+	for _, issue := range []string{"acknowledged_records_lost", "tenant_boundary_violation", "tenant_coverage_incomplete", "recovery_budget", "daily_metrics_missing"} {
+		if !slices.Contains(report.Issues, issue) {
+			t.Fatal("missing issue", issue)
+		}
+	}
+	m.Day = 2
+	if m.valid(p, pin, 1) {
+		t.Fatal("reused day")
+	}
+	m.Day = 1
+	m.Conflicts = nil
+	if m.valid(p, pin, 1) {
+		t.Fatal("unreported conflicts counted as zero")
 	}
 }

@@ -35,10 +35,16 @@ func Prune(ctx context.Context, dir string, now time.Time, days int, prepare fun
 		return out, ErrLedger
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT b.source,s.authorization,b.first_seq,b.through_seq,b.accepted,b.digest
-        FROM batches b JOIN sources s ON s.id=b.source
+	ledger := "SELECT *, '' AS parent FROM batches"
+	filter := ""
+	if hasSupplements(ctx, tx) {
+		ledger += " UNION ALL SELECT source,first_seq,through_seq,through_seq-first_seq+1,digest,accepted_at,parent_digest FROM supplements"
+		filter = " AND (b.parent!='' OR NOT EXISTS (SELECT 1 FROM supplements x WHERE x.source=r.source AND r.sequence BETWEEN x.first_seq AND x.through_seq))"
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT b.source,s.authorization,b.first_seq,b.through_seq,b.accepted,b.digest,b.parent
+        FROM (`+ledger+`) b JOIN sources s ON s.id=b.source
         WHERE julianday(b.accepted_at)<julianday(?) AND EXISTS(
-          SELECT 1 FROM records r WHERE r.source=b.source AND r.sequence BETWEEN b.first_seq AND b.through_seq
+          SELECT 1 FROM records r WHERE r.source=b.source AND r.sequence BETWEEN b.first_seq AND b.through_seq`+filter+`
         ) ORDER BY b.accepted_at,b.source,b.first_seq LIMIT 10`, out.Cutoff.Format(time.RFC3339Nano))
 	if err != nil {
 		return out, ErrLedger
@@ -46,7 +52,7 @@ func Prune(ctx context.Context, dir string, now time.Time, days int, prepare fun
 	var batches []Receipt
 	for rows.Next() {
 		r := Receipt{Version: Version}
-		if rows.Scan(&r.Source, &r.Authorization, &r.First, &r.Through, &r.Accepted, &r.SHA256) != nil {
+		if rows.Scan(&r.Source, &r.Authorization, &r.First, &r.Through, &r.Accepted, &r.SHA256, &r.Parent) != nil {
 			rows.Close()
 			return out, ErrLedger
 		}
@@ -78,12 +84,13 @@ func pruneBatch(ctx context.Context, tx *sql.Tx, r Receipt, now time.Time) error
 	if err != nil || len(b.Events) != r.Accepted || !digestMatches(b, r.SHA256) {
 		return ErrLedger
 	}
+	scope := receiptScope(ctx, tx, "records", r)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO retired_records(source,sequence,id,retired_at)
-        SELECT source,sequence,id,? FROM records WHERE source=? AND sequence BETWEEN ? AND ?`,
+        SELECT source,sequence,id,? FROM records WHERE `+scope,
 		now.UTC().Format(time.RFC3339Nano), r.Source, r.First, r.Through); err != nil {
 		return ErrLedger
 	}
-	result, err := tx.ExecContext(ctx, "DELETE FROM records WHERE source=? AND sequence BETWEEN ? AND ?", r.Source, r.First, r.Through)
+	result, err := tx.ExecContext(ctx, "DELETE FROM records WHERE "+scope, r.Source, r.First, r.Through)
 	if err != nil {
 		return ErrLedger
 	}

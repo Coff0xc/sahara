@@ -86,6 +86,9 @@ func (r Regression) authorize(d Decision) error {
 				(f.ExtraReviewMinutes != nil && (*f.ExtraReviewMinutes < 0 || *f.ExtraReviewMinutes > 10000000)) {
 				return ErrRegressionState
 			}
+			if f.Window != nil && !f.Window.valid(f) {
+				return ErrRegressionState
+			}
 		}
 	}
 	return nil
@@ -163,7 +166,7 @@ func (r Regression) reconstruct(ctx context.Context, bundle casework.Bundle, key
 	if r.Catalog != nil {
 		version = r.Catalog.Version
 	}
-	rebuilt, err := prepareRegression(b, r.Selected, r.Candidate, r.ID, r.Events[0], version)
+	rebuilt, err := prepareRegression(b, r.Selected, r.Candidate, r.ID, r.Events[0], version, r.Denial)
 	if err != nil || rebuilt.InputSHA != r.InputSHA {
 		return Run{}, ErrRegressionIntegrity
 	}

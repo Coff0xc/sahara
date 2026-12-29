@@ -64,6 +64,8 @@ type Report struct {
 	Days               []Daily                `json:"days"`
 	RuntimeAttested    bool                   `json:"runtime_independently_attested"`
 	EventsReconciled   bool                   `json:"events_reconciled"`
+	Gaps               []Gap                  `json:"missing_intervals,omitempty"`
+	Assessment         *Assessment            `json:"assessment,omitempty"`
 }
 
 type Budget struct {
@@ -214,6 +216,9 @@ func Verify(p Plan, pin string, approval []byte, read ReadDayFiles) (Report, err
 		Roles: map[string]*RoleTotals{"control": {}, "http": {}, "ssh": {}}, Issues: []string{}}
 	v := review{previous: map[string]Counter{}}
 	r.Interval = p.Spec.Step
+	if p.Spec.Objectives != nil {
+		r.Assessment = &Assessment{Objectives: *p.Spec.Objectives, Version: p.Version, Schema: p.Schema}
+	}
 	r.Source = "managed_role_status"
 	if p.Spec.Topology == "split" {
 		r.Source = "monitor_health_and_heartbeats"
@@ -231,8 +236,12 @@ func Verify(p Plan, pin string, approval []byte, read ReadDayFiles) (Report, err
 		summary := Daily{Day: day, Captured: len(d.Records), Head: d.Head}
 		ready, down, unknown, maintenance, refused := r.Ready, r.Unplanned, r.Unknown, r.Maintenance, r.Refused
 		if seal != nil {
-			if err := VerifyWitness(p, pin, d, seal); err != nil {
-				return Report{}, err
+			witness, err := authenticated[Receipt](seal, p.Reviewer)
+			if err != nil || !witness.valid(p, pin, d, now) {
+				return Report{}, ErrTrust
+			}
+			if witness.Metrics != nil {
+				r.Assessment.Days = append(r.Assessment.Days, *witness.Metrics)
 			}
 			summary.Witnessed = true
 		} else if now >= p.Spec.Start+int64(day)*DaySeconds {
@@ -258,6 +267,12 @@ func Verify(p Plan, pin string, approval []byte, read ReadDayFiles) (Report, err
 					break
 				}
 				r.Missing++
+				start := p.Spec.Start + int64(slot*p.Spec.Step)
+				if last := len(r.Gaps) - 1; last >= 0 && r.Gaps[last].Until == start {
+					r.Gaps[last].Until += int64(p.Spec.Step)
+				} else {
+					r.Gaps = append(r.Gaps, Gap{start, start + int64(p.Spec.Step)})
+				}
 				summary.Missing++
 				o = Observation{Control: "unknown", Reason: "missing"}
 			}
@@ -320,6 +335,9 @@ func Verify(p Plan, pin string, approval []byte, read ReadDayFiles) (Report, err
 	if p.Spec.Scope != "field" {
 		r.Status = "synthetic"
 		r.issue("not_field_evidence")
+	}
+	if r.Assessment != nil {
+		r.assess()
 	}
 	return r, nil
 }

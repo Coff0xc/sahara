@@ -143,6 +143,14 @@ func projectedCaseState(state string) string {
 	}
 }
 
+func IsControlRead(fact casework.Fact) bool {
+	if fact.Business == nil {
+		return false
+	}
+	op, ok := caseOperation(fact, 0)
+	return ok && op.Action == "read" && op.Outcome == "allowed"
+}
+
 func caseOperation(fact casework.Fact, offset int64) (CaseOperationEvidence, bool) {
 	base := CaseOperationEvidence{OffsetMS: offset, Asset: fact.Business.Asset, Session: fact.Session, Protocol: fact.Protocol, Sequence: fact.Sequence}
 	if fact.Action == job.Preview && fact.Protocol == "ssh" && fact.Business.ReplyStatus == 200 &&

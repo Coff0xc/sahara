@@ -133,12 +133,13 @@ func NewSample(p Plan, pin string, d Day, slot int, o Observation, key ed25519.P
 }
 
 type Receipt struct {
-	Format string `json:"format"`
-	Plan   string `json:"plan_sha256"`
-	Day    int    `json:"day"`
-	Count  int    `json:"count"`
-	Head   string `json:"head"`
-	At     int64  `json:"reviewed_utc"`
+	Format  string        `json:"format"`
+	Plan    string        `json:"plan_sha256"`
+	Day     int           `json:"day"`
+	Count   int           `json:"count"`
+	Head    string        `json:"head"`
+	At      int64         `json:"reviewed_utc"`
+	Metrics *Measurements `json:"measurements,omitempty"`
 }
 
 func (r Receipt) valid(p Plan, pin string, d Day, now int64) bool {
@@ -146,17 +147,28 @@ func (r Receipt) valid(p Plan, pin string, d Day, now int64) bool {
 		return false
 	}
 	if r.Day == 0 {
-		return r.Count == 0 && r.Head == pin && (r.At < p.Spec.Start || p.Spec.Scope == "synthetic" && r.At < p.Spec.Start+DaySeconds)
+		return r.Metrics == nil && r.Count == 0 && r.Head == pin && (r.At < p.Spec.Start || p.Spec.Scope == "synthetic" && r.At < p.Spec.Start+DaySeconds)
+	}
+	if r.Metrics != nil && !r.Metrics.valid(p, pin, r.Day) {
+		return false
 	}
 	end := p.Spec.Start + int64(r.Day)*DaySeconds
 	return r.Head == d.Head && r.Count == len(d.Records) && r.At >= end && r.At < end+DaySeconds
 }
 
 func Witness(p Plan, pin string, d Day, key ed25519.PrivateKey) ([]byte, error) {
+	return WitnessWithMetrics(p, pin, d, key, nil)
+}
+
+func WitnessWithMetrics(p Plan, pin string, d Day, key ed25519.PrivateKey, metrics *Measurements) ([]byte, error) {
 	if len(key) != ed25519.PrivateKeySize || !key.Public().(ed25519.PublicKey).Equal(p.Reviewer) {
 		return nil, ErrTrust
 	}
 	r := Receipt{Format: "sahara-pilot-witness-v1", Plan: pin, Day: d.Number, Count: len(d.Records), Head: d.Head, At: time.Now().Unix()}
+	r.Metrics = metrics
+	if metrics != nil && !metrics.valid(p, pin, d.Number) {
+		return nil, ErrPolicy
+	}
 	if d.Number == 0 {
 		r.Head = pin
 	}

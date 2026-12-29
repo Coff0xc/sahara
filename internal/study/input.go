@@ -89,7 +89,7 @@ func decode[T any](raw []byte) (result T, err error) {
 // Scenario names are map keys and are checked separately by AssessCutover.
 func validateEvidenceFields(record any, raw []byte) error {
 	switch record.(type) {
-	case AnalystResult, Observation, RecoveryEvidence, Label, Prediction, Report, CutoverPolicy,
+	case EnterpriseStudyBudget, Walkthrough, AnalystResult, Observation, RecoveryEvidence, Label, Prediction, Report, CutoverPolicy,
 		AttemptPlan, BenchmarkAttempt, BenchmarkCatalog:
 	default:
 		return nil
@@ -99,6 +99,16 @@ func validateEvidenceFields(record any, raw []byte) error {
 		return err
 	}
 	switch record.(type) {
+	case EnterpriseStudyBudget:
+		var cells map[string]json.RawMessage
+		if json.Unmarshal(fields["cells"], &cells) != nil {
+			return errors.New("invalid exposure cells")
+		}
+		for _, raw := range cells {
+			if _, err := evidenceObject(raw); err != nil {
+				return err
+			}
+		}
 	case BenchmarkCatalog:
 		return validateBenchmarkFields(fields)
 	case Report:

@@ -91,6 +91,72 @@ func TestRejectUnapprovedAndRawExport(t *testing.T) {
 	}
 }
 
+func TestSupplementReceiptAndSeparateRetention(t *testing.T) {
+	ctx := t.Context()
+	dir := filepath.Join(t.TempDir(), "ledger")
+	source, auth := "a1000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000002"
+	now := time.Now().UTC()
+	e := Event{ID: "a1000000-0000-4000-8000-000000000003", Sequence: 1, Observed: now, Protocol: "http", Outcome: "success"}
+	b := Batch{Version, source, auth, 1, 3, []Event{e}}
+	raw, _ := json.Marshal(b)
+	parent, err := Import(ctx, dir, source, auth, bytes.NewReader(raw), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.First, b.Through = 2, 2
+	b.Events[0].Sequence = 2
+	add := func() (Receipt, error) {
+		data, _ := json.Marshal(b)
+		return Supplement(ctx, dir, source, auth, bytes.NewReader(data), now.AddDate(0, 0, 5), false)
+	}
+	if _, err := add(); err != ErrConflict {
+		t.Fatal("duplicate identity", err)
+	}
+	b.Events[0].ID = "a1000000-0000-4000-8000-000000000004"
+	fill, err := add()
+	if err != nil || fill.Parent != parent.SHA256 {
+		t.Fatal(err, fill)
+	}
+	result, err := Prune(ctx, dir, now.AddDate(0, 0, 8), 7, nil)
+	if err != nil || result.Records != 1 {
+		t.Fatal(err, result)
+	}
+	if ref, err := Lookup(ctx, dir, source, e.ID); err != nil || ref.Receipt.SHA256 != parent.SHA256 || ref.Observation != nil {
+		t.Fatal("old parent", err, ref)
+	}
+	if ref, err := Lookup(ctx, dir, source, b.Events[0].ID); err != nil || ref.Receipt.SHA256 != fill.SHA256 || ref.Observation == nil {
+		t.Fatal("fresh fill", err, ref)
+	}
+	page, err := Sources(ctx, dir, "", 2)
+	if err != nil || page.Items[0].Accepted != 2 || page.Items[0].Pruned != 1 || page.Items[0].Missing != 1 {
+		t.Fatal(page, err)
+	}
+	status, err := Status(ctx, dir)
+	if err != nil || status.Sources[0].Missing != 1 || len(status.Receipts) != 2 || status.Receipts[0].Missing != 2 {
+		t.Fatal(err, status)
+	}
+	if r, err := Import(ctx, dir, source, auth, bytes.NewReader(raw), now); err != nil || !r.Replay || r.SHA256 != parent.SHA256 {
+		t.Fatal("original replay", err, r)
+	}
+	if _, err := Prune(ctx, dir, now.AddDate(0, 0, 15), 7, nil); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := add(); err != nil || !r.Replay || r.Pruned != 1 {
+		t.Fatal("retired replay", err, r)
+	}
+	db, err := open(ctx, dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := VerifySnapshot(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE supplements SET parent_digest=digest"); err != nil || VerifySnapshot(ctx, db) == nil {
+		t.Fatal("unbound supplement", err)
+	}
+}
+
 func TestRetentionPreservesReferencesAndOldLedger(t *testing.T) {
 	ctx := t.Context()
 	dir := filepath.Join(t.TempDir(), "ledger")
