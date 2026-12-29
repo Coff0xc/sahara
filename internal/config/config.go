@@ -286,7 +286,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 	ints := map[string]*int{
 		"TRAP_MAX_NODES": &value.MaxNodes, "TRAP_RETENTION_DAYS": &value.RetentionDays,
 		"TRAP_EVIDENCE_ADMISSION_DAYS": &value.EvidenceAdmissionDays,
-		"TRAP_MAX_EVENTS": &value.MaxEvents, "TRAP_SPOOL_LIMIT": &value.SpoolLimit,
+		"TRAP_MAX_EVENTS":              &value.MaxEvents, "TRAP_SPOOL_LIMIT": &value.SpoolLimit,
 		"TRAP_SSH_LIFECYCLE_MAX_EVENTS":          &value.SSHLifecycleMaxEvents,
 		"TRAP_SSH_LIFECYCLE_MAX_EVENTS_PER_NODE": &value.SSHLifecycleMaxEventsPerNode,
 		"TRAP_NOTIFICATION_PER_MINUTE":           &value.NotificationPerMinute,
