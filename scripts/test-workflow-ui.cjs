@@ -314,8 +314,8 @@ async function investigationCasePrivacy(browser, url) {
     await page.route(`**/api/v1/cases/${caseID}`, async route => {
       await pendingCase.promise;
       return route.fulfill({json: {
-        case: {case_id: caseID, revision: 1},
-        facts: [{event_id: anchor, protocol: 'mcp', stages: ['receipt']}], reviews: [],
+        case: {case_id: caseID, anchor_event_id: anchor, revision: 1},
+        facts: [{event_id: anchor, session_id: 'receipt', sequence: 1, action: 'receipt', protocol: 'mcp', stages: ['receipt']}], reviews: [],
         verified_handoffs: [], gaps: [{code: 'handoff_origin_missing', event_id: anchor}],
         reviewed_related_facts: [], shadow_findings: [{result: 'insufficient_evidence', version: 'case-shadow-v1'}],
       }});
@@ -337,7 +337,7 @@ async function investigationCasePrivacy(browser, url) {
     await loaded;
     await page.getByText('案件修订 1').waitFor();
     await panel.getByText('证据缺口 · 1').click();
-    await panel.getByText('交接起点不可用', {exact: false}).waitFor();
+    await panel.getByText(`交接起点不可用 · ${anchor}`, {exact: true}).waitFor();
     assert.equal(await panel.evaluate(element => element.scrollWidth <= element.clientWidth), true);
     await page.locator('#workflow-language').selectOption('en');
     await panel.getByRole('heading', {name: 'Investigation case'}).waitFor();
@@ -358,10 +358,17 @@ async function investigationCasePrivacy(browser, url) {
     const request = page.waitForRequest(`**/api/v1/cases/${caseID}/export`);
     await panel.getByRole('button', {name: 'Download signed case'}).click();
     await request;
+    const exportPath = `/api/v1/cases/${caseID}/export`;
+    const exportSettled = Promise.race([
+      page.waitForEvent('requestfinished', {predicate: req => new URL(req.url()).pathname === exportPath}),
+      page.waitForEvent('requestfailed', {predicate: req => new URL(req.url()).pathname === exportPath}),
+    ]);
+    // Legacy administrator logout reloads the page and can cancel the
+    // in-flight request. Either terminal state must leave no download.
     await page.locator('#logout').click();
-    const responded = page.waitForResponse(`**/api/v1/cases/${caseID}/export`);
     pendingExport.release();
-    await responded;
+    await exportSettled;
+    await waitFor(page, '#login-form');
     await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
     assert.equal(await panel.locator('#case-content').textContent(), '');
     assert.equal(downloaded, false, 'logged-out UI downloaded a late signed case');
