@@ -105,6 +105,9 @@ def test_role_check_requires_exact_dedicated_ingress_address():
     roles = load_deploy_script("check-role-isolation")
     network = {"ipam": {"config": [{"subnet": "172.30.83.0/24"}]}}
     ingress = {"networks": {"ingestion": {"ipv4_address": "172.30.83.2"}}}
-    assert roles.hub_peer_matches_ingress(network, ingress, "172.30.83.2")
+    control = {"networks": {"ingestion": {"ipv4_address": "172.30.83.3"}}}
+    assert roles.hub_peer_matches_ingress(network, ingress, "172.30.83.2", control)
+    assert not roles.hub_peer_matches_ingress(network, ingress, "172.30.83.2", ingress)
+    assert not roles.hub_peer_matches_ingress(network, ingress, "172.30.83.2", {})
     for candidate in ("172.30.83.0/24", "172.30.83.1", "invalid", None):
-        assert not roles.hub_peer_matches_ingress(network, ingress, candidate)
+        assert not roles.hub_peer_matches_ingress(network, ingress, candidate, control)

@@ -173,4 +173,4 @@ sahara serve aidecoy 不经通用 serve role 和统一配置 loader；它使用 
 
 通过可信代理转发的管理员请求仅在实际 TLS 或可信的 `X-Forwarded-Proto: https` 下满足安全传输校验。探针本地健康及本地模型入口仍要求直接回环。按部署边界限制中心和探针的直接监听端口，避免外部调用绕过代理层。
 
-内置单机 Compose 为仅回环发布的中心和 PublicAI 配置宿主桥接网关 `172.30.80.1`，不会改变公网直连探针的默认信任。分离中心 Compose 使用独立 ingestion 网络和固定入口 IP `172.30.83.2`，强制入口提供完整转发头。若网段冲突，同时设置 `TRAP_HUB_INGRESS_SUBNET` 与 `TRAP_HUB_INGRESS_PROXY_IP`，并通过角色隔离检查。已有动态 ingestion 网络升级时，先停机并完成经过验证的数据库备份，保留数据卷，按新的网络定义重建网络后再启动，禁止把整个 Docker 网段列为可信代理。
+内置单机 Compose 为仅回环发布的中心和 PublicAI 配置宿主桥接网关 `172.30.80.1`，不会改变公网直连探针的默认信任。分离中心 Compose 使用独立 ingestion 网络和固定入口 IP `172.30.83.2`、固定中心 IP `172.30.83.3`，强制入口提供完整转发头。若网段冲突，同时设置 `TRAP_HUB_INGRESS_SUBNET`、`TRAP_HUB_INGRESS_PROXY_IP` 与 `TRAP_HUB_CONTROL_IP`，并通过角色隔离检查。已有动态 ingestion 网络升级时，先停机并完成经过验证的数据库备份，保留数据卷，按新的网络定义重建网络后再启动，禁止把整个 Docker 网段列为可信代理。

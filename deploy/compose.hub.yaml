@@ -14,7 +14,10 @@ services:
       TRAP_REQUIRED_PROXY_CIDRS: ${TRAP_HUB_INGRESS_PROXY_IP:-172.30.83.2}
     ports: ["127.0.0.1:${TRAP_ADMIN_PORT:-9000}:9000"]
     volumes: [hub-data:/data, control-recovery:/recovery]
-    networks: [ingestion, model-egress]
+    networks:
+      ingestion:
+        ipv4_address: ${TRAP_HUB_CONTROL_IP:-172.30.83.3}
+      model-egress: {}
     dns: [127.0.0.1]
     dns_search: ["."]
     restart: unless-stopped
