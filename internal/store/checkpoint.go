@@ -211,10 +211,14 @@ func (c *checkpointWorker) background(ctx context.Context, db checkpointDB, volu
 }
 
 func (s *Store) checkpointTail(ctx context.Context, volume *checkpointVolume) {
-	r := s.replica
-	c := r.checkpoint
 	budget, cancel := context.WithTimeout(ctx, checkpointTailBudget)
 	defer cancel()
+	s.checkpointTailWithinBudget(budget, volume)
+}
+
+func (s *Store) checkpointTailWithinBudget(budget context.Context, volume *checkpointVolume) {
+	r := s.replica
+	c := r.checkpoint
 	defer func() {
 		if budgetExpired(budget) {
 			volume.tailTimeouts.Add(1)

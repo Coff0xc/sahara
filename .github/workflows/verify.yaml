@@ -6,7 +6,9 @@ permissions:
 jobs:
   go:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Race instrumentation and the complete recovery/browser rehearsal
+    # can exceed the former job budget on hosted runners.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -35,14 +37,20 @@ jobs:
               return 0
             fi
             printf 'Go %s suite failed\n' "$suite"
+            jq -rs '
+              . as $events |
+              [$events[] | select(.Action == "fail" and .Test != null) | [.Package, .Test]] as $failed |
+              $events[] | select(.Output != null) as $event |
+              select(any($failed[]; .[0] == $event.Package and .[1] == $event.Test)) | .Output
+            ' "$report"
             jq -r 'select(.Output != null) | .Output' "$report" | tail -220
             jq -r --arg suite "$suite" 'select(.Action == "fail" and has("Package")) |
               (.Test // "package") as $test | "::error title=Go " + $suite + " failure::" + .Package + " " +
               ($test | gsub("[\r\n]"; " "))' "$report"
             return 1
           }
-          run_suite unit
-          run_suite race -race
+          run_suite unit -count=1 -timeout=20m
+          run_suite race -count=1 -race -timeout=30m
           go vet ./...
       - name: Capacity and disconnected replay smoke
         run: |
