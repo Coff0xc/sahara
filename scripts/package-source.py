@@ -84,7 +84,22 @@ PUBLIC_EXAMPLES = {
     "docs/status-template-v2/packing-line.example.json", "docs/status-template-v2/print-queue.example.json",
     "docs/status-template-v2/schema.json", "docs/status-template-v2/editor.html",
 }
-REVIEWED_MEDIA = {
+CONSOLE_FILES = {
+    "internal/control/web/mark.svg", "internal/control/web/sahara.jpg",
+    *(f"internal/control/web/skills/{skill}/SKILL.md" for skill in (
+        "advisory-review", "alert-review", "audit-review", "automatic-review",
+        "case-queue", "delivery-review", "event-search", "node-policy", "node-status",
+        "operations-report", "session-review", "site-health", "source-containment",
+        "source-correlation", "swarm-plan", "swarm-rollback", "swarm-status", "swarm-withdraw",
+    )),
+    "docs/AOF-Tracker-LICENSE.txt", "docs/ThreatDefence-LICENSE.txt",
+}
+SHOWCASE_FILES = {
+    "docs/showcase/sahara-tour.mp4",
+    *(f"docs/showcase/{view}-{lang}.png" for view in ("overview", "swarm") for lang in ("en", "zh")),
+    *(f"docs/showcase/architecture-{lang}.svg" for lang in ("en", "zh")),
+}
+REVIEWED_MEDIA = SHOWCASE_FILES | {
     "docs/agent-pilot/Sahara-Agent-Implementation.zh-CN.pdf", "docs/agent-pilot/Sahara-Agent-Review.zh-CN.pdf",
     "docs/agent-pilot/sahara-investigation.png", "docs/agent-pilot/sahara-jobs-investigation.png",
     "docs/agent-pilot/sahara-jobs-workbench.png", "docs/agent-pilot/sahara-protocol-chain-evidence.png",
@@ -156,7 +171,7 @@ def reviewed_source(path: PurePosixPath) -> bool:
                             "deploy-acceptance-out", "sahara-local", "out"} for part in path.parts
     ):
         return False
-    if name in ROOT_FILES or name in REQUIRED_RELEASE_FILES or study_source(path):
+    if name in ROOT_FILES or name in REQUIRED_RELEASE_FILES or name in CONSOLE_FILES or study_source(path):
         return True
     top = path.parts[0]
     if top == "docs":
