@@ -106,13 +106,13 @@ def credential_boundary(line: str, spans: list[tuple[int, int]]) -> int | None:
             end = match.end()
             break
     for pattern in (BEARER, LONG_PASSWORD):
-        match = pattern.search(line)
-        if match and (end is None or match.end() < end):
-            end = match.end()
+        value_match = pattern.search(line)
+        if value_match and (end is None or value_match.end() < end):
+            end = value_match.end()
     if MYSQL.search(line):
-        match = SHORT_PASSWORD.search(line)
-        if match and (end is None or match.end(1) < end):
-            end = match.end(1)
+        short_match = SHORT_PASSWORD.search(line)
+        if short_match and (end is None or short_match.end(1) < end):
+            end = short_match.end(1)
     return end
 
 
