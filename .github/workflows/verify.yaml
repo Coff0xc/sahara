@@ -204,6 +204,33 @@ jobs:
           python deploy/check-production.py --self-test
           python -m compileall -q scripts deploy .github/scripts
           bash -n deploy/bootstrap-host.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage.out
+          if-no-files-found: error
+
+  deployment-acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install uv==0.12.5
+      - run: uv sync --locked --extra dev
+      - name: Build Linux acceptance binary
+        run: |
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/sahara-linux-amd64 ./cmd/sahara
       - name: Generate synthetic v2.4 Compose fixtures
         run: |
           python .github/scripts/prepare-v24-ci.py --binary dist/sahara-linux-amd64 --output "$RUNNER_TEMP/sahara-v24"
@@ -272,11 +299,6 @@ jobs:
           export BROWSER_DEPLOYMENT="$(find artifacts -name result.json -print -quit)"
           test -s "$BROWSER_DEPLOYMENT"
           uv run --locked --extra dev pytest tests/test_capture_completion.py tests/test_ui.py -s
-      - uses: actions/upload-artifact@v7
-        with:
-          name: coverage
-          path: coverage.out
-          if-no-files-found: error
 
   browser-ui:
     runs-on: ubuntu-24.04
