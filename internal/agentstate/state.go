@@ -18,7 +18,8 @@ import (
 	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
@@ -98,11 +99,39 @@ PRAGMA user_version=1;`
 
 func (value *Store) Close() error { return value.DB.Close() }
 
+// beginTx retries only acquisition of the immediate transaction. No operation
+// or commit is repeated, so an interrupted or ambiguous write cannot be applied
+// twice. The existing SQLite busy timeout handles ordinary contention; a
+// bounded retry gives a waiting store another chance after a busy timeout.
+func (value *Store) beginTx(ctx context.Context) (*sql.Tx, error) {
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		tx, err := value.DB.BeginTx(ctx, nil)
+		if err == nil {
+			return tx, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var busy *sqlite.Error
+		if !errors.As(err, &busy) || busy.Code()&0xff != sqlite3.SQLITE_BUSY || !time.Now().Before(deadline) {
+			return nil, err
+		}
+		timer := time.NewTimer(25 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
 func (value *Store) Get(ctx context.Context, scope, token, name string) (Object, error) {
 	if err := validateScopeName(scope, name); err != nil {
 		return Object{}, err
 	}
-	tx, err := value.DB.BeginTx(ctx, nil)
+	tx, err := value.beginTx(ctx)
 	if err != nil {
 		return Object{}, err
 	}
@@ -154,7 +183,7 @@ func (value *Store) Put(ctx context.Context, scope, token, name, mediaType strin
 	if len(content) == 0 || len(content) > MaxObjectBytes {
 		return Object{}, false, errors.New("agent object size is outside the supported range")
 	}
-	tx, err := value.DB.BeginTx(ctx, nil)
+	tx, err := value.beginTx(ctx)
 	if err != nil {
 		return Object{}, false, err
 	}
@@ -233,7 +262,7 @@ func (value *Store) Delete(ctx context.Context, scope, token, name string) error
 	if err := validateScopeName(scope, name); err != nil {
 		return err
 	}
-	tx, err := value.DB.BeginTx(ctx, nil)
+	tx, err := value.beginTx(ctx)
 	if err != nil {
 		return err
 	}
@@ -259,7 +288,7 @@ func (value *Store) List(ctx context.Context, scope, token string) ([]Object, er
 	if !validScope(scope) {
 		return nil, errors.New("invalid agent state scope")
 	}
-	tx, err := value.DB.BeginTx(ctx, nil)
+	tx, err := value.beginTx(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +339,7 @@ func pruneTx(ctx context.Context, tx *sql.Tx, now float64) (int64, error) {
 }
 
 func (value *Store) Prune(ctx context.Context) (int64, error) {
-	tx, err := value.DB.BeginTx(ctx, nil)
+	tx, err := value.beginTx(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -390,7 +419,7 @@ func (value *Store) CreateExecution(ctx context.Context, scope string) (string, 
 	}
 	token := hex.EncodeToString(raw)
 	digest := sha256.Sum256([]byte(token))
-	tx, err := value.DB.BeginTx(ctx, nil)
+	tx, err := value.beginTx(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -444,7 +473,7 @@ func (value *Store) authorizeTx(ctx context.Context, tx *sql.Tx, scope, token st
 }
 
 func (value *Store) DropExecution(ctx context.Context, scope, token string) error {
-	tx, err := value.DB.BeginTx(ctx, nil)
+	tx, err := value.beginTx(ctx)
 	if err != nil {
 		return err
 	}
