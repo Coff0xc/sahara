@@ -41,7 +41,9 @@ go run ./eval/agent-lab -workbench
 2. Check **Overview**, then open **Sessions**. Compare the HTTP and SSH jobs. Open **Task timeline** to inspect the order of events and the denied submissions.
 3. Press **Ctrl+C** to stop. The lab cleans up its temporary state on exit and stops automatically after 15 minutes.
 
-For a persistent site, [build the CLI and run the local setup wizard](docs/operations-reference.md#quick-start). This tree reports **2.14.0-dev · schema 23**. Before opening a schema 22 site, stop it, check its backup and [upgrade into a new directory](docs/site-upgrade.zh-CN.md).
+**Current development build · 2.14.0-dev · schema 23**
+
+For a persistent site, [build the CLI and run the local setup wizard](docs/operations-reference.md#quick-start). Before opening a schema 22 site, stop it, check its backup and [upgrade into a new directory](docs/site-upgrade.zh-CN.md).
 
 ## Build a swarm
 

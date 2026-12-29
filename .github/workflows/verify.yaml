@@ -318,7 +318,12 @@ jobs:
         run: ./scripts/test-windows.ps1
       - name: Test all packages on macOS
         if: runner.os == 'macOS'
-        run: go test -count=1 -timeout=20m ./...
+        run: |
+          set -euo pipefail
+          # macOS exposes /var as an alias of /private/var. Use a private,
+          # canonical temporary directory for tests of strict local paths.
+          export TMPDIR="$(python3 -c 'import os, tempfile; print(tempfile.mkdtemp(prefix="sahara-go-test-", dir=os.path.realpath(os.environ["RUNNER_TEMP"])))')"
+          go test -count=1 -timeout=20m ./...
 
   release-rehearsal:
     runs-on: ubuntu-24.04
