@@ -333,10 +333,15 @@ func TestFleetNodeRejectUnsafeInputs(t *testing.T) {
 	testFleetCLI(t, false, "keygen", "--key", filepath.Join(f.root, "extra.key"))
 	testFleetCLI(t, false, append([]string{"serve", "agent"}, f.common...)...)
 	testFleetCLI(t, false, append([]string{"serve", "sensor", "--host", "0.0.0.0"}, f.common...)...)
-	if _, err := openFleetDevice(f.root, f.identity, time.Now().Add(-2*time.Second)); err == nil {
-		t.Fatal("backdated installation")
+	if r.Installed <= 0 || r.CAExpires <= r.Installed {
+		t.Fatal("invalid installation or CA timestamps")
 	}
-	if _, err := openFleetDevice(f.root, f.identity, time.Now().Add(49*time.Hour)); !errors.Is(err, fleet.ErrCA) {
+	// Derive the boundaries from the accepted receipt rather than the wall
+	// clock: the preceding CLI checks can take several seconds on slow runners.
+	if _, err := openFleetDevice(f.root, f.identity, time.Unix(r.Installed-1, 0)); !errors.Is(err, errFleetAuth) {
+		t.Fatal("backdated installation", err)
+	}
+	if _, err := openFleetDevice(f.root, f.identity, time.Unix(r.CAExpires+1, 0)); !errors.Is(err, fleet.ErrCA) {
 		t.Fatal("stale CA", err)
 	}
 	l, err := net.Listen("tcp4", r.HTTP)
