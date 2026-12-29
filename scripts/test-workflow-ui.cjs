@@ -5,14 +5,13 @@ const path = require('node:path');
 const {chromium} = require('playwright');
 
 const root = path.join(__dirname, '../internal/control/web');
-const assets = {
-  '/': ['index.html', 'text/html'],
-  '/assets/app.js': ['app.js', 'text/javascript'],
-  '/assets/aidecoy.js': ['aidecoy.js', 'text/javascript'],
-  '/assets/cases.js': ['cases.js', 'text/javascript'],
-  '/assets/workflow-timeline.js': ['workflow-timeline.js', 'text/javascript'],
-  '/assets/style.css': ['style.css', 'text/css'],
-};
+// Serve the same local static resources as the shipped management UI.
+const staticTypes = {'.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml'};
+const assets = new Map([['/', ['index.html', 'text/html']]]);
+for (const entry of fs.readdirSync(root, {withFileTypes: true})) {
+  const type = staticTypes[path.extname(entry.name)];
+  if (entry.isFile() && type) assets.set('/assets/' + entry.name, [entry.name, type]);
+}
 const now = 1780585200;
 const token = 'a'.repeat(48);
 const event = (event_id, session_id, protocol, stages, offset) => ({
@@ -44,7 +43,7 @@ function fixture() {
   const hooks = {wait: null, deny: false, sourceReads: 0, overviewThrottle: 0, overviewRequests: 0};
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
-    const file = assets[url.pathname];
+    const file = assets.get(url.pathname);
     if (file) {
       response.writeHead(200, {'Content-Type': file[1]});
       response.end(fs.readFileSync(path.join(root, file[0])));
@@ -125,7 +124,10 @@ async function setup(browser, url, options, omitTimeline = false) {
   await page.locator('#login-form button').click();
   await waitFor(page, '.nav-button[data-tab="workflow"]');
   assert.deepEqual(await page.locator('.nav-button').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
-    ['overview', 'alerts', 'sessions', 'workflow', 'aidecoy', 'nodes', 'scenarios', 'operations', 'policy', 'sources', 'agents', 'audit']);
+    ['overview', 'alerts', 'event-search', 'aidecoy', 'external-observations', 'case-queue',
+      'sessions', 'workflow', 'evidence-access', 'swarm', 'automation', 'scenarios', 'operations',
+      'defense', 'ai-trials', 'nodes', 'agents', 'policy', 'sources', 'ops-report',
+      'queue-review', 'audit', 'operators', 'approvals']);
   return page;
 }
 

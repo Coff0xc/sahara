@@ -6,6 +6,11 @@ const vm = require('node:vm');
 const test = require('node:test');
 
 const source = fs.readFileSync(path.join(__dirname, '../internal/control/web/aidecoy.js'), 'utf8');
+const app = fs.readFileSync(path.join(__dirname, '../internal/control/web/app.js'), 'utf8');
+const taskStart = app.indexOf('const pendingTasks = new WeakMap();');
+const taskEnd = app.indexOf('async function api(', taskStart);
+assert.ok(taskStart >= 0 && taskEnd > taskStart, 'shared task handlers are missing');
+const taskHandlers = app.slice(taskStart, taskEnd);
 function deferred() {
   let resolve, reject;
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -13,17 +18,19 @@ function deferred() {
 }
 function fixture() {
   class Element {
-    constructor() { this.children = []; this.textContent = ''; this.hidden = false; this.listeners = new Map(); this.dataset = {}; }
+    constructor() { this.children = []; this.textContent = ''; this.hidden = false; this.listeners = new Map(); this.attributes = new Map(); this.dataset = {}; }
     append(...items) { this.children.push(...items); }
     replaceChildren(...items) { this.children = items; }
-    setAttribute() {}
+    setAttribute(name, value) { this.attributes.set(name, value); }
+    getAttribute(name) { return this.attributes.get(name); }
+    removeAttribute(name) { this.attributes.delete(name); }
     before() {}
     addEventListener(type, handler) { const list = this.listeners.get(type) || []; list.push(handler); this.listeners.set(type, list); }
-    dispatch(type) { for (const handler of this.listeners.get(type) || []) handler(); }
+    dispatch(type) { return Promise.all((this.listeners.get(type) || []).map(handler => handler({currentTarget: this}))); }
   }
   const nav = [new Element(), new Element()];
   nav[0].dataset.tab = 'aidecoy'; nav[1].dataset.tab = 'overview';
-  const elements = {refresh: new Element(), logout: new Element()};
+  const elements = {refresh: new Element(), logout: new Element(), 'task-line': new Element()};
   const document = new Element(); document.hidden = false;
   document.querySelector = selector => selector.includes('data-tab') ? nav[0] : new Element();
   document.querySelectorAll = () => nav;
@@ -35,6 +42,7 @@ function fixture() {
     actionButton: (_text, callback) => { const button = new Element(); button.callback = callback; return button; },
     json: async () => { throw Error('unexpected request'); },
   });
+  vm.runInContext(taskHandlers, context);
   vm.runInContext(source, context);
   const evaluate = code => vm.runInContext(code, context);
   const overview = {configured: true, stats: {events: 1, capacity: 100, remaining: 99}, items: [{event_id: 'test-event', placement_id: 'test-placement', credential_id: 'test-credential', operation: 'inference_requested', outcome: 'accepted', occurred_at: '2026-01-01T00:00:00Z', message_count: 1, tool_count: 0, tool_call_count: 0}]};
@@ -65,6 +73,25 @@ test('refresh immediately clears evidence even when the refresh fails', async ()
   const refresh = f.evaluate('loadAIDecoy()');
   try { f.clear(); } finally { pending.reject(Error('offline')); await assert.rejects(refresh); }
   f.clear();
+});
+
+test('toolbar refresh clears evidence while the shared task handler is busy', async () => {
+  const f = fixture(); await f.load();
+  f.context.json = async () => ({peer_ip: '192.0.2.1', excerpt: 'private-one'});
+  await f.reveal();
+  const pending = deferred(); f.context.json = () => pending.promise;
+  const refresh = f.elements.refresh.dispatch('click');
+  try {
+    f.clear();
+    assert.equal(f.elements.refresh.getAttribute('aria-busy'), 'true');
+    assert.equal(f.elements['task-line'].getAttribute('aria-busy'), 'true');
+  } finally {
+    pending.reject(Error('offline'));
+    await refresh;
+  }
+  f.clear();
+  assert.equal(f.elements.refresh.getAttribute('aria-busy'), undefined);
+  assert.equal(f.elements['task-line'].getAttribute('aria-busy'), undefined);
 });
 
 test('opening another event clears old evidence before failure', async () => {
