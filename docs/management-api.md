@@ -47,6 +47,7 @@
 | GET /api/v1/sessions | 会话摘要。limit 默认 50，范围 1–200；offset 默认 0，范围 0–10000。可用 `classification`（`unknown`、`automation` 或 `suspected_agent`）、`node_id`、`source_filter`（`all`、`exclude` 或 `only`）筛选；来源过滤在分页前执行。 |
 | GET /api/v1/sessions/{session_id} | 单会话/事件页；after 序号游标默认 0，允许 0–1,000,000,000。 |
 | GET /api/v1/sessions/{session_id}/analysis | 规则型调查结果与依据，不直接返回解密证据，不确认 AI 身份。 |
+| POST /api/v1/sessions/{session_id}/workflow-replay | 对留存任务进行[时点回看和排除证据复算](#workflow-replay)，沿用会话分析权限。 |
 | POST /api/v1/sessions/{session_id}/source-identity | 兼容管理员令牌须允许旧取证路径，具名证据员须获得对应会话的取证授权。审计后解密最多八个代表来源地址，并绑定节点、sensor、protocol、event、序号和时间；完整性校验失败整体返回 503 evidence_integrity_failed。 |
 | POST /api/v1/sessions/{session_id}/source-identity?context=offline | [离线来源查询](offline-source-context.zh-CN.md)沿用同一会话的证据读取权限与审计要求。启用时正文只接受代表事件 `event_id`，仅核对该会话当前唯一可确认来源。 |
 | POST /api/v1/sessions/{session_id}/evidence?after=N | 具名证据员按对象审批，或使用获准的旧取证路径，按序号游标获取受控原始证据；审计解密读取。响应按敏感取证材料保护。 |
@@ -195,6 +196,20 @@ v2.12.0 开发版在会话分析、调查包、事件导出和告警列表中提
 `GET /api/v1/sessions/{id}/analysis` provides retained task events, event and session identifiers, sensor identity, permission-risk rule version and scenario version where available. A verified edge requires retained issuance and redemption records. A shared-source session appears as a weak association and never supplies an upstream event. The signed investigation report preserves this provenance and rule version. The workspace downloads the original signed response only while the originating view remains active. Verify the report with `sahara verify-report` and the original center audit configuration.
 
 The current development tree uses schema 23 for case assignments, assignment history and evidence access requests. It reconciles two earlier schema 19 layouts and retains event-level credential links, workflow summary revisions, signed cases and optional control replica pairing. Schema 17 introduces the retained ECS sequence and schema 18 adds notification grouping, rate accounting and delivery measurements. The historical schema 15 rollback rehearsal is recorded in the [recovery guide](recovery-operations.md). For the current build, observe the verified export's applicability and rehearse the intended rollback after quiescing all writers. The v2.14 milestone introduced schema 16 and retained risk-assessment coverage under `overview.coverage`. The v2.13 development build advances the database to schema 15 for immutable workflow releases. Use the matching version to open an upgraded database. Scenario rollback changes the assigned revision and is separate from database restore.
+
+### Workflow replay
+
+`POST /api/v1/sessions/{session_id}/workflow-replay` reads the same authorized task projection as session analysis. No original evidence, source addresses or client-supplied events are needed. Send a JSON object with these fields.
+
+| Field | Meaning |
+| --- | --- |
+| `snapshot` | Copy `workflow_snapshot` from GET analysis. This detects changed inputs and grants no access. |
+| `task` | Zero-based index in `workflow_tasks`, default 0. |
+| `through` | Numeric Unix seconds copied exactly from an event's `received_at` or a handoff's `revoked_at`. Includes ties. |
+| `exclude` | Optional list of up to 2,048 distinct event IDs from that task through the selected time. |
+| `claim` | Optional automatic scan of a supported claim. Use `connected`, `receipt_path`, an observed stage, or `finding:` followed by an observed finding code. Requires no exclusions and at most 80 events in the prefix. |
+
+`at`, `previous` (when available), `latest` and `without` summarize the selected, preceding, latest and counterfactual frames. `connected` requires at least two sessions and a shared entry for the full selected cohort. `receipt_path` requires a retained verified edge to a receipt in a rooted task. `scan.critical` lists single-event dependencies and `scan.support` gives one greedily reduced witness. These are current-rule projections, separate from signed case reports. On HTTP 409 reload analysis before retrying. An invalid selection returns 422.
 
 ## 凭据调查与记录状态
 

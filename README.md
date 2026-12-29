@@ -45,6 +45,10 @@ go run ./eval/agent-lab -workbench
 
 For a persistent site, [build the CLI and run the local setup wizard](docs/operations-reference.md#quick-start). Before opening a schema 22 site, stop it, check its backup and [upgrade into a new directory](docs/site-upgrade.zh-CN.md).
 
+[Development checks and limits for 40 upgrades (Chinese)](docs/upgrade-40.zh-CN.md) · [Regression, trials and pilots (Chinese)](docs/acceptance-workflows.zh-CN.md). The first successful gap supplement upgrades the external observation ledger to v3. Preserve an offline backup before upgrading. Older programs cannot read v3.
+
+In AI trials, the [honeypot alert benchmark](docs/fact-benchmark.zh-CN.md) compares R8 with earlier policies on the same synthetic observations. Inspect reliability, source pairs, errors that both policies made and terminal outcomes before and after collection. Ties remain undecided. Replay with `sahara fact-benchmark --verify report.json --require-current-majority --require-improvement --require-safety --require-shared`.
+
 ## Build a swarm
 
 Drag a service onto a node, or open the assistant with **Alt + J** and try *“Plan three nodes with 18 services for finance and cloud infrastructure.”* Check the proposed assignments, confirm the revision, then follow each node's heartbeat. The planner uses a local bilingual catalog. Rollback restores the previous plan.

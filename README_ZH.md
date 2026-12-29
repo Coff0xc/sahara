@@ -45,6 +45,10 @@ go run ./eval/agent-lab -workbench
 
 长期使用可按[建站指南](docs/operations-reference.zh-CN.md#快速开始)编译并启动本地向导。已有版本 22 的站点需先停机、核对备份，再[升级到新目录](docs/site-upgrade.zh-CN.md)。
 
+[40 项开发进展、入口和验收边界](docs/upgrade-40.zh-CN.md) · [防御回归、受控评测与试点](docs/acceptance-workflows.zh-CN.md) · [接收端对账](docs/receiver-reconcile.zh-CN.md)
+
+「AI 试验」中的[蜜罐告警黑板评测](docs/fact-benchmark.zh-CN.md)可对照 R8 与历史策略，检查同流错例、补证前后终局变化、来源校准和关联警示。共同曾错、仅候选新增错误、终局错转对和错转拒分别统计。平票始终未判。使用 `sahara fact-benchmark --verify 报告.json --require-current-majority --require-improvement --require-safety --require-shared` 复验。
+
 ## 搭建你的蜜罐群
 
 把服务拖到节点上，或按 **Alt + J** 打开助手，输入「为金融和云资产规划 3 台节点共 18 项服务」。本地规划器会从双语目录匹配资源。核对每台设备的清单，确认发布，再看节点心跳带回的版本回执。需要撤回时可以恢复上一版计划。

@@ -229,3 +229,11 @@ analyst ID as source and analysis time as observation time. The signer attests
 to the mapping and supplied timestamps. Verify external authorship separately.
 `late_source_indexes` lists zero-based references observed by case opening but
 collected afterward. They cannot establish what was known when the case opened.
+
+## Reviewing a summary and merging evidence
+
+The case toolbar regenerates the bilingual summary from the currently authorized snapshot. In `GET /api/v1/cases/{id}?findings=1` each summary item includes the case revision and either retained event references or a gap. The console expands each reference to its scoped version, business revision and inventory digest when present. Previously exported bundles keep their original evidence. Review those bundles after withdrawing a reference.
+
+Filter the relationship diagram by event, session or asset. Select a node with the mouse or Enter to inspect the relationship, check counterexamples and open the session timeline. To merge, enter another case ID in **Review merge or split**, select a reason, preview the changes and confirm. A merge only adds direct facts as manual references. It leaves the source case in place and excludes that case's manually linked facts. A split withdraws the remaining references created by merges from that case. It preserves independent evidence and the review log.
+
+API clients use `POST /api/v1/cases/{id}/reviews?group=1`. Send `source_case`, `action` (`merge` or `split`) and a standard association or withdrawal `reason`. Confirm by sending the same fields with `confirm=true` and the returned `preview_sha256`. The server rechecks both snapshots inside a single transaction. Refresh the preview after a conflict. The existing revision limit applies to each individual link. A skipped or blocked preview changes no associations.
