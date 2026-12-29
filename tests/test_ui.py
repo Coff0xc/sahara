@@ -17,7 +17,8 @@ pytestmark = pytest.mark.skipif(
 
 
 WORKSPACE_TABS = (
-    "overview", "alerts", "event-search", "aidecoy", "external-observations", "case-queue",
+    "enterprise", "overview", "alerts", "event-search", "aidecoy", "external-observations",
+    "case-queue",
     "sessions", "workflow", "evidence-access", "swarm", "automation", "scenarios", "operations",
     "defense", "ai-trials", "nodes", "agents", "policy", "sources", "ops-report", "queue-review",
     "audit", "operators", "approvals",
@@ -44,11 +45,25 @@ async def logout_while_pending(page):
     await page.evaluate("() => { signOut(); resetOperatorView(); }")
     await expect(page.locator("#workspace")).to_be_hidden()
     await expect(page.locator("#login-form")).to_be_visible()
+    await expect(page.locator("#token")).to_be_disabled()
 
 
-def delayed_response(started, release, finished):
+async def resume_local_login(page, token):
+    # The real logout reloads the document. Repeat its login initialization
+    # in place so the outstanding read can still finish in the original page.
+    await page.evaluate("initializeSSO()")
+    await expect(page.locator("#token")).to_be_enabled()
+    await page.locator("#token").fill(token)
+    await page.locator('#login-form button[type="submit"]').click()
+    await expect(page.locator("#workspace")).to_be_visible()
+
+
+def delayed_response(started, release, finished, *, bundle_member=None):
     async def handler(route):
         response = await route.fetch(timeout=10000)
+        if bundle_member and f"/* {bundle_member} */".encode() not in await response.body():
+            await route.fulfill(response=response)
+            return
         started.set()
         await asyncio.wait_for(release.wait(), timeout=15)
         await asyncio.wait_for(route.fulfill(response=response), timeout=10)
@@ -152,9 +167,7 @@ async def test_policy_scope_ignores_delayed_response_and_disables_pending_writes
             await page.locator("#policy-node").select_option(first_node)
             await asyncio.wait_for(started.wait(), timeout=10)
             await logout_while_pending(page)
-            await page.locator("#token").fill(env["TRAP_ADMIN_TOKEN"])
-            await page.locator("#login-form button").click()
-            await expect(page.locator("#workspace")).to_be_visible()
+            await resume_local_login(page, env["TRAP_ADMIN_TOKEN"])
             await page.locator('[data-tab="policy"]').click()
             await page.locator("#policy-node").select_option(second_node)
             await expect(page.locator("#policy-version")).to_have_text("版本 7102")
@@ -458,7 +471,7 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
             for tab in WORKSPACE_TABS:
                 if tab in ("overview", "sessions"):
                     continue
-                if tab in ("evidence-access", "approvals"):
+                if tab in ("enterprise", "evidence-access", "approvals"):
                     await expect(page.locator(f'[data-tab="{tab}"]')).to_be_hidden()
                     continue
                 await page.locator(f'[data-tab="{tab}"]').click()
@@ -592,9 +605,7 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                     await expect(page.locator("#source-address")).to_contain_text(expected_address)
             # Also exercise the ordinary navigation-producing logout with
             # loaded source evidence, independently of the in-flight read.
-            await page.locator("#token").fill(env["TRAP_ADMIN_TOKEN"])
-            await page.locator("#login-form button").click()
-            await expect(page.locator("#workspace")).to_be_visible()
+            await resume_local_login(page, env["TRAP_ADMIN_TOKEN"])
             await page.locator('[data-tab="sessions"]').click()
             await page.locator(f'[data-session-id="{session_id}"] button').click()
             await expect(page.locator("#source-address")).to_contain_text(expected_address)
@@ -713,7 +724,8 @@ async def test_session_switch_hides_actions_until_detail_is_loaded():
             await browser.close()
 
 
-async def test_login_waits_for_script_before_accepting_credentials():
+@pytest.mark.parametrize("bundled", [True, False], ids=["bundled", "individual"])
+async def test_login_waits_for_script_before_accepting_credentials(bundled):
     result_file = Path(os.environ["BROWSER_DEPLOYMENT"])
     deployment = json.loads(await asyncio.to_thread(result_file.read_text, encoding="utf-8"))
     environment_text = await asyncio.to_thread(
@@ -745,8 +757,15 @@ async def test_login_waits_for_script_before_accepting_credentials():
                     )
 
             page.on("request", record_request)
-            await page.route("**/assets/app.js", delayed_response(started, release, finished))
-            response = await page.goto(deployment["admin_url"], wait_until="commit")
+            # Bundle names are content hashes. Delay only the bundle containing app.js.
+            await page.route(
+                "**/assets/workspace-*.js" if bundled else "**/assets/app.js",
+                delayed_response(
+                    started, release, finished, bundle_member="app.js" if bundled else None
+                ),
+            )
+            url = deployment["admin_url"] + ("" if bundled else "/?assets=individual")
+            response = await page.goto(url, wait_until="commit")
             assert response is not None and response.status == 200
             assert "'unsafe-eval'" not in response.headers["content-security-policy"]
             await asyncio.wait_for(started.wait(), timeout=10)
