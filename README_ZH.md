@@ -7,7 +7,7 @@
 <p align="center"><strong>跨协议蜜罐平台 · 从一次告警还原整条任务链</strong></p>
 
 <p align="center">
-  <a href="https://github.com/Coff0xc/sahara/releases/tag/v3.0.0"><img src="https://img.shields.io/badge/Sahara-v3.0.0-F34D18" alt="Sahara v3.0.0"></a>
+  <a href="https://github.com/Coff0xc/sahara/releases/tag/v3.0.1"><img src="https://img.shields.io/badge/Sahara-v3.0.1-F34D18" alt="Sahara v3.0.1"></a>
   <a href="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml"><img src="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml/badge.svg?branch=main" alt="CI"></a>
   <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.5-087768" alt="Go 1.27.5"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-223448" alt="AGPL-3.0"></a>
@@ -37,7 +37,7 @@
 
 *18 秒操作实录 · 本机合成数据 · 总览 → 任务时间线 → 权限风险「高」 → 调查时光机*　[静态截图](docs/showcase/replay-zh.png) · [蜜罐群演示视频](docs/showcase/sahara-tour.mp4)
 
-**Sahara 3.0.0 · schema 23**　[下载与完整变更](https://github.com/Coff0xc/sahara/releases/tag/v3.0.0) · [中文文档](docs/README.zh-CN.md) · [从旧版迁移](#upgrade)
+**Sahara 3.0.1 · schema 23**　[下载与完整变更](https://github.com/Coff0xc/sahara/releases/tag/v3.0.1) · [中文文档](docs/README.zh-CN.md) · [从旧版迁移](#upgrade)
 
 <a id="poc"></a>
 ## 推荐 PoC
@@ -45,7 +45,7 @@
 先用一台开发机跑完一次调查。需要 [Go 1.27.5](go.mod)，无需模型密钥、容器或公网入口。
 
 ```bash
-git clone --branch v3.0.0 --depth 1 https://github.com/Coff0xc/sahara.git
+git clone --branch v3.0.1 --depth 1 https://github.com/Coff0xc/sahara.git
 cd sahara
 go run ./eval/agent-lab -workbench
 ```
@@ -139,7 +139,7 @@ go run ./eval/agent-lab -workbench
 
 ## 产品数据表
 
-| 项目 | 3.0.0 规格 |
+| 项目 | 3.0.1 规格 |
 | --- | --- |
 | 交付 | Windows、Linux、macOS 的 amd64 与 arm64 原生程序，Linux amd64 容器镜像，源码、SBOM、来源记录和 SHA-256 清单 |
 | 目录与编排 | 90 组、1,045 个可选只读 HTTP 资源。每节点最多 24 个，每中心最多 20 个登记节点 |

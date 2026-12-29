@@ -7,6 +7,24 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-29
+
+**维护版本 / Maintenance release · 控制库 schema 23**
+
+### 修复
+
+- 修复 Windows 节点登记时间边界测试在慢速 CI 运行器上出现的间歇性失败。测试以安装回执的时间和证书到期时间为基准，精确核对原有拒绝结果。
+- Windows 完整 Go 测试的单包超时上限由 20 分钟调整为 30 分钟，仍受 40 分钟 CI 作业总时限约束，全部测试继续执行。
+- 程序版本、容器镜像、双语文档和发行元数据同步至 3.0.1。3.0.0 和 3.0.1 都使用控制库 schema 23，补丁升级按常规备份和版本校验流程进行。
+
+### Fixed
+
+- Derive fleet enrollment and certificate expiry test boundaries from the recorded installation receipt, preventing false failures on slow Windows CI runners.
+- Give the full Windows Go test package a bounded 30-minute timeout within the existing 40-minute CI job budget.
+- Align product, container, documentation and release metadata with 3.0.1. Both 3.0 releases use control schema 23.
+
+[Full comparison / 完整变更](https://github.com/Coff0xc/sahara/compare/v3.0.0...v3.0.1)
+
 ## [3.0.0] - 2026-12-29
 
 **从 v2.10.1 升级到 Sahara 3.0** · 控制库 schema 23 · Windows、Linux、macOS · amd64 与 arm64

@@ -7,7 +7,7 @@
 <p align="center"><strong>Trace a task across decoy services, from first contact to a verifiable case</strong></p>
 
 <p align="center">
-  <a href="https://github.com/Coff0xc/sahara/releases/tag/v3.0.0"><img src="https://img.shields.io/badge/Sahara-v3.0.0-F34D18" alt="Sahara v3.0.0"></a>
+  <a href="https://github.com/Coff0xc/sahara/releases/tag/v3.0.1"><img src="https://img.shields.io/badge/Sahara-v3.0.1-F34D18" alt="Sahara v3.0.1"></a>
   <a href="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml"><img src="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml/badge.svg?branch=main" alt="CI"></a>
   <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.5-087768" alt="Go 1.27.5"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-223448" alt="AGPL-3.0"></a>
@@ -37,7 +37,7 @@ For example, two sessions tried to submit a read-only plan. Did they share a tas
 
 *18-second recording on a local synthetic site · Overview → Task timeline → High permission risk → Investigation replay*　[Still image](docs/showcase/replay-en.png) · [Swarm video](docs/showcase/sahara-tour.mp4)
 
-**Sahara 3.0.0 · schema 23**　[Downloads and release notes](https://github.com/Coff0xc/sahara/releases/tag/v3.0.0) · [Documentation](docs/README.md) · [Upgrade guide](#upgrade)
+**Sahara 3.0.1 · schema 23**　[Downloads and release notes](https://github.com/Coff0xc/sahara/releases/tag/v3.0.1) · [Documentation](docs/README.md) · [Upgrade guide](#upgrade)
 
 <a id="poc"></a>
 ## Recommended proof of concept
@@ -45,7 +45,7 @@ For example, two sessions tried to submit a read-only plan. Did they share a tas
 Start with one investigation on a development machine. The lab uses [Go 1.27.5](go.mod) and works without a model key, containers or a public endpoint.
 
 ```bash
-git clone --branch v3.0.0 --depth 1 https://github.com/Coff0xc/sahara.git
+git clone --branch v3.0.1 --depth 1 https://github.com/Coff0xc/sahara.git
 cd sahara
 go run ./eval/agent-lab -workbench
 ```
@@ -139,7 +139,7 @@ Check three states independently. **Policy** determines whether a node may serve
 
 ## Product datasheet
 
-| Category | Sahara 3.0.0 |
+| Category | Sahara 3.0.1 |
 | --- | --- |
 | Distribution | Native Windows, Linux and macOS programs for amd64 and arm64. Linux amd64 image, source, SBOM, provenance and SHA-256 inventory |
 | Catalog and placement | 1,045 selectable read-only HTTP resources in 90 groups. Up to 24 per node and 20 registered nodes per hub |

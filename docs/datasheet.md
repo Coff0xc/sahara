@@ -2,7 +2,7 @@
 
 [Product overview](../README.md) · [简体中文](datasheet.zh-CN.md) · [Configuration](operations-reference.md) · [Changelog](../CHANGELOG.md)
 
-**3.0.0 · Control schema 23 · Self-hosted · AGPL-3.0**
+**3.0.1 · Control schema 23 · Self-hosted · AGPL-3.0**
 
 For isolated deception sites, SOC case review and agent permission trials. The limits below describe software settings. Measure throughput, sustainable concurrency, recovery time and disk consumption on the target system.
 

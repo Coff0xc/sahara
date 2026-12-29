@@ -18,7 +18,7 @@ body:
     id: version
     attributes:
       label: Sahara version
-      placeholder: "3.0.0"
+      placeholder: "3.0.1"
     validations:
       required: true
   - type: textarea

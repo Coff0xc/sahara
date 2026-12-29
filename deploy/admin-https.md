@@ -12,11 +12,11 @@
 
 ```dotenv
 TRAP_ADMIN_HOST=你的公网IPv4地址或DNS名称
-TRAP_ACCESS_IMAGE=sahara:3.0.0
+TRAP_ACCESS_IMAGE=sahara:3.0.1
 TRAP_ACCESS_ENV_FILE=../access.env
 ```
 
-构建门禁镜像：`docker build -t sahara:3.0.0 .`。它使用 `serve access` 命令，只读取下面三个环境变量，不挂载中心数据库，也不接收内层 Token。在 `/opt/sahara/access.env` 单独保存：
+构建门禁镜像：`docker build -t sahara:3.0.1 .`。它使用 `serve access` 命令，只读取下面三个环境变量，不挂载中心数据库，也不接收内层 Token。在 `/opt/sahara/access.env` 单独保存：
 
 ```dotenv
 TRAP_ACCESS_USER=admin

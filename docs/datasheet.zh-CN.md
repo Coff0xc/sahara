@@ -2,7 +2,7 @@
 
 [产品首页](../README_ZH.md) · [English](datasheet.md) · [运行参数](operations-reference.zh-CN.md) · [版本说明](../CHANGELOG.md)
 
-**3.0.0 · 控制库 schema 23 · 自托管 · AGPL-3.0**
+**3.0.1 · 控制库 schema 23 · 自托管 · AGPL-3.0**
 
 适用于隔离蜜罐、SOC 案件复核和智能体权限实验。下表列出交付规格、程序默认值和可配置上限。实际吞吐、并发、恢复时间和磁盘用量需在目标环境测量。
 

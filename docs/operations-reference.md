@@ -28,7 +28,7 @@ go build -o dist/sahara ./cmd/sahara
 ./dist/sahara version --json
 ```
 
-Expect `{"version":"3.0.0","control_schema":23}` on this revision. [Published releases](https://github.com/Coff0xc/sahara/releases) can be older.
+Expect `{"version":"3.0.1","control_schema":23}` on this revision. [Published releases](https://github.com/Coff0xc/sahara/releases) can be older.
 
 ### Explore a disposable workbench
 

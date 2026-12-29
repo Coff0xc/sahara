@@ -56,7 +56,7 @@ python3 scripts/build-release.py --output dist/candidate
 (cd dist/candidate && sha256sum --strict --check SHA256SUMS)
 ```
 
-发行候选构建流程从解包的源码独立构建全部五个 Go 入口。主程序目标为 Linux、macOS、Windows 的 amd64 和 arm64。流程要求核对 Linux amd64 镜像内程序与发行主程序逐字节一致，并检查容器用户和版本。`release-provenance.json` 记录提交、源树、镜像配置摘要、产物摘要和历史回退提交。CycloneDX 清单涵盖各目标链接的 Go 模块和镜像中的 Debian 包。各非本机目标的交叉构建和依赖通知检查通过后，仍需目标系统上的启动验证。当前源码版本为 `3.0.0`，控制库 23；历史演练不代替该候选树的验证。
+发行候选构建流程从解包的源码独立构建全部五个 Go 入口。主程序目标为 Linux、macOS、Windows 的 amd64 和 arm64。流程要求核对 Linux amd64 镜像内程序与发行主程序逐字节一致，并检查容器用户和版本。`release-provenance.json` 记录提交、源树、镜像配置摘要、产物摘要和历史回退提交。CycloneDX 清单涵盖各目标链接的 Go 模块和镜像中的 Debian 包。各非本机目标的交叉构建和依赖通知检查通过后，仍需目标系统上的启动验证。当前源码版本为 `3.0.1`，控制库 23；历史演练不代替该候选树的验证。
 
 ### 核对发行候选目录
 

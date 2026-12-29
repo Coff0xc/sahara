@@ -63,11 +63,11 @@ TRAP_WORKFLOW_MCP_URL=https://127.0.0.1:18080/mcp
 
 端到端比较使用真实的基线与新版服务，详见[实验目录](../eval/protocol-chain/README.md)。原有部署规范见[多阶段实施方案](agent-implementation.zh-CN.md)。
 
-## 3.0.0 升级与回退
+## 3.0.1 升级与回退
 
 本分支的控制库使用 schema 23。发布标签 v2.10.1 对应 schema 11，主干构建 `0c0a41d` 对应 schema 12。两者都显示 2.10.1，请记录旧二进制摘要并核对备份中数据库的 `PRAGMA user_version`。
 
-用 `sahara version --json` 检查当前版本 `3.0.0` 和 `control_schema`，再与归档中的 `release-provenance.json` 和管理概览的 `build` 比对。升级前停写并使用旧版 `sahara backup`，另行保全配置和审计密钥。旧版已配对库须通过新版 `restore` 恢复到空目录，核对审计、证据和确认清单后重新配对新副本。只恢复早期检查点会丢失此后确认的数据。回退至 schema 15 的适用条件和终态导出步骤见[恢复手册](recovery-operations.md)。
+用 `sahara version --json` 检查当前版本 `3.0.1` 和 `control_schema`，再与归档中的 `release-provenance.json` 和管理概览的 `build` 比对。升级前停写并使用旧版 `sahara backup`，另行保全配置和审计密钥。旧版已配对库须通过新版 `restore` 恢复到空目录，核对审计、证据和确认清单后重新配对新副本。只恢复早期检查点会丢失此后确认的数据。回退至 schema 15 的适用条件和终态导出步骤见[恢复手册](recovery-operations.md)。
 
 ## 任务链统计
 
