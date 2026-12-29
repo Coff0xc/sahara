@@ -99,3 +99,12 @@ def test_role_check_matches_hub_pin_to_control_url():
     for pin in ("other.test=192.0.2.1", "hub.example.test=127.0.0.1", "hub.example.test=::1"):
         assert roles.pinned_hub({"extra_hosts": [pin]}, url) is None
     assert roles.pinned_hub({}, url) is None
+
+
+def test_role_check_requires_exact_dedicated_ingress_address():
+    roles = load_deploy_script("check-role-isolation")
+    network = {"ipam": {"config": [{"subnet": "172.30.83.0/24"}]}}
+    ingress = {"networks": {"ingestion": {"ipv4_address": "172.30.83.2"}}}
+    assert roles.hub_peer_matches_ingress(network, ingress, "172.30.83.2")
+    for candidate in ("172.30.83.0/24", "172.30.83.1", "invalid", None):
+        assert not roles.hub_peer_matches_ingress(network, ingress, candidate)

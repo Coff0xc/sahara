@@ -209,3 +209,49 @@ func TestAIDecoyConfigurationWarningsDoNotClaimDeployment(t *testing.T) {
 		}
 	}
 }
+
+func TestAIDecoyHistoricalEvidenceUsesCurrentRedaction(t *testing.T) {
+	f, event := aiJournalFixture(t)
+	token := "sk-sahara-" + strings.Repeat("b", 64)
+	event.EventID = uuid.NewString()
+	event.Excerpt = "password = fixture legacy words " + token
+	event.UserAgent = "fixture " + token
+	event.RequestModel = token
+	journal, err := decoyjournal.Open(os.Getenv("TRAP_AIDECOY_DATABASE"), os.Getenv("TRAP_AIDECOY_EVIDENCE_KEY"), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.Record(t.Context(), event); err != nil {
+		journal.Close()
+		t.Fatal(err)
+	}
+	if err := journal.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/ai-decoy"},
+		{http.MethodPost, "/api/v1/ai-decoy/events/" + event.EventID + "/evidence"},
+	} {
+		r := f.request(t, item.method, item.path, f.admin, nil)
+		if r.Code != 200 || strings.Contains(r.Body.String(), token) || strings.Contains(r.Body.String(), "legacy words") {
+			t.Fatalf("historical AI evidence was not redacted: %d", r.Code)
+		}
+		if item.method == http.MethodPost {
+			var got aidecoy.Event
+			if json.Unmarshal(r.Body.Bytes(), &got) != nil || got.EventID != event.EventID ||
+				got.PeerIP != event.PeerIP || got.RawRequestSHA256 != event.RawRequestSHA256 ||
+				!strings.Contains(got.Excerpt, "[redacted]") || !strings.HasPrefix(got.RequestModel, "sha256:") {
+				t.Fatal("historical read lost identity or metadata")
+			}
+		}
+	}
+	journal, err = openAIJournal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer journal.Close()
+	retained, err := journal.Get(t.Context(), event.EventID)
+	if err != nil || retained.Excerpt != event.Excerpt || retained.UserAgent != event.UserAgent || retained.RequestModel != event.RequestModel {
+		t.Fatal("historical journal was modified")
+	}
+}

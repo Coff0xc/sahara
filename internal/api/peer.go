@@ -26,18 +26,40 @@ func ParseTrustedProxies(value string) (TrustedProxies, error) {
 	proxies := make(TrustedProxies, 0, len(entries))
 	for _, entry := range entries {
 		entry = strings.TrimSpace(entry)
-		if address, err := netip.ParseAddr(entry); err == nil && address.Zone() == "" && !address.IsUnspecified() {
+		if address, err := netip.ParseAddr(entry); err == nil && address.Zone() == "" && !address.Unmap().IsUnspecified() && !address.Unmap().IsMulticast() {
 			address = address.Unmap()
 			proxies = append(proxies, netip.PrefixFrom(address, address.BitLen()))
 			continue
 		}
 		prefix, err := netip.ParsePrefix(entry)
-		if err != nil || prefix.Bits() == 0 || prefix.Addr().Is4In6() || prefix.Masked().Addr().IsUnspecified() {
+		if err != nil || prefix.Bits() == 0 || prefix.Addr().Is4In6() || prefix.Masked().Addr().IsUnspecified() || prefix.Masked().Addr().IsMulticast() {
 			return nil, errors.New("invalid trusted proxy address or CIDR")
 		}
 		proxies = append(proxies, prefix.Masked())
 	}
 	return proxies, nil
+}
+
+// ParseProxyConfiguration combines operator and deployment proxy addresses,
+// keeping mandatory forwarding on dedicated proxy hops separate from direct
+// local access through a host bridge. Every list uses the same validation.
+func ParseProxyConfiguration(explicit, managed, required string) (TrustedProxies, TrustedProxies, error) {
+	optional, err := ParseTrustedProxies(explicit)
+	if err != nil {
+		return nil, nil, err
+	}
+	deployment, err := ParseTrustedProxies(managed)
+	if err != nil {
+		return nil, nil, err
+	}
+	mandatory, err := ParseTrustedProxies(required)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(optional)+len(deployment)+len(mandatory) > maxProxyHops {
+		return nil, nil, errors.New("too many trusted proxy addresses")
+	}
+	return append(optional, deployment...), mandatory, nil
 }
 
 func (proxies TrustedProxies) contains(address netip.Addr) bool {
@@ -57,18 +79,25 @@ type forwardedPeer struct {
 }
 
 func (proxies TrustedProxies) Wrap(next http.Handler) http.Handler {
-	if len(proxies) == 0 {
+	return proxies.WrapRequired(next, nil)
+}
+
+// WrapRequired requires valid source and protocol metadata from dedicated
+// proxy hops, while preserving direct local access on optional host bridges.
+func (proxies TrustedProxies) WrapRequired(next http.Handler, required TrustedProxies) http.Handler {
+	if len(proxies) == 0 && len(required) == 0 {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		socket, err := netip.ParseAddr(transportPeer(r))
-		if err != nil || !proxies.contains(socket) {
+		isRequired := required.contains(socket)
+		if err != nil || (!proxies.contains(socket) && !isRequired) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		values := r.Header.Values("X-Forwarded-For")
 		if len(values) == 0 {
-			if len(r.Header.Values("X-Forwarded-Proto")) != 0 {
+			if isRequired || len(r.Header.Values("X-Forwarded-Proto")) != 0 {
 				Error(w, http.StatusBadRequest, "invalid_forwarded_peer")
 				return
 			}
@@ -86,7 +115,7 @@ func (proxies TrustedProxies) Wrap(next http.Handler) http.Handler {
 		chain := make([]netip.Addr, len(parts))
 		for i, part := range parts {
 			address, err := netip.ParseAddr(strings.TrimSpace(part))
-			if err != nil || address.Zone() != "" || address.IsUnspecified() {
+			if err != nil || address.Zone() != "" || address.Unmap().IsUnspecified() || address.Unmap().IsMulticast() {
 				Error(w, http.StatusBadRequest, "invalid_forwarded_peer")
 				return
 			}
@@ -96,12 +125,16 @@ func (proxies TrustedProxies) Wrap(next http.Handler) http.Handler {
 		// untrusted hop. Earlier client-supplied entries have no authority.
 		address := chain[0]
 		for i := len(chain) - 1; i >= 0; i-- {
-			if !proxies.contains(chain[i]) {
+			if !proxies.contains(chain[i]) && !required.contains(chain[i]) {
 				address = chain[i]
 				break
 			}
 		}
 		protocol := r.Header.Values("X-Forwarded-Proto")
+		if isRequired && (len(protocol) != 1 || (protocol[0] != "https" && protocol[0] != "http")) {
+			Error(w, http.StatusBadRequest, "invalid_forwarded_peer")
+			return
+		}
 		peer := forwardedPeer{address: address.String(), https: len(protocol) == 1 && protocol[0] == "https"}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), forwardedPeerKey{}, peer)))
 	})

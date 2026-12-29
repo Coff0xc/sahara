@@ -149,3 +149,7 @@ Agent gateway 默认只允许回环客户端，分布式 Compose 还允许指定
 | `sahara_narrative_results_total{outcome="accepted"}`、`{outcome="failed"}`、`{outcome="skipped"}` | 进程内回复组件接受一条合规文本、调用或返回校验失败、配置或并发或预算等条件使调用跳过。这里不含准备失败及缓存重放。成功接收文本仍需单独验证落库和送达。 |
 
 调用方收到 `503 storage_interrupted` 或因连接中断无法获得响应时，写入结果可能未知。先以事件或操作标识核对实际持久化结果。继续提交时须遵守原接口的幂等和修订要求。仅凭重试成功次数不能推断事件总数。
+
+新增中心进程计数 `sahara_control_correlation_bindings_total{status="current|fallback|not_current"}`，仅计已接纳的注册节点新事件的凭据绑定，同一事件重试不重复计数。异常绑定仍保留原始关联键及证据，查询链时如所选派生键不匹配当前中心密钥，将追加 `correlation_key_not_current` 缺口并标记不完整；历史合法轮换也可能产生此提示。核对节点配置与历史轮换记录，不据此丢弃旧记录。
+
+HTTP 探针直接回环 `/_sensor/healthz` 增加 `mcp_session_capacity`，报告当前未过期会话数、全局与单来源上限、最大来源占用和两类容量拒绝计数。不会输出来源或会话标识；旧中心的 v1 heartbeat 格式保持兼容。

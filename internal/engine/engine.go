@@ -66,7 +66,13 @@ func (value *Engine) InteractWithNarrative(ctx context.Context, obs model.Observ
 
 // InteractDelivery reports replay from the same transaction as admission.
 // Only use the replay flag on success.
-func (value *Engine) InteractDelivery(ctx context.Context, obs model.Observation, sourceRef string, enabled bool) (reply model.Reply, narrate, replayed bool, err error) {
+func (value *Engine) InteractDelivery(ctx context.Context, obs model.Observation, sourceRef string, enabled bool) (model.Reply, bool, bool, error) {
+	return value.InteractDeliveryWithin(ctx, obs, sourceRef, enabled, 0, store.EvidenceAdmissionWindow{})
+}
+
+// InteractDeliveryWithin applies a window only when accepting a new event.
+// Retained retries continue to use their original, content-bound receipt.
+func (value *Engine) InteractDeliveryWithin(ctx context.Context, obs model.Observation, sourceRef string, enabled bool, observedAt float64, window store.EvidenceAdmissionWindow) (reply model.Reply, narrate, replayed bool, err error) {
 	if err := obs.Validate(); err != nil {
 		return model.Reply{}, false, false, err
 	}
@@ -200,6 +206,9 @@ func (value *Engine) InteractDelivery(ctx context.Context, obs model.Observation
 				return err
 			}
 			return nil
+		}
+		if !window.Allows(observedAt) {
+			return store.ErrEvidenceAdmissionWindow
 		}
 		if admission.Count >= value.MaxEvents {
 			return ErrCapacity

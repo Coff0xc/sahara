@@ -27,8 +27,10 @@ type mcpSessions struct {
 	modern    mcpModernUsage
 	usage     mcpOperationUsage
 
-	peers      map[string]string
-	peerCounts map[string]int
+	peers         map[string]string
+	peerCounts    map[string]int
+	globalRefused uint64
+	peerRefused   uint64
 }
 
 func (value *Runtime) mcpSessionKey(session string) string {
@@ -58,7 +60,12 @@ func (sessions *mcpSessions) add(key, peer string, now, expiry int64) bool {
 		}
 		sessions.lastSweep = now
 	}
-	if len(sessions.expires) >= maxMCPSessions || sessions.peerCounts[peer] >= maxMCPSessionsPerPeer {
+	if len(sessions.expires) >= maxMCPSessions {
+		sessions.globalRefused++
+		return false
+	}
+	if sessions.peerCounts[peer] >= maxMCPSessionsPerPeer {
+		sessions.peerRefused++
 		return false
 	}
 	if _, exists := sessions.expires[key]; exists {
@@ -69,6 +76,28 @@ func (sessions *mcpSessions) add(key, peer string, now, expiry int64) bool {
 	sessions.peers[key] = peer
 	sessions.peerCounts[peer]++
 	return true
+}
+
+// capacityStatus is exposed only by the direct local health endpoint.
+// Keep identifiers private and leave the strict v1 heartbeat schema intact.
+func (sessions *mcpSessions) capacityStatus(now int64) map[string]uint64 {
+	sessions.mu.Lock()
+	defer sessions.mu.Unlock()
+	var active, maxPerSource uint64
+	counts := make(map[string]uint64)
+	for id, expiry := range sessions.expires {
+		if expiry > now {
+			active++
+			peer := sessions.peers[id]
+			counts[peer]++
+			maxPerSource = max(maxPerSource, counts[peer])
+		}
+	}
+	return map[string]uint64{
+		"active": active, "limit": maxMCPSessions,
+		"max_active_per_source": maxPerSource, "limit_per_source": maxMCPSessionsPerPeer,
+		"global_refused": sessions.globalRefused, "source_refused": sessions.peerRefused,
+	}
 }
 
 func (sessions *mcpSessions) active(key string, expiry int64) bool {

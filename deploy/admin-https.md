@@ -12,11 +12,11 @@
 
 ```dotenv
 TRAP_ADMIN_HOST=你的公网IPv4地址或DNS名称
-TRAP_ACCESS_IMAGE=sahara:2.10.1
+TRAP_ACCESS_IMAGE=sahara:2.14.0-dev
 TRAP_ACCESS_ENV_FILE=../access.env
 ```
 
-构建门禁镜像：`docker build -t sahara:2.10.1 .`。它使用 `serve access` 命令，只读取下面三个环境变量，不挂载中心数据库，也不接收内层 Token。在 `/opt/sahara/access.env` 单独保存：
+构建门禁镜像：`docker build -t sahara:2.14.0-dev .`。它使用 `serve access` 命令，只读取下面三个环境变量，不挂载中心数据库，也不接收内层 Token。在 `/opt/sahara/access.env` 单独保存：
 
 ```dotenv
 TRAP_ACCESS_USER=admin
@@ -63,7 +63,7 @@ curl --silent --output /dev/null --write-out '%{http_code}\n' https://管理地�
 ## 边界与观测
 
 - 公网仅公开外层登录页及其样式；原管理页面、静态资源、`/api/v1/` 和 `/metrics` 先验证外层会话，内层 API 仍验证原 Token。内部节点/Agent 接口和健康接口不转发。
-- Caddy 重写转发来源，NGINX 只信任回环代理。每来源限速 5 请求/秒、允许 30 次突发、最多 20 个并发请求；超限返回 429。外层登录和退出各自独立限速 2 请求/秒、允许 5 次突发，普通请求耗尽限额后仍可退出并返回登录页。原应用限流仍生效，经过代理的应用层计数会聚合。
+- Caddy 重写转发来源，NGINX 只信任回环代理。每来源限速 5 请求/秒、允许 30 次突发、最多 20 个并发请求；超限返回 429。外层登录和退出各自独立限速 2 请求/秒、允许 5 次突发，普通请求耗尽限额后仍可退出并返回登录页。原应用限流仍生效。当前单机部署信任实际宿主桥接网关，门禁验证来源与 HTTPS 元数据后转发给中心；直接在宿主回环提供中心访问的部署须核对实际对端。
 - 请求正文限制为 1 MiB，设置请求头、正文、上游和空闲超时。现有管理接口的数据格式、认证与错误码保持不变；新增代理可能返回 413、429 或上游不可用错误。
 - NGINX 仅记录状态、字节数、耗时、上游状态及限流状态，不记录来源 IP、URL、请求头或正文。Caddy 错误日志过滤请求对象和响应头；不启用访问日志。
 - 门禁记录成功/失败登录、退出和上游错误类型，不记录账号、密码、Cookie、Token 或来源地址。

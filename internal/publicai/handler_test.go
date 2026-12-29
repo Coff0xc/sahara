@@ -52,6 +52,11 @@ func (value *capture) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 
 func fixture(t *testing.T, cfg Config, key string) (*Server, *capture, *sensor.Runtime) {
 	t.Helper()
+	return fixtureWithRuntimeConfig(t, cfg, key, nil)
+}
+
+func fixtureWithRuntimeConfig(t *testing.T, cfg Config, key string, configure func(*config.Config)) (*Server, *capture, *sensor.Runtime) {
+	t.Helper()
 	sink := &capture{}
 	hub := httptest.NewServer(sink)
 	t.Cleanup(hub.Close)
@@ -64,6 +69,9 @@ func fixture(t *testing.T, cfg Config, key string) (*Server, *capture, *sensor.R
 		t.Fatal(err)
 	}
 	base.EvidenceKey = evidenceKey
+	if configure != nil {
+		configure(&base)
+	}
 	runtime, err := sensor.NewHTTP(context.Background(), base)
 	if err != nil {
 		t.Fatal(err)
@@ -512,5 +520,49 @@ func TestLatencyCapLeavesWriteTimeoutHeadroom(t *testing.T) {
 		if got := server.delay(); got > cfg.LatencyMax {
 			t.Fatalf("delay()=%v exceeded LatencyMax=%v", got, cfg.LatencyMax)
 		}
+	}
+}
+
+func TestPublicAITrustedProxySourceIsolation(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.ModelListPerMin = 1
+	key := "sk-sahara-" + strings.Repeat("11", 32)
+	server, sink, runtime := fixtureWithRuntimeConfig(t, cfg, key, func(base *config.Config) {
+		base.ManagedProxyCIDRs = "127.0.0.1"
+	})
+	request := func(path, remote, source string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.RemoteAddr = remote
+		r.Header.Set("Authorization", "Bearer "+key)
+		r.Header.Set("X-Forwarded-For", source)
+		r.Header.Set("X-Forwarded-Proto", "https")
+		w := httptest.NewRecorder()
+		server.Handler().ServeHTTP(w, r)
+		return w
+	}
+	if first, repeated, separate := request("/v1/models", "127.0.0.1:1234", "192.0.2.10"), request("/v1/models", "127.0.0.1:1234", "192.0.2.10"), request("/v1/models", "127.0.0.1:1234", "192.0.2.11"); first.Code != 200 || repeated.Code != 429 || separate.Code != 200 {
+		t.Fatalf("source budget decisions: %d, %d, %d", first.Code, repeated.Code, separate.Code)
+	}
+	if w := request("/_publicai/budget", "127.0.0.1:1234", "127.0.0.1"); w.Code != http.StatusNotFound {
+		t.Fatalf("forwarded request reached local status: %d", w.Code)
+	}
+	if w := request("/_publicai/recording", "127.0.0.1:1234", "127.0.0.1"); w.Code != http.StatusNotFound {
+		t.Fatalf("forwarded request reached local recording: %d", w.Code)
+	}
+	if w := request("/v1/models", "192.0.2.12:1234", "192.0.2.10"); w.Code != http.StatusOK {
+		t.Fatalf("untrusted forwarding changed source budget: %d", w.Code)
+	}
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	peers := map[string]bool{}
+	for _, obs := range sink.observations {
+		opened, err := evidence.Open(runtime.Config.EvidenceKey, obs.Evidence)
+		if err != nil {
+			t.Fatal(err)
+		}
+		peers[opened.PeerIP] = true
+	}
+	if len(peers) != 3 || !peers["192.0.2.10"] || !peers["192.0.2.11"] || !peers["192.0.2.12"] {
+		t.Fatal("forwarded evidence source was not preserved")
 	}
 }

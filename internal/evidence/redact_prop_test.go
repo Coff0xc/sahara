@@ -1,9 +1,12 @@
 package evidence
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/Coff0xc/sahara/internal/model"
 )
 
 func TestPropertyRedactRemovesCapturedSecretsAndKeepsUTF8(t *testing.T) {
@@ -84,5 +87,43 @@ func TestRedactSensitiveFormats(t *testing.T) {
 	const summary = "AI API /v1/models auth=none outcome=model_enumeration messages=0 latency_ms=0"
 	if Redact(summary) != summary {
 		t.Fatal("normalized API observation metadata changed")
+	}
+}
+
+func TestRedactStandaloneAndUnlabelledCredentialFormats(t *testing.T) {
+	// All credential-shaped values are synthetic test fixtures.
+	token := "sk-sahara-" + strings.Repeat("a", 64)
+	github := "ghp_" + strings.Repeat("b", 36)
+	for _, raw := range []string{
+		"client " + token,
+		"auth=" + token,
+		`{"` + token + `":"private fixture","user":"alice"}`,
+		"https://example.test/path/" + token,
+		"https://example.test/?q=" + github,
+		github,
+	} {
+		clean := Redact(raw)
+		if strings.Contains(clean, token) || strings.Contains(clean, github) || Redact(clean) != clean {
+			t.Fatal("credential-shaped text survived or was not idempotently redacted")
+		}
+	}
+	for _, kind := range []string{"none", "planted", "unknown_key"} {
+		summary := "AI API /v1/models auth=" + kind + " outcome=models_listed"
+		if Redact(summary) != summary {
+			t.Fatal("fixed observation metadata was changed")
+		}
+	}
+}
+
+func TestRedactForExportValidatesIndicatorsWithoutChangingRetainedEvidence(t *testing.T) {
+	token := "sk-sahara-" + strings.Repeat("b", 32)
+	original := []string{"example.test", "192.0.2.7", token + ".example.test", "not a hostname", "example.test"}
+	retained := model.Evidence{Indicators: original}
+	got := RedactForExport(retained)
+	if !slices.Equal(got.Indicators, []string{"example.test", "192.0.2.7"}) {
+		t.Fatal("unsafe indicator retained or valid host lost")
+	}
+	if !slices.Equal(retained.Indicators, original) || retained.Indicators[2] != token+".example.test" {
+		t.Fatal("retained evidence was mutated")
 	}
 }

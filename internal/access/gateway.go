@@ -83,16 +83,11 @@ func New(username, passwordHash, origin, upstream string) (*Gateway, error) {
 	value.proxy = &httputil.ReverseProxy{
 		Rewrite: func(request *httputil.ProxyRequest) {
 			request.SetURL(target)
-			// The outer loopback-only HTTPS gateway receives an overwritten
-			// single client IP from nginx. Preserve it for an opted-in hub.
-			peers := request.In.Header.Values("X-Forwarded-For")
-			if len(peers) == 1 {
-				if peer := net.ParseIP(peers[0]); peer != nil {
-					request.Out.Header.Set("X-Forwarded-For", peer.String())
-					if protocol := request.In.Header.Values("X-Forwarded-Proto"); len(protocol) == 1 && protocol[0] == "https" {
-						request.Out.Header.Set("X-Forwarded-Proto", "https")
-					}
-				}
+			// serve validates the mandatory source and HTTPS metadata from
+			// the loopback NGINX hop before forwarding authenticated requests.
+			if peer, ok := forwardedSource(request.In); ok {
+				request.Out.Header.Set("X-Forwarded-For", peer)
+				request.Out.Header.Set("X-Forwarded-Proto", "https")
 			}
 			// The inner application uses Bearer authentication; outer cookies never reach it.
 			request.Out.Header.Del("Cookie")
@@ -186,7 +181,24 @@ func (value *Gateway) serve(writer http.ResponseWriter, request *http.Request) {
 		api.Error(writer, http.StatusForbidden, "origin_rejected")
 		return
 	}
+	if _, ok := forwardedSource(request); !ok {
+		api.Error(writer, http.StatusBadRequest, "invalid_forwarded_peer")
+		return
+	}
 	value.proxy.ServeHTTP(writer, request)
+}
+
+func forwardedSource(request *http.Request) (string, bool) {
+	addresses := request.Header.Values("X-Forwarded-For")
+	protocol := request.Header.Values("X-Forwarded-Proto")
+	if len(addresses) != 1 || len(protocol) != 1 || protocol[0] != "https" {
+		return "", false
+	}
+	peer := net.ParseIP(addresses[0])
+	if peer == nil || peer.IsUnspecified() {
+		return "", false
+	}
+	return peer.String(), true
 }
 
 func managementPath(value string) bool {
@@ -223,8 +235,12 @@ func (value *Gateway) login(writer http.ResponseWriter, request *http.Request) {
 	if !value.validForm(writer, request) {
 		return
 	}
-	peer := net.ParseIP(request.Header.Get("X-Forwarded-For"))
-	if peer == nil || !value.limiter.Allow(peer.String()) || !value.global.Allow("login") {
+	peer, ok := forwardedSource(request)
+	if !ok {
+		api.Error(writer, http.StatusBadRequest, "invalid_forwarded_peer")
+		return
+	}
+	if !value.limiter.Allow(peer) || !value.global.Allow("login") {
 		writer.Header().Set("Retry-After", "60")
 		value.render(writer, request, http.StatusTooManyRequests, "尝试次数过多，请一分钟后重试。")
 		return

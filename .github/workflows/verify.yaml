@@ -20,7 +20,11 @@ jobs:
           cache: true
       - name: Format and module consistency
         run: |
-          test -z "$(gofmt -l cmd internal pkg eval)"
+          unformatted="$(gofmt -l cmd internal pkg eval)"
+          if [ -n "$unformatted" ]; then
+            gofmt -d cmd internal pkg eval
+            exit 1
+          fi
           go mod tidy -diff
       - name: Staticcheck
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
@@ -28,8 +32,8 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Focused security and storage regressions
         run: |
-          go test -count=1 -v -race ./internal/api ./internal/evidence ./internal/control ./internal/sensor ./internal/access ./internal/engine ./internal/publicai ./internal/fleet ./internal/siteprocess \
-            -run '^(TestRedactSensitiveFormats|TestPropertyRedactRemovesCapturedSecretsAndKeepsUTF8|TestHistoricalEvidenceExportRedactsRetainedFields|TestControlTrustedProxyRequiresSecureForwardedTransport|TestTrustedProxy.*|TestForwardedHeadersIgnoredByDefault|TestGatewayPreservesTrustedProxyMetadata|TestWeightDoesNotDependOnCompatibilitySnapshot|TestMCPSessionCapacity.*|TestMCPFeedCapacityAndSweep|TestEmbeddingsSharePersistentBudgetsAndFailClosed|TestModelEnumerationIsRateLimitedAndAlerted|TestLatencySynthesisIsRecorded|TestFleetBundle|TestFleetPlan|TestSupervisedTransportRejectsCustomTLSHooks)$'
+          go test -count=1 -v -race ./internal/api ./internal/evidence ./internal/control ./internal/sensor ./internal/access ./internal/engine ./internal/aidecoy ./internal/publicai ./internal/fleet ./internal/siteprocess \
+            -run '^(TestRedactSensitiveFormats|TestRedactStandaloneAndUnlabelledCredentialFormats|TestRedactForExportValidatesIndicatorsWithoutChangingRetainedEvidence|TestHistoricalAgentAndLifecycleEvidenceRedaction|TestAIDecoyHistoricalEvidenceUsesCurrentRedaction|TestRedactionAndDefaultDisabled|TestRequiredProxyRejectsMissingMetadata|TestGatewayRejectsIncompleteAuthenticatedForwarding|TestPublicAITrustedProxySourceIsolation|TestCorrelationBindingMismatchIsVisibleWithoutRejectingHistory|TestEvidenceAdmissionWindowPreservesRetainedReplay|TestPropertyRedactRemovesCapturedSecretsAndKeepsUTF8|TestHistoricalEvidenceExportRedactsRetainedFields|TestControlTrustedProxyRequiresSecureForwardedTransport|TestTrustedProxy.*|TestForwardedHeadersIgnoredByDefault|TestGatewayPreservesTrustedProxyMetadata|TestWeightDoesNotDependOnCompatibilitySnapshot|TestMCPSessionCapacity.*|TestMCPFeedCapacityAndSweep|TestEmbeddingsSharePersistentBudgetsAndFailClosed|TestModelEnumerationIsRateLimitedAndAlerted|TestLatencySynthesisIsRecorded|TestFleetBundle|TestFleetPlan|TestSupervisedTransportRejectsCustomTLSHooks)$'
       - name: Unit and vet
         run: |
           set -euo pipefail
