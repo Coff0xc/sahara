@@ -6,8 +6,8 @@ permissions:
 jobs:
   go:
     runs-on: ubuntu-24.04
-    # Race instrumentation and the complete recovery/browser rehearsal
-    # can exceed the former job budget on hosted runners.
+    # The complete recovery and browser rehearsal can exceed the
+    # former job budget on hosted runners.
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -30,7 +30,7 @@ jobs:
         run: |
           go test -count=1 -v -race ./internal/api ./internal/evidence ./internal/control ./internal/sensor ./internal/access ./internal/engine ./internal/publicai ./internal/fleet ./internal/siteprocess \
             -run '^(TestRedactSensitiveFormats|TestPropertyRedactRemovesCapturedSecretsAndKeepsUTF8|TestHistoricalEvidenceExportRedactsRetainedFields|TestControlTrustedProxyRequiresSecureForwardedTransport|TestTrustedProxy.*|TestForwardedHeadersIgnoredByDefault|TestGatewayPreservesTrustedProxyMetadata|TestWeightDoesNotDependOnCompatibilitySnapshot|TestMCPSessionCapacity.*|TestMCPFeedCapacityAndSweep|TestEmbeddingsSharePersistentBudgetsAndFailClosed|TestModelEnumerationIsRateLimitedAndAlerted|TestLatencySynthesisIsRecorded|TestFleetBundle|TestFleetPlan|TestSupervisedTransportRejectsCustomTLSHooks)$'
-      - name: Unit, race, and vet
+      - name: Unit and vet
         run: |
           set -euo pipefail
           run_suite() {
@@ -54,7 +54,6 @@ jobs:
             return 1
           }
           run_suite unit -count=1 -timeout=20m
-          run_suite race -count=1 -race -timeout=30m
           go vet ./...
       - name: Capacity and disconnected replay smoke
         run: |
@@ -298,6 +297,23 @@ jobs:
           name: coverage
           path: coverage.out
           if-no-files-found: error
+
+  go-race:
+    runs-on: ubuntu-24.04
+    # The full instrumented app package includes high-cost password hashing
+    # and recovery drills. Run it independently from deployment acceptance.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Full race suite
+        run: go test -count=1 -race -timeout=45m ./...
 
   native-platforms:
     strategy:

@@ -204,6 +204,20 @@ def require_control_23_layout(db: sqlite3.Connection) -> None:
                WHERE tbl_name IN (?,?,?) ORDER BY type,name"""
     with closing(sqlite3.connect(":memory:")) as reference:
         reference.executescript(CONTROL_23_LAYOUT)
+        # Paired control stores also persist the writer guards from
+        # internal/store/replica.go. Construct their expected DDL locally
+        # so missing, altered or unexpected triggers still fail validation.
+        if db.execute("SELECT EXISTS(SELECT 1 FROM recovery_pair)").fetchone()[0]:
+            reference.execute("""CREATE TABLE recovery_pair (
+ id INTEGER PRIMARY KEY CHECK(id=1), commit_id TEXT NOT NULL, writing INTEGER NOT NULL DEFAULT 0
+)""")
+            for table in CONTROL_23_TABLES:
+                for action in ("INSERT", "UPDATE", "DELETE"):
+                    reference.execute(
+                        f"""CREATE TRIGGER "protect_{action}_{table}" BEFORE {action} ON main."{table}"
+ WHEN EXISTS(SELECT 1 FROM recovery_pair WHERE writing=0)
+ BEGIN SELECT RAISE(ABORT,'protected control writer required'); END"""
+                    )
         want = reference.execute(query, CONTROL_23_TABLES).fetchall()
     have = db.execute(query, CONTROL_23_TABLES).fetchall()
     require(have == want, "incomplete_control_schema")
