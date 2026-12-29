@@ -371,22 +371,27 @@ func (value *Runtime) Start(ctx context.Context) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		value.syncLoop(ctx)
+		value.syncLoop(ctx, waitSyncDelay)
 	}()
 	return done
 }
 
-func (value *Runtime) syncLoop(ctx context.Context) {
+func waitSyncDelay(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func (value *Runtime) syncLoop(ctx context.Context, wait func(context.Context, time.Duration) bool) {
 	delay := time.Duration(0)
 	for {
-		if delay > 0 {
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-timer.C:
-			}
+		if delay > 0 && !wait(ctx, delay) {
+			return
 		}
 		if ctx.Err() != nil {
 			return

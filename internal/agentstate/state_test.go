@@ -266,3 +266,59 @@ func TestConcurrentProcessesShareQuotaAndVersions(t *testing.T) {
 		t.Fatalf("lost updates: %+v %v", object, err)
 	}
 }
+
+// A short driver busy timeout makes lock contention reproducible without
+// depending on the performance of the CI runner. Operations still use the
+// same transaction and capability checks as production.
+func TestTransactionAcquisitionRetriesBusyWithoutRepeatingWrites(t *testing.T) {
+	ctx := t.Context()
+	path := t.TempDir() + "/state.db"
+	first, err := Open(ctx, path, testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := Open(ctx, path, testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	token := newExecution(t, first, testScope)
+	if _, err := second.DB.ExecContext(ctx, "PRAGMA busy_timeout=20"); err != nil {
+		t.Fatal(err)
+	}
+	held, err := first.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Rollback()
+
+	cancelCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	if _, _, err := second.Put(cancelCtx, testScope, token, "test.txt", "text/plain", []byte("fixture")); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting operation did not honor cancellation: %v", err)
+	}
+
+	writeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := second.Put(writeCtx, testScope, token, "test.txt", "text/plain", []byte("fixture"))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("operation returned while the database was busy: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if err := held.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	got, err := first.Get(ctx, testScope, token, "test.txt")
+	if err != nil || got.Version != 1 || string(got.Content) != "fixture" {
+		t.Fatalf("unexpected committed object: version=%d err=%v", got.Version, err)
+	}
+}

@@ -17,6 +17,7 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ### v2.14.0 development
 
+- Retry bounded agent workspace transaction acquisition under SQLite writer contention, preserving capability checks and version increments without repeating an operation or commit.
 - Apply the current evidence text redaction policy at capture and authorized historical export, including structured credentials and terminal recordings.
 - Add opt-in trusted HTTP proxy attribution and per-source MCP session capacity; keep scoring weights stable against accidental mutation.
 - Generate hybrid X25519 and ML-KEM-768 fleet enrollment keys while retaining compatibility with existing classic device keys and recovery artifacts.
