@@ -261,7 +261,8 @@ func (s *Store) verifiedInvestigationHead(ctx context.Context, tx *sql.Tx, origi
 	// reintroducing a valid old materialization from a backup.
 	var retired bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audit
- WHERE action='workflow_investigation_retired' AND (`+investigationScopeExpression+`)=? AND
+ WHERE action IN ('workflow_investigation_recorded','workflow_investigation_retired')
+ AND (`+investigationScopeExpression+`)=? AND action='workflow_investigation_retired' AND
  CASE WHEN json_valid(detail) THEN json_extract(detail,'$.generation') END=?)`,
 		s.investigationOriginCommitment(origin), generation).Scan(&retired); err != nil {
 		return head, err
