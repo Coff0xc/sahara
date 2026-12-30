@@ -37,14 +37,14 @@ func TestIndustryPage(t *testing.T) {
 		for _, token := range []string{
 			"隔离模拟", "虚构业务", "The MIT License", "The Tabler Authors",
 			`data-resource="` + id + `"`, `data-canonical="` + bizsim.Canonical(id) + `"`,
-			`id="column"`, `id="task"`, `appendAtomicView(`, `workspace_version`, `request_id`,
+			`id="column"`, `id="task"`, `id="insights"`, `id="discard"`, `appendAtomicView(`, `workspace_version`, `request_id`,
 			`id="environment"`, "environmentChoice(form)", "共享空间续办", "PostgreSQL", "SQLite",
 		} {
 			if !strings.Contains(doc, token) {
 				t.Fatalf("%s missing %s", id, token)
 			}
 		}
-		for _, invalid := range []string{"<script src", "<link ", "innerHTML", "localStorage", "sessionStorage", "/*CSS*/", "/*JS*/"} {
+		for _, invalid := range []string{"<script src", "<link ", "innerHTML", "localStorage", "sessionStorage", "/*CSS*/", "/*JS*/", "<!--MODULE-->", "{{profile}}"} {
 			if strings.Contains(doc, invalid) {
 				t.Fatalf("%s unexpected %s", id, invalid)
 			}
@@ -54,6 +54,29 @@ func TestIndustryPage(t *testing.T) {
 			content, _, ok := strings.Cut(tail, "</"+tag+">")
 			if !ok || !strings.Contains(industryPageCSP(), tag+"-src "+fulfillmentHash(content)) {
 				t.Fatalf("%s invalid %s policy", id, tag)
+			}
+		}
+	}
+}
+
+func TestIndustryPageCachedLayout(t *testing.T) {
+	t.Setenv("SAHARA_COMPONENT_DIR", t.TempDir())
+	for _, id := range []string{"backup-database", "factory-quality-inspections"} {
+		want := "null"
+		if recipe, ok := bizsim.Profile(id); ok {
+			encoded, err := json.Marshal(recipe)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want = html.EscapeString(string(encoded))
+		}
+		// Reconstruct the unsplit template independently. Neither the
+		// dynamic recipe nor the alias may change the fixed script policy.
+		doc := strings.NewReplacer("{{resource}}", id, "{{canonical}}", bizsim.Canonical(id),
+			"{{profile}}", want, "<!--MODULE-->", "").Replace(industryLayout)
+		for range 2 {
+			if industryPage(id) != doc {
+				t.Fatalf("%s cached page differs from source layout", id)
 			}
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"html"
 	"strings"
+	"sync"
 
 	"github.com/Coff0xc/sahara/internal/atomicview"
 	"github.com/Coff0xc/sahara/internal/bizsim"
@@ -21,26 +22,40 @@ var (
 	industryJS string
 	//go:embed industry_page_profile.js
 	industryProfileJS string
+	//go:embed industry_page_board.js
+	industryBoardJS string
+	//go:embed industry_page_insights.js
+	industryInsightsJS string
+	//go:embed industry_page_requests.js
+	industryRequestsJS string
 	//go:embed industry_page.LICENSE
 	industryLicense string
 
-	industryStyle    = strings.Join([]string{industryTablerCSS, industryCSS, atomicview.CSS, atomicview.PageCSS}, "\n")
-	industryScript   = strings.Join([]string{"\"use strict\";", atomicview.JS, industryProfileJS, industryJS, industryEnvironmentJS, atomicview.PageJS}, "\n")
-	industryDocument = strings.NewReplacer(
+	industryStyle  = strings.Join([]string{industryTablerCSS, industryCSS, atomicview.CSS, atomicview.PageCSS}, "\n")
+	industryScript = strings.Join([]string{
+		"\"use strict\";", atomicview.JS, industryProfileJS, industryInsightsJS,
+		industryBoardJS, industryRequestsJS, industryJS, industryEnvironmentJS, atomicview.PageJS,
+	}, "\n")
+	industryLayout = strings.NewReplacer(
 		"/*CSS*/", industryStyle,
 		"/*JS*/", industryScript,
 		"<!--LICENSE-->", "<!--\n"+industryLicense+"\n-->",
 	).Replace(industryHTML)
-	industryPolicy = "default-src 'none'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'; " +
+	// Only the opening tag and the module slot vary by resource. Split once
+	// so the renderer never searches the entire inlined CSS/JS on a hit.
+	industryTag, industryContent, _ = strings.Cut(industryLayout, "<head>")
+	industryBody, industryTail, _   = strings.Cut(industryContent, "<!--MODULE-->")
+	industryPolicy                  = "default-src 'none'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'; " +
 		"style-src " + fulfillmentHash(industryStyle) + "; script-src " + fulfillmentHash(industryScript)
+	// Cache only immutable, compiled metadata. Authorized offline components
+	// are read afresh and no session, scene or ledger information is cached.
+	industryProfiles sync.Map
 )
 
-func industryPage(resource string) string {
-	if !bizsim.Registered(resource) {
-		return ""
+func industryOpeningTag(resource string) string {
+	if encoded, ok := industryProfiles.Load(resource); ok {
+		return encoded.(string)
 	}
-	// Keep per-resource data outside executable content. The script and style
-	// hashes stay constant for legacy endpoints and every registered recipe.
 	profile := "null"
 	if p, ok := bizsim.Profile(resource); ok {
 		data, err := json.Marshal(p)
@@ -49,12 +64,24 @@ func industryPage(resource string) string {
 		}
 		profile = html.EscapeString(string(data))
 	}
-	return strings.NewReplacer(
+	tag := strings.NewReplacer(
 		"{{profile}}", profile,
 		"{{resource}}", html.EscapeString(resource),
 		"{{canonical}}", html.EscapeString(bizsim.Canonical(resource)),
-		"<!--MODULE-->", atomicview.Template(resource)+atomicview.PageTemplate(resource),
-	).Replace(industryDocument)
+	).Replace(industryTag)
+	industryProfiles.Store(resource, tag)
+	return tag
+}
+
+func industryPage(resource string) string {
+	if !bizsim.Registered(resource) {
+		return ""
+	}
+	tag := industryOpeningTag(resource)
+	if tag == "" {
+		return ""
+	}
+	return tag + "<head>" + industryBody + atomicview.Template(resource) + atomicview.PageTemplate(resource) + industryTail
 }
 
 func industryPageCSP() string { return industryPolicy }
