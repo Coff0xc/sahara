@@ -578,7 +578,8 @@
         "local-captured-source-integration",
         "round5-public-release-inventory",
         "round5-release-source-rehearsal",
-        "round5-candidate-de257ca-integration-observation"
+        "round5-candidate-de257ca-integration-observation",
+        "round5-complete-checkout-go-regression"
       ]
     },
     {
@@ -1107,7 +1108,8 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "round3-enterprise-online-retention",
-        "round5-signed-retention-holds"
+        "round5-signed-retention-holds",
+        "round5-retention-clock-ci-regression"
       ]
     },
     {
@@ -1454,7 +1456,8 @@
         "round5-six-target-portability",
         "round5-public-release-inventory",
         "round5-release-source-rehearsal",
-        "round5-candidate-de257ca-integration-observation"
+        "round5-candidate-de257ca-integration-observation",
+        "round5-complete-checkout-go-regression"
       ]
     },
     {
@@ -1482,7 +1485,9 @@
         "round5-release-source-rehearsal",
         "round5-individual-e05",
         "round5-siem-backup-error-compatibility",
-        "round5-candidate-de257ca-integration-observation"
+        "round5-candidate-de257ca-integration-observation",
+        "round5-complete-checkout-go-regression",
+        "round5-retention-clock-ci-regression"
       ]
     },
     {
@@ -2516,7 +2521,8 @@
         "round5-independent-e09-ingress",
         "round5-e06-named-node-rename",
         "round5-e09-authorized-durable-activity",
-        "round5-e16-signed-operations-residency"
+        "round5-e16-signed-operations-residency",
+        "round5-retention-clock-ci-regression"
       ]
     },
     {
@@ -4107,6 +4113,47 @@
       ],
       "result": "旧合法签名可携带任意运维状态键，真实总部200并回显合成区内标识，SQL导出包含该标识编码。现严格既有词表/计数界限，六种未知键和负数真实拒绝、无回显或非法SQL生成；旧合法签名逐字节保持，纠正输入后真实SQL导出两条合法INSERT与摘要一致。",
       "limitations": "已闭合本次出区泄漏边界；旧版恢复改号同谱系和重复快照仍拒绝整组而未去重，新区域格式生产签发、实际持久化和总部真实PostgreSQL落库未完成。"
+    },
+    {
+      "id": "round5-complete-checkout-go-regression",
+      "source_commit": "6f824da0baf749b64540884477c7f213745edf14",
+      "files": {
+        "scripts/test-windows.ps1": "0da7e1615cf9018a7737f8968c6926a688677859b7a37bbf184bf7c34e39c34d",
+        "scripts/package-source.py": "bf1132273886c42e966d3979b4c92a2aa661879d75ead3e36b956a96fce76eb0",
+        "docs/sahara-v3-acceptance-matrix.json": "897f4ff5cb4dcb5d1debe506605484f7dfb14984b054e207d6fc3ac4be80fde5"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round5-20261230/candidate-6f824da",
+      "raw_artifacts": {
+        "source-commit.txt": "a1e38e58f6acc579af799711eb5e8764e9c3f6e808cdf845a36cf8c06bf5823b",
+        "archive-verified.json": "24514c503eb26f2ca8eec2284a76717c584103199e299ebec259af958731a0f6",
+        "package.json": "44f3b3c8fc86fd2cfdda848bb38d6f22941549c4adb4523fb1913da56721faed",
+        "packages.txt": "89b9b04d7d73b6cde275326adb85dce71e18fb4f337db4b2786b61ded9b8ba04",
+        "go-version.txt": "ae6afb6c7b44e3a75ea1cc0bedfb09ec50e8883e673e3bc87aca5b6303088868",
+        "full-go-test.jsonl": "1ae6b19749c5c298d2e1607120becd3a9f1fed8793c450c6bce685201e0a9f10"
+      },
+      "commands": [
+        "固定干净完整checkout go list ./... 与scripts/test-windows.ps1 -Packages ./...,-p=4,-json，实际源码归档全部2357成员独立摘要验证和解包。"
+      ],
+      "result": "完整冻结源码97包，88执行通过、9无测试包，1884顶层通过、76跳过；含子项3380通过、88跳过；全量失败0，应用包394.555秒。源归档ce6740b360e4906838973cb78cc1fa2f3028a83791dd659f38935c12f225960b。",
+      "limitations": "实际本机Windows。无测试包和显式跳过详见原始记录。远程三次连续CI及正式交付验收仍未完成。"
+    },
+    {
+      "id": "round5-retention-clock-ci-regression",
+      "source_commit": "e2c3549fba0b298f6f584482019873b545a7854f",
+      "files": {
+        "internal/store/retention_evidence_authority_test.go": "1ce4e80dd98ff1c6a3c0daeea58deaec8b974aa006aa04e7f69576e542da551e"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round5-20261230/candidate-6f824da/retention-clock-regression.jsonl",
+      "raw_artifacts": {
+        "retention-clock-regression.jsonl": "a47b2b169c7928f84dcfe8822898bd53f32efa032b5a1d16f40860fe6d018007"
+      },
+      "commands": [
+        "远程Windows workflow 52689828707真实失败TestRetentionProtectsSignedEvidenceWhenProjectionMissing/automatic/pending；本机go test -count=30原测试（六种场景）。"
+      ],
+      "result": "远程旧测试重复使用较早时间戳跨秒产生合法状态冲突，用每次实际操作时间修正纯测试。30轮全通过；210项含子项PASS，零失败，保持三种保留路径/两种保护状态、撤销及审计原断言。",
+      "limitations": "生产功能源码未变化；最终候选远程Windows还需重新完成。"
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
