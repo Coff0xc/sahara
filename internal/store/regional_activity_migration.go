@@ -13,6 +13,7 @@ type RegionalActivitySource struct {
 	Scope     enterprise.EventScope
 	Migration enterprise.ActivityMigration
 	Changes   []enterprise.ActivityChange
+	Pair      RegionalActivityPairProof
 }
 
 // RegionalActivitySource verifies the old local authority in a read-only
@@ -22,19 +23,19 @@ func (s *Store) RegionalActivitySource(ctx context.Context, b enterprise.Binding
 	var source RegionalActivitySource
 	err := s.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		source, err = s.regionalActivitySource(ctx, tx, b)
+		source, err = s.regionalActivitySource(ctx, tx, b, nil)
 		return err
 	})
 	return source, err
 }
 
-func (s *Store) regionalActivitySource(ctx context.Context, tx *sql.Tx, b enterprise.Binding) (RegionalActivitySource, error) {
+func (s *Store) regionalActivitySource(ctx context.Context, tx *sql.Tx, b enterprise.Binding, pair *RegionalActivityPairProof) (RegionalActivitySource, error) {
 	var source RegionalActivitySource
-	if enabled, err := regionalActivityLayout(ctx, tx); err != nil || enabled || s.paired {
+	if enabled, err := regionalActivityLayout(ctx, tx); err != nil || enabled {
 		return source, ErrRegionalActivity
 	}
 	var paired bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM recovery_pair)`).Scan(&paired); err != nil || paired {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM recovery_pair)`).Scan(&paired); err != nil || paired != (pair != nil) {
 		return source, ErrRegionalActivity
 	}
 	if err := requireEnterpriseHome(ctx, tx, b, false); err != nil {
@@ -51,6 +52,12 @@ func (s *Store) regionalActivitySource(ctx context.Context, tx *sql.Tx, b enterp
 	if err := tx.QueryRowContext(ctx, `SELECT id,hash FROM audit ORDER BY id DESC LIMIT 1`).Scan(&source.Migration.SourceSequence, &source.Migration.SourceHead); err != nil ||
 		source.Migration.SourceSequence <= 0 || !activityDigestValid(source.Migration.SourceHead) {
 		return RegionalActivitySource{}, ErrRegionalActivity
+	}
+	if pair != nil {
+		if !pair.valid() || pair.AuditHead != source.Migration.SourceHead {
+			return RegionalActivitySource{}, ErrRegionalActivity
+		}
+		source.Pair = *pair
 	}
 	var collision bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audit a WHERE action='enterprise_activity_accepted' AND
@@ -110,10 +117,11 @@ func (s *Store) regionalActivitySource(ctx context.Context, tx *sql.Tx, b enterp
 // the independently imported and verified destination. No cross-database
 // operation occurs while holding this local transaction. If the source has
 // changed the destination stays a candidate, and no local mode switch occurs.
-// A paired source requires an explicit detached recovery first, because its
-// running mirrored write connection cannot install new mirrored tables.
+// With a verified stopped pair, the same local transaction also installs the
+// pending mirror and advances the original signed pair commitment.
 func (s *Store) ActivateRegionalActivity(ctx context.Context, b enterprise.Binding, activation RegionalActivityActivation) error {
-	if !activation.valid() || activation.Checkpoint.Scope.Binding != b || s.paired {
+	paired := activation.Pair != (RegionalActivityPairProof{})
+	if !activation.valid() || activation.Checkpoint.Scope.Binding != b || s.paired != paired || paired && s.replica == nil {
 		return ErrRegionalActivity
 	}
 	return s.Write(ctx, func(tx *sql.Tx) error {
@@ -127,11 +135,22 @@ func (s *Store) ActivateRegionalActivity(ctx context.Context, b enterprise.Bindi
 			}
 			return ErrRegionalActivityChanged
 		}
-		source, err := s.regionalActivitySource(ctx, tx, b)
-		if err != nil || source.Scope != activation.Checkpoint.Scope || source.Migration != activation.Migration || activation.Checkpoint.Sequence != int64(len(source.Changes))+1 {
+		var pair *RegionalActivityPairProof
+		if paired {
+			proof, _, err := s.regionalActivityPairProofTx(ctx, tx, 1)
+			if err != nil || proof != activation.Pair {
+				return ErrReplica
+			}
+			pair = &proof
+		}
+		source, err := s.regionalActivitySource(ctx, tx, b, pair)
+		if err != nil || source.Scope != activation.Checkpoint.Scope || source.Migration != activation.Migration || source.Pair != activation.Pair || activation.Checkpoint.Sequence != int64(len(source.Changes))+1 {
 			return ErrRegionalActivityChanged
 		}
-		for _, ddl := range regionalActivitySchema {
+		if err := s.managementSchema(ctx, tx, regionalActivitySchema[0], "regional_activity_pending"); err != nil {
+			return err
+		}
+		for _, ddl := range regionalActivitySchema[1:] {
 			if _, err := tx.ExecContext(ctx, ddl); err != nil {
 				return err
 			}

@@ -398,7 +398,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara regional-review verify --config ABS_JSON [--expect-head SHA256]\n"+
 		"  sahara regional-activity preview --state-dir DIR\n"+
 		"  sahara regional-activity init --config ABS_JSON\n"+
-		"  sahara regional-activity migrate --state-dir DIR --config ABS_JSON --expect-source-head SHA256\n"+
+		"  sahara regional-activity migrate --state-dir DIR --config ABS_JSON --expect-source-head SHA256 [--expect-pair-commit UUID]\n"+
 		"  sahara regional-activity verify --config ABS_JSON [--expect-head SHA256]\n"+
 		"  sahara verify-report REPORT.json\n"+
 		"  sahara case-key --private FILE --public FILE\n"+

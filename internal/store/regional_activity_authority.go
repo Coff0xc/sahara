@@ -79,6 +79,7 @@ func regionalActivityLayout(ctx context.Context, db regionalActivityCatalog) (bo
 type RegionalActivityActivation struct {
 	Checkpoint enterprise.ActivityCheckpoint `json:"checkpoint"`
 	Migration  enterprise.ActivityMigration  `json:"migration"`
+	Pair       RegionalActivityPairProof     `json:"source_pair,omitzero"`
 }
 
 type regionalActivityReservation struct {
@@ -143,7 +144,8 @@ func (i RegionalActivityIntent) valid() bool {
 
 func (a RegionalActivityActivation) valid() bool {
 	return a.Checkpoint.Valid() && a.Checkpoint.Sequence > 0 && a.Migration.SourceSequence >= a.Checkpoint.Sequence-1 && a.Migration.SourceSequence > 0 &&
-		activityDigestValid(a.Migration.SourceHead) && activityDigestValid(a.Migration.ChangesSHA256)
+		activityDigestValid(a.Migration.SourceHead) && activityDigestValid(a.Migration.ChangesSHA256) &&
+		(a.Pair == (RegionalActivityPairProof{}) || a.Pair.valid() && a.Pair.AuditHead == a.Migration.SourceHead)
 }
 
 // The confirmed head and intent digest are independently signed control

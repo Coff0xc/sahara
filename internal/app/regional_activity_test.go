@@ -2,8 +2,10 @@ package app
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -18,6 +20,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/regional"
+	"github.com/Coff0xc/sahara/internal/sqliteutil"
 	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -25,7 +28,10 @@ import (
 )
 
 func TestRegionalActivityAuthorityCLI(t *testing.T) {
-	t.Run("SQLite", func(t *testing.T) { testRegionalActivityAuthorityCLI(t, regional.SQLite, nil) })
+	t.Run("SQLite", func(t *testing.T) {
+		t.Run("standalone", func(t *testing.T) { testRegionalActivityAuthorityCLI(t, regional.SQLite, nil, false) })
+		t.Run("paired", func(t *testing.T) { testRegionalActivityAuthorityCLI(t, regional.SQLite, nil, true) })
+	})
 	t.Run("PostgreSQL", func(t *testing.T) {
 		portText, password := os.Getenv("SAHARA_TEST_PG_PORT"), os.Getenv("SAHARA_TEST_PG_PASSWORD")
 		if portText == "" && password == "" {
@@ -42,15 +48,22 @@ func TestRegionalActivityAuthorityCLI(t *testing.T) {
 		cfg.Port, cfg.Password, cfg.Fallbacks = uint16(port), password, nil
 		admin := stdlib.OpenDB(*cfg)
 		defer admin.Close()
-		p := regional.ReviewPostgres{Port: uint16(port), Database: "postgres", User: "sahara_lab", Password: password, Schema: "sahara_activity_" + strings.ReplaceAll(uuid.NewString(), "-", "")}
-		if _, err := admin.ExecContext(t.Context(), "CREATE SCHEMA "+p.Schema); err != nil {
-			t.Fatal("disposable test schema", err)
+		for _, tc := range []struct {
+			name   string
+			paired bool
+		}{{"standalone", false}, {"paired", true}} {
+			t.Run(tc.name, func(t *testing.T) {
+				p := regional.ReviewPostgres{Port: uint16(port), Database: "postgres", User: "sahara_lab", Password: password, Schema: "sahara_activity_" + strings.ReplaceAll(uuid.NewString(), "-", "")}
+				if _, err := admin.ExecContext(t.Context(), "CREATE SCHEMA "+p.Schema); err != nil {
+					t.Fatal("disposable test schema", err)
+				}
+				testRegionalActivityAuthorityCLI(t, regional.Postgres, &p, tc.paired)
+			})
 		}
-		testRegionalActivityAuthorityCLI(t, regional.Postgres, &p)
 	})
 }
 
-func testRegionalActivityAuthorityCLI(t *testing.T, backend regional.Backend, pg *regional.ReviewPostgres) {
+func testRegionalActivityAuthorityCLI(t *testing.T, backend regional.Backend, pg *regional.ReviewPostgres, pairedSource bool) {
 	t.Helper()
 	ctx := t.Context()
 	root := siteSnapshotFolder(t)
@@ -115,6 +128,15 @@ func testRegionalActivityAuthorityCLI(t *testing.T, backend regional.Backend, pg
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
+	var sourceReplica string
+	if pairedSource {
+		sourceReplica = filepath.Join(siteSnapshotFolder(t), "source-recovery.db")
+		paired, err := store.OpenWriter(ctx, path, cfg.AuditKey, sourceReplica)
+		if err != nil || paired.Close() != nil {
+			t.Fatal("existing paired source", err)
+		}
+		updateWrite(t, profile, append(updateRead(t, profile), []byte("\nTRAP_RECOVERY_REPLICA="+sourceReplica+"\n")...))
+	}
 	run := func(ok bool, args ...string) []byte {
 		t.Helper()
 		var out, diagnostics bytes.Buffer
@@ -125,12 +147,88 @@ func testRegionalActivityAuthorityCLI(t *testing.T, backend regional.Backend, pg
 		return out.Bytes()
 	}
 	oldBytes := updateRead(t, path)
+	var oldReplicaBytes []byte
+	if pairedSource {
+		oldReplicaBytes = updateRead(t, sourceReplica)
+	}
 	var source regionalActivityReport
 	if json.Unmarshal(run(true, "preview", "--state-dir", root), &source) != nil || source.Scope.Binding != b || source.Migration.SourceHead == "" || source.Grants != 1 || source.Accepted != 1 || source.Conflicts != 0 || source.Activated {
 		t.Fatal("actual source preview", source)
 	}
 	if !bytes.Equal(oldBytes, updateRead(t, path)) {
 		t.Fatal("preview modified source")
+	}
+	if pairedSource {
+		if source.SourcePair.CommitID == "" || source.SourcePair.AuditHead != source.Migration.SourceHead || !bytes.Equal(oldReplicaBytes, updateRead(t, sourceReplica)) {
+			t.Fatal("preview did not independently establish the closed pair", source.SourcePair)
+		}
+		// Preserve the genuine pair. In a disposable recovery-only copy,
+		// change an ordinary stored policy row without changing its manifest
+		// or signed audit. Full bidirectional row comparison must refuse it.
+		badReplica := filepath.Join(siteSnapshotFolder(t), "different-recovery.db")
+		if err := privatefile.WriteExclusive(badReplica, oldReplicaBytes); err != nil {
+			t.Fatal(err)
+		}
+		dsn, err := sqliteutil.DSN(badReplica, url.Values{"mode": {"rw"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		badDB, err := sql.Open("sqlite", dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := badDB.ExecContext(ctx, `UPDATE copy_policy SET value='{}' WHERE id=1`); err != nil {
+			t.Fatal(err)
+		}
+		if err := badDB.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := store.PreviewRegionalActivityPair(ctx, path, badReplica, cfg.AuditKey, b); err == nil {
+			t.Fatal("manifest-preserving differing recovery row accepted")
+		}
+		badLayout := filepath.Join(siteSnapshotFolder(t), "unexpected-recovery-layout.db")
+		if err := privatefile.WriteExclusive(badLayout, oldReplicaBytes); err != nil {
+			t.Fatal(err)
+		}
+		dsn, err = sqliteutil.DSN(badLayout, url.Values{"mode": {"rw"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		badDB, err = sql.Open("sqlite", dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := badDB.ExecContext(ctx, `CREATE TABLE unexpected_copy(id INTEGER PRIMARY KEY)`); err != nil {
+			t.Fatal(err)
+		}
+		if err := badDB.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := store.PreviewRegionalActivityPair(ctx, path, badLayout, cfg.AuditKey, b); err == nil {
+			t.Fatal("manifest-preserving unrelated recovery object accepted")
+		}
+		badMode := filepath.Join(siteSnapshotFolder(t), "recovery-mode-drift.db")
+		if err := privatefile.WriteExclusive(badMode, oldReplicaBytes); err != nil {
+			t.Fatal(err)
+		}
+		dsn, err = sqliteutil.DSN(badMode, url.Values{"mode": {"rw"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		badDB, err = sql.Open("sqlite", dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var changedMode string
+		if err := badDB.QueryRowContext(ctx, `PRAGMA journal_mode=DELETE`).Scan(&changedMode); err != nil || changedMode != "delete" || badDB.Close() != nil {
+			t.Fatal("synthetic journal-mode drift", err)
+		}
+		badModeBefore := updateRead(t, badMode)
+		if _, _, _, err := store.PreviewRegionalActivityPair(ctx, path, badMode, cfg.AuditKey, b); err == nil || !bytes.Equal(badModeBefore, updateRead(t, badMode)) {
+			t.Fatal("paired preview accepted or repaired a journal-mode-drifted source")
+		}
+	} else if source.SourcePair != (store.RegionalActivityPairProof{}) {
+		t.Fatal("standalone source reported an invented pair")
 	}
 	target := regional.ActivityConfig{ActivityIdentity: regional.ActivityIdentity{Format: regional.ActivityAuthorityFormat, ID: uuid.NewString(), Backend: string(backend), Scope: source.Scope}, Postgres: pg}
 	if backend == regional.SQLite {
@@ -147,9 +245,14 @@ func testRegionalActivityAuthorityCLI(t *testing.T, backend regional.Backend, pg
 	if json.Unmarshal(run(true, "init", "--config", configPath), &initial) != nil || initial.Checkpoint.Sequence != 0 {
 		t.Fatal("initial target")
 	}
-	migrateArgs := []string{"migrate", "--state-dir", root, "--config", configPath, "--expect-source-head"}
+	migrateArgs := []string{"migrate", "--state-dir", root, "--config", configPath}
+	if pairedSource {
+		run(false, append(append([]string{}, migrateArgs...), "--expect-source-head", source.Migration.SourceHead, "--expect-pair-commit", uuid.NewString())...)
+		migrateArgs = append(migrateArgs, "--expect-pair-commit", source.SourcePair.CommitID)
+	}
+	migrateArgs = append(migrateArgs, "--expect-source-head")
 	run(false, append(append([]string{}, migrateArgs...), strings.Repeat("a", 64))...)
-	if !bytes.Equal(oldBytes, updateRead(t, path)) {
+	if !bytes.Equal(oldBytes, updateRead(t, path)) || pairedSource && !bytes.Equal(oldReplicaBytes, updateRead(t, sourceReplica)) {
 		t.Fatal("wrong expected source mutated primary")
 	}
 	var unchanged regional.ActivityAuthorityStatus
@@ -172,7 +275,7 @@ func testRegionalActivityAuthorityCLI(t *testing.T, backend regional.Backend, pg
 		if err != nil || a.Close() != nil {
 			t.Fatal(err)
 		}
-		if _, err := migrateRegionalActivity(ctx, root, configPath, alternate, source.Migration.SourceHead, true); err == nil {
+		if _, err := migrateRegionalActivity(ctx, root, configPath, alternate, source.Migration.SourceHead, source.SourcePair.CommitID, true); err == nil {
 			t.Fatal("activation accepted a target different from the installed private configuration")
 		}
 		if !bytes.Equal(oldBytes, updateRead(t, path)) {
@@ -182,12 +285,49 @@ func testRegionalActivityAuthorityCLI(t *testing.T, backend regional.Backend, pg
 			t.Fatal("configuration replacement changed unintended target", err)
 		}
 	}
+	if pairedSource {
+		// Fail the same local mirrored activation transaction after the regional
+		// import. The original pair commit, local authority and table layout
+		// must remain intact on both old databases.
+		primary, err := store.Open(ctx, path, cfg.AuditKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := primary.DB.ExecContext(ctx, `CREATE TRIGGER test_fail_paired_activity_activation BEFORE INSERT ON audit WHEN NEW.action='regional_activity_activated' BEGIN SELECT RAISE(ABORT,'synthetic paired activation failure'); END`); err != nil || primary.Close() != nil {
+			t.Fatal("paired activation failure fixture", err)
+		}
+		failedSourceBytes, failedReplicaBytes := updateRead(t, path), updateRead(t, sourceReplica)
+		run(false, append(append([]string{}, migrateArgs...), source.Migration.SourceHead)...)
+		if !bytes.Equal(failedSourceBytes, updateRead(t, path)) || !bytes.Equal(failedReplicaBytes, updateRead(t, sourceReplica)) {
+			t.Fatal("failed paired activation changed original databases")
+		}
+		if still, fence, proof, err := store.PreviewRegionalActivityPair(ctx, path, sourceReplica, cfg.AuditKey, b); err != nil || fence != nil || proof != source.SourcePair || still.Migration != source.Migration {
+			t.Fatal("failed activation changed old pair authority", proof, err)
+		}
+		if actual, err := regional.VerifyConfiguredActivityAuthority(ctx, target, key); err != nil || actual.Checkpoint.Sequence != 3 || actual.Migration == nil || *actual.Migration != source.Migration {
+			t.Fatal("failure did not occur after actual regional import", actual, err)
+		}
+		t.Log("actual committed regional import followed by aborted mirrored activation preserved both original paired database bytes, signed commit and source authority")
+		primary, err = store.Open(ctx, path, cfg.AuditKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := primary.DB.ExecContext(ctx, `DROP TRIGGER test_fail_paired_activity_activation`); err != nil || primary.Close() != nil {
+			t.Fatal("remove disposable failure fixture", err)
+		}
+	}
 	var first, replay regionalActivityReport
 	if json.Unmarshal(run(true, append(migrateArgs, source.Migration.SourceHead)...), &first) != nil || !first.Activated || first.Checkpoint == nil || first.Checkpoint.Sequence != 3 || first.Migration != source.Migration {
 		t.Fatal("CLI activation failed", first)
 	}
 	if json.Unmarshal(run(true, append(migrateArgs, source.Migration.SourceHead)...), &replay) != nil || replay.Checkpoint == nil || *first.Checkpoint != *replay.Checkpoint {
 		t.Fatal("exact migration retry changed authority", replay)
+	}
+	if pairedSource && (first.SourcePair != source.SourcePair || first.CurrentPair.CommitID == source.SourcePair.CommitID || first.CurrentPair.Tables != source.SourcePair.Tables+1 || first.CurrentPair != replay.CurrentPair) {
+		t.Fatal("paired activation did not sign exactly one shared table and new commit", first, replay)
+	}
+	if pairedSource {
+		t.Logf("verified original pair advanced once at activation with unchanged event/watermark and mirrored table count %d->%d; replay did not advance pair", first.SourcePair.Tables, first.CurrentPair.Tables)
 	}
 	run(true, "verify", "--config", configPath, "--expect-head", first.Checkpoint.Head)
 	t.Setenv("TRAP_AUDIT_KEY", cfg.AuditKey)
@@ -196,10 +336,16 @@ func testRegionalActivityAuthorityCLI(t *testing.T, backend regional.Backend, pg
 	}
 	// Pair the already-activated source, reserve a real next intent, and
 	// recover it from the mirrored local data before confirming the region.
-	replica := filepath.Join(siteSnapshotFolder(t), "mirror.db")
+	replica := sourceReplica
+	if replica == "" {
+		replica = filepath.Join(siteSnapshotFolder(t), "mirror.db")
+	}
 	paired, err := store.OpenWriter(ctx, path, cfg.AuditKey, replica)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := paired.DB.ExecContext(ctx, `INSERT INTO regional_activity_pending VALUES(1,'{}')`); err == nil || !strings.Contains(err.Error(), "protected control writer required") {
+		t.Fatal("ordinary writer bypassed paired pending protection", err)
 	}
 	authority, err := regional.OpenConfiguredActivityAuthority(ctx, target, key, false)
 	if err != nil {
@@ -228,7 +374,7 @@ func testRegionalActivityAuthorityCLI(t *testing.T, backend regional.Backend, pg
 	}
 	defer restored.Close()
 	fence, err := restored.RegionalActivityFence(ctx)
-	if err != nil || fence.Pending == nil || fence.Pending.Change.Key() != intent.Change.Key() || fence.Confirmed != *first.Checkpoint {
+	if err != nil || fence.Pending == nil || fence.Pending.Change.Key() != intent.Change.Key() || fence.Confirmed != *first.Checkpoint || fence.Activation.Pair != first.SourcePair {
 		t.Fatal("restored pending or anchor differs", err)
 	}
 	next, err := authority.Commit(ctx, fence.Pending.Change, fence.Pending.Previous)
@@ -248,5 +394,5 @@ func testRegionalActivityAuthorityCLI(t *testing.T, backend regional.Backend, pg
 	if err := store.VerifyControlAuthority(ctx, restored.DB); err == nil {
 		t.Fatal("missing persistent fence was silently accepted")
 	}
-	t.Logf("actual %s CLI read-only preview, wrong-source atomic refusal, exact import/retry and read-only external checkpoint, paired intent materialization and independent regional confirmation %d", backend, next.Sequence)
+	t.Logf("actual %s CLI paired_source=%t read-only preview, wrong-source atomic refusal, exact import/retry and read-only external checkpoint, paired intent materialization and independent regional confirmation %d", backend, pairedSource, next.Sequence)
 }

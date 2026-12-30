@@ -256,7 +256,7 @@ sahara regional-review init --config ABS_JSON
 sahara regional-review verify --config ABS_JSON [--expect-head SHA256]
 sahara regional-activity preview --state-dir DIR
 sahara regional-activity init --config ABS_JSON
-sahara regional-activity migrate --state-dir DIR --config ABS_JSON --expect-source-head SHA256
+sahara regional-activity migrate --state-dir DIR --config ABS_JSON --expect-source-head SHA256 [--expect-pair-commit UUID]
 sahara regional-activity verify --config ABS_JSON [--expect-head SHA256]
 sahara control-upgrade --state-dir OLD --output NEW --key FILE.key --backup NEW.tar.age [--apply]
 sahara verify-report [--state-dir DIR] REPORT.json
@@ -272,7 +272,7 @@ sahara verify-report [--state-dir DIR] REPORT.json
 | `control-recovery-verify` | 在隔离的已恢复库核对当前版本、完整性、外键、审计、证据等，直接使用进程环境中的 `TRAP_AUDIT_KEY`。 |
 | `regional-history` | 在隔离的 SQLite 或本机专用 PostgreSQL schema 中事务性导入及独立核对闭合 schema 23 历史，使用外部摘要、回复见证和原审计密钥。 |
 | `regional-review` | 显式初始化专用区域恢复证据审查账本，复核其完整签名记录、HMAC 和独立保留的审查确认点。 |
-| `regional-activity` | 独立未配对中心停机只读预览，核对源审计头并迁移已授权内部状态活动至专用区域权威，独立校验区域记录和确认水位。 |
+| `regional-activity` | 独立中心停机只读预览，核对源审计头并迁移已授权内部状态活动至专用区域权威。已有同步副本时同时核对两侧配对状态与 `--expect-pair-commit`，独立校验区域记录和确认水位。 |
 | `control-upgrade` | 标准未配对 22 版独立中心的停机迁移。默认预检，`--apply` 创建加密备份并在新目录中迁移。核验和回退见[独立中心迁移](control-upgrade.zh-CN.md)。 |
 
 完整灾备见[备份恢复说明](backup-recovery-v2.4.md)。

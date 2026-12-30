@@ -108,26 +108,39 @@ func mirrorTables(ctx context.Context, tx *sql.Tx) ([]mirrorTable, error) {
 	return tables, nil
 }
 
+func (t mirrorTable) copyDefinition() string {
+	return fmt.Sprintf(`%s (%s, PRIMARY KEY(%s)) WITHOUT ROWID`, ident("copy_"+t.name), t.cols, t.pk)
+}
+
+func (t mirrorTable) compare(ctx context.Context, tx *sql.Tx) error {
+	a, b := "SELECT "+t.cols+" FROM main."+ident(t.name), "SELECT "+t.cols+" FROM recovery."+ident("copy_"+t.name)
+	var different bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS("+a+" EXCEPT "+b+") OR EXISTS("+b+" EXCEPT "+a+")").Scan(&different); err != nil {
+		return err
+	}
+	if different {
+		return fmt.Errorf("%w: table %s differs", ErrReplica, t.name)
+	}
+	return nil
+}
+
 func (t mirrorTable) install(ctx context.Context, tx *sql.Tx, initial bool) error {
 	table, copyName := ident(t.name), ident("copy_"+t.name)
 	if initial {
 		// No type coercion, cascades or application triggers on the secondary.
-		statement := fmt.Sprintf(`CREATE TABLE recovery.%[1]s (%[2]s, PRIMARY KEY(%[3]s)) WITHOUT ROWID;
- INSERT INTO recovery.%[1]s(%[2]s) SELECT %[2]s FROM main.%[4]s`, copyName, t.cols, t.pk, table)
+		statement := fmt.Sprintf(`CREATE TABLE recovery.%s;
+ INSERT INTO recovery.%s(%s) SELECT %s FROM main.%s`, t.copyDefinition(), copyName, t.cols, t.cols, table)
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return err
 		}
-	} else {
-		// Check both directions before accepting a previously attached file.
-		a, b := "SELECT "+t.cols+" FROM main."+table, "SELECT "+t.cols+" FROM recovery."+copyName
-		var different bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS("+a+" EXCEPT "+b+") OR EXISTS("+b+" EXCEPT "+a+")").Scan(&different); err != nil {
-			return err
-		}
-		if different {
-			return fmt.Errorf("%w: table %s differs", ErrReplica, t.name)
-		}
+	} else if err := t.compare(ctx, tx); err != nil {
+		return err
 	}
+	return t.installTriggers(ctx, tx, initial)
+}
+
+func (t mirrorTable) installTriggers(ctx context.Context, tx *sql.Tx, initial bool) error {
+	table, copyName := ident(t.name), ident("copy_"+t.name)
 	// DML inside SQLite triggers must be unqualified. Require that the only
 	// possible target for each copy_* table is the attached recovery database.
 	for _, op := range []struct{ action, sql string }{
@@ -178,7 +191,7 @@ func OpenWriter(ctx context.Context, path, key, secondary string) (*Store, error
 		s.Close()
 		return nil, errors.New("cannot pair an invalid control audit chain")
 	}
-	if err = s.attach(ctx, secondary); err != nil {
+	if err = s.attach(ctx, secondary, nil); err != nil {
 		s.Close()
 		return nil, fmt.Errorf("%w: %w", ErrReplica, err)
 	}
@@ -189,7 +202,10 @@ func OpenWriter(ctx context.Context, path, key, secondary string) (*Store, error
 	return s, nil
 }
 
-func (s *Store) attach(ctx context.Context, path string) error {
+func (s *Store) attach(ctx context.Context, path string, migration *RegionalActivityPairProof) error {
+	if migration != nil && (!s.paired || !migration.valid()) {
+		return ErrReplica
+	}
 	if !filepath.IsAbs(path) {
 		return errors.New("replica requires an absolute file path")
 	}
@@ -256,20 +272,34 @@ func (s *Store) attach(ctx context.Context, path string) error {
 	// A paired store skips the standalone schema migration on Open. Add
 	// lookup-only indices on the primary inside the validated attach
 	// transaction. The recovery file mirrors rows and needs no such indices.
-	if _, err = tx.ExecContext(ctx, workflowObjectIndexes); err != nil {
-		return err
-	}
-	tables, err := mirrorTables(ctx, tx)
-	if err != nil {
-		return err
-	}
-	for _, table := range tables {
-		if err = table.install(ctx, tx, !s.paired); err != nil {
-			return fmt.Errorf("install %s: %w", table.name, err)
+	if migration != nil {
+		// Recheck the independently verified stopped cut and install only
+		// its temporary mirrors. Actual activation performs the next commit.
+		proof, tables, err := s.regionalActivityPairProofTx(ctx, tx, 0)
+		if err != nil || proof != *migration {
+			return ErrReplica
 		}
-	}
-	if err = s.advanceReplica(ctx, tx); err != nil {
-		return err
+		for _, table := range tables {
+			if err := table.installTriggers(ctx, tx, false); err != nil {
+				return fmt.Errorf("install %s: %w", table.name, err)
+			}
+		}
+	} else {
+		if _, err = tx.ExecContext(ctx, workflowObjectIndexes); err != nil {
+			return err
+		}
+		tables, err := mirrorTables(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, table := range tables {
+			if err = table.install(ctx, tx, !s.paired); err != nil {
+				return fmt.Errorf("install %s: %w", table.name, err)
+			}
+		}
+		if err = s.advanceReplica(ctx, tx); err != nil {
+			return err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return err

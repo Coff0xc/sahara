@@ -162,7 +162,7 @@ sahara regional-review verify --config "$REVIEW_CONFIG" --expect-head "$INDEPEND
 
 ### 区域内部状态活动权威 / Regional internal activity authority
 
-已经确认本站绑定的独立 schema 23 中心可将内部 v2 状态活动的授权、首次接纳和冲突记录迁移至专用区域 SQLite 或本机 PostgreSQL 权威。先停控制中心与全部共库写者，包括网关，保留完整旧库及密钥备份。首次迁移要求闭合、未配对的独立中心及私有 `.env`。已有配对中心先按上面的备份与独立恢复流程取得经过核验的脱离配对副本；迁移后可重新建立独立同步副本。
+已经确认本站绑定的独立 schema 23 中心可将内部 v2 状态活动的授权、首次接纳和冲突记录迁移至专用区域 SQLite 或本机 PostgreSQL 权威。先停控制中心与全部共库写者，包括网关，保留完整旧库及密钥备份。迁移要求闭合的独立中心及私有 `.env`。已配对的中心须同时保全闭合主库和配置的原同步副本；预览在两个不可变只读数据库中核对配对签名、提交标识、审计头、水位、计数及逐表双向行一致。遇到任何不一致应保持停写并按前述独立恢复流程处理。
 
 先在已停写的原中心运行只读预览。使用输出中的 `scope`、`migration.source_head` 和记录计数准备区域配置并独立核对源审计头。私有配置 JSON 的 `format` 为 `sahara-regional-activity-authority-v1`，`authority_id` 为预先登记的唯一 UUID，`scope` 使用预览返回的完整站点绑定与谱系，`backend` 为 `sqlite` 或 `postgres`。SQLite 使用专用私有绝对 `sqlite_path`。PostgreSQL 使用 `postgres` 对象，字段为 `port`、`database`、`user`、`password`、`schema`，在区域本机责任人预先创建的 `sahara_activity_` 专用空 schema 内提交。连接固定为 `127.0.0.1`，使用原中心审计密钥，配置文件含私密数据库凭据。
 
@@ -171,10 +171,11 @@ sahara regional-activity preview --state-dir "$CONTROL_DIR"
 sahara regional-activity init --config "$ACTIVITY_CONFIG"
 ```
 
-在原中心私有 `.env` 中设置 `TRAP_REGIONAL_ACTIVITY_CONFIG` 为该配置的绝对路径，同时保留 `TRAP_ENTERPRISE_SITE` 和 `TRAP_ENTERPRISE_POLICY_FILE`。持有独立停机维护租约后执行迁移，使用预览核对的源审计头作为期望值。仅在完整历史在区域单一事务中导入、独立读回签名检查点、且原控制库仍与预览一致时，中心签收新权威并安装持久旧活动写入与事件号共享保护。迁移失败保留原权威，使用相同源和目标重试；来源内容改变时重新预览并准备新的专用目标。成功后的精确重试返回已核对的原激活记录。
+在原中心私有 `.env` 中设置 `TRAP_REGIONAL_ACTIVITY_CONFIG` 为该配置的绝对路径，同时保留 `TRAP_ENTERPRISE_SITE` 和 `TRAP_ENTERPRISE_POLICY_FILE`。持有独立停机维护租约后执行迁移，使用预览核对的源审计头作为期望值；已有配对时另外提供预览输出的 `source_pair.commit_id`。仅在完整历史在区域单一事务中导入、独立读回签名检查点、且原控制库与配对源仍与预览一致时，中心签收新权威并安装持久旧活动写入与事件号共享保护。配对激活在原双提交机制下同步创建主库待确认表、副本对应表及保护并写入同一签名激活记录。失败时保留原权威和原配对提交，区域已经导入的候选可用原源和配置精确重试；来源内容改变时重新预览并准备新的专用目标。成功后的精确重试返回已核对的原激活记录及当前配对确认。
 
 ```sh
 sahara regional-activity migrate --state-dir "$CONTROL_DIR" --config "$ACTIVITY_CONFIG" --expect-source-head "$SOURCE_AUDIT_HEAD"
+sahara regional-activity migrate --state-dir "$CONTROL_DIR" --config "$ACTIVITY_CONFIG" --expect-source-head "$SOURCE_AUDIT_HEAD" --expect-pair-commit "$SOURCE_PAIR_COMMIT"
 sahara regional-activity verify --config "$ACTIVITY_CONFIG" --expect-head "$INDEPENDENT_REGION_HEAD"
 ```
 
