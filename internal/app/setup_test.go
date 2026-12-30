@@ -185,6 +185,38 @@ func TestDoctorRequiresExclusiveStoppedSiteLease(t *testing.T) {
 	}
 }
 
+func TestDoctorRefusesMissingControlAuthority(t *testing.T) {
+	root, site := testLocalSite(t)
+	hub, err := site.roleConfig(root, "control")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(hub.StateDir, "control.db")
+	s, err := store.Open(t.Context(), path, hub.AuditKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec("DELETE FROM policy"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	report := testDoctor(t, root, false)
+	if !hasDoctorCheck(report, "database.authority", "fail") {
+		t.Fatal("missing policy was not reported as a control authority failure")
+	}
+	db, err := snapshotDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var rows int
+	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM policy").Scan(&rows); err != nil || rows != 0 {
+		t.Fatal("diagnostic regenerated missing state", rows, err)
+	}
+}
+
 func hasDoctorCheck(report doctorReport, name, status string) bool {
 	for _, check := range report.Checks {
 		if check.Name == name && check.Status == status {

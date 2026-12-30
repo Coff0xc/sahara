@@ -277,6 +277,13 @@ func (r *doctorReport) inspectDatabase(ctx context.Context, hub, node config.Con
 		return
 	}
 	r.add("database.schema", "pass", "Control schema matches this binary.")
+	if r.ControlSchema == store.SchemaVersion {
+		if err := store.VerifyControlAuthority(ctx, db); err != nil {
+			r.add("database.authority", "fail", "A required control database authority or policy record is missing or invalid. Preserve the database and verify its backup.")
+			return
+		}
+		r.add("database.authority", "pass", "Required control authority tables and current policy are present and readable.")
+	}
 	center := &store.Store{DB: db, AuditKey: []byte(hub.AuditKey)}
 	var records int
 	if valid, err := center.VerifyAudit(ctx); err != nil || !valid || db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM audit)").Scan(&records) != nil || records != 1 {

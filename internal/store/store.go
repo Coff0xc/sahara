@@ -228,6 +228,11 @@ func (value *Store) initialize(ctx context.Context, staged bool) error {
 	if version < 0 || version > SchemaVersion {
 		return fmt.Errorf("unsupported database schema %d (maximum %d); use the matching release or restore a pre-upgrade backup", version, SchemaVersion)
 	}
+	if version == SchemaVersion {
+		if err := VerifyControlAuthority(ctx, value.DB); err != nil {
+			return err
+		}
+	}
 	var hasPairTable bool
 	if err := value.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='recovery_pair')").Scan(&hasPairTable); err != nil {
 		return err
@@ -334,6 +339,10 @@ func (value *Store) initialize(ctx context.Context, staged bool) error {
 	if _, err := value.DB.ExecContext(ctx, activitySchema); err != nil {
 		return err
 	}
+	encoded, err := canonical.Marshal(model.Policy{Version: 1, Mode: "observe", SamplePercent: 100})
+	if err != nil {
+		return err
+	}
 	// Schema 8 preserves retired, wrapped node keys without rewriting evidence.
 	if err := value.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS node_evidence_key_history (
@@ -364,17 +373,17 @@ func (value *Store) initialize(ctx context.Context, staged bool) error {
 		if err := migrateSIEM(ctx, tx); err != nil {
 			return err
 		}
+		// Commit the initial authority with the schema marker. A crash must
+		// not leave a new current-version database without its policy row.
+		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO policy(id,value) VALUES(1,?)", string(encoded)); err != nil {
+			return err
+		}
 		_, err = tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", SchemaVersion))
 		return err
 	}); err != nil {
 		return err
 	}
-	encoded, err := canonical.Marshal(model.Policy{Version: 1, Mode: "observe", SamplePercent: 100})
-	if err != nil {
-		return err
-	}
-	_, err = value.DB.ExecContext(ctx, "INSERT OR IGNORE INTO policy(id,value) VALUES(1,?)", string(encoded))
-	return err
+	return nil
 }
 
 func tableHasColumn(ctx context.Context, db *sql.DB, table, column string) (bool, error) {

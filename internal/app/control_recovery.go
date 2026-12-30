@@ -65,6 +65,11 @@ func verifyControlVersion(ctx context.Context, db *sql.DB, key string, expected 
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&result.Schema); err != nil || result.Schema != expected {
 		return result, errors.New("restored control schema does not match this binary")
 	}
+	if expected == store.SchemaVersion {
+		if err := store.VerifyControlAuthority(ctx, db); err != nil {
+			return result, err
+		}
+	}
 	var integrity string
 	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
 		return result, errors.New("restored control database integrity failed")
