@@ -147,8 +147,8 @@ async function setup(browser, url, options, omitTimeline = false) {
   await page.locator('#login-form button[type=submit]').click();
   await waitFor(page, '.nav-button[data-tab="workflow"]');
   assert.deepEqual(await page.locator('.nav-button').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
-    ['enterprise', 'overview', 'assistant', 'alerts', 'event-search', 'aidecoy', 'external-observations', 'case-queue',
-      'sessions', 'workflow', 'evidence-access', 'swarm', 'automation', 'scenarios', 'operations',
+    ['enterprise', 'overview', 'model-access', 'assistant', 'automation', 'alerts', 'event-search', 'aidecoy',
+      'external-observations', 'case-queue', 'sessions', 'workflow', 'evidence-access', 'swarm', 'scenarios', 'operations',
       'defense', 'ai-trials', 'nodes', 'agents', 'policy', 'sources', 'ops-report', 'queue-review',
       'audit', 'operators', 'approvals']);
   assert.deepEqual(await page.locator('.nav-button[hidden]').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
