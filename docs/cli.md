@@ -108,7 +108,7 @@ sahara version --json
 | 命令 | 作用与操作说明 |
 | --- | --- |
 | `scenario` | [合成、预览、比较和生成业务场景](scenario-management.zh-CN.md) |
-| `world` | [预览、比较或批准导入合成资产关系](world-inventory.md) |
+| `world` | [预览或导入合成资产关系，运行和验收本地合成业务资源](world-inventory.md) |
 | `scenario-verify` | [核验场景部署包及网关配置](scenario-compiler.md) |
 | `status-template` | [生成样例或校验只读状态模板](status-template-v2/README.zh-CN.md) |
 | `source-indicators` | [查看已批准离线来源情报的摘要和范围](offline-source-context.zh-CN.md) |
