@@ -206,6 +206,17 @@ func TestRegionalReviewAuthority(t *testing.T) {
 			if _, err := VerifyReviewAuthority(ctx, c, key, genesis.Head); err == nil {
 				t.Fatal("different independent checkpoint")
 			}
+			if verified, err := a.Checkpoint(ctx, genesis, checkpoint); err != nil || verified != checkpoint {
+				t.Fatal("advanced authority must prove the confirmed prefix", err)
+			}
+			fork := checkpoint
+			fork.Head = strings.Repeat("f", 64)
+			if _, err := a.Record(ctx, trust.ReviewID, input, actor, accept, fork); !errors.Is(err, ErrReviewAuthority) {
+				t.Fatal("confirmed fork accepted", err)
+			}
+			if _, err := a.Read(ctx, trust.ReviewID, fork); !errors.Is(err, ErrReviewAuthority) {
+				t.Fatal("confirmed fork disclosed", err)
+			}
 			if backend == SQLite {
 				if restored, err := VerifyReviewAuthority(ctx, earlier, key, genesis.Head); err != nil || restored != genesis {
 					t.Fatal("older isolated authority must be internally valid", err)

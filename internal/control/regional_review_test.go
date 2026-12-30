@@ -23,7 +23,7 @@ import (
 )
 
 func TestRegionalRecoveryReviewControl(t *testing.T) {
-	t.Run("SQLite", func(t *testing.T) { testRegionalRecoveryReviewControl(t, regional.SQLite, nil) })
+	t.Run("SQLite", func(t *testing.T) { testRegionalRecoveryReviewControl(t, regional.SQLite, nil, nil) })
 	t.Run("PostgreSQL", func(t *testing.T) {
 		portText, password := os.Getenv("SAHARA_TEST_PG_PORT"), os.Getenv("SAHARA_TEST_PG_PASSWORD")
 		if portText == "" && password == "" {
@@ -41,14 +41,20 @@ func TestRegionalRecoveryReviewControl(t *testing.T) {
 		admin := stdlib.OpenDB(*cfg)
 		defer admin.Close()
 		schema := "sahara_review_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-		if _, err := admin.ExecContext(t.Context(), "CREATE SCHEMA "+schema); err != nil {
-			t.Fatal("test schema creation")
+		earlier := "sahara_review_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+		for _, name := range []string{schema, earlier} {
+			if _, err := admin.ExecContext(t.Context(), "CREATE SCHEMA "+name); err != nil {
+				t.Fatal("test schema creation")
+			}
 		}
-		testRegionalRecoveryReviewControl(t, regional.Postgres, &regional.ReviewPostgres{Port: uint16(port), Database: "postgres", User: "sahara_lab", Password: password, Schema: schema})
+		primary := regional.ReviewPostgres{Port: uint16(port), Database: "postgres", User: "sahara_lab", Password: password, Schema: schema}
+		older := primary
+		older.Schema = earlier
+		testRegionalRecoveryReviewControl(t, regional.Postgres, &primary, &older)
 	})
 }
 
-func testRegionalRecoveryReviewControl(t *testing.T, backend regional.Backend, postgres *regional.ReviewPostgres) {
+func testRegionalRecoveryReviewControl(t *testing.T, backend regional.Backend, postgres, olderPostgres *regional.ReviewPostgres) {
 	t.Helper()
 	ctx := t.Context()
 	f, policy := policyFixture(t)
@@ -96,6 +102,30 @@ func testRegionalRecoveryReviewControl(t *testing.T, backend regional.Backend, p
 	if err != nil || initial.Sequence != 0 || authority.Close() != nil {
 		t.Fatal("initial authority checkpoint", err)
 	}
+	earlier := config
+	if backend == regional.SQLite {
+		earlier.SQLitePath = filepath.Join(root, "earlier-backup.db")
+		data, err := os.ReadFile(config.SQLitePath)
+		if err != nil || privatefile.WriteExclusive(earlier.SQLitePath, data) != nil {
+			t.Fatal("earlier isolated backup")
+		}
+	} else {
+		earlier.Postgres = olderPostgres
+		older, err := regional.OpenReviewAuthority(ctx, earlier, []byte(f.config.AuditKey), true)
+		if err != nil {
+			t.Fatal("earlier isolated schema", err)
+		}
+		checkpoint, err := older.Checkpoint(ctx)
+		if err != nil || checkpoint != initial || older.Close() != nil {
+			t.Fatal("earlier coherent authority", err)
+		}
+	}
+	earlierConfigPath := filepath.Join(root, "earlier.json")
+	write(earlierConfigPath, earlier)
+	wrongConfig := config
+	wrongConfig.ID = uuid.NewString()
+	wrongConfigPath := filepath.Join(root, "unrelated-id.json")
+	write(wrongConfigPath, wrongConfig)
 
 	// Obtain the actual frozen cut from a separate synthetic regional ledger.
 	// The control review endpoint has no route to mutate this ledger.
@@ -160,6 +190,9 @@ func testRegionalRecoveryReviewControl(t *testing.T, backend regional.Backend, p
 	}
 	f.server = reopened
 	defer reopened.Close()
+	if anchor, err := reopened.Store.RegionalReviewAnchor(ctx); err != nil || anchor == nil || *anchor != localReviewAnchor(initial) {
+		t.Fatal("startup did not durably register independent prefix", err)
+	}
 	approver := loginTestOperator(t, f, approverKey)
 	auditor := loginTestOperator(t, f, auditorKey)
 	if got := f.request(t, "PUT", path, approver, input); got.Code != 403 {
@@ -185,9 +218,32 @@ func testRegionalRecoveryReviewControl(t *testing.T, backend regional.Backend, p
 	if checkpoint, err := regional.VerifyReviewAuthority(ctx, config, []byte(f.config.AuditKey), initial.Head); err != nil || checkpoint.Sequence != 0 {
 		t.Fatal("refused submissions changed authority", err)
 	}
-	got := f.request(t, "PUT", path, approver, input)
+	// Fail only the local confirmation append after the genuine regional
+	// transaction committed. Neither a lost PUT nor an unconfirmed GET may
+	// return an acknowledgement before the local signed receipt exists.
+	if _, err := reopened.Store.DB.ExecContext(ctx, `CREATE TRIGGER fail_region_confirmation BEFORE INSERT ON audit
+ WHEN NEW.action='regional_review_checkpoint_confirmed' BEGIN SELECT RAISE(ABORT,'synthetic confirmation failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if failed := f.request(t, "PUT", path, approver, input); failed.Code != 503 {
+		t.Fatal("unconfirmed regional commit", failed.Code, failed.Body)
+	}
+	committed, err := reopened.regionalReview.Read(ctx, trust.ReviewID, initial)
+	if err != nil || committed.Sequence != 1 {
+		t.Fatal("regional commit not retained for recovery", err)
+	}
+	if anchor, err := reopened.Store.RegionalReviewAnchor(ctx); err != nil || anchor == nil || *anchor != localReviewAnchor(initial) {
+		t.Fatal("failed local append advanced the acknowledgement", err)
+	}
+	if failed := f.request(t, "GET", path, approver, nil); failed.Code != 503 {
+		t.Fatal("unconfirmed review disclosed as successful", failed.Code)
+	}
+	if _, err := reopened.Store.DB.ExecContext(ctx, `DROP TRIGGER fail_region_confirmation`); err != nil {
+		t.Fatal(err)
+	}
+	got := f.request(t, "GET", path, approver, nil)
 	var receipt regional.ReviewReceipt
-	if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &receipt) != nil || !receipt.Report.ReviewReady || receipt.Report.FieldAuthorized || receipt.Sequence != 1 || receipt.Actor.Operator != "test-approver" {
+	if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &receipt) != nil || !receipt.Report.ReviewReady || receipt.Report.FieldAuthorized || receipt.Sequence != 1 || receipt.Actor.Operator != "test-approver" || receipt.Head != committed.Head || receipt.AcceptedAt != committed.AcceptedAt {
 		t.Fatal("regional receipt", got.Code, got.Body)
 	}
 	if retry := f.request(t, "PUT", path, approver, input); retry.Code != 200 || retry.Body.String() != got.Body.String() {
@@ -206,8 +262,48 @@ func testRegionalRecoveryReviewControl(t *testing.T, backend regional.Backend, p
 	if err := f.server.Store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_schema WHERE name LIKE 'regional_review_%'`).Scan(&tables); err != nil || tables != 0 {
 		t.Fatal("review state duplicated into control SQLite", err)
 	}
+	var confirmations int
+	if err := reopened.Store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit WHERE action='regional_review_checkpoint_confirmed'`).Scan(&confirmations); err != nil || confirmations != 2 {
+		t.Fatal("durable confirmations should include genesis and one receipt", confirmations, err)
+	}
+	if anchor, err := reopened.Store.RegionalReviewAnchor(ctx); err != nil || anchor == nil || anchor.Sequence != 1 || anchor.Head != receipt.Head {
+		t.Fatal("HTTP acknowledgement was not pinned in local audit", err)
+	}
+	if valid, err := reopened.Store.VerifyAudit(ctx); err != nil || !valid {
+		t.Fatal("local acknowledgement audit", err)
+	}
+	// The older history is internally sound but cannot satisfy the local
+	// independently signed confirmation, even before a new mutation.
+	func() {
+		older, err := regional.OpenReviewAuthority(ctx, earlier, []byte(f.config.AuditKey), false)
+		if err != nil {
+			t.Fatal("older authority not internally valid", err)
+		}
+		primary := reopened.regionalReview
+		reopened.regionalReview = older
+		defer func() { reopened.regionalReview = primary; _ = older.Close() }()
+		if changed := f.request(t, "PUT", path, approver, input); changed.Code != 503 {
+			t.Fatal("old authority accepted new mutation", changed.Code)
+		}
+		if read := f.request(t, "GET", path, approver, nil); read.Code != 503 {
+			t.Fatal("old authority accepted read", read.Code)
+		}
+		if checkpoint, err := older.Checkpoint(ctx); err != nil || checkpoint != initial {
+			t.Fatal("old authority was modified", err)
+		}
+	}()
 	if err := reopened.Close(); err != nil {
 		t.Fatal(err)
+	}
+	for _, path := range []string{"", earlierConfigPath, wrongConfigPath} {
+		mismatched := f.config
+		mismatched.RegionalReviewConfig = path
+		if server, err := New(ctx, mismatched); !errors.Is(err, regional.ErrReviewAuthority) || server != nil {
+			if server != nil {
+				server.Close()
+			}
+			t.Fatal("confirmed authority configuration reopened incorrectly", err)
+		}
 	}
 	restarted, err := New(ctx, f.config)
 	if err != nil {

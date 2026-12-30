@@ -215,7 +215,7 @@ func VerifyReviewAuthority(ctx context.Context, c ReviewConfig, key []byte, expe
 	return checkpoint, nil
 }
 
-func (a *ReviewAuthority) check(ctx context.Context, tx *sql.Tx, id string) (ReviewCheckpoint, *ReviewReceipt, error) {
+func (a *ReviewAuthority) check(ctx context.Context, tx *sql.Tx, id string, prefixes ...ReviewCheckpoint) (ReviewCheckpoint, *ReviewReceipt, error) {
 	var zero ReviewCheckpoint
 	if count, err := a.objects(ctx, tx); err != nil || count != 2 {
 		return zero, nil, ErrReviewAuthority
@@ -228,7 +228,20 @@ func (a *ReviewAuthority) check(ctx context.Context, tx *sql.Tx, id string) (Rev
 	if actual, err := schemaDigest(ctx, tx, a.config.Backend); err != nil || layout != actual {
 		return zero, nil, ErrReviewAuthority
 	}
+	expected := make(map[int64]string, len(prefixes))
+	for _, prefix := range prefixes {
+		if prefix.ReviewIdentity != a.config.ReviewIdentity || prefix.Sequence < 0 || prefix.Sequence > sequence || !nonzeroSHA(prefix.Head) {
+			return zero, nil, ErrReviewAuthority
+		}
+		if prior, exists := expected[prefix.Sequence]; exists && prior != prefix.Head {
+			return zero, nil, ErrReviewAuthority
+		}
+		expected[prefix.Sequence] = prefix.Head
+	}
 	previous := a.mac("genesis", layout)
+	if pinned, exists := expected[0]; exists && !hmac.Equal([]byte(previous), []byte(pinned)) {
+		return zero, nil, ErrReviewAuthority
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT sequence,review_id,entry FROM regional_review_entries ORDER BY sequence`)
 	if err != nil {
 		return zero, nil, ErrReviewAuthority
@@ -249,6 +262,9 @@ func (a *ReviewAuthority) check(ctx context.Context, tx *sql.Tx, id string) (Rev
 			return zero, nil, ErrReviewAuthority
 		}
 		previous = r.Head
+		if pinned, exists := expected[n]; exists && !hmac.Equal([]byte(previous), []byte(pinned)) {
+			return zero, nil, ErrReviewAuthority
+		}
 		if id == rowID {
 			selected = &r
 		}
@@ -270,17 +286,19 @@ func (a *ReviewAuthority) verifyEntry(entry reviewEntry) bool {
 	return err == nil && report.ReviewReady && !report.FieldAuthorized && report.Cut != nil && report.Cut.Control.Scope == a.config.Scope && reviewJSON(report) == reviewJSON(r.Report)
 }
 
-func (a *ReviewAuthority) Checkpoint(ctx context.Context) (ReviewCheckpoint, error) {
+// Checkpoint also proves that each independently confirmed prefix is present
+// in the same verified snapshot. The current journal may have advanced.
+func (a *ReviewAuthority) Checkpoint(ctx context.Context, prefixes ...ReviewCheckpoint) (ReviewCheckpoint, error) {
 	tx, err := a.begin(ctx, true)
 	if err != nil {
 		return ReviewCheckpoint{}, ErrReviewAuthority
 	}
 	defer tx.Rollback()
-	result, _, err := a.check(ctx, tx, "")
+	result, _, err := a.check(ctx, tx, "", prefixes...)
 	return result, err
 }
 
-func (a *ReviewAuthority) Read(ctx context.Context, id string) (ReviewReceipt, error) {
+func (a *ReviewAuthority) Read(ctx context.Context, id string, prefixes ...ReviewCheckpoint) (ReviewReceipt, error) {
 	if !validID(id) {
 		return ReviewReceipt{}, ErrReviewMissing
 	}
@@ -289,7 +307,7 @@ func (a *ReviewAuthority) Read(ctx context.Context, id string) (ReviewReceipt, e
 		return ReviewReceipt{}, ErrReviewAuthority
 	}
 	defer tx.Rollback()
-	_, receipt, err := a.check(ctx, tx, id)
+	_, receipt, err := a.check(ctx, tx, id, prefixes...)
 	if err != nil {
 		return ReviewReceipt{}, err
 	}
@@ -303,7 +321,7 @@ func (a *ReviewAuthority) Read(ctx context.Context, id string) (ReviewReceipt, e
 // review ID and content fingerprint give retries their original receipt.
 // The authorization callback runs under the authority write lock, just before
 // the durable mutation, using a current operator and policy grant.
-func (a *ReviewAuthority) Record(ctx context.Context, id string, input TakeoverReview, actor ReviewActor, authorize func(time.Time) error) (ReviewReceipt, error) {
+func (a *ReviewAuthority) Record(ctx context.Context, id string, input TakeoverReview, actor ReviewActor, authorize func(time.Time) error, prefixes ...ReviewCheckpoint) (ReviewReceipt, error) {
 	var zero ReviewReceipt
 	if !validID(id) || !reviewActorID.MatchString(actor.Operator) || actor.Revision <= 0 || !nonzeroSHA(actor.Policy) || authorize == nil {
 		return zero, ErrReviewDenied
@@ -316,7 +334,7 @@ func (a *ReviewAuthority) Record(ctx context.Context, id string, input TakeoverR
 	if err := a.lockMeta(ctx, tx); err != nil {
 		return zero, err
 	}
-	checkpoint, old, err := a.check(ctx, tx, id)
+	checkpoint, old, err := a.check(ctx, tx, id, prefixes...)
 	if err != nil {
 		return zero, err
 	}

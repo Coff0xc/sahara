@@ -156,6 +156,8 @@ sahara regional-review verify --config "$REVIEW_CONFIG" --expect-head "$INDEPEND
 
 控制中心启动配置 `TRAP_REGIONAL_REVIEW_CONFIG` 指向该已初始化的私有 JSON，并要求 `TRAP_ENTERPRISE_SITE`、`TRAP_ENTERPRISE_POLICY_FILE` 对应同一绑定。区域命名审批员须在站点策略中明确授予 `review` / `recovery` 权限。向 `PUT /api/v1/enterprise/recovery-reviews/{review_id}` 提交 `TakeoverReview` 的 `source` 和 `candidate` 两份独立签名观察，通过完整冻结切面、写隔离、期限、故障域和信任匹配后持久确认。`GET` 同路径可读取已确认收据。保存返回的序号及 `head`，独立 `verify` 核对 HMAC、签名、历史及外部检查点；相同请求只返回已有收据，冲突版本拒绝。该审查形成历史证据，现场激活和写权移交仍需独立授权、隔离与对账。
 
+首次启用时控制中心在独立本地审计链签收该区域权威的标识、后端、站点绑定和已核验检查点。每次成功返回审查收据前，中心从区域账本复核此前签收的完整前缀与本次收据，并把新水位追加至原有本地签名审计。区域提交成功而本地确认失败时，请保全两侧并使用相同审查编号和内容重试；中心复查原区域收据后补写确认，已有确认不重复追加。已登记权威的中心启动时拒绝缺少配置、错绑定和缺少已确认前缀的旧区域副本。两侧同时恢复至较早快照时仍须使用独立保管的外部检查点进行复核。
+
 独立 PostgreSQL 合约和正常控制路径可用 `python -B scripts/test_regional_postgres.py --bin ABSOLUTE_PATH_TO_PG_BIN --review-authority` 在自有临时服务器复验，启动器要求 SQLite 与 PostgreSQL 两组实际测试均通过。
 
 ## 6. 计划回退到 schema 15

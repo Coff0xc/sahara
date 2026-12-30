@@ -16,16 +16,29 @@ const regionalReviewRead = "GET /api/v1/enterprise/recovery-reviews/{review_id}"
 const regionalReviewWrite = "PUT /api/v1/enterprise/recovery-reviews/{review_id}"
 
 func (s *Server) openRegionalReview(ctx context.Context) error {
+	previous, err := s.Store.RegionalReviewAnchor(ctx)
+	if err != nil {
+		return regional.ErrReviewAuthority
+	}
 	if s.Config.RegionalReviewConfig == "" {
+		if previous != nil {
+			return regional.ErrReviewAuthority
+		}
 		return nil
 	}
 	config, err := regional.LoadReviewConfig(s.Config.RegionalReviewConfig)
 	home, homeErr := enterprise.ParseBinding(s.Config.EnterpriseSite)
-	if err != nil || homeErr != nil || config.Scope.Binding != home || s.Config.EnterprisePolicyFile == "" {
+	if err != nil || homeErr != nil || config.Scope.Binding != home || s.Config.EnterprisePolicyFile == "" || previous != nil && previous.RegionalReviewIdentity != localReviewIdentity(config.ReviewIdentity) {
 		return regional.ErrReviewAuthority
 	}
 	s.regionalReview, err = regional.OpenReviewAuthority(ctx, config, []byte(s.Config.AuditKey), false)
-	return err
+	if err != nil {
+		return err
+	}
+	if err := s.bindRegionalReviewAnchor(ctx, previous); err != nil {
+		return regional.ErrReviewAuthority
+	}
+	return nil
 }
 
 func regionalReviewError(w http.ResponseWriter, err error) {
@@ -78,35 +91,37 @@ func (s *Server) reviewRegionalEvidence(w http.ResponseWriter, r *http.Request) 
 		}
 		return nil
 	}
-	registry := s.operatorRegistry()
-	var receipt regional.ReviewReceipt
-	if r.Pattern == regionalReviewRead {
-		var err error
-		receipt, err = s.regionalReview.Read(ctx, id)
-		if err != nil {
-			regionalReviewError(w, err)
-			return
-		}
-		now := time.Now()
-		if authorize(now) != nil || registry.Current(ctx, session.Account, now) != nil {
-			s.rejectSiteGrant(w, r)
-			return
-		}
-	} else {
-		var review regional.TakeoverReview
+	var review regional.TakeoverReview
+	if r.Pattern == regionalReviewWrite {
 		if !api.DecodeJSON(w, r, &review, api.MaxAPIBody) {
 			return
 		}
-		actor := regional.ReviewActor{Operator: session.Account.ID, Revision: session.Account.Revision, Policy: grant.digest}
-		err := registry.WithCurrentReview(ctx, session.Account, func() error {
-			var err error
-			receipt, err = s.regionalReview.Record(ctx, id, review, actor, authorize)
-			return err
-		})
+	}
+	registry := s.operatorRegistry()
+	actor := regional.ReviewActor{Operator: session.Account.ID, Revision: session.Account.Revision, Policy: grant.digest}
+	var receipt regional.ReviewReceipt
+	err := registry.WithCurrentReview(ctx, session.Account, func() error {
+		previous, err := s.regionalReviewPrevious(ctx)
 		if err != nil {
-			regionalReviewError(w, err)
-			return
+			return err
 		}
+		prefix := regionalReviewPrefix(*previous)
+		if r.Pattern == regionalReviewRead {
+			if err := authorize(time.Now().UTC()); err != nil {
+				return err
+			}
+			receipt, err = s.regionalReview.Read(ctx, id, prefix)
+		} else {
+			receipt, err = s.regionalReview.Record(ctx, id, review, actor, authorize, prefix)
+		}
+		if err != nil {
+			return err
+		}
+		return s.confirmRegionalReviewReceipt(ctx, previous, receipt, authorize)
+	})
+	if err != nil {
+		regionalReviewError(w, err)
+		return
 	}
 	api.JSON(w, 200, receipt)
 }
