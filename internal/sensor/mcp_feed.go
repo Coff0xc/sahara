@@ -32,7 +32,7 @@ const (
 
 type mcpWatch struct {
 	ready             bool
-	orders            *SimFlowSession
+	orders            *fulfillmentSession
 	selected          mcpSelection
 	window            int64
 	current, previous string

@@ -41,6 +41,7 @@ type fulfillmentSession struct {
 type fulfillmentVisit struct {
 	*fulfillmentSession
 	key, token, action string
+	resource           string // set only for registered industry routes
 }
 
 // All access to the release's session map is under swarm.mu. A session's
@@ -59,7 +60,7 @@ func (s *swarmRuntime) currentFulfillment(f *fulfillmentVisit, now time.Time) bo
 		!now.Before(s.seen) && now.Sub(s.seen) <= policyStaleAfter
 }
 
-func (v *Runtime) beginFulfillment(w http.ResponseWriter, r *http.Request, generation, revision int) *fulfillmentVisit {
+func (v *Runtime) beginFulfillment(w http.ResponseWriter, r *http.Request, generation, revision int, resource string) *fulfillmentVisit {
 	w.Header().Set("Cache-Control", "no-store")
 	origin := "http://" + r.Host
 	if r.TLS != nil {
@@ -72,13 +73,17 @@ func (v *Runtime) beginFulfillment(w http.ResponseWriter, r *http.Request, gener
 		api.Error(w, 403, "origin_denied")
 		return nil
 	}
+	cookie, namespace := fulfillmentCookie, "fulfillment"
+	if resource != "" {
+		cookie, namespace = businessCookie, "business"
+	}
 	scope := func(token string) string {
 		return privacy.Digest(v.Config.PrivacyKey, strings.Join([]string{
-			"fulfillment", v.Config.EnterpriseSite, v.Config.SensorID, strings.ToLower(origin), token,
+			namespace, v.Config.EnterpriseSite, v.Config.SensorID, strings.ToLower(origin), token,
 		}, "\x00"), 64)
 	}
-	var f fulfillmentVisit
-	if cookies := r.CookiesNamed(fulfillmentCookie); len(cookies) == 1 {
+	f := fulfillmentVisit{resource: resource}
+	if cookies := r.CookiesNamed(cookie); len(cookies) == 1 {
 		f.key = scope(cookies[0].Value)
 	}
 	if !write {
@@ -89,8 +94,10 @@ func (v *Runtime) beginFulfillment(w http.ResponseWriter, r *http.Request, gener
 	now := v.now()
 	s.expireFulfillment(now)
 	f.fulfillmentSession = s.fulfillment[f.key]
+	route := s.routes[r.URL.Path]
 	switch {
-	case s.applied.Generation != generation || s.applied.Revision != revision || s.routes[r.URL.Path].Group != "fulfillment":
+	case s.applied.Generation != generation || s.applied.Revision != revision ||
+		resource == "" && route.Group != "fulfillment" || resource != "" && route.ID != resource:
 		s.mu.Unlock()
 		api.Error(w, 503, "unavailable")
 		return nil
@@ -119,7 +126,11 @@ func (v *Runtime) beginFulfillment(w http.ResponseWriter, r *http.Request, gener
 
 func (f *fulfillmentVisit) render(w http.ResponseWriter, r *http.Request, path, body string) string {
 	if f.token != "" && r.Method == http.MethodGet {
-		http.SetCookie(w, &http.Cookie{Name: fulfillmentCookie, Value: f.token, Path: "/fulfillment/v1/",
+		name, prefix := fulfillmentCookie, "/fulfillment/v1/"
+		if f.resource != "" {
+			name, prefix = businessCookie, "/"
+		}
+		http.SetCookie(w, &http.Cookie{Name: name, Value: f.token, Path: prefix,
 			HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: int(fulfillmentLifetime.Seconds())})
 	}
 	w.Header().Set("Link", "<"+path+"?action=list>; rel=\"collection\", <"+path+"?action=history>; rel=\"version-history\"")
@@ -137,6 +148,10 @@ func (f *fulfillmentVisit) render(w http.ResponseWriter, r *http.Request, path, 
 			}
 			w.Header().Set("Content-Language", "zh-CN")
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			if f.resource != "" {
+				w.Header().Set("Content-Security-Policy", industryPageCSP())
+				return industryPage(f.resource)
+			}
 			w.Header().Set("Content-Security-Policy", fulfillmentPageCSP())
 			return fulfillmentPage(path)
 		}
@@ -168,36 +183,8 @@ func (v *Runtime) applyFulfillment(r *http.Request, peer string, signals []model
 	if cmd.version != "" && cmd.version != f.version {
 		return fulfillmentReply{Result: simflow.Result{Status: 409, Code: "workspace_changed"}}, nil
 	}
-	peerRef := privacy.Digest(v.Config.PrivacyKey, peer, 24)
-	active := func() bool {
-		if r.Context().Err() != nil || v.Paused() || v.BlockedRef(peerRef) {
-			return false
-		}
-		v.swarm.mu.Lock()
-		defer v.swarm.mu.Unlock()
-		return v.swarm.currentFulfillment(f, v.now())
-	}
 	accept := func(result simflow.Result) error {
-		if !active() || v.Config.EvidenceKey == "" {
-			return errors.New("inactive fulfillment session")
-		}
-		if r.Method == http.MethodHead {
-			return nil
-		}
-		obs := v.Observation(peer, f.key, "http", "simflow", signals, model.Method(r.Method), "")
-		obs.Respond = false
-		obs.SimFlow = model.NewSimFlowResult("http", cmd.Action, result)
-		summary := obs.SimFlow.Summary()
-		sealed, err := evidence.Capture(v.Config.EvidenceKey, peer, "http", summary, summary, obs.EventID, obs.SensorID, nil)
-		if err != nil || sealed == "" {
-			return errors.New("fulfillment evidence unavailable")
-		}
-		obs.Evidence = sealed
-		reply, status, err := v.deliver(r.Context(), obs)
-		if err != nil || status != RecordedAtCenter || reply.Status != http.StatusOK || !active() {
-			return errors.New("fulfillment admission failed")
-		}
-		return nil
+		return v.admitHTTPFlow(r, peer, signals, f, model.NewSimFlowResult("http", cmd.Action, result))
 	}
 	var reply fulfillmentReply
 	var err error
@@ -212,6 +199,38 @@ func (v *Runtime) applyFulfillment(r *http.Request, peer string, signals []model
 	}
 	reply.Enabled, reply.Shared, reply.Version = v.SimFlowEnabled(), f.book.Shared(), f.version
 	return reply, err
+}
+
+func (v *Runtime) admitHTTPFlow(r *http.Request, peer string, signals []model.Signal, f *fulfillmentVisit, flow *model.SimFlow) error {
+	peerRef := privacy.Digest(v.Config.PrivacyKey, peer, 24)
+	active := func() bool {
+		if r.Context().Err() != nil || v.Paused() || v.BlockedRef(peerRef) {
+			return false
+		}
+		v.swarm.mu.Lock()
+		defer v.swarm.mu.Unlock()
+		return v.swarm.currentFulfillment(f, v.now())
+	}
+	if !active() || v.Config.EvidenceKey == "" {
+		return errors.New("inactive fulfillment session")
+	}
+	if r.Method == http.MethodHead {
+		return nil
+	}
+	obs := v.Observation(peer, f.key, "http", "simflow", signals, model.Method(r.Method), "")
+	obs.Respond = false
+	obs.SimFlow = flow
+	summary := flow.Summary()
+	sealed, err := evidence.Capture(v.Config.EvidenceKey, peer, "http", summary, summary, obs.EventID, obs.SensorID, nil)
+	if err != nil || sealed == "" {
+		return errors.New("fulfillment evidence unavailable")
+	}
+	obs.Evidence = sealed
+	reply, status, err := v.deliver(r.Context(), obs)
+	if err != nil || status != RecordedAtCenter || reply.Status != http.StatusOK || !active() {
+		return errors.New("fulfillment admission failed")
+	}
+	return nil
 }
 
 func (v *Runtime) readFulfillment(r *http.Request, peer string, signals []model.Signal, f *fulfillmentVisit) (string, error) {

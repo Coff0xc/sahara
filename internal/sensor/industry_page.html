@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN" data-resource="{{resource}}" data-canonical="{{canonical}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>业务看板 · 隔离模拟</title>
+  <!--LICENSE-->
+  <style>/*CSS*/</style>
+</head>
+<body>
+  <header><div class="container-xl row">
+    <strong>隔离模拟 · 虚构业务</strong>
+    <span id="space">正在连接</span>
+    <button id="workspace" hidden>共享空间续办</button>
+  </div></header>
+  <!-- Adapted from Tabler Tasks v1.0.0-beta20. The Liquid loops in
+       src/pages/_includes/parts/tasks.html become the two templates below. -->
+  <main class="page-wrapper container-xl">
+    <div class="page-header row">
+      <div class="col">
+        <h1 class="page-title" id="title">业务看板</h1>
+        <div id="summary" class="text-secondary"></div>
+      </div>
+      <button class="btn btn-primary" id="create" disabled>新建</button>
+    </div>
+    <div class="page-body">
+      <div class="row tools mb-4">
+        <ul class="nav nav-bordered" id="filters" aria-label="筛选记录">
+          <li class="nav-item"><button class="nav-link active" aria-pressed="true" data-view="all">全部</button></li>
+          <li class="nav-item"><button class="nav-link" aria-pressed="false" data-view="active">可办理</button></li>
+          <li class="nav-item"><button class="nav-link" aria-pressed="false" data-view="star">已关注</button></li>
+        </ul>
+        <input id="search" type="search" placeholder="搜索编号、状态或业务字段" aria-label="搜索记录" maxlength="96" autocomplete="off">
+        <button id="history" disabled>操作记录</button>
+        <button id="refresh">刷新</button>
+      </div>
+      <div id="feedback" role="status"></div>
+      <button id="retry" hidden>按原请求重试</button>
+      <button id="discard" hidden>放弃重试并刷新</button>
+      <div class="row" id="board"></div>
+    </div>
+    <noscript>请启用浏览器脚本，以读取模拟记录。</noscript>
+  </main>
+  <template id="column">
+    <section class="col-12 col-md-6 col-lg">
+      <h2 class="mb-3"></h2>
+      <div class="mb-4">
+        <div class="row row-cards"></div>
+      </div>
+    </section>
+  </template>
+  <template id="task">
+    <div class="col-12">
+      <article class="card card-sm">
+        <div class="card-status-top"></div>
+        <div class="card-body">
+          <div class="row">
+            <h3 class="card-title col"></h3>
+            <button class="switch-icon switch-icon-scale" aria-pressed="false">
+              <span class="switch-icon-a" aria-hidden="true">☆</span>
+              <span class="switch-icon-b" aria-hidden="true">★</span>
+            </button>
+          </div>
+          <div class="text-secondary identifier"></div>
+          <div class="mt-4">
+            <div class="row">
+              <div class="col state"></div>
+              <div class="col-auto text-secondary amount"></div>
+              <div class="col-auto"><button class="link-muted">详情</button></div>
+            </div>
+          </div>
+          <div class="divide-y-2 mt-4 actions"></div>
+        </div>
+      </article>
+    </div>
+  </template>
+  <!--MODULE-->
+  <dialog id="panel" aria-labelledby="heading">
+    <div class="row"><h2 class="col" id="heading"></h2><button id="close">关闭</button></div>
+    <div id="body"></div>
+  </dialog>
+  <script>/*JS*/</script>
+</body>
+</html>

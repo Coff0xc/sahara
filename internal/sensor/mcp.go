@@ -213,6 +213,10 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 			// The fulfillment path records only server-defined outcome fields.
 			value.callFulfillment(writer, request, peer, peerRef, sessionKey, requestID, tool, params)
 			return
+		} else if strings.HasPrefix(params.Name, "business_") {
+			// Never pass business arguments or workspace metadata to generic capture.
+			value.callMCPBusiness(writer, request, peer, peerRef, sessionKey, requestID, params)
+			return
 		} else if strings.HasPrefix(params.Name, "fulfillment_") {
 			raw = nil
 		}
@@ -458,6 +462,7 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 		catalog := toolCatalogWithChain(target == restore.Tools && reply.Status == http.StatusOK, value.Config.WorkflowChainEnabled && value.JobsActive())
 		if _, status := value.mcpFulfillment(sessionKey, false); status == 0 {
 			catalog = append(catalog, fulfillmentCatalog(value.SimFlowEnabled())...)
+			catalog = append(catalog, value.mcpBusinessTools()...)
 		}
 		result = map[string]any{"tools": catalog}
 	case "tools/call":

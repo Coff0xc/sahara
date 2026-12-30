@@ -1,0 +1,97 @@
+/* Industry board layout */
+
+:root {
+  --tblr-primary: #095d62;
+  --tblr-body-color: #182b38;
+  --tblr-secondary: #526772;
+  --tblr-bg-surface: white;
+  --tblr-border-color: #cbd6da;
+  --tblr-border-color-translucent: #d4dee1;
+  --tblr-border-width: 1px;
+  --tblr-border-style: solid;
+  --tblr-border-radius: 8px;
+  --tblr-shadow-card: 0 2px 3px #203c4808;
+  --tblr-font-weight-medium: 600;
+  --tblr-page-padding: 16px;
+}
+* { box-sizing: border-box }
+body {
+  margin: 0; color: var(--tblr-body-color); background: #f1f5f6;
+  font: 15px/1.55 system-ui, "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+h1, h2, h3, ul { margin: 0; padding: 0 }
+h1 { font-size: clamp(22px, 3vw, 30px); letter-spacing: .02em }
+h2 { font-size: 17px }
+input, select, button {
+  background: white; border: 1px solid #b9c8cc; border-radius: 6px;
+  min-height: 40px; padding: 7px 14px; font: inherit; color: inherit;
+}
+button { cursor: pointer; font-size: 14px; font-weight: 600 }
+button:hover { background: #e7f3f1 }
+button:active { transform: translateY(1px) }
+button:disabled { opacity: .55; cursor: default }
+:focus-visible { outline: 3px solid #d67924; outline-offset: 2px }
+.btn-primary { background: var(--tblr-primary); border-color: transparent; color: white }
+.btn-primary:hover { background: #04494a }
+.container-xl { width: min(1280px, 92%); margin-inline: auto }
+.row, .nav, .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.col { flex: 1; min-width: 0 }
+header { background: #153141; color: white; font-size: 14px }
+header .row { min-height: 56px; padding-block: 8px }
+header #space { margin-left: auto; color: #c4e6e4 }
+header button { background: transparent; border-color: #729299; min-height: 36px }
+header button:hover { background: #234e5a }
+.page-header { padding-block: 28px 20px }
+.text-secondary, .empty { color: var(--tblr-secondary); font-size: 14px }
+.nav { gap: 0; list-style: none; margin-right: auto }
+.nav-link, .link-muted { background: transparent; border: 0; border-radius: 0 }
+.link-muted { padding-inline: 6px; color: var(--tblr-primary); text-decoration: underline }
+.mb-4 { margin-bottom: 24px }
+.mb-3 { margin-bottom: 12px }
+.mt-4 { margin-top: 12px }
+#board { align-items: flex-start; gap: 20px }
+#board section { flex: 1 1 0; min-width: 0; --tone: #246499 }
+#board section:nth-child(2) { --tone: #9b501c }
+#board section:nth-child(3) { --tone: var(--tblr-primary) }
+.row-cards { display: grid; gap: var(--tblr-gutter-y); grid-template-columns: minmax(0,1fr) }
+.card-status-top { background: var(--tone) }
+.card-title { margin: 0; font-size: 17px }
+.switch-icon { color: #8e5100; font-size: 22px; min-width: 36px; min-height: 36px; line-height: 36px }
+.state { color: var(--tone); font-weight: 600 }
+.actions { border-top: 1px solid #e2e9ea; padding-top: 12px }
+.actions:empty, #feedback:empty { display: none }
+.actions button:first-child { background: #e7f4f2; color: var(--tblr-primary); border-color: #b6d7d2 }
+.actions button:first-child:hover { background: #d2ede9 }
+.empty { padding: 24px 16px; border: 1px dashed #b9c8cc; text-align: center; border-radius: 8px }
+#feedback { padding: 10px 14px; background: #dcefea; margin-bottom: 16px }
+#feedback.error { background: #ffecdc; color: #852d12 }
+#retry, #discard { margin-bottom: 16px }
+dialog { color: inherit; width: min(500px, 94%); border: none; border-radius: 12px; padding: 22px }
+dialog::backdrop { background: #10273688 }
+#body { margin-top: 18px }
+dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px }
+dt { color: var(--tblr-secondary) }
+dd { margin: 0; text-align: right }
+label, label input, label select, output { display: block; width: 100%; margin-block: 8px 16px }
+#body .actions { margin-bottom: 16px }
+output { background: #e7f3f1; padding: 12px; user-select: all; font-family: monospace }
+ol { padding-left: 22px }
+ol li { padding: 8px 0 }
+[hidden] { display: none !important }
+@media (max-width: 960px) {
+  #board section { flex: 1 1 100% }
+  .row-cards { grid-template-columns: repeat(2, minmax(0,1fr)) }
+}
+@media (max-width: 720px) {
+  .nav { width: 100% }
+  .row-cards { grid-template-columns: minmax(0,1fr) }
+  #search { min-width: 0; flex: 1; width: 100% }
+  .tools button, header button { padding-inline: 8px }
+  .page-header { padding-block: 16px }
+  #summary { font-size: 13px }
+  #board { gap: 0 }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important }
+}

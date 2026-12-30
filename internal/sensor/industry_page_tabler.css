@@ -1,0 +1,152 @@
+/*!
+* Tabler v1.0.0-beta20 (https://tabler.io)
+* @version 1.0.0-beta20
+* @link https://tabler.io
+* Copyright 2018-2023 The Tabler Authors
+* Copyright 2018-2023 codecalm.net Paweł Kuna
+* Licensed under MIT (https://github.com/tabler/tabler/blob/master/LICENSE)
+*/
+/* Selected Tasks rules from dist/css/tabler.css. See industry_page.LICENSE. */
+.card {
+  --tblr-card-spacer-y: 1.25rem;
+  --tblr-card-spacer-x: 1.25rem;
+  --tblr-card-title-spacer-y: 1.25rem;
+  --tblr-card-title-color: ;
+  --tblr-card-subtitle-color: ;
+  --tblr-card-border-width: var(--tblr-border-width);
+  --tblr-card-border-color: var(--tblr-border-color-translucent);
+  --tblr-card-border-radius: var(--tblr-border-radius);
+  --tblr-card-box-shadow: var(--tblr-shadow-card);
+  --tblr-card-inner-border-radius: calc(var(--tblr-border-radius) - (var(--tblr-border-width)));
+  --tblr-card-cap-padding-y: 1.25rem;
+  --tblr-card-cap-padding-x: 1.25rem;
+  --tblr-card-cap-bg: var(--tblr-bg-surface-tertiary);
+  --tblr-card-cap-color: inherit;
+  --tblr-card-height: ;
+  --tblr-card-color: inherit;
+  --tblr-card-bg: var(--tblr-bg-surface);
+  --tblr-card-img-overlay-padding: 1rem;
+  --tblr-card-group-margin: 1.5rem;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: var(--tblr-card-height);
+  color: var(--tblr-body-color);
+  word-wrap: break-word;
+  background-color: var(--tblr-card-bg);
+  background-clip: border-box;
+  border: var(--tblr-card-border-width) solid var(--tblr-card-border-color);
+  border-radius: var(--tblr-card-border-radius);
+  box-shadow: var(--tblr-card-box-shadow);
+}
+.card-body {
+  flex: 1 1 auto;
+  padding: var(--tblr-card-spacer-y) var(--tblr-card-spacer-x);
+  color: var(--tblr-card-color);
+}
+.card-title {
+  margin-bottom: var(--tblr-card-title-spacer-y);
+  color: var(--tblr-card-title-color);
+}
+.card {
+  transition: transform 0.3s ease-out, opacity 0.3s ease-out, box-shadow 0.3s ease-out;
+}
+.card-title {
+  display: block;
+  margin: 0 0 1rem;
+  font-size: 1rem;
+  font-weight: var(--tblr-font-weight-medium);
+  color: inherit;
+  line-height: 1.5rem;
+}
+.card-body {
+  position: relative;
+}
+.card-sm > .card-body {
+  padding: 1rem;
+}
+.card-status-top {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  border-radius: var(--tblr-card-border-radius) var(--tblr-card-border-radius) 0 0;
+}
+.row-cards {
+  --tblr-gutter-x: var(--tblr-page-padding);
+  --tblr-gutter-y: var(--tblr-page-padding);
+  min-width: 0;
+}
+.nav-bordered {
+  border-bottom: var(--tblr-border-width) var(--tblr-border-style) var(--tblr-border-color);
+}
+.nav-bordered .nav-item + .nav-item {
+  margin-left: 1.25rem;
+}
+.nav-bordered .nav-link {
+  padding-left: 0;
+  padding-right: 0;
+  margin: 0 0 -var(--tblr-border-width);
+  border: 0;
+  border-bottom: 2px var(--tblr-border-style) transparent;
+  color: var(--tblr-secondary);
+}
+.nav-bordered .nav-link.active,
+.nav-bordered .nav-item.show .nav-link {
+  color: var(--tblr-primary);
+  border-color: var(--tblr-primary);
+}
+.switch-icon {
+  display: inline-block;
+  line-height: 1;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  width: 1.25rem;
+  height: 1.25rem;
+  vertical-align: bottom;
+  position: relative;
+  cursor: pointer;
+}
+.switch-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.switch-icon .switch-icon-a,
+.switch-icon .switch-icon-b {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.switch-icon .switch-icon-a {
+  opacity: 1;
+}
+.switch-icon .switch-icon-b {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+}
+.switch-icon.active .switch-icon-a {
+  opacity: 0;
+}
+.switch-icon.active .switch-icon-b {
+  opacity: 1;
+}
+.switch-icon-scale .switch-icon-a,
+.switch-icon-scale .switch-icon-b {
+  transition: opacity 0.5s, transform 0s 0.5s;
+}
+.switch-icon-scale .switch-icon-b {
+  transform: scale(1.5);
+}
+.switch-icon-scale.active .switch-icon-a,
+.switch-icon-scale.active .switch-icon-b {
+  transition: opacity 0s, transform 0.5s;
+}
+.switch-icon-scale.active .switch-icon-b {
+  transform: scale(1);
+}

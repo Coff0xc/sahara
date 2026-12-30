@@ -1,0 +1,190 @@
+package sensor
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/bizsim"
+	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/simflow"
+	"github.com/Coff0xc/sahara/internal/swarm"
+)
+
+const businessCookie = "business_session"
+
+var businessPaths = sync.OnceValue(func() map[string]bool {
+	paths := make(map[string]bool)
+	for _, service := range swarm.Catalog {
+		if bizsim.Registered(service.ID) {
+			paths[service.Path] = true
+		}
+	}
+	return paths
+})
+
+// Keep the same binding for all resources in this browser session. A missing
+// shared workspace cannot silently become a private, empty simulation.
+func (s *SimFlowSession) ApplyBusinessAtChecked(scope string, scene bizsim.Scene, at time.Time, cmd bizsim.Command, check func(bizsim.Result) error) (bizsim.Result, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.code == "" {
+		return s.local.ApplyBusinessAtChecked(scope, scene, at, cmd, check)
+	}
+	checked := false
+	result, err := s.ledger.ApplyBusinessAtChecked(s.code, scene, at, cmd, func(result bizsim.Result) error {
+		checked = true
+		if check == nil {
+			return nil
+		}
+		return check(result)
+	})
+	if !checked && errors.Is(err, simflow.ErrLedgerInvalid) {
+		result = bizsim.Result{Status: 404, Code: "workspace_unavailable", Simulated: true, Resource: cmd.Resource}
+		if check != nil {
+			return result, check(result)
+		}
+		return result, nil
+	}
+	return result, err
+}
+
+type businessReply struct {
+	bizsim.Result
+	Enabled bool   `json:"workspace_enabled"`
+	Shared  bool   `json:"workspace_shared"`
+	Version string `json:"workspace_version"`
+	Resume  string `json:"resume_code,omitempty"`
+}
+
+type businessHTTPCommand struct {
+	bizsim.Command
+	version string
+	resume  string
+}
+
+func (v *Runtime) applyBusiness(r *http.Request, peer string, signals []model.Signal, f *fulfillmentVisit, cmd businessHTTPCommand) (businessReply, error) {
+	reply := businessReply{Result: bizsim.Result{Resource: f.resource, Simulated: true}}
+	switch cmd.Action {
+	case "workspace_create", "workspace_open", "workspace_leave":
+		// Use the same admission, one-time issuance and version rotation
+		// as fulfillment. The session itself has a separate cookie and scope.
+		ws, err := v.applyFulfillment(r, peer, signals, f, fulfillmentHTTPCommand{
+			Command: simflow.Command{Action: cmd.Action}, version: cmd.version, resume: cmd.resume,
+		})
+		reply.Status, reply.Code = ws.Status, ws.Code
+		reply.Enabled, reply.Shared, reply.Version, reply.Resume = ws.Enabled, ws.Shared, ws.Version, ws.Resume
+		return reply, err
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r.Method == http.MethodPost && cmd.version != f.version {
+		reply.Status, reply.Code = 409, "workspace_changed"
+		return reply, nil
+	}
+	scene, at := v.businessClock()
+	accept := func(result bizsim.Result) error {
+		if result.Status >= 500 {
+			return simflow.ErrLedgerUnavailable
+		}
+		if err := v.admitHTTPFlow(r, peer, signals, f, model.NewBusinessResult(cmd.Action, result)); err != nil {
+			return err
+		}
+		current, _ := v.businessClock()
+		if current.Version != scene.Version {
+			return simflow.ErrLedgerConflict
+		}
+		return nil
+	}
+	result, err := f.book.ApplyBusinessAtChecked(f.key, scene, at, cmd.Command, accept)
+	if err != nil {
+		return businessReply{}, err
+	}
+	reply.Result = result
+	reply.Enabled, reply.Shared, reply.Version = v.SimFlowEnabled(), f.book.Shared(), f.version
+	return reply, nil
+}
+
+func sendBusinessReply(w http.ResponseWriter, reply businessReply, err error) {
+	switch {
+	case errors.Is(err, simflow.ErrLedgerConflict):
+		api.JSON(w, 409, bizsim.Result{Status: 409, Code: "ledger_conflict", Simulated: true})
+	case err != nil:
+		api.Error(w, 503, "unavailable")
+	default:
+		api.JSON(w, reply.Status, reply)
+	}
+}
+
+func (v *Runtime) writeBusiness(w http.ResponseWriter, r *http.Request, peer string, signals []model.Signal, f *fulfillmentVisit) {
+	if r.URL.RawQuery != "" || len(r.Header.Values("Content-Type")) != 1 {
+		api.Error(w, 400, "invalid_request")
+		return
+	}
+	var fields map[string]json.RawMessage
+	if !api.DecodeJSON(w, r, &fields, 4096) {
+		return
+	}
+	cmd, ok := decodeBusinessCommand(fields, f.resource)
+	if !ok {
+		api.JSON(w, 400, bizsim.Result{Status: 400, Code: "invalid_command", Resource: f.resource, Simulated: true})
+		return
+	}
+	reply, err := v.applyBusiness(r, peer, signals, f, cmd)
+	sendBusinessReply(w, reply, err)
+}
+
+// Decode exact JSON names and reject nulls including nested field values.
+// The publication determines the resource. A client may only echo its ID.
+func decodeBusinessCommand(fields map[string]json.RawMessage, resource string) (businessHTTPCommand, bool) {
+	var cmd businessHTTPCommand
+	cmd.Resource = resource
+	var values map[string]*string
+	to := map[string]any{
+		"resource": &cmd.Resource, "action": &cmd.Action, "id": &cmd.ID,
+		"revision": &cmd.Revision, "quantity": &cmd.Quantity, "fields": &values,
+		"workspace_version": &cmd.version, "resume_code": &cmd.resume, "request_id": &cmd.RequestID,
+	}
+	for name, raw := range fields {
+		if to[name] == nil || string(raw) == "null" || json.Unmarshal(raw, to[name]) != nil {
+			return businessHTTPCommand{}, false
+		}
+	}
+	if cmd.Resource != resource || cmd.version == "" {
+		return businessHTTPCommand{}, false
+	}
+	// Only action, workspace_version and an optional resource may
+	// accompany workspace commands, plus the code when attaching.
+	base := 2
+	if fields["resource"] != nil {
+		base++
+	}
+	switch cmd.Action {
+	case "workspace_create", "workspace_leave":
+		return cmd, len(fields) == base
+	case "workspace_open":
+		return cmd, len(fields) == base+1 && cmd.resume != ""
+	case "", "list", "history":
+		return businessHTTPCommand{}, false
+	}
+	if cmd.RequestID == "" || fields["resume_code"] != nil {
+		return businessHTTPCommand{}, false
+	}
+	if values != nil {
+		cmd.Fields = make(map[string]string, len(values))
+		for k, v := range values {
+			if v == nil {
+				return businessHTTPCommand{}, false
+			}
+			cmd.Fields[k] = *v
+		}
+	}
+	if cmd.Action == "create" {
+		return cmd, fields["id"] == nil && fields["revision"] == nil
+	}
+	return cmd, cmd.ID != "" && cmd.Revision > 0
+}

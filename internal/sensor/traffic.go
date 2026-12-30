@@ -25,6 +25,9 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 	httpRole := eligible && input.SensorID == node+"-http" && input.SensorID == v.Config.SensorID
 	if httpRole {
 		input.Swarm = v.swarmSnapshot()
+		if input.Swarm != nil {
+			input.Swarm.Scene = v.sceneReceipt(input.Swarm)
+		}
 		if v.reportSwarmSlots {
 			input.SwarmSlots = &v.Config.SwarmSlots
 		}
@@ -61,6 +64,10 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 			return err
 		}
 		if len(heartbeat) > api.MaxDocumentBody && input.Swarm != nil {
+			if input.Swarm.Scene != nil {
+				input.Swarm.Scene = nil
+				continue
+			}
 			if input.Swarm.ReadResults != nil {
 				input.Swarm.ReadResults = nil
 				continue
@@ -83,6 +90,12 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 		}
 		response, err := v.controlRequest(ctx, http.MethodPost, "/internal/v1/heartbeat", heartbeat)
 		var status *controlclient.StatusError
+		// An older controller can reject only the new receipt. Retry the
+		// existing negotiated capacity and evidence before dropping either.
+		if input.Swarm != nil && input.Swarm.Scene != nil && errors.As(err, &status) && (status.Status == 422 || status.Status == 413) {
+			input.Swarm.Scene = nil
+			continue
+		}
 		if input.SwarmSlots != nil && errors.As(err, &status) && (status.Status == 422 || status.Status == 413) {
 			input.SwarmSlots = nil
 			v.reportSwarmSlots = false
@@ -144,6 +157,9 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 			now := time.Now
 			if v.now != nil {
 				now = v.now
+			}
+			if ack.Swarm != nil && ack.Swarm.Scene != nil && canonical.ValidateUniqueJSONKeys(response) != nil {
+				ack.Swarm.Scene = nil
 			}
 			v.swarm.apply(ack.Swarm, now())
 			if ack.Indicators == nil || ack.Indicators.Valid() {

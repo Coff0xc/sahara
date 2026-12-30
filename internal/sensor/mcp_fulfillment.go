@@ -1,6 +1,7 @@
 package sensor
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -136,7 +137,7 @@ func (tool fulfillmentTool) command(args map[string]json.RawMessage) simflow.Com
 
 // DELETE and expiry drop the binding with its watch. Neither affects a
 // persisted workspace. Never hold the session table lock during delivery.
-func (v *Runtime) mcpFulfillment(key string, allocate bool) (*SimFlowSession, int) {
+func (v *Runtime) mcpFulfillment(key string, allocate bool) (*fulfillmentSession, int) {
 	s := &v.mcpSessions
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -148,7 +149,7 @@ func (v *Runtime) mcpFulfillment(key string, allocate bool) (*SimFlowSession, in
 		return nil, http.StatusBadRequest
 	}
 	if allocate && watch.orders == nil {
-		watch.orders = v.NewSimFlowSession()
+		watch.orders = &fulfillmentSession{book: v.NewSimFlowSession(), version: rand.Text()}
 	}
 	return watch.orders, 0
 }
@@ -187,24 +188,8 @@ func (v *Runtime) callFulfillment(w http.ResponseWriter, r *http.Request, peer, 
 		if err := check(); err != nil {
 			return err
 		}
-		obs := v.Observation(peer, key, "http", "simflow", []model.Signal{model.SignalAgentTrace}, "POST", "")
-		obs.Respond = false
-		obs.SimFlow = model.NewSimFlowResult("mcp", cmd.Action, res)
-		summary := obs.SimFlow.Summary()
-		sealed, err := evidence.Capture(v.Config.EvidenceKey, peer, "http", summary, summary, obs.EventID, obs.SensorID, nil)
-		if err != nil || sealed == "" {
-			usage.admission(NotRecorded)
-			return errors.New("fulfillment evidence unavailable")
-		}
-		obs.Evidence = sealed
-		reply, admission, err := v.deliver(r.Context(), obs)
-		usage.admission(admission)
-		if err != nil {
-			v.recordFailure(err)
+		if err := v.admitMCPFlow(r, peer, key, model.NewSimFlowResult("mcp", cmd.Action, res)); err != nil {
 			return err
-		}
-		if admission != RecordedAtCenter || reply.Status != http.StatusOK {
-			return errors.New("fulfillment not admitted")
 		}
 		return check()
 	}
@@ -212,9 +197,16 @@ func (v *Runtime) callFulfillment(w http.ResponseWriter, r *http.Request, peer, 
 	var issued string
 	var err error
 	if tool.workspace() && cmd.Action != "invalid" {
-		res, issued, err = session.WorkspaceChecked(cmd.Action, code, accept)
+		// Serialize workspace switches with business version checks, including
+		// leave and reopen of the same workspace.
+		session.mu.Lock()
+		res, issued, err = session.book.WorkspaceChecked(cmd.Action, code, accept)
+		if err == nil && res.Status == http.StatusOK {
+			session.version = rand.Text()
+		}
+		session.mu.Unlock()
 	} else {
-		res, err = session.ApplyChecked("mcp", cmd, accept)
+		res, err = session.book.ApplyChecked("mcp", cmd, accept)
 	}
 	if err != nil {
 		if status != 0 {
@@ -233,4 +225,30 @@ func (v *Runtime) callFulfillment(w http.ResponseWriter, r *http.Request, peer, 
 		result["_meta"] = map[string]string{mcpResumeCode: issued}
 	}
 	writeRPC(w, http.StatusOK, rpcResult{JSONRPC: "2.0", ID: id, Result: result})
+}
+
+// Never send arguments, client metadata, record IDs or workspace data to
+// the center. Only an acknowledged fixed projection permits a commit.
+func (v *Runtime) admitMCPFlow(r *http.Request, peer, key string, flow *model.SimFlow) error {
+	usage := &v.mcpSessions.usage
+	obs := v.Observation(peer, key, "http", "simflow", []model.Signal{model.SignalAgentTrace}, "POST", "")
+	obs.Respond = false
+	obs.SimFlow = flow
+	summary := flow.Summary()
+	sealed, err := evidence.Capture(v.Config.EvidenceKey, peer, "http", summary, summary, obs.EventID, obs.SensorID, nil)
+	if err != nil || sealed == "" {
+		usage.admission(NotRecorded)
+		return errors.New("simulation evidence unavailable")
+	}
+	obs.Evidence = sealed
+	reply, admission, err := v.deliver(r.Context(), obs)
+	usage.admission(admission)
+	if err != nil {
+		v.recordFailure(err)
+		return err
+	}
+	if admission != RecordedAtCenter || reply.Status != http.StatusOK {
+		return errors.New("simulation not admitted")
+	}
+	return nil
 }

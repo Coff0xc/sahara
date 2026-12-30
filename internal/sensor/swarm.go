@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/bizsim"
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/privacy"
@@ -18,6 +19,7 @@ import (
 )
 
 type swarmRuntime struct {
+	scene           businessClock
 	reportReads     bool
 	durableReads    bool
 	check           bool
@@ -55,6 +57,7 @@ func (s *swarmRuntime) apply(p *swarm.Program, now time.Time) {
 		s.routes = nil
 		s.fulfillment = nil
 		s.applied = swarm.Report{}
+		s.scene = businessClock{}
 		s.requireArtifact, s.requirePurchase = false, false
 		s.reportReads, s.durableReads = false, false
 		return
@@ -62,6 +65,7 @@ func (s *swarmRuntime) apply(p *swarm.Program, now time.Time) {
 	if now.Before(s.seen) || now.Sub(s.seen) > policyStaleAfter || p.Revision != s.applied.Revision {
 		s.fulfillment = nil
 	}
+	s.scene.apply(p.Scene, p.Generation, now)
 	s.seen = now
 	s.check = p.CheckVersion == 1
 	wasDurable := s.durableReads
@@ -112,6 +116,7 @@ func (v *Runtime) swarmSnapshot() *swarm.Report {
 		if s.requireArtifact {
 			s.applied.Artifact = v.checkArtifact()
 		}
+		scene, at := s.scene.current(v.sceneNow())
 		for id := range s.applied.Counts {
 			svc, found := swarm.Lookup(id)
 			purchase := v.purchaseScenario(id)
@@ -130,7 +135,8 @@ func (v *Runtime) swarmSnapshot() *swarm.Report {
 					s.applied.PurchaseRevision, s.applied.PurchaseDigest = revision, view.ContentSHA256
 				}
 			}
-			if !found || s.routes[svc.Path].ID != id || !json.Valid([]byte(swarm.Render(svc, s.applied.Language))) ||
+			body, err := swarm.RenderSceneQuery(svc, s.applied.Language, "", scene, at)
+			if !found || s.routes[svc.Path].ID != id || err != nil || !json.Valid([]byte(body)) ||
 				s.requireArtifact && swarm.IsArtifactService(id) && s.applied.Artifact == nil ||
 				s.requirePurchase && swarm.IsPurchaseService(id) && purchase == nil || purchase != nil && (s.applied.Purchase == "" || purchase != flow) {
 				s.applied.Failures = append(s.applied.Failures, id)
@@ -146,7 +152,7 @@ func (v *Runtime) swarmSnapshot() *swarm.Report {
 }
 
 // Shared HTTP admission, source blocks and policy checks run before this
-// handler. Only published synthetic order and reservation routes accept writes.
+// handler. Only published routes with compiled simulation rules accept writes.
 func (v *Runtime) serveSwarm(w http.ResponseWriter, r *http.Request, clean, peer string) bool {
 	s := &v.swarm
 	s.mu.Lock()
@@ -158,9 +164,16 @@ func (v *Runtime) serveSwarm(w http.ResponseWriter, r *http.Request, clean, peer
 	durable := s.durableReads
 	s.mu.Unlock()
 	if !ok {
+		// After a release is withdrawn, a stale tab can still submit a
+		// continuation code. Never send it through general HTTP capture.
+		if r.Method == http.MethodPost && businessPaths()[clean] {
+			api.Error(w, 404, "unavailable")
+			return true
+		}
 		return false
 	}
-	interactive := rev > 0 && v.Config.EvidenceKey != "" && fulfillmentPath(clean) && item.Group == "fulfillment" &&
+	business := bizsim.Registered(item.ID)
+	interactive := rev > 0 && v.Config.EvidenceKey != "" && (business || fulfillmentPath(clean) && item.Group == "fulfillment") &&
 		r.URL.EscapedPath() == item.Path && !required && !artifact
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && !(interactive && r.Method == http.MethodPost) {
 		if interactive {
@@ -184,13 +197,21 @@ func (v *Runtime) serveSwarm(w http.ResponseWriter, r *http.Request, clean, peer
 	signals = markHTTP(r, "", signals, v.indicators.Load())
 	var visit *fulfillmentVisit
 	if interactive && (r.Method == http.MethodPost || r.URL.RawQuery == "" || r.URL.RawQuery == "action=list" || r.URL.RawQuery == "action=history") {
-		visit = v.beginFulfillment(w, r, gen, rev)
+		resource := ""
+		if business {
+			resource = item.ID
+		}
+		visit = v.beginFulfillment(w, r, gen, rev, resource)
 		if visit == nil {
 			return true
 		}
 		session = visit.key
 		if r.Method == http.MethodPost {
-			v.writeFulfillment(w, r, peer, signals, visit)
+			if business {
+				v.writeBusiness(w, r, peer, signals, visit)
+			} else {
+				v.writeFulfillment(w, r, peer, signals, visit)
+			}
 			return true
 		}
 	}
@@ -299,6 +320,19 @@ func (v *Runtime) serveSwarm(w http.ResponseWriter, r *http.Request, clean, peer
 	} else if required {
 		api.Error(w, 503, "unavailable")
 		return true
+	} else if business && visit != nil && visit.action != "" {
+		reply, err := v.applyBusiness(r, peer, signals, visit, businessHTTPCommand{Command: bizsim.Command{Resource: item.ID, Action: visit.action}})
+		if err != nil || reply.Status != http.StatusOK {
+			result.Reason = "review_unavailable"
+			if r.Method == http.MethodHead {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			} else {
+				sendBusinessReply(w, reply, err)
+			}
+			return true
+		}
+		encoded, _ := json.Marshal(reply)
+		body = string(encoded)
 	} else if visit != nil && visit.action != "" {
 		data, err := v.readFulfillment(r, peer, signals, visit)
 		if err != nil {
@@ -309,7 +343,8 @@ func (v *Runtime) serveSwarm(w http.ResponseWriter, r *http.Request, clean, peer
 		body = data
 	} else {
 		var err error
-		body, err = swarm.RenderQuery(item, lang, r.URL.RawQuery)
+		scene, at := v.businessClock()
+		body, err = swarm.RenderSceneQuery(item, lang, r.URL.RawQuery, scene, at)
 		if err != nil {
 			status, code := http.StatusUnprocessableEntity, "invalid_filter"
 			if err == swarm.ErrUnknownRevision {
