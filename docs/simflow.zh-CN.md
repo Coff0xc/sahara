@@ -1,10 +1,10 @@
-# 同机续办合成订单
+# 续办合成订单
 
-默认情况下，每个 HTTP 会话、MCP 会话和虚拟 SSH 连接各有一份临时业务记录。同一 IP 不会合并记录。续办只共享合成订单、库存、历史和回执。各入口继续执行原有的访问、暂停与证据检查。
+默认情况下，每个 HTTP 会话、MCP 会话和虚拟 SSH 连接各有一份临时业务记录。同一 IP 不会合并记录。工作区共享合成订单、库存、历史和回执，也保存[多行业演练](bizsim.zh-CN.md)中已办理的业务。各入口继续执行原有的访问、暂停与证据检查。
 
 ## 在隔离演练中启用
 
-按[同机合成业务续办配置](configuration.md#同机合成业务续办)为 `serve sensor` 和 `serve terminal` 设置相同的私有目录、企业站点绑定、演练站点和代次。HTTP 需要已分配 `fulfillment-orders` 或 `fulfillment-reservations` 服务。MCP 另需 `TRAP_MCP_ENABLED=true`。启用账本不会自动分配服务或启用 MCP。此功能限同机使用，账本不会同步到其他主机。
+按[同机合成业务续办配置](configuration.md#同机合成业务续办)为 `serve sensor` 和 `serve terminal` 设置相同的私有目录、企业站点绑定、演练站点和代次。HTTP 需要已分配 `fulfillment-orders` 或 `fulfillment-reservations` 服务。MCP 另需 `TRAP_MCP_ENABLED=true`。启用账本不会自动分配服务或启用 MCP。SQLite 仅限同机使用。若多台主机需要共用同一账本，按 [PostgreSQL 续办配置](simflow-postgres.zh-CN.md)为各端配置同一个专用数据库和模式。
 
 ## 新建、续办与解除
 
@@ -33,4 +33,4 @@
 
 ## 容量与期限
 
-每个数据库最多 512 个有效工作区，创建后固定有效 24 小时，访问不续期。账本只保存续办码和请求号的摘要。合成订单和历史以明文保存在私有数据库中，切勿输入真实业务数据。每个工作区最多 32 笔订单，保留最近 64 条操作历史。常规回执上限为 128，部分失败也会占用额度。每单另留一次成功取消、结算或完工的回执。常规剩余额度 `receipts_remaining` 含履约预留的 `receipts_reserved`。未预留的常规额度少于 4 个时停止接收新订单。遇到 `receipt_limit`，刷新 `list`，按最新 `next_actions` 和 `receive_min` 继续。余量紧张时可能只能全收或退回全部在途余量。已有回执仍可按原请求重放。
+每个 SQLite 库或 PostgreSQL 专用模式最多 512 个有效工作区，创建后固定有效 24 小时，访问不续期。账本只保存续办码和请求号的摘要。合成订单和历史以明文保存在私有数据库中，切勿输入真实业务数据。每个工作区最多 32 笔订单，保留最近 64 条操作历史。常规回执上限为 128，部分失败也会占用额度。每单另留一次成功取消、结算或完工的回执。常规剩余额度 `receipts_remaining` 含履约预留的 `receipts_reserved`。未预留的常规额度少于 4 个时停止接收新订单。遇到 `receipt_limit`，刷新 `list`，按最新 `next_actions` 和 `receive_min` 继续。余量紧张时可能只能全收或退回全部在途余量。已有回执仍可按原请求重放。

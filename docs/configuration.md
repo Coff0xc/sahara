@@ -94,7 +94,7 @@ HTTP、SSH、Agent、Trial 四个主应用端口必须两两不同。非零 Redi
 
 ## 同机合成业务续办
 
-默认每个 HTTP、MCP 或虚拟 SSH 会话独享内存账本。即使启用续办，来自同一 IP、同一节点或同一浏览器的不同会话也不会自动合并。服务重启会丢失内存数据。各入口的用法见[续办操作及跨协议示例](simflow.zh-CN.md)。
+默认每个 HTTP、MCP 或虚拟 SSH 会话独享内存账本。即使启用续办，来自同一 IP、同一节点或同一浏览器的不同会话也不会自动合并。服务重启会丢失内存数据。各入口的用法见[续办操作及跨协议示例](simflow.zh-CN.md)和[多行业合成业务演练](bizsim.zh-CN.md)。下文介绍同机 SQLite。跨主机续办请按 [PostgreSQL 配置](simflow-postgres.zh-CN.md)使用 `TRAP_SIMFLOW_POSTGRES_FILE`，与 `TRAP_SIMFLOW_DIR` 互斥，须配置完整的 `TRAP_ENTERPRISE_SITE`。
 
 仅在隔离演练中使用。先以运行服务的本机账户[创建私有目录](private-dir.zh-CN.md)，在同机 sensor 与 terminal 各自的私有配置中填入相同设置，重启对应进程。MCP 使用 sensor 配置，仍需单独开启 `TRAP_MCP_ENABLED`。例如，Linux 下可在两个角色的 `.env` 中写入以下四行，目录应替换为实际路径。
 
@@ -107,7 +107,7 @@ TRAP_SIMFLOW_GENERATION=run-1
 
 | 变量 | 默认 | 启用时的要求 |
 |---|---|---|
-| TRAP_SIMFLOW_ENABLED | false | 仅显式开启才打开 SQLite。关闭后重启不再访问旧账本，文件仍保留。 |
+| TRAP_SIMFLOW_ENABLED | false | 仅显式开启才打开所选账本。关闭后重启不再访问旧账本，文件仍保留。 |
 | TRAP_SIMFLOW_DIR | 空 | 已有的专用本机私有目录，规范绝对路径。Windows 示例为 `D:\Lab\Sahara-SimFlow`。程序只打开目录内固定的 `simflow.db`。 |
 | TRAP_SIMFLOW_SITE | 空 | 本地配置的站点标识，1–32 个小写英文字母、数字或连字符，首位为字母或数字。 |
 | TRAP_SIMFLOW_GENERATION | 空 | 本轮演练标识，格式同站点。新一轮使用新值，所有参与进程同步更新。 |
