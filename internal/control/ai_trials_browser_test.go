@@ -21,14 +21,15 @@ func TestAITrialConsole(t *testing.T) {
 	// completion count while leaving prompt and total counts unknown.
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/rank" {
-			_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"[1,0]"}}],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}`)
+			writeReviewAnalysis(w, "[1,0]", "0:other", map[string]int{"prompt_tokens": 2, "completion_tokens": 1, "total_tokens": 3})
 			return
 		}
 		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"{\"message\":\"Maintenance in progress.\"}"}}],"usage":{"completion_tokens":0}}`)
 	}))
 	defer provider.Close()
 	f.server.Config.ReviewURL, f.server.Config.ReviewModel = provider.URL+"/rank", "review-synthetic"
-	if result, err := f.server.reviewAdvice(t.Context(), nil, "http", nil, true, 1, 5); err != nil || result.Source != "model" || !result.Reserved || result.CallID == "" {
+	events := []llm.ReviewEvent{{ID: "trial-audit-event", Created: 1}}
+	if result, err := f.server.reviewAdvice(t.Context(), events, "http", nil, true, 1, 5); err != nil || result.Source != "model" || result.Analysis == nil || !result.Reserved || result.CallID == "" {
 		t.Fatal("review provider fixture", result, err)
 	}
 	f.server.Config.LLMURL, f.server.Config.LLMModel, f.server.Config.LLMAllowHTTP = provider.URL, "synthetic", true
