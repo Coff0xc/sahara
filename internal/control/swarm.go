@@ -32,8 +32,10 @@ type swarmManager struct {
 	current  swarmPlan
 	previous *swarmPlan
 	budgets  map[string]swarmBudget
+	declared map[string]bool
 	reports  map[string]swarmObservation
 	trial    *swarmTrial
+	auto     *swarmAutoReceipt
 }
 
 var errSwarmConflict = store.ErrReleaseConflict
@@ -77,13 +79,16 @@ func (s *Server) loadSwarm(ctx context.Context) error {
 		if i == 0 {
 			m.current = plan
 			if item.Trial != nil {
-				if err = json.Unmarshal(item.Trial, &m.trial); err != nil {
+				if err = m.loadReleaseState(item.Trial); err != nil {
 					return err
 				}
 			}
 		} else {
 			m.previous = &plan
 		}
+	}
+	if m.auto != nil && !m.auto.matches(m.current, m.previous) {
+		return errors.New("invalid stored automatic release")
 	}
 	if t := m.trial; t != nil && (!validCards(t.Desired) || !validCards(t.Before) || !sameSwarm(t.firstBatch(), m.current.Cards)) {
 		return errors.New("invalid stored swarm trial")
@@ -97,6 +102,9 @@ func (s *Server) loadSwarm(ctx context.Context) error {
 func (s *Server) swarmStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.URL.Query().Get("view") {
+	case "auto":
+		s.swarmAuto(w, r, nil)
+		return
 	case "investigations":
 		s.swarmInvestigations(w, r)
 		return
@@ -156,8 +164,17 @@ func (s *Server) swarmStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) publishSwarm(w http.ResponseWriter, r *http.Request) {
-	var request swarmChange
-	if !api.DecodeJSON(w, r, &request, 256<<10) {
+	var input swarmAutoRequest
+	if !api.DecodeJSON(w, r, &input, 256<<10) {
+		return
+	}
+	request := input.swarmChange
+	if request.Action == "auto" || request.Action == "auto_rollback" {
+		s.swarmAuto(w, r, &input)
+		return
+	}
+	if input.Digest != "" {
+		api.Error(w, 422, "invalid_swarm")
 		return
 	}
 	if request.Action == "preflight" {
@@ -193,10 +210,15 @@ func (s *Server) publishSwarm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) commitSwarm(ctx context.Context, change swarmChange) error {
-	expected, cards := change.Expected, change.Cards
 	m := &s.swarm
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return s.commitSwarmLocked(ctx, change, nil)
+}
+
+func (s *Server) commitSwarmLocked(ctx context.Context, change swarmChange, auto *swarmAutoReceipt) error {
+	expected, cards := change.Expected, change.Cards
+	m := &s.swarm
 	if m.current.Revision != expected || !validCards(cards) || !m.fits(cards, s.Config.MaxNodes, time.Now()) {
 		return errSwarmConflict
 	}
@@ -235,7 +257,11 @@ func (s *Server) commitSwarm(ctx context.Context, change swarmChange) error {
 	} else if change.Action != "" {
 		return errSwarmConflict
 	}
-	meta, err := json.Marshal(trial)
+	var state any = trial
+	if auto != nil {
+		state = auto
+	}
+	meta, err := json.Marshal(state)
 	if err != nil {
 		return err
 	}
@@ -264,6 +290,7 @@ func (s *Server) commitSwarm(ctx context.Context, change swarmChange) error {
 	m.previous = &before
 	m.current = swarmPlan{revision, cards}
 	m.trial = trial
+	m.auto = auto
 	clear(m.reports)
 	s.confirmManagement(ctx, "swarm", 0, revision)
 	return nil
@@ -284,6 +311,10 @@ func (m *swarmManager) exchangeCapacity(id string, generation int, receipt *swar
 	if m.budgets == nil {
 		m.budgets = make(map[string]swarmBudget)
 	}
+	if m.declared == nil {
+		m.declared = make(map[string]bool)
+	}
+	m.declared[id] = slots != nil
 	limit := swarm.LegacyServices
 	if slots != nil {
 		limit = *slots
