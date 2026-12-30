@@ -89,6 +89,90 @@ func TestAnalyticsSignedSitesCLI(t *testing.T) {
 	}
 }
 
+func TestAnalyticsSignedSitesRejectsUnapprovedOperations(t *testing.T) {
+	const marker = "synthetic-local-node-identity"
+	root, err := privatefile.MkdirTemp(t.TempDir(), "analytics-closed-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := privatefile.MkdirTemp(root, "source-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trust := analytics.Trust{}
+	now := time.Now().UTC()
+	var corrected []byte
+	for i := range 2 {
+		public, private, err := ed25519.GenerateKey(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stream := uuid.NewString()
+		trust[stream] = analytics.SitePin{PublicKey: hex.EncodeToString(public), Lineage: uuid.NewString(), Expires: now.Add(time.Hour)}
+		counts := analytics.TelemetryTotals{Totals: analytics.Totals{Counts: analytics.Counts{Interactions: 1, Low: 1}, Records: 1, Assessed: 1}}
+		site := analytics.SiteSnapshot{
+			Summary: analytics.SiteSummary{Version: 1, Window: analytics.Window{From: now.Add(-time.Hour), Until: now, Timezone: "UTC", Bucket: "hour"},
+				StreamHealth: store.StreamHealth{Site: stream, High: 1, Retained: 1}, Totals: counts, Protocols: analytics.Distribution{"http": counts}},
+			Tasks: analytics.Distribution{"other": counts}, Operations: analytics.Operations{Generated: now, Nodes: map[string]int{"ready": 1}},
+		}
+		if i == 0 {
+			valid, err := site.Sign(private)
+			if err != nil {
+				t.Fatal(err)
+			}
+			corrected, err = json.Marshal(valid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			site.Operations.Nodes[marker] = 1
+		}
+		// Independently sign the original v1 envelope with a trusted key.
+		// Historical signatures must not exempt input from the field rules.
+		body, err := json.Marshal(site)
+		if err != nil {
+			t.Fatal(err)
+		}
+		message := append([]byte("sahara-site-telemetry-v1\n"), body...)
+		digest := sha256.Sum256(message)
+		item := analytics.SignedSite{SiteSnapshot: site, Digest: hex.EncodeToString(digest[:]), Signature: hex.EncodeToString(ed25519.Sign(private, message))}
+		data, err := json.Marshal(item)
+		if err != nil || privatefile.WriteExclusive(filepath.Join(source, fmt.Sprintf("%d.site.json", i)), data) != nil {
+			t.Fatal("could not write the private synthetic site report", err)
+		}
+	}
+	pins := filepath.Join(root, "pins.json")
+	data, err := json.Marshal(trust)
+	if err != nil || privatefile.WriteExclusive(pins, data) != nil {
+		t.Fatal("could not write the independent private trust registry", err)
+	}
+	output := filepath.Join(root, "export.sql")
+	var out, logs bytes.Buffer
+	args := []string{"sites", "--source", source, "--trust", pins, "--postgres-sql", output}
+	if err := runAnalytics(t.Context(), args, &out, &logs); err == nil || strings.Contains(err.Error(), marker) || strings.Contains(out.String(), marker) || strings.Contains(logs.String(), marker) {
+		t.Fatal("invalid signed operations reached the export path or disclosed its key", err)
+	}
+	if _, err := os.Stat(output); !os.IsNotExist(err) {
+		t.Fatal("refused signed arithmetic created a SQL export", err)
+	}
+	// Correct the same private fixture and use the existing CLI again.
+	if err := os.WriteFile(filepath.Join(source, "0.site.json"), corrected, 0600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	logs.Reset()
+	if err := runAnalytics(t.Context(), args, &out, &logs); err != nil {
+		t.Fatal("corrected legitimate site set could not be exported", err)
+	}
+	var result analytics.SiteArchive
+	if json.Unmarshal(out.Bytes(), &result) != nil || result.Totals.Records != 2 {
+		t.Fatal("corrected site set changed its denominator", out.String())
+	}
+	sql, err := os.ReadFile(output)
+	if err != nil || strings.Contains(string(sql), hex.EncodeToString([]byte(marker))) || bytes.Count(sql, []byte("INSERT INTO")) != 2 || result.SQLDigest != fmt.Sprintf("%x", sha256.Sum256(sql)) {
+		t.Fatal("corrected SQL export contains the invalid key or is incomplete", err)
+	}
+}
+
 // Opt-in live contract. Only a new ephemeral cluster on loopback is used.
 // Never connect to an existing service or inherit a libpq connection profile.
 func runLocalSiteSQL(t *testing.T, bin, dir, script, collection string, trust analytics.Trust) {

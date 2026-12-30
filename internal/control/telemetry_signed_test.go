@@ -2,6 +2,7 @@ package control
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"net/http/httptest"
@@ -183,6 +184,87 @@ func TestTelemetryTrustDiagnosticsAndClock(t *testing.T) {
 	delete(trust, y.Summary.Site)
 	install()
 	reject("unverified_source", x, y)
+}
+
+func TestTelemetrySignedOperationsClosedFields(t *testing.T) {
+	const marker = "synthetic-local-node-identity"
+	a, _, x, y, _, install := signedTelemetrySites(t)
+	install()
+	hq := newControlFixture(t)
+	merge := func(t *testing.T, site analytics.SignedSite, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := hq.request(t, "POST", telemetryPath+"/aggregate", hq.admin, map[string]any{"signed_sites": []analytics.SignedSite{site, y}})
+		if r.Code != want || strings.Contains(r.Body.String(), marker) {
+			t.Fatalf("signed operations field result: HTTP %d want %d, marker present=%v", r.Code, want, strings.Contains(r.Body.String(), marker))
+		}
+		return r
+	}
+	// Normal reports keep the existing v1 encoding and signature unchanged.
+	legitimate, err := x.SiteSnapshot.Sign(a.server.caseSigningKey)
+	if err != nil || legitimate.Digest != x.Digest || legitimate.Signature != x.Signature {
+		t.Fatal("normal site report failed the existing signing contract", err)
+	}
+	merge(t, x, 200)
+	clone := func(t *testing.T) analytics.SiteSnapshot {
+		t.Helper()
+		raw, err := json.Marshal(x.SiteSnapshot)
+		var copy analytics.SiteSnapshot
+		if err != nil || json.Unmarshal(raw, &copy) != nil {
+			t.Fatal("could not copy the synthetic site report", err)
+		}
+		return copy
+	}
+	for _, fixture := range []struct {
+		name string
+		edit func(*analytics.Operations)
+	}{
+		{"node", func(o *analytics.Operations) { o.Nodes[marker] = 1 }},
+		{"policy", func(o *analytics.Operations) { o.Policies[marker] = 1 }},
+		{"service name", func(o *analytics.Operations) { o.Services[marker] = map[string]int{"ready": 1} }},
+		{"service state", func(o *analytics.Operations) { o.Services["http"][marker] = 1 }},
+		{"scenario", func(o *analytics.Operations) { o.Scenarios = map[string]int{marker: 1} }},
+		{"account", func(o *analytics.Operations) { o.Accounts = map[string]int{marker: 1} }},
+		{"negative count", func(o *analytics.Operations) { o.Nodes["ready"] = -1 }},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			snapshot := clone(t)
+			fixture.edit(&snapshot.Operations)
+			if _, err := snapshot.Sign(a.server.caseSigningKey); err == nil {
+				t.Fatal("site signer accepted an invalid operations map")
+			}
+			// Recreate the original v1 envelope with this private test site's
+			// authorized key. The receiving API must independently reject the
+			// invalid vocabulary even when that historical signature verifies.
+			body, err := json.Marshal(snapshot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			message := append([]byte("sahara-site-telemetry-v1\n"), body...)
+			digest := sha256.Sum256(message)
+			signed := analytics.SignedSite{SiteSnapshot: snapshot, Digest: hex.EncodeToString(digest[:]), Signature: hex.EncodeToString(ed25519.Sign(a.server.caseSigningKey, message))}
+			r := merge(t, signed, 422)
+			if strings.Contains(r.Body.String(), signed.Summary.Site) || !strings.Contains(r.Body.String(), `"reason":"unverified_source"`) {
+				t.Fatal("invalid source response disclosed signing metadata", r.Body.String())
+			}
+		})
+	}
+	// Ensure the full established health vocabulary remains compatible,
+	// including old zero-count states and all current local service names.
+	snapshot := clone(t)
+	o := &snapshot.Operations
+	o.Nodes = map[string]int{"ready": 1, "reported": 0, "degraded": 0, "revoked": 0}
+	o.Policies = map[string]int{"matched": 1, "not_reported": 0, "incomplete_or_mismatched": 0}
+	o.Scenarios = map[string]int{"active": 0, "revoked": 0, "cleanup_requested": 0, "cleaned": 0}
+	o.Accounts = map[string]int{"active": 0, "revoked": 0, "not_yet_valid": 0, "expired": 0}
+	o.Services = map[string]map[string]int{}
+	for _, service := range []string{"http", "ssh", "agent", "redis", "ftp", "mysql", "smtp", "telnet", "status", "mcp", "dns", "postgresql", "file-model", "cloud-model", "docker-model", "kubernetes-model", "share-model", "desktop-model"} {
+		o.Services[service] = map[string]int{"ready": 0, "reported": 0, "degraded": 0, "unknown": 0, "stale": 0, "revoked": 0, "disabled": 0}
+	}
+	signed, err := snapshot.Sign(a.server.caseSigningKey)
+	if err != nil {
+		t.Fatal("established signed health states were rejected", err)
+	}
+	merge(t, signed, 200)
 }
 
 func TestTelemetryTrustBrowser(t *testing.T) {

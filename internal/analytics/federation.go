@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/canonical"
+	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/storage"
 	"github.com/google/uuid"
 )
@@ -26,6 +28,39 @@ type Operations struct {
 	Scenarios   map[string]int            `json:"scenarios"`
 	Accounts    map[string]int            `json:"service_accounts"`
 	RequiresSSO bool                      `json:"operator_sso_required"`
+}
+
+func operationsCountsValid(counts map[string]int, allowed ...string) bool {
+	for name, count := range counts {
+		if !slices.Contains(allowed, name) || count < 0 || int64(count) > 1<<53-1 {
+			return false
+		}
+	}
+	return true
+}
+
+// Operations maps use only the finite health vocabulary emitted by the site
+// topology and account registry. A valid signature cannot authorize an
+// arbitrary map key to cross the site's data boundary.
+func (o Operations) valid() bool {
+	if !operationsCountsValid(o.Nodes, "ready", "reported", "degraded", "revoked") ||
+		!operationsCountsValid(o.Policies, "matched", "not_reported", "incomplete_or_mismatched") ||
+		!operationsCountsValid(o.Scenarios, "active", "revoked", "cleanup_requested", "cleaned") ||
+		!operationsCountsValid(o.Accounts, "active", "revoked", "not_yet_valid", "expired") {
+		return false
+	}
+	services := []string{"http", "ssh", "agent", "mcp"}
+	for _, service := range model.EmptyProtocolServices() {
+		services = append(services, service.Protocol)
+	}
+	localModels := model.LocalModelNames()
+	services = append(services, localModels[:]...)
+	for service, states := range o.Services {
+		if !slices.Contains(services, service) || !operationsCountsValid(states, "unknown", "revoked", "stale", "reported", "ready", "degraded", "disabled") {
+			return false
+		}
+	}
+	return true
 }
 
 type SiteSnapshot struct {
@@ -78,7 +113,7 @@ func ReadTrust(path string) (Trust, error) {
 }
 
 func (s SiteSnapshot) message() ([]byte, error) {
-	if s.Summary.Node != "" || !s.Summary.valid() || s.Operations.Generated.IsZero() || s.Operations.Generated.Before(s.Summary.Until) || s.Tasks == nil {
+	if s.Summary.Node != "" || !s.Summary.valid() || s.Operations.Generated.IsZero() || s.Operations.Generated.Before(s.Summary.Until) || !s.Operations.valid() || s.Tasks == nil {
 		return nil, ErrSiteTrust
 	}
 	var total TelemetryTotals
