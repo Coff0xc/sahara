@@ -350,7 +350,8 @@
         "round5-checkpoint-rotation-lease",
         "round5-core-authority-no-regeneration",
         "round5-pair-stream-guards",
-        "round5-signed-retention-holds"
+        "round5-signed-retention-holds",
+        "round5-siem-backup-error-compatibility"
       ]
     },
     {
@@ -1476,7 +1477,8 @@
         "round5-command-guide-and-browser",
         "round5-public-release-inventory",
         "round5-release-source-rehearsal",
-        "round5-individual-e05"
+        "round5-individual-e05",
+        "round5-siem-backup-error-compatibility"
       ]
     },
     {
@@ -1552,8 +1554,10 @@
       "deliverable": "internal/enterprise 目录模型和范围解析器",
       "original_acceptance": "两家企业各使用相同节点短名，列表、详情、导出、缓存和后台任务互不混用。旧站导入两次无重复，改名不丢历史，未知父级、循环引用、撤销代次均被拒。",
       "historical_status": "in_progress",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-independent-e06-directory"
+      ]
     },
     {
       "id": "E07",
@@ -1607,7 +1611,8 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "round5-analytics-source-index",
-        "round5-siem-index"
+        "round5-siem-index",
+        "round5-independent-e09-ingress"
       ]
     },
     {
@@ -2266,7 +2271,8 @@
         "round5-doctor-ownership",
         "round5-checkpoint-rotation-lease",
         "round5-core-authority-no-regeneration",
-        "round5-pair-stream-guards"
+        "round5-pair-stream-guards",
+        "round5-siem-backup-error-compatibility"
       ]
     },
     {
@@ -2492,7 +2498,8 @@
         "round5-named-administrator-lifecycle",
         "round5-signed-disclosure-approval",
         "round5-signed-retention-holds",
-        "round5-provider-exchange-settlement"
+        "round5-provider-exchange-settlement",
+        "round5-independent-e09-ingress"
       ]
     },
     {
@@ -2555,7 +2562,10 @@
         "round5-signed-disclosure-approval",
         "round5-pair-stream-guards",
         "round5-signed-retention-holds",
-        "round5-individual-e05"
+        "round5-individual-e05",
+        "round5-independent-e06-directory",
+        "round5-independent-e09-ingress",
+        "round5-siem-backup-error-compatibility"
       ]
     },
     {
@@ -3824,6 +3834,86 @@
       ],
       "result": "最后一处跨规则已完成事件查询迁入既有仓储接口，首批迁移范围无直接SQL/DDL。同输入10次真实PUT、2次发布、5条审计和待发确认等合同SHA256在正式版与候选均为b685a6d2269048e06d8d97d137a536d260cd337741cb5f2a0b02c85d5df9032b。控制与存储兼容、失败回滚及实际配对恢复通过。",
       "limitations": "当前首批批准发布与规则持久化实验室范围；独立合同在冻结源码工作区和独立旧版导出运行，其他报告/反馈/展示查询不属迁移范围。E01正式冻结与发行准入仍需完成。"
+    },
+    {
+      "id": "round5-independent-e06-directory",
+      "source_commit": "1ed478ded9b7d46537bb1d66f261936cd0df7f7e",
+      "files": {
+        "internal/enterprise/directory.go": "d91dbd64c8ab644cf4a7cf65038b9dea3064171019a63cce426de3f8ef96d137",
+        "internal/store/directory.go": "222dd1267ff1695caec8124ec65b20b26297c3d008a670c3834c23e768e00a12",
+        "internal/control/directory.go": "ddd953d820eb6821f4c4d86891f95f3edad6e3a987d9fc7f5c327e929ed968f1",
+        "internal/control/web/directory.js": "9f474304951b2ce9c129d08c01454713fb7fa4b44331bb090876ac6631d4c399"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round5-20261230/gates/E06",
+      "raw_artifacts": {
+        "e06-evidence-summary.zh-CN.md": "b40a0ca687fb99b2ca998e74c1acb2a91b96ad060815e63f047ce64769e31d4b",
+        "e06-run-1.log": "be22001f29a01abf94add6dc091251a43f7d3cf5c6c27ec5d4630b14cfe85856",
+        "e06-run-2.exit": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354",
+        "e06-run-2.log": "280904ae23b9b637d891451abab7ca7b6b3eee274ceb8da06f878b3b34524a13",
+        "e06_independent_test.go": "6f37dd5584d8a9a4a87dce0abae17f53d9f0ce6da07f6974cdc125d254a18158"
+      },
+      "commands": [
+        "冻结源码导出、两个真实隔离Serve站点及现有浏览器、60秒后台实际维护周期。"
+      ],
+      "result": "两个企业同短名和同业务实例保持独立；两次导入不重复、真实详情/非空导出/缓存/后台分开；未知父关系、无效区及撤销拒绝；真实60秒维护A删1 B删0，双方审计链通过。",
+      "limitations": "仅隔离独立单站。改名当时只能使用旧记录变化后审批投影，正式节点改名入口缺失，跨组织归属审核未完成，不能认定整项。"
+    },
+    {
+      "id": "round5-independent-e09-ingress",
+      "source_commit": "1ed478ded9b7d46537bb1d66f261936cd0df7f7e",
+      "files": {
+        "internal/store/enterprise_events.go": "d1ae9601aa23db01d58ceffaee74007d26ed4fe4d795330818c202c90e06ea29",
+        "internal/control/enterprise_events.go": "f7a969527aa810ae690fdbee005888f9e12666fb4f6e508d8322abe1594d7bd1",
+        "internal/control/ingest.go": "8046dee60e1cf12e9982b9b53ee013be53144158e48871d1d78d789158618925",
+        "internal/enterprise/directory.go": "d91dbd64c8ab644cf4a7cf65038b9dea3064171019a63cce426de3f8ef96d137"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round5-20261230/gates/E09",
+      "raw_artifacts": {
+        "conflicts-site-a-input.ndjson": "e96a67ebf39fd2a3bde54554ec13c08aab719e9a5b1410280748df39768ef69c",
+        "conflicts-site-a-output.ndjson": "4f08e5ae11d6b04a9c24f76d9d4c7cd7274e573be0a373a233799364cbb8ad8f",
+        "conflicts-site-a-stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "conflicts-site-b-input.ndjson": "e96a67ebf39fd2a3bde54554ec13c08aab719e9a5b1410280748df39768ef69c",
+        "conflicts-site-b-output.ndjson": "6323ae7f3f92d84b4a1254db7276656f59dc7251ffdc585b34393f7cde576c1f",
+        "conflicts-site-b-stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "e09-existing-regression.log": "2eaed2c950e3f89924fbdda372d55ad16086ff0b9921c8602d5772be3f856eec",
+        "e09-independent-cli.py": "266409147af22d1175cc68f3d148fa3952f41d20bd86b0897f7f68170795ae07",
+        "e09-independent-loopback.json": "e7c659abd8b36b176f519e8ce62a8d0c982e358d2c2b55eef6fab5d45845471c",
+        "e09-independent-loopback.log": "ea1c47d46b10883f80b51b8890e47cae1b72259ab7d8deda7458952c3a2c7a9e",
+        "e09-native-cli-summary.json": "2c2061189b7e258593f7eed2bd14fc59d2db69698cabbb05bb8f78ec63bdd109",
+        "e09-overlay.json": "a48af8823fbeb1fbe91e3cea80932593bc0c889388cc021f3644f4341d84e194",
+        "e09_independent_overlay_test.go": "2e00229d38cc22b54238e86cacb0cbd3bd5dccf59aaaa94030bd53edc44bb1c1",
+        "untrusted-input.ndjson": "e435e7eb8ba81817568b061088948b71903e30ab2275c2a27d385a7a00242172",
+        "untrusted-output.ndjson": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "untrusted-stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "valid-local-input.ndjson": "a417e8a23491ba41586a13292a0d5004678598d2c9ca708a657c56cfc483e971",
+        "valid-local-output.ndjson": "fa1535c0a9d354fbaf10fbccd60555c91691a94c8ad2631c6e228079a313f5bd",
+        "valid-local-stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "commands": [
+        "8项原E09回归；独立eval/enterprise进程双站输入、隔离双loopback实际旧HTTP接入并查询 v2 投影。"
+      ],
+      "result": "六站24节点24首次/40重投/32隔离/30跨站拒绝；双站实际旧HTTP同号各接入1次、重传不重复、异内容409、原始证据保持，统计不混。CLI合法非访客六类来源保持，visitor/alert贡献0。",
+      "limitations": "反证：旧真实接入对5类v2非访客记录422，新v2生产写路径当时405；受控回放不能代替实际持久接纳及分流，整项保留in_progress。"
+    },
+    {
+      "id": "round5-siem-backup-error-compatibility",
+      "source_commit": "5606d7807c2f0c310c15f047694d8a8bd17e557a",
+      "files": {
+        "internal/store/control_authority.go": "3ecedb7a1ab9f9f05bff87bb5bf158e4d2af18056d910f75b0b1c677d728cc87",
+        "internal/app/control_upgrade_copy.go": "6f5c79a26a7a2828419ce2c66e17c8c73942d274eb4b76c30992b3facea1b9d9"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round5-20261230/gates/stream-authority-regression.jsonl",
+      "raw_artifacts": {
+        "stream-authority-regression.jsonl": "0646d30ce8e376a9e5f0a1e4b651525a7f0dc61e79b20c29a16515d693ebdbf4"
+      },
+      "commands": [
+        "真实Linux/macOS workflow 52687855333中TestControlSnapshotScopeAndLease/nil_SIEM_stream失败；本机9项备份/权威库回归及go vet。"
+      ],
+      "result": "新严格SIEM权威错误保留ErrControlAuthority分类，同时恢复备份CLI既有errControlUpgradeReconcile错误契约。实际本机9顶层回归与vet通过。",
+      "limitations": "较新CI尚待执行完成；本机修复不能替代最终全平台候选回归。"
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
