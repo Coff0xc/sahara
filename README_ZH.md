@@ -27,16 +27,23 @@ Sahara 是开源、自托管的安全欺骗与分析平台，用于研究人类�
 
 Sahara 采用合成数据、受控业务状态、受限执行和证据驱动研判的设计。Agent 行为线索用于分析调查，身份归因、真实网络防护效果及因果效应由独立证据和受控实验评估。
 
-## 操作实录
+<a id="操作实录"></a>
+## Agent 对抗与防御闭环实录
 
-<a href="https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4"><img src="docs/showcase/investigation-zh.gif" width="100%" alt="Sahara 本地合成工作台操作实录"></a>
+<a href="https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4"><img src="docs/showcase/investigation-zh.gif" width="100%" alt="Sahara 本地 Agent 防御闭环，权限拒绝、行为研判、证据回放、策略对照与签收"></a>
 
-*41 秒双语实录，使用独立回环实验环境中的合成数据。* [完整视频（MP4）](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4) · [工作流实验](eval/agent-lab/README.md)
+*104.4 秒双语实录（1440 × 1000），使用真实运行的本机回环实验与合成证据。* [完整视频（MP4）](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4) · [具名审批签收截图](docs/showcase/approval-zh.png)
 
-| 调查时光机 | 分布式蜜罐群 |
+**协议观测实验**使用八个合成会话，通过实际 HTTP／SSH 交互展示权限拒绝、高风险告警、行为研判及调查时光机的证据变化。
+
+**独立防御回归实验**使用另一份冻结的合成案件，由具名模拟分析员提交任务、审批员批准运行、分析员执行四策略对照、独立审计员核验、审批员签收。真实后端签名报告及审计链均通过本地验证；现场发布另行审批与验收。
+
+| 证据时光机 | 防御策略对照 |
 | --- | --- |
-| <a href="docs/showcase/replay-zh.png"><img src="docs/showcase/replay-zh.png" width="400" alt="调查时光机"></a> | <a href="docs/showcase/swarm-zh.png"><img src="docs/showcase/swarm-zh.png" width="400" alt="蜜罐编排草稿"></a> |
-| 按历史接收时间重算任务证据及权限风险。 | 选择合成业务服务、核对节点容量与发布草稿。 |
+| <a href="docs/showcase/replay-zh.png"><img src="docs/showcase/replay-zh.png" width="400" alt="权限风险证据回放"></a> | <a href="docs/showcase/defense-zh.png"><img src="docs/showcase/defense-zh.png" width="400" alt="防御策略对照结果"></a> |
+| 比较早期观测与最新拒绝证据。 | 本次冻结回归中，对象访问控制保留 19/19 正常任务，权限符合 30/30。 |
+
+[协议工作流实验](eval/agent-lab/README.md) · [防御回归 API 验证](internal/control/defense_regressions_test.go) · [合成案件来源](internal/control/defense_regressions_source_test.go)
 
 <a id="poc"></a>
 ## 快速开始

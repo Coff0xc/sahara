@@ -27,16 +27,23 @@ The system connects three research questions in a common workflow.
 
 Sahara uses synthetic data, controlled business state, bounded execution and evidence-oriented review. Agent behavior provides investigative leads. Identity attribution, real-world protection and causal effects require independent evidence and controlled evaluation.
 
-## Demonstration
+<a id="demonstration"></a>
+## Agent defense workflow demonstration
 
-<a href="https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4"><img src="docs/showcase/investigation-en.gif" width="100%" alt="Sahara local synthetic workbench walkthrough"></a>
+<a href="https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4"><img src="docs/showcase/investigation-en.gif" width="100%" alt="Local Sahara Agent defense workflow, permission denial, behavior review, evidence replay, policy comparison and signoff"></a>
 
-*41-second bilingual recording on a disposable loopback lab with synthetic data.* [Full video (MP4)](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4) · [Workflow lab](eval/agent-lab/README.md)
+*104.4-second bilingual recording (1440 × 1000) from actual local loopback services and synthetic evidence.* [Full video (MP4)](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4) · [Named approval and signoff screenshot](docs/showcase/approval-en.png)
 
-| Investigation replay | Distributed swarm builder |
+**Protocol observation experiment.** Eight synthetic sessions use real HTTP and SSH exchanges to show permission denials, high-risk alerts, behavior review and historical evidence replay.
+
+**Independent defense regression experiment.** A separate frozen synthetic case is submitted by a named lab analyst, approved by an approver, compared across four policies, verified by an independent auditor and signed off by the approver. The actual backend's signed report and audit chain passed local verification. Field rollout has its own approval and acceptance process.
+
+| Evidence replay | Defensive policy comparison |
 | --- | --- |
-| <a href="docs/showcase/replay-en.png"><img src="docs/showcase/replay-en.png" width="400" alt="Investigation replay"></a> | <a href="docs/showcase/swarm-en.png"><img src="docs/showcase/swarm-en.png" width="400" alt="Swarm draft"></a> |
-| Recompute task evidence and permission risk at historical receipt times. | Select synthetic services and review node capacity and rollout drafts. |
+| <a href="docs/showcase/replay-en.png"><img src="docs/showcase/replay-en.png" width="400" alt="Permission-risk evidence replay"></a> | <a href="docs/showcase/defense-en.png"><img src="docs/showcase/defense-en.png" width="400" alt="Defensive policy comparison results"></a> |
+| Compare early observations with the latest retained denial evidence. | In this frozen regression, object access control preserves 19/19 normal tasks and satisfies 30/30 permission checks. |
+
+[Protocol workflow lab](eval/agent-lab/README.md) · [Defense regression API verification](internal/control/defense_regressions_test.go) · [Synthetic case source](internal/control/defense_regressions_source_test.go)
 
 <a id="poc"></a>
 ## Quick start
