@@ -35,8 +35,25 @@
 #sw-auto-publish .sap-grid strong { color: var(--green); }
 #sw-auto-publish .sap-grid span, #sw-auto-publish .sap-links span { display: block; margin-top: 4px; }
 #sw-auto-publish .sap-links { max-height: 140px; overflow: auto; }
+#sw-auto-publish .sap-links > div { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; padding:5px 0; }
+#sw-auto-publish .sap-links b { min-width:96px; font-size:12px; color:var(--muted); }
+#sw-auto-publish .sap-links .sap-handoff b { color:var(--green); }
+#sw-auto-publish .sap-options { display:flex; align-items:center; gap:10px 16px; flex-wrap:wrap; margin-top:12px; }
+#sw-auto-publish .sap-options label { display:flex; align-items:center; gap:8px; font-size:13px; }
+#sw-auto-publish .sap-options select { min-height:34px; padding:6px 8px; }
+#sw-auto-publish .sap-options small { flex:1 1 215px; }
+#sw-auto-publish .sap-capacity { display:flex; flex-wrap:wrap; gap:6px 16px; color:var(--muted); font-size:13px; }
+#sw-auto-publish .sap-capacity strong { color:var(--ink); }
+#sw-auto-publish .sap-short span:last-child strong { color:var(--red); }
+#sw-auto-publish .sap-targets { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr)); gap:8px; margin:10px 0; max-height:240px; overflow:auto; }
+#sw-auto-publish .sap-targets > div { display:grid; grid-template-columns:1fr auto; gap:3px 6px; background:var(--paper); padding:10px 12px; border:1px solid var(--line); border-radius:8px; }
+#sw-auto-publish .sap-targets small { grid-column:1/-1; }
+#sw-auto-publish details[open] > summary { margin-bottom:8px; }
 @media (max-width: 640px) {
   #sw-auto-publish:not(:empty) { padding: 12px; }
   #sw-auto-publish .sap-actions { width: 100%; }
   #sw-auto-publish .sap-actions .primary { width: 100%; }
+  #sw-auto-publish .sap-options { gap:8px; }
+  #sw-auto-publish .sap-options label { display:grid; gap:4px; flex:1 1 100px; }
+  #sw-auto-publish .sap-options button { align-self:end; }
 }

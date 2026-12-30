@@ -41,7 +41,8 @@
   #scene-operations dl div:nth-child(3) { border:none; padding:0; }
   #scene-operations dd { font-size:17px; }
   #scene-operations :is(small,dt) { font-size:12px; }
-  #scene-operations > nav[aria-label] { gap:6px; justify-content:space-between; }
+  #scene-operations > nav[aria-label] { gap:8px; justify-content:space-between; flex-wrap:nowrap; overflow-x:auto; }
+  #scene-operations > nav button { flex:none; }
   #scene-operations nav button { font-size:13px; padding:10px 0; }
   #scene-operations .table-scroll table { display:block; min-width:0; }
   #scene-operations thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }

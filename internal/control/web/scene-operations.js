@@ -15,12 +15,26 @@ const sceneOperations = (() => {
   const stamp = at => at ? fmtTime(at) : "—";
   const unknown = () => t("未知","Unknown");
   const source = row => row.automatic ? t("自动生成","Scheduled") : t("手动生成","Manual");
-  function observedBands(entry, key) {
-    const sample = entry.observed_hour?.[key];
+  function bands(sample) {
     const labels = ["0","1","2–5","6–20","21–100","101+"];
     if (!Array.isArray(sample) || sample.length!==3 ||
         !sample.every(n=>Number.isInteger(n) && n>=0 && n<labels.length)) return "—";
     return sample.map(n=>labels[n]).join(" / ");
+  }
+  const observedBands = (entry,key) => bands(entry.observed_hour?.[key]);
+  const committedBands = (entry,key) => bands(entry?.committed_hour?.[key]);
+  function timing(data) {
+    const limit = data.timeout_seconds ? t("超时阈值 ","Timeout ")+data.timeout_seconds+" s" : "";
+    const elapsed = data.last_attempt?.elapsed_ms;
+    const text = data.busy ? t("生成中","Generating")+(data.busy_since?t(" · 开始于 "," · Started ")+stamp(data.busy_since):"") :
+      Number.isFinite(elapsed) && data.last_attempt?.at ? t("上次耗时 ","Last duration ")+elapsed+" ms" : "";
+    return [text,limit].filter(Boolean).join(" · ");
+  }
+  function eventList(scene, key) {
+    return scene?.events.filter(e=>e.group===key).map(e=>
+      (e.kind==="surge"?t("需求 +","Demand +"):t("产能 −","Capacity −"))+e.percent+"% · "+
+      e.tick+"–"+((e.tick+e.duration-1)%144)+(e.parent?" ← #"+e.parent:"")
+    ).join(" / ") || "—";
   }
   function button(label, run, cls) {
     const b = node("button",label,cls);
@@ -87,6 +101,11 @@ const sceneOperations = (() => {
       }
     }
     if (attempt?.at) lines.push(stamp(attempt.at)+" · "+attempt.reason);
+    if (timing(data)) lines.push(timing(data));
+    if (data.committed_hour) {
+      lines.push(t("近一小时确认提交 · 创建 / 后续变更 / 取消","Confirmed in the last hour · Created / Changed / Canceled"));
+      for (const key of Object.keys(groups)) lines.push(group(key)+" "+committedBands(data,key));
+    }
     lines.push(t("仅查询控制端。请在 AI 业务场景中核对实例回执。","Control data only. Check receipts in AI scenes."));
     return lines.join("\n");
   }
@@ -111,7 +130,7 @@ const sceneOperations = (() => {
     let data, site, selected, timer, reviewMode = false, writing = false, reading = false, stale = false;
     let tab = "live";
     const panels = [
-      ["live",t("实时活动","Activity")],["compare",t("版本与启停","Versions")],
+      ["live",t("实时活动","Activity")],["feedback",t("生成依据","Inputs")],["compare",t("版本与启停","Versions")],
       ["instances",t("实例确认","Receipts")],["calls",t("调用与费用","Usage")]
     ];
     for (const [id,title] of panels) nav.append(button(title,()=>show(id)));
@@ -179,7 +198,9 @@ const sceneOperations = (() => {
         body.append(row(node("strong",warning+(data.using_previous?t(" · 沿用旧版"," · Previous retained"):""),"scene-warn"),
           button(t("核对调用","Inspect call"),()=>show("calls"),"text-button")));
       }
+      if (data.busy) body.append(node("strong",timing(data)));
       if (tab==="live") activity(active);
+      if (tab==="feedback") feedback();
       if (tab==="compare") compare();
       if (tab==="instances") instances(result);
       if (tab==="calls") calls(last);
@@ -216,6 +237,59 @@ const sceneOperations = (() => {
       body.append(node("h3",t("事件因果 · 144 片循环","Events · 144-tick cycle")),
         table(["#",t("行业","Industry"),t("变化","Effect"),t("时间片","Ticks"),t("前序事件","Cause")],list));
     }
+    function versionPicker(history, destination) {
+      const picker = node("select");
+      picker.setAttribute("aria-label",t("选择场景版本","Scene version"));
+      for (const h of history) picker.add(new Option(version(h.scene.version)+" · "+stamp(h.generated_at)+
+        (h.scene.version===data.active?.version?t(" · 已激活"," · Active"):t(" · 未激活"," · Inactive")),h.scene.version));
+      picker.value = String(selected);
+      picker.onchange = ()=>{
+        selected = Number(picker.value);
+        show(destination);
+        body.querySelector("select").focus();
+      };
+      return picker;
+    }
+    function feedback() {
+      const history = data.history || [];
+      const entry = history.find(h=>h.scene.version===selected) || history[0];
+      const heading = row(node("h3",t("业务反馈 · 近一小时","Business feedback · Last hour")));
+      if (entry) {
+        selected = entry.scene.version;
+        heading.append(versionPicker(history,"feedback"));
+      }
+      const columns = [t("行业","Industry"),t("当前确认提交","Confirmed now")];
+      if (entry) columns.push(t("生成时确认提交","Confirmed at generation"),t("生成时预检","Preflights at generation"));
+      const rows = Object.keys(groups).map(key=>{
+        const values = [group(key),committedBands(data,key)];
+        if (entry) values.push(committedBands(entry,key),observedBands(entry,key));
+        return values;
+      });
+      body.append(heading,
+        node("p",t("提交按创建 / 后续变更 / 取消分档，只计已核对的节点回执，排除读取和重放。预检按读取 / 变更 / 拒绝分档，读取含轮询。",
+          "Commit bands show creates / updates / cancellations from matched node receipts, excluding reads and replays. Preflights show reads / changes / rejections and include polling.")),
+        table(columns,rows),
+        node("p",t("每列取对应时点之前一小时。— 表示没有可用观测，心跳可能尚未送达。","Each window covers the preceding hour. — means unavailable. The heartbeat may still be pending.")));
+      if (!entry) return;
+      const next = entry.scene, base = entry.based_on_version;
+      const old = history.find(h=>h.scene.version===base)?.scene || (data.active?.version===base?data.active:null);
+      body.append(row(node("h3",t("参考计划与生成结果","Reference and result")+" · "+(base?version(base):"—")+" → "+version(selected)),
+        button(t("核对启停","Review activation"),()=>show("compare"),"text-button")));
+      if (!old) {
+        body.append(node("p",base?t("参考版本已不在可读记录中，无法计算差异。","Reference outside retained history. Changes unavailable."):
+          t("生成时没有启用参考计划。","No active plan at generation.")));
+        return;
+      }
+      const delta = n => n>0?"+"+n:String(n);
+      body.append(node("p",t("每片秒数 ","Seconds per tick ")+old.tick_seconds+" → "+next.tick_seconds+
+        t(" · 差值按生成结果减参考值计算。"," · Change equals result minus reference.")),
+        table([t("行业","Industry"),t("需求变化","Demand Δ"),t("产能变化","Capacity Δ"),t("原事件","Previous events"),t("新事件","New events")],
+          next.industries.map(item=>{
+            const before = old.industries.find(a=>a.group===item.group);
+            return [group(item.group),before?delta(item.demand-before.demand):"—",before?delta(item.capacity-before.capacity):"—",
+              eventList(old,item.group),eventList(next,item.group)];
+          })));
+    }
     function compare() {
       const active = data.active;
       const history = data.history || [];
@@ -225,17 +299,7 @@ const sceneOperations = (() => {
       }
       const entry = history.find(h=>h.scene.version===selected) || history[0], next = entry.scene;
       selected = next.version;
-      const picker = node("select");
-      picker.setAttribute("aria-label",t("选择场景版本","Scene version"));
-      for (const h of history) picker.add(new Option(version(h.scene.version)+" · "+stamp(h.generated_at)+
-        (h.scene.version===active?.version?t(" · 已激活"," · Active"):t(" · 未激活"," · Inactive")),h.scene.version));
-      picker.value = String(selected);
-      picker.onchange = ()=>{
-        selected = Number(picker.value);
-        show("compare");
-        body.querySelector("select").focus();
-      };
-      body.append(row(node("h3",t("对比版本","Compare versions")),picker),
+      body.append(row(node("h3",t("对比版本","Compare versions")),button(t("查看生成依据","Review inputs"),()=>show("feedback"),"text-button"),versionPicker(history,"compare")),
         node("p",[entry.model,source(entry),t("参考版本 ","Based on ")+(entry.based_on_version?version(entry.based_on_version):"—"),
           t("种子 ","Seed ")+next.seed,t("起点 ","Start ")+stamp(next.start_unix),t("调用 ","Call ")+entry.call_id].join(" · ")));
       const before = active ? version(active.version) : t("原快照","Snapshot");
@@ -293,12 +357,27 @@ const sceneOperations = (() => {
     }
     function calls(last) {
       body.append(row(node("h3",t("最近生成尝试","Latest attempt")),jump("model-access",t("查看模型接入与审计","Setup and audit"))));
+      if (!data.busy && timing(data)) body.append(node("strong",timing(data)));
       if (last?.at) {
         const count = last.usage_state==="invalid" ? undefined : last.usage?.total_tokens;
         body.append(node("p",[stamp(last.at),source(last),last.model,last.call_id].filter(Boolean).join(" · ")),
           table([t("结果","Outcome"),t("额度预留","Reserved"),t("用量状态","Usage"),"Token",t("费用","Cost")],
             [[last.reason||unknown(),last.reserved?t("已预留","Yes"):t("未预留","No"),last.usage_state||unknown(),count??unknown(),last.price??unknown()]]));
       } else body.append(node("p",t("还没有生成记录。","No attempts recorded.")));
+      if (last?.reason && last.reason!=="accepted") {
+        const advice = {
+          timeout:t("调用超时。先核对调用审计及额度预留，再决定是否重新生成。","Timed out. Verify the receipt and reservation before generating again."),
+          invalid_response:t("输出校验未通过。请核对模型的结构化输出能力。","Validation failed. Check structured output support."),
+          model_unconfigured:t("请先配置受管模型。","Configure a managed model first."),
+          budget_exceeded:t("共享额度已用尽，请等待 UTC 日额度重置。","Shared quota exhausted. Wait for the UTC daily reset."),
+          provider_rejected:t("模型服务拒绝请求，请核对接入配置和调用审计。","The provider rejected the request. Check setup and audit.")
+        };
+        body.append(node("p",Object.hasOwn(advice,last.reason)?advice[last.reason]:t("请核对模型接入及最近一次调用。","Check setup and the latest call."),"scene-warn"));
+        const recovery = row();
+        if (data.active) recovery.append(button(t("核对当前运行版本","Check active version"),()=>{selected=data.active.version;show("compare");}));
+        if (!generate.disabled) recovery.append(button(t("重新生成预览","Generate another preview"),()=>review("generate")));
+        body.append(recovery);
+      }
       if (data.history?.length) {
         body.append(node("h3",t("已校验的版本","Validated versions")),table([t("版本","Version"),t("生成时间","Generated"),
           t("来源","Source"),t("模型","Model"),t("调用标识","Call ID")],data.history.map(h=>[
@@ -313,7 +392,7 @@ const sceneOperations = (() => {
       const isNew = action==="generate", result = receipts(data,site);
       const title = isNew ? t("生成未激活预览","Generate inactive preview") :
         action==="stop" ? t("停用场景并停止自动更新","Deactivate and disable updates") : t("确认版本和调度","Confirm version and schedule");
-      const copy = isNew ? t("将占用共享调用额度。生成依据包括发布数量、上一版模拟负载和近一小时预检频次档位。仅生成预览，不改变当前分发版本和调度。","Uses shared quota and aggregated deployment, simulation and preflight counts. The preview leaves distribution and scheduling unchanged.") :
+      const copy = isNew ? t("将发起一次新的受管调用并占用共享额度。参考发布数量、上期模拟负载和近一小时的预检与确认提交频次档位。仅生成预览，保持当前分发版本和调度。","Starts a new budgeted call using deployment, simulation, preflight and confirmed commit bands. Distribution and scheduling remain unchanged.") :
         version(data.active?.version)+" → "+version(target)+" · "+schedule(data.refresh_minutes)+" → "+schedule(minutes)+
         t(" · 当前发布实例 "," · Currently published ")+(result?.total??unknown())+"。 "+
         (target===0?t("节点同步后恢复原快照。","Nodes return to snapshots after sync."):
@@ -357,6 +436,19 @@ const sceneOperations = (() => {
       const isNew = action==="generate", revision = data.revision;
       notice(isNew?t("正在生成预览，关闭面板不会撤销请求。","Generating. Closing does not cancel the request."):t("正在提交…","Saving…"));
       body.replaceChildren();
+      let progress;
+      if (isNew) {
+        const started = performance.now();
+        const clock = node("p");
+        body.append(clock);
+        const tick = ()=>{
+          if (!current()) return clearInterval(progress);
+          clock.textContent = t("本次请求已等待 ","Request elapsed ")+Math.floor((performance.now()-started)/1000)+" s"+
+            (data.timeout_seconds?t(" · 模型超时阈值 "," · Model timeout ")+data.timeout_seconds+" s":"");
+        };
+        tick();
+        progress = setInterval(tick,1000);
+      }
       controls();
       try {
         const payload = isNew ? {revision,request_id:crypto.randomUUID()} : {revision,version:target,refresh_minutes:minutes};
@@ -376,7 +468,7 @@ const sceneOperations = (() => {
         stale = true;
         render();
         await load(failure(error));
-      }
+      } finally { clearInterval(progress); }
     }
     async function load(problem = "") {
       if (!current() || reading || writing || reviewMode) return;
@@ -408,7 +500,8 @@ const sceneOperations = (() => {
     }
     load();
     timer = setInterval(()=>{
-      if (current() && !document.hidden && (tab==="live" || tab==="instances") && !body.contains(document.activeElement)) load();
+      if (current() && !document.hidden && (tab==="live" || tab==="instances" || tab==="feedback" || data?.busy) &&
+          !body.contains(document.activeElement) && tab!=="compare") load();
     },12000);
   }
   return {open,summary};

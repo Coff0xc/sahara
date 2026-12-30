@@ -11,6 +11,8 @@ window.renderSwarmPublish = (() => {
   };
   const layers = {edge:["接入","Edge"],office:["办公","Office"],core:["核心业务","Core"],data:["数据","Data"]};
   const reasons = {
+    chain_unavailable:["该行业的关联流程尚未就绪，请切换行业或检查目录。","Linked workflows unavailable. Choose another industry or check the catalog."],
+    chain_capacity:["业务链需要同一节点或已确认同域的节点。请核对分配、单机容量和共享回执。","Check placements, capacity and ledger receipts. The chain needs a single node or confirmed peers."],
     no_nodes:["请登记本站 HTTP 节点，等待监听就绪和策略匹配。","Register a site HTTP node and wait for listener readiness and a matching policy."],
     no_capacity:["没有可用的空闲节点。请检查心跳、策略和服务容量。","No free nodes available. Check heartbeats, policies and service limits."],
     insufficient_capacity:["空闲容量不足以覆盖四层服务。请核对节点容量。","Free capacity cannot cover all four layers. Check node limits."],
@@ -18,6 +20,22 @@ window.renderSwarmPublish = (() => {
     trial_active:["请先完成或回退当前试用。","Complete or roll back the active canary first."],
     approval_required:["本站要求审批，请前往区域治理完成分批发布。","Approval required. Use staged delivery in regional governance."],
     preflight_failed:["预检未通过。请检查节点登记、心跳和业务绑定。","Preflight failed. Check registration, heartbeats and workflow bindings."]
+  };
+  const targetStates = {
+    available:["可用","Available"],assigned:["已有分配","Assigned"],revoked:["登记撤销","Revoked"],
+    paused:["策略暂停","Paused"],no_heartbeat:["尚无心跳","No heartbeat"],stale:["心跳过期","Stale heartbeat"],
+    policy_mismatch:["策略未同步","Policy mismatch"],not_ready:["未就绪","Not ready"],
+    disabled:["服务禁用","Disabled"],site_limit:["站点上限","Site limit"],generation_mismatch:["代次不符","Generation mismatch"]
+  };
+  const linkKinds = {
+    business_handoff:["业务衔接","Business handoff"],shipment_handoff:["出库转托运","Shipment handoff"],
+    workspace_view:["同一工作区视图","Workspace view"],remote_access:["入口依赖","Entry dependency"],
+    runbook:["操作手册","Runbook"],business_metrics:["业务指标","Business metrics"],
+    sign_in:["接入依赖","Access dependency"],access_review:["授权复核","Access review"],
+    file_access:["文件访问","File access"],knowledge_index:["知识索引","Knowledge index"],
+    file_backup:["文件备份","File backup"],dashboard:["仪表盘","Dashboard"],service_alert:["服务告警","Service alerts"],
+    sales_total:["销售汇总","Sales totals"],available_stock:["可分配库存","Available stock"],
+    appointment:["预约","Appointment"],replication:["副本","Replication"],compression:["压缩","Compression"]
   };
   const digest = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
   const industry = key => Object.hasOwn(industries,key) ? t(...industries[key]) : t("企业","Enterprise");
@@ -71,12 +89,107 @@ window.renderSwarmPublish = (() => {
     details.append(grid);
     if (plan.links?.length) {
       const links = node("div",undefined,"sap-links");
+      const ids = new Map(entries.map(x=>[x.node+"/"+x.service,x.service]));
       for (const link of plan.links) {
-        if (names.has(link.from) && names.has(link.to))
-          links.append(node("span",names.get(link.from)+" → "+names.get(link.to)));
+        if (!names.has(link.from) || !names.has(link.to)) continue;
+        const handoff = ["business_handoff","shipment_handoff"].includes(link.kind);
+        const label = Object.hasOwn(linkKinds,link.kind) ? t(...linkKinds[link.kind]) : t("计划依赖","Plan dependency");
+        const line = node("div",undefined,handoff?"sap-handoff":"");
+        line.append(node("b",label),node("span",names.get(link.from)+" → "+names.get(link.to)));
+        if (handoff) {
+          const route = site.business_routes?.find(r=>r.from===ids.get(link.from) && r.to===ids.get(link.to));
+          line.append(node("small",route?.label || t("在同一工作区满足业务条件后衔接。","Continues within the same workspace once conditions are met.")));
+        }
+        links.append(line);
       }
-      details.append(node("small",t("计划中的逻辑关联，不代表实际访问。","Planned relationships only. No traffic is implied.")),links);
+      details.append(node("small",t("计划依赖只描述分层关系。业务衔接需要同一账本和工作区，图中不包含实际访问或提交记录。","Dependencies describe the plan. Handoffs require the same ledger and workspace. No traffic or commits are shown.")),links);
     }
+  }
+
+  function selection(v, plan) {
+    const fields = node("div",undefined,"sap-options");
+    const choices = v.templates || [];
+    const busy = v.writing || v.confirm;
+    function choose(label,id,options,key) {
+      const field = node("label",label), select = node("select");
+      select.id = id;
+      for (const [value,name] of options) select.add(new Option(name,value));
+      select.value = v.options[key] ?? "";
+      select.disabled = busy;
+      select.onchange = ()=>{
+        if (view!==v || v.writing || v.confirm) return;
+        if (!select.value) delete v.options[key];
+        else v.options[key] = key==="industry" ? select.value : Number(select.value);
+        check(v,id);
+      };
+      field.append(select);
+      fields.append(field);
+    }
+    choose(t("业务行业","Industry"),"sap-industry",[
+      ["",t("自动选择","Automatic")],
+      ...choices.filter(x=>Object.hasOwn(industries,x.industry)).map(x=>[x.industry,industry(x.industry)+
+        (x.available===false?t(" · 未就绪"," · Unavailable"):"")])
+    ],"industry");
+    choose(t("新增实例上限","New instance limit"),"sap-limit",[
+      ["",t("按可用容量","Fit capacity")],...Array.from({length:64},(_,i)=>[i+1,i+1])
+    ],"service_limit");
+    const tune = button(t("自动微调","Auto-fit"),()=>{
+      if (view!==v || v.writing || v.confirm || v.reading) return;
+      const preferred = v.options.industry || plan?.suggested_industry;
+      v.options = choices.some(x=>x.industry===preferred && x.available!==false) ? {industry:preferred} : {};
+      check(v,"sap-fit");
+    });
+    tune.id = "sap-fit";
+    tune.disabled = busy || v.reading;
+    fields.append(tune);
+    const cap = plan?.capacity;
+    const hint = node("small",t("微调会解除手动上限，按所选或推荐行业重新预检。","Auto-fit removes the limit and rechecks the selected or recommended industry."));
+    if (plan?.suggested_industry) hint.prepend(t("推荐 ","Suggested ")+industry(plan.suggested_industry)+" · ");
+    fields.append(hint);
+    if (cap) {
+      const status = node("div",undefined,"sap-capacity");
+      for (const [label,n] of [[t("可用","Available"),cap.available],[t("本次可用","Effective"),cap.effective],
+        [t("必需新增","Required"),cap.required],[t("缺口","Shortfall"),cap.shortfall]]) {
+        const item = node("span",label+" ");
+        item.append(node("strong",n??"—"));
+        status.append(item);
+      }
+      if (cap.shortfall>0) status.classList.add("sap-short");
+      fields.append(status);
+    }
+    return fields;
+  }
+  function allocation(v,plan) {
+    const detail = node("details");
+    detail.append(node("summary",t("业务链与节点容量","Chain and capacity")));
+    const key = v.options.industry || plan.industry || plan.suggested_industry;
+    const tpl = v.templates.find(x=>x.industry===key);
+    if (tpl) {
+      const names = new Map(v.ctx.data.catalog.map(s=>[s.id,t(s.zh,s.en)]));
+      detail.append(node("strong",industry(key)+t(" · 模板最少实例 "," · Template minimum ")+tpl.minimum));
+      if (tpl.chain?.length) detail.append(node("p",tpl.chain.map(id=>names.get(id)||id).join(" → ")));
+      if (tpl.services?.length) detail.append(node("small",tpl.services.map(id=>names.get(id)||id).join(" · ")));
+    }
+    const list = node("div",undefined,"sap-targets");
+    for (const r of plan.capacity?.targets || []) {
+      const item = node("div");
+      item.append(node("strong",r.node),node("span",Object.hasOwn(targetStates,r.reason)?t(...targetStates[r.reason]):t("待核对","Unverified")),
+        node("small",t("计划新增 / 可用槽位 ","Add / slots ")+(r.planned??"—")+" / "+(r.slots??"—")));
+      const scope = v.ctx.scopeInfo?.(r.node);
+      if (scope) item.append(node("small",[scope.label,...scope.peers].join(" · ")));
+      list.append(item);
+    }
+    detail.append(list);
+    return detail;
+  }
+
+  function chainStatus(v,p) {
+    const chain = v.templates?.find(x=>x.industry===p.industry)?.chain;
+    if (!chain?.length) return "";
+    const nodes = chain.map(s=>p.cards.find(c=>c.services.includes(s))?.node);
+    if (nodes.some(id=>!id)) return "unknown";
+    if (nodes.every(id=>id===nodes[0])) return "local";
+    return nodes.slice(1).every((id,i)=>id===nodes[i] || v.ctx.scopeInfo?.(nodes[i])?.peers.includes(id)) ? "shared" : "unknown";
   }
 
   function block({data,dirty,busy}) {
@@ -109,22 +222,27 @@ window.renderSwarmPublish = (() => {
       status.textContent = v.error;
       status.className = "sap-error";
     } else if (p?.ok) {
+      const coverage=chainStatus(v,p);
       title.append(" · "+industry(p.industry));
       status.textContent = "v"+version+t(" 预检通过 · 新增 "," checked · Add ")+p.added+t(" 个节点 / "," nodes / ")+p.added_services+
         t(" 个服务实例，保留已有分配。"," service instances. Keep existing assignments.");
       extra.append(topology(p,t("查看发布计划","Review plan"),site));
+      if (coverage) info.append(node("small",coverage==="local"?t("业务链同节点办理","Business chain on one node"):
+        coverage==="shared"?t("跨节点账本已确认同域，续办须使用同一授权工作区。","Shared ledger confirmed. Resume in the same authorized workspace."):
+          t("业务链共享范围待确认，请刷新心跳并重新预检。","Sharing unconfirmed. Refresh heartbeats and recheck."),coverage==="unknown"?"sap-error":"sap-result"));
       const publish = button(t("一键生成并发布","Generate & publish"),()=>submit(v,p,false),"primary");
       const tune = button(t("在画布微调","Adjust on canvas"),()=>{
         if (view!==v || p!==v.preview || block(v.ctx) || v.writing) return;
         if (!swarmConsole.stage({revision:p.revision,cards:p.cards}))
           status.textContent = t("同步中，请稍后重试微调。","Sync in progress. Try editing again shortly.");
       });
-      publish.disabled = tune.disabled = !!lock;
+      publish.disabled = !!lock || coverage==="unknown";
+      tune.disabled = !!lock;
       actions.append(publish,tune);
     } else if (p) {
       status.textContent = "v"+version+" · "+t(...(Object.hasOwn(reasons,p.reason)?reasons[p.reason]:reasons.preflight_failed));
       if (p.reason==="approval_required") actions.append(button(t("区域治理","Regional governance"),()=>openTab("enterprise")));
-      if (["no_nodes","no_capacity","insufficient_capacity","preflight_failed"].includes(p.reason))
+      if (["no_nodes","no_capacity","insufficient_capacity","chain_capacity","preflight_failed"].includes(p.reason))
         actions.append(button(t("管理节点","Manage nodes"),()=>openTab("nodes"),"primary"));
     }
     if (!site.nodes.some(n=>n.registration==="active")) extra.append(setup());
@@ -138,10 +256,13 @@ window.renderSwarmPublish = (() => {
       } else actions.append(button(t("回退本次发布","Roll back release"),()=>{v.confirm=true;draw(v);}));
     }
     if (!v.writing && !v.reading && !v.confirm) actions.append(button(t("重新预检","Recheck"),()=>check(v),"text-button"));
-    root.replaceChildren(row,extra);
+    if (v.templates?.length) {
+      if (p) extra.prepend(allocation(v,p));
+      root.replaceChildren(row,selection(v,p),extra);
+    } else root.replaceChildren(row,extra);
   }
 
-  async function check(v) {
+  async function check(v, focus) {
     if (view!==v || v.writing) return;
     const seq = ++v.seq;
     v.preview = null;
@@ -149,24 +270,35 @@ window.renderSwarmPublish = (() => {
     v.confirm = false;
     v.error = "";
     draw(v);
+    const options = {...v.options};
+    if (focus) $(focus)?.focus({preventScroll:true});
     try {
-      const p = await json(path+"?view=auto");
+      const p = await json(path+"?"+new URLSearchParams({view:"auto",...options}));
       if (view!==v || seq!==v.seq) return;
       if (p.revision!==v.ctx.data.plan.revision || typeof p.ok!=="boolean" ||
           (p.ok && (!digest(p.plan_sha256) || !Array.isArray(p.cards) || !p.cards.length || !Array.isArray(p.layers) || !p.layers.length || !(p.added>0 && p.added_services>0))))
         throw new Error();
+      if (p.ok && (options.industry && p.industry!==options.industry ||
+          options.service_limit && p.added_services>options.service_limit)) throw new Error();
+      if (Array.isArray(p.templates)) v.templates = p.templates;
+      v.bound = options;
       v.preview = p;
     } catch {
       if (view!==v || seq!==v.seq) return;
       v.error = t("未取得当前版本的预检结果，请同步后重新预检。","Preflight unavailable for this revision. Sync and recheck.");
     } finally {
-      if (view===v && seq===v.seq) { v.reading=false; draw(v); }
+      if (view===v && seq===v.seq) {
+        const restore = v.root.contains(document.activeElement) ? document.activeElement.id : "";
+        v.reading=false;
+        draw(v);
+        if (restore) $(restore)?.focus({preventScroll:true});
+      }
     }
   }
 
   async function submit(v,p,rollback) {
     if (view!==v || v.preview!==p || v.writing || block(v.ctx) || v.ctx.data.plan.revision!==p.revision) return;
-    if (rollback ? !v.confirm || !p.rollback_available : !p.ok) return;
+    if (rollback ? !v.confirm || !p.rollback_available : !p.ok || chainStatus(v,p)==="unknown") return;
     const plan_sha256 = rollback ? p.rollback_sha256 : p.plan_sha256;
     if (!digest(plan_sha256)) return;
     v.writing = true;
@@ -175,7 +307,7 @@ window.renderSwarmPublish = (() => {
     draw(v);
     try {
       const reply = await json(path,{method:"PUT",body:JSON.stringify({
-        action:rollback?"auto_rollback":"auto",expected:p.revision,confirm:true,plan_sha256
+        action:rollback?"auto_rollback":"auto",expected:p.revision,confirm:true,plan_sha256,...(rollback?{}:v.bound)
       })});
       if (view!==v) return;
       if (reply.ok!==true || reply.revision!==p.revision+1 || reply.plan_sha256!==plan_sha256) throw new Error();
@@ -203,9 +335,10 @@ window.renderSwarmPublish = (() => {
     const {data} = ctx;
     const key = JSON.stringify([data.plan.revision,!!data.trial,data.service_limits,data.nodes.map(n=>{
       const h = n.services.find(s=>s.name==="http");
-      return [n.id,n.registration,n.registration_version,n.desired_policy.mode,h?.state,h?.policy_status];
+      const scope=ctx.scopeInfo?.(n.id);
+      return [n.id,n.registration,n.registration_version,n.desired_policy.mode,h?.state,h?.policy_status,scope?.label,scope?.peers];
     })]);
-    if (!view || view.ctx.epoch!==ctx.epoch) view = {seq:0,ctx};
+    if (!view || view.ctx.epoch!==ctx.epoch) view = {seq:0,ctx,options:{}};
     const v = view, changed = v.key!==key;
     if (v.result && data.plan.revision>v.result.revision) v.result = null;
     const redraw = v.root!==root || block(v.ctx)!==block(ctx);

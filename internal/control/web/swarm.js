@@ -30,16 +30,68 @@ const swarmConsole = (() => {
   let data, cards, services, selected=-1, epoch=0, timer, loading=false, submitting=false, request=0;
   let history=[], mode="edit", base=0, dirty=false, drag=null, lastCounts={}, group="", search="", layoutHint="";
   let reasons=new Map();
+  let capabilityFilter="", scopeTimer, scopeObserved=0;
+  const industries={
+    manufacturing:["制造","Manufacturing"],logistics:["物流","Logistics"],hospitality:["酒店","Hospitality"],
+    support:["服务支持","Support"],commerce:["商贸","Commerce"],operations:["运营","Operations"]
+  };
   const active = () => !root.hidden && state.tab==="swarm" && !!state.token && siteAdministrator();
   const copy = value => JSON.parse(JSON.stringify(value));
   const serviceName = s => tr(s.zh,s.en);
   const isPurchase=id=>["erp","finance","oa","wms","supply-receipts"].includes(id);
   const isArtifact=id=>["git","ci","registry"].includes(id);
-  const capability=s=>s.mode==="workflow_capable"?tr("可绑定业务场景","Workflow available")+" · "+s.template:
-    s.business_resource?tr("行业业务交互","Industry workflow"):
-    ["fulfillment-orders","fulfillment-reservations"].includes(s.id)?tr("履约交互","Fulfillment workflow"):
-    s.scene_group?tr("只读视图 · 支持场景","Read-only · Scene supported"):
-    s.mode==="snapshot"?tr("静态快照","Static snapshot"):tr("未核实","Unverified");
+  const fulfillment=s=>["fulfillment-orders","fulfillment-reservations"].includes(s.id);
+  const profile=s=>data.business_profiles?.[s.id]||data.business_profiles?.[s.business_resource];
+  const routes=s=>(data.business_routes||[]).filter(r=>r.from===s.business_resource||r.to===s.business_resource);
+  function capability(s){
+    const info=[];
+    if(s.business_resource)info.push(tr("行业业务交互","Industry workflow"),profile(s)?.object);
+    if(s.mode==="workflow_capable")info.push(tr("可绑定业务场景","Workflow available"),s.template);
+    if(fulfillment(s))info.push(tr("履约交互","Fulfillment workflow"));
+    if(info.length)return info.filter(Boolean).join(" · ");
+    return s.scene_group?tr("只读视图 · 支持场景","Read-only · Scene supported"):
+      s.mode==="snapshot"?tr("静态快照","Static snapshot"):tr("未核实","Unverified");
+  }
+  // Never infer a shared ledger from similar policies, names or a deployment.
+  // Advance from server time and discard both sides on any missing heartbeat.
+  function scopeInfo(id){
+    const scope=data.ledger_scopes?.[id];
+    const elapsed=Math.max(performance.now()-observedAt,Date.now()-scopeObserved,0);
+    const now=data.now+elapsed/1000;
+    const valid=(key,entry)=>entry?.state==="shared" && entry.at>0 && entry.at<=now &&
+      entry.expires_at>now && data.nodes.some(n=>n.id===key&&n.registration==="active");
+    const peers=valid(id,scope)?(scope.peers||[]).filter(peer=>{
+      const other=data.ledger_scopes[peer];
+      return peer!==id && valid(peer,other) && other.peers?.includes(id);
+    }):[];
+    const stale=scope?.state==="stale"||scope?.expires_at>0&&scope.expires_at<=now;
+    const label=peers.length?tr("同域确认","Shared ledger confirmed"):stale?tr("确认已过期","Expired"):
+      scope?.state==="alone"?tr("未发现同域节点","No matching peer"):
+      scope?.state==="unavailable"?tr("跨节点续办不可用","Cross-node resume unavailable"):tr("共享未确认","Sharing unconfirmed");
+    return {label,peers,at:scope?.at,remaining:scope?.expires_at-now};
+  }
+  function scopeLine(id){
+    const el=node("small",undefined,"sw-scope");
+    el.dataset.scopeNode=id;
+    paintScope(el);
+    return el;
+  }
+  function paintScope(el){
+    const s=scopeInfo(el.dataset.scopeNode);
+    el.textContent=[s.label,s.peers.join(" · "),s.at?fmtTime(s.at):""].filter(Boolean).join(" · ");
+    el.classList.toggle("confirmed",!!s.peers.length);
+  }
+  function syncScopes(){
+    clearTimeout(scopeTimer);
+    if(!active()||!data)return;
+    root.querySelectorAll("[data-scope-node]").forEach(paintScope);
+    root.querySelectorAll("[data-business-status]").forEach(paintBusinessStatus);
+    const remaining=data.nodes.map(n=>scopeInfo(n.id).remaining).filter(n=>n>0);
+    if(remaining.length)scopeTimer=setTimeout(()=>{
+      syncScopes();
+      if(active()&&$("sw-metrics"))metrics();
+    },Math.min(2147483647,Math.ceil(Math.min(...remaining)*1000)+1));
+  }
   const registration = c => data.nodes.find(n=>n.id===c.node && n.registration_version===c.generation && n.registration==="active");
   const eligible = () => data.nodes.filter(n=>n.registration==="active");
   const nodeLimit = () => data.max_nodes || 20;
@@ -129,6 +181,127 @@ const swarmConsole = (() => {
     dialog.onclose=()=>dialog.remove();
     return dialog;
   }
+  function placements(id){
+    return data.plan.cards.filter(c=>c.services.includes(id));
+  }
+  function paintBusinessStatus(el){
+    const id=el.dataset.businessStatus, parent=el.dataset.connectFrom;
+    const cards=placements(id);
+    const ready=c=>!!data.ready?.[c.node] && confirmed(c) && registration(c) &&
+      data.now-data.reports[c.node].at+Math.max((performance.now()-observedAt)/1000,0)<30;
+    const published=cards.length?cards.map(c=>c.node+" · "+(ready(c)?tr("就绪","Ready"):tr("待确认","Pending"))).join(" / "):tr("未发布","Unpublished");
+    if(!parent){el.textContent=published;return;}
+    const sources=placements(parent).filter(ready), targets=cards.filter(ready);
+    const same=sources.some(a=>targets.some(b=>a.node===b.node));
+    const linked=sources.some(a=>targets.some(b=>scopeInfo(a.node).peers.includes(b.node)));
+    el.textContent=published+" · "+(same?tr("同节点可办理","Co-located"):linked?tr("已确认跨节点同域","Shared ledger confirmed"):
+      tr("未核实共同办理范围","Common workspace unverified"));
+    el.classList.toggle("confirmed",same||linked);
+  }
+  function businessStatus(id,from=""){
+    const el=part("small","sw-placement");
+    el.dataset.businessStatus=id;
+    el.dataset.connectFrom=from;
+    paintBusinessStatus(el);
+    return el;
+  }
+  function businessDialog(id){
+    const d=modal(tr("业务链与续办","Workflows & sharing"));
+    d.classList.add("sw-business-dialog");
+    const entries=data.catalog.filter(s=>s.business_resource);
+    const fields=part("div","sw-flow-fields"), content=node("section");
+    const query=part("input","",undefined,"flow-query");
+    query.type="search";
+    query.placeholder=tr("查找业务、动作或路径","Find workflow, action or path");
+    query.setAttribute("aria-label",query.placeholder);
+    let key="", current=id;
+    const scope=select("flow-group",tr("场景行业","Scene industry"),[["",tr("全部行业","All industries")],
+      ...Object.entries(industries).map(([id,n])=>[id,tr(...n)])],"",v=>{key=v;filter();});
+    const picker=part("select","",undefined,"flow-service");
+    picker.setAttribute("aria-label",tr("可办理的业务资源","Interactive resource"));
+    const total=part("small","sw-flow-total");
+    fields.append(scope,query,picker,total);
+    d.append(fields,content);
+    function filter(){
+      const q=query.value.trim().toLowerCase();
+      const list=entries.filter(s=>(!key||s.scene_group===key)&&(!q||
+        [s.id,s.zh,s.en,s.path,profile(s)?.object,...(profile(s)?.steps||[])].join(" ").toLowerCase().includes(q)));
+      picker.replaceChildren(...list.map(s=>new Option(serviceName(s)+" · "+s.id,s.id)));
+      picker.disabled=!list.length;
+      total.textContent=list.length+" / "+entries.length+tr(" 个行业办理入口"," workflows");
+      if(list.some(s=>s.id===current))picker.value=current;
+      current=picker.value;
+      display();
+    }
+    function follow(id){
+      current=id;
+      key=scope.value=query.value="";
+      filter();
+      picker.focus({preventScroll:true});
+      d.scrollTop=0;
+    }
+    function display(){
+      content.replaceChildren();
+      const item=services.get(current);
+      if(!item){
+        content.append(node("p",tr("没有匹配的可办理资源。请调整筛选。","No interactive resources match the filters.")));
+        return;
+      }
+      const p=profile(item), header=part("div","sw-flow-head");
+      const heading=node("div");
+      heading.append(node("h3",serviceName(item)),node("code",item.path),businessStatus(item.id));
+      header.append(heading);
+      if(mode==="edit"){
+        const addItem=button(tr("加入画布","Add to draft"),()=>{d.close();add(item.id);},"primary");
+        addItem.disabled=submitting||!!cards[selected]?.services.includes(item.id);
+        header.append(addItem);
+      }
+      content.append(header);
+      if(p){
+        const details=[p.object,p.capacity>0?tr("基础容量 ","Base capacity ")+p.capacity+" "+p.unit:
+          tr("数量单位 ","Unit ")+p.unit,describe(item.group)];
+        content.append(node("strong",details.join(" · ")),node("p",tr("可用动作随单据状态变化 · ","Actions depend on record state · ")+(p.steps||[]).join(" · ")));
+      }
+      if(item.mode==="workflow_capable")content.append(node("p",tr("该路径同时支持绑定场景。生效的场景绑定可能优先，请核对节点配置。","An active workflow binding can take precedence. Check node configuration.")+" "+item.template,"sw-binding"));
+      const aliases=entries.filter(s=>s.id!==item.id&&s.business_resource===item.business_resource);
+      if(aliases.length){
+        const names=part("div","sw-controls");
+        names.append(node("small",tr("同一业务对象的其他入口","Other views of these records")));
+        for(const s of aliases)names.append(button(serviceName(s),()=>follow(s.id),"text-button"));
+        content.append(names);
+      }
+      const links=routes(item);
+      content.append(node("h3",tr("上下游衔接","Linked workflows")));
+      if(!links.length)content.append(node("p",tr("目录未声明与其他资源的单据衔接。","No record handoff declared.")));
+      for(const route of links){
+        const outgoing=route.from===item.business_resource;
+        const primary=services.get(outgoing?route.to:route.from);
+        if(!primary?.business_resource)continue;
+        const other=placements(primary.id).length?primary:entries.find(s=>
+          s.business_resource===primary.business_resource&&placements(s.id).length)||primary;
+        const line=part("div","sw-flow-route"), caption=node("div");
+        caption.append(node("strong",(outgoing?tr("下游 · ","Downstream · "):tr("上游 · ","Upstream · "))+serviceName(other)),
+          node("p",route.label),node("code",other.path),businessStatus(other.id,item.id));
+        if(other!==primary)caption.append(node("small",tr("已发布的别名入口 · 主资源 ","Published alias · Canonical ")+primary.id));
+        line.append(caption,button(tr("查看入口","Inspect"),()=>follow(other.id)));
+        content.append(line);
+      }
+      content.append(node("h3",tr("节点续办范围","Workspace sharing")),
+        node("p",tr("同域确认只列出心跳已互相确认的节点。续办还需要同一授权工作区和已发布路径。节点就绪和计划关联不能证明单据已提交。","Only mutual ledger confirmations qualify. Resume in the same authorized workspace at a published path. Readiness and planned links do not establish commits.")));
+      const table=part("div","sw-scope-list");
+      for(const n of eligible()){
+        const entry=node("div");
+        entry.append(node("strong",n.id),scopeLine(n.id));
+        table.append(entry);
+      }
+      if(!table.childElementCount)table.append(node("small",tr("暂无有效登记节点","No active registrations")));
+      content.append(table);
+    }
+    picker.onchange=()=>{current=picker.value;display();};
+    query.oninput=filter;
+    filter();
+    d.showModal();
+  }
   function position(i){
     const width=$("sw-view")?.clientWidth||730;
     const n=Math.max(1,Math.ceil((i+1)/24),Math.floor((width-14)/242));
@@ -193,7 +366,8 @@ const swarmConsole = (() => {
         button(tr("诱饵价值","Decoy value"),valueDialog,"","value"),
         button(tr("协议与隔离池验收","Protocol & pool evidence"),()=>validationDialog(),"","validation"));
     }
-    controls.prepend(button(tr("AI 业务场景","AI scenes"),sceneOperations.open,"","scenes"));
+    controls.prepend(button(tr("AI 业务场景","AI scenes"),sceneOperations.open,"","scenes"),
+      button(tr("业务链与续办","Workflows & sharing"),()=>businessDialog(),"","business"));
     bar.append(modes,controls);
     const metrics=part("div","sw-metrics",undefined,"metrics");
     const info=part("p","notice",undefined,"feedback");info.hidden=true;info.setAttribute("role","status");
@@ -209,7 +383,13 @@ const swarmConsole = (() => {
       searchBox.oninput=()=>{search=searchBox.value;drawShelf();};
       const entries=Array.from(new Set(data.catalog.map(s=>s.group)),k=>[k,describe(k)]);
       const filters=select("group",tr("行业与领域","Industry"),[["",tr("全部领域","All industries")],...entries],group,value=>{group=value;drawShelf();});
-      shelf.append(part("strong","",tr("服务目录","Services"),"total"),searchBox,filters,part("div","sw-list",undefined,"list"));
+      const types=select("capability",tr("按交互能力筛选","Capability"),[
+        ["",tr("全部能力","All capabilities")],["business",tr("行业办理","Industry workflows")],
+        ["linked",tr("有上下游衔接","Linked workflows")],["alias",tr("同一业务的别名入口","Aliases")],
+        ["workflow",tr("可绑定场景","Bindable workflows")],["fulfillment",tr("履约办理","Fulfillment")],
+        ["read",tr("只读视图","Read-only views")]
+      ],capabilityFilter,v=>{capabilityFilter=v;drawShelf();});
+      shelf.append(part("strong","",tr("服务目录","Services"),"total"),searchBox,filters,types,part("div","sw-list",undefined,"list"));
       stage.append(shelf);
       drawShelf();
     }
@@ -236,7 +416,18 @@ const swarmConsole = (() => {
   }
   function shelfMatches(){
     const q=search.toLowerCase().trim();
-    return data.catalog.filter(s=>(!group||s.group===group)&&[s.en,s.zh,s.id,s.path,describe(s.group)].join(" ").toLowerCase().includes(q));
+    return data.catalog.filter(s=>{
+      if(group&&s.group!==group)return false;
+      switch(capabilityFilter){
+        case "business": if(!s.business_resource)return false;break;
+        case "linked": if(!s.business_resource||!routes(s).length)return false;break;
+        case "alias": if(!s.business_resource||s.business_resource===s.id)return false;break;
+        case "workflow": if(s.mode!=="workflow_capable")return false;break;
+        case "fulfillment": if(!fulfillment(s))return false;break;
+        case "read": if(s.business_resource||s.mode!=="snapshot"||fulfillment(s))return false;break;
+      }
+      return !q||[s.en,s.zh,s.id,s.path,describe(s.group),s.business_resource,profile(s)?.object,...(profile(s)?.steps||[])].join(" ").toLowerCase().includes(q);
+    });
   }
   function drawShelf(){
     const list=$("sw-list");list.replaceChildren();
@@ -250,7 +441,13 @@ const swarmConsole = (() => {
         el.title=serviceName(s)+" · GET "+s.path+" · "+capability(s);
         el.ondragstart=e=>{e.dataTransfer.setData("text/plain",s.id);e.dataTransfer.effectAllowed="copy";};
         el.append(icon(s.group),node("span",serviceName(s)),node("span","+"));
-        list.append(el);
+        if(s.business_resource){
+          const pair=part("div","sw-business-item");
+          const inspect=button(routes(s).length?tr("联动","Linked"):tr("办理","Flow"),()=>businessDialog(s.id),"text-button");
+          inspect.setAttribute("aria-label",serviceName(s)+tr(" · 业务详情"," · Workflow details"));
+          pair.append(el,inspect);
+          list.append(pair);
+        }else list.append(el);
       }
       count+=40;
       if(count<filtered.length)list.append(button(tr("显示更多","Show more"),e=>{e.currentTarget.remove();more();},"text-button"));
@@ -323,7 +520,7 @@ const swarmConsole = (() => {
     status.append(node("span","v"+data.plan.revision+"  "+tr("部署回执 ","Acknowledged ")+done+" / "+n),
       node("small"," · "+tr("就绪节点 ","Ready nodes ")+readyCards.length+" / "+data.plan.cards.length+tr(" · 就绪实例 "," · Ready instances ")+readyCount));
     batchProgress();
-    window.renderSwarmPublish?.({data,dirty,busy:submitting||!!rollout,epoch});
+    window.renderSwarmPublish?.({data,dirty,busy:submitting||!!rollout,epoch,scopeInfo});
     const trial=$("sw-trial");
     trial.hidden=!data.trial;
     if(data.trial){
@@ -460,6 +657,7 @@ const swarmConsole = (() => {
       }
     }
     box.append(title);
+    if(c.node&&registration(c))box.append(scopeLine(c.node));
     const chips=part("div","sw-inventory");
     for(const id of c.services){
       const item=services.get(id);
@@ -468,6 +666,7 @@ const swarmConsole = (() => {
       const label=node("div");
       label.append(node("strong",serviceName(item)),node("code","GET "+item.path));
       label.append(node("small",capability(item)));
+      if(item.business_resource)label.append(button(tr("查看办理与下游","Inspect workflow"),()=>businessDialog(id),"text-button sw-inspect-flow"));
       if(mode==="edit"&&reasons.has(id))label.append(node("small",planReason(reasons.get(id))));
       if(mode==="live"&&confirmed(c)){
         const report=data.reports[c.node];
@@ -1258,15 +1457,18 @@ const swarmConsole = (() => {
     loading=true;
     try{
       const started=performance.now();
+      const wallStart=Date.now();
       const result=await json("/api/v1/swarm"+(data?"?light=1":""));
       if(!active()||gen!==epoch||seq!==request)return;
       observedAt=started;
+      scopeObserved=wallStart;
       const first=!data;
       if(first){
         services=new Map(result.catalog.map(s=>[s.id,s]));
         Object.assign(groupNames,result.groups);
       }
-      data={...data,...result};
+      data={...data,...result,ledger_scopes:result.ledger_scopes||{}};
+      syncScopes();
       if(!cards||(!dirty&&base!==data.plan.revision))resetDraft(data.plan);
       if(first||rebuild||!$("sw-map"))build();
       else if(mode==="live"){
@@ -1276,16 +1478,17 @@ const swarmConsole = (() => {
         if(old!==latest){
           paint();
           if(focus!==undefined)$("sw-card-"+focus)?.querySelector("button")?.focus({preventScroll:true});
-        }
+        }else metrics();
       }else if(!drag){
-        metrics();
         if(!dirty&&!root.contains(document.activeElement))paint();
+        else metrics();
       }
     }catch(e){
       if(active()&&gen===epoch&&seq===request){
         if(data){
           observedAt=-Infinity;
-          data.reports={};data.ready={};
+          data.reports={};data.ready={};data.ledger_scopes={};
+          syncScopes();
           if(!drag)paint();
           message(tr("同步失败，状态待核实。","Sync failed. Status unconfirmed.")+" "+e.message,true);
         }else root.replaceChildren(node("p",e.message,"notice error"));
@@ -1295,6 +1498,7 @@ const swarmConsole = (() => {
   let lastLive="",wantLive=false;
   function leave(){
     window.renderSwarmPublish?.(null);
+    clearTimeout(scopeTimer);
     ++epoch;++request;clearInterval(timer);resizeCanvas.disconnect();drag=null;loading=false;
     root.querySelector("dialog[open]")?.close();root.replaceChildren();
   }
@@ -1302,7 +1506,7 @@ const swarmConsole = (() => {
     rollout=null;
     reasons=new Map();
     leave();cards=data=services=null;history=[];lastCounts={};base=0;mode="edit";dirty=false;
-    selected=-1;group=search=layoutHint=lastLive="";wantLive=false;
+    selected=-1;group=search=capabilityFilter=layoutHint=lastLive="";wantLive=false;
   }
   async function open(){
     leave();
