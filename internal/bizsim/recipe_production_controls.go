@@ -177,6 +177,7 @@ func plantReject(p Recipe, unit string) Recipe {
 // modifying the original intake or losing the initial split in history.
 func plantReclassify(p Recipe, label string) Recipe {
 	p.States["moved"] = "分类调整待核"
+	p.Reserved = append(p.Reserved, "moved")
 	p.Labels["original_qty"] = "原分类数量"
 	return plantExtension(p, []Step{
 		plantStep("counted", "handover", "moved", label, plantNumber("reclassify", "从余量转入数", 1, p.Steps[0].Max)),
@@ -184,16 +185,33 @@ func plantReclassify(p Recipe, label string) Recipe {
 		plantStep("moved", "exception", "disputed", "退回重盘"),
 	}, func(r Record, s Step) bool { return s.Action != "handover" || plantInt(&r, "balance") > 0 },
 		func(_ Context, old *Record, c Command, r *Record) string {
-			if c.Action == "handover" {
-				n := plantInt(old, "split_qty") + plantInt(r, "reclassify")
+			// Only signing a pending adjustment confirms it. A dispute
+			// restores the original partition until a new count is entered.
+			// Older disputed/recounted receipts may still carry stale inputs.
+			if c.Action == "sign" && old.State == "moved" {
+				return ""
+			}
+			if c.Action != "handover" && old.Fields["reclassify"] != "" {
+				// Check merges fields into the next receipt, so clear both
+				// values explicitly without altering the historical receipt.
+				r.Fields["original_qty"], r.Fields["reclassify"] = "", ""
+			}
+			var n int
+			switch {
+			case c.Action == "handover":
+				n = plantInt(old, "split_qty") + plantInt(r, "reclassify")
 				if n > r.Quantity {
 					return "invalid_count"
 				}
 				r.Fields["original_qty"] = old.Fields["split_qty"]
-				r.Fields["split_qty"] = strconv.Itoa(n)
-				r.Fields["balance"] = strconv.Itoa(r.Quantity - n)
-				r.Fields["share"] = plantRatio(n*100, r.Quantity)
+			case c.Action == "exception" && old.State == "moved":
+				n = plantInt(old, "original_qty")
+			default:
+				return ""
 			}
+			r.Fields["split_qty"] = strconv.Itoa(n)
+			r.Fields["balance"] = strconv.Itoa(r.Quantity - n)
+			r.Fields["share"] = plantRatio(n*100, r.Quantity)
 			return ""
 		})
 }

@@ -3,10 +3,65 @@ package bizsim
 import (
 	"encoding/json"
 	"slices"
+	"strconv"
 	"testing"
 )
 
 func plantInput(key, value string) map[string]string { return map[string]string{key: value} }
+
+func TestPlantReclassificationHoldAndRecount(t *testing.T) {
+	for _, id := range []string{"quality-nonconforming", "semiconductor-yield", "mining-screens"} {
+		t.Run(id, func(t *testing.T) {
+			p, _ := Profile(id)
+			x := supplyExercise{resource: id}
+			r := x.step(t, Record{}, "create", 4, nil, "ok")
+			r = x.step(t, r, "inspect", 0, plantInput("split_qty", "2"), "ok")
+			moved := x.step(t, r, "handover", 0, plantInput("reclassify", "1"), "ok")
+			if moved.Fields["available"] != strconv.Itoa(p.Capacity-4) || moved.Fields["split_qty"] != "3" {
+				t.Fatal(moved)
+			}
+			limit := p.Steps[0].Max
+			x.step(t, Record{}, "create", limit, nil, "ok")
+			x.step(t, Record{}, "create", limit, nil, "capacity_exceeded")
+			x.step(t, Record{}, "create", p.Capacity-limit-4, nil, "ok")
+			reload := func() {
+				t.Helper()
+				data, err := json.Marshal(x.w)
+				var restored Workspace
+				if err != nil || json.Unmarshal(data, &restored) != nil || !restored.Restore() {
+					t.Fatal("cannot resume reclassification")
+				}
+				x.w = restored
+			}
+			reload()
+			r = x.step(t, moved, "exception", 0, nil, "ok")
+			if r.Fields["split_qty"] != "2" || r.Fields["balance"] != "2" || r.Fields["share"] != "50.00" ||
+				r.Fields["available"] != "0" || r.Fields["reclassify"] != "" || r.Fields["original_qty"] != "" {
+				t.Fatal(r)
+			}
+			r = x.step(t, r, "reinspect", 0, plantInput("split_qty", "1"), "ok")
+			reload()
+			for _, row := range x.list(t) {
+				if row.ID == r.ID && (row.Fields["original_qty"] != "" || row.Fields["reclassify"] != "") {
+					t.Fatal(row)
+				}
+			}
+			x.step(t, Record{}, "create", 1, nil, "capacity_exceeded")
+			r = x.step(t, r, "sign", 0, nil, "ok")
+			if r.Fields["split_qty"] != "1" || r.Fields["balance"] != "3" || r.Fields["share"] != "25.00" ||
+				r.Fields["available"] != "4" || r.Fields["reclassify"] != "" || r.Fields["original_qty"] != "" {
+				t.Fatal(r)
+			}
+			r = x.step(t, Record{}, "create", 4, nil, "ok")
+			r = x.step(t, r, "inspect", 0, plantInput("split_qty", "2"), "ok")
+			r = x.step(t, r, "handover", 0, plantInput("reclassify", "1"), "ok")
+			r = x.step(t, r, "sign", 0, nil, "ok")
+			if r.Fields["reclassify"] != "1" || r.Fields["original_qty"] != "2" || r.Fields["split_qty"] != "3" {
+				t.Fatal(r)
+			}
+		})
+	}
+}
 
 func TestPlantHandoffs(t *testing.T) {
 	x := supplyExercise{resource: "production-lot-transfer"}
