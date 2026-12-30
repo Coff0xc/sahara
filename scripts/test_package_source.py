@@ -283,7 +283,8 @@ class PackageSourceTests(unittest.TestCase):
         self.assertIn("eval/study/testdata/synthetic-artifacts.json", accepted)
         for name in (
             "docs/sahara-v3-acceptance-matrix.json", "docs/sahara-v3-round4-integration.json",
-            "docs/sahara-v3-round5-portability.json",
+            "docs/sahara-v3-round5-portability.json", "docs/sahara-v3-round5-gates.json",
+            "cmd/sahara-hivm/acceptance.md",
         ):
             self.assertIn(name, packager.REQUIRED_RELEASE_FILES)
             self.assertTrue(packager.reviewed_source(PurePosixPath(name)))

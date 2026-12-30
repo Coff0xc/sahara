@@ -16,6 +16,7 @@ import runpy
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = runpy.run_path(str(ROOT / "scripts" / "package-source.py"))
 FIXED = {
+    "cmd/sahara-hivm/acceptance.md",
     "eval/study/runtime-live.py",
     "scripts/enterprise_regional_check.py", "scripts/test_enterprise_regional_check.py",
     "scripts/verify_regional_receipts.py", "scripts/test_verify_regional_receipts.py",

@@ -41,6 +41,7 @@ class PreviewArchiveTests(unittest.TestCase):
             "eval/study/testdata/lab-task-plan.json", "eval/study/testdata/lab-task-trace.json",
             "eval/study/testdata/synthetic-artifacts.json", "docs/sahara-v3-acceptance-matrix.json",
             "docs/sahara-v3-round4-integration.json", "docs/sahara-v3-round5-portability.json",
+            "docs/sahara-v3-round5-gates.json", "cmd/sahara-hivm/acceptance.md",
             "eval/study/testdata/attribution/plan.json", "eval/study/testdata/attribution/frame.json",
             "eval/study/testdata/attribution/predictions.jsonl", "eval/clientcheck/review.py",
             "eval/guestcheck/run.py", "eval/corpus/v1/samples.jsonl", "docs/scenarios/artifact-search.json",

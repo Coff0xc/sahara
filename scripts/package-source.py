@@ -113,6 +113,7 @@ V3_PUBLIC_RECORDS = {
     "docs/sahara-v3-acceptance-matrix.json",
     "docs/sahara-v3-round4-integration.json",
     "docs/sahara-v3-round5-portability.json",
+    "docs/sahara-v3-round5-gates.json",
 }
 
 PUBLIC_EXAMPLES = {
@@ -165,6 +166,7 @@ WEB_PAGES = {
 REQUIRED_RELEASE_FILES = PUBLIC_EXAMPLES | set(GO_TEST_FIXTURES) | set(STUDY_FILES) | set(WEB_PAGES) | ACCEPTANCE_FILES | {
     *SHOWCASE_FILES, "docs/datasheet.md", "docs/datasheet.zh-CN.md",
     "docs/production-acceptance.md", "docs/recovery-operations.md", "docs/cli.md", "docs/source-maintenance.md",
+    "cmd/sahara-hivm/acceptance.md",
     "internal/app/wizardweb/install_browser.py",
     "docs/scenarios/README.zh-CN.md", "docs/scenarios/test_editor.py",
     "docs/status-template-v2/README.zh-CN.md", "third_party/README.md",

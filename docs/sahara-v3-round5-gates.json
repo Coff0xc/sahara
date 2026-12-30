@@ -1,0 +1,1275 @@
+{
+  "format": "sahara-existing-product-gates-v1",
+  "source_commit": "d2eaf43390b3c2ccc895d59885a8d733f3bc89b7",
+  "lab_scope": "Windows amd64, clean committed source, actual local synthetic authority; no field approval",
+  "gates": {
+    "E03": {
+      "passed": true,
+      "ordinary_and_coverage": {
+        "ordinary": {
+          "top_level_pass_counts": {
+            "TestOrdinaryIngestWriteBudget": 30,
+            "TestConcurrentIngestWriteBudget": 30,
+            "TestIngressFlushBackoffAndRecovery": 30
+          },
+          "measured_cases": [
+            {
+              "at": "0s",
+              "starts": 120,
+              "batches": 120,
+              "items": 120,
+              "init": 0,
+              "flush": 0,
+              "independent_repetitions": 30
+            },
+            {
+              "at": "4.9s",
+              "starts": 120,
+              "batches": 120,
+              "items": 120,
+              "init": 0,
+              "flush": 0,
+              "independent_repetitions": 30
+            },
+            {
+              "at": "5.1s",
+              "starts": 122,
+              "batches": 120,
+              "items": 120,
+              "init": 1,
+              "flush": 1,
+              "independent_repetitions": 30
+            },
+            {
+              "at": "5s",
+              "starts": 122,
+              "batches": 120,
+              "items": 120,
+              "init": 1,
+              "flush": 1,
+              "independent_repetitions": 30
+            }
+          ],
+          "package_elapsed_seconds": 131.046,
+          "log_sha256": "7a6f9449466ad265779601deebf4ac761214a4f39d16981670e1c1bef6572e11",
+          "no_unexplained_write_test_passes": 30
+        },
+        "coverage": {
+          "top_level_pass_counts": {
+            "TestOrdinaryIngestWriteBudget": 30,
+            "TestConcurrentIngestWriteBudget": 30,
+            "TestIngressFlushBackoffAndRecovery": 30
+          },
+          "measured_cases": [
+            {
+              "at": "0s",
+              "starts": 120,
+              "batches": 120,
+              "items": 120,
+              "init": 0,
+              "flush": 0,
+              "independent_repetitions": 30
+            },
+            {
+              "at": "4.9s",
+              "starts": 120,
+              "batches": 120,
+              "items": 120,
+              "init": 0,
+              "flush": 0,
+              "independent_repetitions": 30
+            },
+            {
+              "at": "5.1s",
+              "starts": 122,
+              "batches": 120,
+              "items": 120,
+              "init": 1,
+              "flush": 1,
+              "independent_repetitions": 30
+            },
+            {
+              "at": "5s",
+              "starts": 122,
+              "batches": 120,
+              "items": 120,
+              "init": 1,
+              "flush": 1,
+              "independent_repetitions": 30
+            }
+          ],
+          "package_elapsed_seconds": 146.663,
+          "log_sha256": "c1cc25e293ce4154638069a1e78f5398996e3fdca91c1c7ebded95b7ed295b8b",
+          "no_unexplained_write_test_passes": 30
+        }
+      },
+      "source_commit": "d2eaf43390b3c2ccc895d59885a8d733f3bc89b7"
+    },
+    "E04": {
+      "format": "sahara-existing-product-gate-v1",
+      "gate": "E04",
+      "source_commit": "d2eaf43390b3c2ccc895d59885a8d733f3bc89b7",
+      "executable_sha256": "1010dfdb948e2b1d4518c6cea4072c58a1f0907145f9e0fd5bf12fb50f3acd7e",
+      "fixture_sha256": "42ceb846d1343413a0646a91eb7d3001f9f2ba8723a59c9d36ea1e56ae87d1dd",
+      "topologies": [
+        "appliance",
+        "independent",
+        "regional_cluster"
+      ],
+      "independent_checks": [
+        {
+          "case": "baseline",
+          "input_sha256": "dddb43268c4d47c6675c84d5e9f4f82cf6a4afa2df89858867c5a41d2640e11f",
+          "exit_code": 0,
+          "report": {
+            "field_authorized": false,
+            "format": "sahara-scope-check-v1",
+            "revision": 1,
+            "sites": [
+              {
+                "site_id": "site-1",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-2",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-3",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              }
+            ],
+            "source": "synthetic"
+          }
+        },
+        {
+          "case": "appliance-authorization_missing",
+          "input_sha256": "11dc41faff82319eec24494b500d41289ae813c53d891abc12cbf7308efb6e47",
+          "exit_code": 1,
+          "report": {
+            "field_authorized": false,
+            "format": "sahara-scope-check-v1",
+            "revision": 1,
+            "sites": [
+              {
+                "site_id": "site-1",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": [
+                  "authorization_missing"
+                ]
+              },
+              {
+                "site_id": "site-2",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-3",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              }
+            ],
+            "source": "synthetic"
+          }
+        },
+        {
+          "case": "appliance-capacity_unknown",
+          "input_sha256": "a5596772e8203fad42d82c691a2fe2869cdba2c0e62d09f5b1337b17dc1b153d",
+          "exit_code": 1,
+          "report": {
+            "field_authorized": false,
+            "format": "sahara-scope-check-v1",
+            "revision": 1,
+            "sites": [
+              {
+                "site_id": "site-1",
+                "blockers": [
+                  "capacity_unknown"
+                ]
+              },
+              {
+                "site_id": "site-2",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-3",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              }
+            ],
+            "source": "synthetic"
+          }
+        },
+        {
+          "case": "appliance-destination_0_unapproved",
+          "input_sha256": "d4addd4cd43b51429cb7426393b9cdac7c3f2af14b495fb5cafa6ca04c4cb67e",
+          "exit_code": 1,
+          "report": {
+            "field_authorized": false,
+            "format": "sahara-scope-check-v1",
+            "revision": 1,
+            "sites": [
+              {
+                "site_id": "site-1",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": [
+                  "destination_0_unapproved"
+                ]
+              },
+              {
+                "site_id": "site-2",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-3",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              }
+            ],
+            "source": "synthetic"
+          }
+        },
+        {
+          "case": "appliance-required_service_uncovered",
+          "input_sha256": "d5285c91c83b47227cf74fa8cebe844fc47a964e3447fa180ca7507ba5b0337b",
+          "exit_code": 1,
+          "report": {
+            "field_authorized": false,
+            "format": "sahara-scope-check-v1",
+            "revision": 1,
+            "sites": [
+              {
+                "site_id": "site-1",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": [
+                  "position_missing",
+                  "required_service_uncovered"
+                ]
+              },
+              {
+                "site_id": "site-2",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-3",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              }
+            ],
+            "source": "synthetic"
+          }
+        },
+        {
+          "case": "independent-authorization_missing",
+          "input_sha256": "b913fadb569c70a9351995d0d1c5b9d02ac2600b5b77e5dc91c377fa51697767",
+          "exit_code": 1,
+          "report": {
+            "field_authorized": false,
+            "format": "sahara-scope-check-v1",
+            "revision": 1,
+            "sites": [
+              {
+                "site_id": "site-1",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-2",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": [
+                  "authorization_missing"
+                ]
+              },
+              {
+                "site_id": "site-3",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              }
+            ],
+            "source": "synthetic"
+          }
+        },
+        {
+          "case": "independent-capacity_unknown",
+          "input_sha256": "11af24abddb46158736307ef2575626e3310eb946b0922b117d0c72dd5844f49",
+          "exit_code": 1,
+          "report": {
+            "field_authorized": false,
+            "format": "sahara-scope-check-v1",
+            "revision": 1,
+            "sites": [
+              {
+                "site_id": "site-1",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-2",
+                "blockers": [
+                  "capacity_unknown"
+                ]
+              },
+              {
+                "site_id": "site-3",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              }
+            ],
+            "source": "synthetic"
+          }
+        },
+        {
+          "case": "independent-destination_0_unapproved",
+          "input_sha256": "6b787a68e698693e98a665b8c9d27e468817a6b19aaf63b08c702f221a89f2a3",
+          "exit_code": 1,
+          "report": {
+            "field_authorized": false,
+            "format": "sahara-scope-check-v1",
+            "revision": 1,
+            "sites": [
+              {
+                "site_id": "site-1",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-2",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": [
+                  "destination_0_unapproved"
+                ]
+              },
+              {
+                "site_id": "site-3",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              }
+            ],
+            "source": "synthetic"
+          }
+        },
+        {
+          "case": "independent-required_service_uncovered",
+          "input_sha256": "400bbb44d5da3edc4f410adda5bb86ca6d2cf5fe74c715a7edf766e0d7111032",
+          "exit_code": 1,
+          "report": {
+            "field_authorized": false,
+            "format": "sahara-scope-check-v1",
+            "revision": 1,
+            "sites": [
+              {
+                "site_id": "site-1",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-2",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": [
+                  "position_missing",
+                  "required_service_uncovered"
+                ]
+              },
+              {
+                "site_id": "site-3",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              }
+            ],
+            "source": "synthetic"
+          }
+        },
+        {
+          "case": "regional_cluster-authorization_missing",
+          "input_sha256": "13c62eed053e2d6dfea473cf8128712813ddaaf75743a790594d9f42b3c45ca4",
+          "exit_code": 1,
+          "report": {
+            "field_authorized": false,
+            "format": "sahara-scope-check-v1",
+            "revision": 1,
+            "sites": [
+              {
+                "site_id": "site-1",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-2",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-3",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": [
+                  "authorization_missing"
+                ]
+              }
+            ],
+            "source": "synthetic"
+          }
+        },
+        {
+          "case": "regional_cluster-capacity_unknown",
+          "input_sha256": "a20a9e6d58c7b511fbc81923f193900eef8388df3d52c73c5419f79ae02f08ae",
+          "exit_code": 1,
+          "report": {
+            "field_authorized": false,
+            "format": "sahara-scope-check-v1",
+            "revision": 1,
+            "sites": [
+              {
+                "site_id": "site-1",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-2",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-3",
+                "blockers": [
+                  "capacity_unknown"
+                ]
+              }
+            ],
+            "source": "synthetic"
+          }
+        },
+        {
+          "case": "regional_cluster-destination_0_unapproved",
+          "input_sha256": "2eaae3065f06f70b066e82aaafaba2cb76bf73063b32cd999db5997b5f16d4eb",
+          "exit_code": 1,
+          "report": {
+            "field_authorized": false,
+            "format": "sahara-scope-check-v1",
+            "revision": 1,
+            "sites": [
+              {
+                "site_id": "site-1",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-2",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-3",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": [
+                  "destination_0_unapproved"
+                ]
+              }
+            ],
+            "source": "synthetic"
+          }
+        },
+        {
+          "case": "regional_cluster-required_service_uncovered",
+          "input_sha256": "640b6848218abc7718f236a290519a6a8607cd9cf029fd4c0852289cc0860f56",
+          "exit_code": 1,
+          "report": {
+            "field_authorized": false,
+            "format": "sahara-scope-check-v1",
+            "revision": 1,
+            "sites": [
+              {
+                "site_id": "site-1",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-2",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": []
+              },
+              {
+                "site_id": "site-3",
+                "min_queue_events": 90000,
+                "min_recovery_eps": 100,
+                "blockers": [
+                  "position_missing",
+                  "required_service_uncovered"
+                ]
+              }
+            ],
+            "source": "synthetic"
+          }
+        }
+      ],
+      "passed": true,
+      "field_authorized": false
+    },
+    "E10": {
+      "format": "sahara-existing-product-gate-v1",
+      "gate": "E10",
+      "source_commit": "d2eaf43390b3c2ccc895d59885a8d733f3bc89b7",
+      "executable_sha256": "1010dfdb948e2b1d4518c6cea4072c58a1f0907145f9e0fd5bf12fb50f3acd7e",
+      "fixture_sha256": "a004cc53f4712fffdc21027c035748ecd94d61782a29f97a26fb57b3c4adf93c",
+      "independent_checks": [
+        {
+          "case": "complete_profile",
+          "input_sha256": "d3cd1a85180003460dd58dac499a7c6d8510ffa0d571646578d06780cbe933ee",
+          "exit_code": 0,
+          "report": {
+            "format": "sahara-plan-preview-v1",
+            "source": "synthetic",
+            "scope": {
+              "tenant_id": "lab-only",
+              "region_id": "apac",
+              "site_id": "site-1",
+              "owner_region": "apac"
+            },
+            "directory_revision": 1,
+            "plan_revision": 2,
+            "directory_sha256": "5e546ee5162c56f0a422d6451aefb96aa7ef01add4d29e5eda55a184d646363b",
+            "field_authorized": false,
+            "input_sha256": "f3910f9fb3cdc5b6f48e8fcbd3c54a765546e3044490def489562aaca69a6f5e",
+            "plan_sha256": "54b9aad01fbc29fdd815275aed397fe2f8ca9a40498351a39adacfd54c063af6",
+            "blockers": [],
+            "zones": [
+              {
+                "zone_id": "business",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 8,
+                  "current": 1,
+                  "planned": 2
+                }
+              },
+              {
+                "zone_id": "dmz",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 4,
+                  "current": 0,
+                  "planned": 1
+                }
+              },
+              {
+                "zone_id": "office",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 4,
+                  "current": 2,
+                  "planned": 1
+                }
+              }
+            ],
+            "changes": [
+              {
+                "action": "add",
+                "asset_id": "customers",
+                "zone_id": "business",
+                "service": "crm",
+                "to_instance_id": "lab-only/site-1/node-3/1/crm"
+              },
+              {
+                "action": "move",
+                "asset_id": "orders",
+                "zone_id": "business",
+                "service": "erp",
+                "from_instance_id": "lab-only/site-1/node-2/1/erp",
+                "to_instance_id": "lab-only/site-1/node-3/1/erp"
+              },
+              {
+                "action": "add",
+                "asset_id": "web",
+                "zone_id": "dmz",
+                "service": "vpn",
+                "to_instance_id": "lab-only/site-1/node-1/1/vpn"
+              },
+              {
+                "action": "keep",
+                "zone_id": "office",
+                "service": "oa",
+                "from_instance_id": "lab-only/site-1/node-4/1/oa",
+                "to_instance_id": "lab-only/site-1/node-4/1/oa"
+              },
+              {
+                "action": "withdraw",
+                "zone_id": "office",
+                "service": "wiki",
+                "from_instance_id": "lab-only/site-1/node-4/1/wiki"
+              }
+            ]
+          }
+        },
+        {
+          "case": "no_inventory_isolated_demo",
+          "input_sha256": "e16f1596201850fd4a63680b27f603cb64e67176159be3d8ed78a4403fdb1700",
+          "exit_code": 0,
+          "report": {
+            "format": "sahara-plan-preview-v1",
+            "source": "isolated_demo",
+            "directory_revision": 0,
+            "plan_revision": 0,
+            "field_authorized": false,
+            "blockers": [],
+            "zones": [],
+            "changes": [
+              {
+                "action": "simulate",
+                "asset_id": "demo-knowledge",
+                "zone_id": "isolated",
+                "service": "wiki"
+              }
+            ]
+          }
+        },
+        {
+          "case": "expired_profile",
+          "input_sha256": "670da8018106e498323f3f8ff137e5f4226e41261e6de9f7d034902125beb1b4",
+          "exit_code": 1,
+          "report": {
+            "format": "sahara-plan-preview-v1",
+            "source": "synthetic",
+            "scope": {
+              "tenant_id": "lab-only",
+              "region_id": "apac",
+              "site_id": "site-1",
+              "owner_region": "apac"
+            },
+            "directory_revision": 1,
+            "plan_revision": 2,
+            "directory_sha256": "5e546ee5162c56f0a422d6451aefb96aa7ef01add4d29e5eda55a184d646363b",
+            "field_authorized": false,
+            "input_sha256": "fb6321636dd35f78a1f5a06c0b087be81450aab733a7c461b8dddcdf01c65f77",
+            "blockers": [
+              "authorization_window_invalid"
+            ],
+            "zones": [
+              {
+                "zone_id": "business",
+                "status": "unavailable",
+                "gaps": []
+              },
+              {
+                "zone_id": "dmz",
+                "status": "unavailable",
+                "gaps": []
+              },
+              {
+                "zone_id": "office",
+                "status": "unavailable",
+                "gaps": []
+              }
+            ],
+            "changes": []
+          }
+        },
+        {
+          "case": "duplicate_profile_field",
+          "input_sha256": "e6ac80cb99be7c264b519e7941fc2e20bf665efcbf71665f387ab9a88b254396",
+          "exit_code": 2,
+          "report": null
+        },
+        {
+          "case": "over_capacity",
+          "input_sha256": "24eb4975b5baa8b9a2053a8904a57d3ad6e626801d3449cdae39f831d63c9c82",
+          "exit_code": 1,
+          "report": {
+            "format": "sahara-plan-preview-v1",
+            "source": "synthetic",
+            "scope": {
+              "tenant_id": "lab-only",
+              "region_id": "apac",
+              "site_id": "site-1",
+              "owner_region": "apac"
+            },
+            "directory_revision": 1,
+            "plan_revision": 2,
+            "directory_sha256": "5e546ee5162c56f0a422d6451aefb96aa7ef01add4d29e5eda55a184d646363b",
+            "field_authorized": false,
+            "input_sha256": "63e2a354b75c04301b92c19063d2a30204b6a7202e08ad87063d3d7fa93d4221",
+            "blockers": [
+              "zone_gaps"
+            ],
+            "zones": [
+              {
+                "zone_id": "business",
+                "status": "unavailable",
+                "gaps": [
+                  "dependency_unavailable",
+                  "invalid_capacity",
+                  "suggestion_outside_scope"
+                ]
+              },
+              {
+                "zone_id": "dmz",
+                "status": "ready",
+                "gaps": []
+              },
+              {
+                "zone_id": "office",
+                "status": "ready",
+                "gaps": []
+              }
+            ],
+            "changes": []
+          }
+        },
+        {
+          "case": "forbidden_field",
+          "input_sha256": "855c59fb2340cbd2cbb6d39520570b114ee9b7a864ed8ec0fd0953749e90c5d7",
+          "exit_code": 2,
+          "report": null
+        },
+        {
+          "case": "missing_local_position",
+          "input_sha256": "bec1caee504c9afc46ee3fabf1f8dd3069cca3599e8bdb3ce8ec944c5217dca4",
+          "exit_code": 1,
+          "report": {
+            "format": "sahara-plan-preview-v1",
+            "source": "synthetic",
+            "scope": {
+              "tenant_id": "lab-only",
+              "region_id": "apac",
+              "site_id": "site-1",
+              "owner_region": "apac"
+            },
+            "directory_revision": 1,
+            "plan_revision": 2,
+            "directory_sha256": "5e546ee5162c56f0a422d6451aefb96aa7ef01add4d29e5eda55a184d646363b",
+            "field_authorized": false,
+            "input_sha256": "010856443a7d3fe128b4a37c95421d2ac67f229b107cc2b9704fde12e504d714",
+            "blockers": [
+              "zone_gaps"
+            ],
+            "zones": [
+              {
+                "zone_id": "business",
+                "status": "ready",
+                "gaps": []
+              },
+              {
+                "zone_id": "dmz",
+                "status": "needs_position",
+                "gaps": [
+                  "position_missing"
+                ]
+              },
+              {
+                "zone_id": "office",
+                "status": "ready",
+                "gaps": []
+              }
+            ],
+            "changes": []
+          }
+        }
+      ],
+      "passed": true,
+      "field_authorized": false
+    },
+    "E11": {
+      "format": "sahara-existing-product-gate-v1",
+      "gate": "E11",
+      "source_commit": "d2eaf43390b3c2ccc895d59885a8d733f3bc89b7",
+      "executable_sha256": "1010dfdb948e2b1d4518c6cea4072c58a1f0907145f9e0fd5bf12fb50f3acd7e",
+      "fixture_sha256": "a004cc53f4712fffdc21027c035748ecd94d61782a29f97a26fb57b3c4adf93c",
+      "independent_checks": [
+        {
+          "case": "compile_1",
+          "input_sha256": "d3cd1a85180003460dd58dac499a7c6d8510ffa0d571646578d06780cbe933ee",
+          "exit_code": 0,
+          "report": {
+            "format": "sahara-plan-preview-v1",
+            "source": "synthetic",
+            "scope": {
+              "tenant_id": "lab-only",
+              "region_id": "apac",
+              "site_id": "site-1",
+              "owner_region": "apac"
+            },
+            "directory_revision": 1,
+            "plan_revision": 2,
+            "directory_sha256": "5e546ee5162c56f0a422d6451aefb96aa7ef01add4d29e5eda55a184d646363b",
+            "field_authorized": false,
+            "input_sha256": "f3910f9fb3cdc5b6f48e8fcbd3c54a765546e3044490def489562aaca69a6f5e",
+            "plan_sha256": "54b9aad01fbc29fdd815275aed397fe2f8ca9a40498351a39adacfd54c063af6",
+            "blockers": [],
+            "zones": [
+              {
+                "zone_id": "business",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 8,
+                  "current": 1,
+                  "planned": 2
+                }
+              },
+              {
+                "zone_id": "dmz",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 4,
+                  "current": 0,
+                  "planned": 1
+                }
+              },
+              {
+                "zone_id": "office",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 4,
+                  "current": 2,
+                  "planned": 1
+                }
+              }
+            ],
+            "changes": [
+              {
+                "action": "add",
+                "asset_id": "customers",
+                "zone_id": "business",
+                "service": "crm",
+                "to_instance_id": "lab-only/site-1/node-3/1/crm"
+              },
+              {
+                "action": "move",
+                "asset_id": "orders",
+                "zone_id": "business",
+                "service": "erp",
+                "from_instance_id": "lab-only/site-1/node-2/1/erp",
+                "to_instance_id": "lab-only/site-1/node-3/1/erp"
+              },
+              {
+                "action": "add",
+                "asset_id": "web",
+                "zone_id": "dmz",
+                "service": "vpn",
+                "to_instance_id": "lab-only/site-1/node-1/1/vpn"
+              },
+              {
+                "action": "keep",
+                "zone_id": "office",
+                "service": "oa",
+                "from_instance_id": "lab-only/site-1/node-4/1/oa",
+                "to_instance_id": "lab-only/site-1/node-4/1/oa"
+              },
+              {
+                "action": "withdraw",
+                "zone_id": "office",
+                "service": "wiki",
+                "from_instance_id": "lab-only/site-1/node-4/1/wiki"
+              }
+            ]
+          }
+        },
+        {
+          "case": "compile_2",
+          "input_sha256": "d3cd1a85180003460dd58dac499a7c6d8510ffa0d571646578d06780cbe933ee",
+          "exit_code": 0,
+          "report": {
+            "format": "sahara-plan-preview-v1",
+            "source": "synthetic",
+            "scope": {
+              "tenant_id": "lab-only",
+              "region_id": "apac",
+              "site_id": "site-1",
+              "owner_region": "apac"
+            },
+            "directory_revision": 1,
+            "plan_revision": 2,
+            "directory_sha256": "5e546ee5162c56f0a422d6451aefb96aa7ef01add4d29e5eda55a184d646363b",
+            "field_authorized": false,
+            "input_sha256": "f3910f9fb3cdc5b6f48e8fcbd3c54a765546e3044490def489562aaca69a6f5e",
+            "plan_sha256": "54b9aad01fbc29fdd815275aed397fe2f8ca9a40498351a39adacfd54c063af6",
+            "blockers": [],
+            "zones": [
+              {
+                "zone_id": "business",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 8,
+                  "current": 1,
+                  "planned": 2
+                }
+              },
+              {
+                "zone_id": "dmz",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 4,
+                  "current": 0,
+                  "planned": 1
+                }
+              },
+              {
+                "zone_id": "office",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 4,
+                  "current": 2,
+                  "planned": 1
+                }
+              }
+            ],
+            "changes": [
+              {
+                "action": "add",
+                "asset_id": "customers",
+                "zone_id": "business",
+                "service": "crm",
+                "to_instance_id": "lab-only/site-1/node-3/1/crm"
+              },
+              {
+                "action": "move",
+                "asset_id": "orders",
+                "zone_id": "business",
+                "service": "erp",
+                "from_instance_id": "lab-only/site-1/node-2/1/erp",
+                "to_instance_id": "lab-only/site-1/node-3/1/erp"
+              },
+              {
+                "action": "add",
+                "asset_id": "web",
+                "zone_id": "dmz",
+                "service": "vpn",
+                "to_instance_id": "lab-only/site-1/node-1/1/vpn"
+              },
+              {
+                "action": "keep",
+                "zone_id": "office",
+                "service": "oa",
+                "from_instance_id": "lab-only/site-1/node-4/1/oa",
+                "to_instance_id": "lab-only/site-1/node-4/1/oa"
+              },
+              {
+                "action": "withdraw",
+                "zone_id": "office",
+                "service": "wiki",
+                "from_instance_id": "lab-only/site-1/node-4/1/wiki"
+              }
+            ]
+          }
+        },
+        {
+          "case": "compile_3",
+          "input_sha256": "d3cd1a85180003460dd58dac499a7c6d8510ffa0d571646578d06780cbe933ee",
+          "exit_code": 0,
+          "report": {
+            "format": "sahara-plan-preview-v1",
+            "source": "synthetic",
+            "scope": {
+              "tenant_id": "lab-only",
+              "region_id": "apac",
+              "site_id": "site-1",
+              "owner_region": "apac"
+            },
+            "directory_revision": 1,
+            "plan_revision": 2,
+            "directory_sha256": "5e546ee5162c56f0a422d6451aefb96aa7ef01add4d29e5eda55a184d646363b",
+            "field_authorized": false,
+            "input_sha256": "f3910f9fb3cdc5b6f48e8fcbd3c54a765546e3044490def489562aaca69a6f5e",
+            "plan_sha256": "54b9aad01fbc29fdd815275aed397fe2f8ca9a40498351a39adacfd54c063af6",
+            "blockers": [],
+            "zones": [
+              {
+                "zone_id": "business",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 8,
+                  "current": 1,
+                  "planned": 2
+                }
+              },
+              {
+                "zone_id": "dmz",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 4,
+                  "current": 0,
+                  "planned": 1
+                }
+              },
+              {
+                "zone_id": "office",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 4,
+                  "current": 2,
+                  "planned": 1
+                }
+              }
+            ],
+            "changes": [
+              {
+                "action": "add",
+                "asset_id": "customers",
+                "zone_id": "business",
+                "service": "crm",
+                "to_instance_id": "lab-only/site-1/node-3/1/crm"
+              },
+              {
+                "action": "move",
+                "asset_id": "orders",
+                "zone_id": "business",
+                "service": "erp",
+                "from_instance_id": "lab-only/site-1/node-2/1/erp",
+                "to_instance_id": "lab-only/site-1/node-3/1/erp"
+              },
+              {
+                "action": "add",
+                "asset_id": "web",
+                "zone_id": "dmz",
+                "service": "vpn",
+                "to_instance_id": "lab-only/site-1/node-1/1/vpn"
+              },
+              {
+                "action": "keep",
+                "zone_id": "office",
+                "service": "oa",
+                "from_instance_id": "lab-only/site-1/node-4/1/oa",
+                "to_instance_id": "lab-only/site-1/node-4/1/oa"
+              },
+              {
+                "action": "withdraw",
+                "zone_id": "office",
+                "service": "wiki",
+                "from_instance_id": "lab-only/site-1/node-4/1/wiki"
+              }
+            ]
+          }
+        },
+        {
+          "case": "cross_zone_colocation",
+          "input_sha256": "36bdd6d3d2cf4de984314af93eb1e15258f892d441543e02b19007c0772387b5",
+          "exit_code": 1,
+          "report": {
+            "format": "sahara-plan-preview-v1",
+            "source": "synthetic",
+            "scope": {
+              "tenant_id": "lab-only",
+              "region_id": "apac",
+              "site_id": "site-1",
+              "owner_region": "apac"
+            },
+            "directory_revision": 1,
+            "plan_revision": 2,
+            "directory_sha256": "5e546ee5162c56f0a422d6451aefb96aa7ef01add4d29e5eda55a184d646363b",
+            "field_authorized": false,
+            "input_sha256": "ef2d7992932f328fe234f2114e04419c7438a5fd9f4609aba5bb359fd1245400",
+            "blockers": [
+              "zone_gaps"
+            ],
+            "zones": [
+              {
+                "zone_id": "business",
+                "status": "ready",
+                "gaps": []
+              },
+              {
+                "zone_id": "dmz",
+                "status": "unavailable",
+                "gaps": [
+                  "cross_zone_colocation"
+                ]
+              },
+              {
+                "zone_id": "office",
+                "status": "ready",
+                "gaps": []
+              }
+            ],
+            "changes": []
+          }
+        },
+        {
+          "case": "missing_zone_no_cross_boundary_fallback",
+          "input_sha256": "bec1caee504c9afc46ee3fabf1f8dd3069cca3599e8bdb3ce8ec944c5217dca4",
+          "exit_code": 1,
+          "report": {
+            "format": "sahara-plan-preview-v1",
+            "source": "synthetic",
+            "scope": {
+              "tenant_id": "lab-only",
+              "region_id": "apac",
+              "site_id": "site-1",
+              "owner_region": "apac"
+            },
+            "directory_revision": 1,
+            "plan_revision": 2,
+            "directory_sha256": "5e546ee5162c56f0a422d6451aefb96aa7ef01add4d29e5eda55a184d646363b",
+            "field_authorized": false,
+            "input_sha256": "010856443a7d3fe128b4a37c95421d2ac67f229b107cc2b9704fde12e504d714",
+            "blockers": [
+              "zone_gaps"
+            ],
+            "zones": [
+              {
+                "zone_id": "business",
+                "status": "ready",
+                "gaps": []
+              },
+              {
+                "zone_id": "dmz",
+                "status": "needs_position",
+                "gaps": [
+                  "position_missing"
+                ]
+              },
+              {
+                "zone_id": "office",
+                "status": "ready",
+                "gaps": []
+              }
+            ],
+            "changes": []
+          }
+        },
+        {
+          "case": "change_only_dmz",
+          "input_sha256": "1c5a4f4a462e8b26ec7ee9045d4676813996c4828cd7b7edc8c1ea1cfc8fe43f",
+          "exit_code": 0,
+          "report": {
+            "format": "sahara-plan-preview-v1",
+            "source": "synthetic",
+            "scope": {
+              "tenant_id": "lab-only",
+              "region_id": "apac",
+              "site_id": "site-1",
+              "owner_region": "apac"
+            },
+            "directory_revision": 1,
+            "plan_revision": 2,
+            "directory_sha256": "5e546ee5162c56f0a422d6451aefb96aa7ef01add4d29e5eda55a184d646363b",
+            "field_authorized": false,
+            "input_sha256": "3f612969cc478fba276fd2ad57ee64655666d3718143515ade8703188322b93c",
+            "plan_sha256": "10038b0ad33e608c47d2f7caea0f459c7bd5b1a831c4ee20749e58ee27f6f214",
+            "blockers": [],
+            "zones": [
+              {
+                "zone_id": "business",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 8,
+                  "current": 1,
+                  "planned": 2
+                }
+              },
+              {
+                "zone_id": "dmz",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 4,
+                  "current": 0,
+                  "planned": 0
+                }
+              },
+              {
+                "zone_id": "office",
+                "status": "ready",
+                "gaps": [],
+                "slots": {
+                  "capacity": 4,
+                  "current": 2,
+                  "planned": 1
+                }
+              }
+            ],
+            "changes": [
+              {
+                "action": "add",
+                "asset_id": "customers",
+                "zone_id": "business",
+                "service": "crm",
+                "to_instance_id": "lab-only/site-1/node-3/1/crm"
+              },
+              {
+                "action": "move",
+                "asset_id": "orders",
+                "zone_id": "business",
+                "service": "erp",
+                "from_instance_id": "lab-only/site-1/node-2/1/erp",
+                "to_instance_id": "lab-only/site-1/node-3/1/erp"
+              },
+              {
+                "action": "keep",
+                "zone_id": "office",
+                "service": "oa",
+                "from_instance_id": "lab-only/site-1/node-4/1/oa",
+                "to_instance_id": "lab-only/site-1/node-4/1/oa"
+              },
+              {
+                "action": "withdraw",
+                "zone_id": "office",
+                "service": "wiki",
+                "from_instance_id": "lab-only/site-1/node-4/1/wiki"
+              }
+            ]
+          }
+        }
+      ],
+      "passed": true,
+      "field_authorized": false
+    }
+  },
+  "local_raw_sha256": {
+    "E03-ordinary.jsonl": "7a6f9449466ad265779601deebf4ac761214a4f39d16981670e1c1bef6572e11",
+    "E03-coverage.jsonl": "c1cc25e293ce4154638069a1e78f5398996e3fdca91c1c7ebded95b7ed295b8b",
+    "E04.json": "583c2b2b0287487090046e5aec836ca42ca05b2c9199472fd0dfbac1cefd71c7",
+    "E10.json": "ac395807d596e7bbc53564b7fe67706b5e2f6637be3f82d28b121b98b2fa55a1",
+    "E11.json": "980d9084f1bfafe7243d1293d4f31076280c195a2061a49bad80668ebeda0d7f"
+  }
+}
