@@ -21,9 +21,9 @@ Sahara 是一个开源、自托管的蜜罐系统，用于研究访问者与合�
 
 ## 操作实录
 
-<a href="docs/showcase/sahara-tour.mp4"><img src="docs/showcase/investigation-zh.gif" width="100%" alt="Sahara 本地合成工作台操作实录"></a>
+<a href="https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4"><img src="docs/showcase/investigation-zh.gif" width="100%" alt="Sahara 本地合成工作台操作实录"></a>
 
-*41 秒双语实录，使用独立回环实验环境中的合成数据。* [完整视频](docs/showcase/sahara-tour.mp4) · [工作流实验](eval/agent-lab/README.md)
+*41 秒双语实录，使用独立回环实验环境中的合成数据。* [完整视频（MP4）](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4) · [工作流实验](eval/agent-lab/README.md)
 
 <a id="poc"></a>
 ## 快速开始
@@ -57,7 +57,7 @@ go run ./eval/agent-lab -workbench
 
 控制中心管理站点状态与运营入口。探针维护本地待发送队列并接收有版本的策略。可选服务与研究账本具有独立的执行及存储边界。
 
-[架构参考](docs/architecture.md) · [管理接口](docs/management-api.md) · [配置](docs/configuration.md)
+[完整 SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/architecture-zh.svg) · [架构参考](docs/architecture.md) · [管理接口](docs/management-api.md) · [配置](docs/configuration.md)
 
 ## 运行时状态
 
@@ -65,7 +65,7 @@ go run ./eval/agent-lab -workbench
 
 策略新鲜度、观测持久化及中心恢复是不同的状态机。中心有效回执确认事件交付。待发送队列保留记录用于重试，中心按事件 ID 去重。
 
-[恢复运维](docs/recovery-operations.md) · [任务工作台](docs/workflow-workbench.md)
+[完整 SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/runtime-zh.svg) · [恢复运维](docs/recovery-operations.md) · [任务工作台](docs/workflow-workbench.md)
 
 ## 实验复现
 

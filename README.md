@@ -21,9 +21,9 @@ Its research focus is the reproducibility of evidence, policy decisions, cross-s
 
 ## Demonstration
 
-<a href="docs/showcase/sahara-tour.mp4"><img src="docs/showcase/investigation-en.gif" width="100%" alt="Sahara local synthetic workbench walkthrough"></a>
+<a href="https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4"><img src="docs/showcase/investigation-en.gif" width="100%" alt="Sahara local synthetic workbench walkthrough"></a>
 
-*41-second bilingual recording on a disposable loopback lab with synthetic data.* [Full video](docs/showcase/sahara-tour.mp4) · [Workflow lab](eval/agent-lab/README.md)
+*41-second bilingual recording on a disposable loopback lab with synthetic data.* [Full video (MP4)](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4) · [Workflow lab](eval/agent-lab/README.md)
 
 <a id="poc"></a>
 ## Quick start
@@ -57,7 +57,7 @@ Open the printed `Workbench` URL and sign in using the temporary token stored in
 
 The control hub owns the site state and management interface. Sensors maintain local delivery queues and receive versioned policies. Optional services and research ledgers have independent execution and storage boundaries.
 
-[Architecture reference](docs/architecture.md) · [Management API](docs/management-api.md) · [Configuration](docs/configuration.md)
+[Full-size SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/architecture-en.svg) · [Architecture reference](docs/architecture.md) · [Management API](docs/management-api.md) · [Configuration](docs/configuration.md)
 
 ## Runtime states
 
@@ -65,7 +65,7 @@ The control hub owns the site state and management interface. Sensors maintain l
 
 Policy freshness, observation durability and control recovery are distinct state machines. Event delivery is confirmed by a valid hub reply. Retained outbox records support retry and deduplication by event ID.
 
-[Recovery operations](docs/recovery-operations.md) · [Workflow workbench](docs/workflow-workbench.md)
+[Full-size SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/runtime-en.svg) · [Recovery operations](docs/recovery-operations.md) · [Workflow workbench](docs/workflow-workbench.md)
 
 ## Reproducibility
 
