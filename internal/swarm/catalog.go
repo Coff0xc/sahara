@@ -72,16 +72,18 @@ func Valid(ids []string) bool {
 
 // The control plane only sends a node its own assignment.
 type Program struct {
-	ReadResultsVersion int      `json:"read_results_version,omitempty"`
-	RequireArtifact    bool     `json:"require_artifact,omitempty"`
-	RequirePurchase    bool     `json:"require_purchase,omitempty"`
-	CheckVersion       int      `json:"check_version,omitempty"`
-	Language           string   `json:"language"`
-	Revision           int      `json:"revision"`
-	Generation         int      `json:"generation"`
-	Services           []string `json:"services"`
+	Scene              *SceneUpdate `json:"scene,omitempty"`
+	ReadResultsVersion int          `json:"read_results_version,omitempty"`
+	RequireArtifact    bool         `json:"require_artifact,omitempty"`
+	RequirePurchase    bool         `json:"require_purchase,omitempty"`
+	CheckVersion       int          `json:"check_version,omitempty"`
+	Language           string       `json:"language"`
+	Revision           int          `json:"revision"`
+	Generation         int          `json:"generation"`
+	Services           []string     `json:"services"`
 }
 type Report struct {
+	Scene            *SceneReceipt    `json:"scene,omitempty"`
 	ReadResults      *ReadResults     `json:"read_results,omitempty"`
 	Artifact         *ArtifactCheck   `json:"artifact,omitempty"`
 	Checks           int64            `json:"checks,omitempty"`
@@ -96,6 +98,9 @@ type Report struct {
 }
 
 func (r Report) Valid() bool {
+	if r.Scene != nil && !r.Scene.valid() {
+		return false
+	}
 	if r.ReadResults != nil && !r.ReadResults.valid(r) {
 		return false
 	}

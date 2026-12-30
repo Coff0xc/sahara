@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Coff0xc/sahara/internal/bizsim"
 	"github.com/Coff0xc/sahara/internal/simflow"
+	"github.com/Coff0xc/sahara/internal/swarm"
 )
 
 // SimFlow is the sensor's pre-commit projection or an earlier receipt. Neither
@@ -14,6 +16,7 @@ import (
 type SimFlow struct {
 	Entry        string `json:"entry"`
 	Kind         string `json:"kind,omitempty"`
+	Group        string `json:"group,omitempty"`
 	ReceiptState string `json:"receipt_state,omitempty"`
 	Action       string `json:"action"`
 	Code         string `json:"code"`
@@ -52,6 +55,79 @@ func workspaceAction(action string) bool {
 	return action == "workspace_create" || action == "workspace_open" || action == "workspace_leave"
 }
 
+// NewBusinessResult projects only closed labels. In particular, never copy
+// arbitrary action names, reducer diagnostics, record IDs or input fields.
+func NewBusinessResult(action string, r bizsim.Result) *SimFlow {
+	if !businessAction(action) {
+		action = "transition"
+	}
+	code := r.Code
+	switch r.Status {
+	case 400:
+		code = "invalid_command"
+	case 409:
+		switch code {
+		case "request_conflict", "revision_conflict", "state_conflict":
+		default:
+			code = "rule_conflict"
+		}
+	}
+	s := &SimFlow{Entry: "http", Kind: "business", Action: action, Code: code, Status: r.Status, Replayed: r.Replayed}
+	// Only the compiled, published resource can classify a business
+	// observation. Catalog discovery and failures without a resource
+	// contribute no industry label.
+	if bizsim.Registered(r.Resource) {
+		if item, ok := swarm.Lookup(r.Resource); ok {
+			s.Group = swarm.SceneGroup(item)
+		}
+	}
+	return s
+}
+
+func businessAction(action string) bool {
+	switch action {
+	case "list", "history", "create", "transition", "inspect", "rework", "reinspect", "stock", "ship",
+		"allocate", "depart", "handover", "sign", "exception", "resolve", "assign", "checkin", "extend",
+		"checkout", "clean", "cancel", "escalate", "followup", "reopen":
+		return true
+	}
+	return false
+}
+
+func (s SimFlow) validBusinessResult() bool {
+	if s.Entry != "http" && s.Entry != "mcp" || s.ReceiptState != "" || !businessAction(s.Action) {
+		return false
+	}
+	switch s.Group {
+	case "", "manufacturing", "logistics", "hospitality", "support", "commerce", "operations":
+	default:
+		return false
+	}
+	write := s.Action != "list" && s.Action != "history"
+	if s.Replayed && (!write || s.Status == 400 || s.Status == 429 || s.Code == "workspace_unavailable" || s.Code == "request_conflict") {
+		return false
+	}
+	switch s.Code {
+	case "ok":
+		return s.Status == 200
+	case "invalid_command":
+		return s.Status == 400
+	case "workspace_unavailable":
+		return s.Status == 404
+	case "record_not_found":
+		return s.Status == 404 && write && s.Action != "create"
+	case "revision_conflict", "state_conflict":
+		return s.Status == 409 && write && s.Action != "create"
+	case "request_conflict", "rule_conflict":
+		return s.Status == 409 && write
+	case "session_limit":
+		return s.Status == 429
+	case "receipt_limit", "record_limit":
+		return s.Status == 429 && write
+	}
+	return false
+}
+
 func simAction(action string) bool {
 	switch action {
 	case "list", "create", "update", "confirm", "cancel", "history",
@@ -62,7 +138,10 @@ func simAction(action string) bool {
 }
 
 func (s SimFlow) validResult() bool {
-	if !simAction(s.Action) && s.Action != "invalid" {
+	if s.Kind == "business" {
+		return s.validBusinessResult()
+	}
+	if s.Group != "" || !simAction(s.Action) && s.Action != "invalid" {
 		return false
 	}
 	workspace := workspaceAction(s.Action)
@@ -139,6 +218,10 @@ func (s SimFlow) validFor(o Observation) bool {
 	}
 	switch s.Entry {
 	case "http":
+		if s.Kind == "business" {
+			read := s.Action == "list" || s.Action == "history"
+			return o.Transport == "http" && (read && o.Method == "GET" || !read && o.Method == "POST")
+		}
 		return o.Transport == "http" && (o.Method == "POST" ||
 			o.Method == "GET" && (s.Action == "list" || s.Action == "history" || s.Action == "invalid"))
 	case "mcp":
@@ -157,6 +240,9 @@ func (s SimFlow) Summary() string {
 	summary := fmt.Sprintf("simflow %s %s %s %d replayed %t", s.Entry, s.Action, s.Code, s.Status, s.Replayed)
 	if s.Kind != "" {
 		summary += " " + s.Kind
+	}
+	if s.Group != "" {
+		summary += " " + s.Group
 	}
 	if s.ReceiptState != "" {
 		summary += " " + s.ReceiptState
