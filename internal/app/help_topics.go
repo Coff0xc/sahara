@@ -62,6 +62,7 @@ var publicTopics = []helpTopic{
 	{"checkpoint", "备份与升级", "Backup and upgrade", "checkpoints.zh-CN.md", "定期生成主库检查点或演练恢复", "Run periodic database checkpoints or verify recovery"},
 	{"restore", "备份与升级", "Backup and upgrade", "recovery-operations.md", "将主库备份恢复到独立目录", "Restore a database backup into a separate directory"},
 	{"control-recovery-verify", "备份与升级", "Backup and upgrade", "recovery-operations.md", "复核已恢复主库的完整性、审计及证据", "Verify a recovered database, audit chain and evidence"},
+	{"regional-history", "备份与升级", "Backup and upgrade", "recovery-operations.md", "离线迁移和独立复核区域历史数据库", "Import and independently verify offline regional history"},
 	{"site-recover", "备份与升级", "Backup and upgrade", "site-runtime.zh-CN.md", "停机验证后将 WAL 写回原站点", "Rehearse recovery, then replay WAL into the stopped site"},
 	{"upgrade-wizard", "备份与升级", "Backup and upgrade", "site-upgrade.zh-CN.md", "引导将旧站点迁移到新目录", "Walk through a managed site upgrade into a new directory"},
 	{"site-upgrade", "备份与升级", "Backup and upgrade", "site-upgrade.zh-CN.md", "备份并升级受管站点的副本", "Back up and upgrade a copy of a managed site"},

@@ -133,6 +133,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runOutboxVerify(ctx, args[1:], stdout, stderr)
 	case "control-recovery-verify":
 		return runControlRecoveryVerify(ctx, args[1:], stdout, stderr)
+	case "regional-history":
+		return runRegionalHistory(ctx, args[1:], stdout, stderr)
 	case "archive-outbox":
 		return runArchiveOutbox(args[1:], stdout, stderr)
 	case "prune-archived-outbox":
@@ -385,6 +387,8 @@ func writeUsage(writer io.Writer) {
 		"  sahara restore [--from-replica] [--state-dir DIR] SOURCE\n"+
 		"  sahara verify-audit [--site DIR | --state-dir DIR]\n"+
 		"  sahara control-recovery-verify --database DB\n"+
+		"  sahara regional-history import --source ABS_DB --manifest ABS_JSON --manifest-sha256 HEX --witness ABS_JSON --witness-sha256 HEX (--sqlite-target ABS_DB | --postgres-config ABS_JSON) --isolated-target\n"+
+		"  sahara regional-history verify --manifest ABS_JSON --manifest-sha256 HEX --witness ABS_JSON --witness-sha256 HEX (--sqlite-target ABS_DB | --postgres-config ABS_JSON) --isolated-target\n"+
 		"  sahara verify-report REPORT.json\n"+
 		"  sahara case-key --private FILE --public FILE\n"+
 		"  sahara case-key --site STOPPED_SITE --public FILE\n"+

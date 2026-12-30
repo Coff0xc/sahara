@@ -130,6 +130,19 @@ sahara control-recovery-verify --database "$RESTORE_DIR/control.db"
 
 两条开发线曾复用 schema 19。凭据归属、签名案件和工作流索引需按实际表结构补齐。先停写，记录节点积压并用原版备份。旧版已配对的主库会拒绝直接升级。使用新版 `restore` 把经过验证的主库备份恢复到空目录，旧配对保护仅在私有还原副本上解除。仅有旧版同步副本时，先用配套旧版还原并校验，再生成主库备份。保留原始两卷和匹配的旧二进制。确认审计、证据、会话与确认清单一致，再为新主库指定全新副本目录，检查就绪状态，最后恢复节点补传。禁止让旧写入进程连接新库。
 
+### 区域历史离线迁移与独立核对 / Regional history import and verification
+
+从已停写中心取得闭合的 schema 23 原生快照。保留原备份，在本地私有目录内由独立复核人运行 `eval/recovery/enterprise_snapshot.py` 的 `pin_closed`，把输出保存为manifest JSON。通过独立渠道记录原始 manifest 文件的 SHA-256。复核人另签收 witness JSON 的 SHA-256，其 `scope` 对象包含 `tenant`、`region`、`site`、`residency` 和 `site_lineage`。`probes` 数组包含既有请求的 `input`（`enterprise.EventInput`）、历史 `reply`（`model.Reply`）、当时的 `directory`（`enterprise.Directory`）、`node` 与 `generation`。有接纳记录时至少携带一条独立见证；空库允许空数组。文件保存在区域内，原 `TRAP_AUDIT_KEY` 通过环境注入。
+
+SQLite 目标可以是全新的私有离线文件或此前同一份已导入历史。PostgreSQL 目标由区域数据库责任人提前创建专用 `sahara_history_` 前缀的空 schema，并授予受限用户该 schema 的读写权限。`--postgres-config` 指向私有 JSON 文件，包含 `port`、`database`、`user`、`password`、`schema`。命令使用本机 `127.0.0.1` 直连，按指定 schema 核对对象布局和持久提交；目标不得混入其他应用对象。两个目标参数只选其一。
+
+```sh
+sahara regional-history import --source "$CLOSED_SOURCE" --manifest "$MANIFEST" --manifest-sha256 "$MANIFEST_SHA" --witness "$WITNESS" --witness-sha256 "$WITNESS_SHA" --postgres-config "$PRIVATE_PG_CONFIG" --isolated-target
+sahara regional-history verify --manifest "$MANIFEST" --manifest-sha256 "$MANIFEST_SHA" --witness "$WITNESS" --witness-sha256 "$WITNESS_SHA" --postgres-config "$PRIVATE_PG_CONFIG" --isolated-target
+```
+
+首次导入与逐表读回、审计 MAC、原回复与历史确认点采用同一事务。后续相同导入重新核对全部内容，返回 `rechecked: true`。独立 `verify` 使用目标和原有的外部 manifest、witness 单独复算。保存摘要报告及退出状态，保全原始资料和失败目标以供核对。任何错误都暂停迁移；导入不会覆盖已有不同历史。此命令交付离线历史副本，中心运行期写权移交、现场主备和回迁须另经对应验收。
+
 ## 6. 计划回退到 schema 15
 
 当前导出器使用源 schema 23 和 schema 15 的原始基线。案件分派、分派历史或取证申请存在记录时，旧版无法表示这些数据，导出器将拒绝转换。此前在 schema 22 上完成的回退演练不能证明本次构建已完成现场回退。升级前保留真实的旧库检查点。回退前关闭外部接入，停止任务调度与网关，等待通知完结，核对每个节点的积压、死信、确认 ID 和密钥。排空或隔离新版队列，尤其是旧版无法解析的 `disclosures`。停止中心进程后取得终态快照。在受限目录执行，原 `TRAP_AUDIT_KEY` 通过环境注入。

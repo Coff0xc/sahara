@@ -320,7 +320,21 @@ func historyProbe(ctx context.Context, tx *sql.Tx, s enterprise.EventScope, c Co
 func historyStart(ctx context.Context, dst *sql.Tx, b Backend, manifest string, pin HistoryManifest, create bool) (bool, error) {
 	q := `SELECT name FROM sqlite_schema WHERE type IN('table','view') ORDER BY name`
 	if b == Postgres {
-		q = `SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() ORDER BY table_name`
+		// An offline history schema contains only ordinary tables and their
+		// primary key indexes. information_schema alone omits sequences,
+		// functions, triggers and objects hidden by privileges.
+		var unrelated bool
+		err := dst.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname=current_schema() AND (c.relkind NOT IN ('r','i') OR
+ (c.relkind='r' AND (c.relpersistence<>'p' OR c.relrowsecurity OR c.relforcerowsecurity)) OR
+ (c.relkind='i' AND NOT EXISTS(SELECT 1 FROM pg_index i WHERE i.indexrelid=c.oid AND i.indisprimary)))
+ UNION ALL SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=current_schema()
+ UNION ALL SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND NOT t.tgisinternal)`).Scan(&unrelated)
+		if err != nil || unrelated {
+			return false, ErrLayout
+		}
+		q = `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND c.relkind='r' ORDER BY c.relname`
 	}
 	rows, err := dst.QueryContext(ctx, q)
 	if err != nil {

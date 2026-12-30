@@ -153,14 +153,15 @@ def temporary_postgres(bin_dir, *, replication=False):
 
 def run_contract(env, name="TestRegionalContract"):
     if name not in ("TestRegionalContract", "TestRegionalCluster", "TestRegionalHistory",
-                    "TestRegionalProcessAPI", "TestRegionalMixedProcesses", "TestRegionalPartitions"):
+                    "TestRegionalProcessAPI", "TestRegionalMixedProcesses", "TestRegionalPartitions", "TestRegionalHistoryCLI"):
         raise ValueError("unknown contract")
+    package = "./internal/app" if name == "TestRegionalHistoryCLI" else "./internal/regional"
     if WINDOWS:
         # The Windows runner already sets -count=1 and creates a private Go TEMP.
         command = ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
-                   f"& ./scripts/test-windows.ps1 -Packages @('-v','-run','^{name}$','./internal/regional')"]
+                   f"& ./scripts/test-windows.ps1 -Packages @('-v','-run','^{name}$','{package}')"]
     else:
-        command = ["go", "test", "-v", "-count=1", "-run", f"^{name}$", "./internal/regional"]
+        command = ["go", "test", "-v", "-count=1", "-run", f"^{name}$", package]
     result = subprocess.run(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     log = result.stdout.replace(env["SAHARA_TEST_PG_PASSWORD"].encode("ascii"), b"[redacted]")
@@ -204,6 +205,8 @@ def main():
             elif args.cluster:
                 name = "TestRegionalCluster"
             run_contract(env, name)
+            if args.history:
+                run_contract(env, "TestRegionalHistoryCLI")
 
 
 if __name__ == "__main__":
