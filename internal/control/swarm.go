@@ -33,6 +33,7 @@ type swarmManager struct {
 	previous *swarmPlan
 	budgets  map[string]swarmBudget
 	declared map[string]bool
+	scopes   map[string]ledgerScopeObservation
 	reports  map[string]swarmObservation
 	trial    *swarmTrial
 	auto     *swarmAutoReceipt
@@ -146,8 +147,9 @@ func (s *Server) swarmStatus(w http.ResponseWriter, r *http.Request) {
 			reports[n.ID] = a
 		}
 	}
-	m.mu.RUnlock()
 	status := map[string]any{"plan": current, "previous": previous, "nodes": nodes, "reports": reports, "now": now.Unix(), "max_services": swarm.MaxServices, "max_nodes": s.Config.MaxNodes}
+	m.addLedgerScopes(status, r, nodes, now)
+	m.mu.RUnlock()
 	status["service_limits"] = limits
 	status["trial"] = trial
 	if trial != nil {
@@ -159,6 +161,8 @@ func (s *Server) swarmStatus(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("light") != "1" {
 		status["catalog"] = swarm.Capabilities()
 		status["groups"] = swarm.GroupNames()
+		status["business_routes"] = swarmBusinessRoutes()
+		status["business_profiles"] = swarmBusinessProfiles()
 	}
 	api.JSON(w, 200, status)
 }
@@ -173,7 +177,7 @@ func (s *Server) publishSwarm(w http.ResponseWriter, r *http.Request) {
 		s.swarmAuto(w, r, &input)
 		return
 	}
-	if input.Digest != "" {
+	if input.Digest != "" || input.swarmAutoOptions != (swarmAutoOptions{}) {
 		api.Error(w, 422, "invalid_swarm")
 		return
 	}

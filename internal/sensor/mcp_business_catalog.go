@@ -9,9 +9,8 @@ import (
 	"github.com/Coff0xc/sahara/internal/swarm"
 )
 
-// Only these compiled workflows may be discovered and changed. A new
-// reducer is not exposed automatically. The reducer owns dynamic bounds,
-// capacity and transitions, including on retries of earlier receipts.
+// The original hand-written reducers predate declarative recipes. Keep
+// their wire format and rules separate from new resources in the same group.
 type mcpActionRule struct {
 	QuantityMax   int      `json:"quantity_max,omitempty"`
 	QuantityLimit string   `json:"quantity_limit,omitempty"`
@@ -47,18 +46,44 @@ var mcpBusinessRules = map[string]map[string]mcpActionRule{
 	},
 }
 
-func mcpWorkflow(id string) string {
-	switch bizsim.Canonical(id) {
-	case "factory-production-output", "machining-jobs", "electronics-boards", "automotive-sequence":
-		return "manufacturing"
-	case "logistics-shipment-batches", "coldchain-consignment":
-		return "logistics"
-	case "hospitality-room-inventory":
-		return "hospitality"
-	case "hospitality-service-desk", "gov-service-requests":
-		return "support"
+func legacyMCPGroup(id string) string {
+	item, _ := swarm.Lookup(id)
+	return swarm.SceneGroup(item)
+}
+
+func validMCPChange(cmd bizsim.Command, quantityPresent bool) bool {
+	if recipe, ok := bizsim.Profile(cmd.Resource); ok {
+		// Only check the shape here. The ledger checks the receipt before
+		// matching From, When and remaining capacity against current facts.
+		for _, step := range recipe.Steps {
+			if step.Action == cmd.Action && quantityPresent == (step.Max > 0) && validMCPStep(step, cmd) {
+				return true
+			}
+		}
+		return false
 	}
-	return ""
+	rule, allowed := mcpBusinessRules[legacyMCPGroup(cmd.Resource)][cmd.Action]
+	return allowed && rule.valid(cmd, quantityPresent)
+}
+
+func validMCPStep(step bizsim.Step, cmd bizsim.Command) bool {
+	if cmd.Quantity < step.Min || cmd.Quantity > step.Max || len(cmd.Fields) != len(step.Fields) {
+		return false
+	}
+	for _, field := range step.Fields {
+		value, found := cmd.Fields[field.Key]
+		if !found {
+			return false
+		}
+		if len(field.Options) > 0 {
+			if !slices.Contains(field.Options, value) {
+				return false
+			}
+		} else if n, err := strconv.Atoi(value); err != nil || n < field.Min || n > field.Max || strconv.Itoa(n) != value {
+			return false
+		}
+	}
+	return true
 }
 
 func (rule mcpActionRule) valid(cmd bizsim.Command, quantityPresent bool) bool {
@@ -98,7 +123,7 @@ func (v *Runtime) mcpPublication() mcpPublication {
 	p := mcpPublication{generation: s.applied.Generation, revision: s.applied.Revision}
 	for _, service := range s.routes {
 		id := service.ID
-		if !bizsim.Registered(id) || mcpWorkflow(id) == "" || s.requirePurchase && swarm.IsPurchaseService(id) ||
+		if !bizsim.Registered(id) || s.requirePurchase && swarm.IsPurchaseService(id) ||
 			s.requireArtifact && swarm.IsArtifactService(id) || v.purchaseScenario(id) != nil {
 			continue
 		}
@@ -110,15 +135,32 @@ func (v *Runtime) mcpPublication() mcpPublication {
 	return p
 }
 
-func (p mcpPublication) catalog() map[string]any {
+func (p mcpPublication) catalog(selected string) map[string]any {
 	services := make(map[string]string)
 	rules := make(map[string]map[string]mcpActionRule)
+	result := map[string]any{"simulated": true, "resources": services, "workflows": rules}
+	summaries := make(map[string]map[string]string)
 	for _, resource := range p.resources {
-		group := mcpWorkflow(resource)
+		if selected != "" && selected != resource {
+			continue
+		}
+		if recipe, ok := bizsim.Profile(resource); ok {
+			services[resource] = "recipe"
+			if selected != "" {
+				result["recipe"] = recipe
+			} else {
+				summaries[resource] = map[string]string{"name": recipe.Name, "group": recipe.Group, "object": recipe.Object, "unit": recipe.Unit}
+			}
+			continue
+		}
+		group := legacyMCPGroup(resource)
 		services[resource] = group
 		rules[group] = mcpBusinessRules[group]
 	}
-	return map[string]any{"simulated": true, "resources": services, "workflows": rules}
+	if len(summaries) > 0 {
+		result["recipes"] = summaries
+	}
+	return result
 }
 
 func (v *Runtime) mcpBusinessTools() []map[string]any {
@@ -128,9 +170,24 @@ func (v *Runtime) mcpBusinessTools() []map[string]any {
 	}
 	actions := map[string]bool{}
 	fields := map[string]any{}
+	var maxQuantity, maxFields int
+	hasRecipes := false
 	for _, resource := range p.resources {
-		for action, rule := range mcpBusinessRules[mcpWorkflow(resource)] {
+		if recipe, ok := bizsim.Profile(resource); ok {
+			hasRecipes = true
+			for _, step := range recipe.Steps {
+				actions[step.Action] = true
+				maxQuantity = max(maxQuantity, step.Max)
+				maxFields = max(maxFields, len(step.Fields))
+			}
+			continue
+		}
+		for action, rule := range mcpBusinessRules[legacyMCPGroup(resource)] {
 			actions[action] = true
+			maxQuantity = max(maxQuantity, rule.QuantityMax)
+			if rule.Field != "" {
+				maxFields = max(maxFields, 1)
+			}
 			if rule.CountLimit != "" {
 				fields[rule.Field] = map[string]any{"type": "string", "pattern": "^(0|[1-9][0-9]{0,2})$"}
 			} else if rule.Field != "" {
@@ -138,7 +195,19 @@ func (v *Runtime) mcpBusinessTools() []map[string]any {
 			}
 		}
 	}
+	// A field name can have different enums or ranges on different
+	// resources and steps. Publish those only with the selected recipe.
+	fieldSchema := map[string]any{"type": "object", "maxProperties": maxFields}
+	if hasRecipes {
+		fieldSchema["additionalProperties"] = map[string]any{"type": "string", "maxLength": 96}
+	} else {
+		fieldSchema["properties"], fieldSchema["additionalProperties"] = fields, false
+	}
 	resource := map[string]any{"type": "string", "enum": p.resources}
+	catalog := map[string]any{"resource": resource}
+	if len(p.resources) > 16 {
+		resource = map[string]any{"type": "string", "description": "Published ID from business_catalog."}
+	}
 	read := map[string]any{"resource": resource}
 	change := map[string]any{
 		"resource":          resource,
@@ -147,8 +216,8 @@ func (v *Runtime) mcpBusinessTools() []map[string]any {
 		"request_id":        map[string]any{"type": "string", "pattern": mcpFulfillmentRequest.String()},
 		"id":                map[string]any{"type": "string", "pattern": "^[a-zA-Z0-9_.-]{1,48}$"},
 		"revision":          map[string]any{"type": "integer", "minimum": 1, "maximum": maxFulfillmentRevision},
-		"quantity":          map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
-		"fields":            map[string]any{"type": "object", "properties": fields, "maxProperties": 1, "additionalProperties": false},
+		"quantity":          map[string]any{"type": "integer", "minimum": 1, "maximum": maxQuantity},
+		"fields":            fieldSchema,
 	}
 	tool := func(name, description string, props map[string]any, required []string) map[string]any {
 		return map[string]any{
@@ -158,8 +227,8 @@ func (v *Runtime) mcpBusinessTools() []map[string]any {
 		}
 	}
 	return []map[string]any{
-		tool("business_catalog", "List published simulation resources and workflow actions. quantity_max requires quantity from 1 to that limit. Supply field in fields as a string unless optional. Count fields start at zero. Dynamic limits refer to the current record.", map[string]any{}, []string{}),
-		tool("business_list", "Read simulated records, next_actions, receipt budget and workspace_version. Keep using the requested resource even for aliases. Shared sessions use the fulfillment workspace tools.", read, []string{"resource"}),
+		tool("business_catalog", "List published simulations or select one resource for its recipe. Match steps by action, from state and when fields. Send quantity within min..max only if max is positive. Send every step field as an option or decimal integer string. Legacy workflows use quantity_max and optional fields.", catalog, []string{}),
+		tool("business_list", "Read simulated records, next_actions, recipe where available, receipt budget and workspace_version. Partial steps cannot exceed remaining units. Keep the requested resource for aliases. Follow published routes by resource ID in the same workspace. Shared sessions use the fulfillment workspace tools.", read, []string{"resource"}),
 		tool("business_history", "Read simulated transitions in this workspace for one published resource.", read, []string{"resource"}),
 		tool("business_change", "Apply a simulated action from business_catalog. Use workspace_version from business_list. Except for create, send id, revision and one of the record's next_actions. Retry with identical request_id and arguments. Refresh after conflicts or replay.", change, []string{"resource", "action", "workspace_version", "request_id"}),
 	}

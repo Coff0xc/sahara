@@ -52,7 +52,7 @@ type Server struct {
 	library          indicatorLibrary
 	learner          learningWorker
 	swarm            swarmManager
-	sceneBusy        atomic.Bool
+	sceneBusySince   atomic.Int64
 	regionalReview   *regional.ReviewAuthority
 	regionalActivity *regional.ActivityAuthority
 	Config           config.Config

@@ -33,11 +33,13 @@ type sceneVersion struct {
 	BasedOnVersion int               `json:"based_on_version"`
 	Parents        []int             `json:"parents"`
 	ObservedHour   map[string][3]int `json:"observed_hour"`
+	CommittedHour  map[string][3]int `json:"committed_hour"`
 }
 
 type sceneAttempt struct {
 	Reason     string          `json:"reason"`
 	At         int64           `json:"at"`
+	ElapsedMS  int64           `json:"elapsed_ms"`
 	Model      string          `json:"model"`
 	CallID     string          `json:"call_id"`
 	Automatic  bool            `json:"automatic"`
@@ -61,6 +63,10 @@ type sceneStatus struct {
 	History          []sceneVersion          `json:"history"`
 	Configured       bool                    `json:"configured"`
 	Busy             bool                    `json:"busy"`
+	BusySince        int64                   `json:"busy_since"`
+	TimeoutSeconds   float64                 `json:"timeout_seconds"`
+	CommittedHour    map[string][3]int       `json:"committed_hour"`
+	Service          llm.ReviewServiceStatus `json:"service"`
 	ActiveAgeSeconds int64                   `json:"active_age_seconds"`
 	UsingPrevious    bool                    `json:"using_previous"`
 	CurrentTick      int64                   `json:"current_tick"`
@@ -153,13 +159,19 @@ func (s *Server) sceneDeployment() map[string]int {
 }
 
 func (s *Server) sceneStatus(ctx context.Context, now time.Time) (sceneStatus, error) {
-	out := sceneStatus{Configured: llm.ReviewConfigured(s.Config), Busy: s.sceneBusy.Load(), DailyLimit: reviewLimit, Deployed: s.sceneDeployment(), Pulses: map[string]bizsim.Pulse{}}
+	started := s.sceneBusySince.Load()
+	out := sceneStatus{Configured: llm.ReviewConfigured(s.Config), Busy: started != 0, BusySince: started,
+		TimeoutSeconds: s.Config.ReviewCallTimeout().Seconds(), Service: s.reviewer.service.Status(),
+		DailyLimit: reviewLimit, Deployed: s.sceneDeployment(), Pulses: map[string]bizsim.Pulse{}}
 	err := s.Store.Read(ctx, func(tx *sql.Tx) error {
 		var err error
 		if out.sceneState, err = s.sceneStateTx(ctx, tx); err != nil {
 			return err
 		}
 		if out.History, err = s.sceneHistory(ctx, tx); err != nil {
+			return err
+		}
+		if out.CommittedHour, err = sceneConfirmed(ctx, tx, now); err != nil {
 			return err
 		}
 		out.DailyUsed, err = store.ReviewCallsToday(ctx, tx, now.UTC().Format(time.DateOnly))

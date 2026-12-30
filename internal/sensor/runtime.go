@@ -67,16 +67,18 @@ type Metrics struct {
 }
 
 type heartbeatInput struct {
-	SwarmSlots    *int                        `json:"swarm_slots,omitempty"`
-	Swarm         *swarm.Report               `json:"swarm,omitempty"`
-	SensorID      string                      `json:"sensor_id"`
-	Pending       int                         `json:"pending"`
-	Terminal      *Metrics                    `json:"terminal,omitempty"`
-	Workflow      *model.WorkflowCapabilities `json:"workflow,omitempty"`
-	Queue         *model.QueueUsage           `json:"queue,omitempty"`
-	Traffic       traffic.Snapshot            `json:"listener_traffic,omitempty"`
-	PolicyReceipt *model.PolicyReceipt        `json:"policy_receipt,omitempty"`
-	Protocols     *model.ProtocolHealth       `json:"protocol_health,omitempty"`
+	LedgerScope     string                      `json:"ledger_scope,omitempty"`
+	BusinessCommits *swarm.BusinessCommits      `json:"business_commits,omitempty"`
+	SwarmSlots      *int                        `json:"swarm_slots,omitempty"`
+	Swarm           *swarm.Report               `json:"swarm,omitempty"`
+	SensorID        string                      `json:"sensor_id"`
+	Pending         int                         `json:"pending"`
+	Terminal        *Metrics                    `json:"terminal,omitempty"`
+	Workflow        *model.WorkflowCapabilities `json:"workflow,omitempty"`
+	Queue           *model.QueueUsage           `json:"queue,omitempty"`
+	Traffic         traffic.Snapshot            `json:"listener_traffic,omitempty"`
+	PolicyReceipt   *model.PolicyReceipt        `json:"policy_receipt,omitempty"`
+	Protocols       *model.ProtocolHealth       `json:"protocol_health,omitempty"`
 }
 
 // ScenarioRoute is a declared downstream target. Virtual clients may only
@@ -106,6 +108,8 @@ type Runtime struct {
 	reportTraffic              bool // protected by operation
 	reportPilot                bool // negotiated on the same serialized heartbeat
 	reportSwarmSlots           bool
+	reportBusinessCommits      bool // negotiated on serialized HTTP heartbeats
+	reportLedgerScope          bool
 	reportPolicyReceipt        bool
 	reportReadBatches          bool // negotiated by the current HTTP heartbeat
 	reportProtocols            bool // registered HTTP role only

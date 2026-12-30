@@ -1,25 +1,22 @@
 package control
 
 import (
-	"cmp"
 	"fmt"
-	"slices"
-	"time"
+	"strings"
 
 	"github.com/Coff0xc/sahara/internal/bizsim"
-	"github.com/Coff0xc/sahara/internal/enterprise"
 	"github.com/Coff0xc/sahara/internal/swarm"
 )
 
 // Publish only built-in simulations. The manufacturing workspace hands
 // shipments to the freight workspace, so include both before optional views.
 var swarmAutoCores = map[string][4]string{
-	"commerce":      {"retail-pos-checkouts", "retail-sales-summary", "retail-stock-movement", "retail-pickup-orders"},
+	"commerce":      {"retail-stock-movement", "supply-replenishment", "logistics-manifest-review", "retail-sales-summary"},
 	"manufacturing": {"factory-production-output", "logistics-shipment-batches", "factory-quality-inspections", "logistics-fleet-dispatch"},
-	"logistics":     {"logistics-shipment-batches", "logistics-fleet-dispatch", "logistics-depot-throughput", "logistics-delivery-performance"},
-	"hospitality":   {"hospitality-room-inventory", "hospitality-service-desk", "hospitality-booking-summary", "hospitality-housekeeping"},
-	"support":       {"gov-service-requests", "gov-civic-appointments", "gov-permit-register", "gov-records-archive"},
-	"operations":    {"datacenter-loads", "datacenter-power", "datacenter-airflow", "datacenter-service"},
+	"logistics":     {"supply-allocation", "supply-packing", "supply-dispatch", "supply-stock"},
+	"hospitality":   {"hospitality-room-inventory", "hospitality-linen-inventory", "hospitality-booking-summary", "hospitality-housekeeping"},
+	"support":       {"gov-civic-appointments", "gov-permit-register", "gov-records-archive", "gov-service-requests"},
+	"operations":    {"backup-database", "backup-checks", "backup-copies", "backup-compression"},
 }
 
 func swarmAutoServices(industry string) []string {
@@ -133,142 +130,31 @@ func swarmAutoTopology(cards []swarmCard) ([]swarmAutoLayer, []swarmAutoLink) {
 	link("grafana", "itsm", "service_alert")
 	// The operations handbook and metrics are common to the primary
 	// workload of each supported profile, not to arbitrary catalog items.
-	for _, profile := range []string{"manufacturing", "logistics", "hospitality", "support", "commerce", "operations"} {
-		primary := swarmAutoCores[profile][0]
-		link("wiki", primary, "runbook")
-		link(primary, "metrics", "business_metrics")
+	for _, profile := range swarmAutoGroups {
+		core := swarmAutoCores[profile]
+		link("wiki", core[0], "runbook")
+		link(core[1], "metrics", "business_metrics")
 	}
-	link("factory-production-output", "factory-quality-inspections", "workspace_view")
-	link("factory-production-output", "logistics-shipment-batches", "shipment_handoff")
-	link("logistics-shipment-batches", "logistics-fleet-dispatch", "workspace_view")
-	link("logistics-fleet-dispatch", "logistics-depot-throughput", "freight_volume")
-	link("logistics-depot-throughput", "logistics-delivery-performance", "delivery_metrics")
-	link("hospitality-booking-summary", "hospitality-room-inventory", "workspace_view")
-	link("hospitality-room-inventory", "hospitality-housekeeping", "workspace_view")
-	link("hospitality-service-desk", "hospitality-housekeeping", "room_service")
+	for _, r := range swarmBusinessRoutes() {
+		kind := "business_handoff"
+		if r.To == shipmentTarget {
+			kind = "shipment_handoff"
+		}
+		link(r.From, r.To, kind)
+	}
+	// An alias is a view of the same business record, never a separate
+	// downstream object. Avoid conflating two independent workspaces.
+	for _, layer := range layers {
+		id := layer.Service
+		primary := bizsim.Canonical(id)
+		if id != primary && strings.HasPrefix(endpoint[primary], layer.Node+"/") {
+			link(primary, id, "workspace_view")
+		}
+	}
+	link("retail-stock-movement", "retail-sales-summary", "sales_total")
+	link("supply-stock", "supply-allocation", "available_stock")
 	link("gov-service-requests", "gov-civic-appointments", "appointment")
-	link("gov-civic-appointments", "gov-permit-register", "permit_review")
-	link("gov-permit-register", "gov-records-archive", "archive")
-	link("retail-pos-checkouts", "retail-sales-summary", "sales_total")
-	link("retail-pos-checkouts", "retail-stock-movement", "stock_change")
-	link("retail-stock-movement", "retail-pickup-orders", "pickup_stock")
-	link("datacenter-loads", "datacenter-power", "power_demand")
-	link("datacenter-power", "datacenter-airflow", "cooling")
-	link("datacenter-airflow", "datacenter-service", "maintenance")
+	link("backup-database", "backup-copies", "replication")
+	link("backup-copies", "backup-compression", "compression")
 	return layers, links
-}
-
-type swarmAutoTarget struct {
-	card  swarmCard
-	slots int
-}
-
-// Caller holds the swarm lock. Legacy fallback budgets alone are not
-// sufficient evidence of a live listener.
-func (m *swarmManager) autoCards(nodes []topologyNode, limit int, industry string, now time.Time) ([]swarmCard, string) {
-	prior := m.current.Cards
-	occupied := make(map[string]swarmCard)
-	used := make(map[string]int)
-	live := make(map[string]bool)
-	for _, c := range prior {
-		occupied[c.Node] = c
-		for _, id := range c.Services {
-			used[id]++
-		}
-	}
-	var targets []swarmAutoTarget
-	active, unassigned := 0, 0
-	for _, n := range nodes {
-		if n.Registration != "active" {
-			continue
-		}
-		active++
-		card, assigned := occupied[n.ID]
-		if !assigned {
-			unassigned++
-		}
-		b := m.budgets[n.ID]
-		if !m.declared[n.ID] || b.generation != n.RegistrationVersion || b.slots <= 0 || b.slots > swarm.MaxServices || now.Before(b.at) || now.Sub(b.at) >= topologyPolicyFreshFor || n.DesiredPolicy.Mode == "paused" {
-			continue
-		}
-		if !slices.ContainsFunc(n.Services, func(s topologyService) bool {
-			return s.Name == "http" && s.State == "ready" && s.PolicyStatus == "matched"
-		}) {
-			continue
-		}
-		if assigned {
-			if card.Generation == n.RegistrationVersion && len(card.Services) <= b.slots {
-				for _, id := range card.Services {
-					live[id] = true
-				}
-			}
-			continue
-		}
-		targets = append(targets, swarmAutoTarget{card: swarmCard{Node: n.ID, Generation: n.RegistrationVersion, Language: "auto"}, slots: b.slots})
-	}
-	if active == 0 {
-		return prior, "no_nodes"
-	}
-	if unassigned == 0 {
-		return prior, "already_assigned"
-	}
-	// Prefer larger budgets before applying the site's node cap.
-	slices.SortFunc(targets, func(a, b swarmAutoTarget) int {
-		return cmp.Or(cmp.Compare(b.slots, a.slots), cmp.Compare(a.card.Node, b.card.Node))
-	})
-	targets = targets[:min(len(targets), max(0, min(limit, enterprise.PlanNodeLimit)-len(prior)))]
-	if len(targets) == 0 {
-		return prior, "no_capacity"
-	}
-	services := swarmAutoServices(industry)
-	if !swarm.Valid(services) {
-		return prior, "preflight_failed"
-	}
-	next := 0
-	for _, id := range services {
-		if used[id] > 0 {
-			continue
-		}
-		if len(targets) <= 4 {
-			item, _ := swarm.Lookup(id)
-			next = swarmAutoTier(item) * len(targets) / 4
-		}
-		for j := 0; j < len(targets); j++ {
-			idx := (next + j) % len(targets)
-			t := &targets[idx]
-			if len(t.card.Services) >= t.slots {
-				continue
-			}
-			t.card.Services = append(t.card.Services, id)
-			used[id]++
-			live[id] = true
-			next = (idx + 1) % len(targets)
-			break
-		}
-	}
-	mandatory := 4
-	if industry == "manufacturing" {
-		mandatory++
-	}
-	for _, id := range services[:mandatory] {
-		if used[id] == 0 {
-			return prior, "insufficient_capacity"
-		}
-		if used[id] > 1 || !live[id] {
-			return prior, "preflight_failed"
-		}
-	}
-	cards := slices.Clone(prior)
-	for _, t := range targets {
-		if len(t.card.Services) == 0 {
-			continue
-		}
-		c := t.card
-		c.X, c.Y = 64+len(cards)%4*300, 64+len(cards)/4*220
-		cards = append(cards, c)
-	}
-	if len(cards) == len(prior) {
-		return prior, "already_assigned"
-	}
-	return cards, "ok"
 }

@@ -250,5 +250,7 @@ func (v *Runtime) admitMCPFlow(r *http.Request, peer, key string, flow *model.Si
 	if admission != RecordedAtCenter || reply.Status != http.StatusOK {
 		return errors.New("simulation not admitted")
 	}
+	// Only the subsequent successful ledger write can confirm this event.
+	flow.AdmittedEvent = obs.EventID.String()
 	return nil
 }

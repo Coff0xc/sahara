@@ -1,6 +1,7 @@
 package control
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -10,6 +11,133 @@ import (
 	"github.com/Coff0xc/sahara/internal/bizsim"
 	"github.com/Coff0xc/sahara/internal/swarm"
 )
+
+func TestSwarmAutoScope(t *testing.T) {
+	m := swarmManager{current: swarmPlan{Cards: []swarmCard{}}}
+	var nodes []topologyNode
+	slots := 1
+	for _, id := range []string{"scope-a", "scope-b", "scope-c", "scope-d", "scope-e"} {
+		m.exchangeCapacity(id, 1, nil, &slots)
+		nodes = append(nodes, topologyNode{ID: id, RegistrationVersion: 1, Registration: "active", Services: []topologyService{{Name: "http", State: "ready", PolicyStatus: "matched"}}})
+	}
+	now := time.Now()
+	capacity := &swarmAutoCapacity{}
+	plan := func() ([]swarmCard, string) { return m.autoCards(nodes, 5, "manufacturing", now, 5, capacity) }
+	if _, reason := plan(); reason != "chain_capacity" || capacity.Shortfall != 0 || capacity.Available != 5 {
+		t.Fatal("slot count is not workspace evidence", reason)
+	}
+	// Two synthetic 16-byte stamps. A one-sided observation is insufficient.
+	stamp := func(ids ...byte) string {
+		var raw []byte
+		for _, id := range ids {
+			v := [16]byte{id}
+			raw = append(raw, v[:]...)
+		}
+		return base64.RawURLEncoding.EncodeToString(raw)
+	}
+	m.observeLedgerScope("scope-a", 1, stamp(1), now)
+	m.observeLedgerScope("scope-b", 1, stamp(2, 1), now)
+	if _, reason := plan(); reason != "chain_capacity" {
+		t.Fatal("one-way report accepted")
+	}
+	m.observeLedgerScope("scope-a", 1, stamp(3, 2), now)
+	cards, reason := plan()
+	if reason != "ok" || len(cards) != 5 || !m.autoChainReady(cards, "manufacturing", now) {
+		t.Fatal("mutually confirmed pair unavailable", reason)
+	}
+	for _, target := range capacity.Targets {
+		if target.Planned != 1 || target.Reason != "available" {
+			t.Fatal("incorrect node budget")
+		}
+	}
+	if m.autoChainReady(cards, "manufacturing", now.Add(topologyPolicyFreshFor)) {
+		t.Fatal("expired scope")
+	}
+	m.observeLedgerScope("scope-b", 2, stamp(2, 3), now)
+	if m.autoChainReady(cards, "manufacturing", now) {
+		t.Fatal("old generation reused")
+	}
+}
+
+func TestSwarmAutoTuning(t *testing.T) {
+	f := newControlFixture(t)
+	const path = "/api/v1/swarm"
+	v := registeredRuntime(t, f, "http")
+	v.WorkflowBuild = Version
+	v.SetListening(true)
+	if err := v.Synchronize(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"industry=other", "industry=commerce&industry=support", "service_limit=0", "service_limit=65", "service_limit=-1"} {
+		if r := f.request(t, "GET", path+"?view=auto&"+q, f.admin, nil); r.Code != 422 {
+			t.Fatal("invalid selection", q, r.Code)
+		}
+	}
+	var status struct {
+		Profiles map[string]swarmBusinessProfile `json:"business_profiles"`
+		Routes   []bizsim.LinkedRoute            `json:"business_routes"`
+	}
+	reply := f.request(t, "GET", path, f.admin, nil)
+	if json.Unmarshal(reply.Body.Bytes(), &status) != nil || len(status.Routes) == 0 || len(status.Profiles) != len(bizsim.Resources()) {
+		t.Fatal("incomplete catalog")
+	}
+	for _, route := range status.Routes {
+		if len(status.Profiles[route.From].Steps) == 0 || len(status.Profiles[route.To].Steps) == 0 {
+			t.Fatal("missing route endpoint", route.From, route.To)
+		}
+	}
+	preview := func(query string) swarmAutoResult {
+		t.Helper()
+		resp := f.request(t, "GET", path+"?view=auto&"+query, f.admin, nil)
+		var p swarmAutoResult
+		if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &p) != nil || p.Capacity == nil {
+			t.Fatal("preview unavailable", resp.Code)
+		}
+		return p
+	}
+	p := preview("industry=operations&service_limit=5")
+	if !p.OK || p.Suggested != "manufacturing" || p.Industry != "operations" || p.AddedServices != 5 || p.Capacity.Required != 5 || p.Capacity.Effective != 5 || len(p.Templates) != 6 {
+		t.Fatal("tuned preview", p.Reason)
+	}
+	for _, tpl := range p.Templates {
+		if !tpl.Available || tpl.Minimum != 5 || len(tpl.Chain) < 2 {
+			t.Fatal("missing business pair", tpl.Industry)
+		}
+	}
+	limited := preview("industry=operations&service_limit=3")
+	if limited.OK || limited.Reason != "insufficient_capacity" || limited.Capacity.Shortfall != 2 {
+		t.Fatal("partial plan")
+	}
+	all := preview("industry=operations")
+	explicit := preview("industry=operations&service_limit=64")
+	if !all.OK || !sameSwarm(all.Cards, explicit.Cards) || all.Digest == explicit.Digest {
+		t.Fatal("limit not bound to preview")
+	}
+	put := map[string]any{"confirm": true, "expected": 0, "action": "auto", "industry": "operations", "plan_sha256": p.Digest}
+	send := func(want int) {
+		t.Helper()
+		if r := f.request(t, "PUT", path, f.admin, put); r.Code != want {
+			t.Fatalf("commit got %d want %d", r.Code, want)
+		}
+	}
+	send(409)
+	put["service_limit"] = 5
+	send(200)
+	send(200)
+	put["service_limit"] = 6
+	send(409)
+	restored := &Server{Store: f.server.Store, Config: f.config}
+	if err := restored.loadSwarm(t.Context()); err != nil || restored.swarm.auto == nil || restored.swarm.auto.tuning().ServiceLimit != 5 {
+		t.Fatal("tuning lost", err)
+	}
+	put = map[string]any{"confirm": true, "expected": 1, "action": "auto_rollback", "plan_sha256": p.Digest}
+	send(200)
+	send(200)
+	restored = &Server{Store: f.server.Store, Config: f.config}
+	if err := restored.loadSwarm(t.Context()); err != nil || len(restored.swarm.current.Cards) != 0 {
+		t.Fatal("tuned rollback", err)
+	}
+}
 
 func TestSwarmAutoProfiles(t *testing.T) {
 	now := time.Now()
@@ -30,16 +158,13 @@ func TestSwarmAutoProfiles(t *testing.T) {
 			if swarmAutoTier(item) == 2 && !slices.Contains(core[:], id) {
 				t.Fatalf("unrelated %s in %s", id, group)
 			}
-			if swarmAutoTier(item) == 2 && swarm.SceneGroup(item) != group && !(group == "manufacturing" && item.Group == "logistics") && !(group == "hospitality" && id == "hospitality-service-desk") {
+			if swarmAutoTier(item) == 2 && swarm.SceneGroup(item) != group && !(group == "manufacturing" && item.Group == "logistics") && !(group == "commerce" && (item.Group == "supply" || item.Group == "logistics")) {
 				t.Fatalf("mixed profile %s in %s", id, group)
 			}
 		}
-		slots := 4
-		if group == "manufacturing" {
-			slots++
-		}
+		slots := swarmAutoMinimum
 		m.exchangeCapacity(n.ID, 1, nil, &slots)
-		cards, reason := m.autoCards(nodes, 1, group, time.Now())
+		cards, reason := m.autoCards(nodes, 1, group, time.Now(), 0, &swarmAutoCapacity{})
 		if reason != "ok" || !slices.Equal(cards[0].Services, services[:slots]) {
 			t.Fatalf("minimal %s: %s", group, reason)
 		}
@@ -47,14 +172,14 @@ func TestSwarmAutoProfiles(t *testing.T) {
 		if len(layers) != slots || len(links) < slots-1 {
 			t.Fatalf("disconnected %s", group)
 		}
-		for _, pair := range [][2]string{{"vpn", "wiki"}, {"wiki", core[0]}, {core[0], "metrics"}} {
+		for _, pair := range [][2]string{{"vpn", "wiki"}, {"wiki", core[0]}, {core[0], core[1]}, {core[1], "metrics"}} {
 			if !slices.ContainsFunc(links, func(l swarmAutoLink) bool { return l.From == n.ID+"/"+pair[0] && l.To == n.ID+"/"+pair[1] }) {
 				t.Fatalf("missing dependency %s %v", group, pair)
 			}
 		}
 		slots--
 		m.exchangeCapacity(n.ID, 1, nil, &slots)
-		if _, reason = m.autoCards(nodes, 1, group, time.Now()); reason != "insufficient_capacity" {
+		if _, reason = m.autoCards(nodes, 1, group, time.Now(), 0, &swarmAutoCapacity{}); reason != "insufficient_capacity" {
 			t.Fatal("partial profile", group)
 		}
 	}
@@ -66,12 +191,12 @@ func TestSwarmAutoProfiles(t *testing.T) {
 	if len(links) != 0 {
 		t.Fatal("ambiguous endpoint")
 	}
-	if _, reason := m.autoCards(nodes, 1, "support", now.Add(time.Minute)); reason != "no_capacity" {
+	if _, reason := m.autoCards(nodes, 1, "support", now.Add(time.Minute), 0, &swarmAutoCapacity{}); reason != "no_capacity" {
 		t.Fatal("stale grant")
 	}
 	slots := 24
 	m.exchangeCapacity(n.ID, 2, nil, &slots)
-	if _, reason := m.autoCards(nodes, 1, "support", time.Now()); reason != "no_capacity" {
+	if _, reason := m.autoCards(nodes, 1, "support", time.Now(), 0, &swarmAutoCapacity{}); reason != "no_capacity" {
 		t.Fatal("wrong generation")
 	}
 }
@@ -84,12 +209,12 @@ func TestSwarmAutoPlacement(t *testing.T) {
 		m.exchangeCapacity(id, 1, nil, &slots)
 		nodes = append(nodes, topologyNode{ID: id, RegistrationVersion: 1, Registration: "active", Services: []topologyService{{Name: "http", State: "ready", PolicyStatus: "matched"}}})
 	}
-	cards, reason := m.autoCards(nodes, 5, "commerce", time.Now())
+	cards, reason := m.autoCards(nodes, 5, "commerce", time.Now(), 0, &swarmAutoCapacity{})
 	if reason != "ok" || len(cards) != 5 || !sameSwarm(cards[:1], m.current.Cards) {
 		t.Fatal("existing card changed")
 	}
 	slices.Reverse(nodes)
-	again, _ := m.autoCards(nodes, 5, "commerce", time.Now())
+	again, _ := m.autoCards(nodes, 5, "commerce", time.Now(), 0, &swarmAutoCapacity{})
 	if !sameSwarm(cards, again) {
 		t.Fatal("unstable order")
 	}
@@ -108,13 +233,13 @@ func TestSwarmAutoPlacement(t *testing.T) {
 	nodes[2].Services[0].PolicyStatus = "mismatched"
 	nodes[3].Registration = "revoked"
 	nodes[4].Services[0].State = "stale"
-	if _, reason = m.autoCards(nodes, 5, "commerce", time.Now()); reason != "no_capacity" {
+	if _, reason = m.autoCards(nodes, 5, "commerce", time.Now(), 0, &swarmAutoCapacity{}); reason != "no_capacity" {
 		t.Fatal("unavailable target")
 	}
 	m.current.Cards[0].Services = []string{"vpn"}
 	nodes[0].DesiredPolicy.Mode = "paused"
 	nodes[1].DesiredPolicy.Mode = "observe"
-	if _, reason = m.autoCards(nodes, 5, "commerce", time.Now()); reason != "preflight_failed" {
+	if _, reason = m.autoCards(nodes, 5, "commerce", time.Now(), 0, &swarmAutoCapacity{}); reason != "preflight_failed" {
 		t.Fatal("paused dependency")
 	}
 }
@@ -169,8 +294,8 @@ func TestSwarmAutoRelease(t *testing.T) {
 	v.Config.SwarmSlots = 4
 	sync()
 	call(put, 409)
-	if small := call(nil, 200); !small.OK || small.Industry != "logistics" || small.AddedServices != 4 {
-		t.Fatal("compact profile")
+	if small := call(nil, 200); small.OK || small.Reason != "insufficient_capacity" || small.Capacity == nil || small.Capacity.Shortfall != 1 {
+		t.Fatal("incomplete business chain accepted")
 	}
 	v.Config.SwarmSlots = 24
 	sync()
@@ -196,7 +321,7 @@ func TestSwarmAutoRelease(t *testing.T) {
 		t.Fatal("reload", err)
 	}
 	retry := &swarmAutoRequest{swarmChange: swarmChange{Action: "auto", Expected: 0, Confirm: true}, Digest: p.Digest}
-	if result, err := restored.runSwarmAuto(ctx, retry); err != nil || !result.Replayed || result.Revision != 1 {
+	if result, err := restored.runSwarmAuto(ctx, retry, swarmAutoOptions{}); err != nil || !result.Replayed || result.Revision != 1 {
 		t.Fatal("replay after restart", err)
 	}
 	put["action"], put["expected"] = "auto_rollback", 1

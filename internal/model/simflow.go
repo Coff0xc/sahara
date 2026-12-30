@@ -14,16 +14,19 @@ import (
 // SimFlow is the sensor's pre-commit projection or an earlier receipt. Neither
 // proves delivery or final ledger state. Never include order or workspace IDs.
 type SimFlow struct {
-	Entry        string `json:"entry"`
-	Kind         string `json:"kind,omitempty"`
-	Group        string `json:"group,omitempty"`
-	SelfLanguage string `json:"self_language,omitempty"`
-	SelfTime     string `json:"self_time,omitempty"`
-	ReceiptState string `json:"receipt_state,omitempty"`
-	Action       string `json:"action"`
-	Code         string `json:"code"`
-	Status       int    `json:"status"`
-	Replayed     bool   `json:"replayed"`
+	// Local handoff from evidence admission to post-commit confirmation.
+	// Never part of the observation, retained projection or digest.
+	AdmittedEvent string `json:"-"`
+	Entry         string `json:"entry"`
+	Kind          string `json:"kind,omitempty"`
+	Group         string `json:"group,omitempty"`
+	SelfLanguage  string `json:"self_language,omitempty"`
+	SelfTime      string `json:"self_time,omitempty"`
+	ReceiptState  string `json:"receipt_state,omitempty"`
+	Action        string `json:"action"`
+	Code          string `json:"code"`
+	Status        int    `json:"status"`
+	Replayed      bool   `json:"replayed"`
 }
 
 // Only a returned order can identify the business type. Never infer it from
@@ -69,7 +72,13 @@ func NewBusinessResult(action string, r bizsim.Result) *SimFlow {
 		code = "invalid_command"
 	case 409:
 		switch code {
-		case "request_conflict", "revision_conflict", "state_conflict":
+		case "request_conflict", "revision_conflict":
+		case "state_conflict":
+			// A recipe can reject a new object due to a conflict with
+			// other records, before this object has a state of its own.
+			if action == "create" {
+				code = "rule_conflict"
+			}
 		default:
 			code = "rule_conflict"
 		}

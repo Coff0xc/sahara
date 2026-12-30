@@ -40,6 +40,7 @@ type fulfillmentSession struct {
 
 type fulfillmentVisit struct {
 	*fulfillmentSession
+	generation         int
 	key, token, action string
 	resource           string // set only for registered industry routes
 }
@@ -82,7 +83,7 @@ func (v *Runtime) beginFulfillment(w http.ResponseWriter, r *http.Request, gener
 			namespace, v.Config.EnterpriseSite, v.Config.SensorID, strings.ToLower(origin), token,
 		}, "\x00"), 64)
 	}
-	f := fulfillmentVisit{resource: resource}
+	f := fulfillmentVisit{resource: resource, generation: generation}
 	if cookies := r.CookiesNamed(cookie); len(cookies) == 1 {
 		f.key = scope(cookies[0].Value)
 	}
@@ -204,7 +205,8 @@ func (v *Runtime) applyFulfillment(r *http.Request, peer string, signals []model
 func (v *Runtime) admitHTTPFlow(r *http.Request, peer string, signals []model.Signal, f *fulfillmentVisit, flow *model.SimFlow) error {
 	peerRef := privacy.Digest(v.Config.PrivacyKey, peer, 24)
 	active := func() bool {
-		if r.Context().Err() != nil || v.Paused() || v.BlockedRef(peerRef) {
+		if r.Context().Err() != nil || v.Paused() || v.BlockedRef(peerRef) ||
+			f.resource != "" && v.purchaseScenario(f.resource) != nil {
 			return false
 		}
 		v.swarm.mu.Lock()
@@ -230,6 +232,7 @@ func (v *Runtime) admitHTTPFlow(r *http.Request, peer string, signals []model.Si
 	if err != nil || status != RecordedAtCenter || reply.Status != http.StatusOK || !active() {
 		return errors.New("fulfillment admission failed")
 	}
+	flow.AdmittedEvent = obs.EventID.String()
 	return nil
 }
 

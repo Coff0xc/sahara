@@ -15,10 +15,11 @@ import (
 // Both callers use the same gate, reservation ledger and transaction path.
 // No network operation runs inside a store transaction or a release lock.
 func (s *Server) generateScene(ctx context.Context, revision int, requestID string, due int64, now time.Time) (string, error) {
-	if !s.sceneBusy.CompareAndSwap(false, true) {
+	started := time.Now()
+	if !s.sceneBusySince.CompareAndSwap(0, started.Unix()) {
 		return "busy", nil
 	}
-	defer s.sceneBusy.Store(false)
+	defer s.sceneBusySince.Store(0)
 	base, err := s.readSceneState(ctx)
 	if err != nil {
 		return "", err
@@ -34,14 +35,23 @@ func (s *Server) generateScene(ctx context.Context, revision int, requestID stri
 	}
 	ctx = store.WithSceneRequest(ctx, owner, requestID)
 	var proposal llm.SceneProposal
-	var observed map[string][3]int
+	var observed, committed map[string][3]int
 	reason := "model_unconfigured"
 	if llm.ReviewConfigured(s.Config) {
-		observed, err = s.sceneActivity(ctx, now)
+		// Read both windows from the same tenant transaction and release it
+		// before making the externally budgeted request.
+		err = s.Store.Read(ctx, func(tx *sql.Tx) error {
+			var e error
+			if observed, e = sceneActivity(ctx, tx, now); e != nil {
+				return e
+			}
+			committed, e = sceneConfirmed(ctx, tx, now)
+			return e
+		})
 		if err != nil {
 			return "", err
 		}
-		feedback := llm.SceneFeedback{Deployed: s.sceneDeployment(), Active: base.Active, Observed: observed}
+		feedback := llm.SceneFeedback{Deployed: s.sceneDeployment(), Active: base.Active, Observed: observed, Committed: committed}
 		proposal, reason = llm.GenerateScene(ctx, s.reviewModelConfig(0, 0, s.Config.ReviewCallTimeout()), revision+1, now, feedback)
 	}
 	// Never report a duplicate as another model failure on the dashboard.
@@ -59,9 +69,10 @@ func (s *Server) generateScene(ctx context.Context, revision int, requestID stri
 			return errSceneConflict
 		}
 		st.LastAttempt = sceneAttempt{Reason: reason, At: now.Unix(), Model: proposal.Model, CallID: proposal.CallID, Automatic: automatic, Reserved: proposal.Reserved, UsageState: proposal.UsageState, Usage: proposal.Usage, Price: proposal.Price}
+		st.LastAttempt.ElapsedMS = time.Since(started).Milliseconds()
 		change := "generation_failed"
 		if reason == "" {
-			plan := sceneVersion{Scene: proposal.Scene, GeneratedAt: now.Unix(), Model: proposal.Model, CallID: proposal.CallID, Automatic: automatic, ObservedHour: observed}
+			plan := sceneVersion{Scene: proposal.Scene, GeneratedAt: now.Unix(), Model: proposal.Model, CallID: proposal.CallID, Automatic: automatic, ObservedHour: observed, CommittedHour: committed}
 			if base.Active != nil {
 				plan.BasedOnVersion = base.Active.Version
 			}

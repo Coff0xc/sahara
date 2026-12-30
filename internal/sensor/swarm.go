@@ -19,6 +19,7 @@ import (
 )
 
 type swarmRuntime struct {
+	commits         businessCommitQueue
 	scene           businessClock
 	reportReads     bool
 	durableReads    bool
@@ -172,7 +173,9 @@ func (v *Runtime) serveSwarm(w http.ResponseWriter, r *http.Request, clean, peer
 		}
 		return false
 	}
-	business := bizsim.Registered(item.ID)
+	// A configured purchase scenario owns its route even when the
+	// publication does not require every node to have that binding.
+	business := bizsim.Registered(item.ID) && v.purchaseScenario(item.ID) == nil
 	interactive := rev > 0 && v.Config.EvidenceKey != "" && (business || fulfillmentPath(clean) && item.Group == "fulfillment") &&
 		r.URL.EscapedPath() == item.Path && !required && !artifact
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && !(interactive && r.Method == http.MethodPost) {
@@ -330,6 +333,9 @@ func (v *Runtime) serveSwarm(w http.ResponseWriter, r *http.Request, clean, peer
 				sendBusinessReply(w, reply, err)
 			}
 			return true
+		}
+		if visit.action == "list" {
+			reply.Routes = v.industryRoutes(item.ID)
 		}
 		encoded, _ := json.Marshal(reply)
 		body = string(encoded)

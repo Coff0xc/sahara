@@ -54,10 +54,13 @@ func (s *SimFlowSession) ApplyBusinessAtChecked(scope string, scene bizsim.Scene
 
 type businessReply struct {
 	bizsim.Result
-	Enabled bool   `json:"workspace_enabled"`
-	Shared  bool   `json:"workspace_shared"`
-	Version string `json:"workspace_version"`
-	Resume  string `json:"resume_code,omitempty"`
+	Recipe  *bizsim.Recipe        `json:"recipe,omitempty"`
+	Routes  []industryRoute       `json:"routes,omitempty"`
+	Health  *simflow.LedgerHealth `json:"workspace_health,omitempty"`
+	Enabled bool                  `json:"workspace_enabled"`
+	Shared  bool                  `json:"workspace_shared"`
+	Version string                `json:"workspace_version"`
+	Resume  string                `json:"resume_code,omitempty"`
 }
 
 type businessHTTPCommand struct {
@@ -88,11 +91,13 @@ func (v *Runtime) applyBusiness(r *http.Request, peer string, signals []model.Si
 		return reply, nil
 	}
 	scene, at := v.businessClock()
+	var admitted *model.SimFlow
 	accept := func(result bizsim.Result) error {
 		if result.Status >= 500 {
 			return simflow.ErrLedgerUnavailable
 		}
-		if err := v.admitHTTPFlow(r, peer, signals, f, businessWithEnvironment(cmd, result)); err != nil {
+		admitted = businessWithEnvironment(cmd, result)
+		if err := v.admitHTTPFlow(r, peer, signals, f, admitted); err != nil {
 			return err
 		}
 		current, _ := v.businessClock()
@@ -104,6 +109,17 @@ func (v *Runtime) applyBusiness(r *http.Request, peer string, signals []model.Si
 	result, err := f.book.ApplyBusinessAtChecked(f.key, scene, at, cmd.Command, accept)
 	if err != nil {
 		return businessReply{}, err
+	}
+	// The callback can succeed before a competing ledger update wins.
+	// Only the completed transaction can confirm its admitted event.
+	if result.Record != nil && r.Method == http.MethodPost {
+		v.confirmBusiness(admitted, f.generation)
+	}
+	if cmd.Action == "list" && result.Status == http.StatusOK {
+		reply.Health = v.simFlow.Health()
+		if recipe, ok := bizsim.Profile(f.resource); ok {
+			reply.Recipe = &recipe
+		}
 	}
 	reply.Result = result
 	reply.Enabled, reply.Shared, reply.Version = v.SimFlowEnabled(), f.book.Shared(), f.version
@@ -201,6 +217,20 @@ func decodeBusinessCommand(fields map[string]json.RawMessage, resource string) (
 				return businessHTTPCommand{}, false
 			}
 			cmd.Fields[k] = *v
+		}
+	}
+	// Match only the declared input shape. The transactional reducer
+	// determines which transition is allowed for the current record.
+	if recipe, ok := bizsim.Profile(resource); ok {
+		matched := false
+		for _, step := range recipe.Steps {
+			if step.Action == cmd.Action && (fields["quantity"] != nil) == (step.Max > 0) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return businessHTTPCommand{}, false
 		}
 	}
 	if cmd.Action == "create" {

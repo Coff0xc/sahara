@@ -27,17 +27,19 @@ import (
 )
 
 type heartbeatInput struct {
-	SwarmSlots    *int                        `json:"swarm_slots,omitempty"`
-	Swarm         *swarm.Report               `json:"swarm,omitempty"`
-	SensorID      string                      `json:"sensor_id"`
-	Pending       int                         `json:"pending"`
-	Terminal      *TerminalMetrics            `json:"terminal"`
-	Workflow      *model.WorkflowCapabilities `json:"workflow"`
-	Queue         *model.QueueUsage           `json:"queue,omitempty"`
-	Traffic       traffic.Snapshot            `json:"listener_traffic,omitempty"`
-	PolicyReceipt *model.PolicyReceipt        `json:"policy_receipt,omitempty"`
-	Protocols     json.RawMessage             `json:"protocol_health,omitempty"`
-	AgentDead     *delivery.AgentDeadSummary  `json:"agent_dead,omitempty"`
+	LedgerScope     string                      `json:"ledger_scope,omitempty"`
+	BusinessCommits *swarm.BusinessCommits      `json:"business_commits,omitempty"`
+	SwarmSlots      *int                        `json:"swarm_slots,omitempty"`
+	Swarm           *swarm.Report               `json:"swarm,omitempty"`
+	SensorID        string                      `json:"sensor_id"`
+	Pending         int                         `json:"pending"`
+	Terminal        *TerminalMetrics            `json:"terminal"`
+	Workflow        *model.WorkflowCapabilities `json:"workflow"`
+	Queue           *model.QueueUsage           `json:"queue,omitempty"`
+	Traffic         traffic.Snapshot            `json:"listener_traffic,omitempty"`
+	PolicyReceipt   *model.PolicyReceipt        `json:"policy_receipt,omitempty"`
+	Protocols       json.RawMessage             `json:"protocol_health,omitempty"`
+	AgentDead       *delivery.AgentDeadSummary  `json:"agent_dead,omitempty"`
 }
 
 func (value *Server) interact(writer http.ResponseWriter, request *http.Request) {
@@ -275,6 +277,14 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	role := strings.TrimPrefix(input.SensorID, identity.ID+"-")
+	if input.LedgerScope != "" && (!registered || role != "http" || !validLedgerScope(input.LedgerScope)) {
+		api.Error(writer, http.StatusUnprocessableEntity, "invalid_ledger_scope")
+		return
+	}
+	if b := input.BusinessCommits; b != nil && (!registered || role != "http" || b.Generation != identity.Version || !b.Valid()) {
+		api.Error(writer, http.StatusUnprocessableEntity, "invalid_business_commits")
+		return
+	}
 	if input.Queue != nil && input.Queue.Admission != nil {
 		a := input.Queue.Admission
 		if !value.Config.PilotCounters || (role != "http" && role != "ssh") || a.TrackedSinceUS <= 0 || a.TrackedSinceUS > time.Now().Add(2*time.Minute).UnixMicro() || a.CapacityRefusals == nil || *a.CapacityRefusals < 0 || *a.CapacityRefusals > 1<<52 {
@@ -351,6 +361,19 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 			ack["protocol_health_version"] = 1
 			ack["local_models_version"] = 1
 			ack["swarm_slots_version"] = 1
+			ack["ledger_scope_version"] = 1
+			ack["business_commits_version"] = 1
+			if b := input.BusinessCommits; b != nil {
+				// Keep policy delivery live on receipt-store errors. The probe
+				// retries its bounded batch until it gets an explicit ack.
+				err := value.Store.ConfirmSceneCommits(request.Context(), value.Config.EnterpriseSite, identity.ID, identity.EvidenceKey, *b)
+				if err == nil {
+					ack["business_commits_ack"] = true
+				} else {
+					value.storageFailures.Add(1)
+				}
+			}
+			value.swarm.observeLedgerScope(identity.ID, identity.Version, input.LedgerScope, time.Now())
 			program := value.swarm.exchangeCapacity(identity.ID, identity.Version, input.Swarm, input.SwarmSlots)
 			// The authenticated assignment remains authoritative. No scene may
 			// publish a route, address an unassigned node or substitute a preview.

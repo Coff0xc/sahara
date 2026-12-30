@@ -9,7 +9,36 @@ import (
 	"github.com/Coff0xc/sahara/internal/bizsim"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/simflow"
+	"github.com/Coff0xc/sahara/internal/swarm"
 )
+
+type mcpBusinessRoute struct {
+	industryRoute
+	Resource string `json:"resource"`
+}
+
+// From and To identify the stored facts. Only Resource is an MCP argument.
+// The HTTP route resolver prefers a published canonical endpoint and then
+// the first published alias. Verify its exact path against the MCP grant.
+func (p mcpPublication) routes(resource string, routes []industryRoute) []mcpBusinessRoute {
+	var result []mcpBusinessRoute
+	for _, route := range routes {
+		other := route.To
+		if other == bizsim.Canonical(resource) {
+			other = route.From
+		}
+		for _, id := range p.resources {
+			if bizsim.Canonical(id) != other {
+				continue
+			}
+			if service, ok := swarm.Lookup(id); ok && service.Path == route.Path {
+				result = append(result, mcpBusinessRoute{industryRoute: route, Resource: id})
+				break
+			}
+		}
+	}
+	return result
+}
 
 func (p mcpPublication) command(params callParams) (businessHTTPCommand, bool) {
 	args := params.Arguments
@@ -17,21 +46,23 @@ func (p mcpPublication) command(params callParams) (businessHTTPCommand, bool) {
 	if len(p.resources) == 0 || params.Meta[mcpResumeCode] != nil {
 		return cmd, false
 	}
-	if params.Name == "business_catalog" {
+	if params.Name == "business_catalog" && len(args) == 0 {
 		cmd.Action = "list"
-		return cmd, len(args) == 0
+		return cmd, true
 	}
 	if json.Unmarshal(args["resource"], &cmd.Resource) != nil || !slices.Contains(p.resources, cmd.Resource) {
 		return cmd, false
 	}
 	switch params.Name {
+	case "business_catalog":
+		cmd.Action = "list"
+		return cmd, len(args) == 1
 	case "business_list", "business_history":
 		cmd.Action = params.Name[len("business_"):]
 		return cmd, len(args) == 1
 	case "business_change":
 		change, ok := decodeBusinessCommand(args, cmd.Resource)
-		rule, allowed := mcpBusinessRules[mcpWorkflow(cmd.Resource)][change.Action]
-		return change, ok && allowed && rule.valid(change.Command, args["quantity"] != nil)
+		return change, ok && validMCPChange(change.Command, args["quantity"] != nil)
 	}
 	return cmd, false
 }
@@ -52,7 +83,8 @@ func (v *Runtime) callMCPBusiness(w http.ResponseWriter, r *http.Request, peer, 
 
 	// Do not hold a session lock while writing a response. In particular,
 	// a slow client must not block workspace changes in another request.
-	reply, err := v.runMCPBusiness(r, peer, peerRef, key, session, p, cmd)
+	catalog := params.Name == "business_catalog"
+	reply, err := v.runMCPBusiness(r, peer, peerRef, key, session, p, cmd, catalog)
 	if errors.Is(err, simflow.ErrLedgerConflict) {
 		reply.Result = bizsim.Result{Status: 409, Code: "ledger_conflict", Simulated: true}
 	} else if err != nil {
@@ -60,10 +92,15 @@ func (v *Runtime) callMCPBusiness(w http.ResponseWriter, r *http.Request, peer, 
 		return
 	}
 	var result any = reply
-	if params.Name == "business_catalog" {
-		result = p.catalog()
+	if catalog {
+		result = p.catalog(cmd.Resource)
 	} else if reply.Version == "" {
 		result = reply.Result
+	} else if len(reply.Routes) > 0 {
+		result = struct {
+			businessReply
+			Routes []mcpBusinessRoute `json:"routes,omitempty"`
+		}{reply, p.routes(cmd.Resource, reply.Routes)}
 	}
 	data, _ := json.Marshal(result)
 	writeRPC(w, http.StatusOK, rpcResult{JSONRPC: "2.0", ID: id, Result: map[string]any{
@@ -72,7 +109,7 @@ func (v *Runtime) callMCPBusiness(w http.ResponseWriter, r *http.Request, peer, 
 	}})
 }
 
-func (v *Runtime) runMCPBusiness(r *http.Request, peer, peerRef, key string, session *fulfillmentSession, p mcpPublication, cmd businessHTTPCommand) (businessReply, error) {
+func (v *Runtime) runMCPBusiness(r *http.Request, peer, peerRef, key string, session *fulfillmentSession, p mcpPublication, cmd businessHTTPCommand, catalog bool) (businessReply, error) {
 	session.mu.Lock()
 	defer session.mu.Unlock()
 	scene, at := v.businessClock()
@@ -96,6 +133,7 @@ func (v *Runtime) runMCPBusiness(r *http.Request, peer, peerRef, key string, ses
 	if cmd.version != "" && cmd.version != session.version {
 		return businessReply{Result: bizsim.Result{Status: 409, Code: "workspace_changed", Simulated: true}}, nil
 	}
+	var admitted *model.SimFlow
 	accept := func(result bizsim.Result) error {
 		if result.Status >= 500 || !active() {
 			return simflow.ErrLedgerUnavailable
@@ -108,9 +146,10 @@ func (v *Runtime) runMCPBusiness(r *http.Request, peer, peerRef, key string, ses
 		if !active() {
 			return simflow.ErrLedgerUnavailable
 		}
+		admitted = flow
 		return nil
 	}
-	if cmd.Resource == "" {
+	if catalog {
 		list := bizsim.Result{Status: 200, Code: "ok", Simulated: true}
 		return businessReply{Result: list}, accept(list)
 	}
@@ -118,5 +157,19 @@ func (v *Runtime) runMCPBusiness(r *http.Request, peer, peerRef, key string, ses
 	if err != nil {
 		return businessReply{}, err
 	}
-	return businessReply{Result: result, Enabled: v.SimFlowEnabled(), Shared: session.book.Shared(), Version: session.version}, nil
+	if result.Status == http.StatusOK && result.Record != nil && !result.Replayed && admitted != nil {
+		v.confirmBusiness(admitted, p.generation)
+	}
+	reply := businessReply{Result: result, Enabled: v.SimFlowEnabled(), Shared: session.book.Shared(), Version: session.version}
+	if result.Status == http.StatusOK && cmd.Action == "list" {
+		reply.Health = v.simFlow.Health()
+		if recipe, ok := bizsim.Profile(cmd.Resource); ok {
+			reply.Recipe = &recipe
+		}
+		reply.Routes = v.industryRoutes(cmd.Resource)
+		if !active() {
+			return businessReply{}, simflow.ErrLedgerUnavailable
+		}
+	}
+	return reply, nil
 }
