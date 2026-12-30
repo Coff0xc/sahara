@@ -1,6 +1,25 @@
 # 组织目录与 Sahara 授权的离线复核
 
-当企业目录停用一个账号或账号到期时，Sahara 中的本地组织授权可能仍然有效。`directory-review` 帮助维护人找出这类差异。**本命令只读，不会据此认定人员离职、停用账号、发放权限或结束会话。** 它不查询 AD 或 LDAP，不下载目录，不调用身份平台，也不处理目录密码。当前交付范围是授权清单复核，尚无实时 LDAP 连接器或持续同步。
+当企业目录的应用授权状态变化或账号到期时，Sahara 中的本地组织授权可能仍然有效。`directory-review` 帮助维护人找出这类差异。**本命令只读，差异由负责人另行批准和处理。** 支持原有停机离线最小清单复核，以及独立签收的单一明确主体 LDAPS 核对。没有目录全量同步、LDAP 用户登录或自动撤权。
+
+## 单主体 LDAPS 核对
+
+此模式沿用站点停机、独立HTTPS中心、私有配置、现有OIDC主体及本地授权历史检查。目录负责人从已批准的对应关系创建私有 `.ldap-map.json`，完整指定 `format=sahara-ldap-review-plan-v1`、`site`、`issuer`、`client_id`、`operator_id`、发行时本地授权 `revision` 与 `role`、实际 OIDC `sub`、`ldaps_endpoint`（唯一指定的 LDAPS 主机及端口）、独立可信CA文件的 `ca_sha256`、只读服务 `service_dn`、目标 `entry_dn` 与 `entry_uuid`、固定角色 `group_dn` 与 `group_entry_uuid`、`status_contract=application-employeeType-active-disabled-v1` 和 UTC 整秒的 `valid_from` / `valid_until`。方案有效期最长24小时。当前本地 OIDC 身份、角色、授权修订必须对应核准方案，任何缺件、修订变化或状态不明都在接入目录前拒绝。
+
+目录负责人独立签收方案原始字节的 SHA-256。签收格式 `sahara-ldap-review-receipt-v1` 有 `format`、`site`、`plan_sha256`、`approved_at`、`signature`，Ed25519 签名输入是 UTF-8 前缀 `sahara:ldap-review-receipt:v1`、NUL 字节和前四字段按键排序的紧凑 JSON。公钥和方案摘要仍由独立渠道固定。证书信任仅使用方案摘要所固定的专用 CA PEM，主机名/IP及证书链均须通过TLS验证。只读服务口令通过另一私有普通文件提供，使用文件的完整值，禁止附加行结束符。所有输入位于站点状态目录之外，并在复核前后验证文件及本地状态未变。
+
+示例命令（路径和独立核准的摘要、公钥均由负责人提供）
+
+```sh
+sahara directory-review --state-dir /private/site --ldap-map /private/approved/subject.ldap-map.json \
+  --sha256 "$APPROVED_PLAN_SHA256" --receipt /private/approved/subject.receipt.json \
+  --receipt-key "$APPROVED_RECEIPT_KEY" --ldap-ca /private/approved/ldap-ca.pem \
+  --ldap-bind-secret /private/approved/service.key --json
+```
+
+方案只能核对一个确定的目录主体。经服务认证后按固定对象读取 `entryUUID` 和 `employeeType`，校验稳定标识，再对固定角色组的 `entryUUID` 和 `member` 做比较。目录负责人签署的 `employeeType` 值 `active` / `disabled` 表示此应用的目录授权声明，无法辨明的值保持未知。映射不代表通用 LDAP 或 AD 账号是否启用、账号到期、用户口令是否可登录。报告区分签收、本地授权、TLS、服务认证、对象稳定身份、目录声明、角色组身份和成员关系，范围固定为 `one_approved_subject`，不输出主体、DN、UUID、凭据、地址或全目录计数。目录无权读取、身份漂移、缺组或连接错误时保留未知。目录声明停用或固定角色组比较不匹配时必须另行复核。目录主张与现有本地账户权限保持各自独立，任何本地停用均需原管理审批流程，由现有 OIDC 本地授权再次核对。
+
+CI 的 `directory-ldaps` 作业使用独立临时的回环 OpenLDAP、合成主体、只读服务身份、独立证书和真实目录生成的稳定 UUID。它验证真实 LDAPS、固定对象读取及 Compare，并核对签收时效、TLS失败、服务密码错误、稳定标识不符、缺组、无权限读取及既有本地批准撤权状态。正式环境的 AD 特有属性、用户直登及现场部署仍需独立验收。
 
 适用范围为已登记 [OIDC 组织操作员](operator-sso.zh-CN.md)的独立 HTTPS 控制中心。可以在启用强制组织登录之前或之后使用。只检查本站当前有效的组织授权，本地口令账号、服务账号、节点身份及身份平台上未授予本应用的人员不在范围内。目录状态不等于实际在职状态。
 

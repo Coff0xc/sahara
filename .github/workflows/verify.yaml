@@ -4,6 +4,52 @@ permissions:
   contents: read
 
 jobs:
+  directory-ldaps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install disposable directory test tools without system service
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          logs="$RUNNER_TEMP/sahara-ldaps-contract"
+          mkdir -- "$logs"
+          {
+            sudo systemctl mask --runtime slapd.service
+            if systemctl is-active --quiet slapd.service; then sudo systemctl stop slapd.service; fi
+            printf '%s\n' 'slapd slapd/no_configuration boolean true' | sudo debconf-set-selections
+            sudo apt-get update
+            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends slapd ldap-utils
+            if systemctl is-active --quiet slapd.service; then exit 1; fi
+          } 2>&1 | tee "$logs/install.log"
+      - name: Verify signed one-subject authorization with real loopback LDAPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          logs="$RUNNER_TEMP/sahara-ldaps-contract"
+          test -d "$logs"
+          printf 'source_revision=%s\nworkflow_revision=%s\n' "$(git rev-parse HEAD)" "$GITHUB_SHA" | tee "$logs/runtime.txt"
+          status=0
+          bash scripts/test-directory-ldap.sh 2>&1 | tee "$logs/contract.log" || status=$?
+          printf 'exit=%s\n' "$status" | tee "$logs/contract-status.txt"
+          (cd "$logs" && sha256sum install.log contract.log contract-status.txt runtime.txt > SHA256SUMS)
+          exit "$status"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: directory-ldaps-contract
+          path: ${{ runner.temp }}/sahara-ldaps-contract/
+          if-no-files-found: error
+
   regional-postgres:
     runs-on: ubuntu-24.04
     timeout-minutes: 35

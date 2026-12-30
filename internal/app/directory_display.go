@@ -8,6 +8,21 @@ import (
 	"github.com/Coff0xc/sahara/internal/directoryreview"
 )
 
+func displayLDAPReview(w io.Writer, r directoryreview.LDAPReport) error {
+	var b strings.Builder
+	status := map[string]string{"matched": "所签单一主体的应用声明和固定组匹配", "review_required": "所签主体存在差异，需要负责人复核", "unknown": "无法确认所签主体"}
+	fmt.Fprintln(&b, "组织账号 LDAPS 复核 ·", status[r.Status])
+	fmt.Fprintln(&b, "本次限独立签收的一个主体；没有目录总数或完整覆盖结论，不修改目录或本地授权。")
+	fmt.Fprintf(&b, "映射签认：%t；本地身份授权对应：%t；TLS 验证：%t；目录服务认证：%t。\n", r.MappingVerified, r.LocalBindingMatched, r.TLSVerified, r.ServiceAuthenticated)
+	fmt.Fprintf(&b, "本地授权：%s；目录对象：%s；目录应用授权声明：%s；固定组身份：%s；固定组成员关系：%s。\n", r.LocalGrantStatus, r.ObjectIdentity, r.DeclaredState, r.GroupIdentity, r.Membership)
+	fmt.Fprintln(&b, "目录应用声明不能证明 LDAP/AD 登录是否被禁用。本次未核验用户 LDAP 登录或目录账号到期。")
+	if r.Reason != "" {
+		fmt.Fprintln(&b, "复核状态：", r.Reason)
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
 func displayDirectoryReview(w io.Writer, r directoryreview.Report, local bool) error {
 	var b strings.Builder
 	status := map[string]string{"matched": "已核范围一致", "review_required": "检测到停用或到期，需要复核", "unknown": "无法确认全部对应关系"}

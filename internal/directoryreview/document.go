@@ -1,5 +1,6 @@
-// Package directoryreview compares a bounded, application-scoped directory
-// export to existing local OIDC grants. It has no directory client or writer.
+// Package directoryreview compares an application-scoped directory export or
+// independently approved fixed LDAP subject to existing local OIDC grants.
+// Directory and local authorization records remain read-only.
 package directoryreview
 
 import (

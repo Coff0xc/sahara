@@ -25,7 +25,8 @@ import (
 	"golang.org/x/term"
 )
 
-const directoryUsage = "sahara directory-review --state-dir ABS_DIR --input ABS.directory.json --sha256 HEX [--receipt ABS.receipt.json --receipt-key HEX] [--max-age 24h] [--json] [--local-details]"
+const directoryUsage = "sahara directory-review --state-dir ABS_DIR --input ABS.directory.json --sha256 HEX [--receipt ABS.receipt.json --receipt-key HEX] [--max-age 24h] [--json] [--local-details]" +
+	"\n  sahara directory-review --state-dir ABS_DIR --ldap-map ABS.ldap-map.json --sha256 HEX --receipt ABS.receipt.json --receipt-key HEX --ldap-ca ABS_CA --ldap-bind-secret ABS_SECRET [--max-age 24h] [--json]"
 
 var (
 	errDirectoryArgs    = errors.New(directoryUsage)
@@ -34,10 +35,16 @@ var (
 )
 
 type directoryOptions struct {
-	state, input, pin   string
-	receipt, receiptKey string
-	maxAge              time.Duration
-	json, local         bool
+	state, input, pin           string
+	receipt, receiptKey         string
+	ldapMap, ldapCA, ldapSecret string
+	maxAge                      time.Duration
+	json, local                 bool
+}
+
+type directoryReadout struct {
+	offline directoryreview.Report
+	live    directoryreview.LDAPReport
 }
 
 func runDirectoryReview(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -45,7 +52,8 @@ func runDirectoryReview(ctx context.Context, args []string, stdout, stderr io.Wr
 	o.maxAge = 24 * time.Hour
 	fs := flag.NewFlagSet("directory-review", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	for name, ref := range map[string]*string{"state-dir": &o.state, "input": &o.input, "sha256": &o.pin, "receipt": &o.receipt, "receipt-key": &o.receiptKey} {
+	for name, ref := range map[string]*string{"state-dir": &o.state, "input": &o.input, "sha256": &o.pin, "receipt": &o.receipt, "receipt-key": &o.receiptKey,
+		"ldap-map": &o.ldapMap, "ldap-ca": &o.ldapCA, "ldap-bind-secret": &o.ldapSecret} {
 		fs.Func(name, "", func(v string) error {
 			if *ref != "" || v == "" || v != strings.TrimSpace(v) {
 				return errDirectoryArgs
@@ -73,12 +81,21 @@ func runDirectoryReview(ctx context.Context, args []string, stdout, stderr io.Wr
 		return nil
 	})
 	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
-		_, err = fmt.Fprintln(stderr, directoryUsage+"\n停机只读复核本站 OIDC 授权。只接受私有的最小目录清单及独立核准的 SHA-256。默认只输出汇总，--local-details 仅限终端，禁止与 --json 合用。")
+		_, err = fmt.Fprintln(stderr, directoryUsage+"\n停机只读复核本站 OIDC 授权。可选择私有清单，或者独立签收的单主体 LDAPS 方案。默认只输出汇总，--local-details 仅适用于离线清单的交互终端。")
 		return err
-	} else if err != nil || fs.NArg() != 0 || !proofDigest(o.pin) || !directoryAbsolute(o.state) || !directoryAbsolute(o.input) ||
-		!strings.HasSuffix(o.input, ".directory.json") || o.local && o.json ||
+	} else if err != nil || fs.NArg() != 0 || !proofDigest(o.pin) || !directoryAbsolute(o.state) || o.local && o.json ||
 		(o.receipt == "") != (o.receiptKey == "") ||
 		o.receipt != "" && (!directoryAbsolute(o.receipt) || !strings.HasSuffix(o.receipt, ".receipt.json") || !proofDigest(o.receiptKey)) {
+		return errDirectoryArgs
+	}
+	live := o.ldapMap != ""
+	if live {
+		if o.input != "" || o.local || o.receipt == "" || !directoryAbsolute(o.ldapMap) || !strings.HasSuffix(o.ldapMap, ".ldap-map.json") ||
+			!directoryAbsolute(o.ldapCA) || !directoryAbsolute(o.ldapSecret) {
+			return errDirectoryArgs
+		}
+		o.input = o.ldapMap
+	} else if o.ldapCA != "" || o.ldapSecret != "" || !directoryAbsolute(o.input) || !strings.HasSuffix(o.input, ".directory.json") {
 		return errDirectoryArgs
 	}
 	if o.local {
@@ -87,18 +104,28 @@ func runDirectoryReview(ctx context.Context, args []string, stdout, stderr io.Wr
 			return errors.New("本地账号明细只可在交互终端查看，不能重定向或与 JSON 合用")
 		}
 	}
-	report := o.review(ctx)
+	result := o.reviewInput(ctx)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if o.json {
-		if err := json.NewEncoder(stdout).Encode(report); err != nil {
+	status := result.offline.Status
+	if live {
+		status = result.live.Status
+		if o.json {
+			if err := json.NewEncoder(stdout).Encode(result.live); err != nil {
+				return err
+			}
+		} else if err := displayLDAPReview(stdout, result.live); err != nil {
 			return err
 		}
-	} else if err := displayDirectoryReview(stdout, report, o.local); err != nil {
+	} else if o.json {
+		if err := json.NewEncoder(stdout).Encode(result.offline); err != nil {
+			return err
+		}
+	} else if err := displayDirectoryReview(stdout, result.offline, o.local); err != nil {
 		return err
 	}
-	switch report.Status {
+	switch status {
 	case "matched":
 		return nil
 	case "review_required":
@@ -125,8 +152,16 @@ func directoryStandalone(dir string) bool {
 }
 
 func (o directoryOptions) review(ctx context.Context) directoryreview.Report {
-	fail := func(reason string) directoryreview.Report {
-		return directoryreview.Unknown(time.Now(), o.maxAge, reason)
+	return o.reviewInput(ctx).offline
+}
+
+func (o directoryOptions) reviewInput(ctx context.Context) directoryReadout {
+	live := o.ldapMap != ""
+	fail := func(reason string) directoryReadout {
+		if live {
+			return directoryReadout{live: directoryreview.UnknownLDAP(time.Now(), reason)}
+		}
+		return directoryReadout{offline: directoryreview.Unknown(time.Now(), o.maxAge, reason)}
 	}
 	root, err := storage.CanonicalDirectory(o.state)
 	if err != nil || !directoryStandalone(root) || !separateUpdateRoot(root) {
@@ -162,7 +197,11 @@ func (o directoryOptions) review(ctx context.Context) directoryreview.Report {
 		inputs = append(inputs, observedPath{item, path})
 		return true
 	}
-	if !watch(input, directoryreview.MaxInput) {
+	inputLimit := int64(directoryreview.MaxInput)
+	if live {
+		inputLimit = directoryreview.MaxLDAPPlan
+	}
+	if !watch(input, inputLimit) {
 		return fail("snapshot_path")
 	}
 	if inputs[0].hash != o.pin {
@@ -244,7 +283,7 @@ func (o directoryOptions) review(ctx context.Context) directoryreview.Report {
 	if verifySnapshotOperators(ctx, cfg) != nil {
 		return fail("registry_unavailable")
 	}
-	payload, err := readUpdateFile(input, directoryreview.MaxInput)
+	payload, err := readUpdateFile(input, inputLimit)
 	if err != nil {
 		return fail("snapshot_path")
 	}
@@ -253,20 +292,75 @@ func (o directoryOptions) review(ctx context.Context) directoryreview.Report {
 		Registry: operator.Registry{StateDir: root, AuditKey: cfg.AuditKey},
 		Issuer:   settings.Issuer, ClientID: settings.ClientID, MaxAge: o.maxAge,
 	}
-	now := time.Now().UTC()
-	if o.receipt != "" {
-		key, err := hex.DecodeString(o.receiptKey)
-		if err != nil || !directoryreview.VerifyReceipt(receipt, payload, cfg.EnterpriseSite, ed25519.PublicKey(key), now) {
-			return fail("receipt_invalid")
+	unchanged := func() bool {
+		for _, item := range inputs {
+			resolved, err := snapshotPath(item.original, false)
+			if err != nil || resolved != item.path || !item.unchanged(ctx) {
+				return false
+			}
 		}
+		return true
 	}
-	report := scope.Evaluate(ctx, payload, o.pin, now)
-	report.ReceiptVerified = o.receipt != ""
-	for _, item := range inputs {
-		resolved, err := snapshotPath(item.original, false)
-		if err != nil || resolved != item.path || !item.unchanged(ctx) {
+	stableState := func() bool {
+		after, last := os.Lstat(base)
+		stateNow, stateErr := storage.CanonicalDirectory(o.state)
+		inputNow, inputErr := snapshotPath(o.input, false)
+		return last == nil && os.SameFile(before, after) && before.ModTime().Equal(after.ModTime()) && before.Size() == after.Size() &&
+			stateErr == nil && stateNow == root && inputErr == nil && inputNow == input && quiet() &&
+			directoryStandalone(root) && separateUpdateRoot(root) && directoryStandalone(filepath.Dir(input)) && separateUpdateRoot(input)
+	}
+	var result directoryReadout
+	if live {
+		readMaterial := func(original string, limit int64) ([]byte, bool) {
+			path, err := snapshotPath(original, false)
+			if err != nil || snapshotUnder(root, path) || !directoryStandalone(filepath.Dir(path)) || !separateUpdateRoot(path) {
+				return nil, false
+			}
+			for _, known := range inputs {
+				if known.path == path {
+					return nil, false
+				}
+			}
+			if !watch(original, limit) || inputs[len(inputs)-1].path != path {
+				return nil, false
+			}
+			raw, err := readUpdateFile(path, limit)
+			digest := sha256.Sum256(raw)
+			if err != nil || hex.EncodeToString(digest[:]) != inputs[len(inputs)-1].hash {
+				clear(raw)
+				return nil, false
+			}
+			return raw, true
+		}
+		ca, ok := readMaterial(o.ldapCA, directoryreview.MaxLDAPCA)
+		if !ok {
+			return fail("trust_material_invalid")
+		}
+		defer clear(ca)
+		secret, ok := readMaterial(o.ldapSecret, directoryreview.MaxLDAPBindSecret)
+		if !ok {
+			return fail("trust_material_invalid")
+		}
+		defer clear(secret)
+		key, err := hex.DecodeString(o.receiptKey)
+		if err != nil || !unchanged() || !stableState() {
 			return fail("inputs_changed")
 		}
+		result.live = scope.EvaluateLDAP(ctx, directoryreview.LDAPInputs{Plan: payload, Receipt: receipt, CA: ca, Secret: secret,
+			Pin: o.pin, Site: cfg.EnterpriseSite, PublicKey: ed25519.PublicKey(key)}, time.Now().UTC())
+	} else {
+		now := time.Now().UTC()
+		if o.receipt != "" {
+			key, err := hex.DecodeString(o.receiptKey)
+			if err != nil || !directoryreview.VerifyReceipt(receipt, payload, cfg.EnterpriseSite, ed25519.PublicKey(key), now) {
+				return fail("receipt_invalid")
+			}
+		}
+		result.offline = scope.Evaluate(ctx, payload, o.pin, now)
+		result.offline.ReceiptVerified = o.receipt != ""
+	}
+	if !unchanged() {
+		return fail("inputs_changed")
 	}
 	if receiptPath != "" {
 		current, err := snapshotPath(o.receipt, false)
@@ -274,13 +368,13 @@ func (o directoryOptions) review(ctx context.Context) directoryreview.Report {
 			return fail("inputs_changed")
 		}
 	}
-	after, last := os.Lstat(base)
-	stateNow, stateErr := storage.CanonicalDirectory(o.state)
-	inputNow, inputErr := snapshotPath(o.input, false)
-	if last != nil || !os.SameFile(before, after) || !before.ModTime().Equal(after.ModTime()) ||
-		before.Size() != after.Size() || stateErr != nil || stateNow != root || inputErr != nil || inputNow != input || !quiet() ||
-		!directoryStandalone(root) || !separateUpdateRoot(root) || !directoryStandalone(filepath.Dir(input)) || !separateUpdateRoot(input) {
+	if !stableState() {
 		return fail("inputs_changed")
 	}
-	return report.Finish(time.Now())
+	if live {
+		result.live = result.live.Finish(time.Now())
+	} else {
+		result.offline = result.offline.Finish(time.Now())
+	}
+	return result
 }
