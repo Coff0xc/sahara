@@ -1,0 +1,48 @@
+name: Elastic Receiver Contract
+on:
+  push:
+    paths:
+      - 'internal/siemexport/**'
+      - 'internal/app/siem*.go'
+      - 'scripts/test-elastic-receiver.sh'
+      - '.github/workflows/elastic-contract.yaml'
+  pull_request:
+    paths:
+      - 'internal/siemexport/**'
+      - 'internal/app/siem*.go'
+      - 'scripts/test-elastic-receiver.sh'
+      - '.github/workflows/elastic-contract.yaml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  elastic-receiver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify actual isolated Elasticsearch index
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          logs="$RUNNER_TEMP/sahara-elastic-contract-evidence"
+          mkdir -- "$logs"
+          printf 'source_revision=%s\nworkflow_revision=%s\n' "$(git rev-parse HEAD)" "$GITHUB_SHA" > "$logs/runtime.txt"
+          status=0
+          bash scripts/test-elastic-receiver.sh 2>&1 | tee "$logs/contract.log" || status=$?
+          printf 'exit=%s\n' "$status" > "$logs/contract-status.txt"
+          (cd "$logs" && sha256sum contract.log contract-status.txt runtime.txt > SHA256SUMS)
+          exit "$status"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: elastic-receiver-contract
+          path: ${{ runner.temp }}/sahara-elastic-contract-evidence/
+          if-no-files-found: error

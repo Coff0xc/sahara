@@ -78,3 +78,5 @@ go test -count=1 -run SIEM ./internal/app
 ```
 
 本机受控 TLS 用例覆盖 Elastic 混合成功和失败、明确限流、HEC 首次回执及后续查询、重启续传、拒绝错误凭据格式和证书、跳转、断线、无回执、人工决定及命令入口。测试未向外部系统发送数据。实际平台版本、代理、授权配置、接收端吞吐、查询可用性及高可用切换仍需在授权部署环境验收。
+
+另有 `Elastic Receiver Contract` 独立CI，仅在接收端、测试脚本或相应正式接口变更时触发，也可人工触发。它使用固定官方镜像摘要的 [Elasticsearch 8.19.27](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/release-notes-8.19.27.html)，仅绑定临时环境本机回环 HTTPS，通过独立CA及具体索引最小写权限API Key。实际正常中心接纳的三条脱敏记录经原 `siem pull/deliver` 入口进入真实索引，测试对一个确定记录实施隔离索引的明确拒绝，独立查询先核对两条文档、再经单项人工复核重试并核对最终三条原始文档及重复请求数。该验收对应实际执行的远端作业及其工件，默认本机单元测试不会连接接收端。
