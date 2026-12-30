@@ -11,6 +11,7 @@ import (
 )
 
 type swarmAutoCapacity struct {
+	Minimum   int               `json:"minimum"`
 	Available int               `json:"available"`
 	Required  int               `json:"required"`
 	Effective int               `json:"effective"`
@@ -162,6 +163,7 @@ func (m *swarmManager) autoCards(nodes []topologyNode, limit int, industry strin
 		}
 	}
 	cap.Effective = cap.Available
+	cap.Minimum = cap.Required
 	if serviceLimit > 0 {
 		cap.Effective = min(cap.Effective, serviceLimit)
 	}

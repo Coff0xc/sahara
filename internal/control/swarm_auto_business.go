@@ -56,15 +56,12 @@ const shipmentTarget = "logistics-shipment-batches"
 
 // The original dispatch adapter derives a freight record on each committed
 // ship, including partial shipments. It is not a terminal-state recipe.
-func swarmBusinessRoutes() []bizsim.LinkedRoute {
-	routes := bizsim.LinkedRoutes()
-	for _, from := range []string{"factory-production-output", "machining-jobs", "electronics-boards", "automotive-sequence"} {
-		routes = append(routes, bizsim.LinkedRoute{From: from, To: shipmentTarget, Label: "每次出库后按实际出库量生成托运单"})
-	}
+var swarmBusinessRoutes = sync.OnceValue(func() []bizsim.LinkedRoute {
+	routes := bizsim.HandoffRoutes()
 	return slices.DeleteFunc(routes, func(route bizsim.LinkedRoute) bool {
 		return !bizsim.Registered(route.From) || !bizsim.Registered(route.To)
 	})
-}
+})
 
 type swarmAutoTemplate struct {
 	Industry  string   `json:"industry"`

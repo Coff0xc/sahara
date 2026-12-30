@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -111,6 +112,115 @@ func TestLedgerScopeVisibility(t *testing.T) {
 	if len(payload) > 0 {
 		t.Fatal("scope visible to non-administrator")
 	}
+}
+
+func TestLedgerScopeRefreshAndRecovery(t *testing.T) {
+	var m swarmManager
+	start := time.Unix(1700000000, 0)
+	a, b, c := swarmCard{Node: "a", Generation: 1}, swarmCard{Node: "b", Generation: 1}, swarmCard{Node: "c", Generation: 1}
+	m.budgets = make(map[string]swarmBudget)
+	m.declared = make(map[string]bool)
+	var nodes []topologyNode
+	for _, id := range []string{"a", "b", "c"} {
+		m.declared[id] = true
+		nodes = append(nodes, topologyNode{ID: id, Registration: "active", RegistrationVersion: 1, Services: []topologyService{{Name: "http", State: "ready", PolicyStatus: "matched"}}})
+	}
+	tick := func(seconds int) time.Time {
+		at := start.Add(time.Duration(seconds) * time.Second)
+		for _, n := range nodes {
+			m.budgets[n.ID] = swarmBudget{generation: 1, slots: 4, at: at}
+		}
+		return at
+	}
+	status := func(at time.Time) map[string]*ledgerScopeStatus {
+		d := map[string]any{}
+		m.addLedgerScopes(d, httptest.NewRequest("GET", "/api/v1/swarm", nil), nodes, at)
+		return d["ledger_scopes"].(map[string]*ledgerScopeStatus)
+	}
+	m.observeLedgerScope("a", 1, scopeFixtureWire(1), tick(0))
+	m.observeLedgerScope("b", 1, scopeFixtureWire(2, 1), tick(1))
+	if status(tick(1))["a"].Reason != "one_way" {
+		t.Fatal("missing partial observation diagnostic")
+	}
+	m.observeLedgerScope("a", 1, scopeFixtureWire(1, 2), tick(3))
+	if !m.sameLedger(a, b, tick(3)) || status(tick(3))["a"].At != start.Unix() {
+		t.Fatal("live peer read renewed local lease or failed to confirm")
+	}
+	m.observeLedgerScope("a", 1, scopeFixtureWire(3, 2), tick(10))
+	m.observeLedgerScope("c", 1, scopeFixtureWire(4, 3), tick(11))
+	m.observeLedgerScope("a", 1, scopeFixtureWire(3, 2, 4), tick(13))
+	view := status(tick(13))["a"]
+	if view.PeerExpiresAt["b"] != start.Unix()+30 || view.PeerExpiresAt["c"] != start.Unix()+40 {
+		t.Fatal("expected independent peer deadlines")
+	}
+	if m.sameLedger(a, b, tick(30)) || !m.sameLedger(a, c, tick(30)) || !slices.Equal(status(tick(30))["a"].Peers, []string{"c"}) {
+		t.Fatal("one expiry affected a live pair")
+	}
+	m.observeLedgerScope("c", 1, "-", tick(31))
+	m.observeLedgerScope("c", 1, scopeFixtureWire(4, 3), tick(32))
+	if m.sameLedger(a, c, tick(32)) {
+		t.Fatal("withdrawn receipt restored sharing")
+	}
+	m.observeLedgerScope("c", 1, scopeFixtureWire(5, 3), tick(33))
+	if m.sameLedger(a, c, tick(33)) {
+		t.Fatal("peer had not observed recovery")
+	}
+	m.observeLedgerScope("a", 1, scopeFixtureWire(6, 5), tick(34))
+	if !m.sameLedger(a, c, tick(34)) {
+		t.Fatal("fresh two-way receipts failed to recover")
+	}
+	m.observeLedgerScope("a", 2, scopeFixtureWire(6, 5), tick(35))
+	a.Generation = 2
+	m.budgets["a"] = swarmBudget{generation: 2, slots: 4, at: tick(35)}
+	if m.sameLedger(a, c, start.Add(35*time.Second)) {
+		t.Fatal("new generation inherited prior receipt")
+	}
+}
+
+func TestLedgerScopeFullSite(t *testing.T) {
+	m := swarmManager{budgets: map[string]swarmBudget{}, declared: map[string]bool{}}
+	now := time.Now()
+	var nodes []topologyNode
+	for i := 1; i <= 64; i++ {
+		id := fmt.Sprintf("n%02d", i)
+		m.budgets[id] = swarmBudget{1, 1, now}
+		m.declared[id] = true
+		nodes = append(nodes, topologyNode{ID: id, Registration: "active", RegistrationVersion: 1, Services: []topologyService{{Name: "http", State: "ready", PolicyStatus: "matched"}}})
+		tokens := []byte{byte(i)}
+		for j := 1; j <= 64; j++ {
+			if i != j {
+				tokens = append(tokens, byte(j))
+			}
+		}
+		wire := scopeFixtureWire(tokens...)
+		if !validLedgerScope(wire) || validLedgerScope(scopeFixtureWire(append(tokens, 65)...)) {
+			t.Fatal("scope bound mismatch")
+		}
+		m.observeLedgerScope(id, 1, wire, now)
+	}
+	check := func(want int) {
+		t.Helper()
+		payload := map[string]any{}
+		m.addLedgerScopes(payload, httptest.NewRequest("GET", "/api/v1/swarm", nil), nodes, now)
+		d := payload["ledger_scopes"].(map[string]*ledgerScopeStatus)
+		if len(d) != 64 {
+			t.Fatal("lost active registration")
+		}
+		for id, s := range d {
+			if id == "n01" && want == 62 {
+				if s.State != "unconfirmed" {
+					t.Fatal("expected withdrawal")
+				}
+				continue
+			}
+			if len(s.Peers) != want || len(s.PeerExpiresAt) != want || slices.Contains(s.Peers, id) || !slices.IsSorted(s.Peers) {
+				t.Fatal("bad full site peer list")
+			}
+		}
+	}
+	check(63)
+	m.observeLedgerScope("n01", 1, "", now)
+	check(62)
 }
 
 func TestLedgerScopeHeartbeat(t *testing.T) {

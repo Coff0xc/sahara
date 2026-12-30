@@ -3,10 +3,21 @@ package control
 import (
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/Coff0xc/sahara/internal/bizsim"
 	"github.com/Coff0xc/sahara/internal/swarm"
 )
+
+// Index the read-only built-in catalog once, rather than scanning all
+// services for every card on each full-size preview.
+var swarmAutoCatalog = sync.OnceValue(func() map[string]swarm.Service {
+	items := make(map[string]swarm.Service, len(swarm.Catalog))
+	for _, item := range swarm.Catalog {
+		items[item.ID] = item
+	}
+	return items
+})
 
 // Publish only built-in simulations. The manufacturing workspace hands
 // shipments to the freight workspace, so include both before optional views.
@@ -39,7 +50,7 @@ func swarmAutoIndustry(scene bizsim.Scene, cards []swarmCard) string {
 	counts := make(map[string]int)
 	for _, c := range cards {
 		for _, id := range c.Services {
-			item, ok := swarm.Lookup(id)
+			item, ok := swarmAutoCatalog()[id]
 			if !ok || swarmAutoTier(item) != 2 {
 				continue
 			}
@@ -101,7 +112,7 @@ func swarmAutoTopology(cards []swarmCard) ([]swarmAutoLayer, []swarmAutoLink) {
 	layers, links := []swarmAutoLayer{}, []swarmAutoLink{}
 	for _, c := range cards {
 		for _, id := range c.Services {
-			item, ok := swarm.Lookup(id)
+			item, ok := swarmAutoCatalog()[id]
 			if !ok {
 				continue
 			}
@@ -135,12 +146,17 @@ func swarmAutoTopology(cards []swarmCard) ([]swarmAutoLayer, []swarmAutoLink) {
 		link("wiki", core[0], "runbook")
 		link(core[1], "metrics", "business_metrics")
 	}
+	installed := swarmAutoChains(cards)
 	for _, r := range swarmBusinessRoutes() {
+		from, to := installed.endpoints[r.From], installed.endpoints[r.To]
+		if from.ambiguous || to.ambiguous {
+			continue
+		}
 		kind := "business_handoff"
 		if r.To == shipmentTarget {
 			kind = "shipment_handoff"
 		}
-		link(r.From, r.To, kind)
+		link(from.service, to.service, kind)
 	}
 	// An alias is a view of the same business record, never a separate
 	// downstream object. Avoid conflating two independent workspaces.

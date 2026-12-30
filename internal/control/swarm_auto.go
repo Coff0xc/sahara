@@ -62,6 +62,8 @@ type swarmAutoResult struct {
 	Digest         string              `json:"plan_sha256"`
 	Added          int                 `json:"added"`
 	AddedServices  int                 `json:"added_services"`
+	ChangedNodes   int                 `json:"changed_nodes"`
+	Diff           swarmAutoDiff       `json:"diff"`
 	Rollback       bool                `json:"rollback_available"`
 	RollbackDigest string              `json:"rollback_sha256"`
 	Replayed       bool                `json:"replayed"`
@@ -139,7 +141,8 @@ func (a swarmAutoReceipt) matches(current swarmPlan, previous *swarmPlan) bool {
 	default:
 		return false
 	}
-	return len(after) > len(before.Cards) && sameSwarm(after[:len(before.Cards)], before.Cards) &&
+	changes, valid := swarmAutoAdditions(before.Cards, after)
+	return valid && len(changes) > 0 &&
 		a.Digest == swarmAutoDigest(before, after, a.Industry, a.Options)
 }
 
@@ -181,10 +184,12 @@ func (s *Server) swarmAuto(w http.ResponseWriter, r *http.Request, in *swarmAuto
 
 func (m *swarmManager) autoResult() swarmAutoResult {
 	out := swarmAutoResult{swarmPlan: m.current}
+	out.Diff = swarmAutoDiff{Mode: "initial", Additions: []swarmAutoAddition{}, Rollback: []swarmAutoAddition{}, Conflicts: []swarmAutoConflict{}, Chains: [][]string{}}
 	out.Current.Layers, out.Current.Links = swarmAutoTopology(m.current.Cards)
 	if a := m.auto; a != nil && a.Action == "auto" {
 		out.Rollback, out.RollbackDigest = true, a.Digest
 		out.Current.Industry = a.Industry
+		out.Diff.Rollback, _ = swarmAutoAdditions(m.previous.Cards, m.current.Cards)
 	}
 	return out
 }
@@ -194,16 +199,12 @@ func (m *swarmManager) autoSuccess(replay bool) swarmAutoResult {
 	out.OK, out.Reason, out.Replayed = true, "ok", replay
 	out.Digest, out.Industry = m.auto.Digest, m.auto.Industry
 	if m.auto.Action == "auto" {
-		out.countAdded(len(m.previous.Cards))
+		out.countAdded(m.previous.Cards)
+		if len(m.previous.Cards) > 0 {
+			out.Diff.Mode = "expand"
+		}
 	}
 	return out
-}
-
-func (out *swarmAutoResult) countAdded(start int) {
-	out.Added = len(out.Cards) - start
-	for _, card := range out.Cards[start:] {
-		out.AddedServices += len(card.Services)
-	}
 }
 
 // The preview is advisory. Rebuild it under the same lock as exchangeCapacity
@@ -253,15 +254,21 @@ func (s *Server) runSwarmAuto(ctx context.Context, in *swarmAutoRequest, options
 		if m.auto != nil && m.auto.Action == "auto" {
 			out.Suggested = m.auto.Industry
 		}
+		existing := swarmAutoChains(m.current.Cards)
+		out.Suggested = existing.suggest(out.Suggested)
 		out.Industry = out.Suggested
 		if options.Industry != "" {
 			out.Industry = options.Industry
 		}
 		out.Templates = swarmAutoTemplates()
 		out.Capacity = &swarmAutoCapacity{}
-		out.Cards, out.Reason = m.autoCards(nodes, s.Config.MaxNodes, out.Industry, time.Now(), options.ServiceLimit, out.Capacity)
+		if !m.expandSwarm(&out, existing, nodes, s.Config.MaxNodes, options.ServiceLimit, time.Now()) {
+			out.Cards, out.Reason = m.autoCards(nodes, s.Config.MaxNodes, out.Industry, time.Now(), options.ServiceLimit, out.Capacity)
+		}
 		if out.Reason == "ok" {
-			out.countAdded(len(m.current.Cards))
+			if !out.countAdded(m.current.Cards) {
+				return out, errSwarmConflict
+			}
 			out.Digest = swarmAutoDigest(m.current, out.Cards, out.Industry, tuning)
 			generations := make(map[string]int)
 			for _, n := range nodes {
@@ -285,11 +292,22 @@ func (s *Server) runSwarmAuto(ctx context.Context, in *swarmAutoRequest, options
 		if !validCards(out.Cards) || !m.fits(out.Cards, s.Config.MaxNodes, time.Now()) ||
 			slices.ContainsFunc(checks, func(c store.ReleaseBindingCheck) bool { return c.Reason != "ok" }) {
 			out.Reason = "preflight_failed"
+		} else if !rollback && out.Diff.Mode == "expand" {
+			nodes, _, err := s.topologyNodes(ctx, time.Now())
+			if err != nil {
+				return out, err
+			}
+			if !m.expansionReady(&out, nodes, time.Now()) {
+				out.Reason = "chain_capacity"
+			}
 		} else if !rollback && !m.autoChainReady(out.Cards, out.Industry, time.Now()) {
 			out.Reason = "chain_capacity"
 		}
 	}
 	out.OK = out.Reason == "ok"
+	if !out.OK && out.Reason == "preflight_failed" && len(out.Diff.Conflicts) == 0 {
+		out.Diff.Conflicts = append(out.Diff.Conflicts, swarmAutoConflict{Reason: out.Reason})
+	}
 	if in == nil {
 		return out, nil
 	}
