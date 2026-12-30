@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
@@ -29,7 +30,12 @@ func fulfillmentPath(path string) bool {
 
 type fulfillmentSession struct {
 	issued time.Time
-	book   *simflow.Book
+	book   *SimFlowSession
+
+	// Serialize a view's version check with its operation and returned
+	// workspace metadata. The same cookie can be used in multiple tabs.
+	mu      sync.Mutex
+	version string
 }
 
 type fulfillmentVisit struct {
@@ -54,6 +60,7 @@ func (s *swarmRuntime) currentFulfillment(f *fulfillmentVisit, now time.Time) bo
 }
 
 func (v *Runtime) beginFulfillment(w http.ResponseWriter, r *http.Request, generation, revision int) *fulfillmentVisit {
+	w.Header().Set("Cache-Control", "no-store")
 	origin := "http://" + r.Host
 	if r.TLS != nil {
 		origin = "https://" + r.Host
@@ -100,7 +107,7 @@ func (v *Runtime) beginFulfillment(w http.ResponseWriter, r *http.Request, gener
 	default:
 		f.token = rand.Text()
 		f.key = scope(f.token)
-		f.fulfillmentSession = &fulfillmentSession{issued: now, book: simflow.New()}
+		f.fulfillmentSession = &fulfillmentSession{issued: now, book: v.NewSimFlowSession(), version: rand.Text()}
 		if s.fulfillment == nil {
 			s.fulfillment = make(map[string]*fulfillmentSession)
 		}
@@ -137,9 +144,30 @@ func (f *fulfillmentVisit) render(w http.ResponseWriter, r *http.Request, path, 
 	return body
 }
 
+// The synthetic code travels only in the creation reply. Neither it nor
+// the tab's optimistic concurrency marker is part of a business event.
+type fulfillmentReply struct {
+	simflow.Result
+	Enabled bool   `json:"workspace_enabled"`
+	Shared  bool   `json:"workspace_shared"`
+	Version string `json:"workspace_version"`
+	Resume  string `json:"resume_code,omitempty"`
+}
+
+type fulfillmentHTTPCommand struct {
+	simflow.Command
+	version string
+	resume  string
+}
+
 // A read keeps the original swarm receipt and additionally records a minimal
 // business event. Writes are never reported as GET/HEAD delivery outcomes.
-func (v *Runtime) applyFulfillment(r *http.Request, peer string, signals []model.Signal, f *fulfillmentVisit, cmd simflow.Command) (simflow.Result, error) {
+func (v *Runtime) applyFulfillment(r *http.Request, peer string, signals []model.Signal, f *fulfillmentVisit, cmd fulfillmentHTTPCommand) (fulfillmentReply, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if cmd.version != "" && cmd.version != f.version {
+		return fulfillmentReply{Result: simflow.Result{Status: 409, Code: "workspace_changed"}}, nil
+	}
 	peerRef := privacy.Digest(v.Config.PrivacyKey, peer, 24)
 	active := func() bool {
 		if r.Context().Err() != nil || v.Paused() || v.BlockedRef(peerRef) {
@@ -149,7 +177,7 @@ func (v *Runtime) applyFulfillment(r *http.Request, peer string, signals []model
 		defer v.swarm.mu.Unlock()
 		return v.swarm.currentFulfillment(f, v.now())
 	}
-	return f.book.ApplyChecked(f.key, cmd, func(result simflow.Result) error {
+	accept := func(result simflow.Result) error {
 		if !active() || v.Config.EvidenceKey == "" {
 			return errors.New("inactive fulfillment session")
 		}
@@ -170,11 +198,24 @@ func (v *Runtime) applyFulfillment(r *http.Request, peer string, signals []model
 			return errors.New("fulfillment admission failed")
 		}
 		return nil
-	})
+	}
+	var reply fulfillmentReply
+	var err error
+	switch cmd.Action {
+	case "workspace_create", "workspace_open", "workspace_leave":
+		reply.Result, reply.Resume, err = f.book.WorkspaceChecked(cmd.Action, cmd.resume, accept)
+		if err == nil && reply.Status == http.StatusOK {
+			f.version = rand.Text()
+		}
+	default:
+		reply.Result, err = f.book.ApplyChecked(f.key, cmd.Command, accept)
+	}
+	reply.Enabled, reply.Shared, reply.Version = v.SimFlowEnabled(), f.book.Shared(), f.version
+	return reply, err
 }
 
 func (v *Runtime) readFulfillment(r *http.Request, peer string, signals []model.Signal, f *fulfillmentVisit) (string, error) {
-	result, err := v.applyFulfillment(r, peer, signals, f, simflow.Command{Action: f.action})
+	result, err := v.applyFulfillment(r, peer, signals, f, fulfillmentHTTPCommand{Command: simflow.Command{Action: f.action}})
 	if err != nil {
 		return "", err
 	}
@@ -191,7 +232,15 @@ func (v *Runtime) writeFulfillment(w http.ResponseWriter, r *http.Request, peer 
 	if !api.DecodeJSON(w, r, &fields, 2048) {
 		return
 	}
-	cmd := fulfillmentCommand(fields)
+	var cmd fulfillmentHTTPCommand
+	if raw, ok := fields["workspace_version"]; ok {
+		if json.Unmarshal(raw, &cmd.version) != nil || cmd.version == "" {
+			api.Error(w, 400, "invalid_request")
+			return
+		}
+		delete(fields, "workspace_version")
+	}
+	cmd.Command, cmd.resume = fulfillmentCommand(fields)
 	result, err := v.applyFulfillment(r, peer, signals, f, cmd)
 	if err != nil {
 		api.Error(w, 503, "unavailable")
@@ -202,26 +251,37 @@ func (v *Runtime) writeFulfillment(w http.ResponseWriter, r *http.Request, peer 
 
 // Explicit field names also reject case-folded duplicates and nulls, which
 // encoding/json would otherwise silently merge or treat as zero values.
-func fulfillmentCommand(fields map[string]json.RawMessage) simflow.Command {
+func fulfillmentCommand(fields map[string]json.RawMessage) (simflow.Command, string) {
 	var cmd simflow.Command
-	to := map[string]any{"action": &cmd.Action, "id": &cmd.ID, "item": &cmd.Item, "quantity": &cmd.Quantity, "revision": &cmd.Revision, "request_id": &cmd.RequestID}
+	var resume string
+	to := map[string]any{"action": &cmd.Action, "id": &cmd.ID, "item": &cmd.Item, "quantity": &cmd.Quantity, "revision": &cmd.Revision, "request_id": &cmd.RequestID, "resume_code": &resume}
 	for name, raw := range fields {
 		if to[name] == nil || string(raw) == "null" || json.Unmarshal(raw, to[name]) != nil {
-			return simflow.Command{}
+			return simflow.Command{}, ""
 		}
 	}
-	if cmd.RequestID == "" || fields["revision"] != nil && cmd.Revision <= 0 {
-		return simflow.Command{}
+	switch cmd.Action {
+	case "workspace_create", "workspace_leave":
+		if len(fields) == 1 {
+			return cmd, ""
+		}
+	case "workspace_open":
+		if len(fields) == 2 && resume != "" {
+			return cmd, resume
+		}
+	}
+	if fields["resume_code"] != nil || cmd.RequestID == "" || fields["revision"] != nil && cmd.Revision <= 0 {
+		return simflow.Command{}, ""
 	}
 	switch cmd.Action {
 	case "create":
 		if fields["id"] == nil && fields["revision"] == nil {
-			return cmd
+			return cmd, ""
 		}
-	case "update", "confirm", "cancel":
-		if fields["item"] == nil && (cmd.Action == "update" || fields["quantity"] == nil) {
-			return cmd
+	case "update", "confirm", "cancel", "dispatch", "receive", "return", "settle", "start", "complete":
+		if fields["item"] == nil && (cmd.Action == "update" || cmd.Action == "receive" || fields["quantity"] == nil) {
+			return cmd, ""
 		}
 	}
-	return simflow.Command{}
+	return simflow.Command{}, ""
 }

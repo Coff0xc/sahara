@@ -27,7 +27,17 @@
         刷新数据
       </button>
     </div>
-    <p>仅当前会话可见，有效期 15 分钟。草稿预留库存或维护名额，确认后扣减，取消后释放。</p>
+    <div class="bar scope">
+      <div>
+        <strong id="mode">当前业务空间</strong>
+        <p id="lifetime">临时会话有效期为 15 分钟。</p>
+      </div>
+      <div class="actions" id="spaces" hidden>
+        <button id="new-space">新建可续办空间</button>
+        <button id="open-space" class="primary">继续原业务</button>
+        <button id="leave-space" hidden>解除续办</button>
+      </div>
+    </div>
     <noscript>请启用 JavaScript 后刷新页面以使用模拟业务。</noscript>
     <div class="notice">
       <span id="status" role="status" tabindex="-1">正在读取库存和订单…</span>
@@ -35,28 +45,34 @@
     </div>
     <div class="workspace">
       <section aria-labelledby="inventory-label">
-        <h2 id="inventory-label">库存与维护名额</h2>
+        <h2 id="inventory-label">库存与维护名额<a href="#ledger">查看订单 ↓</a></h2>
         <table>
           <thead><tr><th>资源</th><th>可用</th><th>预留</th><th>操作</th></tr></thead>
           <tbody id="inventory"></tbody>
         </table>
       </section>
-      <section aria-label="本次会话记录" id="ledger">
+      <section aria-label="业务记录" id="ledger" tabindex="-1">
         <div class="switch">
           <button id="orders" aria-pressed="true">我的订单</button>
           <button id="history" aria-pressed="false">操作历史</button>
         </div>
+        <p id="capacity"></p>
         <div id="records"></div>
       </section>
     </div>
   </main>
-  <dialog aria-labelledby="title" aria-describedby="hint">
-    <form method="dialog">
+  <dialog id="edit" aria-labelledby="title" aria-describedby="hint">
+    <form method="dialog" autocomplete="off">
       <h2 id="title"></h2>
       <p id="subject"></p>
       <div id="editor">
-        <label for="quantity">预留数量</label>
+        <label for="quantity" id="quantity-label">预留数量</label>
         <input type="number" id="quantity" required min="1" step="1" inputmode="numeric" aria-describedby="hint">
+      </div>
+      <div id="resume" hidden>
+        <label for="resume-input">演练续办码</label>
+        <input id="resume-input" required disabled autocomplete="off" autocapitalize="none" spellcheck="false"
+          maxlength="36" minlength="36" pattern="sf1\.[A-Za-z0-9_\-]{32}" aria-describedby="hint">
       </div>
       <p id="hint"></p>
       <div class="actions">
@@ -64,6 +80,12 @@
         <button class="primary" id="submit"></button>
       </div>
     </form>
+  </dialog>
+  <dialog id="issued" aria-labelledby="issued-title" aria-describedby="issued-hint">
+    <h2 id="issued-title">请留存演练续办码</h2>
+    <p id="issued-hint">仅显示这一次。24 小时内可在同一演练中继续业务，浏览器不会保存此码。</p>
+    <code id="issued-code" dir="ltr"></code>
+    <div class="actions"><button id="saved" class="primary">已留存，开始办理</button></div>
   </dialog>
   <script>/*JS*/</script>
 </body>

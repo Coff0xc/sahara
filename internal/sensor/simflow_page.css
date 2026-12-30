@@ -22,7 +22,10 @@ header .bar { min-height: 64px }
 header strong { font-size: 1.15rem; margin-right: auto }
 header svg { fill: #78e0bd }
 header span { font-size: .875rem; color: #a5eed8 }
-.heading { margin: 32px 0 8px }
+.heading { margin: 24px 0 12px }
+.scope { flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--line) }
+.scope .actions { margin: 0 }
+.scope strong { color: var(--accent) }
 h1, h2, p { margin: 0 }
 h1 { font-size: 1.85rem }
 h2, .switch button { font-size: 1.08rem; font-weight: 650 }
@@ -47,12 +50,13 @@ button:enabled:hover, button:enabled:active { background: #edf6f4; border-color:
 .primary:enabled:hover, .primary:enabled:active { background: #005448 }
 button:disabled { opacity: .58; cursor: default }
 :focus-visible { outline: 3px solid #117cca; outline-offset: 2px }
-.notice { min-height: 48px; margin: 4px 0 8px; font-size: .9rem; color: var(--accent); flex-wrap: wrap }
+.notice { min-height: 48px; margin: 4px 0; font-size: .9rem; color: var(--accent); flex-wrap: wrap }
 .error, .danger { color: var(--alert) }
-.workspace { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; padding-bottom: 48px }
+.workspace { display: grid; grid-template-columns: 46% 1fr; gap: 24px; align-items: start; padding-bottom: 48px }
 section, dialog { border: 1px solid var(--line); border-radius: 12px; background: white; min-width: 0 }
 section > h2, .switch { padding: 0 24px; border-bottom: 1px solid var(--line); height: 64px }
 section > h2 { display: flex; align-items: center }
+section a { display: none; color: var(--accent); margin-left: auto; font-size: .875rem }
 .switch { gap: 24px }
 .switch button {
   border: 0;
@@ -63,11 +67,13 @@ section > h2 { display: flex; align-items: center }
   color: var(--muted);
 }
 .switch [aria-pressed=true] { border-color: var(--accent); color: var(--accent) }
+#capacity { padding: 10px 24px; background: #f8fafb }
 table { width: 100%; border-spacing: 0; text-align: right }
-td, th { padding: 16px 8px }
+td, th { padding: 12px 8px }
 th { padding-block: 10px; background: #f8fafb; font-weight: 500 }
-:is(td, th):first-child { text-align: left; padding-left: 24px; width: 43% }
+:is(td, th):first-child { text-align: left; padding-left: 24px; width: 47% }
 :is(td, th):last-child { padding-right: 24px }
+td button, th { white-space: nowrap }
 td button { margin-left: auto }
 td:nth-child(2) { font-weight: 700 }
 tr + tr td, article + article { border-top: 1px solid var(--line) }
@@ -78,8 +84,22 @@ article { padding: 20px 24px }
 .entry span { font-size: .9rem; font-weight: 600 }
 article p { margin-top: 4px }
 .draft { color: #995202 }
-.confirmed { color: var(--accent) }
+.confirmed, .settled, .completed, .received { color: var(--accent) }
+.in_progress, .partially_received, .dispatched { color: #1e5c98 }
 .cancelled { color: var(--muted) }
+.shipment {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) auto;
+  gap: 4px;
+  padding: 12px 0 0;
+  margin-top: 12px;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: .8125rem;
+}
+.shipment b { display: block; color: var(--ink); font-size: 1.125rem }
+.shipment span:last-child { text-align: right }
+.shipment span:last-child b { color: var(--accent) }
 .actions { margin-top: 16px; justify-content: flex-end; flex-wrap: wrap }
 .empty { text-align: center; padding: 64px 16px }
 .empty p { margin-top: 8px }
@@ -88,23 +108,33 @@ dialog::backdrop { background: rgb(13 32 44 / 48%) }
 dialog p { margin: 12px 0 }
 dialog .actions { margin-top: 24px }
 input { display: block; width: 100%; margin-top: 6px }
+#issued-code { display: block; padding: 12px; background: #edf6f4; overflow-wrap: anywhere; user-select: all }
 @media (max-width: 960px) {
   .wrap { max-width: 680px }
   .workspace { grid-template-columns: 100%; gap: 16px }
+  section a { display: inline }
 }
 @media (max-width: 540px) {
   header .bar { min-height: 56px }
   .heading { margin-top: 20px }
   h1 { font-size: 1.5rem }
   section > h2, .switch { height: 52px; padding-inline: 12px }
+  #capacity { padding-inline: 12px }
   td, th { padding: 12px 4px }
   th { padding-block: 8px }
   :is(td, th):first-child { padding-left: 12px; width: auto }
   :is(td, th):last-child { padding-right: 12px }
   td strong, .entry strong { font-size: .9rem }
-  small { font-size: .8rem; max-width: 10em }
+  small { font-size: .8rem; text-wrap: pretty }
   article { padding: 16px 12px }
   button { padding-inline: 8px; min-height: 44px }
   .empty { padding: 32px 12px }
-  .notice { min-height: 32px }
+  .notice { min-height: 32px; margin: 12px 0 }
+  .scope .actions { justify-content: flex-start }
+  dialog { padding: 16px }
+}
+@media (max-width: 360px) {
+  td, th { padding-inline: 2px }
+  header span { font-size: .75rem }
+  .shipment b { font-size: 1rem }
 }

@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/simflow"
 	"github.com/Coff0xc/sahara/internal/swarm"
 )
@@ -129,6 +131,7 @@ func TestSwarmFulfillmentBoundaries(t *testing.T) {
 	v.swarm.apply(p, v.now())
 	open := func() string { return fulfillmentHTTP(t, v, "", ordersPath, "", 200).Result().Cookies()[0].String() }
 	cookie := open()
+	fulfillmentHTTP(t, v, cookie, ordersPath, `{"action":"workspace_create"}`, 403)
 	fulfillmentHTTP(t, v, "", ordersPath, createDraft, 403)
 	fulfillmentHTTP(t, v, cookie, "/fulfillment/v1/receipts", createDraft, 405)
 	fulfillmentHTTP(t, v, cookie, ordersPath+"?revision=1", createDraft, 400)
@@ -192,5 +195,141 @@ func TestSwarmFulfillmentBoundaries(t *testing.T) {
 	v.swarm.apply(nil, now)
 	if w := performRequest(v, "POST", ordersPath, []byte(createDraft), "192.0.2.3:1234", nil); strings.Contains(w.Body.String(), "ORD-") || len(w.Result().Cookies()) != 0 {
 		t.Fatal("withdrawn route still active")
+	}
+}
+
+func TestSwarmFulfillmentWorkspace(t *testing.T) {
+	fixture := newSensorFixture(t, false, 120)
+	v := fixture.runtime
+	cfg := v.Config
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.SimFlowEnabled = true
+	cfg.SimFlowSite, cfg.SimFlowGeneration = "lab-a", "run-1"
+	cfg.SimFlowDir, err = privatefile.MkdirTemp(dir, "simflow-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.simFlow, err = openSimFlow(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := &swarm.Program{Generation: 1, Revision: 1, Services: []string{
+		"fulfillment-orders", "fulfillment-reservations",
+	}}
+	v.swarm.apply(program, v.now())
+	lastSync := v.now()
+	open := func() string { return fulfillmentHTTP(t, v, "", ordersPath, "", 200).Result().Cookies()[0].String() }
+	first, second := open(), open()
+	var code string
+	call := func(cookie, path, body string, status int) fulfillmentReply {
+		t.Helper()
+		// The fixture has no heartbeat loop. Refresh the same publication
+		// and policy on slower filesystems during this multi-visit flow.
+		if v.now().Sub(lastSync) >= policyStaleAfter/3 {
+			if err := v.Synchronize(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			lastSync = v.now()
+			v.swarm.apply(program, lastSync)
+		}
+		w := fulfillmentHTTP(t, v, cookie, path, body, status)
+		var reply fulfillmentReply
+		if json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Status != status || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("invalid business response")
+		}
+		if code != "" && (strings.Contains(w.Body.String(), code) || reply.Resume != "") {
+			t.Fatal("code repeated outside issuance")
+		}
+		return reply
+	}
+	list := func(cookie string) fulfillmentReply { return call(cookie, ordersPath+"?action=list", "", 200) }
+	local := call(first, reservationsPath, createDraft, 200)
+	if local.Shared || !local.Enabled || local.Version == "" {
+		t.Fatal("unexpected initial workspace")
+	}
+	const create = `{"action":"workspace_create"}`
+	const leave = `{"action":"workspace_leave"}`
+	for _, body := range []string{
+		`{"action":"workspace_create","path":"invalid"}`,
+		`{"action":"workspace_open","resume_code":null}`,
+		`{"action":"workspace_leave","resume_code":"private-marker"}`,
+		`{"action":"workspace_open","resume_code":"private-marker","id":"ORD-0001"}`,
+		`{"action":"dispatch","id":"ORD-0001","request_id":"d"}`,
+		`{"action":"receive","id":"ORD-0001","quantity":1,"revision":1}`,
+		`{"action":"return","id":"ORD-0001","quantity":0,"revision":1,"request_id":"r"}`,
+	} {
+		call(first, ordersPath, body, 400)
+	}
+	key := v.Config.EvidenceKey
+	v.Config.EvidenceKey = "invalid"
+	fulfillmentHTTP(t, v, first, ordersPath, create, 503)
+	v.Config.EvidenceKey = key
+	created := call(first, ordersPath, create, 200)
+	code = created.Resume
+	if !simflow.ValidLedgerCode(code) || !created.Shared || created.Version == local.Version || len(list(first).Orders) != 0 {
+		t.Fatal("workspace issuance or isolation failed")
+	}
+	call(first, ordersPath, create, 409)
+	stale := strings.TrimSuffix(createDraft, "}") + `,"workspace_version":"` + local.Version + `"}`
+	if call(first, ordersPath, stale, 409).Code != "workspace_changed" {
+		t.Fatal("stale tab wrote to wrong workspace")
+	}
+	call(first, reservationsPath, createDraft, 200)
+	if len(list(second).Orders) != 0 {
+		t.Fatal("sessions merged")
+	}
+	call(second, reservationsPath, `{"action":"workspace_open","resume_code":"private-marker"}`, 404)
+	resume := `{"action":"workspace_open","resume_code":"` + code + `"}`
+	opened := call(second, reservationsPath, resume, 200)
+	if !opened.Shared || opened.Version == created.Version || !call(second, ordersPath, createDraft, 200).Replayed {
+		t.Fatal("resumption or replay failed")
+	}
+	for _, body := range []string{
+		`{"action":"confirm","id":"ORD-0001","revision":1,"request_id":"c"}`,
+		`{"action":"dispatch","id":"ORD-0001","revision":2,"request_id":"d"}`,
+		`{"action":"receive","id":"ORD-0001","revision":3,"quantity":1,"request_id":"p"}`,
+		`{"action":"return","id":"ORD-0001","revision":4,"request_id":"r"}`,
+		`{"action":"settle","id":"ORD-0001","revision":5,"request_id":"s"}`,
+		`{"action":"create","item":"MNT-1001","quantity":1,"request_id":"m"}`,
+		`{"action":"confirm","id":"ORD-0002","revision":1,"request_id":"mc"}`,
+		`{"action":"start","id":"ORD-0002","revision":2,"request_id":"ms"}`,
+		`{"action":"complete","id":"ORD-0002","revision":3,"request_id":"me"}`,
+	} {
+		call(second, reservationsPath, body, 200)
+	}
+	l := list(first)
+	if len(l.Orders) != 2 || l.Orders[0].SettledCents != 1299 || l.Orders[0].Returned != 1 ||
+		l.Orders[1].State != "completed" || l.Items[3].Available != 4 || l.Items[0].Available != 23 {
+		t.Fatal("shared fulfillment mismatch")
+	}
+	if call(first, ordersPath, leave, 200).Shared || list(first).Orders[0].State != "draft" {
+		t.Fatal("local draft was lost")
+	}
+	if got := call(second, reservationsPath+"?action=history", "", 200); len(got.History) != 10 {
+		t.Fatal("leaving affected other participants")
+	}
+	rows, err := fixture.database.DB.Query(`SELECT a.sealed,e.response FROM event_evidence a JOIN events e ON e.id=a.event_id WHERE e.target='simflow'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var found bool
+	for rows.Next() {
+		var sealed, response string
+		if err := rows.Scan(&sealed, &response); err != nil {
+			t.Fatal(err)
+		}
+		ev, err := evidence.Open(v.Config.EvidenceKey, sealed)
+		data, marshalErr := json.Marshal(ev)
+		if err != nil || marshalErr != nil || strings.Contains(string(data)+response, code) {
+			t.Fatal("unsafe workspace evidence")
+		}
+		found = found || strings.Contains(response, "workspace_opened")
+	}
+	if rows.Err() != nil || !found {
+		t.Fatal("missing workspace event")
 	}
 }
