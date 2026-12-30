@@ -1,0 +1,66 @@
+{
+  "source_commit": "6aa1363948e4ea13a8bc629a6c26dc7b7bde31eb",
+  "go": "1.27.5",
+  "limitations": "Other platforms cross-compiled only; no native host or production release approval",
+  "windows_rebuild_sha256": "7aa0c03eabb5820648a0faf8efc204579fd8171d5b99a9d9aae90d06157e6b5b",
+  "targets": [
+    {
+      "sha256": "7aa0c03eabb5820648a0faf8efc204579fd8171d5b99a9d9aae90d06157e6b5b",
+      "native_execution": true,
+      "bytes": 58624512,
+      "target": "windows/amd64",
+      "build_ms": 14529
+    },
+    {
+      "native_execution": false,
+      "build_ms": 15792,
+      "sha256": "1c90774c93cd55cf80ddfc564d39d2e1d86fed7dd92224555f57d70dcc178aa9",
+      "bytes": 58179332,
+      "target": "linux/amd64"
+    },
+    {
+      "native_execution": false,
+      "build_ms": 22158,
+      "sha256": "ad51b6c572dd3f0da4c85bfa073f3f190943adeff99021dc0628f5e1b90cc0ae",
+      "bytes": 59231120,
+      "target": "darwin/amd64"
+    },
+    {
+      "native_execution": false,
+      "build_ms": 24621,
+      "sha256": "ab70022a6d523d0c2861d6fe7d9ff50b0e4f9ce2af9e3f7d32ecaae6d2baaa5b",
+      "bytes": 53769728,
+      "target": "windows/arm64"
+    },
+    {
+      "native_execution": false,
+      "build_ms": 24634,
+      "sha256": "ed4064856d5e9099e0b6ac02da9af6cda2d1c2c1f2666f0697e80705e9159942",
+      "bytes": 53805741,
+      "target": "linux/arm64"
+    },
+    {
+      "native_execution": false,
+      "build_ms": 28051,
+      "sha256": "7a3676bd8d61e68d2f56ea5c31c6f9ef60883930f967acec91454827a872fe0d",
+      "bytes": 55395426,
+      "target": "darwin/arm64"
+    }
+  ],
+  "windows_rebuild_matches": true,
+  "native_self_test": {
+    "passed": true,
+    "roles_ready": 3,
+    "http_status": 200,
+    "verified_events": 1,
+    "snapshot_files": 12,
+    "restored_events": 1,
+    "siem_stream_renewed": true,
+    "temporary_state": "removed"
+  },
+  "raw_evidence_sha256": {
+    "portability.json": "a9524bcdcaa3e32895ae5a1ded0ea6b8a3ebb784db98210a7448ba9275996d43",
+    "windows-amd64-self-test.json": "568baad194efe25939db7c9c267c1598093a7b8f14fed2b052991d06b3608107",
+    "checkout.zip": "734f0f365dd3de6ed160c033d215d10867b3e46bc51a10fe8596b4a90c3363c1"
+  }
+}

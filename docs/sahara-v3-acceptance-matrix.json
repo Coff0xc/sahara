@@ -166,7 +166,9 @@
         "round3-managed-ai-choices",
         "round4-domain-advice",
         "round5-case-advisory-audit",
-        "round5-shadow-denominator"
+        "round5-shadow-denominator",
+        "round5-analyst-complete-pair-balance",
+        "round5-narrative-durable-settlement"
       ]
     },
     {
@@ -184,7 +186,8 @@
       "current_evidence": [
         "round2-ai-provider-and-purchase-preview",
         "round2-ai-linked-budget-audit",
-        "round3-managed-ai-choices"
+        "round3-managed-ai-choices",
+        "round5-unsealed-trial-denominator"
       ]
     },
     {
@@ -311,7 +314,8 @@
       "roadmap": "P0-03、P0-04",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round3-enterprise-online-retention"
+        "round3-enterprise-online-retention",
+        "round5-checkpoint-rotation-lease"
       ]
     },
     {
@@ -333,7 +337,9 @@
         "round3-enterprise-online-retention",
         "round3-frozen-source-integration",
         "round4-local-resource-coordinator",
-        "round4-frozen-source-integration"
+        "round4-frozen-source-integration",
+        "round5-checkpoint-rotation-lease",
+        "round5-core-authority-no-regeneration"
       ]
     },
     {
@@ -381,7 +387,8 @@
       "current_evidence": [
         "round3-enterprise-online-retention",
         "round5-analytics-source-index",
-        "round5-siem-index"
+        "round5-siem-index",
+        "round5-checkpoint-rotation-lease"
       ]
     },
     {
@@ -401,7 +408,8 @@
         "round2-frozen-source-integration",
         "round3-frozen-source-integration",
         "round4-frozen-source-integration",
-        "round5-doctor-ownership"
+        "round5-doctor-ownership",
+        "round5-six-target-portability"
       ]
     },
     {
@@ -415,8 +423,10 @@
       "historical_tests": "`TestSiteAutostartUserUnitFiles`、`TestSiteRuntimeLocalExecutable`、`TestSiteRuntimeRecoveryRehearsal`、`TestWizardInstallPathScope`、`TestWizardInstallConfirmation`",
       "original_gap_and_acceptance": "QEMU 内存盘无法验收真实持久卷、外层证书、主机网络和跨机断线。需在获准主机检查角色隔离、重启、独立备份恢复和持续运行，另核对原生安装及签名来源。",
       "roadmap": "P0-01、P0-04、P0-06",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-six-target-portability"
+      ]
     },
     {
       "id": "CAP-23",
@@ -429,8 +439,10 @@
       "historical_tests": "`TestPrivateDirPosixPermissions`、`TestSiteRuntimeLocalExecutable`、`TestWizardInstallDarwinQuarantine`",
       "original_gap_and_acceptance": "目前仅有交叉构建范围和可定位的 Darwin 专用测试。需在 Intel 和 Apple 芯片设备分别核实来源标记、系统签名与首次打开、目录权限、完整启动和停机、升级回退及退出。",
       "roadmap": "P0-01、P0-06",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-six-target-portability"
+      ]
     },
     {
       "id": "CAP-24",
@@ -443,8 +455,10 @@
       "historical_tests": "`TestSiteRuntimeLocalExecutable`、`TestSiteSnapshotEncryptedRecoveryAndIdentityRollback`、`TestCheckpointRehearsalRotationAndVerification`",
       "original_gap_and_acceptance": "分别在承诺支持的 ARM64 硬件上固定系统和程序摘要，复测冷启动、低内存压力、持久化补传、升级及恢复，单列耗时和峰值内存。",
       "roadmap": "P0-01、P2-06",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-six-target-portability"
+      ]
     },
     {
       "id": "CAP-25",
@@ -509,7 +523,8 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "local-ingress-slo",
-        "round5-doctor-ownership"
+        "round5-doctor-ownership",
+        "round5-core-authority-no-regeneration"
       ]
     },
     {
@@ -529,7 +544,8 @@
         "local-backup-referential-integrity",
         "round3-shared-domain-ledger",
         "round3-domain-backup-restore",
-        "round5-update-receipt-reconciliation"
+        "round5-update-receipt-reconciliation",
+        "round5-core-authority-no-regeneration"
       ]
     },
     {
@@ -926,7 +942,8 @@
       "roadmap": "P0-05、P0-04",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round5-operator-authority-integrity"
+        "round5-operator-authority-integrity",
+        "round5-named-administrator-lifecycle"
       ]
     },
     {
@@ -944,7 +961,8 @@
       "current_evidence": [
         "round3-maintenance-domain",
         "round3-hospitality-domain",
-        "round5-operator-authority-integrity"
+        "round5-operator-authority-integrity",
+        "round5-named-administrator-lifecycle"
       ]
     },
     {
@@ -976,7 +994,8 @@
       "roadmap": "P0-05",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round5-operator-authority-integrity"
+        "round5-operator-authority-integrity",
+        "round5-named-administrator-lifecycle"
       ]
     },
     {
@@ -1022,7 +1041,8 @@
       "current_evidence": [
         "round2-ai-linked-budget-audit",
         "round3-managed-ai-choices",
-        "round5-operator-authority-integrity"
+        "round5-operator-authority-integrity",
+        "round5-named-administrator-lifecycle"
       ]
     },
     {
@@ -1409,7 +1429,8 @@
         "round2-frozen-source-integration",
         "round3-frozen-source-integration",
         "round4-frozen-source-integration",
-        "round5-command-guide-and-browser"
+        "round5-command-guide-and-browser",
+        "round5-six-target-portability"
       ]
     },
     {
@@ -1488,7 +1509,8 @@
       "current_evidence": [
         "round2-ingress-admission",
         "round3-enterprise-writer-gate",
-        "round3-enterprise-online-retention"
+        "round3-enterprise-online-retention",
+        "round5-core-authority-no-regeneration"
       ]
     },
     {
@@ -1521,7 +1543,8 @@
       "historical_status": "in_progress",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round5-operator-authority-integrity"
+        "round5-operator-authority-integrity",
+        "round5-named-administrator-lifecycle"
       ]
     },
     {
@@ -1911,7 +1934,8 @@
         "round2-ai-provider-and-purchase-preview",
         "round2-ai-linked-budget-audit",
         "round3-managed-ai-choices",
-        "round4-domain-advice"
+        "round4-domain-advice",
+        "round5-narrative-durable-settlement"
       ]
     },
     {
@@ -2120,7 +2144,8 @@
       "current_evidence": [
         "round3-managed-ai-choices",
         "round5-case-advisory-audit",
-        "round5-shadow-denominator"
+        "round5-shadow-denominator",
+        "round5-unsealed-trial-denominator"
       ]
     },
     {
@@ -2155,7 +2180,8 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "local-asset-coverage-unknown",
-        "round4-notification-leases"
+        "round4-notification-leases",
+        "round5-named-administrator-lifecycle"
       ]
     },
     {
@@ -2202,7 +2228,9 @@
         "round3-domain-backup-restore",
         "round4-local-resource-coordinator",
         "round5-update-receipt-reconciliation",
-        "round5-doctor-ownership"
+        "round5-doctor-ownership",
+        "round5-checkpoint-rotation-lease",
+        "round5-core-authority-no-regeneration"
       ]
     },
     {
@@ -2235,7 +2263,8 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "round2-ai-linked-budget-audit",
-        "round3-managed-ai-choices"
+        "round3-managed-ai-choices",
+        "round5-analyst-complete-pair-balance"
       ]
     },
     {
@@ -2420,7 +2449,9 @@
         "round4-frozen-source-integration",
         "round5-case-advisory-audit",
         "round5-operator-authority-integrity",
-        "round5-siem-index"
+        "round5-siem-index",
+        "round5-narrative-durable-settlement",
+        "round5-named-administrator-lifecycle"
       ]
     },
     {
@@ -2446,7 +2477,8 @@
       "current_evidence": [
         "local-task-graph",
         "round5-case-advisory-audit",
-        "round5-shadow-denominator"
+        "round5-shadow-denominator",
+        "round5-analyst-complete-pair-balance"
       ]
     },
     {
@@ -2473,7 +2505,10 @@
         "round5-analytics-source-index",
         "round5-operator-authority-integrity",
         "round5-doctor-ownership",
-        "round5-siem-index"
+        "round5-siem-index",
+        "round5-checkpoint-rotation-lease",
+        "round5-named-administrator-lifecycle",
+        "round5-core-authority-no-regeneration"
       ]
     },
     {
@@ -2509,7 +2544,9 @@
         "round3-frozen-source-integration",
         "round4-domain-advice",
         "round4-frozen-source-integration",
-        "round5-case-advisory-audit"
+        "round5-case-advisory-audit",
+        "round5-narrative-durable-settlement",
+        "round5-unsealed-trial-denominator"
       ]
     },
     {
@@ -2526,7 +2563,8 @@
         "round4-training-domain",
         "round4-print-production",
         "round4-local-resource-coordinator",
-        "round4-frozen-source-integration"
+        "round4-frozen-source-integration",
+        "round5-unsealed-trial-denominator"
       ]
     },
     {
@@ -2558,7 +2596,9 @@
         "round3-frozen-source-integration",
         "round4-frozen-source-integration",
         "round5-update-receipt-reconciliation",
-        "round5-command-guide-and-browser"
+        "round5-command-guide-and-browser",
+        "round5-analyst-complete-pair-balance",
+        "round5-six-target-portability"
       ]
     }
   ],
@@ -3366,6 +3406,129 @@
       ],
       "result": "实际 Node 22.24.0 和 24.19.0 各8/8隐私及加载顺序测试；实际Chrome 159.0.8154.113 两版本各3个用户旅程，隐私及案件流程通过。全目录文档检查初次发现 world 命令摘要、模块清单及2处重构后失效引用，修复后 264 份指南、2933 本地链接、75 公开命令、78内部目录、19路线图编号一致。指南专项11测试，实际安装及配置向导 Chrome 测试、七项更新预检通过。",
       "limitations": "本机已核对 Node 22/24；浏览器脚本用合成受控案例而非真实用户配对；候选 CI 连过3次及跨平台实机仍待完成。"
+    },
+    {
+      "id": "round5-analyst-complete-pair-balance",
+      "source_commit": "34002199d3b5c03b561e5a5017680beeecd777f3",
+      "files": {
+        "internal/study/analyst.go": "f1f044f373ee43f024ab225d1f1eb2686261f495cf42a5870c81515bb682d709",
+        "internal/study/analyst_register_test.go": "1ca8453ee990c942da92dbfbc4a3eb030ae0b59a578dab9461a9639fd837afc9",
+        "internal/study/cutover.go": "68cb7bced383b48007af3f257032f66ad2094f14766950881849df988a710638",
+        "internal/study/cutover_test.go": "324336ef6b4600d77de973d08df921e4bb7b5319cee306a2fbf12117df28b4cc",
+        "internal/study/enterprise.go": "e316b4f65fd8cc847fbd9755d6d245b956b6cfe83e98fa6f61529696b4da6f9e",
+        "internal/study/enterprise_test.go": "c97a4756089baa48e66334f9431cfd63a97934b37c6db69d5743a12cc6200326"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "internal/study、eval/study RegisteredAnalyst/Analyst/Cutover/EnterpriseStudy/NormalRisk 定向全 PASS，go vet 两包 PASS。"
+      ],
+      "result": "原正常合成登记 30 完整英文对，16/14 顺序失衡或15/15但各案例模式失衡时旧 cutover 仍通过。统一普通评分、cutover和企业评分的逐语言完整对计数/案例模式差值/未知及核对次数，实际失衡均阻断。原平衡夹具正常通过，缺席、中断和未验证记录保留。",
+      "limitations": "既有受控合成登记，真实中英文各30独立分析员仍须现场完成。"
+    },
+    {
+      "id": "round5-checkpoint-rotation-lease",
+      "source_commit": "5dafd19d1c585a808b695b7e79410c73df7ff230",
+      "files": {
+        "docs/checkpoints.zh-CN.md": "d9fff896b21398378e434e48709484fc46c785fabb9fadaa33c6223f4dd7fb79",
+        "internal/app/checkpoint.go": "0b05832d7ae7606bf68f69d2a803a9dd9912eba23f9eeb1215b35a6b0e4f91b6",
+        "internal/app/checkpoint_test.go": "5a31822caa47278e87da0c5a839e9f9191f47fe8f476d37ddd3485694e30231d"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "TestCheckpoint*、相关 archive/restore/backup 组、真实二节点恢复补传及已确认遗漏0、go vet app/backup PASS。"
+      ],
+      "result": "真实独立进程持有输出目录排他锁时旧 checkpoint --keep 1 仍发布和轮换。新命令锁定复制、试恢复、发布、轮换、回执全过程；冲突不改变原检查点字节，强制终止持锁子进程后同一命令成功重试，仅保留新检查点且独立恢复核验，连续3次。",
+      "limitations": "本机独立进程、同一输出目录；异机和异地真实介质恢复及正式RTO还需验收。"
+    },
+    {
+      "id": "round5-narrative-durable-settlement",
+      "source_commit": "14b4b2e850cad55b0c07147cfc38af72db7b8471",
+      "files": {
+        "internal/control/narrative_test.go": "6287613f42af4962c48cc196b204430e485c5b5d881be0566493ce265d5ad1ee",
+        "internal/llm/broker.go": "85d4f002fdc945e4b35fef5a0e6517e160d7a61be718b352b3a6ac62c7e3f964"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "TestNarrativeConcurrencyAndDurableRetry、TestNarrativeReceiptFailureKeepsDurableFallback、provider预算/重启/预约/审计回归、go vet PASS。"
+      ],
+      "result": "真实本机控制HTTP及回环合成模型协议。旧路径在结算审计失败时仍输出 source=llm；现只有签名结果实际落账才采用，失败持久固定回退且原预约仍消费。原请求重复读取保持相同回执，无新增模型调用；恢复后另一预约正常结算，成功计数真实。",
+      "limitations": "合成模型协议；独立真实模型质量和效益仍未验收。"
+    },
+    {
+      "id": "round5-named-administrator-lifecycle",
+      "source_commit": "370b85a4be29a846cf8bf00b66c6d17ae483056d",
+      "files": {
+        "docs/operator-access.zh-CN.md": "e89472540779cdd9c4f12b7d056ddc8f99211a55f86610a2d93d515f605f624d",
+        "internal/control/operator_auth.go": "eda2d196bfd980b23c65c2b508d8a4fce6e6e923ecb97290a1d059b044ff7fd6",
+        "internal/control/operator_lifecycle.go": "23915e09136256d1522048c6f98092dc9a8d8e48cacd76e1012054928173795c",
+        "internal/control/operator_lifecycle_test.go": "726e9b5b9e0db4f4fcd4e879d2fb1719be61f4259ea3f3e543db959e743174df",
+        "internal/control/operator_management.go": "45a95964ee6882b0c2d9204602a5850245cc800174dd422785232b29ea94eb83",
+        "internal/control/testdata/operator_lifecycle.py": "6b32118300f811706bfb9ec6bf700d0af7bb74725de293e51d2876464689bea0",
+        "internal/control/web/index.html": "4d1cce2976dbd051e13ae9d43f6994b2cc47e4a32d0dddbebeb1fad4050c1c47",
+        "internal/control/web/operators.js": "67c661c13155669cb1a9de6d1e8ba072a7380185a181a3a61ca724bda4dac945",
+        "internal/operator/changes.go": "55090673730d4a6ca88e0a9fc3a62f602c60dad8e7bb522749d64bbd5848c995",
+        "internal/operator/integrity.go": "6748dc2921e24ed219081644a035ee1364b5eec3cdd5392cd7deaf4f182a42d6",
+        "internal/operator/management.go": "780d91285006608a4d1501ecab98b5b80779d394a6e28b7279cff213cb130fdf",
+        "internal/operator/management_test.go": "73571db1b4a09407a470f8a9ecb9dfc528ccb31b6e1715740f70d0ee892fedf1",
+        "internal/operator/registry.go": "24bcd662c9a7a683bd2181eb12475711f01a4e5b680ec56241af1ac9d80e03f3"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "operator 8与control13顶层实际测试含真实 Chrome；go vet、node --check PASS。"
+      ],
+      "result": "既有具名组织管理员对现有非管理员角色的正常审批操作，事务内再确认当前授权，限制本人及管理员目标；请求预期修订和 UUID，独立签名变更先于最终审计，审计回执不可用明确202。真实 Chrome 两视口确认、取消、5个真实签名状态变更、5次精确重试不新增修订，控制审计恢复验证。",
+      "limitations": "本机受控组织身份夹具；未配置真实身份提供方或共享库租户隔离，企业受限目录策略仍拒绝此变更。"
+    },
+    {
+      "id": "round5-core-authority-no-regeneration",
+      "source_commit": "dab08375623b41b82ad659ee9eb7113a8c405d34",
+      "files": {
+        "docs/setup.zh-CN.md": "cb8c71603095408247dcd370588890545f1e2d3be2504673cbe34ac6109ae67b",
+        "internal/app/control_recovery.go": "7e9769b8f4e1a43676818e3f43dfd22a5493b6e7031797463656820fea6bc7d0",
+        "internal/app/doctor.go": "724fb70ef3e98c5b7287dd31284be080060ad793c612782ed55a74841792436b",
+        "internal/app/setup_test.go": "4ce7b9b012dcba7f2406027f8212a7325a1e3f3843b75cd13f4909a4938a94ac",
+        "internal/store/control_authority.go": "bd2def2f9603a3f8550d16d8bcf86c64dd6abfa28337dddd8be1e965649205bd",
+        "internal/store/store.go": "4a170533c1394357b3cb1dcd3b4986c0c6df04d2bf632564b87cc92d3f112ec2",
+        "internal/store/store_test.go": "62df0d713e554a6705e7e5785909c10be0101fb00563f41d1385c4cfd3fc33ef"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "TestCurrentControlAuthorityCannotBeRegenerated三子项、TestDoctorRefusesMissingControlAuthority、ControlUpgrade系列/SiteUpgrade旧版/加密恢复、配对重建、完整 store/backup、go vet PASS。"
+      ],
+      "result": "真实 schema23 私有库分别缺预算表、事件回执表、全局策略行，旧 Open 自动重建及 doctor 错误健康；修复前三个反例及 doctor 均 RED。现启动与恢复验证核心权威表和策略，在同一事务提交默认策略和新 schema 版本。失败拒绝不重建且原审计记录保留。正常旧蜜标元数据同版本 additive 兼容恢复通过；完整 store/backup 129顶层通过2跳过。",
+      "limitations": "严格限已存在核心表和策略，不能证明全部权威完整或实际所有旧版本；预览二进制等可选实机测试缺少已固定制品。"
+    },
+    {
+      "id": "round5-unsealed-trial-denominator",
+      "source_commit": "1d47d8141a5111e066a2a47265002e6ae7a85c6f",
+      "files": {
+        "docs/acceptance-workflows.zh-CN.md": "3b401c93839d56240e9f8a6241c566d5239a827656af3f55a0dd7788bd9be697",
+        "internal/control/ai_acceptance.go": "44c76ae66f07efd456ebd9a2b76cdaa8035be5dee659773179ac53f3637375ac",
+        "internal/control/ai_trials.go": "3a3220a8bc104beef8a0f5637ac1aeb8c3f40e0b0cc697666335fd651d4d7cf7",
+        "internal/control/ai_trials_browser_test.go": "1e094bca8f5a7404fb526018d99a1027470b0b22be52d8a040129711b71775bb",
+        "internal/control/ai_trials_test.go": "4f3637538f8a4b263c0f10e57dd43e8f803524e21a41fb918f218f3a07080564",
+        "internal/control/web/ai-trials.js": "5644b7631cc04ac888e13ab9b1025086fc8a0bf6df42c124dd9c8a0f5bd27dc6",
+        "internal/control/web/en.js": "ddc6633428fc788e68ddc41c116d76116071cfdfb681f386b3e61b853e10cd4b"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "相关真实本机控制试次评测、审计、重复槽、错方案、未知登记拒绝、TestAITrialConsole实际 Chromium 和 go vet PASS。"
+      ],
+      "result": "真实正常签收试次1封存、open1含1签名启动和控制回执、aborted1。旧混合评分404，现真实200，固定计划200、实际已测1、未决199。未封存状态、独立登记 head及接受数、审计摘要匹配，未生成任何缺失事实、费用或评分。全未封存明确未决，已有正常Chrome试验控制台可选择并显示。",
+      "limitations": "受控本机签收正常合成任务，真实现场及模型质量仍需独立证据。"
+    },
+    {
+      "id": "round5-six-target-portability",
+      "source_commit": "6aa1363948e4ea13a8bc629a6c26dc7b7bde31eb",
+      "evidence_file": "docs/sahara-v3-round5-portability.json",
+      "files": {
+        "docs/sahara-v3-round5-portability.json": "6d406944758f01c9ba9869cf31edc11cadd04a9b286247a6cb9884d71d164ba8"
+      },
+      "commands": [
+        "git archive of fixed source commit; six GOOS/GOARCH actual go builds with CGO_ENABLED=0 -trimpath -buildvcs=false; executable metadata read with go version -m; Windows amd64 repeated build and native self-test"
+      ],
+      "result": "从干净Git源码6aa1363构建 Windows/Linux/macOS amd64/arm64 六种主程序，逐一核对平台元数据、尺寸和SHA。Windows amd64两次实际构建摘要一致，原生自检11步通过。",
+      "limitations": "Linux/macOS及其他 ARM64 只交叉编译；Windows仅本机 amd64 实测，不等于真实独立介质、发行组织签发、六平台原生验收或两套完整发行构建。"
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
