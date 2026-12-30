@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        contract: [base, history, review-authority, activity-authority, cluster, process-api, mixed-processes, partitions, physical-ha]
+        contract: [base, history, review-authority, activity-authority, cluster, process-api, mixed-processes, partitions, physical-ha, activity-physical-ha]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -64,6 +64,7 @@ jobs:
             mixed-processes) args+=(--mixed-processes) ;;
             partitions) args+=(--partitions) ;;
             physical-ha) ;;
+            activity-physical-ha) ;;
             *) exit 1 ;;
           esac
           status=0
@@ -79,6 +80,17 @@ jobs:
               report_sha="$(sha256sum "$logs/contract.log" | cut -d ' ' -f 1)"
               python3 -B scripts/verify_regional_ha.py "$logs/contract.log" \
                 --sha256 "$report_sha" --require-receipt-head --require-claim-history \
+                2>&1 | tee "$logs/physical-verification.json" || status=$?
+            fi
+          elif [[ "$REGIONAL_CONTRACT" == activity-physical-ha ]]; then
+            mkdir -- "$logs/physical-diagnostics"
+            python3 -B scripts/test_regional_activity_ha.py --bin "$pg_bin" --rounds 3 \
+              --diagnostics-dir "$logs/physical-diagnostics" 2> "$logs/physical-stderr.log" \
+              | tee "$logs/contract.log" || status=$?
+            cat "$logs/physical-stderr.log"
+            if [[ "$status" -eq 0 ]]; then
+              report_sha="$(sha256sum "$logs/contract.log" | cut -d ' ' -f 1)"
+              python3 -B scripts/verify_regional_activity_ha.py "$logs/contract.log" --sha256 "$report_sha" \
                 2>&1 | tee "$logs/physical-verification.json" || status=$?
             fi
           else
