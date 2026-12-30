@@ -1,5 +1,64 @@
 "use strict";
 
+const nodeNaming = (() => {
+  const pending = new Map();
+  const allowed = () => state.operator?.role === "administrator" && state.operator.login === "oidc" &&
+    (!state.enterprise || (state.enterprise.inventory && state.enterprise.assign));
+  function active(attempt) {
+    return allowed() && attempt.token === state.token && attempt.scope === state.enterprise &&
+      attempt.manager === state.operator.id && attempt.managerRevision === state.operator.revision;
+  }
+  function button(id, refreshed) {
+    const element = actionButton(consoleText("更名", "Rename"), async () => {
+      if (!allowed()) return;
+      let attempt = pending.get(id);
+      if (attempt && !active(attempt)) { pending.delete(id); attempt = null; }
+      const path = "/api/v1/nodes/" + encodeURIComponent(id) + "/label";
+      if (attempt) {
+        if (!confirm(consoleText("核对原更名请求？", "Verify the same rename?") + "\n" + id + " → " + attempt.body.label)) return;
+      } else {
+        attempt = {token:state.token, scope:state.enterprise, manager:state.operator.id, managerRevision:state.operator.revision};
+        const {current} = await json(path);
+        if (!active(attempt) || current.node_id !== id || current.revoked) return;
+        const entered = prompt(consoleText("输入节点的新显示名称", "Enter a new display label") + "\n" + id, current.label);
+        if (entered === null || !active(attempt)) return;
+        const label = entered.trim();
+        if (!label || label === current.label || new TextEncoder().encode(label).length > 64) {
+          notify(consoleText("请输入不同且不超过 64 UTF-8 字节的名称。", "Choose a different label of up to 64 UTF-8 bytes."), true); return;
+        }
+        if (!confirm(consoleText("确认更名？", "Confirm rename?") + "\n" + id + " · " + current.label + " → " + label + "\n" +
+          consoleText("登记代次与名称修订", "Registration and label revisions") + " " + current.registration_generation + " / " + current.label_revision)) return;
+        attempt.body = {request_id:crypto.randomUUID(), expected_generation:current.registration_generation,
+          expected_label_revision:current.label_revision, expected_label:current.label, label};
+        pending.set(id, attempt);
+      }
+      try {
+        const result = await json(path, {method:"POST", body:JSON.stringify(attempt.body)});
+        if (!active(attempt)) return;
+        if (result.change?.request_id !== attempt.body.request_id || result.current?.node_id !== id) throw new Error();
+        pending.delete(id);
+        notify(consoleText("节点名称及签名历史已核对。", "Node label and signed history verified."));
+      } catch (error) {
+        if (!active(attempt)) return;
+        if ([403,409,422].includes(error.status)) {
+          pending.delete(id);
+          element.textContent = consoleText("更名", "Rename");
+          notify(consoleText("当前请求已拒绝，请刷新并核对节点名称及历史。", "Request refused. Reload and verify the node label and history."), true);
+        } else {
+          element.textContent = consoleText("核对上次更名", "Verify previous rename");
+          notify(consoleText("更名结果待核对。再次点击可查询同一请求。", "Rename outcome unconfirmed. Select again to verify the same request."), true);
+        }
+        return;
+      }
+      await refreshed();
+    });
+    if (pending.has(id) && active(pending.get(id))) element.textContent = consoleText("核对上次更名", "Verify previous rename");
+    return element;
+  }
+  $("logout").addEventListener("click", () => pending.clear());
+  return {allowed, button};
+})();
+
 const siteDirectory = (() => {
   const root = $("enterprise-directory");
   const endpoint = "/api/v1/enterprise/inventory";
@@ -121,6 +180,10 @@ const siteDirectory = (() => {
     for (const item of value.nodes) {
       const tr = node("tr"), identity = node("td"), zone = node("td"), services = node("td");
       identity.append(node("strong", item.label), node("small", item.node_id + " · " + item.generation));
+      if (!item.revoked && nodeNaming.allowed()) identity.append(nodeNaming.button(item.node_id, async () => {
+        await load();
+        if (state.tab === "nodes" && !state.enterprise) await loadNodes();
+      }));
       const field = node("input");
       field.dataset.node = item.node_id;
       field.maxLength = 63;
@@ -291,5 +354,5 @@ const siteDirectory = (() => {
     }
     renderPlan();
   });
-  return {enable};
+  return {enable, reload: () => root.open && !root.hidden ? load() : Promise.resolve()};
 })();

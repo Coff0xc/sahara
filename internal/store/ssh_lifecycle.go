@@ -111,8 +111,15 @@ func (value *Store) recordLifecycle(ctx context.Context, nodeID, sourceRef strin
 		return err
 	}
 	return value.Write(ctx, func(tx *sql.Tx) error {
+		activity, err := value.hasEnterpriseActivityTx(ctx, tx, observation.EventID.String())
+		if err != nil {
+			return err
+		}
+		if activity {
+			return ErrSSHLifecycleConflict
+		}
 		var existing string
-		err := tx.QueryRowContext(ctx, "SELECT fingerprint FROM ssh_lifecycle WHERE id=?", observation.EventID.String()).Scan(&existing)
+		err = tx.QueryRowContext(ctx, "SELECT fingerprint FROM ssh_lifecycle WHERE id=?", observation.EventID.String()).Scan(&existing)
 		if err == nil {
 			if existing != fingerprint {
 				return ErrSSHLifecycleConflict

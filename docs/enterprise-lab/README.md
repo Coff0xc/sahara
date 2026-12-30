@@ -66,6 +66,7 @@ $cover = Join-Path $env:TEMP ("sahara-" + [guid]::NewGuid() + ".out")
 
 1. 在独立测试中心按既有流程登记合成节点和具名账号。`TRAP_ENTERPRISE_SITE` 接受 `tenant/region/site/residency`。每个控制库只绑定一个站点。`TRAP_ENTERPRISE_ZONES` 是逗号分隔的允许区，默认 `dmz,office,business,identity`。未配置的新单机保留原有路径，不能从 HTTP 输入选择绑定。
 2. 管理员在目录页查看企业、区域、站点、安全区、节点及服务实例。先从 `GET /api/v1/enterprise/inventory` 核对目录版本、计划版本、登记代次与允许区。把带操作号及批准引用的分配提交到 `POST /api/v1/enterprise/inventory/preview`。核对差异后携带原请求与返回摘要 `PUT /api/v1/enterprise/inventory`。409 时重读目录预览，不能用旧摘要覆盖。重复操作核对回执。
+   具名 OIDC 组织管理员可以在节点管理页或已确认归属的目录页单独更名。企业模式需要当前站点的目录读取及分配授权。先核对节点 ID、当前名称、登记代次和名称修订，确认新显示名称。名称限 64 UTF-8 字节，不含控制字符，请使用不含密钥或人员隐私的业务别名。更名事务仅更新显示标签，完整签名历史和原目录修订保留；节点凭据、登记代次、实例 ID、已有事件和服务分配持续使用原引用。下次确认目录修订时记录新的名称。`GET /api/v1/nodes/{node_id}/label` 核对名称历史，`node_renamed` 审计含原名称、新名称、独立名称修订、具名操作人、授权修订、站点范围和请求编号。跨区域、站点或驻留归属迁移仍需独立研发与验收。
 3. 已确认的分区、已装载业务依赖和双端留存的交接分别展示。未确认归属不计入覆盖，缺少代次不自动猜测。交接视图限最近 128 个引用，严格授权模式下隐藏行为视图。
 4. 按 [区域授权与保全](authorization.zh-CN.md) 设置绝对私有路径 `TRAP_ENTERPRISE_POLICY_FILE`。启用记录持久化后，删变量不能绕过权限检查。证据保全与操作员停用需单独确认。按 [事件信封](event-envelope.zh-CN.md) 核查来源和历史谱系，旧记录来源可为未知。生产采集仍走原处理链。
 

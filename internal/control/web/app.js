@@ -768,6 +768,7 @@ setInterval(() => { if (state.token && !document.hidden && state.tab === "scenar
 
 Object.assign(labels, { node_created: "节点注册", node_rotated: "节点凭据轮换", node_revoked: "节点凭据吊销", node_policy_reset: "节点恢复默认策略", evidence_accessed: "取证数据解密", source_contained: "来源限时封禁", source_released: "来源解除封禁", investigation_exported: "调查包导出", agent_trace: "工具调用格式线索", instruction_override: "提示覆盖语句", alert_changed: "告警状态修改", open: "待调查", acknowledged: "已接手", closed: "已关闭", high: "高", medium: "中" });
 Object.assign(labels, { source_identity_accessed: "查看来源地址", source_rule_created: "添加降噪白名单", source_rule_updated: "更新降噪白名单", source_rule_revoked: "撤销降噪白名单" });
+labels.node_renamed = "节点更名";
 function actionButton(text, callback) {
   const button = node("button", text); button.type = "button";
   onTask(button, "click", async () => { button.disabled = true; try { await callback(); } catch (error) { notify(error.message, true); } finally { button.disabled = false; } });
@@ -793,6 +794,7 @@ async function loadNodes() {
     for (const transport of ["http", "ssh", "agent"]) { const sensor = item.sensors.find((s) => s.id === `${item.id}-${transport}`); health.append(node("small", `${transport === "agent" ? "Agent（可选）" : transport.toUpperCase()}：${sensor ? `${sensor.online === false ? "心跳超时 · " : ""}${fmtTime(sensor.last_seen)}` : "尚未接入"}`)); }
     operations.append(actionButton("查看会话", async () => { await openTab("sessions"); $("node-filter").value = item.id; state.offset = 0; await loadSessions(); }), actionButton("配置策略", async () => { await openTab("policy"); $("policy-node").value = item.id; await loadPolicy(); }), actionButton("轮换凭据", () => reviewNodeAction(item, "rotate")), actionButton(item.evidence_key_ready ? "轮换证据密钥" : "重绑证据密钥", () => reviewNodeAction(item, "evidence")));
     if (!item.revoked) operations.append(actionButton("吊销凭据", () => reviewNodeAction(item, "revoke")));
+    if (!item.revoked && nodeNaming.allowed()) operations.append(nodeNaming.button(item.id, async () => { await loadNodes(); await siteDirectory.reload(); }));
     const policy = node("td", item.policy_override ? "节点专属" : "继承默认");
     if (item.effective_policy) { const effective = item.effective_policy; policy.append(node("small", labels[effective.mode]), node("small", effective.mode === "adaptive" && effective.challenge_enabled && effective.sample_percent > 0 ? `专属线索采样 ${effective.sample_percent}%` : "未投放专属线索")); if (effective.narrative_profile) policy.append(node("small", `叙事表层：${effective.narrative_profile}`)); policy.append(node("small", effective.expires_at ? `到期 ${fmtTime(effective.expires_at)}` : "未设置到期时间")); }
     row.append(identity, health, node("td", `${item.pending} 待发送 / ${item.sessions} 会话`), policy, operations); $("node-rows").append(row);

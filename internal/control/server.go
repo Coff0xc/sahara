@@ -381,6 +381,7 @@ func (value *Server) buildHandler(proxies, requiredProxies api.TrustedProxies) {
 	mux.Handle("GET /metrics", value.integration(serviceaccount.Monitor, value.metrics))
 
 	mux.Handle("POST /internal/v1/interact", value.node(http.HandlerFunc(value.interact)))
+	mux.Handle("POST /internal/v2/activity", value.node(http.HandlerFunc(value.ingestEnterpriseActivity)))
 	mux.Handle("POST /internal/v1/heartbeat", value.node(http.HandlerFunc(value.heartbeat)))
 	mux.Handle("GET /internal/v1/policy", value.node(http.HandlerFunc(value.nodePolicy)))
 	mux.Handle("GET /internal/v1/directives", value.node(http.HandlerFunc(value.directives)))
@@ -434,6 +435,7 @@ func (value *Server) buildHandler(proxies, requiredProxies api.TrustedProxies) {
 	mux.Handle(reviewPlacementRoute, value.namedOperator(http.HandlerFunc(value.placementRelease)))
 	mux.Handle(publishPlacementRoute, value.namedOperator(http.HandlerFunc(value.placementRelease)))
 	mux.Handle("GET /api/v1/enterprise/events/{event_id}", value.admin(http.HandlerFunc(value.enterpriseEvent)))
+	mux.Handle(activityAuthorizationRoute, value.namedOperator(http.HandlerFunc(value.authorizeEnterpriseActivity)))
 	mux.Handle("POST /api/v1/enterprise/plan/preview", value.admin(http.HandlerFunc(value.enterprisePlanPreview)))
 	mux.Handle("GET /api/v1/enterprise/inventory", value.admin(http.HandlerFunc(value.enterpriseInventory)))
 	mux.Handle("POST /api/v1/enterprise/inventory/preview", value.admin(http.HandlerFunc(value.enterpriseInventory)))
@@ -442,6 +444,8 @@ func (value *Server) buildHandler(proxies, requiredProxies api.TrustedProxies) {
 	mux.Handle("PUT /api/v1/swarm", value.admin(http.HandlerFunc(value.publishSwarm)))
 	mux.Handle("GET /api/v1/site-topology", value.admin(http.HandlerFunc(value.siteTopology)))
 	mux.Handle("POST /api/v1/nodes", value.admin(http.HandlerFunc(value.createNode)))
+	mux.Handle(nodeLabelReadRoute, value.namedOperator(http.HandlerFunc(value.nodeLabel)))
+	mux.Handle(nodeLabelWriteRoute, value.namedOperator(http.HandlerFunc(value.nodeLabel)))
 	for _, action := range []string{"prepare", "activate", "status", "witness", "recover"} {
 		mux.Handle("POST /api/v1/fleet/"+action, value.admin(http.HandlerFunc(value.fleetOperation)))
 	}

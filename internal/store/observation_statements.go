@@ -91,6 +91,7 @@ func (s *Store) ActiveNodeRow(ctx context.Context, digest string) *sql.Row {
 
 type ObservationAdmission struct {
 	Lifecycle bool
+	Activity  bool
 	Previous  *Existing
 	Count     int
 }
@@ -105,6 +106,10 @@ func (s *Store) ObservationAdmissionTx(ctx context.Context, tx *sql.Tx, id strin
 	var count sql.Null[int]
 	err := tx.StmtContext(ctx, s.observations.admission).QueryRowContext(ctx, id).Scan(&result.Lifecycle, &exists, &count)
 	if err != nil || result.Lifecycle {
+		return result, err
+	}
+	result.Activity, err = s.hasEnterpriseActivityTx(ctx, tx, id)
+	if err != nil || result.Activity {
 		return result, err
 	}
 	if exists {

@@ -71,6 +71,8 @@ func (s *Server) enterprisePolicyRoutes(mux *http.ServeMux) {
 
 func scopedPermission(pattern string) enterprise.Permission {
 	switch pattern {
+	case activityAuthorizationRoute:
+		return enterprise.Permission{Action: "assign", Class: "inventory"}
 	case dutyRead, dutyWrite:
 		return enterprise.Permission{Action: "handoff", Class: "cases"}
 	case overviewRoute:
@@ -85,9 +87,9 @@ func scopedPermission(pattern string) enterprise.Permission {
 		return enterprise.Permission{Action: "review", Class: "placement"}
 	case publishPlacementRoute:
 		return enterprise.Permission{Action: "publish", Class: "placement"}
-	case "GET /api/v1/enterprise/inventory":
+	case "GET /api/v1/enterprise/inventory", nodeLabelReadRoute:
 		return enterprise.Permission{Action: "read", Class: "inventory"}
-	case "POST /api/v1/enterprise/inventory/preview", "PUT /api/v1/enterprise/inventory":
+	case "POST /api/v1/enterprise/inventory/preview", "PUT /api/v1/enterprise/inventory", nodeLabelWriteRoute:
 		return enterprise.Permission{Action: "assign", Class: "inventory"}
 	case "POST /api/v1/enterprise/plan/preview":
 		return enterprise.Permission{Action: "plan", Class: "inventory"}

@@ -13,6 +13,23 @@ import (
 	"github.com/google/uuid"
 )
 
+func enterpriseEventScopeTx(ctx context.Context, tx *sql.Tx, b enterprise.Binding) (enterprise.EventScope, error) {
+	// A restore deliberately rotates siem_stream.uuid. Revision 1 and
+	// the audit chain root survive this operation, unlike that cursor.
+	var first, root string
+	if err := tx.QueryRowContext(ctx, `SELECT i.digest,a.hash FROM enterprise_inventory i CROSS JOIN audit a WHERE i.revision=1 AND a.id=1 AND i.binding=?`, b.Key()).Scan(&first, &root); err != nil {
+		if err == sql.ErrNoRows {
+			return enterprise.EventScope{}, enterprise.ErrScope
+		}
+		return enterprise.EventScope{}, err
+	}
+	if len(first) != 64 || len(root) != 64 {
+		return enterprise.EventScope{}, enterprise.ErrScope
+	}
+	h := sha256.Sum256([]byte("sahara/site-lineage/v1/" + b.Tenant + "/" + b.Site + "/" + first + "/" + root))
+	return enterprise.EventScope{Binding: b, Lineage: "site-" + hex.EncodeToString(h[:24])}, nil
+}
+
 // EnterpriseEvent projects a v23 record under a confirmed site binding.
 // The recovery lineage is derived from immutable, local enrollment history.
 // No historical generation is inferred from a current registration and no
@@ -35,20 +52,30 @@ func (s *Store) EnterpriseEvent(ctx context.Context, b enterprise.Binding, id st
 		if err := requireEnterpriseHome(ctx, tx, b, false); err != nil {
 			return err
 		}
-		// A restore deliberately rotates siem_stream.uuid. Revision 1 and
-		// the audit chain root survive this operation, unlike that cursor.
-		var first, root string
-		if err := tx.QueryRowContext(ctx, `SELECT i.digest,a.hash FROM enterprise_inventory i CROSS JOIN audit a WHERE i.revision=1 AND a.id=1 AND i.binding=?`, b.Key()).Scan(&first, &root); err != nil {
-			if err == sql.ErrNoRows {
-				return enterprise.ErrScope
-			}
+		scope, err := enterpriseEventScopeTx(ctx, tx, b)
+		if err != nil {
 			return err
 		}
-		if len(first) != 64 || len(root) != 64 {
-			return enterprise.ErrScope
+		if !ssh && activityEventID(key) {
+			if err := s.verifyActivityAudit(ctx, tx); err != nil {
+				return err
+			}
+			activity, found, err := readActivityRecord(ctx, tx, scope, key)
+			if err != nil {
+				return err
+			}
+			if found {
+				var legacy bool
+				if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM events WHERE id=?) OR EXISTS(SELECT 1 FROM ssh_lifecycle WHERE id=?)", key, key).Scan(&legacy); err != nil {
+					return err
+				}
+				if legacy {
+					return enterprise.ErrEvent
+				}
+				ev = activity.Receipt.Event
+				return nil
+			}
 		}
-		h := sha256.Sum256([]byte("sahara/site-lineage/v1/" + b.Tenant + "/" + b.Site + "/" + first + "/" + root))
-		scope := enterprise.EventScope{Binding: b, Lineage: "site-" + hex.EncodeToString(h[:24])}
 		rows, err := tx.QueryContext(ctx, eventSearchExact, kind, key)
 		if err != nil {
 			return err

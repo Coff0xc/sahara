@@ -81,6 +81,7 @@ curl --fail --silent --show-error \
 | PATCH /api/v1/alerts/{alert_id} | 校验后更新告警状态、处理字段等；状态冲突为 409 record_conflict。 |
 | GET /api/v1/policy、PUT /api/v1/policy | 读取/更改全局策略。PUT 字段包括 expected_version、mode、challenge_enabled、sample_percent、ttl_seconds 和可选 narrative_profile。`mode` 可选 `observe`、`adaptive` 或 `paused`。TTL 60–86400 秒、sample 0–100。并发版本不符返回 409 policy_version_conflict。 |
 | GET /api/v1/nodes、POST /api/v1/nodes | 列出或注册节点；创建体为 id、label、control_url。成功时一次性返回 provisioning/节点凭据材料，立即安全保存；列表不再返回明文 token。 |
+| GET /api/v1/nodes/{node_id}/label、POST /api/v1/nodes/{node_id}/label | 具名 OIDC 组织管理员读取当前显示名称、独立名称修订与签名历史或提交更名。企业模式沿用同站 `inventory` 的 read/assign 授权及已确认归属。共享管理令牌不可使用。GET 返回 `current` 和 `history`。POST 正文为 `request_id`（标准 UUID）、`expected_generation`、`expected_label_revision`、`expected_label`、`label`。成功返回 `current`、签名 `change`、`replayed`；同一管理员授权下精确重试原请求复核首次签名交易。代次、旧标签或修订冲突及撤销返回 409。 |
 | POST /api/v1/nodes/{node_id}/credentials | JSON body 带 expected_version 轮换节点凭据；成功响应含新的一次性 provisioning 材料。 |
 | DELETE /api/v1/nodes/{node_id}/credentials?expected_version=N | 版本匹配时撤销节点凭据。 |
 | POST /api/v1/nodes/{node_id}/evidence-key | JSON body 带 expected_version 轮换节点证据密钥。历史 key 保留有界，满额返回 409 evidence_key_history_full。 |

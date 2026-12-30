@@ -105,7 +105,7 @@ func (value *Engine) InteractDeliveryWithin(ctx context.Context, obs model.Obser
 		if err != nil {
 			return err
 		}
-		if admission.Lifecycle {
+		if admission.Lifecycle || admission.Activity {
 			return ErrConflict
 		}
 		if existing := admission.Previous; existing != nil {
