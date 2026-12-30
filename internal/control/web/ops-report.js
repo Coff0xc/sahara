@@ -587,6 +587,148 @@ function opsReportDelta(value) {
   return (value > 0 ? "+" : "") + num(value);
 }
 
+function opsChartSelect(label, options) {
+  const select = node("select");
+  select.setAttribute("aria-label", label);
+  for (const [key, text] of options) select.add(new Option(text,key));
+  return select;
+}
+
+function opsTrend(daily, headings) {
+  const t = opsText;
+  const panel = node("section", undefined, "panel ov-trend");
+  const header = node("div", undefined, "ov-line");
+  const keys = ["events","with_evidence","assessed","high"];
+  const metric = opsChartSelect(t("趋势指标","Trend metric"), keys.map((k,i) => [k,headings[i+1]]));
+  header.append(node("h2", t("每日交互趋势","Daily interactions")),metric);
+  panel.append(header);
+  if (!daily.length) {
+    panel.append(node("p",t("没有逐日统计。","No daily data.")));
+    return panel;
+  }
+
+  const chart = node("div", undefined, "ov-chart");
+  const summary = node("div", undefined, "ov-line");
+  const peak = node("small");
+  const date = opsChartSelect(t("查看日期","Inspect date"),daily.map((d,i)=>[String(i),d.date]));
+  const readout = node("dl", undefined, "ov-readout");
+  readout.setAttribute("role","status");
+  summary.append(date,peak);
+  const inspect = index => {
+    const d = daily[index];
+    date.selectedIndex = index;
+    readout.replaceChildren();
+    keys.forEach((key,i) => {
+      const cell = node("div");
+      cell.append(node("dt",headings[i+1]),node("dd",num(d[key])));
+      if (metric.value === key) cell.className = "ov-highlight";
+      readout.append(cell);
+    });
+    for (const bar of chart.querySelectorAll("rect")) {
+      bar.classList.toggle("ov-picked", Number(bar.dataset.index) === index);
+    }
+  };
+  const plot = () => {
+    chart.replaceChildren();
+    const values = daily.map(d=>d[metric.value]);
+    const top = Math.max(...values);
+    peak.textContent = top ? t("峰值 ","Peak ") + num(top) + " · " + daily[values.indexOf(top)].date :
+      t("所选指标本期无记录","No records for this metric");
+    if (!top) {
+      chart.append(node("p",t("此项每日均为 0。可切换指标或核对日期。","All daily counts are zero. Try another metric or date."),"empty"));
+    } else if (document.createElementNS) {
+      const svg = (tag, attrs) => {
+        const el = document.createElementNS("http://www.w3.org/2000/svg",tag);
+        for (const [key,val] of Object.entries(attrs)) el.setAttribute(key,String(val));
+        return el;
+      };
+      const graph = svg("svg",{viewBox:"0 0 600 150",preserveAspectRatio:"none","aria-hidden":true});
+      const step = 600 / daily.length, width = Math.min(step * 0.72,58);
+      values.forEach((n,i) => {
+        const height = n * 142 / top;
+        const rect = svg("rect",{x:step*(i+.5)-width/2,y:150-height,width,height,rx:Math.min(3,width/3),"data-index":i});
+        graph.append(rect);
+      });
+      graph.addEventListener("click", event => {
+        const box = graph.getBoundingClientRect();
+        const index = Math.floor((event.clientX-box.left) * daily.length / box.width);
+        inspect(Math.min(daily.length-1,Math.max(0,index)));
+      });
+      const axis = node("div", undefined, "ov-axis");
+      axis.append(node("span",num(top)),node("span","0"));
+      const labels = node("div", undefined, "ov-line");
+      labels.append(node("span",daily[0].date));
+      if (daily.length > 1) labels.append(node("span",daily[daily.length-1].date));
+      chart.append(axis,graph,labels);
+    }
+    inspect(date.selectedIndex);
+  };
+  date.addEventListener("change",()=>inspect(date.selectedIndex));
+  metric.addEventListener("change",plot);
+  date.selectedIndex = daily.length - 1;
+  plot();
+  const table = node("details");
+  table.open = !document.createElementNS;
+  table.append(node("summary", t("逐日数据表","Daily data table")), opsReportTable(headings,
+    daily.map(d => [d.date,...keys.map(key => num(d[key]))]), opsReportView.language));
+  panel.append(chart,summary,readout,table);
+  return panel;
+}
+
+function opsRanking(values) {
+  const t = opsText;
+  // Compare only mutually exclusive categories that share a denominator.
+  const sets = [
+    ["protocol_",t("交互协议","Protocols"),t("本期留存交互","Retained interactions")],
+    ["risk_",t("风险等级","Risk levels"),t("本期可识别风险等级的交互","Risk-assessed interactions")],
+    ["alerts_",t("告警状态","Alert status"),t("生成时全部留存告警","All retained alerts at generation")],
+    ["queue_",t("案件状态","Case status"),t("生成时全部留存案件","All retained cases at generation")],
+    ["delivery_",t("通知投递","Deliveries"),t("生成时全部留存投递任务","All retained deliveries at generation")]
+  ];
+  const panel = node("section", undefined, "panel ov-ranking");
+  const header = node("div", undefined, "ov-line");
+  const group = opsChartSelect(t("排行类别","Ranking category"),sets);
+  header.append(node("h2",t("分类排行","Category ranking")),group);
+  const scope = node("p",undefined,"muted");
+  const list = node("div",undefined,"ov-bars");
+  const detail = node("div",undefined,"ov-breakdown");
+  detail.setAttribute("role","status");
+  function show() {
+    const rows = [...values.values()].filter(r => r.id.startsWith(group.value) && Number.isFinite(r.denominator))
+      .sort((a,b) => b.count - a.count);
+    const total = rows[0]?.denominator;
+    scope.textContent = sets[group.selectedIndex][2] + " · " + (total === undefined ? "—" : num(total));
+    list.replaceChildren();
+    detail.replaceChildren();
+    if (!total) {
+      list.append(node("p", t("没有可用于排行的记录，占比未知。","No records to rank. Shares are unknown."),"empty"));
+      return;
+    }
+    const select = (row,button) => {
+      for (const b of list.children) b.setAttribute("aria-pressed",String(b === button));
+      detail.replaceChildren(node("strong",row.label), node("p",t("数量 / 分母　","Count / base · ") + opsReportValue(row.count,row.denominator)));
+      if (Number.isFinite(row.previous)) detail.append(node("p",t("对照期　","Previous · ") +
+        opsReportValue(row.previous,row.previous_denominator) + t(" · 数量差 "," · Count change ") + opsReportDelta(row.count-row.previous)));
+    };
+    for (const row of rows.filter(r=>r.count > 0)) {
+      const button = node("button");
+      button.type = "button";
+      const bar = node("progress");
+      bar.max = total;
+      bar.value = row.count;
+      bar.setAttribute("aria-hidden","true");
+      button.append(node("span",row.label),bar,node("strong",num(row.count)),node("span",(100*row.count/total).toFixed(1)+"%"));
+      button.addEventListener("click",()=>select(row,button));
+      list.append(button);
+    }
+    if (list.firstChild) select(rows[0],list.firstChild);
+  }
+  group.addEventListener("change",show);
+  show();
+  panel.append(header,scope,list,detail);
+  return panel;
+}
+
 function renderOpsReport(root, report) {
   const t = opsText, w = report.window, calendar = w.calendar, diff = report.comparison;
   const when = value => value ? value.replace("T", " ").replace(/\.\d+/, "") : t("无", "None");
@@ -611,13 +753,15 @@ function renderOpsReport(root, report) {
   }
   overview.append(intervals, node("p", t("两个窗口均不含终点。生成于 ", "Both end times are exclusive. Generated ") + when(report.generated_at), "muted"));
   const values = new Map(report.sections.flatMap(s => s.rows.map(r => [r.id, r])));
-  const cards = node("div", undefined, "metrics");
+  const cards = node("div", undefined, "metrics ov-cards");
   for (const [key, hint] of [["events", t("留存交互", "Interactions")], ["sessions", t("涉及会话", "Sessions")],
     ["risk_high", t("高风险事件", "High risk")], ["alerts_new", t("本期创建告警", "Alerts created")]]) {
     const metric = values.get(key);
     const card = node("article");
-    const change = diff ? t(" · 数量差 ", " · Change ") + opsReportDelta(metric.count_delta) : "";
-    card.append(node("p", hint), node("strong", num(metric.count)), node("small", t("对照期 ", "Previous ") + num(metric.previous) + change));
+    const delta = metric.count_delta ?? metric.count - metric.previous;
+    const line = node("div",undefined,"ov-line");
+    line.append(node("strong",num(metric.count)), node("span",opsReportDelta(delta),delta ? "ov-highlight" : "muted"));
+    card.append(node("p",hint),line,node("small",t("对照期 ","Previous ") + num(metric.previous)));
     cards.append(card);
   }
   const coverage = node("section", undefined, "panel ops-report-coverage");
@@ -656,17 +800,24 @@ function renderOpsReport(root, report) {
   notes.append(node("summary", t("查看统计口径和缺失说明", "How to interpret these figures")));
   for (const note of report.notes) notes.append(node("p", note, "muted"));
   coverage.append(notes);
-  const trend = node("section", undefined, "panel");
+  overview.append(cards,node("p",t("按中心入库时间统计。卡片数量差为本期减对照期，未按时长折算。","By control ingestion time. Card changes subtract the previous period, without adjusting for duration."),"muted"));
+  if (!values.get("events").count) overview.append(node("p",t("本期未见留存交互。请核对日期、部署和留存范围，无记录不能证明没有访问。","No retained interactions in this period. Check dates, deployment and retention. Visits may still have occurred."),"ops-comparison-note"));
+  else if (w.partial_last_day || !report.earliest_retained_event || Date.parse(report.earliest_retained_event) > Date.parse(w.previous_start) ||
+    (diff && diff.duration_seconds !== diff.previous_duration_seconds)) {
+    overview.append(node("p",t("两期时长或记录覆盖可能不同，比较前请核对观察范围。","Durations or coverage may differ. Check coverage before comparing."),"ops-comparison-note"));
+  }
+  const charts = node("div",undefined,"ov-charts");
   const headings = opsReportView.language === "en" ? ["Local date", "Interactions", "With evidence", "Risk assessed", "High risk"] :
     ["本地日期", "交互", "有密文", "有风险等级", "高风险"];
-  trend.append(node("h2", t("每日交互趋势", "Daily interactions")), opsReportTable(headings,
-    report.daily.map(d => [d.date, num(d.events), num(d.with_evidence), num(d.assessed), num(d.high)]), opsReportView.language));
-  root.replaceChildren(overview, cards, coverage, trend);
+  charts.append(opsTrend(report.daily,headings),opsRanking(values));
+  const tables = node("section",undefined,"panel ov-tables");
+  tables.append(node("h2",t("指标明细","Metric details")));
+  root.replaceChildren(overview,charts,coverage,tables);
   for (const section of report.sections) {
-    const panel = node("section", undefined, "panel");
+    const panel = node("details");
     const historical = section.scope === "window";
-    const heading = node("div", undefined, "section-heading");
-    heading.append(node("h2", section.title), node("span", historical ? t("按时间窗", "By period") : t("生成时快照", "At generation time"), "badge"));
+    const heading = node("summary", section.title);
+    heading.append(node("span", historical ? t("按时间窗", "By period") : t("生成时快照", "At generation time"), "badge"));
     const headers = [t("指标", "Metric"), historical ? t("本期", "Period") : t("当前", "Current")];
     if (historical) headers.push(t("对照期", "Previous"));
     if (historical && diff) headers.push(t("数量差", "Count change"));
@@ -676,7 +827,7 @@ function renderOpsReport(root, report) {
       if (historical && diff) fields.push(opsReportDelta(row.count_delta));
       return fields;
     }), opsReportView.language));
-    root.append(panel);
+    tables.append(panel);
   }
 }
 
@@ -721,7 +872,16 @@ async function downloadOpsReport(format) {
 async function loadOpsReport() {
   $("ops-telemetry").hidden = !siteAdministrator();
   const token = state.token;
-  if (!opsReportActive(opsReportView.generation, token)) return;
+  if (state.tab !== "ops-report") return;
+  if (!$("ops-report-zone")) opsReportView.language = document.documentElement.lang.startsWith("en") ? "en" : "zh";
+  if (!opsReportActive(opsReportView.generation, token)) {
+    clearOpsReport();
+    const message = node("p", document.documentElement.lang.startsWith("en") ?
+      "Sign in as an administrator or auditor to read operations reports." : "请以站点管理员或审计员身份登录后查看运营报告。", "ops-report-error");
+    message.setAttribute("role","alert");
+    $("ops-report-content").replaceChildren(message);
+    return;
+  }
   if (!$("ops-report-zone")) opsReportFilters();
   const generation = ++opsReportView.generation;
   opsReportView.preview = null;

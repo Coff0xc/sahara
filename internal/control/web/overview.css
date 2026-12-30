@@ -1,21 +1,91 @@
 /* Live overview */
 .briefing {
-  position: relative; isolation: isolate; overflow: hidden; border-radius: var(--radius);
-  padding: 22px 26px; display: grid; align-content: center; gap: 14px; background: #fbe8d1;
+  display: flex; justify-content: space-between; align-items: center; gap: 16px 26px;
+  padding: 17px var(--pad); background: var(--paper);
+  border: 1px solid var(--line); border-radius: var(--radius);
 }
-.briefing::before {
-  content: ""; position: absolute; right: 0; inset-block: 0; width: 58%; z-index: -1;
-  background: linear-gradient(90deg,#fbe8d1 0%,#fbe8d1dc 18%,transparent 65%), url(sahara.jpg) 54% 43% / cover;
+#overview-panel[data-priority=urgent] .briefing { border-inline-start: 4px solid var(--red); }
+#overview-panel[data-priority=attention] .briefing { border-inline-start: 4px solid var(--accent); }
+#overview-panel .briefing > div { max-width: 100%; }
+#brief-status { padding: 0; background: transparent; font-size: 12px; white-space: normal; }
+#brief-status::before { background: currentColor; margin-right: 0; flex-shrink: 0; }
+#brief-title { margin-block: 4px; font-size: clamp(19px,1.5vw,24px); }
+#brief-description { font-size: 13px; margin: 0; color: var(--muted); }
+.briefing .signal-actions { max-inline-size: min(46%,480px); justify-content: flex-end; gap: 7px; }
+.signal-actions button { padding: 6px 12px; min-height: 34px; }
+.signal-actions .primary { order: -1; }
+#duty-watch { padding-block: 13px; }
+#duty-watch header, .watch-row, .watch-row > div, #workflow-shortcuts, #activity-comparison {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 14px;
 }
-.briefing > div { max-width: 65%; }
-#brief-status { background: #ffffffa8; }
-#brief-status::before { background: currentColor; margin-right: 0; }
-#brief-title { margin-block: 8px 2px; font-size: clamp(20px,1.57vw,27px); }
-#brief-description { font-size: 13px; margin: 0; color: #645440; }
-.signal-actions button { padding: 6px 13px; min-height: 34px; }
-.signal-actions button:not(.primary) { border-color: #7754373d; background: #ffffffaa; }
-.signal-actions button:not(.primary):hover { background: white; }
-.readings { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 20px 0; }
+#duty-watch header { margin-bottom: 6px; }
+#duty-watch h2 { font-size: 15px; }
+.watch-row { padding-block: 6px; font-size: 13px; }
+.watch-row + .watch-row { border-top: 1px solid var(--line); }
+.watch-row > div { flex: 1 1 240px; justify-content: space-between; }
+.watch-row button { font: 600 12px/1.5 var(--mono); padding: 4px 8px; min-height: 30px; }
+.watch-row.urgent button { background: var(--tint); color: var(--link); border-color: transparent; }
+.watch-row.urgent button:hover { border-color: var(--link); }
+#overview-panel :is(#duty-watch,#overview-recent,#control-health):focus { outline-offset: 3px; scroll-margin-block-start: 16px; }
+.overview-lead { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(335px,1fr); gap:var(--gap); }
+.overview-lead .briefing {
+  flex-direction:column; align-items:stretch; justify-content:space-between;
+  padding:var(--pad); border:0; background:#212d2b;
+  background-image:linear-gradient(100deg,#1c2a29 7%,#202b2af2 49%,#27262182),
+    url("/assets/sahara.jpg");
+  background-size:cover; background-position:center 66%;
+  color:white;
+}
+.overview-lead #brief-status { color:#dbe7df; }
+.overview-lead #brief-status::before { background:#8ed8b7; }
+.overview-lead #brief-status.warn::before { background:#ffc784; }
+.overview-lead #brief-status.danger::before { background:#ff926f; }
+.overview-lead #brief-title { font-size:clamp(22px,1.8vw,30px); margin:8px 0 4px; }
+.overview-lead #brief-description { color:#f1f2ee; max-width:50ch; }
+.overview-lead .signal-actions { justify-content:flex-start; max-inline-size:100%; }
+.overview-lead .signal-actions button { background:#202a29ba; border-color:#ffffff70; color:white; }
+.overview-lead .signal-actions .primary { color:#202723; background:#fff; border-color:#fff; }
+.overview-lead .signal-actions button:enabled:hover { background:var(--tint); color:var(--link); }
+.overview-lead .readings { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:0; overflow:hidden; }
+.overview-lead .readings button { gap:3px; padding:13px 16px; }
+.overview-lead .readings button:nth-child(odd) { border-left:0; }
+.overview-lead .readings button:nth-child(n+3) { border-top:1px solid var(--line); }
+.overview-lead .readings button::after { top:12px; right:12px; }
+.overview-lead .readings span { padding-right:12px; }
+.overview-lead .readings strong { font-size:clamp(22px,1.75vw,28px); }
+@media(max-width:1160px) {
+  .overview-lead { grid-template-columns:minmax(0,1.4fr) minmax(320px,1fr); }
+}
+@media(max-width:760px) {
+  .overview-lead { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .overview-lead .readings button { padding:10px 14px; }
+  .overview-lead .briefing { background-position:center 55%; }
+}
+@media(forced-colors:active) { .overview-lead .briefing { background-image:none; } }
+.overview-scope { margin-top: 7px; }
+.overview-scope summary, .overview-scope p, #workflow-shortcuts, #activity-comparison {
+  color: var(--muted); font-size: 12px; font-weight: 400;
+}
+.overview-scope[open] > summary { margin-bottom: 3px; }
+#workflow-shortcuts { margin-top: 10px; gap: 6px 10px; }
+#workflow-shortcuts button { font-size: 12px; padding: 4px 10px; min-height: 30px; border-color: var(--line); }
+#workflow-shortcuts button:hover { color: var(--link); border-color: var(--link); }
+#workflow-breakdown > .panel { border-inline: 0; border-bottom: 0; border-radius: 0; padding-inline: 0; }
+#workflow-breakdown > .panel:last-child { padding-bottom: 0; }
+#overview-patterns .section-heading { margin-bottom: 8px; }
+#activity-comparison { justify-content: space-between; margin-bottom: 12px; }
+#activity-comparison span:first-child { color: var(--ink); }
+#activity-comparison span:last-child::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px;
+  background: var(--tint); border: 1px dashed var(--link);
+}
+#activity rect.partial:not(.picked,:hover) {
+  fill: var(--tint); stroke: var(--link); stroke-width: 1; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke;
+}
+#overview-panel .health-grid .capability-row { gap: 10px; }
+#overview-panel .sensor-panel > button { margin-bottom: 6px; }
+#overview-panel .runtime-panel .table-scroll { max-height: min(54vh,540px); }
+#overview-panel .runtime-panel th { position: sticky; top: 0; z-index: 1; }
 .readings button {
   position: relative; display: grid; text-align: left; border: none; border-radius: 0;
   background: transparent; padding: 0 var(--pad); align-content: start; gap: 5px;
@@ -26,7 +96,7 @@
 .readings button:hover::after { color: var(--accent); }
 .readings span { color: #53564f; display: flex; align-items: center; gap: 7px; }
 .readings .icon { color: #757871; width: 16px; height: 16px; }
-.readings strong { font-size: clamp(26px,2.2vw,38px); font-weight: 620; line-height: 1.3; letter-spacing: -.03em; }
+.readings strong { font-size: clamp(23px,2vw,32px); font-weight: 620; line-height: 1.22; letter-spacing: -.03em; }
 .readings small { font-size: 12px; font-weight: 400; }
 .readings .hot :is(.icon,strong) { color: var(--link); }
 .overview-grid { display: grid; grid-template-columns: minmax(0,1.65fr) minmax(335px,1fr); gap: var(--gap); }
@@ -38,8 +108,8 @@
 #activity { height: 100%; width: 100%; position: absolute; inset: 0; overflow: visible; }
 #activity line { stroke: var(--line); stroke-dasharray: 4 4; }
 #activity .zero { fill: #cdcec6; }
-#activity .bar { fill: #ff996d; }
-#activity .peak { fill: var(--accent); }
+#activity .bar { fill: #bc9987; }
+#activity .peak { fill: var(--link); }
 #activity rect:hover { fill: var(--ink); }
 #hour-detail { position: absolute; z-index: 1; top: -12px; pointer-events: none; padding: 5px 9px; border-radius: 6px; color: white; background: var(--ink); font-size: 12px; }
 #activity { cursor: crosshair; }
@@ -56,8 +126,8 @@
 #stage-chart [class] { stroke: var(--stage); }
 .observed { --stage: #31342e; }
 .probing { --stage: #9aa792; }
-.engaged { --stage: #ffb471; }
-.canary { --stage: #eb501e; }
+.engaged { --stage: #d69d71; }
+.canary { --stage: var(--link); }
 #funnel { flex: 1 1 122px; }
 .stage {
   display: flex; gap: 9px; align-items: center; padding: 5px 7px;
@@ -135,9 +205,11 @@
 }
 @media (max-width: 790px) {
   .overview-grid { grid-template-columns: minmax(0,1fr); }
-  .briefing { padding: 18px; }
-  .briefing::before { width: 46%; background-position: center,60% 43%; background-size: 100% 100%,cover; }
-  .briefing > div { max-width: 77%; }
+  .briefing { padding: 16px; align-items: stretch; flex-direction: column; gap: 11px; }
+  .briefing .signal-actions { max-inline-size: 100%; justify-content: flex-start; }
+  .watch-row { gap: 5px 10px; }
+  .watch-row > div { flex-basis: 180px; gap: 2px 7px; font-size: 12px; }
+  .watch-row small { font-size: 11px; }
   .readings { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 0; }
   .readings button { padding: 14px 16px; gap: 2px; }
   .readings button:nth-child(3) { border-left: 0; }
@@ -148,9 +220,8 @@
   .health-capacity, .guide-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 520px) {
-  .briefing::before { width: 52%; background-image: linear-gradient(90deg,#fbe8d1 0%,#fbe8d1e6 25%,transparent 85%),url(sahara.jpg); }
-  .briefing > div:first-child { max-width: 74%; }
-  .briefing .signal-actions { max-width: 100%; gap: 6px; }
+  #workflow-shortcuts > span { flex-basis: 100%; }
+  #overview-panel .briefing .signal-actions { gap: 6px; }
   .signal-actions button { padding: 6px 9px; font-size: 12px; }
   #brief-description { font-size: 12px; }
   .readings small { font-size: 11px; }
@@ -158,7 +229,6 @@
   .signal-plot .section-heading div { grid-column: 1/-1; }
   .signal-plot .section-heading h2 { margin: 4px 0 10px; }
   #activity-range { position: absolute; top: 0; right: 0; }
-  .briefing::before { mask-image: linear-gradient(90deg,transparent,#000 12%); }
   .plot { margin-left: 42px; }
   .chart-labels { font-size: 10px; }
   .restore-stages { gap: 7px; }
@@ -180,7 +250,6 @@
 .hour-actions small{font-size:12px}
 #activity rect.picked{fill:var(--ink);stroke:var(--ink);stroke-width:1px}
 #activity:focus-visible{outline:2px solid #e57f5544;outline-offset:7px;border-radius:4px}
-.briefing::before{background-position:54% 47%}
 .readings span .icon{width:17px;height:17px}
 .readings button::after{transition:transform .16s,color .16s}
 .readings button:hover::after{transform:translate(2px,-2px)}

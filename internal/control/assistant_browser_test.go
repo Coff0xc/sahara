@@ -62,13 +62,71 @@ with sync_playwright() as p:
  pg.fill('#token:enabled',admin)
  pg.click('#login-form button')
  pg.wait_for_selector('#workspace')
- pg.click('#ask-sahara')
+ pg.click('.nav-button[data-tab=assistant]')
+ expect(pg.locator('#assistant-panel')).to_be_visible()
+ assert pg.url.endswith('#work/assistant') and not pg.locator('dialog[open]').count()
  shot('welcome')
  pg.click('#ask-library')
  assert pg.locator('.ask-skill').count()==18
  assert pg.evaluate("async()=> (await Promise.all(assistantSkills.available().map(s=>assistantSkills.guide(s.id)))).every(t=>t.length>25)")
  shot('skills')
+ pg.uncheck('[data-skill="site-health"]')
+ assert pg.evaluate("""async()=>{
+  const request=(method,params)=>assistantHarness.rpc({jsonrpc:'2.0',id:4,method,params});
+  const list=await request('tools/list',{});
+  const rejected=await Promise.all([
+   request('tools/call',{name:'site-health'}),
+   request('tools/call',{name:'node-status',arguments:{url:'invalid'}}),
+   request('tools/call',{name:'operations-report',arguments:{days:91}}),
+   request('tools/call',{name:'source-containment'}),
+   request('tools/call',{name:'session-review',arguments:{target:'invalid'}}),
+   request('tools/call',{name:'node-status',arguments:[]})
+  ]);
+  return list.id===4&&list.result.tools.length===9&&list.result.tools.every(x=>x.name!=='site-health'&&x.annotations.readOnlyHint)&&
+   rejected.every(x=>x.error.code===-32602)&&(await request('exec',{})).error.code===-32601&&
+   (await assistantHarness.rpc({})).error.code===-32600;
+ }""")
  pg.click('#ask-library')
+ ask('帮我做一次全站巡检','已停用')
+ ask('/site-health','已停用')
+ pg.click('#ask-library')
+ pg.check('[data-skill="site-health"]')
+ pg.click('#ask-settings')
+ pg.uncheck('#ask-tools')
+ assert pg.evaluate("async()=> (await assistantHarness.rpc({jsonrpc:'2.0',id:7,method:'tools/list'})).error.code===-32001")
+ pg.check('#ask-tools')
+ pg.fill('#ask-steps','1')
+ pg.fill('#ask-requests','1')
+ pg.click('[data-tool="case-queue"]')
+ expect(pg.locator('.ask-reply').last).to_contain_text('预算已用完')
+ assert pg.locator('.ask-reply').last.locator('.ask-sources p').text_content().count('/api/v1/case-queue')==1
+ ask('分析最新会话，然后追踪它的关联来源','步骤上限')
+ pg.click('#ask-settings')
+ pg.fill('#ask-steps','5')
+ pg.fill('#ask-requests','25')
+ pg.fill('#ask-days','3')
+ with pg.expect_request(lambda r:'/reports/operations?timezone=UTC&days=3' in r.url):
+  pg.click('[data-tool="operations-report"]')
+ expect(pg.locator('.ask-reply').last).to_contain_text('本期与上期')
+ pg.click('#ask-new')
+ pg.click('#ask-settings')
+ pg.click('[data-tool="session-review"]')
+ expect(pg.locator('.ask-reply').last).to_contain_text('sensitive_path')
+ linked=pg.locator('#ask-status').inner_text().split()[-1]
+ pg.click('#ask-settings')
+ with pg.expect_request(lambda r:r.url.endswith('/sessions/'+linked+'/analysis')):
+  pg.click('[data-tool="source-correlation"]')
+ expect(pg.locator('.ask-reply').last).to_contain_text('匿名来源引用')
+ assert linked not in pg.locator('.ask-reply').last.locator('.ask-sources').text_content()
+ with pg.expect_response(lambda r:r.url.endswith('/event-search') and r.request.method=='POST') as first:
+  ask('检索事件','本页核对')
+ second=first.value.json()['items'][1]['session_id']
+ with pg.expect_request(lambda r:r.url.endswith('/sessions/'+second+'/analysis')):
+  ask('分析第二条',second)
+ with pg.expect_request(lambda r:r.url.endswith('/event-search') and r.post_data_json.get('cursor')) as after:
+  ask('下一页','本页核对')
+ assert after.value.post_data_json['cursor']==first.value.json()['next_cursor']
+ pg.click('#ask-new')
  ask('帮我做一次全站巡检','普通事件')
  ask('哪些节点心跳异常','edge-01')
  ask('分析最新会话，有 Agent 参与吗','sensitive_path')
@@ -116,7 +174,7 @@ with sync_playwright() as p:
  assert pg.locator('.sw-inventory .sw-service').count()==18
  pg.click('#console-language')
  pg.press('body','Alt+j')
- pg.wait_for_selector('#assistant[open]')
+ pg.wait_for_selector('#assistant-panel:visible')
  pg.set_viewport_size(dict(width=375,height=812))
  ask('Check the current deployment status','Fresh receipts')
  ask('Plan 8 services on two nodes for K8s and Docker','2 nodes')

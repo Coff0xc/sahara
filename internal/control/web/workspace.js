@@ -9,6 +9,8 @@ const workspaceResults = $("workspace-results");
 const deck = $("pages");
 const regions = Array.from(deck.querySelectorAll(".nav-region"));
 const pageIcons = {
+  enterprise: "M3 21V7l9-4 9 4v14H3ZM8 10h1m6 0h1M8 14h1m6 0h1M10 21v-4h4v4",
+  assistant: "M20 12v5a2 2 0 0 1-2 2H9l-5 3v-3H3V5h9M7 10h3m-3 4h7M17 2l1.5 3.5L22 7l-3.5 1.5L17 12l-1.5-3.5L12 7l3.5-1.5z",
   automation: "M4 7h16M4 12h9M4 17h7M15 16l2 2 4-5M6 4v5m5 1v4m-4 1v4",
   swarm: "M10 3h4v4h-4zM3 17h5v4H3zm13 0h5v4h-5zM12 7v5H5.5v5m6.5-5h6.5v5",
   overview: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
@@ -39,19 +41,35 @@ function addPageIcon(button, tab) {
   vector(icon, "path", {d:pageIcons[tab]});
   button.prepend(icon);
 }
+// Keep page identity on the original navigation controls. Search, browser
+// history and keyboard navigation can still reach a folded section.
+const folds = new Map();
+const visitedPages = [];
 const shortcuts = regions.map(region => {
   const pages = region.querySelectorAll(".nav-button");
   for (const page of pages) {
     addPageIcon(page, page.dataset.tab);
     page.title = workspaceTitles[page.dataset.tab];
   }
-  const name = region.querySelector("h2").textContent;
+  const heading = region.querySelector("h2");
+  const name = heading.textContent;
+  if (pages.length > 1 && region.id !== "nav-overview") {
+    const toggle = node("button",name,"nav-fold");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded","true");
+    toggle.onclick = () => {
+      const folded = region.classList.toggle("folded");
+      toggle.setAttribute("aria-expanded",String(!folded));
+    };
+    heading.replaceChildren(toggle);
+    folds.set(region,toggle);
+  }
   const button = node("button");
   button.type = "button";
   button.setAttribute("aria-label", name);
   button.setAttribute("aria-controls", region.id);
-  addPageIcon(button, pages[0].dataset.tab);
-  button.append(node("span", ({"防御验证":"防御", "AI 试验":"AI", "运营管理":"运营"})[name] || name));
+  addPageIcon(button, region.id === "nav-overview" ? "overview" : pages[0].dataset.tab);
+  button.append(node("span", ({"运维助手":"助手", "防御验证":"防御", "AI 试验":"AI", "运营管理":"运营"})[name] || name));
   button.onclick = () => {
     const page = region.querySelector(".active:not([hidden]):enabled") ||
       region.querySelector(".nav-button:not([hidden]):enabled");
@@ -80,16 +98,27 @@ function syncWorkspaceNavigation() {
     shortcuts[i].disabled = pages.every(b => b.disabled);
     shortcuts[i].setAttribute("aria-pressed", String(Boolean(active)));
     if (active) {
+      if (folds.has(region)) {
+        region.classList.remove("folded");
+        folds.get(region).setAttribute("aria-expanded","true");
+      }
       const group = region.querySelector("h2").textContent, title = workspaceTitles[state.tab];
       $("crumb").textContent = (group === title || group === (typeof englishUI !== "undefined" && englishUI[title])) ? title : group + " / " + title;
     }
   });
+  if (state.token && visitedPages[0] !== state.tab && deck.querySelector(".active:not([hidden]):enabled")) {
+    const prior = visitedPages.indexOf(state.tab);
+    if (prior >= 0) visitedPages.splice(prior,1);
+    visitedPages.unshift(state.tab);
+    visitedPages.length = Math.min(6,visitedPages.length);
+  }
   $("last-sync").hidden = state.tab !== "overview";
+  $("poll-rate").hidden = !["overview","sessions","agents","scenarios"].includes(state.tab);
   revealPage();
 }
 new ResizeObserver(revealPage).observe(deck);
 $("home").onclick = () => {
-  const first = deck.querySelector(".nav-button:not([hidden]):enabled");
+  const first = deck.querySelector(".nav-button:not([hidden]):enabled:not([data-tab=assistant])");
   if (first) { first.click(); window.scrollTo(0, 0); }
 };
 $("collapse").onclick = () => {
@@ -129,6 +158,26 @@ document.addEventListener("click", event => {
   if (button && !button.matches(".nav-button, #motion, #workspace-motion, .readings button, .stage")) showInteraction(button);
 }, true);
 
+// Index operator vocabulary in both languages without indexing evidence or
+// storing search history. Visibility and permissions are checked on every use.
+const workspaceTerms = {
+  alerts: "待办 告警 接手 处置 未处理 排查 待调查 open alert assign",
+  sessions: "活动 访问记录 会话详情 来源 SSH 重放 回放 来源关联 investigate replay activity",
+  "case-queue": "立案 结案 分派 负责人 交接 跟进 证据 审阅 cases assign handover",
+  "event-search": "日志 搜索 时间范围 请求 过滤 查找 log event history filter",
+  workflow: "任务链 时间轴 回执 拒绝 交接 跨协议 追踪 task timeline handoff trace",
+  nodes: "拓扑图 探针 健康 心跳 离线 积压 接入 在线 topology sensor offline heartbeat",
+  scenarios: "仿真引擎 运行状态 同步 版本 分配 部署 simulation engine status",
+  swarm: "画布 编排 拓扑 资源 规划 蜜罐群 canvas plan",
+  "ops-report": "周报 月报 日报 报表 趋势 统计 数据分析 运营报告 dashboard trends reports",
+  assistant: "问答 运维助手 工具 技能 harness skill mcp help chat",
+  automation: "后台规则 定时 智能研判 模型分析 自动化 review rules",
+  "ai-trials": "智能体接入 智能体试验 大模型 评测 模型用量 agent llm evaluation",
+  "queue-review": "投递失败 重试 死信 重新发送 delivery retry"
+};
+document.addEventListener("sahara:clear-workflow",() => {
+  if (!state.token) visitedPages.length = 0;
+});
 function renderWorkspaceSearch() {
   const query = workspaceQuery.value.trim().toLocaleLowerCase();
   const terms = query.split(/\s+/).filter(Boolean);
@@ -140,7 +189,7 @@ function renderWorkspaceSearch() {
     const title = workspaceTitles[tab];
     const description = workspaceDescriptions[tab];
     const group = button.closest(".nav-region").querySelector(".nav-region-heading").textContent;
-    const keywords = [title, description, group, tab, englishUI[title],englishUI[description]].join(" ").toLocaleLowerCase();
+    const keywords = [title, description, group, tab, englishUI[title],englishUI[description],workspaceTerms[tab]].join(" ").toLocaleLowerCase();
     if (!terms.every(term => keywords.includes(term))) continue;
     const result = node("button", undefined, "workspace-result");
     result.type = "button";
@@ -151,8 +200,16 @@ function renderWorkspaceSearch() {
       openTab(tab);
       $("page-title").focus();
     });
-    const titleMatch = [title, tab].some(value => value.toLocaleLowerCase().includes(query));
-    const score = title.toLocaleLowerCase() === query ? 2 : titleMatch ? 1 : 0;
+    const titles = [title, tab, englishUI[title]].filter(Boolean).map(value => value.toLocaleLowerCase());
+    const recent = visitedPages.indexOf(tab);
+    const score = !query ? (recent > 0 ? 10 - recent : 0) :
+      titles.includes(query) ? 3 : titles.some(value => value.includes(query)) ? 2 :
+      workspaceTerms[tab]?.includes(query) ? 1 : 0;
+    if (!query && recent > 0) {
+      const label = node("small",document.documentElement.lang === "en" ? "Recent" : "最近访问","workspace-recent");
+      label.setAttribute("translate","no");
+      result.append(label);
+    }
     matches.push({result, score});
   }
   matches.sort((a, b) => b.score - a.score);

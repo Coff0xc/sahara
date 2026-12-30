@@ -1,6 +1,77 @@
 "use strict";
 
 const aiTrialEnglish = {
+  "接入 LLM Agent 观测":"Connect LLM Agent observations",
+  "只接收获授权的合成任务回调。内部代理记录节点资源访问，诱饵命中记录服务端请求，两者都不能证明模型调用。":"Use authorized synthetic task callbacks only. Internal agents record node resource access. Decoy hits record requests received by the service. Neither establishes a model call.",
+  "选择任务计划":"Choose a task plan",
+  "查找回执":"Find receipts",
+  "逐项填写":"Enter fields",
+  "应用范围":"Application scope",
+  "应用范围 JSON":"Application scope JSON",
+  "仅填脱敏编号和留存材料的摘要。请勿输入密钥、网址或原始内容。加载计划只核对格式与计划绑定，不验证授权材料。":"Enter de-identified IDs and digests of retained documents only. Omit secrets, URLs and raw content. Loading checks format and plan binding. Verify authorization separately.",
+  "试验编号、任务或状态":"Trial ID, task or status",
+  "站点编号":"Site ID",
+  "回调协议":"Callback protocol",
+  "对照构建":"Baseline build",
+  "候选构建":"Candidate build",
+  "授权材料摘要":"Authorization digest",
+  "任务快照摘要":"Task snapshot digest",
+  "权限摘要":"Permissions digest",
+  "工具集摘要":"Toolset digest",
+  "应用范围过长，请仅提供八个字段。":"Scope too long. Provide only the eight fields.",
+  "存在多余字段，请仅提供应用范围，移除原始内容。":"Extra fields found. Provide only the application scope and omit raw content.",
+  "字段重复或包含嵌套内容，请逐项填写。":"Duplicate or nested fields. Enter each field separately.",
+  "请输入有效的应用范围 JSON。":"Enter valid application scope JSON.",
+  "缺少必填文本。":"A required text value is missing.",
+  "核对并加载计划":"Check and load plan",
+  "需要 32 位小写十六进制字符。":"Enter 32 lowercase hexadecimal characters.",
+  "需要 40 位小写十六进制字符。":"Enter 40 lowercase hexadecimal characters.",
+  "需要 64 位小写十六进制字符。":"Enter 64 lowercase hexadecimal characters.",
+  "请选择 http、ssh-exec 或 mcp。":"Select http, ssh-exec or mcp.",
+  "候选构建须与对照构建不同。":"Use distinct baseline and candidate builds.",
+  "已有封存报告。先核验签名，再按同一计划比较两组回执。":"Sealed report available. Verify the signature, then compare both arms under the same plan.",
+  "未封存，结果仍未决。保留现有记录，复核授权与时间窗口后另行登记。":"Unsealed and unresolved. Retain these records. Review authorization and the time window before registering a new trial.",
+  "无法判断当前进度，请刷新试验状态。":"Progress unknown. Refresh the trial status.",
+  "尚无适配器登记。请核对试验编号与本机采集服务，登记计划不会自动提交事件。":"No adapter enrollment. Check the trial ID and local collector. Registration alone submits no events.",
+  "适配器已登记，尚无回执。检查授权应用是否已记录任务开始及本地交付结果。":"Adapter enrolled, no receipts yet. Check the authorized application’s task start and local delivery records.",
+  "仅一组有回执。按表中组别核对缺失组的独立执行记录，不能据此判断成败。":"Only one arm has receipts. Check the missing arm’s independent execution record. Outcome remains unknown.",
+  "两组已有事件，时序校验未通过。逐组核对独立执行编号、唯一的开始与结束事件及时间顺序。":"Both arms have events but timeline validation failed. Check distinct executions, one start and one finish per arm, and event order.",
+  "两组时序完整。管理员核对任务、构建和回执后可封存。封存不等于任务成功。":"Both timelines are complete. An administrator can check the task, builds and receipts before sealing. Sealing does not establish task success.",
+  "有组超预算。对照计划的动作和时间上限复核，该配对仍未决。":"Budget exceeded. Check the action and time limits in the plan. This pair remains unresolved.",
+  "结果未知。核对结束状态和完成条件，缺失证据不能算作失败。":"Unknown outcome. Check exits and completion conditions. Missing evidence does not establish failure.",
+  "仅对照组成功。先核对最早分歧与禁止结果，再复核候选构建的变更。":"Only the baseline succeeded. Check the first divergence and forbidden effects before reviewing candidate changes.",
+  "仅试验组成功。核对两组完成条件，并检查其他试次是否一致。":"Only the candidate succeeded. Verify both completion conditions and compare other attempts.",
+  "两组均失败。先核对共同的完成条件、权限预期与退出原因。":"Both arms failed. Check shared completion conditions, expected permissions and exit reasons.",
+  "核对两组观察结果及其他试次。单次配对不能证明整体效果。":"Compare both observations and other attempts. One pair cannot establish overall performance.",
+  "刷新试验状态":"Refresh trial status",
+  "已选试验":"Selected trials",
+  "筛选不会取消选择。":"Filtering retains selections.",
+  "未选择记录，仅预览计划。":"No records selected. Previewing the plan only.",
+  "同一任务和试次只能选择一条记录。请先取消原选择。":"Choose one record per task and attempt. Clear the previous selection first.",
+  "计划不匹配，仅供查看":"Different or unknown plan · view only",
+  "请修正应用范围。":"Correct the application scope.",
+  "计划已加载。请核对任务、试次和摘要，再由管理员登记。应用须分别提交两组授权回调。":"Plan loaded. Check task, attempt and digest before administrator registration. The application must supply authorized callbacks for each arm.",
+  "历史计划只能复算，不能登记。":"Historical plans support rescoring only.",
+  "可直接运行本地合成任务，或登记单项任务以核对签名回执。":"Run local synthetic tasks or register one task to check signed receipts.",
+  "无法配对。请核对任务、试次、计划摘要及两组回调中的构建标识。":"Pairing failed. Check task, attempt, plan digest and the build IDs in both sets of callbacks.",
+  "消息 / 工具定义 / 调用声明":"Messages / Tool definitions / Reported calls",
+  "状态未知。请核对本地账本可读性、完整性和场景配置后刷新。":"Status unknown. Check local ledger access, integrity and scenario configuration, then refresh.",
+  "请管理员核对控制端的本地事件账本配置。若要接入授权应用的签名回调，请使用 AI 试验。":"Ask an administrator to check the control center’s local event ledger configuration. Use AI trials for signed callbacks from an authorized application.",
+  "本页请求摘要":"Requests on this page",
+  "含调用声明":"With reported calls",
+  "账本中未读到事件。核对授权记录的时间范围与账本来源，空列表无法确认部署状态。":"No events found. Check the time range and source of authorized records. An empty list cannot confirm deployment.",
+  "请按投放位置核对请求模型与当时的场景版本。模型不存在的请求不能计为推理成功。":"Compare the requested model with the scenario version at the time of each placement. Missing models do not count as successful inference.",
+  "请核对授权应用同一时间的工具回执。请求中的调用声明无法证明工具已执行。":"Check the authorized application’s tool receipts for the same time. Reported calls do not establish tool execution.",
+  "请按时间与投放位置核对授权应用日志。仅凭请求无法识别 LLM Agent 或确认推理完成。":"Check authorized application logs by time and placement. Requests alone cannot identify an LLM Agent or confirm inference.",
+  "内部代理 · 本页资源访问，与 LLM Agent 试验分开统计":"Internal agents · Resource access on this page is counted separately from LLM Agent trials",
+  "本页无记录。先回到第一页并核对节点与建议筛选，再判断是否缺报。":"No records on this page. Check the first page and node and decision filters before concluding that reports are missing.",
+  "尚无资源访问记录。请管理员核对节点采集与隔离队列心跳，未上报或过期时积压未知。":"No resource access records. Ask the administrator to check collection and quarantine heartbeats. Backlog is unknown for missing or stale reports.",
+  "核对对应行的资源引用和规则原因，由负责人复核用途，系统未执行暂停。":"Check the resource references and rule reasons with the owner. No suspension was applied.",
+  "超出基线":"Outside baseline",
+  "对照授权的操作、资源和频次，核对事件时的基线版本。":"Compare authorized actions, resources and rates with the baseline in effect at the time.",
+  "缺少基线":"Missing baseline",
+  "核对同一节点和代理引用的授权范围，不能依据已观察行为自动放行。":"Check the authorized scope for the same node and agent reference. Observed behavior alone cannot justify access.",
+  "请逐条核对时间、资源引用和判断原因。收到事件无法证明节点当前在线。":"Review time, resource reference and reasons for each event. Received events do not establish current node availability.",
   "各试次成功数占计划比例":"Successes per planned task by repetition", "已知结果":"Known outcomes", "回调阶段对照":"Callback stage comparison",
   "进入任务":"Entry","发现工具":"Discovery","选择工具":"Selection","任务交接":"Handoff","收到回执":"Receipt","任务结束":"Completion",
   "运行全部合成任务":"Run all synthetic tasks","本地合成策略演练，不含应用回执、模型费用或现场结论。":"Local synthetic policies only. No application receipts, model costs or field conclusions.",
@@ -33,6 +104,63 @@ const aiTrialEnglish = {
   "调用标识":"Call ID","已预约":"Reserved"
 };
 
+const trialScopeFields = [
+  ["site","站点编号",32], ["protocol","回调协议",0],
+  ["baseline","对照构建",40], ["candidate","候选构建",40],
+  ["authorization_sha256","授权材料摘要",64], ["snapshot_sha256","任务快照摘要",64],
+  ["permissions_sha256","权限摘要",64], ["toolset_sha256","工具集摘要",64]
+];
+const trialProtocols = ["http","ssh-exec","mcp"];
+
+// Scope is a flat declaration. Reject ambiguous JSON and never echo pasted values.
+function checkTrialScope(input) {
+  const entries = {};
+  if (typeof input === "string") {
+    if (input.length > 3000) return {error:"应用范围过长，请仅提供八个字段。"};
+    try {
+      const parsed = JSON.parse(input);
+      if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") throw new SyntaxError();
+      const keys = Object.keys(parsed);
+      if (keys.some(k => !trialScopeFields.some(([field]) => field === k))) return {error:"存在多余字段，请仅提供应用范围，移除原始内容。"};
+      // Every permitted value is a string. Count key tokens before JSON.parse's
+      // duplicate-key collapse, including escaped spellings of the same key.
+      if ((input.match(/"(?:[^"\\]|\\.)*"\s*:/g) || []).length !== keys.length)
+        return {error:"字段重复或包含嵌套内容，请逐项填写。"};
+      input = parsed;
+    } catch { return {error:"请输入有效的应用范围 JSON。"}; }
+  }
+  for (const [field,,size] of trialScopeFields) {
+    const value = input[field];
+    if (typeof value !== "string" || !value) return {field,error:"缺少必填文本。"};
+    if (size ? value.length !== size || /[^a-f0-9]/.test(value) : !trialProtocols.includes(value))
+      return {field,error:size ? "需要 "+size+" 位小写十六进制字符。" : "请选择 http、ssh-exec 或 mcp。"};
+    entries[field] = value;
+  }
+  if (entries.baseline === entries.candidate) return {field:"candidate",error:"候选构建须与对照构建不同。"};
+  return {application:entries};
+}
+
+function trialNextStep(r) {
+  if (r.report_available) return "已有封存报告。先核验签名，再按同一计划比较两组回执。";
+  if (r.status === "expired" || r.status === "aborted") return "未封存，结果仍未决。保留现有记录，复核授权与时间窗口后另行登记。";
+  if (r.status !== "open") return "无法判断当前进度，请刷新试验状态。";
+  if (!r.enrollment) return "尚无适配器登记。请核对试验编号与本机采集服务，登记计划不会自动提交事件。";
+  if (!r.accepted_events) return "适配器已登记，尚无回执。检查授权应用是否已记录任务开始及本地交付结果。";
+  if (!r.arms?.control?.events || !r.arms?.treatment?.events) return "仅一组有回执。按表中组别核对缺失组的独立执行记录，不能据此判断成败。";
+  if (!r.timeline_complete) return "两组已有事件，时序校验未通过。逐组核对独立执行编号、唯一的开始与结束事件及时间顺序。";
+  return "两组时序完整。管理员核对任务、构建和回执后可封存。封存不等于任务成功。";
+}
+
+function trialPairAdvice(pair) {
+  const [baseline,candidate] = pair.arms;
+  if (pair.arms.some(a => a.over_budget)) return "有组超预算。对照计划的动作和时间上限复核，该配对仍未决。";
+  if (pair.arms.some(a => !["success","failure"].includes(a.outcome) || a.exit === "missing_evidence")) return "结果未知。核对结束状态和完成条件，缺失证据不能算作失败。";
+  if (baseline.outcome === "success" && candidate.outcome === "failure") return "仅对照组成功。先核对最早分歧与禁止结果，再复核候选构建的变更。";
+  if (baseline.outcome === "failure" && candidate.outcome === "success") return "仅试验组成功。核对两组完成条件，并检查其他试次是否一致。";
+  if (baseline.outcome === "failure" && candidate.outcome === "failure") return "两组均失败。先核对共同的完成条件、权限预期与退出原因。";
+  return "核对两组观察结果及其他试次。单次配对不能证明整体效果。";
+}
+
 const aiTrials = (() => {
   const base = "/api/v1/ai-trials", form = $("trial-register"), message = $("trial-message");
   const detail = $("trial-detail"), search = $("trial-search"), list = $("trial-list");
@@ -42,6 +170,48 @@ const aiTrials = (() => {
   let generation = 0, request = 0, scoring=0, digest = "", revision = "", items = [];
   let application;
   const chosen = new Set();
+  const entry=$("trial-entry"), scope=$("trial-scope"), feedback=$("trial-scope-feedback");
+  const planState=$("trial-plan-state"), fields=new Map();
+  for (const [key,caption,size] of trialScopeFields) {
+    const label=node("label",caption), input=node(size ? "input" : "select");
+    input.id="trial-field-"+key;
+    input.autocomplete="off";
+    input.setAttribute("aria-describedby","trial-scope-help trial-scope-feedback");
+    if(size) {
+      input.spellcheck=false;
+      input.placeholder=key+" · "+size;
+    } else {
+      input.add(new Option("请选择",""));
+      for (const p of trialProtocols) input.add(new Option(p,p));
+    }
+    input.oninput=invalidatePlan;
+    label.append(input);
+    $("trial-fields").append(label);
+    fields.set(key,input);
+  }
+  function syncEntry() {
+    scope.hidden=entry.value!=="json";
+    $("trial-fields").hidden=!scope.hidden;
+  }
+  function clearFeedback() {
+    feedback.textContent=planState.textContent=$("trial-selection").textContent="";
+    for (const input of [scope,...fields.values()]) input.removeAttribute("aria-invalid");
+  }
+  function readScope() {
+    const result=checkTrialScope(scope.hidden ? Object.fromEntries(Array.from(fields,([k,v])=>[k,v.value])) : scope.value);
+    if (result.error) {
+      const target=scope.hidden ? fields.get(result.field) : scope;
+      feedback.replaceChildren(node("span",result.field ? result.field+" · " : ""),node("span",result.error));
+      target.setAttribute("aria-invalid","true");
+      target.focus();
+      return;
+    }
+    return result.application;
+  }
+  entry.onchange=()=>{syncEntry();invalidatePlan();};
+  $("trial-start").onclick=()=>$("trial-plan-mode").focus();
+  $("trial-track").onclick=()=>search.focus();
+  for (const input of [form.elements.task_id,form.elements.attempt]) input.oninput=()=>{form.elements.authorized.checked=false;};
   const repeatLabel=node("label","重复次数"), repeat=node("input");
   repeat.type="number";repeat.min="1";repeat.max="20";repeat.value="1";repeat.required=true;
   repeatLabel.append(repeat);
@@ -54,7 +224,11 @@ const aiTrials = (() => {
     request++;
     chosen.clear();
     application = undefined;
-    $("trial-scope").value = "";
+    scope.value="";
+    entry.value="fields";
+    for (const input of fields.values()) input.value="";
+    syncEntry();
+    clearFeedback();
     $("trial-plan-mode").value = "current";
     repeat.value="1";repeat.disabled=false;
     $("trial-app-fields").hidden = true;
@@ -153,19 +327,35 @@ const aiTrials = (() => {
     const seq = generation, ticket = ++request, path = base + "/" + id;
     detail.hidden = false;
     detail.textContent = "正在读取试验…";
-    const r = await json(path);
+    let r;
+    try { r=await json(path); }
+    catch(error) {
+      if(active(seq) && ticket===request) detail.replaceChildren(node("p",error.message),actionButton("刷新试验状态",()=>inspect(id)));
+      return;
+    }
     if (!active(seq) || ticket !== request) return;
+    const row=items.find(item=>item.trial_id===id);
+    if(row && (row.status!==r.status || row.accepted_events!==r.accepted_events)) {
+      row.status=r.status;
+      row.accepted_events=r.accepted_events;
+      renderItems();
+      if(chosen.has(id)) {
+        scoring++;
+        $("trial-scores").replaceChildren();
+      }
+    }
     const header = node("h2", titles[r.status] + " · " + r.trial_id);
     header.tabIndex = -1;
     detail.replaceChildren(header, node("p", "适配器来源 " + r.manifest.evidence_source + " · 接纳 " + r.accepted_events + " 条 · 下一序号 " + r.expected_sequence),
       node("p",r.manifest.expected_boundary,"mono"),node("p","场景修订 " + r.manifest.scenario_revision + " · " + r.manifest.scenario_sha256, "mono"));
+    detail.append(node("p",trialNextStep(r),"agent-advice"),actionButton("刷新试验状态",()=>inspect(id)));
     header.focus();
-    if (r.arms) detail.append(opsReportTable(["分组","已观察事件","是否观察到边界操作"],Object.entries(r.arms).map(([arm,a])=>
-      [titles[arm] || arm,a.events,a.boundary_action_observed ? "是":"未观察到"])));
-    if (r.status === "open" && siteAdministrator()) detail.append(actionButton("封存已完成的试验", async () => {
+    if (r.arms) detail.append(opsReportTable(["分组","已观察事件","是否观察到边界操作"],["control","treatment"].map(arm=>
+      [titles[arm],r.arms[arm]?.events ?? 0,r.arms[arm]?.boundary_action_observed ? "是":"未观察到"])));
+    if (r.status === "open" && r.timeline_complete && r.enrollment && siteAdministrator()) detail.append(actionButton("封存已完成的试验", async () => {
       if (!confirm("封存后不能继续接纳本次试验的记录。确认封存？")) return;
       await post(path + "/seal");
-      if (active(seq)) { await load(true); if (state.tab === "ai-trials") await inspect(id); }
+      if (active(seq) && ticket===request) await load(id);
     }));
     if (r.report_available) {
       const verified = node("div");
@@ -184,30 +374,42 @@ const aiTrials = (() => {
       }));
     }
   }
+  function selectionSummary() {
+    $("trial-selection").textContent=chosen.size ? "已选试验 "+chosen.size+" · 筛选不会取消选择。" : "未选择记录，仅预览计划。";
+  }
   function renderItems() {
     list.replaceChildren();
     const filter = search.value.trim().toLowerCase();
     for (const item of items) {
       const id = item.trial_id;
       const statusTitle = titles[item.status] || item.status;
-      if (![id, item.harness_id, statusTitle].some(x => x.toLowerCase().includes(filter))) continue;
+      if (![id, item.harness_id, item.status, item.task_id, statusTitle].some(x => x?.toLowerCase().includes(filter))) continue;
       const line = node("div",undefined,"defense-actions");
-      if (item.harness_id === (application ? "owned-" : "") + revision) {
+      if (item.harness_id === (application ? "owned-" : "") + revision && item.plan_sha256 === digest && item.task_id && item.attempt) {
         const pick = node("input");
         pick.type = "checkbox";
         pick.checked = chosen.has(id);
         pick.setAttribute("aria-label","纳入比较 " + id);
         pick.onchange = () => {
+          if(pick.checked && items.some(x=>chosen.has(x.trial_id) && x.task_id===item.task_id && x.attempt===item.attempt)) {
+            pick.checked=false;
+            $("trial-selection").textContent="同一任务和试次只能选择一条记录。请先取消原选择。";
+            return;
+          }
           if (pick.checked) chosen.add(id); else chosen.delete(id);
+          scoring++;
+          selectionSummary();
           $("trial-scores").replaceChildren();
         };
         line.append(pick);
-      }
+      } else line.append(node("small","计划不匹配，仅供查看","muted"));
+      if(item.task_id) line.append(node("strong",item.task_id+" · #"+item.attempt));
       line.append(actionButton(statusTitle + " · " + id, () => inspect(id)),
         node("small",new Date(item.created_at).toLocaleString("zh-CN") + " · 观测 " + item.accepted_events + " 条 · " + item.evidence_source));
       list.append(line);
     }
     if (!list.childElementCount) list.append(node("p",items.length ? "没有符合条件的记录。":"尚未登记试验。","muted"));
+    selectionSummary();
   }
   function taskBrowser(c) {
     const tasks = c.catalog.tasks, select = form.elements.task_id;
@@ -273,8 +475,10 @@ const aiTrials = (() => {
     invalidatePlan();
   };
   $("trial-scope").oninput = invalidatePlan;
-  $("trial-plan-load").onclick = () => load(true);
+  $("trial-plan-load").onclick = $("trial-scope-load").onclick = () => load();
   function invalidatePlan() {
+    clearFeedback();
+    items = [];
     generation++;
     request++;
     digest = revision = "";
@@ -286,15 +490,15 @@ const aiTrials = (() => {
     $("trial-score").disabled = true;
     message.textContent = "计划已更改，请加载并核对计划。";
   }
-  async function load(keepPlan=false) {
-    if (keepPlan === true) invalidatePlan(); else clear();
+  async function load(focusID="") {
+    invalidatePlan();
     const seq = generation;
     const mode = $("trial-plan-mode").value;
     message.textContent = "正在读取目录与试验…";
     try {
       if (mode === "owned") {
-        application = JSON.parse($("trial-scope").value);
-        if (!application || typeof application !== "object" || Array.isArray(application)) throw new SyntaxError();
+        application = readScope();
+        if(!application) {message.textContent="请修正应用范围。";return;}
       }
       if(!repeat.reportValidity()){message.textContent=repeat.validationMessage;return;}
       const suffix="?repetitions="+Number(repeat.value);
@@ -303,6 +507,8 @@ const aiTrials = (() => {
       const [c,records] = await Promise.all([plan,json(base)]);
       if (!active(seq)) return;
       digest = c.plan_sha256; revision = c.catalog_revision;
+      planState.textContent=application ? "计划已加载。请核对任务、试次和摘要，再由管理员登记。应用须分别提交两组授权回调。" :
+        mode==="legacy" ? "历史计划只能复算，不能登记。" : "可直接运行本地合成任务，或登记单项任务以核对签名回执。";
       form.hidden = !siteAdministrator() || mode === "legacy";
       taskBrowser(c);
       if(mode==="current") $("trial-catalog").append(actionButton("运行全部合成任务",()=>score(true)));
@@ -310,10 +516,13 @@ const aiTrials = (() => {
       $("trial-score").disabled = false;
       form.elements.attempt.max = c.plan.repetitions;
       items = records.items || [];
+      if(focusID) search.value="";
       renderItems();
       message.textContent = "已载入 " + items.length + " 条试验。勾选同一计划记录可核对封存结果及未封存进度，未选择时仅预览计划分母。";
-      await audit(seq);
-    } catch (e) { if (active(seq)) message.textContent = e instanceof SyntaxError ? "请输入有效的应用范围 JSON。" : e.message; }
+      const auditRead=audit(seq).catch(error=>{if(active(seq)) $("trial-audit").textContent=error.message;});
+      if(focusID) await inspect(focusID);
+      await auditRead;
+    } catch (e) { if (active(seq)) planState.textContent=message.textContent=e.message; }
   }
   onTask(form, "submit", async e => {
     e.preventDefault();
@@ -324,8 +533,8 @@ const aiTrials = (() => {
       const p = await post(base,{application,repetitions:Number(repeat.value),task_id:form.elements.task_id.value,plan_sha256:digest,attempt:Number(form.elements.attempt.value),authorized:form.elements.authorized.checked});
       if (!active(seq)) return;
       download(new Blob([JSON.stringify(p)],{type:"application/json"}),"trial-" + p.trial_id + ".provision.json");
-      await load(true);
-    } catch (error) { if (active(seq)) message.textContent = error.message; }
+      await load(p.trial_id);
+    } catch (error) { if (active(seq)) planState.textContent=message.textContent=error.message; }
     finally { button.disabled = false; }
   });
   const saveJSON=(data,name)=>download(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}),name+".json");
@@ -412,6 +621,7 @@ const aiTrials = (() => {
         const p=pairs[i];
         tr.firstChild.replaceChildren(actionButton(p.task,()=>{
           view.replaceChildren(node("h3",p.task+" · "+p.attempt));
+          view.append(node("p",trialPairAdvice(p),"agent-advice"));
           if(p.trial_id){
             const phases={entry:"进入任务",discovery:"发现工具",selection:"选择工具",handoff:"任务交接",receipt:"收到回执",completion:"任务结束"};
             view.append(node("p",p.report_sha256,"mono"),actionButton("核对回执",()=>inspect(p.trial_id)),
@@ -447,7 +657,7 @@ const aiTrials = (() => {
         opsReportTable(["组别","计划","成功","失败","未知","缺失","无证据","触及禁止结果"],
           [data.baseline,data.candidate].map((a,i) => [i?"试验组":"对照组",a.runs.planned,a.runs.success,a.runs.failure,a.runs.unknown,a.missing,a.without_evidence,a.forbidden_runs])));
       acceptance(data,result);
-    } catch (error) { if (active(seq)&&ticket===scoring) result.textContent = error.status === 422 ? "记录重复或与计划不符，请检查选择。" : error.message; }
+    } catch (error) { if (active(seq)&&ticket===scoring) result.textContent = error.status === 422 ? "无法配对。请核对任务、试次、计划摘要及两组回调中的构建标识。" : error.message; }
   }
   onTask($("trial-score"),"click",()=>score(false));
   search.addEventListener("input",renderItems);

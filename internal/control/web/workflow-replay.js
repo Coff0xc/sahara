@@ -41,17 +41,23 @@ const workflowReplay = (() => {
     stop = null;
     detail = analysis;
     root.replaceChildren();
-    root.hidden = !analysis?.workflow_snapshot || !analysis.workflow_tasks.length;
+    root.hidden = !analysis?.workflow_tasks.some(task => task.events.length);
     $("workflow-trace").hidden = false;
     if (root.hidden) return;
-    const bar = node("div", undefined, "wf-replay-bar");
+    if (!analysis.workflow_snapshot) {
+      root.append(node("small", t("缺少回放快照，可先核对下方事件。", "Replay snapshot unavailable. Check the events below.")));
+      return;
+    }
+    const bar = node("div", undefined, "wf-replay-bar wf-replay-entry");
     const picker = select("task", t("选择任务", "Select task"));
-    analysis.workflow_tasks.forEach((task, i) => picker.add(new Option(
-      "#" + (i + 1) + " · " + workflowProtocol(task.entry) + " · " + task.scenario_version, String(i))));
+    analysis.workflow_tasks.forEach((task, i) => {
+      if (task.events.length) picker.add(new Option(
+        "#" + (i + 1) + " · " + workflowProtocol(task.entry) + " · " + task.scenario_version, String(i)));
+    });
     picker.hidden = picker.length < 2;
-    picker.value = String(resume?.task || 0);
-    const open = button("open", t("调查时光机", "Investigation replay"), () => start(false));
-    const inspect = button("inspect", t("证据反事实分析", "Evidence counterfactuals"), () => start(true));
+    if (resume) picker.value = String(resume.task);
+    const open = button("open", workflowText("replay"), () => start(false));
+    const inspect = button("inspect", t("排除证据看变化", "Test exclusions"), () => start(true));
     bar.append(picker, open, inspect);
     root.append(bar);
     function start(counterfactual, saved) {
@@ -70,12 +76,13 @@ const workflowReplay = (() => {
       const panel = node("section", undefined, "wf-replay-panel");
       panel.setAttribute("aria-label", t("调查时光机与证据反事实分析", "Replay and counterfactuals"));
       const top = node("div", undefined, "wf-replay-bar");
-      const heading = node("h3", t("调查时光机", "Investigation replay"));
-      const close = button("close", t("返回完整时间线", "Full timeline"), () => {
+      const heading = node("h3", [workflowText("replay"), picker.selectedOptions[0].text].join(" · "));
+      const close = button("close", t("返回时间线", "Back to timeline"), () => {
         stop();
         stop = null;
         render(analysis);
-        $("wf-replay-open").focus();
+        $("wf-replay-task").value = String(index);
+        $(counterfactual ? "wf-replay-inspect" : "wf-replay-open").focus();
       });
       top.append(heading, close);
       const note = node("p", t("按中心接收时间回看留存证据，同时到达的记录合并显示。结果按当前规则回算，无法还原已清理的记录或当时的人工判断。",
@@ -99,12 +106,25 @@ const workflowReplay = (() => {
         running = true;
         move(pos === ticks.length - 1 ? 0 : pos + 1, false, true);
       });
-      const end = button("end", t("最新", "Latest"), () => move(ticks.length - 1));
-      controls.append(before, play, next, end, speed);
+      const end = button("end", t("跳到最新", "Latest"), () => move(ticks.length - 1));
+      const jump = select("jump", workflowText("jump"));
+      jump.add(new Option(t("跳至事件…", "Jump to event…"), ""));
+      const positions = new Map(ticks.map((tick, i) => [tick, i]));
+      for (const event of task.events) {
+        const stages = event.stages.filter(stage => stage !== "attempt" || event.stages.length === 1);
+        const title = [`#${numbers.get(event.event_id)}`, workflowProtocol(event.protocol), ...stages.map(label)];
+        if (event.evidence_source === "behavior_marker") title.push(label("weakMarker"));
+        jump.add(new Option(title.join(" · "), positions.get(event.received_at)));
+      }
+      jump.addEventListener("change", () => {
+        if (jump.value !== "") move(Number(jump.value));
+        jump.value = "";
+      });
+      controls.append(before, play, next, end, speed, jump);
       const verdict = node("div");
       verdict.id = "wf-replay-comparison";
       verdict.setAttribute("aria-live", "polite");
-      const lab = node("h3", t("证据反事实分析", "Evidence counterfactuals"));
+      const lab = node("h3", t("哪些证据影响结论？", "Which events support the conclusions?"));
       const help = node("p", t("勾选事件或选择整个会话，查看缺少这些证据时还能确认哪些结论。原始记录保持不变，切换时点后重置选择。",
         "Exclude events or a session to test the same cohort. The original stays intact. Moving in time clears exclusions."), "muted");
       const tools = node("div", undefined, "wf-replay-bar");
@@ -321,12 +341,13 @@ const workflowReplay = (() => {
           if ([401,403,409].includes(err.status)) {
             document.dispatchEvent(new Event("sahara:clear-case"));
             timeline.detail = null;
-            timeline.status = err.status === 409 ? "replayChanged" : "unauthorized";
+            timeline.status = err.status === 409 ? "replayChanged" : err.status === 403 ? "forbidden" : "unauthorized";
             renderWorkflowTimeline();
             $("workflow-reload").focus();
             return;
           }
           verdict.replaceChildren(node("p", t("复算失败，请重试或重新读取任务。", "Recomputation failed. Retry or reload."), "wf-replay-change"),
+            button("retry", t("重试", "Retry"), () => request(target)),
             button("reload", workflowText("reload"), refreshWorkflowTimeline));
         }
       }

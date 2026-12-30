@@ -1774,6 +1774,8 @@ const englishUI = Object.freeze({
   "忽略原因": "Ignore Reasons",
   "忽略来源": "Ignored sources",
   "总览": "Overview",
+  "运维助手": "Operations assistant",
+  "查询本站数据，核对来源和执行范围。": "Query this site and check the sources and scope of each run.",
   "总计不超过": "Total up to",
   "恢复": "Restore",
   "恢复使用": "Restore Usage",

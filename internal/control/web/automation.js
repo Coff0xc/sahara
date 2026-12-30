@@ -25,7 +25,8 @@ const automationDesk=(()=>{
   const taskLabel=key=>tasks[key]?t(...tasks[key]):key;
   const describe=s=>s?.scenario?s.scenario+" · r"+s.revision+" / "+s.node+" · v"+s.version:t("全站","Site-wide");
   const explain=r=>{
-    if(r.source==="model")return t("本机模型排序","Local model ranking");
+    if(r.source==="model")return r.analysis?t("本机模型时序分析","Local sequence analysis"):t("本机模型排序","Local model ranking");
+    if(r.reason==="prior_result_unavailable")return t("规则排序 · 原调用已预留额度，结果不可用，未重复调用","Rule ranking · Original call reserved, result unavailable. No retry.");
     const why={disabled:["未启用模型","Model disabled"],timeout:["模型超时","Timeout"],busy:["模型忙","Model busy"],unavailable:["模型不可用","Unavailable"],invalid_response:["模型输出未通过校验","Invalid model output"],budget_exceeded:["超出模型预算","Model budget exceeded"],single_candidate:["仅一项可选","Single option"],invalid_config:["配置无效","Invalid configuration"],daily_limit:["已达日限额","Daily limit reached"],canceled:["模型调用取消","Model call canceled"],budget_unavailable:["模型预算不可用","Model budget unavailable"],audit_failed:["模型回执写入失败","Model receipt write failed"]};
     return t("规则排序","Rule ranking")+" · "+(why[r.reason]?t(...why[r.reason]):r.reason);
   };
@@ -113,6 +114,61 @@ const automationDesk=(()=>{
     const sum=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(name));
     return Array.from(new Uint8Array(sum),x=>x.toString(16).padStart(2,"0")).join("");
   }
+  function sequenceAnalysis(box,r){
+    const a=r.analysis;
+    if(r.source!=="model"||!a)return;
+    const ideas={
+      repeat:t("同类信号反复出现，可能是重试","Recurring markers may reflect retries"),
+      shift:t("线索类型发生变化，可能进入了另一阶段","A change in markers may indicate a new phase"),
+      reuse:t("后续动作可能沿用了先前的上下文","Later activity may reuse prior context"),
+      boundary:t("提交或拒绝线索可能与权限边界有关","A write or denial may involve a permission boundary"),
+      cadence:t("短间隔操作可能来自同一批任务","Closely spaced events may belong to one batch"),
+      separate:t("较长间隔可能分隔了两次独立活动","A longer pause may separate independent activities"),
+      routine:t("这些记录也可能来自日常操作","Routine activity could explain these records"),
+      unclear:t("现有记录可能不足以关联活动","These observations may be unrelated")
+    };
+    const cues={
+      scan:t("扫描标记","Scan marker"),anomaly:t("异常标记","Anomaly"),sensitive:t("敏感路径","Sensitive path"),
+      tool:t("工具标记","Tool marker"),access:t("访问凭据线索","Access marker"),listing:t("列表或选项","List or options"),
+      revision:t("修订","Revision"),followup:t("后续选择","Follow-up"),handoff:t("交接","Handoff"),
+      denial:t("拒绝标记","Denial marker"),write:t("写入尝试","Write attempt"),sequence:t("行为链","Behavior chain"),
+      other:t("无共享标记","No shared marker")
+    };
+    const gaps={tied:t("同一时刻","Tied"),reversed:t("时钟倒序","Clock regression"),under2s:"<2 s",under1m:"2–<60 s",under5m:"1–<5 min",long:"≥5 min"};
+    const limits={
+      intent:t("仅凭操作顺序无法判断意图。","Sequence alone cannot establish intent."),
+      identity:t("相同标记不能证明是同一操作者。","Matching markers cannot establish identity."),
+      outcome:t("仅凭标记无法确认执行结果。","Markers alone cannot establish the outcome."),
+      clock:t("时间戳重合或倒序，先后关系待核。","Tied or reversed timestamps leave the timing uncertain."),
+      coverage:t("留存存在缺口，可能遗漏了中间步骤。","Missing records may hide intermediate steps.")
+    };
+    const checks={
+      compare_sessions:t("对照关联会话，检查同类顺序是否重复。","Compare linked sessions for the same sequence."),
+      check_schedule:t("对照维护窗口和例行任务记录。","Compare maintenance windows and scheduled work."),
+      inspect_decision:t("核对权限决定与实际状态变更记录。","Check permission decisions against recorded state changes."),
+      check_history:t("对照前一版任务、选项和交接记录。","Compare prior task revisions, choices and handoff records."),
+      check_clock:t("对照会话序号与采集时钟。","Compare session ordering with the sensor clock."),
+      check_retention:t("核对留存范围和缺失的事件序号。","Check retention and missing event numbers.")
+    };
+    const refs=new Map();
+    for(const [title,arg] of [[t("模型假设","Hypothesis"),a.primary],[t("另一种解释","Alternative"),a.alternative]]){
+      const path=arg.evidence.map(c=>{
+        if(!refs.has(c.index))refs.set(c.index,{id:c.event,signals:new Set()});
+        for(const signal of c.signals||[])refs.get(c.index).signals.add(signal);
+        return (gaps[c.gap]?gaps[c.gap]+" → ":"")+"#"+(c.index+1)+" "+cues[c.cue];
+      });
+      box.append(node("strong",title+" · "+ideas[arg.idea]),node("p",path.join("  ·  "),"mono"));
+    }
+    box.append(node("small",limits[a.limit]+(r.sample<r.steps?t(" 仅展示部分样本。"," Partial sample."):""),"auto-caution"),
+      node("p",t("建议人工核对","Suggested manual check")+" #"+(a.at+1)+" · "+checks[a.next]));
+    const proof=node("details",undefined,"auto-matches");
+    proof.append(node("summary",t("核对样本与事件编号","Check sample and event IDs")+" · "+refs.size));
+    for(const [i,{id,signals}] of [...refs].sort(([x],[y])=>x-y)){
+      const row=node("div");row.append(node("code",["#"+(i+1),id,...signals].join(" · ")));proof.append(row);
+    }
+    proof.append(node("small",t("编号为本次样本顺序。间隔按每条解释中相邻的引用计算，未必是连续事件。","Numbers refer to this sample. Intervals are between citations in each explanation. Other events may intervene.")));
+    box.append(proof);
+  }
   function reviewBody(r,run){
     const box=node("div",undefined,"auto-result");
     const badges=node("div",undefined,"auto-tags");
@@ -126,6 +182,7 @@ const automationDesk=(()=>{
       review_before:t(" 条通告",r.count===1?" advisory":" advisories"),review_after:t(" 条通告",r.count===1?" advisory":" advisories")
     };
     box.append(node("strong",taskLabel(r.focus)+" · "+r.count+(unit[r.focus]||t(" 条样本"," samples"))));
+    sequenceAnalysis(box,r);
     if(typeof renderReviewEvidence==="function")renderReviewEvidence(box,r,t);
     for(const [name,ids] of [[t("披露前 · 复核 0day 假设","Before disclosure · Review zero-day hypothesis"),r.before],[t("披露后 · 复核 1day 假设","After disclosure · Review one-day hypothesis"),r.after]]){
       if(ids.length)box.append(node("p",name+" · "+ids.slice(0,3).join(" · ")+(ids.length>3?" +"+(ids.length-3):""),"auto-caution"));
@@ -180,7 +237,7 @@ const automationDesk=(()=>{
 
   function manual(parent,id){
     const area=node("div",undefined,"auto-manual");
-    const hint=node("small",t("使用中心的通告清单和最多 64 条留存事件，保留关键决定。仅向已配置的本机模型发送枚举标签。","Uses the site feed and up to 64 retained events. Only fixed labels reach a configured loopback model."));
+    const hint=node("small",t("使用中心通告和最多 64 条留存事件。仅向本机模型发送固定类别、样本顺序和粗略时间间隔。","Uses the site feed and up to 64 retained events. Only fixed categories, sample order and coarse intervals reach the local model."));
     const result=node("div");result.setAttribute("role","status");
     let requestID="",statusOnly=false;
     const label=t("运行 AI 辅助复核","Run assisted review");
@@ -311,7 +368,7 @@ const automationDesk=(()=>{
     const cooldown=field("cooldown",[[0,t("逐条处理","Every event")],[60,t("1 分钟","1 minute")],[300,t("5 分钟","5 minutes")],[900,t("15 分钟","15 minutes")]],String(draft.cooldown));
     cooldown.onchange=()=>{draft.cooldown=+cooldown.value;setDirty();};
     pane.append(label(t("执行的只读任务","Read-only task"),priority),label(t("同会话、同触发条件的冷却时间","Cooldown by session and trigger"),cooldown),
-      check(t("允许本机 AI 排序","Allow local AI ranking"),"assist",draft.assist,v=>{draft.assist=v;setDirty();}),
+      check(t("允许本机 AI 时序分析和排序","Allow local AI sequence analysis and ranking"),"assist",draft.assist,v=>{draft.assist=v;setDirty();}),
       check(t("合并低编号规则已完成的同事件、同范围、同任务和同通告复核","Merge equivalent completed reviews from lower slots"),"merge",draft.merge,v=>{draft.merge=v;setDirty();}),
       tag(node("small"),"model"));
     const packet=node("input"),revision=node("input");
@@ -409,7 +466,7 @@ const automationDesk=(()=>{
     modal.setAttribute("aria-label",title);
     modal.append(node("h2",title),node("p",describe(draft.scope)+" · "+taskLabel(draft.task)),
       node("p",draft.triggers.map(k=>t(...triggers[k])).join(" · ")+" / "+draft.cooldown+"s"),
-      node("p",draft.assist?t("允许向本机已配置的模型提交固定类别。","Allow fixed categories to reach the configured local model."):t("仅使用规则排序。","Use rule-based ranking only.")),
+      node("p",draft.assist?t("允许向本机模型提交固定类别、样本顺序和粗略时间间隔。模型解释仅供人工复核。","Share fixed categories, sample order and coarse intervals with the local model. Interpretations are for human review only."):t("仅使用规则排序。","Use rule-based ranking only.")),
       node("p",t("新规则从当前事件位置开始。已有待办须在保存时确认继续、暂存或跳过，任务只读。","New rules start at the current event watermark. Existing pending reviews require an explicit disposition; review tasks are read-only.")));
     if(feed!==undefined)modal.append(node("p",t("替换持久化通告清单，保存条数 ","Replace saved advisory feed with entries ")+feed.length,"auto-caution"));
     const page=epoch;

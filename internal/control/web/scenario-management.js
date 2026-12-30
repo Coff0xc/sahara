@@ -6,6 +6,200 @@ Object.assign(labels, {
   scenario_cleanup_confirmed: "节点自报已移除"
 });
 const releasePath = "/api/v1/scenario-workflow-releases";
+// Runtime observations and registered node reports have separate authorities.
+// Never infer application readiness from a collector heartbeat or assignment.
+const simulation={request:0};
+const simText=(zh,en)=>document.documentElement.lang.startsWith("en")?en:zh;
+function simLabel(key) {
+  const names={
+    disabled:["未接入","Not configured"],unknown:["未知","Unknown"],idle:["空闲","Idle"],offline:["失联","Offline"],
+    degraded:["需检查","Needs attention"],running:["运行中","Running"],ready:["已就绪","Ready"],starting:["启动中","Starting"],
+    stopped:["已停止","Stopped"],waiting_capacity:["等待容量","Waiting for capacity"],failed:["失败","Failed"],
+    expired:["租约到期","Lease expired"],lease_expired:["租约到期","Lease expired"],unobserved:["未知","Unknown"],
+    "controller-absent":["未检测到当前控制器锁","Controller locks missing"],
+    "controller-changed":["上一代控制器的记录","Previous controller epoch"],
+    "plan-changed":["等待新计划下的首次观测","Waiting for the new plan"],
+    "future-observation":["观测时间超前，请核对时钟","Future observation, check clocks"],
+    "stale-observation":["观测已超时，检查控制器与实例","Observation expired, check controller and instance"],
+    "no-observation":["尚无实例上报","No instance report yet"],
+    "selection-mismatch":["与调度选择不符","Slot selection mismatch"],
+    "identity-mismatch":["实例标识不一致","Instance identity mismatch"],
+    "authorization-expired":["需重新核对计划租约","Review the plan lease"],
+    "slot-budget":["运行名额不足，请核对优先级","Check slot limit and priority"],
+    "actual-verified":["本地业务状态已核验","Local state verified"],
+    "plan-pin-invalid":["检查资源目录和程序版本","Check catalog and executable versions"],
+    "start-unverified":["启动核验未通过","Startup verification failed"],
+    "health-unverified":["健康检查未通过","Health check failed"],
+    "world-proof-rollback":["历史状态回退或分叉，请核对修订记录","State regressed or diverged, review revisions"],
+    "controller-exit":["控制器已退出","Controller exited"],"health-stop":["健康检查停止实例","Health stop"],
+    "desired-stopped":["计划要求停止","Stopped by plan"],"desired-change":["调度变化","Selection changed"],
+    "generation-replaced":["计划已替换","Plan replaced"],"start-authorized":["已获准启动","Start authorized"]
+  };
+  return Object.hasOwn(names,key)?simText(...names[key]):key;
+}
+
+function resetSimulation() {
+  clearTimeout(simulation.timeout);
+  Object.assign(simulation,{request:simulation.request+1,data:null,before:0,nodes:null,nodeAt:-Infinity,nodeLoading:false});
+  $("simulation-view").hidden=true;
+  $("simulation-history").open=$("simulation-nodes").open=false;
+  for (const id of ["picker","detail","events","metrics","node-detail","node-label","state","note","history-label"]) $("simulation-"+id).replaceChildren();
+}
+
+function simRow(...values) {
+  const row=node("div",undefined,"sim-row");
+  for (const value of values) row.append(node("span",value));
+  return row;
+}
+
+function renderSimulationNodes() {
+  const t=simText, root=$("simulation-node-detail"),summary=$("simulation-node-label");
+  const assignments=scenarioUI.assignments?.filter(a=>a.state==="active" && !a.registration_revoked);
+  const nodes=simulation.nodes;
+  root.replaceChildren();
+  summary.textContent=t("节点同步与积压","Node sync and backlog");
+  if (!nodes || !assignments) {
+    root.append(node("small",t("节点或分配数据暂不可用。","Node or assignment data unavailable.")));
+    return;
+  }
+  const versions=new Map(nodes.map(n=>[n.id,n.version]));
+  const sync=assignments.filter(a=>versions.get(a.node_id)===a.registration_version && scenarioReportState(a)==="matched").length;
+  const now=simulation.nodeTime+performance.now()-simulation.nodeAt;
+  const rows=[];
+  let pending=0, known=0, online=0, offline=0;
+  const byNode=new Map();
+  for(const a of assignments) {
+    if(!byNode.has(a.node_id)) byNode.set(a.node_id,[]);
+    byNode.get(a.node_id).push(a);
+  }
+  for(const item of nodes) {
+    const lanes=["http","ssh"].map(protocol=>{
+      const sample=item.sensors?.find(x=>x.id===item.id+"-"+protocol);
+      const age=now-sample?.last_seen*1000;
+      const state=!Number.isFinite(age)||age < -1000 || !(sample.last_seen>0)?"unknown":
+        age>=90000 || sample.online===false?"offline":sample.online===true?"running":"unknown";
+      const valid=state==="running" && Number.isSafeInteger(sample.pending) && sample.pending>=0;
+      if(valid){ pending+=sample.pending; known++; }
+      return {state,label:protocol.toUpperCase()+" · "+simLabel(state)+" · "+(valid?sample.pending:"—")+
+        (sample?.last_seen>0?" · "+fmtTime(sample.last_seen):"")};
+    });
+    const state=lanes.every(l=>l.state==="running")?"running":lanes.some(l=>l.state==="offline")?"offline":"unknown";
+    if(state==="running") online++;
+    if(state==="offline") offline++;
+    const entry=node("div",undefined,"sim-entry");
+    entry.append(simRow(item.label+" · "+item.id+" · "+simLabel(state),...lanes.map(l=>l.label)));
+    for(const a of byNode.get(item.id)||[]) {
+      const status=item.version===a.registration_version?scenarioReportState(a):"unknown";
+      const labels={matched:t("已匹配","Matched"),mismatched:t("不匹配","Mismatch"),waiting:t("等待上报","Awaiting report")};
+      entry.append(node("small",a.scenario_id+" · "+t("期望 / 上报 ","Desired / reported ")+
+        "#"+a.desired_revision+" / "+(a.reported_revision?"#"+a.reported_revision:"—")+" · "+(labels[status]||simLabel("unknown"))+
+        (a.reported_at>0?" · "+fmtTime(a.reported_at):"")));
+    }
+    rows.push(entry);
+  }
+  summary.textContent+=" · "+t("在线 ","Online ")+online+"/"+nodes.length+" · "+t("失联 ","Offline ")+offline+
+    " · "+t("匹配 ","Matched ")+sync+"/"+assignments.length+" · "+t("已知积压 ","Known pending ")+(known?pending:"—");
+  root.append(node("small",t("节点按 HTTP 和 SSH 两路 90 秒内心跳判断。只累计新鲜队列，版本匹配来自最近自报。","Both HTTP and SSH need a heartbeat within 90s. Only fresh queues count. Versions are self-reported.")),
+    node("small",t("队列覆盖 ","Queue coverage ")+known+"/"+(nodes.length*2)),...rows);
+}
+
+function renderSimulationDetail() {
+  const t=simText, root=$("simulation-detail"),data=simulation.data;
+  const row=data?.instances.find(x=>x.id===$("simulation-picker").value);
+  root.replaceChildren();
+  if (!row) return;
+  const last=row.last;
+  const revision=Number.isSafeInteger(row.watermark)?"#"+row.watermark:"—";
+  const sync=!last?t("无记录","No sample"):last.generation!==data.generation || last.epoch!==data.epoch?
+    t("代次未同步","Generation mismatch"):t("代次一致","Generation aligned");
+  root.append(node("strong",simLabel(row.effective)+" · "+simLabel(row.reason)),
+    simRow(row.resource+" / "+row.world,t("期望 ","Desired ")+simLabel(row.desired)+" · "+t("优先级 ","Priority ")+row.priority,
+      t("最近核验修订 ","Last verified revision ")+revision),
+    simRow(sync+(last?" · G"+last.generation+" / E"+last.epoch:""),
+      last?t("上次状态 ","Last phase ")+simLabel(last.phase)+" · #"+last.sequence:"—",
+      last?fmtTime(last.at_ms/1000):"—"));
+}
+
+function renderSimulation(data) {
+  const t=simText;
+  simulation.data=data;
+  $("simulation-view").hidden=false;
+  $("simulation-title").textContent=t("本机仿真引擎","Local simulation engine");
+  const badge=$("simulation-state"),note=$("simulation-note");
+  badge.className="badge"+(data.state==="running"?" good":["disabled","idle"].includes(data.state)?"":" warn");
+  badge.textContent=simLabel(data.state);
+  $("simulation-current").hidden=!data.instances;
+  renderSimulationNodes();
+  if (!data.instances) {
+    note.textContent=data.state==="disabled"?t("在控制中心设置 TRAP_WORLD_RUNTIME_ROOT 指向本机运行目录后，可只读查看实例和变更记录。","Set TRAP_WORLD_RUNTIME_ROOT on the hub to inspect a local runtime directory in read-only mode."):
+      t("未获得有效的运行时快照，请检查目录、权限与控制器状态。","No current snapshot. Check the directory, permissions and controller.");
+    return;
+  }
+  const ready=data.instances.filter(x=>x.effective==="ready").length;
+  const waiting=data.instances.filter(x=>x.effective==="waiting_capacity").length;
+  const current=data.instances.filter(x=>x.last && x.last.generation===data.generation && x.last.epoch===data.epoch).length;
+  note.textContent=(data.generation?"G"+data.generation+" · "+t("租约至 ","Lease until ")+fmtTime(data.expires_ms/1000):t("尚无计划","No plan"))+
+    " · E"+data.epoch+" · "+(data.controller_held?t("控制器持锁","Controller locked"):t("控制器未持锁","Controller not held"))+
+    " · "+t("采样 ","Sampled ")+fmtTime(data.as_of_ms/1000)+" · "+t("有效期 ","Freshness ")+data.freshness_ms/1000+" s";
+  const metrics=$("simulation-metrics");
+  metrics.replaceChildren();
+  for(const [name,value] of [[t("就绪 / 容量","Ready / slots"),ready+" / "+data.capacity],[t("等待名额","Waiting"),waiting],
+    [t("代次一致 / 实例","Aligned / instances"),current+" / "+data.instances.length],[t("状态变化","Transitions"),data.total]]) {
+    const metric=node("div");
+    metric.append(node("small",name),node("strong",value));
+    metrics.append(metric);
+  }
+  const picker=$("simulation-picker");
+  picker.parentElement.hidden=!data.instances.length;
+  $("simulation-picker-label").textContent=t("实例诊断","Instance diagnostics");
+  const options=data.instances.map(x=>[x.id,x.id+" · "+simLabel(x.effective)]);
+  if(JSON.stringify(options)!==JSON.stringify([...picker.options].map(x=>[x.value,x.text]))) {
+    const previous=picker.value;
+    picker.replaceChildren(...options.map(([id,text])=>new Option(text,id)));
+    if(options.some(([id])=>id===previous)) picker.value=previous;
+  }
+  renderSimulationDetail();
+  $("simulation-history-label").textContent=t("状态变化记录","Transition history")+" · "+data.total;
+  $("simulation-history").hidden=!data.total;
+  $("simulation-events").replaceChildren(...data.transitions.map(o=>simRow(
+    "#"+o.sequence+" · "+o.id+" · G"+o.generation+" / E"+o.epoch,
+    simLabel(o.phase)+" · "+simLabel(o.reason)+(o.revision!=null?" · r"+o.revision:""),fmtTime(o.at_ms/1000))));
+  $("simulation-older").textContent=t("更早记录","Older");
+  $("simulation-older").disabled=!data.older_before;
+  $("simulation-latest").textContent=t("返回最新","Latest");
+  $("simulation-latest").disabled=!simulation.before;
+}
+
+async function loadSimulation(before=simulation.before) {
+  const generation=scenarioUI.generation,request=++simulation.request,start=performance.now();
+  const current=()=>scenarioCurrent(generation) && simulation.request===request;
+  simulation.before=before;
+  try {
+    const data=await json("/api/v1/simulation-status"+(before?"?before="+before:""));
+    if (!current()) return;
+    clearTimeout(simulation.timeout);
+    if (data.state!=="disabled") {
+      if (!Array.isArray(data.instances)||!Array.isArray(data.transitions)||!(data.freshness_ms>0)) throw new Error();
+      const fresh=data.instances.filter(x=>["ready","starting","waiting_capacity"].includes(x.effective));
+      const ttl=Math.min(data.freshness_ms,...fresh.map(x=>x.last.at_ms+data.freshness_ms-data.as_of_ms),
+        data.expires_ms>data.as_of_ms?data.expires_ms-data.as_of_ms:Infinity)-(performance.now()-start);
+      if (!(ttl>0)) throw new Error();
+      simulation.timeout=setTimeout(()=>{
+        if (scenarioCurrent(generation) && simulation.data===data) renderSimulation({state:"unknown"});
+      },ttl);
+    }
+    renderSimulation(data);
+  } catch {
+    if (!current()) return;
+    simulation.before=0;
+    renderSimulation({state:"unknown"});
+  }
+}
+
+$("simulation-picker").addEventListener("change",renderSimulationDetail);
+$("simulation-older").addEventListener("click",()=>loadSimulation(simulation.data?.older_before||0));
+$("simulation-latest").addEventListener("click",()=>loadSimulation(0));
+
 const scenarioUI = {generation: 0, assignments: null, templates: null, preview: null, pending: null, busy: false, catalogRequest: 0, nodeRequest: 0};
 const validScenarioID = value => typeof value==="string" && /^[a-z0-9][a-z0-9-]{0,47}$/.test(value);
 const validScenarioDigest = value => typeof value==="string" && /^[0-9a-f]{64}$/.test(value);
@@ -42,6 +236,7 @@ function resetScenarioPreview() {
 }
 
 function clearScenarioManagement() {
+  resetSimulation();
   ++scenarioUI.generation;
   ++scenarioUI.catalogRequest;
   ++scenarioUI.nodeRequest;
@@ -55,12 +250,15 @@ function clearScenarioManagement() {
   for (const id of ["scenario-template", "scenario-search", "scenario-assignment", "scenario-compare-form"]) $(id).reset();
   for (const id of ["scenario-rows", "scenario-node", "scenario-current", "scenario-releases"]) $(id).replaceChildren();
   for (const id of ["scenario-publish", "scenario-catalog", "scenario-assign", "scenario-comparison"]) $(id).open = false;
-  $("scenario-start").value = new Date().toISOString().slice(0, 10);
+  $("scenario-start").value = scenarioBusinessDate();
+  scenarioUI.manualStart=false;
   syncScenarioSource();
   impactLanguage();
 }
 
 function disableScenarioChanges() {
+  resetSimulation();
+  if (state.token && state.tab==="scenarios") loadSimulation();
   cancelScenarioReview();
   clearScenarioComparison();
   scenarioUI.assignments = null;
@@ -96,21 +294,29 @@ function updateScenarioManagement(items) {
     scenarioMessage(impactLabel("中心状态已变化，请重新核对分配。","Hub state changed. Review the assignment again."), true);
   }
   showScenarioCurrent();
+  loadSimulation();
   if (first) {
     loadScenarioNodes();
     loadScenarioCatalog();
     loadScenarioTemplates();
-  }
+  } else if (!simulation.nodeLoading && performance.now()-simulation.nodeAt>15000) loadScenarioNodes(true);
 }
 
-async function loadScenarioNodes() {
+async function loadScenarioNodes(healthOnly=false) {
   const request = ++scenarioUI.nodeRequest, generation = scenarioUI.generation;
+  simulation.nodeLoading=true;
   const select = $("scenario-node");
   const current = () => scenarioCurrent(generation) && request === scenarioUI.nodeRequest;
   try {
-    const data = await json("/api/v1/nodes");
+    const response = await api("/api/v1/nodes");
+    const data = await response.json();
     if (!current()) return;
     const nodes = data.items.filter(item => !item.revoked);
+    simulation.nodes=nodes;
+    simulation.nodeAt=performance.now();
+    simulation.nodeTime=Date.parse(response.headers.get("Date"));
+    renderSimulationNodes();
+    if (healthOnly) return;
     const previous = select.value;
     select.replaceChildren(new Option(nodes.length ? impactLabel("选择已登记节点","Select a registered node") : impactLabel("暂无可用节点","No available nodes"), ""));
     for (const item of nodes) select.append(new Option(item.label + " · " + item.id, item.id));
@@ -119,9 +325,14 @@ async function loadScenarioNodes() {
     showScenarioCurrent();
   } catch (error) {
     if (!current()) return;
+    simulation.nodes=null;
+    renderSimulationNodes();
+    if (healthOnly) return;
     select.replaceChildren();
     select.disabled = true;
     scenarioMessage(error.message + " 重新展开分配表单可重试。", true);
+  } finally {
+    if (request===scenarioUI.nodeRequest) simulation.nodeLoading=false;
   }
 }
 
@@ -241,6 +452,20 @@ function syncScenarioSource() {
     node("p",t("except_revisions 例外修订数组可排除特定版本。采购还可用 allowed_outcomes 限定 ready、on_hold、withdrawn 或 closed。","Use except_revisions to exclude individual versions. Purchase steps can restrict allowed_outcomes to ready, on_hold, withdrawn or closed."),"capability-note"),field);
 }
 
+// Derive the default from the business calendar, independent of the
+// browser zone. Preserve an explicitly chosen date for repeat previews.
+function scenarioBusinessDate(now=new Date()) {
+  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:$("scenario-zone").value,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(now);
+  const date=["year","month","day"].map(k=>parts.find(p=>p.type===k).value).join("-");
+  const cursor=new Date(date+"T00:00:00Z");
+  const workdays=new Set([...$("scenario-workdays").querySelectorAll("input:checked")].map(x=>x.value));
+  for(let n=0;n<7;n++) {
+    if(workdays.has(["sun","mon","tue","wed","thu","fri","sat"][cursor.getUTCDay()])) return cursor.toISOString().slice(0,10);
+    cursor.setUTCDate(cursor.getUTCDate()+1);
+  }
+  return date;
+}
+
 function renderScenarioCalendar(days, input) {
   if (!Array.isArray(days) || days.length!==input.schedule_days || !days.length || days.length>14)
     throw new Error("未取得完整业务日历，请重新校验。");
@@ -318,10 +543,18 @@ function renderScenarioCalendar(days, input) {
       }
       comparison.append(card);
     }
-    explanation.textContent=point.http.revision!==point.ssh.revision ?
-      "SSH 仍显示上次快照，最多间隔 "+input.snapshot_minutes+" 分钟。HTTP 和 MCP 读取变更后的业务状态。" +
-        (device?"旧快照不会延长复核时限。":"") :
-      "此刻三种协议的业务修订一致。" + (device?"交接引用同时受会话、策略和本次复核时限约束。":"排班和构建完成不会单独修改目录或制品版本。");
+    const t=simText, lag=(Date.parse(point.utc)-Date.parse(point.ssh.snapshot))/1000;
+    const same=(a,b)=>a.revision===b.revision && a.edition===b.edition && a.status===b.status;
+    if(!same(point.http,point.mcp) || Date.parse(point.http.snapshot)!==Date.parse(point.utc) || Date.parse(point.mcp.snapshot)!==Date.parse(point.utc))
+      explanation.textContent=t("实时视图不一致，请核对事件时间与业务修订。","Live views disagree. Check event time and revision.");
+    else if(point.ssh.status==="unavailable" || point.ssh.inventory_access?.snapshot_available===false)
+      explanation.textContent=t("SSH 快照不可用，无法比较三路修订。","SSH snapshot unavailable. Three-way comparison is incomplete.");
+    else if(!(lag>=0 && lag<input.snapshot_minutes*60) || point.ssh.revision>point.http.revision || (!lag && !same(point.http,point.ssh)))
+      explanation.textContent=t("快照时间或修订异常，请核对业务日历。","Unexpected snapshot time or revision. Check the business calendar.");
+    else explanation.textContent=(same(point.http,point.ssh)?t("此刻三种协议的业务修订一致。","Business revisions agree across all three views. "):
+      t("SSH 仍显示上次快照，HTTP 和 MCP 已同步。","SSH still shows the last snapshot. HTTP and MCP agree. "))+
+      t("快照滞后 ","Snapshot age ")+lag+t(" 秒，刷新间隔 "," s, refresh interval ")+input.snapshot_minutes+t(" 分钟。"," min.")+
+      (device?t("旧快照不会延长复核时限。"," Older snapshots do not extend review windows."):"");
   }
   function showDay(){
     const points=days[Number(daySelect.value)].points;
@@ -840,6 +1073,10 @@ async function commitScenario(generation) {
 }
 
 $("scenario-source").addEventListener("change", syncScenarioSource);
+$("scenario-start").addEventListener("input",()=>{scenarioUI.manualStart=true;});
+for(const id of ["scenario-zone","scenario-workdays"]) $(id).addEventListener("change",()=>{
+  if(!scenarioUI.manualStart) $("scenario-start").value=scenarioBusinessDate();
+});
 $("scenario-compare-form").addEventListener("submit",event=>{event.preventDefault();scenarioTask(g=>compareScenarioVersions(g));});
 $("scenario-compare-form").addEventListener("input",event=>{
   if (event.target.id!=="scenario-comparison-lang") {clearScenarioComparison();cancelScenarioReview();}

@@ -108,17 +108,34 @@ function closeInvestigationCase() {
   (event?.querySelector(".workflow-provenance button") || $("workflow-detail-heading")).focus();
 }
 
-function caseGroup(parent, label, items) {
+function caseGroup(parent, label, items, render) {
   if (!items.length) return;
   const section = node("details", undefined, "workflow-provenance");
   section.append(node("summary", `${caseText(label)} · ${items.length}`));
   const list = node("ul", undefined, "case-reference-list");
-  for (const item of items) {
-    const row = node("li");
-    row.append(item);
-    list.append(row);
-  }
+  const pages=node("div",undefined,"pagination");
+  const size=12;
+  const show=offset=>{
+    list.replaceChildren();
+    for (const item of items.slice(offset,offset+size)) {
+      const row = node("li");
+      row.append(render(item));
+      list.append(row);
+    }
+    if(items.length<=size)return;
+    const turn=target=>{
+      show(target);
+      section.querySelector("summary").focus();
+    };
+    const prev=actionButton(timeline.language==="zh"?"上一页":"Previous",()=>turn(offset-size));
+    const next=actionButton(timeline.language==="zh"?"下一页":"Next",()=>turn(offset+size));
+    prev.disabled=!offset;
+    next.disabled=offset+size>=items.length;
+    pages.replaceChildren(prev,node("span",(offset+1)+"–"+Math.min(items.length,offset+size)+" / "+items.length),next);
+  };
+  show(0);
   section.append(list);
+  if(items.length>size)section.append(pages);
   parent.append(section);
 }
 
@@ -137,6 +154,11 @@ function caseFactRow(fact) {
     const digest = node("small", caseText("inventoryDigest") + " ");
     digest.append(node("code", proof.inventory_sha256));
     row.append(digest);
+  }
+  if(validCaseID(fact.event_id) && operatorTabAllowed("event-search")){
+    const trace=actionButton(timeline.language==="zh"?"核对事件":"Trace event",()=>openTab("event-search",{eventID:fact.event_id}));
+    trace.className="text-button";
+    row.append(trace);
   }
   return row;
 }
@@ -180,14 +202,14 @@ function renderCaseWorkspace() {
   if (typeof renderCaseSummary === "function") renderCaseSummary(content, data);
   if (typeof caseSourcesPanel === "function") content.append(caseSourcesPanel(data));
   if (typeof renderCaseGraph === "function") renderCaseGraph(content, data);
-  caseGroup(content, "facts", data.facts.map(caseFactRow));
-  caseGroup(content, "verified", data.verified_handoffs.map(edge => node("span", `${edge.origin_event_id} → ${edge.destination_event_id}`)));
-  caseGroup(content, "related", data.reviewed_related_facts.map(caseFactRow));
-  caseGroup(content, "gaps", data.gaps.map(gap => node("span",
-    [caseText(gap.code), gap.event_id || gap.session_id].filter(Boolean).join(" · "))));
-  caseGroup(content, "shadow", data.shadow_findings.map(finding => node("span", `${caseText(finding.result)} · ${finding.version}`)));
+  caseGroup(content, "facts", data.facts, caseFactRow);
+  caseGroup(content, "verified", data.verified_handoffs, edge => node("span", `${edge.origin_event_id} → ${edge.destination_event_id}`));
+  caseGroup(content, "related", data.reviewed_related_facts, caseFactRow);
+  caseGroup(content, "gaps", data.gaps, gap => node("span",
+    [caseText(gap.code), gap.event_id || gap.session_id].filter(Boolean).join(" · ")));
+  caseGroup(content, "shadow", data.shadow_findings, finding => node("span", `${caseText(finding.result)} · ${finding.version}`));
   const withdrawals = new Set(data.reviews.filter(review => review.withdraws).map(review => review.withdraws));
-  caseGroup(content, "reviews", data.reviews.map(review => {
+  caseGroup(content, "reviews", data.reviews, review => {
     const line = node("div");
     const label = review.action === "associate" ? "association" : review.action === "withdraw" ? "withdrawn" : review.action;
     line.append(node("span", [caseText(label), review.event_id, caseText(review.reason)].filter(Boolean).join(" · ")));
@@ -208,7 +230,7 @@ function renderCaseWorkspace() {
       line.append(form);
     }
     return line;
-  }));
+  });
   const form = node("form", undefined, "filters");
   const eventLabel = node("label", caseText("event"), "filter-label");
   const event = node("input");

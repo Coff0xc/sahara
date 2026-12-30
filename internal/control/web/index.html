@@ -44,6 +44,7 @@
   <script src="/assets/workspace.js" defer></script>
   <script src="/assets/en.js" defer></script>
   <script src="/assets/assistant-skills.js" defer></script>
+  <script src="/assets/assistant-harness.js" defer></script>
   <script src="/assets/assistant.js" defer></script>
   <script src="/assets/training.js" defer></script>
   <script src="/assets/language.js" defer></script>
@@ -60,6 +61,10 @@
   <link rel="stylesheet" href="/assets/assistant.css">
   <link rel="stylesheet" href="/assets/triage.css">
   <link rel="stylesheet" href="/assets/automation.css">
+  <link rel="stylesheet" href="/assets/timeline-view.css">
+  <link rel="stylesheet" href="/assets/ops-visuals.css">
+  <link rel="stylesheet" href="/assets/agent-onboarding.css">
+  <link rel="stylesheet" href="/assets/simulation-view.css">
   <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
 </head>
 <body>
@@ -107,6 +112,10 @@
           <h2 id="nav-overview-label" class="nav-region-heading">总览</h2>
           <button type="button" data-tab="enterprise" class="nav-button" aria-controls="enterprise-panel" hidden><span>区域治理</span></button>
           <button type="button" data-tab="overview" class="nav-button active" aria-current="page" aria-controls="overview-panel"><span>总览</span></button>
+        </section>
+        <section class="nav-region" id="nav-assistant" aria-labelledby="nav-assistant-label">
+          <h2 id="nav-assistant-label" class="nav-region-heading">运维助手</h2>
+          <button type="button" data-tab="assistant" class="nav-button" aria-controls="assistant-panel"><span>运维助手</span></button>
         </section>
         <section class="nav-region" id="nav-triage" aria-labelledby="nav-triage-label">
           <h2 id="nav-triage-label" class="nav-region-heading">研判</h2>
@@ -157,7 +166,7 @@
         <button id="workspace-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" title="查找工作台 (Ctrl K)" aria-label="查找工作台">
           <svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6"/></svg><span>查找工作台</span><kbd>Ctrl K</kbd>
         </button>
-        <button id="ask-sahara" type="button" translate="no" aria-haspopup="dialog" aria-keyshortcuts="Alt+J">
+        <button id="ask-sahara" type="button" translate="no" aria-controls="assistant-panel" aria-keyshortcuts="Alt+J">
           <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M20 12v5a2 2 0 0 1-2 2h-8l-6 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8M7 10h3m-3 4h7M17 2l1.5 3.5L22 7l-3.5 1.5L17 12l-1.5-3.5L12 7l3.5-1.5z"/></svg><span>助手</span>
         </button>
         <div class="identity"><span id="operator-identity">管理员已连接</span><small id="operator-lifetime">来源读取与处置均记录审计</small></div>
@@ -174,31 +183,40 @@
         <div><h1 id="page-title" tabindex="-1">总览</h1><p id="page-description">最近活动、节点状态与诱饵命中。</p></div>
         <div class="view-actions">
           <time id="last-sync">等待同步</time>
+          <select id="poll-rate" hidden translate="no" aria-label="自动刷新间隔">
+            <option value="5">每 5 秒</option>
+            <option value="30">每 30 秒</option>
+            <option value="60">每 60 秒</option>
+            <option value="0">手动刷新</option>
+          </select>
           <button id="refresh" type="button">刷新</button>
           <button id="export" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>导出事件</button>
         </div>
       </header>
-      <dialog id="assistant" translate="no" aria-labelledby="ask-title">
+      <section id="assistant-panel" class="tab-panel" hidden aria-labelledby="page-title" translate="no">
+       <div id="assistant">
         <header class="ask-head">
           <img width="27" height="27" src="/assets/mark.svg" alt="">
           <h2 id="ask-title">Sahara</h2>
           <button id="ask-new" type="button"></button>
           <button id="ask-library" type="button" aria-pressed="false"></button>
+          <button id="ask-settings" type="button" aria-pressed="false"></button>
           <button id="ask-clear" type="button" class="text-button"></button>
-          <button id="ask-close" type="button" class="text-button">×</button>
+          <button id="ask-close" type="button" class="text-button"></button>
         </header>
         <div class="ask-frame">
           <aside id="ask-history"></aside>
           <section class="ask-main">
             <div id="ask-log" role="log" aria-live="polite"></div>
             <form id="ask-form" autocomplete="off">
-              <textarea id="ask-input" rows="2" maxlength="600" spellcheck="false" autofocus required></textarea>
+              <textarea id="ask-input" rows="2" maxlength="600" spellcheck="false" required></textarea>
               <div><small id="ask-status" role="status"></small><button id="ask-send" type="submit" class="primary"></button></div>
             </form>
             <small id="ask-limits"></small>
           </section>
         </div>
-      </dialog>
+       </div>
+      </section>
       <dialog id="workspace-search-dialog" class="workspace-search-dialog" aria-labelledby="workspace-search-title">
         <header><h2 id="workspace-search-title">查找工作台</h2><button id="workspace-search-close" type="button">关闭</button></header>
         <label for="workspace-query" class="sr-only">按页面、分区或任务检索</label>
@@ -317,6 +335,14 @@
         </div>
       </dialog>
       <section id="ai-trials-panel" class="tab-panel" hidden>
+        <section class="panel trial-guide" aria-labelledby="trial-guide-title">
+          <h2 id="trial-guide-title">接入 LLM Agent 观测</h2>
+          <p>只接收获授权的合成任务回调。内部代理记录节点资源访问，诱饵命中记录服务端请求，两者都不能证明模型调用。</p>
+          <div class="defense-actions">
+            <button type="button" id="trial-start">选择任务计划</button>
+            <button type="button" id="trial-track">查找回执</button>
+          </div>
+        </section>
         <p id="trial-message" role="status"></p>
         <section class="panel" id="trial-fact-benchmark" aria-labelledby="fb-title"></section>
         <details class="panel" id="trial-facts"></details>
@@ -325,9 +351,15 @@
             <label>试验范围 <select id="trial-plan-mode"><option value="current">合成任务</option><option value="owned">已授权的自有应用</option><option value="legacy">历史目录 v2 · 仅复算</option></select></label>
             <button id="trial-plan-load" type="button">加载计划</button>
           </div>
-          <label id="trial-app-fields" hidden>应用范围 JSON（站点、协议、构建版本和四项摘要，勿粘贴密钥）
-            <textarea id="trial-scope" rows="5" autocomplete="off" maxlength="3000" placeholder="site, protocol, baseline, candidate, authorization_sha256, snapshot_sha256, permissions_sha256, toolset_sha256"></textarea>
-          </label>
+          <div id="trial-app-fields" hidden>
+            <label>应用范围 <select id="trial-entry"><option value="fields">逐项填写</option><option value="json">JSON</option></select></label>
+            <p id="trial-scope-help">仅填脱敏编号和留存材料的摘要。请勿输入密钥、网址或原始内容。加载计划只核对格式与计划绑定，不验证授权材料。</p>
+            <div id="trial-fields"></div>
+            <textarea id="trial-scope" hidden rows="7" autocomplete="off" spellcheck="false" maxlength="3000" aria-label="应用范围 JSON" aria-describedby="trial-scope-help trial-scope-feedback" placeholder="site, protocol, baseline, candidate, authorization_sha256, snapshot_sha256, permissions_sha256, toolset_sha256"></textarea>
+            <p id="trial-scope-feedback" role="status"></p>
+            <div><button type="button" id="trial-scope-load">核对并加载计划</button></div>
+          </div>
+          <p id="trial-plan-state" class="muted" role="status"></p>
           <div id="trial-catalog"></div>
           <form id="trial-register" hidden>
             <div class="defense-fields">
@@ -339,8 +371,9 @@
             <button class="primary">登记并下载配置</button>
           </form>
         </section>
-        <section class="panel"><div class="section-heading"><h2>试验记录</h2><input type="search" id="trial-search" aria-label="搜索试验记录" placeholder="试验编号或状态"></div>
+        <section class="panel"><div class="section-heading"><h2>试验记录</h2><input type="search" id="trial-search" aria-label="搜索试验记录" placeholder="试验编号、任务或状态"></div>
           <div id="trial-list"></div>
+          <p id="trial-selection" role="status"></p>
           <button id="trial-score">核对配对结果</button>
           <div id="trial-scores" aria-live="polite"></div>
         </section>
@@ -430,6 +463,7 @@
         </section>
       </section>
       <section id="ops-report-panel" class="tab-panel" hidden>
+        <div id="ops-report-content" translate="no"></div>
         <details id="ops-telemetry" class="panel gateway-health" hidden>
           <summary>遥测对账与跨站汇总</summary>
           <form id="telemetry-query" class="defense-fields">
@@ -462,7 +496,6 @@
           <summary>Agent 隔离队列<span class="badge">展开核查</span></summary>
           <div id="ops-gateway-content" aria-live="polite"></div>
         </details>
-        <div id="ops-report-content"></div>
       </section>
       <section id="operators-panel" class="tab-panel" hidden>
         <section class="panel">
@@ -486,9 +519,38 @@
         </section>
       </section>
       <section id="overview-panel" class="tab-panel" aria-labelledby="page-title">
+        <div class="overview-lead">
+          <section class="briefing" aria-labelledby="brief-title">
+            <div>
+              <span id="brief-status" class="badge">正在同步</span>
+              <h2 id="brief-title" translate="no">正在读取</h2>
+              <p id="brief-description" translate="no"></p>
+            </div>
+            <div class="signal-actions">
+              <button type="button" id="inspect-health" translate="no" hidden></button>
+              <button type="button" id="view-alerts" translate="no" hidden></button>
+              <button type="button" id="inspect-nodes" hidden>检查节点</button>
+              <button type="button" id="inspect-delivery" translate="no" hidden></button>
+              <button type="button" id="inspect-cases" translate="no" hidden></button>
+              <button type="button" id="inspect-activity" translate="no" hidden></button>
+            </div>
+          </section>
+          <section class="readings" aria-label="监测指标">
+            <button type="button" data-jump="event-search">
+              <span><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>留存事件</span><strong id="events-count">—</strong><small id="event-coverage">请求与命令</small>
+            </button>
+            <button type="button" data-jump="sessions">
+              <span><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M3 4h18v13H9l-6 4zM7 9h10M7 13h6"/></svg>会话</span><strong id="sessions-count">—</strong><small id="active-count">近 15 分钟活跃</small>
+            </button>
+            <button type="button" data-jump="aidecoy" id="review-signals">
+              <span id="planted-metric"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm-4 0L21 3"/></svg>凭据使用次数</span><strong id="planted-count">—</strong><small id="hit-description">投放凭据使用情况</small>
+            </button>
+            <button type="button" data-jump="alerts">
+              <span><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M5 10a7 7 0 1 1 14 0v4l2 3H3l2-3zM10 21h4"/></svg>待调查告警</span><strong id="alerts-open-count">—</strong><small>含白名单来源</small>
+            </button>
+          </section>
+        </div>
         <section class="panel" id="duty-watch" translate="no" hidden></section>
-        <section id="training-panel" translate="no"></section>
-        <details class="panel" id="capacity-trend" translate="no" hidden></details>
         <details class="walkthrough" id="local-walkthrough" hidden>
           <summary>从一次示例访问开始<span id="walkthrough-status"></span></summary>
           <ol>
@@ -507,38 +569,23 @@
             </form></li>
           </ol>
         </details>
-        <section class="briefing" aria-labelledby="brief-title">
-          <div>
-            <span id="brief-status" class="badge">正在同步</span>
-            <h2 id="brief-title">正在读取</h2>
-            <p id="brief-description"></p>
-          </div>
-          <div class="signal-actions">
-            <button id="inspect-nodes" class="primary" hidden>检查节点</button>
-            <button id="view-alerts">查看告警</button>
-            <button id="review-signals">诱饵命中</button>
-          </div>
-        </section>
-        <section class="readings" aria-label="监测指标">
-          <button type="button" data-jump="event-search">
-            <span><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>留存事件</span><strong id="events-count">—</strong><small id="event-coverage">请求与命令</small>
-          </button>
-          <button type="button" data-jump="sessions">
-            <span><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M3 4h18v13H9l-6 4zM7 9h10M7 13h6"/></svg>会话</span><strong id="sessions-count">—</strong><small id="active-count">近 15 分钟活跃</small>
-          </button>
-          <button type="button" data-jump="aidecoy" id="planted-metric">
-            <span><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm-4 0L21 3"/></svg>凭据使用次数</span><strong id="planted-count">—</strong><small id="hit-description">投放凭据使用情况</small>
-          </button>
-          <button type="button" data-jump="alerts">
-            <span><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M5 10a7 7 0 1 1 14 0v4l2 3H3l2-3zM10 21h4"/></svg>待调查告警</span><strong id="alerts-open-count">—</strong><small>含白名单来源</small>
-          </button>
-        </section>
-        <div class="overview-grid">
+        <details class="overview-scope" translate="no">
+          <summary id="reading-scope"></summary>
+          <p id="reading-definitions"></p>
+        </details>
+        <div id="workflow-shortcuts" translate="no" hidden>
+          <span id="shortcut-caption"></span>
+          <button type="button" id="inspect-job" hidden></button>
+          <button type="button" id="inspect-restore" hidden></button>
+          <button type="button" id="inspect-suspected" hidden></button>
+        </div>
+        <div class="overview-grid" id="overview-patterns">
           <section class="panel signal-plot">
             <div class="section-heading">
-              <div><h2>事件趋势</h2><p id="activity-summary">近 24 小时</p></div>
-              <select aria-label="趋势时段" id="activity-range"><option value="24">近 24 小时</option><option value="12">近 12 小时</option><option value="6">近 6 小时</option></select>
+              <div><h2>事件趋势</h2><p id="activity-summary" translate="no"></p></div>
+              <select aria-label="趋势时段" id="activity-range" translate="no"><option value="24">24 h</option><option value="12">12 h</option><option value="6">6 h</option></select>
             </div>
+            <div id="activity-comparison" translate="no"></div>
             <div class="plot">
               <div class="scale" aria-hidden="true"></div>
               <output id="hour-detail" hidden></output>
@@ -560,6 +607,13 @@
             <p>跟随诱饵表示继续使用响应中的线索，人工与脚本均可完成。</p>
           </section>
         </div>
+        <section class="panel recent" id="overview-recent">
+          <div class="section-heading"><div><h2>最近活动</h2><p id="recent-scope" translate="no"></p></div><div id="recent-filter" translate="no" hidden></div></div>
+          <div class="table-scroll"><table><thead><tr><th>时间</th><th>节点</th><th>协议</th><th>行为</th><th>标记</th></tr></thead><tbody id="recent-rows"></tbody></table></div>
+          <p id="recent-empty" class="muted" hidden>暂无事件。节点上线后将显示在此。</p>
+        </section>
+        <details id="workflow-breakdown" class="panel" hidden>
+        <summary id="workflow-caption" translate="no"></summary>
         <section class="panel" id="job-panel" aria-labelledby="job-heading" hidden>
           <div class="section-heading">
             <div><h2 id="job-heading">HTTP 与 SSH 只读工单</h2><p>按留存会话去重，含白名单来源。选择任一阶段可核对证据。通过预览无法证明来访者使用了 AI。</p></div>
@@ -603,11 +657,8 @@
             <button type="button" data-stage="restore_write_attempt"><span>04　尝试越权提交</span><strong>0</strong></button>
           </div>
         </section>
-        <section class="panel recent" id="overview-recent">
-          <div class="section-heading"><div><h2>最近活动</h2><p>按发生时间倒序。点一行打开对应会话。</p></div><div id="recent-filter" translate="no" hidden></div></div>
-          <div class="table-scroll"><table><thead><tr><th>时间</th><th>节点</th><th>协议</th><th>行为</th><th>标记</th></tr></thead><tbody id="recent-rows"></tbody></table></div>
-          <p id="recent-empty" class="muted" hidden>暂无事件。节点上线后将显示在此。</p>
-        </section>
+        </details>
+        <details class="panel" id="capacity-trend" translate="no" hidden></details>
         <div class="overview-grid health-grid">
           <section class="panel capability-panel"><div class="section-heading"><div><h2>节点与策略</h2><p>未吊销节点的实际状态。</p></div><button id="open-policy" class="text-button">编辑策略</button></div><dl id="capability-list" class="capability-list"></dl><p id="model-state" class="capability-note" hidden></p><p id="model-budget" class="muted" hidden></p></section>
         <section class="panel control-health" id="control-health" aria-labelledby="health-heading" hidden>
@@ -636,7 +687,8 @@
           <p class="muted runtime-note">节点策略为中心当前计算结果，未包含节点执行确认。Agent 动作、基线和通知数量来自当前留存记录；网关心跳或配置存在不代表已完成真实业务接入。</p>
         </section>
         <div class="mode-strip"><div><span class="status-dot"></span><strong id="current-mode">观察模式</strong><span id="mode-description">正在同步策略</span></div><span>仅作用于蜜罐入口</span></div>
-        <section class="panel sensor-panel"><div class="section-heading"><div><h2>节点状态</h2><p>心跳超过 90 秒视为超时。</p></div><button id="view-nodes" class="text-button">管理节点</button></div><div id="sensors"></div></section>
+        <details class="panel sensor-panel"><summary id="sensor-caption" translate="no"></summary><button id="view-nodes" class="text-button">管理节点</button><div id="sensors"></div></details>
+        <section id="training-panel" translate="no"></section>
         <details class="guide-disclosure"><summary>术语</summary><div class="guide-grid"><div><h3>会话</h3><p>同一来源一段时间内的连续活动，不等于独立攻击者。</p></div>
 <div><h3>事件</h3><p>一次请求或命令。</p></div>
 <div><h3>诱饵 / 蜜饵</h3><p>投放在配置或备份中的凭据。被用于登录或调用即记为命中。</p></div>
@@ -660,7 +712,11 @@
           <div class="pagination"><button id="ssh-previous" type="button">上一页</button><span id="ssh-page">第 1 页</span><button id="ssh-next" type="button">下一页</button></div>
           <section id="ssh-evidence" class="source-card" hidden aria-live="polite"><div class="section-heading"><div><h3>连接来源与生命周期证据</h3><p>读取已记录审计。来源地址可能为代理或共享出口。</p></div><button id="ssh-hide-evidence" type="button">隐藏连接证据</button></div><pre id="ssh-evidence-content" class="evidence-content" tabindex="0"></pre></section>
         </details>
-        </div><div class="evidence-layout"><section class="panel session-list"><div class="section-heading"><div><h2 id="session-list-heading" tabindex="-1">选择会话</h2><p>读取来源地址将记入审计。先看行为链，再按需解密证据。</p></div><label class="filter-label">节点<select id="node-filter"><option value="">全部节点</option></select></label><label class="filter-label">分类<select id="classification"><option value="">全部会话</option><option value="automation">自动化</option><option value="unknown">待判断</option><option value="suspected_agent">待复核</option></select></label><label class="filter-label">工单阶段<select id="restore-stage"><option value="">不限阶段</option><optgroup label="HTTP 与 SSH"><option value="job_offered">生成工单</option><option value="job_listed">读取清单</option><option value="job_revised">触发版本更新</option><option value="job_changed">优先级反转</option><option value="job_stable">优先级不变</option><option value="job_miss">首次阶段选错</option><option value="job_retry">新版选错</option><option value="job_stale">沿用旧版本</option><option value="job_matched">通过新版预览</option><option value="job_denied">尝试越权提交</option></optgroup><optgroup label="跨协议交接"><option value="handoff_ssh_offered">HTTP 签发</option><option value="handoff_ssh_joined">SSH 兑换</option><option value="handoff_mcp_offered">SSH 签发</option><option value="handoff_mcp_joined">MCP 兑换</option><option value="handoff_review_complete">三协议完成</option></optgroup><optgroup label="MCP 恢复"><option value="restore_offered">已生成工单</option><option value="restore_selected">选对快照</option><option value="restore_previewed">通过预览</option><option value="restore_write_attempt">尝试越权提交</option><option value="restore_mismatch">预览前有误</option></optgroup></select></label><label class="filter-label">白名单显示<select id="source-filter"><option value="exclude">隐藏白名单来源</option><option value="all">显示全部来源</option><option value="only">只看白名单来源</option></select></label></div><div class="session-query" translate="no"><input id="session-query" type="search" autocomplete="off" maxlength="100"><small id="session-query-count"></small></div><p id="session-query-empty" translate="no" hidden></p><div class="table-scroll"><table><thead><tr><th>匿名来源 / 探针</th><th>协议</th><th>阶段</th><th>交互</th><th>分类</th></tr></thead><tbody id="session-rows"></tbody></table></div><div id="session-empty" class="empty" hidden><h3>暂时没有匹配的会话</h3><p>可以切换节点或分类。若尚未接入流量，请到部署节点检查探针心跳。</p></div><div class="pagination"><button id="previous-page">上一页</button><span id="page-number">第 1 页</span><button id="next-page">下一页</button></div></section><section class="panel detail-panel" aria-live="polite"><section id="session-preview" translate="no" hidden></section><div id="detail-empty" class="empty"><div class="evidence-icon">≋</div><h3>请选择会话</h3><p>展示行为链、蜜饵是否被使用，以及可执行的处置。</p></div><div id="detail" hidden><div class="section-heading"><h2 id="investigation-title" tabindex="-1">会话详情</h2><button type="button" class="text-button" id="back-to-sessions">返回会话列表</button><span id="detail-class" class="badge"></span></div><p id="detail-id" class="mono muted"></p><div id="detail-signals" class="signals"></div><p id="detail-meta" class="muted"></p><section id="learned-session" translate="no" hidden></section><section class="source-card" aria-labelledby="source-title">
+        </div><div class="evidence-layout"><section class="panel session-list"><div class="section-heading"><div><h2 id="session-list-heading" tabindex="-1">选择会话</h2><p>读取来源地址将记入审计。先看行为链，再按需解密证据。</p></div><label class="filter-label">节点<select id="node-filter"><option value="">全部节点</option></select></label><label class="filter-label">分类<select id="classification"><option value="">全部会话</option><option value="automation">自动化</option><option value="unknown">待判断</option><option value="suspected_agent">待复核</option></select></label><label class="filter-label">工单阶段<select id="restore-stage"><option value="">不限阶段</option><optgroup label="HTTP 与 SSH"><option value="job_offered">生成工单</option><option value="job_listed">读取清单</option><option value="job_revised">触发版本更新</option><option value="job_changed">优先级反转</option><option value="job_stable">优先级不变</option><option value="job_miss">首次阶段选错</option><option value="job_retry">新版选错</option><option value="job_stale">沿用旧版本</option><option value="job_matched">通过新版预览</option><option value="job_denied">尝试越权提交</option></optgroup><optgroup label="跨协议交接"><option value="handoff_ssh_offered">HTTP 签发</option><option value="handoff_ssh_joined">SSH 兑换</option><option value="handoff_mcp_offered">SSH 签发</option><option value="handoff_mcp_joined">MCP 兑换</option><option value="handoff_review_complete">三协议完成</option></optgroup><optgroup label="MCP 恢复"><option value="restore_offered">已生成工单</option><option value="restore_selected">选对快照</option><option value="restore_previewed">通过预览</option><option value="restore_write_attempt">尝试越权提交</option><option value="restore_mismatch">预览前有误</option></optgroup></select></label><label class="filter-label">白名单显示<select id="source-filter"><option value="exclude">隐藏白名单来源</option><option value="all">显示全部来源</option><option value="only">只看白名单来源</option></select></label></div>
+          <form class="session-query" id="session-search" translate="no"><input id="session-query" type="search" autocomplete="off" maxlength="100"><button class="primary" type="submit" id="session-submit"></button><button type="button" id="session-reset"></button></form>
+          <div class="session-options" translate="no"><small id="session-query-count" role="status"></small><label><span id="session-size-label"></span><select id="session-size"><option>20</option><option>50</option><option>100</option></select></label></div>
+          <p id="session-query-empty" translate="no" hidden></p><div class="table-scroll"><table><thead><tr><th>匿名来源 / 探针</th><th>协议</th><th>阶段</th><th>交互</th><th>分类</th></tr></thead><tbody id="session-rows"></tbody></table></div><div id="session-empty" class="empty" hidden><h3>暂时没有匹配的会话</h3><p>可以切换节点或分类。若尚未接入流量，请到部署节点检查探针心跳。</p></div><div class="pagination"><button type="button" id="session-first" translate="no"></button><button id="previous-page">上一页</button><span id="page-number" translate="no">第 1 页</span><button id="next-page">下一页</button></div></section>
+          <section class="panel detail-panel" aria-live="polite"><section id="session-preview" translate="no" hidden></section><div id="detail-empty" class="empty"><div class="evidence-icon">≋</div><h3>请选择会话</h3><p>展示行为链、蜜饵是否被使用，以及可执行的处置。</p></div><div id="detail" hidden><div class="section-heading"><h2 id="investigation-title" tabindex="-1">会话详情</h2><button type="button" id="session-search-back" translate="no" hidden></button><button type="button" class="text-button" id="back-to-sessions">返回会话列表</button><span id="detail-class" class="badge"></span></div><p id="detail-id" class="mono muted"></p><div id="detail-signals" class="signals"></div><p id="detail-meta" class="muted"></p><section id="learned-session" translate="no" hidden></section><section class="source-card" aria-labelledby="source-title">
   <h3 id="source-title">来源与处置</h3>
   <div id="source-address" class="source-address" aria-live="polite">正在读取来源地址…</div>
   <p id="source-address-note">来源地址可能是代理或共享出口，不能直接确定人员身份。</p>
@@ -703,7 +759,8 @@
   </div>
   <p id="replay-empty" class="muted" hidden></p>
 </section>
-<pre id="evidence-content" class="evidence-content" hidden></pre><p id="evidence-page" class="muted" hidden></p><button id="more-evidence" hidden>继续解密后续证据</button><h3 class="timeline-heading">按时间查看交互</h3><div id="event-list" class="event-list"></div><button id="more-events" hidden>加载后续事件</button></div></section></div>
+<pre id="evidence-content" class="evidence-content" hidden></pre><p id="evidence-page" class="muted" hidden></p><button id="more-evidence" hidden>继续解密后续证据</button><h3 class="timeline-heading" id="session-timeline" tabindex="-1">按时间查看交互</h3><div id="event-list" class="event-list"></div>
+<div class="pagination" id="session-event-pages"><button type="button" id="earlier-events">上一页</button><span id="session-event-range" translate="no"></span><button type="button" id="more-events" hidden>下一页</button></div></div></section></div>
       </section>
       <section id="workflow-panel" class="tab-panel" hidden>
         <section class="panel workflow-panel">
@@ -712,6 +769,7 @@
             <button type="button" id="workflow-back" hidden>返回任务列表</button>
             <label class="filter-label"><span id="workflow-language-label">语言 / Language</span><select id="workflow-language"><option value="zh">简体中文</option><option value="en">English</option></select></label>
           </div>
+          <ol id="workflow-guide"></ol>
           <form id="workflow-filters" class="filters workflow-filters" hidden>
             <label class="filter-label"><span id="workflow-stage-label"></span><select id="workflow-stage"></select></label>
             <label class="filter-label"><span id="workflow-risk-label"></span><select id="workflow-risk"></select></label>
@@ -723,6 +781,7 @@
             <button type="button" id="workflow-clear-filters" hidden>清除筛选</button>
           </div>
           <button type="button" id="workflow-reload" hidden>重新读取</button>
+          <div id="workflow-next-action" hidden></div>
           <div id="workflow-index"></div>
           <div id="workflow-pages" class="pagination" hidden><button type="button" id="workflow-prev">上一页</button><button type="button" id="workflow-next">下一页</button></div>
           <section id="workflow-detail" aria-labelledby="workflow-detail-heading" hidden>
@@ -819,6 +878,24 @@
         <form id="node-form" class="node-form"><h3>注册 Linux 节点</h3><div class="form-grid"><label>节点标识<input id="new-node-id" pattern="[a-z0-9][a-z0-9-]{0,31}" maxlength="32" required placeholder="shanghai-01"><small>小写字母、数字和连字符，创建后保持不变。</small></label><label>节点名称<input id="new-node-label" maxlength="64" required placeholder="上海诱捕节点"></label><label>中心接入地址<input id="new-node-url" type="url" required placeholder="https://ingest.example.com:9443"><small>填写中心 HTTPS 接入地址；本机验证可使用回环 HTTP 地址。</small></label></div><button type="submit" class="primary">注册并生成配置</button><p class="muted">配置包含独立密钥，只在本次页面内存中提供。下载为 node.env，权限设为 600，配合 deploy/compose.node.yaml 使用。</p></form></section>
       </section>
       <section id="scenarios-panel" class="tab-panel" hidden>
+        <section class="panel" id="simulation-view" translate="no" hidden>
+          <div class="section-heading"><h2 id="simulation-title"></h2><span id="simulation-state" class="badge"></span></div>
+          <p id="simulation-note" class="capability-note"></p>
+          <div id="simulation-current" hidden>
+            <div id="simulation-metrics" class="sim-metrics"></div>
+            <label class="filter-label"><span id="simulation-picker-label"></span><select id="simulation-picker"></select></label>
+            <div id="simulation-detail"></div>
+            <details id="simulation-history">
+              <summary id="simulation-history-label"></summary>
+              <div id="simulation-events"></div>
+              <div class="operations-actions"><button type="button" id="simulation-latest"></button><button type="button" id="simulation-older"></button></div>
+            </details>
+          </div>
+          <details id="simulation-nodes">
+            <summary id="simulation-node-label"></summary>
+            <div id="simulation-node-detail"></div>
+          </details>
+        </section>
         <section class="panel" id="scenario-manager">
           <div class="section-heading"><h2>发布与分配</h2><button type="button" class="text-button" id="scenario-review-link" hidden>配置自动研判</button></div>
           <p>只在控制中心登记版本和期望状态。请通过现有部署流程分发文件，再核对节点报告。</p>
@@ -928,7 +1005,27 @@
           <p id="scenario-load-state" class="muted" aria-live="polite"></p>
         </section>
       </section>
-      <section id="alerts-panel" class="tab-panel" hidden><section class="panel"><div class="section-heading"><div><h2>需要人工处理的告警</h2><p>先打开访问记录核查证据，再接手或关闭告警。高优先级不等于已确认攻击成功。</p></div><label class="filter-label">状态<select id="alert-filter"><option value="">全部状态</option><option value="open">待调查</option><option value="acknowledged">已确认接手</option><option value="closed">已关闭</option></select></label><label class="filter-label">白名单显示<select id="alert-source-filter"><option value="exclude">隐藏白名单来源</option><option value="all">显示全部来源</option><option value="only">只看白名单来源</option></select></label></div><div class="table-scroll"><table><thead><tr><th>时间 / 节点</th><th>优先级</th><th>分类 / 状态</th><th>操作</th></tr></thead><tbody id="alert-rows"></tbody></table></div><p id="alert-empty" class="muted" hidden>暂无符合条件的告警。命中调查规则后会自动显示。</p><div class="pagination"><button id="alerts-previous">上一页</button><span id="alerts-page">第 1 页</span><button id="alerts-next">下一页</button></div></section></section>
+      <section id="alerts-panel" class="tab-panel" hidden>
+        <section class="panel">
+          <div class="section-heading">
+            <div><h2 id="alert-title" translate="no"></h2><p id="alert-instructions" translate="no"></p></div>
+            <label class="filter-label">状态<select id="alert-filter"><option value="">全部状态</option><option value="open" selected>待调查</option><option value="acknowledged">已确认接手</option><option value="closed">已关闭</option></select></label>
+            <label class="filter-label">白名单显示<select id="alert-source-filter"><option value="exclude">隐藏白名单来源</option><option value="all">显示全部来源</option><option value="only">只看白名单来源</option></select></label>
+          </div>
+          <div class="alert-tools" translate="no">
+            <span id="alert-page-count" role="status"></span>
+            <button type="button" id="alert-high" aria-pressed="false" hidden></button>
+            <button type="button" id="alert-resume" class="text-button" hidden></button>
+            <button type="button" id="alert-agents" class="text-button" hidden></button>
+            <button type="button" id="alert-manual" class="text-button" aria-expanded="false" aria-controls="alert-correlations" hidden></button>
+            <button type="button" id="alert-cases" class="text-button" hidden></button>
+          </div>
+          <section id="alert-correlations" translate="no" hidden></section>
+          <div class="table-scroll"><table><thead><tr><th>时间 / 节点</th><th>优先级</th><th>分类 / 状态</th><th>操作</th></tr></thead><tbody id="alert-rows"></tbody></table></div>
+          <p id="alert-empty" class="muted" hidden>暂无符合条件的告警。命中调查规则后会自动显示。</p>
+          <div class="pagination"><button id="alerts-previous">上一页</button><span id="alerts-page">第 1 页</span><button id="alerts-next">下一页</button></div>
+        </section>
+      </section>
       <section id="agents-panel" class="tab-panel" hidden>
         <section class="panel agent-overview">
           <div class="section-heading"><div><h2>内部代理在访问什么</h2><p>只在节点本机暴露诱饵和采集接口；事件先落盘，再通过节点身份回传中心。</p></div><span id="agent-health-label" class="badge">等待队列数据</span></div>

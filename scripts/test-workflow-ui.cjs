@@ -147,7 +147,7 @@ async function setup(browser, url, options, omitTimeline = false) {
   await page.locator('#login-form button[type=submit]').click();
   await waitFor(page, '.nav-button[data-tab="workflow"]');
   assert.deepEqual(await page.locator('.nav-button').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
-    ['enterprise', 'overview', 'alerts', 'event-search', 'aidecoy', 'external-observations', 'case-queue',
+    ['enterprise', 'overview', 'assistant', 'alerts', 'event-search', 'aidecoy', 'external-observations', 'case-queue',
       'sessions', 'workflow', 'evidence-access', 'swarm', 'automation', 'scenarios', 'operations',
       'defense', 'ai-trials', 'nodes', 'agents', 'policy', 'sources', 'ops-report', 'queue-review',
       'audit', 'operators', 'approvals']);
@@ -168,6 +168,11 @@ async function assess(browser, url, options) {
     } else await locator.click();
   };
   try {
+    await open(page.locator('.nav-button[data-tab=assistant]'));
+    await waitFor(page, '#assistant-panel');
+    assert.equal(new URL(page.url()).hash, '#work/assistant');
+    assert.equal(await page.locator('dialog[open]').count(), 0);
+    assert.equal(await page.locator('#ask-sahara').getAttribute('aria-controls'), 'assistant-panel');
     await open(page.locator('[data-tab=workflow]'));
     await waitFor(page, '#workflow-index article');
     const zh = options.locale.startsWith('zh');

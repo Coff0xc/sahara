@@ -3,7 +3,9 @@ const $ = (id) => document.getElementById(id);
 const state = { token: "", tab: "overview", policy: null, selected: null, offset: 0, nextSeq: 0, refreshing: false, nodes: [], alertOffset: 0, nodeAction: null, provisioning: null, evidenceSeq: 0, reportSeq: 0, reportThrough: null, recordings: [], replayIndex: 0, replayTimer: null, evidenceGeneration: 0, agentOffset: 0, agentEvents: [], agentBaselines: [], agentEditRef: "", detailRequest: 0, sessionRules: [], sourceIdentities: [], identityRequest: 0, sourceRuleOffset: 0, sourceRuleRequest: 0, sessionListRequest: 0, alertListRequest: 0, scenarioRequest: 0 };
 const workspaceTitles = { overview: "总览", sessions: "会话", workflow: "任务时间线", agents: "内部代理", policy: "节点策略", audit: "审计", nodes: "节点", scenarios: "场景部署", alerts: "告警", operations: "诱饵与通知", sources: "忽略来源" };
 Object.assign(state, { sshOffset: 0, sshListRequest: 0, sshEvidenceRequest: 0, policyRequest: 0, policyScope: null, policyToken: "", policyLoading: false, policySaving: false, policyMutation: 0, activityRequest: 0, activityOffset: 0 });
+workspaceTitles.assistant = "运维助手";
 const workspaceDescriptions = {
+  assistant: "查询本站数据，核对来源和执行范围。",
   overview: "最近活动、节点状态与诱饵命中。",
   sessions: "按时间查看请求与命令。读取来源地址记入审计。",
   workflow: "查看跨协议交接与证据出处。",
@@ -256,6 +258,8 @@ function openTab(tab, options) {
 }
 async function renderTab(tab, {workflowSession = "", overview, deliveryStatus = "", deliveryCursors, eventID = "", eventHour = null} = {}) {
   if (!operatorTabAllowed(tab)) return;
+  if (tab === "assistant" && state.tab !== tab) saharaAssistant.enter(state.tab);
+  if (state.tab === "assistant" && tab !== state.tab) saharaAssistant.leave();
   if (state.tab === "enterprise" && tab !== "enterprise") enterprisePolicy.clear();
   if (state.tab === "automation" && tab !== "automation") automationDesk.leave();
   if (state.tab === "swarm" && tab !== "swarm") swarmConsole.leave();
@@ -274,6 +278,9 @@ async function renderTab(tab, {workflowSession = "", overview, deliveryStatus = 
   if (state.tab === "policy" || tab === "policy") invalidatePolicy();
   if (state.tab === "sessions" && tab !== "sessions") state.activityRequest++;
   if (state.tab === "sessions" && tab !== "sessions") { clearEvidence(); clearSSHConnectionEvidence(); }
+  // A shortcut resets the scope before the node list is fetched. Do not
+  // leave the previous queue clickable under the new classification.
+  if (tab === "sessions" && !sessionBrowse.scope) clearSessionResults();
   if (state.tab === "agents" && tab !== "agents") { clearAgentEvidence(); clearAgentQuarantine(); }
   if (state.tab === "workflow" && tab !== "workflow") {
     document.dispatchEvent(new Event("sahara:clear-workflow"));
@@ -296,6 +303,7 @@ async function renderTab(tab, {workflowSession = "", overview, deliveryStatus = 
   syncWorkspaceNavigation();
   $("page-description").textContent = workspaceDescriptions[tab];
   document.title = `撒哈拉 · ${title}`;
+  if (tab === "assistant") return saharaAssistant.open();
   if (tab === "enterprise") return enterprisePolicy.open();
   if (tab === "automation") return automationDesk.open();
   if (tab === "swarm") return swarmConsole.open();
@@ -342,6 +350,15 @@ for (const [id, deliveryStatus] of [["health-dead", "dead_letter"], ["health-ret
 $("review-signals").addEventListener("click", () => openTab("aidecoy"));
 $("outer-logout").hidden = location.protocol !== "https:";
 let sessionPage=[];
+const sessionBrowse = {query:"", cursors:[""], scope:"", pending:false, current:false};
+const sessionEvents = {starts:[0], index:0};
+document.addEventListener("sahara:clear-workflow", () => {
+  if (state.token) return;
+  state.sessionListRequest++;
+  state.offset = 0;
+  Object.assign(sessionBrowse, {query:"", cursors:[""], scope:"", pending:false, current:false});
+  $("session-search-back").hidden = true;
+});
 function showSessionPage(){
   const matches=sessionPage.filter((s,i)=>!$("session-rows").children[i]?.hidden);
   const host=$("session-preview");
@@ -378,22 +395,49 @@ function showSessionPage(){
   $("detail-empty").hidden=true;
 }
 function filterSessionPage(){
-  const q=$("session-query").value.toLowerCase().trim();
+  const input=$("session-query").value.toLowerCase().trim();
+  const q=input===sessionBrowse.query?"":input;
   let n=0;
   Array.from($("session-rows").children).forEach((tr,i)=>{
     const item=sessionPage[i];
     tr.hidden=!!q&&![item.id,item.peer_ref,item.sensor_id,item.transport,...item.signals||[],tr.textContent].join(" ").toLowerCase().includes(q);
     if(!tr.hidden)n++;
   });
-  $("session-query-count").textContent=n+" / "+sessionPage.length;
-  $("session-query-empty").hidden=!q||n>0||!sessionPage.length;
-  if(!$("session-query-empty").hidden)$("session-query-empty").textContent=consoleText("本页没有匹配项，清空搜索可恢复列表。","No matches on this page. Clear your search to show all rows.");
+  $("session-query-count").textContent=(q?consoleText("本页预览 ","Page preview "):consoleText("最近活跃优先 · 本页 ","Most recent first · This page "))+
+    (q?n+" / ":"")+sessionPage.length;
+  $("session-query-empty").hidden=(!q&&!input)||n>0;
+  $("session-empty").hidden=!!input||!!sessionPage.length;
+  if(!$("session-query-empty").hidden)$("session-query-empty").textContent=q?
+    consoleText("本页无匹配，按回车检索全部留存会话。","No matches here. Press Enter to search retained sessions."):
+    consoleText("没有符合当前条件的会话。","No sessions match these filters.");
   showSessionPage();
   if(!state.selected&&!n)$("detail-empty").hidden=false;
 }
-$("session-query").oninput=filterSessionPage;
+function browseSessionPage(index=0) {
+  if (index < 0 || (index && !sessionBrowse.cursors[index])) return;
+  state.offset = index * Number($("session-size").value);
+  return loadSessions(true).catch(error => notify(error.message,true));
+}
+$("session-query").oninput=()=>{
+  if (!$("session-query").value.trim() && sessionBrowse.query) {
+    sessionBrowse.query="";
+    browseSessionPage();
+  }
+  filterSessionPage();
+};
+$("session-search").onsubmit=event=>{
+  event.preventDefault();
+  sessionBrowse.query=$("session-query").value.trim().toLowerCase();
+  browseSessionPage();
+};
+$("session-reset").onclick=()=>{
+  sessionBrowse.query=$("session-query").value="";
+  for (const id of ["node-filter","classification","restore-stage"]) $(id).value="";
+  $("source-filter").value="exclude";
+  $("source-filter").dispatchEvent(new Event("change"));
+};
 $("session-query").onkeydown=e=>{
-  if(e.key==="ArrowDown"||e.key==="Enter"){e.preventDefault();$("session-rows").querySelector("tr:not([hidden]) button")?.focus();}
+  if(e.key==="ArrowDown"){e.preventDefault();$("session-rows").querySelector("tr:not([hidden]) button")?.focus();}
 };
 $("session-rows").addEventListener("keydown",e=>{
   if(!["ArrowDown","ArrowUp"].includes(e.key))return;
@@ -404,24 +448,79 @@ $("session-rows").addEventListener("keydown",e=>{
 });
 function localizeSessionTools(){
   const q=$("session-query");
-  q.placeholder=consoleText("搜索本页来源、探针、协议或信号","Find source, sensor, protocol or signal on page");
+  q.placeholder=consoleText("会话 ID、匿名来源、探针、协议或信号代码","Session ID, peer, sensor, protocol or signal code");
   q.setAttribute("aria-label",q.placeholder);
+  $("session-submit").textContent=consoleText("跨页检索","Search all");
+  $("session-reset").textContent=consoleText("重置","Reset");
+  $("session-first").textContent=consoleText("首页","First");
+  $("session-size-label").textContent=consoleText("每页","Per page");
+  $("session-search-back").textContent=consoleText("返回检索结果","Back to results");
+  for(const trace of $("event-list").querySelectorAll(".text-button"))trace.textContent=consoleText("核对事件","Trace event");
+  sessionPageLabel();
   document.querySelectorAll(".session-learned").forEach(el=>el.textContent=consoleText("学习链命中","Learned sequence"));
-  if(state.tab==="sessions"&&sessionPage.length)filterSessionPage();
+  if(state.tab==="sessions")filterSessionPage();
   if(state.tab==="overview"&&recentItems.length)renderRecent(recentItems);
 }
 window.addEventListener("sahara:language",localizeSessionTools);
 localizeSessionTools();
-async function loadSessions() {
+function sessionPageLabel(){
+  const page=1+Math.floor(state.offset/Number($("session-size").value));
+  $("page-number").textContent=consoleText("第 "+page+" 页","Page "+page);
+}
+function clearSessionResults(){
+  sessionPage=[];
+  $("session-rows").replaceChildren();
+  $("session-preview").hidden=$("session-empty").hidden=$("session-query-empty").hidden=true;
+  $("session-query-count").textContent="";
+  $("session-first").disabled=$("previous-page").disabled=$("next-page").disabled=true;
+  sessionPageLabel();
+}
+async function loadSessions(scroll = false) {
+  const limit=Number($("session-size").value);
+  const params=new URLSearchParams({limit,restore_stage:$("restore-stage").value,classification:$("classification").value,
+    node_id:$("node-filter").value,source_filter:$("source-filter").value,q:sessionBrowse.query});
+  const scope=params.toString();
+  const changed=sessionBrowse.scope!==scope;
+  if(changed) {
+    sessionBrowse.scope=scope;
+    state.offset=0;
+    sessionBrowse.cursors=[""];
+  }
+  const index=state.offset/limit;
+  if(changed || scroll)clearSessionResults();
+  if(index)params.set("cursor",sessionBrowse.cursors[index]);
+  sessionBrowse.current=false;
   const request = ++state.sessionListRequest;
-  const data = await json(`/api/v1/sessions?limit=20&offset=${state.offset}&restore_stage=${encodeURIComponent($("restore-stage").value)}&classification=${encodeURIComponent($("classification").value)}&node_id=${encodeURIComponent($("node-filter").value)}&source_filter=${$("source-filter").value}`);
+  sessionBrowse.pending=true;
+  const rows=$("session-rows");
+  rows.setAttribute("aria-busy","true");
+  let data;
+  try { data=await json("/api/v1/sessions?"+params); }
+  catch(error) {
+    if(request!==state.sessionListRequest||state.tab!=="sessions")return;
+    clearSessionResults();
+    $("session-query-empty").hidden=false;
+    $("session-query-empty").textContent=error.message;
+    $("session-first").disabled=$("previous-page").disabled=!index;
+    throw error;
+  } finally {
+    if(request===state.sessionListRequest){
+      sessionBrowse.pending=false;
+      rows.removeAttribute("aria-busy");
+    }
+  }
   if (request !== state.sessionListRequest || !state.token || state.tab !== "sessions") return;
+  sessionBrowse.cursors.length=index+1;
+  if(data.next_cursor)sessionBrowse.cursors.push(data.next_cursor);
+  if(index&&!data.items.length)return browseSessionPage();
   sessionPage=data.items;
+  sessionBrowse.current=true;
   $("session-rows").replaceChildren(); $("session-empty").hidden = data.items.length !== 0;
   for (const session of data.items) {
     const row = node("tr", undefined, `session-row${session.id === state.selected ? " selected" : ""}`);
     row.dataset.sessionId = session.id;
-    const origin = node("td"); const button = node("button", session.peer_ref.slice(0, 12)); button.type = "button"; button.setAttribute("aria-label", `查看会话 ${session.peer_ref.slice(0, 12)}`); origin.append(button, node("small", session.sensor_id)); if (session.source_suppressed) origin.append(node("small", "白名单来源"));
+    const origin = node("td"); const button = node("button", session.peer_ref.slice(0, 12)); button.type = "button"; button.setAttribute("aria-label", `查看会话 ${session.peer_ref.slice(0, 12)}`); origin.append(button, node("small", session.sensor_id),node("small",fmtTime(session.last_seen))); if (session.source_suppressed) origin.append(node("small", "白名单来源"));
+    button.title=session.id;
     const category = node("td"); category.append(node("span", labels[session.classification], `badge${session.classification === "suspected_agent" ? " warn" : ""}`));
     sessionTriage.mark(category, session);
     if(session.learned_count)category.append(node("small",document.documentElement.lang.startsWith("en")?"Learned sequence":"学习链命中","agent-marker session-learned"));
@@ -431,10 +530,21 @@ async function loadSessions() {
   }
   filterSessionPage();
   sessionTriage.watch(data.items);
-  $("previous-page").disabled = state.offset === 0; $("next-page").disabled = data.items.length < 20; $("page-number").textContent = `第 ${Math.floor(state.offset / 20) + 1} 页`;
+  $("session-first").disabled=$("previous-page").disabled=!index;
+  $("next-page").disabled=!data.next_cursor;
+  sessionPageLabel();
+  if(changed || scroll)rows.closest(".table-scroll").scrollTop=0;
+  if(scroll){
+    $("session-search").scrollIntoView({block:"nearest"});
+  }
 }
-async function loadDetail(id, append = false, readIdentity = true) {
+async function loadDetail(id, append = false, readIdentity = true, page = sessionEvents.index + 1) {
   if (!append) {
+    sessionEvents.starts=[0];
+    sessionEvents.index=page=0;
+    $("contain-source").disabled = true;
+    $("release-source").disabled = true;
+    $("session-search-back").hidden=true;
     $("session-preview").hidden=true;
     clearEvidence(); state.sessionRules = []; $("source-rule-status").textContent = "正在检查白名单…";
     $("detail").hidden = true; $("detail-empty").hidden = false;
@@ -444,7 +554,8 @@ async function loadDetail(id, append = false, readIdentity = true) {
   const request = ++state.detailRequest;
   state.selected = id;
   let data;
-  try { data = await json(`/api/v1/sessions/${id}?after=${append ? state.nextSeq : 0}`); }
+  const after = sessionEvents.starts[page];
+  try { data = await json(`/api/v1/sessions/${id}?after=${after}&limit=25`); }
   catch (error) {
     if (request !== state.detailRequest || state.selected !== id || !state.token || state.tab !== "sessions") return;
     if (!append) {
@@ -456,6 +567,9 @@ async function loadDetail(id, append = false, readIdentity = true) {
   }
   if (request !== state.detailRequest || state.selected !== id || !state.token || state.tab !== "sessions") return;
   state.nextSeq = data.next_seq;
+  sessionEvents.index=page;
+  sessionEvents.starts.length=page+1;
+  if (data.next_seq>after && data.next_seq<data.steps) sessionEvents.starts.push(data.next_seq);
   sessionTriage.track(id, data.transport);
   automationDesk.sessionHits(data.learned);
   $("detail").hidden = false; $("detail-empty").hidden = true;
@@ -464,14 +578,28 @@ async function loadDetail(id, append = false, readIdentity = true) {
   $("detail-class").className = `badge${data.classification === "suspected_agent" ? " warn" : ""}`;
   $("detail-meta").textContent = `${data.transport.toUpperCase()} · ${num(data.steps)} 次交互`;
   $("detail-signals").replaceChildren(...data.signals.map((signal) => node("span", labels[signal] || signal)));
-  if (!append) $("event-list").replaceChildren();
+  $("event-list").replaceChildren();
   for (const event of data.events) {
     const entry = node("article", undefined, "event"); entry.dataset.seq = event.seq;
     const source = { rules: "规则场景响应", fallback: "保底响应", model: "模型辅助响应", llm: "模型辅助响应" }[event.response.source] || event.response.source;
     entry.append(node("h3", `第 ${event.seq} 次 · ${event.method} ${targets[event.target] || event.target}`), node("p", `${fmtTime(event.created)} · ${labels[event.state]} · ${source}`, "event-meta"));
-    const details = node("details"); details.append(node("summary", "展开当时返回的内容"), node("pre", event.response.body)); entry.append(details); $("event-list").append(entry);
+    const details = node("details");
+    details.append(node("summary", "展开当时返回的内容"));
+    details.ontoggle=()=>{
+      if(details.open && !details.querySelector("pre"))details.append(node("pre",event.response.body));
+    };
+    if(validCaseID(event.id) && operatorTabAllowed("event-search")) {
+      const trace=actionButton(consoleText("核对事件","Trace event"),()=>openTab("event-search",{eventID:event.id}));
+      trace.className="text-button";
+      entry.append(trace,node("small",event.id,"mono"));
+    }
+    entry.append(details); $("event-list").append(entry);
   }
-  $("more-events").hidden = state.nextSeq >= data.steps;
+  $("earlier-events").hidden=!page;
+  $("more-events").hidden=sessionEvents.starts.length<=page+1;
+  $("session-event-range").textContent=data.events.length?
+    data.events[0].seq+"–"+data.next_seq+" / "+data.steps:consoleText("本页无留存事件","No retained events on this page");
+  if(append)$("session-timeline").focus();
   if (!append) {
     await Promise.all([loadAnalysis(id), readIdentity && !state.operator && !state.requireEvidenceApproval ? readSourceIdentity() : Promise.resolve(), siteAdministrator() ? loadSessionSourceRules() : Promise.resolve()]);
     if (request !== state.detailRequest || state.selected !== id || !state.token || state.tab !== "sessions") return;
@@ -603,12 +731,19 @@ for (const [id, direction] of [["ssh-previous", -1], ["ssh-next", 1]]) $(id).add
   loadSSHConnections().catch((error) => notify(error.message, true));
 });
 
-$("more-events").addEventListener("click", () => loadDetail(state.selected, true).catch((error) => notify(error.message, true)));
+function changeSessionEvents(delta){
+  const page=sessionEvents.index+delta;
+  if(!state.selected || sessionEvents.starts[page]===undefined)return;
+  loadDetail(state.selected,true,false,page).catch(error=>notify(error.message,true));
+}
+$("earlier-events").onclick=()=>changeSessionEvents(-1);
+$("more-events").onclick=()=>changeSessionEvents(1);
 $("restore-stage").addEventListener("change", () => { state.offset = 0; loadSessions().catch((error) => notify(error.message, true)); });
 $("classification").addEventListener("change", () => { state.offset = 0; loadSessions().catch((error) => notify(error.message, true)); });
 $("source-filter").addEventListener("change", () => { state.offset = 0; loadSessions().catch((error) => notify(error.message, true)); });
-$("previous-page").addEventListener("click", () => { state.offset = Math.max(0, state.offset - 20); loadSessions().catch((error) => notify(error.message, true)); });
-$("next-page").addEventListener("click", () => { state.offset += 20; loadSessions().catch((error) => notify(error.message, true)); });
+$("session-size").onchange=$("session-first").onclick=()=>browseSessionPage();
+$("previous-page").onclick=()=>browseSessionPage(state.offset/Number($("session-size").value)-1);
+$("next-page").onclick=()=>browseSessionPage(state.offset/Number($("session-size").value)+1);
 function policyPath(scope = $("policy-node").value) { return scope ? `/api/v1/nodes/${encodeURIComponent(scope)}/policy` : "/api/v1/policy"; }
 function updatePolicyControls() {
   const ready = state.token && state.tab === "policy" && state.policy && !state.policyLoading && !state.policySaving && state.policyScope === $("policy-node").value && state.policyToken === state.token;
@@ -724,9 +859,13 @@ $("logout").addEventListener("click", () => {
   $("audit-filter").reset(); $("audit-head").textContent = "";
 });
 async function refresh() {
-  if (!state.token || state.refreshing) return;
+  if (!state.token) return;
+  // A departing page's aborted read must not block the next view. The
+  // navigation signal also changes on logout and permission changes.
+  const view = workspaceEntry.read();
+  if (state.refreshing === view.signal) return;
   if (state.tab === "enterprise") return enterprisePolicy.open();
-  state.refreshing = true;
+  state.refreshing = view.signal;
   try {
     if (state.tab === "ai-trials") return await aiTrials.load();
     if (state.tab === "external-observations") return await externalObservations.load();
@@ -734,13 +873,13 @@ async function refresh() {
     if (state.tab === "overview") {
       try {
         const data = await overviewSnapshot();
-        if (state.tab === "overview") {
+        if (view.current() && state.tab === "overview") {
           renderOverview(data);
           if ($("notice").dataset.overviewError === $("notice").dataset.message) $("notice").hidden = true;
           delete $("notice").dataset.overviewError;
         }
       } catch (error) {
-        if (state.tab !== "overview" || !state.token) return;
+        if (!view.current() || state.tab !== "overview" || !state.token) return;
         updateReading($("brief-status"), "上次总览 · 同步失败", "warn");
         $("runtime-status").hidden = true;
         renderControlHealth(error.health);
@@ -748,15 +887,16 @@ async function refresh() {
         throw error;
       }
     } else if (state.tab === "sessions" && !$("session-rows").contains(document.activeElement)) {
-      await loadSessions();
-      if (!$("ssh-connections").contains(document.activeElement)) await loadSSHConnections();
-      if (!$("activity-groups").contains(document.activeElement)) await loadActivityGroups();
+      const pinned = state.offset || sessionBrowse.query || state.selected;
+      if (!sessionBrowse.pending && (!pinned || !sessionBrowse.current || $("task-line").hasAttribute("aria-busy"))) await loadSessions();
+      if (view.current() && !$("ssh-connections").contains(document.activeElement)) await loadSSHConnections();
+      if (view.current() && !$("activity-groups").contains(document.activeElement)) await loadActivityGroups();
     } else if (state.tab === "agents") {
       await loadAgentWorkspace();
     }
   }
-  catch (error) { notify(error.message, true); }
-  finally { state.refreshing = false; }
+  catch (error) { if (view.current()) notify(error.message, true); }
+  finally { if (state.refreshing === view.signal) state.refreshing = false; }
 }
 onTask($("refresh"), "click", async () => { if (state.tab === "automation") return automationDesk.refresh(); if (state.tab === "swarm") return swarmConsole.reload(); if (state.tab === "workflow") await refreshWorkflowTimeline(); else if (state.tab === "scenarios") await loadScenarioAssignments().catch((e)=>notify(e.message,true)); else if (state.tab === "sources") await loadSourceRules().catch((e)=>notify(e.message,true)); else if (state.tab === "operations") await loadOperations().catch((e)=>notify(e.message,true)); else if (state.tab === "nodes") await loadNodes().catch((e) => notify(e.message, true)); else if (state.tab === "alerts") await loadAlerts().catch((e) => notify(e.message, true)); else if (state.tab === "policy") await loadPolicy().catch((e) => notify(e.message, true)); else if (state.tab === "audit") await loadAudit().catch((e) => notify(e.message, true)); else if (state.tab === "agents") await loadAgentWorkspace().catch((e) => notify(e.message, true)); else await refresh(); });
 onTask($("export"), "click", async () => {
@@ -764,7 +904,36 @@ onTask($("export"), "click", async () => {
   try { const response = await api("/api/v1/events/export?limit=10000"); const url = URL.createObjectURL(await response.blob()); const link = node("a"); link.href = url; link.download = "sahara-events.jsonl"; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); notify("已导出最多 10,000 条最新脱敏事件。"); }
   catch (error) { notify(error.message, true); } finally { button.disabled = false; }
 });
-setInterval(() => { if (state.token && !document.hidden && state.tab === "scenarios") loadScenarioAssignments().catch((error) => notify(error.message, true)); else if (state.token && !document.hidden && ["overview", "sessions", "agents"].includes(state.tab)) refresh(); }, 5000);
+// Schedule the next tick after completion. A slow site shouldn't generate a
+// second deployment query while the first is waiting for its response.
+(() => {
+  const rate = $("poll-rate");
+  let timer;
+  function schedule() {
+    clearTimeout(timer);
+    const delay = Number(rate.value);
+    if (delay && !document.hidden) timer = setTimeout(poll,delay*1000);
+  }
+  async function poll() {
+    try {
+      if (!state.token || document.hidden || rate.hidden || !Number(rate.value) ||
+          $("task-line").hasAttribute("aria-busy") || document.querySelector("dialog[open]")) return;
+      if (state.tab === "scenarios") await loadScenarioAssignments();
+      else await refresh();
+    } catch (error) { notify(error.message,true); }
+    finally { schedule(); }
+  }
+  function labels() {
+    rate.setAttribute("aria-label",consoleText("自动刷新间隔","Auto-refresh interval"));
+    for (const o of rate.options) o.textContent = o.value === "0" ?
+      consoleText("手动刷新","Manual") : consoleText("每 "+o.value+" 秒","Every "+o.value+"s");
+  }
+  rate.onchange = schedule;
+  document.addEventListener("visibilitychange",schedule);
+  window.addEventListener("sahara:language",labels);
+  labels();
+  schedule();
+})();
 
 Object.assign(labels, { node_created: "节点注册", node_rotated: "节点凭据轮换", node_revoked: "节点凭据吊销", node_policy_reset: "节点恢复默认策略", evidence_accessed: "取证数据解密", source_contained: "来源限时封禁", source_released: "来源解除封禁", investigation_exported: "调查包导出", agent_trace: "工具调用格式线索", instruction_override: "提示覆盖语句", alert_changed: "告警状态修改", open: "待调查", acknowledged: "已接手", closed: "已关闭", high: "高", medium: "中" });
 Object.assign(labels, { source_identity_accessed: "查看来源地址", source_rule_created: "添加降噪白名单", source_rule_updated: "更新降噪白名单", source_rule_revoked: "撤销降噪白名单" });
@@ -935,6 +1104,10 @@ async function loadAlerts() {
   const request = ++state.alertListRequest;
   const data = await json(`/api/v1/alerts?limit=20&offset=${state.alertOffset}&status=${encodeURIComponent($("alert-filter").value)}&source_filter=${$("alert-source-filter").value}`);
   if (request !== state.alertListRequest || !state.token || state.tab !== "alerts") return;
+  if (!data.items.length && state.alertOffset) {
+    state.alertOffset = 0;
+    return loadAlerts();
+  }
   $("alert-rows").replaceChildren(); $("alert-empty").hidden = data.items.length > 0;
   for (const item of data.items) {
     const row = node("tr"), origin = node("td"), classification = node("td"), actions = node("td");
@@ -953,9 +1126,10 @@ async function loadAlerts() {
       priority.append(node("small", decision.event_id ? `${decision.version} · 事件 ${decision.event_id}` : decision.version));
     }
     actions.firstElementChild.classList.add("primary");
+    alertTriage.annotate(classification, item);
     row.append(origin, priority, classification, actions); $("alert-rows").append(row);
   }
-  $("alerts-previous").disabled = state.alertOffset === 0; $("alerts-next").disabled = data.items.length < 20; $("alerts-page").textContent = `第 ${Math.floor(state.alertOffset / 20) + 1} 页`;
+  $("alerts-previous").disabled = state.alertOffset === 0; $("alerts-next").disabled = !data.more; $("alerts-page").textContent = `第 ${Math.floor(state.alertOffset / 20) + 1} 页`;
 }
 $("alert-filter").addEventListener("change", () => { state.alertOffset = 0; loadAlerts().catch((error) => notify(error.message, true)); });
 $("alert-source-filter").addEventListener("change", () => { state.alertOffset = 0; loadAlerts().catch((error) => notify(error.message, true)); });
@@ -993,12 +1167,24 @@ function techniqueReviewPanel(review, selected) {
   return root;
 }
 
+function sourceScopeWarning(scope) {
+  if (scope === "loopback") return consoleText("探针记录的是回环来源，可能经过本机转发。已跳过地址关联并禁用新封禁。请核对入口保源配置。","The sensor saw a loopback source, possibly a local relay. Address correlation and new blocks are disabled. Check source preservation.");
+  if (scope === "multiple") return consoleText("本会话有多个来源，已跳过地址关联并禁用新封禁。","Multiple sources in this session. Address correlation and new blocks are disabled.");
+  if (scope === "concentrated") return consoleText("最近 128 条会话中至少 20 条使用相同探针和来源标识。可能存在共享出口，已跳过地址关联。封禁前请检查转发与影响范围。","At least 20 of the last 128 sessions share this sensor and peer reference. Egress may be shared. Address correlation is suppressed. Check forwarding and impact before blocking.");
+  return "";
+}
+
 async function loadAnalysis(id) {
   const request = state.detailRequest;
   const data = await json(`/api/v1/sessions/${id}/analysis`);
   if (state.selected !== id || request !== state.detailRequest || !state.token || state.tab !== "sessions") return;
   const summary = $("analysis-summary"); summary.replaceChildren();
   sessionTriage.mount(summary, id, data);
+  const warning = sourceScopeWarning(data.source_scope);
+  const block = $("contain-source");
+  block.dataset.scope = data.source_scope || "";
+  block.disabled = ["loopback","multiple"].includes(data.source_scope);
+  if (warning) summary.prepend(node("p",warning,"notice"));
   if (data.permission_risk) {
     const permission = data.permission_risk;
     const panel = node("section", undefined, "assessment-section");
@@ -1072,7 +1258,7 @@ async function loadAnalysis(id) {
   related.append(node("summary", `关联访问记录（${num(data.related_sessions.length)} 条）`));
   if (!data.related_sessions.length) related.append(node("p", "当前留存中没有其他可关联会话。不同出口或证据缺失会影响关联结果。"));
   for (const session of data.related_sessions) related.append(actionButton(`${session.sensor_id} / ${session.transport.toUpperCase()}`, () => loadDetail(session.id)));
-  summary.append(related);
+  if (!warning) summary.append(related);
   if (data.technique_review) summary.append(techniqueReviewPanel(data.technique_review, id));
   const technical = node("details", undefined, "assessment-disclosure");
   technical.append(node("summary", "规则与证据权重"));
@@ -1083,7 +1269,7 @@ async function loadAnalysis(id) {
   }
   technical.append(node("p", (assessment?.limitations || data.limitations).join(" ")));
   summary.append(technical);
-  $("source-correlation").textContent = `当前关联到 ${num(data.related_sessions.length)} 条其他会话。共享出口可能对应不同操作者，无法据此确定真实身份。`;
+  $("source-correlation").textContent = warning || consoleText(`有 ${num(data.related_sessions.length)} 条其他会话使用相同匿名来源。共享出口可能对应不同操作者，无法据此确定真实身份。`,`${num(data.related_sessions.length)} other sessions share an anonymous source. Shared egress can mix operators. Identity is unverified.`);
   $("containment-state").textContent = data.containment_expires_at ? `封禁指令有效至 ${fmtTime(data.containment_expires_at)}。仅作用于当前蜜罐，生效取决于探针同步。` : "本会话未设置来源封禁。其他会话的封禁指令可能仍独立生效。";
   $("release-source").disabled = !data.containment_expires_at;
 }
@@ -1289,10 +1475,17 @@ $("reveal-evidence").addEventListener("click", () => terminalReplay.load(false))
 $("more-evidence").addEventListener("click", () => terminalReplay.load(true));
 $("hide-evidence").addEventListener("click", clearEvidence);
 onTask($("contain-source"), "click", async () => {
+  const shared = $("contain-source").dataset.scope === "concentrated";
+  if (shared && !confirm(consoleText("确认已核对入口保源、排除共享转发，并接受该来源其他会话同时受影响？","Have you checked source preservation, ruled out a shared relay and accepted the impact on other sessions from this source?"))) return;
   const selected = state.selected; if (!selected || !confirm((document.documentElement.lang.startsWith("en") ? "Block this source on the sensor for 15 minutes? Shared networks may be affected. Enforcement depends on sensor sync." : "下发 15 分钟蜜罐封禁指令？\n仅作用于本探针识别的来源，共享出口的其他访问者也可能受影响。实际执行取决于探针同步。") + "\n" + selected)) return;
   const button = $("contain-source"); button.disabled = true;
-  try { await json(`/api/v1/sessions/${selected}/containment`, { method: "POST", body: JSON.stringify({ ttl_seconds: 900 }) }); if (selected === state.selected) await loadAnalysis(selected); notify("封禁指令已下发，有效期 15 分钟。在线探针约 5 秒同步，SSH 在后续命令时检查。当前未提供节点执行确认。"); }
-  catch (error) { notify(error.message, true); } finally { button.disabled = false; }
+  const change = {ttl_seconds:900};
+  if (shared) change.acknowledge_shared = true;
+  try { await json(`/api/v1/sessions/${selected}/containment`, { method: "POST", body: JSON.stringify(change) }); if (selected === state.selected) await loadAnalysis(selected); notify("封禁指令已下发，有效期 15 分钟。在线探针约 5 秒同步，SSH 在后续命令时检查。当前未提供节点执行确认。"); }
+  catch (error) {
+    if (error.status === 409 && selected === state.selected) await loadAnalysis(selected);
+    notify(error.status === 409 ? consoleText("来源状态已变化，请重新核对。","Source status changed. Review again.") : error.message, true);
+  } finally { if (selected === state.selected && !["loopback","multiple"].includes(button.dataset.scope)) button.disabled = false; }
 });
 onTask($("release-source"), "click", async () => {
   const selected = state.selected; if (!selected) return;

@@ -2,6 +2,32 @@
 
 labels.events_searched = "检索脱敏事件";
 const eventFinder = {generation: 0, filters: {}, cursors: [""], offset: 0};
+let eventReturn = null;
+
+// Keep only the submitted query and seek positions in memory. Results are
+// fetched again under the current authorization, including on browser back.
+function rememberEventResult(id) {
+  eventReturn = {filters:eventFinder.filters, cursors:eventFinder.cursors.slice(),
+    offset:eventFinder.offset, expanded:$("search-filters").open, id};
+}
+
+function investigationReturn(tab) {
+  $("investigation-return")?.remove();
+  const button=actionButton(tab==="case-queue"?consoleText("返回案件队列","Back to case queue"):
+    consoleText("返回检索结果","Back to results"),()=>openTab(tab));
+  button.id="investigation-return";
+  button.dataset.tabTarget=tab;
+  $("workflow-back").after(button);
+}
+window.addEventListener("sahara:language",()=>{
+  const button=$("investigation-return");
+  if(button)investigationReturn(button.dataset.tabTarget);
+});
+document.addEventListener("sahara:clear-workflow",()=>{
+  $("investigation-return")?.remove();
+  if (!state.token)eventReturn=null;
+});
+$("session-search-back").onclick=()=>openTab("event-search");
 let openedWalkthrough = false;
 function clearWalkthrough() {
   openedWalkthrough = false;
@@ -54,6 +80,7 @@ const searchReasons = {
 };
 
 function clearEventSearch() {
+  if(!state.token)eventReturn=null;
   eventFinder.generation++;
   Object.assign(eventFinder, {filters:{}, cursors:[""], offset:0});
   $("event-search-content")?.replaceChildren();
@@ -79,6 +106,9 @@ function eventSearchField(title, name, type, entries = {}) {
 
 async function loadEventSearch(eventID = "",eventHour=null) {
   if (!state.token || state.tab !== "event-search") return;
+  const resume = !eventID && eventHour===null ? eventReturn : null;
+  eventReturn=null;
+  $("session-search-back").hidden=true;
   clearEventSearch();
   const root = $("event-search-content");
   root.classList.add("panel");
@@ -155,7 +185,26 @@ async function loadEventSearch(eventID = "",eventHour=null) {
     results.replaceChildren();
     pages.replaceChildren();
   });
-  await refreshEventSearch();
+  if(resume) {
+    advanced.open=resume.expanded;
+    Object.assign(eventFinder,{filters:resume.filters,cursors:resume.cursors,offset:resume.offset});
+    const restoreFields=()=>{
+      for(const [key,value] of Object.entries(resume.filters)){
+        const field=form.elements.namedItem(key);
+        if(!field)continue;
+        if(key==="from"||key==="until"){
+          const date=new Date(value);
+          field.value=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
+          field.dataset.local=field.value;
+          field.dataset.utc=value;
+        } else field.value=value;
+      }
+      restrictTechniques();
+      showCount();
+    };
+    restoreFields();
+    await eventSearchPage(resume.offset,restoreFields,resume.id);
+  } else await refreshEventSearch();
 }
 
 async function refreshEventSearch() {
@@ -183,7 +232,7 @@ async function refreshEventSearch() {
   await eventSearchPage(0);
 }
 
-async function eventSearchPage(index) {
+async function eventSearchPage(index, restoreFields, focusID) {
   const generation = ++eventFinder.generation, token = state.token;
   const current = () => generation === eventFinder.generation && state.token === token && state.tab === "event-search";
   const status = $("event-search-summary"), results = $("event-search-results"), pages = $("event-search-pages");
@@ -218,6 +267,7 @@ async function eventSearchPage(index) {
         }
       }
     }
+    restoreFields?.();
     eventFinder.offset = index;
     eventFinder.cursors.length = index + 1;
     if (page.next_cursor) eventFinder.cursors.push(page.next_cursor);
@@ -230,17 +280,34 @@ async function eventSearchPage(index) {
     if (page.has_newer) summary.push("检索开始后有更新，重新检索可查看。");
     status.textContent = summary.join("");
     if (!page.items.length) results.append(node("p", eventFinder.filters.event_id ? "当前留存范围内没有符合全部条件的记录。请核对站点、事件 ID 和其他筛选条件。" : page.next_cursor ? "本页无匹配，可继续扫描更早的事件。" : "本页无匹配。", "muted"));
-    for (const item of page.items) results.append(eventSearchResult(item, catalog));
-    const prev = actionButton("上一页", () => eventSearchPage(index-1));
-    const next = actionButton("继续检索", () => eventSearchPage(index+1));
+    let focus;
+    for (const item of page.items) {
+      const card=eventSearchResult(item,catalog);
+      results.append(card);
+      if(item.event_id===focusID)focus=card;
+    }
+    const turn=target=>{
+      status.scrollIntoView({block:"start"});
+      return eventSearchPage(target);
+    };
+    const prev = actionButton("上一页", () => turn(index-1));
+    const next = actionButton("继续检索", () => turn(index+1));
     prev.disabled = !index;
     next.disabled = !page.next_cursor;
     pages.append(prev, node("span", "第 " + (index+1) + " 页"), next);
+    if(focus) {
+      focus.querySelector("button")?.focus({preventScroll:true});
+      focus.scrollIntoView({block:"center"});
+    }
   } catch (error) {
     if (!current()) return;
     const conflict = error.status === 409;
     status.textContent = conflict ? "事件流或检索条件已变化，请重新开始检索。" : error.message;
-    pages.append(actionButton(conflict ? "重新检索" : "重试", conflict ? refreshEventSearch : () => eventSearchPage(index)));
+    pages.append(actionButton(conflict ? "重新检索" : "重试", conflict ? () => {
+      if(!restoreFields)return refreshEventSearch();
+      eventFinder.cursors=[""];
+      return eventSearchPage(0,restoreFields);
+    } : () => eventSearchPage(index,restoreFields,focusID)));
   }
 }
 
@@ -270,17 +337,27 @@ function eventSearchResult(item, catalog = new Map()) {
   card.append(node("p", "事件 " + item.event_id + (item.session_id ? " · 会话 " + item.session_id : ""), "workflow-provenance"));
   if (item.session_id && validCaseID(item.session_id)) {
     const actions = node("div", undefined, "operations-actions");
+    const trace=async()=>{
+      rememberEventResult(item.event_id);
+      const loaded=await openTab("workflow",{workflowSession:item.session_id});
+      if(state.tab==="workflow" && timeline.session===item.session_id)investigationReturn("event-search");
+      return loaded;
+    };
     actions.append(actionButton("查看会话", async () => {
       const token = state.token;
+      rememberEventResult(item.event_id);
       await openTab("sessions");
-      if (state.token === token && state.tab === "sessions") await loadDetail(item.session_id, false, false);
-    }), actionButton("调查时间线", () => openTab("workflow", {workflowSession:item.session_id})));
+      if (state.token === token && state.tab === "sessions") {
+        await loadDetail(item.session_id, false, false);
+        if(state.tab==="sessions" && state.selected===item.session_id && eventReturn)$("session-search-back").hidden=false;
+      }
+    }), actionButton("调查时间线", trace));
     if (item.kind === "interaction" && validCaseID(item.event_id) &&
         (siteAdministrator() || state.operator.role === "analyst")) {
       const openCase = actionButton("打开或新建案件", async () => {
         const token = state.token;
         if (!token || state.tab !== "event-search" || !card.isConnected || document.hidden) return;
-        const loaded = await openTab("workflow", {workflowSession:item.session_id});
+        const loaded = await trace();
         if (loaded && state.token === token && timeline.session === item.session_id &&
             state.tab === "workflow" && !document.hidden && timeline.detail) {
           await openInvestigationCase(item.event_id);

@@ -26,8 +26,10 @@ const assistantSkills = (() => {
     ["site-health","overview","站点巡检","Site health","帮我做一次全站巡检","Run a site health check",/巡检|站点|概况|情况|健康|容量|运维|异常|状态|总览|最近怎么样|运行|overview|health|status|capacity|checkup/i]
   ];
   const catalog=specs.map(([id,tab,zh,english,example,sample,match])=>({id,tab,match,title:()=>t(zh,english),example:()=>t(example,sample)}));
-  const allowed=s=>operatorTabAllowed(s.tab)&&(!["source-containment","delivery-review"].includes(s.id)||siteAdministrator()||s.id==="delivery-review"&&operatorTabAllowed("ops-report"));
-  const available=()=>catalog.filter(allowed);
+  const allowed=s=>!!s&&operatorTabAllowed("assistant")&&operatorTabAllowed(s.tab)&&(!["source-containment","delivery-review"].includes(s.id)||siteAdministrator()||s.id==="delivery-review"&&operatorTabAllowed("ops-report"));
+  const permitted=()=>catalog.filter(allowed);
+  const enabled=s=>allowed(s)&&assistantHarness.enabled(s.id);
+  const available=()=>catalog.filter(enabled);
   const lookup=id=>catalog.find(s=>s.id===id);
   const memory=new Map();
   async function guide(id){
@@ -64,10 +66,13 @@ const assistantSkills = (() => {
       if(pattern.test(q))return lang;
     }
   }
+  const nextPage=q=>/^(?:下一页|继续翻页|再查一页|next page|more events)[。.!！?？]*$/i.test(q);
   function route(q,context){
+    if(nextPage(q))return lookup("event-search");
     if(/^(?:发布|确认发布|publish)$/.test(q))return lookup("swarm-plan");
     const exact=q.match(/^\/([a-z-]+)(?:\s|$)/);
     if(exact)return lookup(exact[1]);
+    if(/^(?:review|analy[sz]e|trace) (?:result|item|event)\s*#?\d+\b/i.test(q))return lookup(q.startsWith("trace")?"source-correlation":"session-review");
     if(context.plan&&/^(?:改成|改为|用|换成|只要|调成|再加|调整|再换|增加|改用|change|switch|make (?:it|that)|use|instead|add|set )/i.test(q)&&!/(?:策略|policy)/i.test(q))return lookup("swarm-plan");
     if(context.plan&&(/^\d+\s*(?:台|项|种|nodes?|services?)/.test(q)||q.length<14&&language(q)))return lookup("swarm-plan");
     if(context.session&&/^(?:还有呢|然后呢|为什么|有何依据|依据|why|tell me more|evidence|details)/i.test(q))return lookup("session-review");
@@ -75,7 +80,7 @@ const assistantSkills = (() => {
     if(sessionID.test(q)&&!catalog.some(s=>s.match.test(q)))return lookup("session-review");
     return catalog.find(s=>s.match.test(q));
   }
-  function fail(text){return {text,actions:[]};}
+  function fail(text){return {text,actions:[],failed:true};}
   const go=(tab,label)=>({kind:"page",tab,label});
   function pageAnswer(q){
     const button=Array.from(document.querySelectorAll(".nav-button")).filter(b=>operatorTabAllowed(b.dataset.tab))
@@ -85,11 +90,11 @@ const assistantSkills = (() => {
     const {tab,zh}=button;
     return {text:t("可以在“"+zh+"”中继续。请在原页面核对并提交变更。","Continue in "+(englishUI[zh]||tab)+". Review changes on that page."),actions:[go(tab,t("打开"+zh,"Open "+(englishUI[zh]||tab)))]};
   }
-  async function reviewSession(skill,q,context,read){
+  async function reviewSession(skill,q,context,read,at,selected){
     const explicit=q.match(sessionID)?.[0];
     const latest=/最近|最新|上一条|last|latest|recent/i.test(q);
-    const picked=/当前|所选|这个|选中|current|selected/i.test(q)&&state.tab==="sessions"?state.selected:null;
-    let id=explicit||(!latest&&(picked||context.session?.id||(state.tab==="sessions"&&state.selected)));
+    const picked=/当前|所选|这个|选中|current|selected/i.test(q)&&selected;
+    let id=explicit||(!latest&&(picked||context.session?.id||selected));
     if(skill.id==="source-containment"&&(latest||!explicit&&!picked)){
       const text=t("请在会话页选中目标后说“封禁当前会话”，或提供完整会话编号。","Select a specific session first or include its full ID. Containment requires an explicit target.");
       return {text,actions:[go("sessions",t("选择会话","Choose session"))]};
@@ -134,12 +139,13 @@ const assistantSkills = (() => {
       for(const edge of edges.slice(0,3))lines.push(edge.origin_event_id+" → "+edge.destination_event_id);
       if(task.gaps?.length)lines.push(t("待核 ","Unresolved ")+task.gaps.join(" · "));
     }
+    if(summary.source_scope && ["source-containment","source-correlation"].includes(skill.id)) lines.push(sourceScopeWarning(summary.source_scope));
     if(skill.id==="source-containment"){
       const release=/解封|撤销|解除|unblock|release/i.test(q);
       const active=(summary.containment_expires_at||0)>Date.now()/1000;
       lines.push(active?t("指令有效至 ","Active until ")+fmtTime(summary.containment_expires_at):t("当前没有有效的会话封禁。","No active block on this session."));
       lines.push(t("仅限本探针识别的来源。共享出口可能影响其他访客。规则随探针同步，中心不确认实际拦截。","Limited to this sensor. Shared egress may affect other visitors. Sensors sync asynchronously. Enforcement is unconfirmed."));
-      if(active===release)actions.push({kind:"contain",id,release,tab:"sessions",label:release?t("核对解封","Review release"):t("核对封禁 15 分钟","Review 15 min block")});
+      if(active===release && (release || !["loopback","multiple"].includes(summary.source_scope)))actions.push({kind:"contain",id,release,tab:"sessions",label:release?t("核对解封","Review release"):t("核对封禁 15 分钟","Review 15 min block")});
     }else if(skill.id==="source-correlation"){
       const related=summary.related_sessions||[], sensors=new Set(related.map(i=>i.sensor_id));
       lines.push(t("匿名来源引用 ","Anonymous source references ")+(summary.source_refs||[]).length+t(" 个，关联会话 "," · Related sessions ")+related.length+t(" 条，涉及探针 "," · Sensors ")+sensors.size);
@@ -160,7 +166,7 @@ const assistantSkills = (() => {
         for(const {item,prior,event} of a.matches.slice(0,4))lines.push(item.id+" · #"+event.seq+" · "+(prior?t("披露前线索","Before disclosure"):t("披露后线索","After disclosure")));
       }else lines.push(a.review==="unexplained"?t("多项异常需要复核。","Multiple indicators need review."):t("暂无匹配的公开通告。可在会话内导入已核实的通告摘要。","No matching advisory. Import verified metadata in the session."));
       lines.push(t("脚本或人工也能产生这些行为。时间与信号不能证明 0day、1day 或攻击成功。","Scripts or people can produce similar activity. Timing and signals cannot confirm a zero-day, one-day or successful attack."));
-      actions.push({kind:"ask",label:t("继续溯源","Trace origin"),query:t("关联来源","Trace its source")});
+      actions.push({kind:"ask",requires:"source-correlation",label:t("继续溯源","Trace origin"),query:"/source-correlation "+id});
     }
     return {text:lines.join("\n"),actions};
   }
@@ -274,10 +280,13 @@ const assistantSkills = (() => {
     const open=()=>actions.push(go(skill.tab,t("打开原页面","Open workspace")));
     switch(skill.id){
       case "event-search":{
-        const filters=eventFilters(q,at||Date.now());
+        const more=nextPage(q);
+        if(more&&(!context.search?.cursor||at))return fail(t("请在有更多结果的检索后单独请求下一页。","Ask for the next page separately after a search with more results."));
+        const filters=more?context.search.filters:eventFilters(q,at||Date.now());
         if(!filters)return {...fail(t("请指定单一协议和风险等级，时间限 1 小时至 90 天。","Use one protocol, one risk level and a 1 hour to 90 day window.")),stop:true};
         if(at)filters.until=new Date(at).toISOString();
-        const page=await read("/event-search",filters);
+        const page=await read("/event-search",filters,more?context.search.cursor:"");
+        context.search={filters,cursor:page.next_cursor,rows:page.items.slice(0,3).map(e=>({id:e.session_id,protocol:e.protocol}))};
         context.session=undefined;
         const target=page.items.find(e=>e.session_id);
         if(target)context.session={id:target.session_id,protocol:target.protocol};
@@ -286,11 +295,11 @@ const assistantSkills = (() => {
         const scope=Object.values(filters).join(" · ");
         lines.push(scope||t("本站全部留存事件","All retained site events"));
         lines.push((page.pages>1?t("累计核对 ","Total examined "):t("本页核对 ","Examined on this page "))+page.scanned+t(" 条，匹配 "," · Matches ")+page.items.length);
-        if(page.next_cursor)lines.push(t("还有更早记录，请到事件检索继续翻页。","More records available in event search."));
+        if(page.next_cursor)lines.push(t("还有更早记录，可输入“下一页”。","More records available. Ask for the next page."));
         if(page.unavailable_sequences)lines.push(t("缺失序号 ","Unavailable sequences ")+page.unavailable_sequences);
-        for(const e of page.items.slice(0,3)){
+        for(const [index,e] of page.items.slice(0,3).entries()){
           if(agentMarkers.summary(e.signals))lines.push(agentMarkers.summary(e.signals));
-          lines.push(e.protocol.toUpperCase()+" · "+e.risk+" · "+e.event_id);
+          lines.push((index+1)+". "+e.protocol.toUpperCase()+" · "+e.risk+" · "+e.event_id);
           if(e.session_id&&operatorTabAllowed("sessions"))actions.push({kind:"follow",id:e.session_id,tab:"sessions",label:t("核对 ","Review ")+e.session_id.slice(0,8)});
         }
         actions.push({kind:"events",filters,tab:skill.tab,label:t("打开筛选结果","Open filtered events")});
@@ -329,7 +338,7 @@ const assistantSkills = (() => {
           if(r.ordinary.remaining===0||r.ordinary.retained>=.8*r.ordinary.capacity)lines.push(t("普通事件接近上限，请核对保留周期和备份。","Review retention and backups. Event storage is near capacity."));
         }else lines.push(t("容量和队列暂时不可读。","Capacity and queue readings unavailable."));
         open();
-        actions.push({kind:"ask",label:t("检查节点","Inspect nodes"),query:t("检查节点心跳","Check node heartbeats")});
+        actions.push({kind:"ask",requires:"node-status",label:t("检查节点","Inspect nodes"),query:"/node-status"});
         break;
       }
       case "delivery-review":{
@@ -404,7 +413,7 @@ const assistantSkills = (() => {
     }
     return {text:lines.join("\n"),actions,stop:skill.id==="event-search"&&!context.session};
   }
-  async function answer(input,context,alive,planned,at){
+  async function answer(input,context,run,planned,at){
     const q=normalize(input);
     if(/^(?:打开|进入|前往|跳到|open |go to )/.test(q)){
       const answer=pageAnswer(q);
@@ -435,30 +444,35 @@ const assistantSkills = (() => {
     const skill=planned||route(q,context);
     if(!skill)return pageAnswer(q)||{...fail(t("我没有确定对应的操作。可以从技能库选一项，或告诉我具体的节点、会话或要查看的指标。","Choose a skill or name the node, session or metric to review.")),library:true};
     if(!allowed(skill))return fail(t("当前账号无此权限。请查看可用技能。","Your role cannot use this skill."));
-    const read=async (path,filters)=>{
-      if(!alive()||!allowed(skill))throw Error("stopped");
+    if(!enabled(skill))return {...fail(skill.title()+t(" 已停用，请在技能库中启用。"," is disabled. Enable it in Skills.")),library:true};
+    if(["session-review","source-correlation"].includes(skill.id)&&!sessionID.test(q)){
+      const pick=q.match(/第\s*([一二三四五六七八九十]|\d+)\s*条|(?:result|item|event)\s*#?(\d+)\b/i);
+      if(pick){
+        const row=context.search?.rows[(numberWords[pick[1]]||Number(pick[1]||pick[2]))-1];
+        if(!row?.id||!enabled(lookup("event-search")))return fail(t("没有可核对的对应记录。请检查最近一次事件检索。","No matching session. Review the last event search."));
+        context.session=row;
+      }
+    }
+    const read=async (path,filters,cursor)=>{
       if(path==="/event-search"){
-        const page={items:[],scanned:0,unavailable_sequences:0,next_cursor:"",pages:0};
+        const page={items:[],scanned:0,unavailable_sequences:0,next_cursor:cursor,pages:0};
         do{
-          if(!alive()||!allowed(skill))throw Error("stopped");
-          const part=await json("/api/v1/event-search",{method:"POST",body:JSON.stringify({...filters,limit:20,cursor:page.next_cursor})});
-          if(!alive())throw Error("stopped");
+          const part=await run.read(skill,path,{...filters,limit:20,cursor:page.next_cursor});
           page.pages++;page.items.push(...part.items);page.scanned+=part.scanned;page.unavailable_sequences+=part.unavailable_sequences||0;
           page.next_cursor=part.next_cursor;
         }while(page.next_cursor&&page.pages<(planned?5:1));
         return page;
       }
-      const result=await json("/api/v1"+path);
-      if(!alive())throw Error("stopped");
-      return result;
+      return run.read(skill,path);
     };
-    const result=await (sessionSkills.includes(skill.id)?reviewSession:skill.id.startsWith("swarm-")?swarm:operations)(skill,q,context,read,at);
-    return {...result,skill:skill.id};
+    const result=await (sessionSkills.includes(skill.id)?reviewSession:skill.id.startsWith("swarm-")?swarm:operations)(skill,q,context,read,at,run.selected);
+    return {...result,skill:skill.id,actions:result.actions?.map(a=>({...a,skill:skill.id}))};
   }
-  async function respond(input,context,alive,confirmed=false){
+  async function respond(input,context,run,confirmed=false){
     const clauses=input.split(/(?:然后|接着|再帮我|并且|[；;]|,?\s*then\s+|\s+and then\s+)/i).map(q=>q.trim()).filter(Boolean);
-    if(clauses.length<2||input.startsWith("/"))return answer(input,context,alive);
-    if(clauses.length>5)return fail(t("一次最多五步。","Use up to five steps."));
+    if(clauses.length<2||input.startsWith("/"))return answer(input,context,run);
+    if(clauses.some(q=>nextPage(normalize(q))))return fail(t("请单独请求下一页。","Ask for the next page separately."));
+    if(clauses.length>run.steps)return fail(t("超出本次步骤上限，未执行。上限为 ","No queries sent. Step limit exceeded · ")+run.steps);
     const at=confirmed?.at||Date.now();
     const plan=clauses.map(q=>{
       const trace=/追踪任务|任务交接|时间线|交接证据|timeline|task handoff|trace (the |its )?task|摘要|总结|summari[sz]e|summary/i.test(q);
@@ -466,33 +480,36 @@ const assistantSkills = (() => {
       const filters=skill?.id==="event-search"?eventFilters(normalize(q),at):undefined;
       return {q,trace,skill,filters};
     });
-    const blocked=plan.findIndex(x=>!x.skill||x.filters===null||!allowed(x.skill)||["swarm-plan","swarm-rollback","swarm-withdraw","source-containment","node-policy"].includes(x.skill.id));
-    if(blocked!==-1)return fail(t("无法确认只读范围或权限，未执行。请单独核对步骤 ","No queries sent. Unclear scope or access at step ")+(blocked+1));
-    const text=[t("本站只读 · 已核对页面权限 · 预计最多 ","Site read-only · View access checked · Up to ")+plan.reduce((n,x)=>n+(x.skill.id==="event-search"?5:3),0)+t(" 次查询"," requests"),
+    const blocked=plan.findIndex(x=>!x.skill||x.filters===null||!enabled(x.skill)||["swarm-plan","swarm-rollback","swarm-withdraw","source-containment","node-policy"].includes(x.skill.id));
+    if(blocked!==-1)return fail(t("未执行。请核对技能开关、只读范围与权限，步骤 ","No queries sent. Check skill, scope and access at step ")+(blocked+1));
+    const estimate=plan.reduce((n,x)=>n+(x.skill.id==="event-search"?5:sessionSkills.includes(x.skill.id)?3:x.skill.id==="case-queue"?2:1),0);
+    const text=[t("本站只读 · 已核对页面权限 · 预计最多 ","Site read-only · View access checked · Up to ")+estimate+t(" 次查询，预算 "," requests · Budget ")+run.requests,
       plan.map((x,i)=>(i+1)+". "+x.q+" · "+x.skill.title()+(x.filters?" · "+Object.values(x.filters).join(" · ")+" → "+new Date(at).toISOString()+t(" · 最多五页，取首个会话"," · ≤5 pages, first session"):"")).join("\n")],actions=[];
-    const binding={at,id:context.session?.id||"",skills:plan.map(x=>x.skill.id).join(",")};
-    if(confirmed&&(confirmed.id!==binding.id||confirmed.skills!==binding.skills||Date.now()-at>300000))return fail(t("计划过期或会话有变，请重新提问。","Plan expired or context changed. Ask again."));
-    if(!confirmed&&(plan.length>=3||plan.some(x=>x.filters)))return {text:text.join("\n"),actions:[{kind:"run-plan",label:t("执行只读查询","Run read-only plan"),query:input,binding}]};
+    const binding={at,id:context.session?.id||"",selected:run.selected,search:context.search,skills:plan.map(x=>x.skill.id).join(",")};
+    if(confirmed&&(confirmed.id!==binding.id||confirmed.selected!==binding.selected||confirmed.search!==binding.search||confirmed.skills!==binding.skills||Date.now()-at>300000))return fail(t("计划过期或会话有变，请重新提问。","Plan expired or context changed. Ask again."));
+    if(!confirmed&&(plan.length>=3||plan.some(x=>x.filters)||estimate>run.requests))return {text:text.join("\n"),actions:[{kind:"run-plan",label:t("执行只读查询","Run read-only plan"),query:input,binding}]};
     const started=performance.now();
     for(const [i,{q,skill,trace}] of plan.entries()){
       const label=(i+1)+". "+skill.title();
-      if(!alive())throw Error("stopped");
+      if(!run.alive())throw Error("stopped");
       if(trace&&!context.session&&!sessionID.test(q)){
         text.push(label+t(" · 无可追踪的会话，停止。"," · No session to follow. Stopped."));break;
       }
       try{
         const tick=performance.now();
-        const reply=await answer(q,context,alive,skill,at);
+        const stepContext={...context};
+        const reply=await answer(q,stepContext,run,skill,at);
+        if(!reply.failed)Object.assign(context,stepContext);
         text.push(label+" · "+Math.round(performance.now()-tick)+" ms\n"+reply.text);
         actions.push(...(reply.actions||[]));
-        if(!reply.skill||reply.stop){text.push(t("没有足够的结果，后续步骤未执行。","Insufficient results. Remaining steps skipped."));break;}
+        if(!reply.skill||reply.stop||reply.failed){text.push(t("没有足够的结果，后续步骤未执行。","Insufficient results. Remaining steps skipped."));break;}
       }catch(err){
-        if(!alive())throw err;
-        text.push(label+(err.status===403?t(" · 权限不足"," · Forbidden"):t(" · 查询失败"," · Query failed"))+t("，后续步骤未执行。",". Remaining steps skipped."));break;
+        if(!run.alive())throw err;
+        text.push(label+" · "+run.diagnose(err)+t(" 后续步骤未执行。"," Remaining steps skipped."));break;
       }
     }
     text.push(Math.round(performance.now()-started)+" ms");
     return {text:text.join("\n\n"),actions};
   }
-  return {answer:respond,guide,lookup,available,allowed};
+  return {answer:respond,guide,lookup,available,permitted,enabled};
 })();

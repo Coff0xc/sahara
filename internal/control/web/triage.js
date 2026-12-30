@@ -157,12 +157,15 @@ const sessionTriage = (() => {
       events.some(later => later.seq > earlier.seq && later.signals.has("job_matched")));
     const handoff = (data.workflow_handoffs || []).some(link => link.destination_session === data.session_id) &&
       (has("handoff_ssh_joined") || has("handoff_mcp_joined"));
+    const complete = handoff && events.some(e => e.signals.has("handoff_review_complete") && e.signals.has("handoff_mcp_joined"));
+    const deniedPlan = events.some(e => e.signals.has("job_matched") && events.some(later =>
+      later.seq > e.seq && later.signals.has("job_denied") && later.id === data.permission_risk?.event_id));
     const separate = events.some(row => row.signals.has("agent_trace") && events.some(other => other.seq !== row.seq &&
       ["job_listed","semantic_followup","job_matched","handoff_mcp_joined","handoff_ssh_joined"].some(s => other.signals.has(s))));
     const derived=agentMarkers.behavior(events.flatMap(e=>[...e.signals]));
     const chain=partial?derived:[...new Set([...derived,...agentMarkers.ordered(events)])];
     let actor = "unknown";
-    if (!partial && (chain.length || trace && context && separate && (adaptation || handoff))) actor = "agent";
+    if (!partial && (complete || chain.length || trace && context && separate && (adaptation || handoff))) actor = "agent";
     else if (trace || has("scanner") || framework.length) actor = "automation";
     else if (context || adaptation || handoff) actor = "context";
 
@@ -171,7 +174,8 @@ const sessionTriage = (() => {
     const denied = data.permission_risk?.reason === "validated_write_denied" && data.permission_risk?.outcome === "rejected_unchanged";
     const combined = (probe && (has("planted_credential") || denied || (has("sql_probe") && has("shell_probe")))) ||
       (denied && has("planted_credential"));
-    return {actor, chain, framework, trace, context, adaptation, handoff, denied, matches, events, partial,
+    if (!partial && deniedPlan && denied) actor = "agent";
+    return {actor, chain, framework, trace, context, adaptation, handoff, complete, deniedPlan:deniedPlan && denied, denied, matches, events, partial,
       review:matches.length ? "advisory" : combined ? "unexplained" : probe || denied || has("planted_credential") ? "review" : "none"};
   }
 
@@ -244,6 +248,11 @@ const sessionTriage = (() => {
     const head = node("header");
     head.append(node("h3",t("攻击行为研判","Behavior review")),
       node("small", t("留存 ","Retained ") + (status ? status.retained_events+" / "+status.recorded_steps : "—")));
+    if (operatorTabAllowed("alerts")) {
+      const queue = actionButton(t("告警队列","Alert queue"), () => openTab("alerts"));
+      queue.className = "text-button";
+      head.append(queue);
+    }
     const grid = node("div", undefined,"triage-results");
     const actorLabels = {
       agent:t("疑似 Agent 参与","Possible agent activity"),
@@ -271,19 +280,28 @@ const sessionTriage = (() => {
     if (a.trace) reason.push(t("工具调用标记","tool marker"));
     if (a.context) reason.push(t("会话线索复用","session reference"));
     if (a.adaptation) reason.push(t("规则反转后重新选对","correct choice after rule reversal"));
-    if (a.handoff) reason.push(t("已核验协议交接","verified handoff"));
+    if (a.complete) reason.push(t("HTTP → SSH → MCP 三协议交接已完成","Completed HTTP → SSH → MCP handoff"));
+    else if (a.handoff) reason.push(t("已核验协议交接","verified handoff"));
+    if (a.deniedPlan) reason.push(t("计划预览后提交被拒","Submission denied after preview"));
     if (a.events.some(e=>e.signals.has("scanner"))) reason.push(t("客户端自报扫描器","scanner tag"));
     const overview = node("p", reason.length ? reason.join(" · ") + t("。授权脚本、人工转交也可能出现同样行为。",
       ". Approved scripts and manual handoffs can look the same.") :
       t("没有足够证据区分人工操作、脚本和 Agent。","Retained evidence cannot distinguish a person, script or agent."));
     const evidence = node("details",undefined,"triage-evidence");
     evidence.open = wasOpen;
-    evidence.append(node("summary", t("核对事件与来源","Check evidence and origin")));
+    evidence.append(node("summary", t("核对事件与来源","Check evidence and origin")+" · "+num(a.events.length)));
     if (a.denied) evidence.append(node("p",t("中心记录了越权提交被拒，业务状态未改变。","The control plane rejected a write. The business state was unchanged.")));
     const rows = node("ol");
     for (const row of a.events.slice(0,12)) {
       const li=node("li");
-      li.append(node("small", keyEvent(row)),node("code",[...row.signals].join(" · ")));
+      const when = node("small",keyEvent(row));
+      if (operatorTabAllowed("event-search") && isSearchEventID(row.id)) {
+        const locate = actionButton(t("定位事件","Find event"), () => openTab("event-search",{eventID:row.id}));
+        locate.className = "text-button";
+        locate.setAttribute("aria-label",locate.textContent+" #"+row.seq);
+        when.append(locate);
+      }
+      li.append(when,node("code",[...row.signals].join(" · ")));
       rows.append(li);
     }
     if (a.events.length) evidence.append(rows);
@@ -330,6 +348,11 @@ const sessionTriage = (() => {
     if (!a.matches.length) context.append(node("p",feed.length ? t("当前样本无对应通告。","No advisory matched this sample.") : t("尚未导入通告。","No advisory feed loaded.")));
     showFeed(view,context);
     root.replaceChildren(head,grid,overview);
+    if (a.complete || a.deniedPlan || data.classification === "suspected_agent") {
+      const scope = a.denied ? t("权限高风险 · 已拒绝写入，状态未改变。","High permission risk · Write denied, state unchanged.") :
+        t("行为线索用于复核，不能确认操作者身份或越权成功。","Behavioral clues cannot establish identity or a successful write.");
+      root.append(node("small",scope,"triage-scope"));
+    }
     agentMarkers.render(root,a.framework);
     agentMarkers.chains(root,a.chain,a.partial);
     if (a.matches.length) {
@@ -500,4 +523,131 @@ const sessionTriage = (() => {
     });
   }
   return {track,mark,mount,clear,watch,review,assess,advisories};
+})();
+
+// loadAlerts owns pagination and versioned actions. Narrow only its rendered
+// page, without fetching extra records or interpreting translated labels.
+const alertTriage = (() => {
+  const rows = $("alert-rows"), high = $("alert-high");
+  const resume = $("alert-resume"), cases = $("alert-cases");
+  const manual = $("alert-manual"), records = $("alert-correlations");
+  let generation = 0;
+  function hideRecords() {
+    generation++;
+    manual.setAttribute("aria-expanded","false");
+    records.hidden = true;
+    records.replaceChildren();
+  }
+  async function loadRecords(offset = 0) {
+    if (!state.token || state.tab !== "alerts" || !operatorTabAllowed("workflow")) return;
+    const at = ++generation, token = state.token, t = consoleText;
+    const current = () => token === state.token && at === generation && state.tab === "alerts";
+    manual.setAttribute("aria-expanded","true");
+    records.hidden = false;
+    records.replaceChildren(node("p",t("正在核对案件记录…","Checking case reviews…")));
+    try {
+      const data = await json("/api/v1/alerts?view=corroborated&source_filter=all&limit=5&offset="+offset);
+      if (!current()) return;
+      records.replaceChildren(node("small",t("独立列出人工印证的事件序列，含白名单来源。仅显示未撤回且两端事件仍在的关联，不计入告警总数，也不能据此确认身份。",
+        "Active human-correlated sequences with both events retained, including allowlisted sources. Separate from alerts. Identity is unverified.")));
+      for (const item of data.items) {
+        const line = node("div");
+        const inspect = actionButton(t("核对案件 ","Review case ")+item.case_id.slice(0,8),async () => {
+          if (!current()) return;
+          await openTab("workflow",{workflowSession:item.session_id});
+          if (token===state.token && state.tab==="workflow" && timeline.session===item.session_id)
+            await openInvestigationCase(item.anchor_event,item.case_id);
+        });
+        line.append(inspect,node("span",fmtTime(item.reviewed_ms/1000)),node("code",item.anchor_event.slice(0,8)+" ↔ "+item.event_id.slice(0,8)));
+        records.append(line);
+      }
+      if (!data.items.length) records.append(node("p",t("本页暂无有效印证记录。","No current corroboration records on this page.")));
+      const tools = node("div",undefined,"triage-tools");
+      if (offset) tools.append(actionButton(t("上一页","Previous"),()=>loadRecords(offset-5)));
+      tools.append(actionButton(t("重新核对","Recheck"),()=>loadRecords(offset)));
+      if (data.more) tools.append(actionButton(t("下一页","Next"),()=>loadRecords(offset+5)));
+      records.append(tools);
+    } catch (error) {
+      if (current()) records.replaceChildren(node("p",error.message || t("核对失败，请重试。","Review failed. Retry."),"triage-error"));
+    }
+  }
+  manual.onclick = () => records.hidden ? loadRecords() : hideRecords();
+  new MutationObserver(() => {
+    if ($("alerts-panel").hidden) hideRecords();
+  }).observe($("alerts-panel"),{attributes:true,attributeFilter:["hidden"]});
+  function prepare() {
+    state.alertOffset = 0;
+    $("alert-filter").value = "open";
+    $("alert-source-filter").value = "all";
+    high.setAttribute("aria-pressed","false");
+  }
+  function annotate(cell, item) {
+    if (!item.behavior_review) return;
+    const label = node("small",undefined,"alert-behavior");
+    label.setAttribute("translate","no");
+    label.dataset.basis = item.behavior_review;
+    describe(label);
+    cell.prepend(label);
+  }
+  function describe(label) {
+    const names = {
+      handoff_review_complete:["三协议交接","Three-protocol handoff"],
+      behavior_plan_submit:["预览后拒写","Write denied after preview"],
+      behavior_restore_plan:["恢复提交被拒","Restore denied"],
+      behavior_rule_change:["规则调整与工具线索","Rule adaptation and tool trace"],
+      diagnostic_with_tool_trace:["诊断回执与工具线索","Diagnostic follow-up and tool trace"]
+    };
+    const pair = names[label.dataset.basis];
+    label.textContent = consoleText("行为待复核","Behavior review")+(Array.isArray(pair) ? " · "+consoleText(...pair) : "");
+  }
+  function render() {
+    const t = consoleText;
+    const items = Array.from(rows.rows);
+    const important = items.filter(row => row.querySelector(".badge.danger"));
+    const narrowed = important.length > 0 && high.getAttribute("aria-pressed") === "true";
+    for (const row of items) row.hidden = narrowed && !important.includes(row);
+    high.hidden = !important.length;
+    high.setAttribute("aria-pressed",String(narrowed));
+    high.textContent = t("仅本页高优先级","High priority on this page")+" · "+num(important.length);
+    $("alert-page-count").textContent = t("本页显示 ","Showing on this page ")+num(narrowed ? important.length : items.length)+" / "+num(items.length);
+    $("alert-title").textContent = t("告警研判","Alert review");
+    $("alert-instructions").textContent = t("按更新时间倒序。权限风险与行为关注分开判断。先核对会话证据，再接手或关闭。",
+      "Newest updates first. Permission risk is separate from behavior review. Inspect evidence before taking or closing an alert.");
+    resume.textContent = t("全部待调查（含白名单）","All open alerts, including allowlisted sources");
+    resume.hidden = !narrowed && !state.alertOffset && $("alert-filter").value === "open" && $("alert-source-filter").value === "all";
+    cases.hidden = !operatorTabAllowed("case-queue");
+    cases.textContent = t("案件队列","Case queue");
+    $("alert-agents").hidden = !operatorTabAllowed("sessions");
+    $("alert-agents").textContent = t("疑似 Agent 会话（含无告警）","Possible agent sessions, including those without alerts");
+    manual.hidden = !operatorTabAllowed("workflow");
+    manual.textContent = t("人工印证序列","Human-correlated sequences");
+  }
+  $("alert-agents").onclick = () => openSessionQueue("", "suspected_agent");
+  high.onclick = () => {
+    high.setAttribute("aria-pressed",String(high.getAttribute("aria-pressed") !== "true"));
+    render();
+  };
+  onTask(resume, "click", async () => {
+    prepare();
+    try { await loadAlerts(); } catch (error) { notify(error.message,true); }
+  });
+  cases.onclick = () => openTab("case-queue");
+  for (const id of ["alert-filter","alert-source-filter","alerts-previous","alerts-next"]) {
+    const button = $(id);
+    button.addEventListener(button.tagName === "SELECT" ? "change" : "click", () => high.setAttribute("aria-pressed","false"),true);
+  }
+  document.addEventListener("sahara:clear-workflow", () => {
+    if (state.token) return;
+    hideRecords();
+    prepare();
+    $("alert-source-filter").value = "exclude";
+  });
+  new MutationObserver(render).observe(rows,{childList:true});
+  window.addEventListener("sahara:language",() => {
+    render();
+    rows.querySelectorAll(".alert-behavior").forEach(describe);
+    if (!records.hidden) hideRecords();
+  });
+  render();
+  return {prepare,annotate};
 })();

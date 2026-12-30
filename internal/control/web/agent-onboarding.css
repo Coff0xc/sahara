@@ -1,0 +1,37 @@
+/* Trial onboarding and the separate event summaries share console surfaces. */
+#ai-trials-panel .trial-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px var(--gap);
+}
+#ai-trials-panel .trial-guide p { margin: 0; color: var(--muted); }
+#ai-trials-panel .trial-guide .defense-actions { grid-area: 1 / 2 / 3; margin: 0; }
+#trial-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 12px;
+}
+#trial-fields label { display: grid; gap: 4px; }
+#trial-fields :is(input, select), #trial-scope { width: 100%; font: 13px/1.5 var(--mono); }
+#trial-scope { resize: vertical; }
+#trial-scope-help, #trial-selection, #trial-plan-state { margin-block: 6px; color: var(--muted); }
+#trial-scope-feedback { color: var(--red); margin: 0; }
+#trial-app-fields [aria-invalid="true"] { border-color: var(--red); }
+#trial-list .defense-actions { margin: 0; padding-block: 6px; overflow-wrap: anywhere; }
+#trial-list .defense-actions button { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+:is(#aidecoy-panel, #agents-panel, #ai-trials-panel) .agent-advice {
+  padding: 10px 14px;
+  margin-block: 12px;
+  border-inline-start: 3px solid var(--link);
+  border-radius: 0 8px 8px 0;
+  background: var(--quiet);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.agent-advice > p { margin: 4px 0 0; }
+.agent-advice:empty, #trial-scope-feedback:empty, #trial-selection:empty, #trial-plan-state:empty { display: none; }
+@media (max-width: 780px) {
+  #ai-trials-panel .trial-guide { grid-template-columns: minmax(0, 1fr); }
+  #ai-trials-panel .trial-guide .defense-actions { grid-area: auto; margin-top: 6px; }
+}

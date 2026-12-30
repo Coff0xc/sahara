@@ -18,7 +18,7 @@
   --gap: 18px;
   --pad: clamp(18px, 1.7vw, 28px);
   --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  font: 14px/1.6 Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  font: 14px/1.6 "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   color: var(--ink);
   background: var(--canvas);
   font-variant-numeric: tabular-nums;
