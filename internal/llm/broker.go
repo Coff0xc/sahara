@@ -64,7 +64,7 @@ func (value *Broker) Counters() Counters {
 	return value.counters
 }
 
-func (value *Broker) Narrative(ctx context.Context, sessionID, transport string) (string, error) {
+func (value *Broker) Narrative(ctx context.Context, sessionID, transport string) (text string, returnErr error) {
 	if value.config.LLMURL == "" {
 		value.skip()
 		return "", nil
@@ -78,10 +78,29 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 	}
 	started := time.Now()
 	detail := map[string]any{"call_id": callID.String(), "function": "narrative", "version": 1, "model": value.config.LLMModel, "result": "failure", "reason": "internal_error", "budget_reserved": false, "daily_call_budget": value.config.LLMDailyCalls, "session_call_budget": value.config.LLMSessionCalls, "usage_state": "not_requested"}
-	defer func() { value.recordCall(ctx, started, detail) }()
+	acquired := false
+	defer func() {
+		if acquired {
+			defer func() { <-value.slots }()
+		}
+		// A provider's accepted response is only a contribution after the
+		// outcome is durably authenticated. The caller keeps its existing
+		// deterministic reply when settlement is unavailable.
+		if err := value.recordCall(ctx, started, detail); err != nil {
+			text = ""
+			returnErr = errors.Join(returnErr, err)
+			return
+		}
+		if detail["result"] == "success" {
+			value.mu.Lock()
+			value.failures = 0
+			value.counters.Successes++
+			value.mu.Unlock()
+		}
+	}()
 	select {
 	case value.slots <- struct{}{}:
-		defer func() { <-value.slots }()
+		acquired = true
 	default:
 		detail["result"], detail["reason"] = "skipped", "capacity"
 		value.skip()
@@ -139,9 +158,9 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 		return "", nil
 	}
 	defer response.Body.Close()
+	detail["provider_status"] = response.StatusCode
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		detail["reason"] = "provider_status"
-		detail["provider_status"] = response.StatusCode
 		io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 		value.failure()
 		return "", nil
@@ -167,10 +186,6 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 		value.failure()
 		return "", nil
 	}
-	value.mu.Lock()
-	value.failures = 0
-	value.counters.Successes++
-	value.mu.Unlock()
 	detail["result"], detail["reason"] = "success", "accepted"
 	return message + "\n", nil
 }
@@ -272,21 +287,23 @@ func providerPrice(body []byte) string {
 
 // recordCall retains only bounded metadata in the existing authenticated audit
 // chain. Request and response content are deliberately absent.
-func (value *Broker) recordCall(ctx context.Context, started time.Time, detail map[string]any) {
+func (value *Broker) recordCall(ctx context.Context, started time.Time, detail map[string]any) error {
 	detail["elapsed_ms"] = time.Since(started).Milliseconds()
 	if _, ok := detail["price"]; !ok {
 		detail["price"] = nil
 	}
 	if value.store == nil {
-		return
+		return errors.New("model call receipt requires a persistent store")
 	}
 	// A timed-out call still consumes its reservation. Preserve that outcome
 	// even when the request context can no longer write to the ledger.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
-	if err := value.store.Write(ctx, func(tx *sql.Tx) error { return value.store.Audit(ctx, tx, "model_call", detail) }); err != nil {
+	err := value.store.Write(ctx, func(tx *sql.Tx) error { return value.store.Audit(ctx, tx, "model_call", detail) })
+	if err != nil {
 		value.mu.Lock()
 		value.counters.AuditFailures++
 		value.mu.Unlock()
 	}
+	return err
 }

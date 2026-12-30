@@ -14,6 +14,7 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/llm"
 	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -155,4 +156,80 @@ func TestNarrativeConcurrencyAndDurableRetry(t *testing.T) {
 	checkCounters(`sahara_control_operation_failures_total{operation="storage"} 0`,
 		`sahara_control_operation_failures_total{operation="narrative_preparation"} 1`,
 		`sahara_narrative_results_total{outcome="failed"} 1`, "sahara_storage_failures_total 1")
+}
+
+func TestNarrativeReceiptFailureKeepsDurableFallback(t *testing.T) {
+	f := newControlFixture(t)
+	ctx := t.Context()
+	var calls atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Error(err)
+		}
+		io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"{\"message\":\"Service maintenance is in progress.\"}"}}],"usage":{"prompt_tokens":7,"completion_tokens":3,"total_tokens":10}}`)
+	}))
+	defer provider.Close()
+	f.server.Config.LLMURL, f.server.Config.LLMTimeout = provider.URL, time.Second
+	f.server.Config.LLMDailyCalls, f.server.Config.LLMSessionCalls = 2, 1
+	f.server.Broker = llm.New(f.server.Config, f.server.Store)
+	if _, ok, err := f.server.Store.ChangePolicy(ctx, model.PolicyChange{ExpectedVersion: 1, Mode: "adaptive",
+		SamplePercent: 100, TTLSeconds: 300}, "edge-01"); !ok || err != nil {
+		t.Fatalf("fixture policy: %t %v", ok, err)
+	}
+	observation := func() model.Observation {
+		id := uuid.New()
+		return model.Observation{EventID: id, SensorID: "edge-01-http", SessionKey: strings.Repeat(strings.ReplaceAll(id.String(), "-", ""), 2),
+			PeerRef: strings.Repeat("a", 24), Transport: "http", Target: "unknown", Method: "GET", Respond: true}
+	}
+	request := func(obs model.Observation) (model.Reply, string) {
+		t.Helper()
+		response := f.request(t, http.MethodPost, "/internal/v1/interact", f.node, obs)
+		var reply model.Reply
+		if err := json.Unmarshal(response.Body.Bytes(), &reply); response.Code != 200 || err != nil {
+			t.Fatalf("fixture interaction: %d %v", response.Code, err)
+		}
+		return reply, response.Body.String()
+	}
+	// Simulate a local audit storage failure only at outcome settlement.
+	// The reservation and ordinary deterministic reply storage still work.
+	if _, err := f.server.Store.DB.ExecContext(ctx, `CREATE TRIGGER reject_narrative_outcome BEFORE INSERT ON audit
+ WHEN NEW.action='model_call' BEGIN SELECT RAISE(ABORT,'fixture outcome unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	first := observation()
+	reply, raw := request(first)
+	if reply.Source == "llm" || strings.Contains(reply.Body, "Service maintenance is in progress.") || calls.Load() != 1 {
+		t.Fatalf("unsettled provider output was adopted: source=%s calls=%d", reply.Source, calls.Load())
+	}
+	if cached, present, err := f.server.Store.CachedReply(ctx, first.EventID.String()); err != nil || !present || cached != reply {
+		t.Fatalf("missing durable deterministic fallback: %t %v", present, err)
+	}
+	counters := f.server.Broker.Counters()
+	if counters.Successes != 0 || counters.AuditFailures != 1 {
+		t.Fatalf("unsettled response counted as success: %+v", counters)
+	}
+	checkReconciliation := func(reserved, closed, outcomes int64) {
+		t.Helper()
+		page, err := f.server.Store.AuditPage(ctx, store.AuditQuery{Action: "model_call", Limit: 10, ReconcileModelCalls: true})
+		if err != nil || !page.Valid || page.ModelCalls == nil || !page.ModelCalls.Valid ||
+			page.ModelCalls.ReservedCalls != reserved || page.ModelCalls.ClosedCalls != closed ||
+			page.ModelCalls.AwaitingOutcome != 1 || int64(len(page.Items)) != outcomes ||
+			page.ModelBudget == nil || int64(page.ModelBudget.CallsToday) != reserved {
+			t.Fatalf("reservation and settlement no longer agree: %+v %v", page, err)
+		}
+	}
+	checkReconciliation(1, 0, 0)
+	if _, err := f.server.Store.DB.ExecContext(ctx, "DROP TRIGGER reject_narrative_outcome"); err != nil {
+		t.Fatal(err)
+	}
+	if _, retry := request(first); retry != raw || calls.Load() != 1 {
+		t.Fatal("cached fallback changed or spent another model call")
+	}
+	second, _ := request(observation())
+	if second.Source != "llm" || calls.Load() != 2 || f.server.Broker.Counters().Successes != 1 {
+		t.Fatalf("valid provider response did not resume after audit recovery: source=%s calls=%d", second.Source, calls.Load())
+	}
+	checkReconciliation(2, 1, 1)
+	t.Log("actual loopback model: two reserved calls, one independently settled, one unadopted and awaiting outcome; retry replayed deterministic reply")
 }
