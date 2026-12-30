@@ -27,6 +27,7 @@ var (
 )
 
 type Config struct {
+	WorldRuntimeRoot       string
 	EnterpriseSite         string
 	EnterprisePolicyFile   string
 	EnterpriseOverviewDir  string
@@ -106,6 +107,7 @@ type Config struct {
 	SSHIdleSeconds               int
 	SSHSessionSeconds            int
 	SSHRecording                 bool
+	SSHRequirePlanted            bool
 	SSHLifecycle                 bool
 	SSHPort                      int
 	HTTPPort                     int
@@ -227,6 +229,7 @@ func LoadDirectory(directory string) (Config, error) {
 
 func applyEnvironment(value *Config, environment map[string]string) error {
 	stringsMap := map[string]*string{
+		"TRAP_WORLD_RUNTIME_ROOT":        &value.WorldRuntimeRoot,
 		"TRAP_GEOIP_COUNTRY_DB":          &value.GeoIPCountryDB,
 		"TRAP_GEOIP_ASN_DB":              &value.GeoIPASNDB,
 		"TRAP_GEOIP_COUNTRY_SHA256":      &value.GeoIPCountrySHA256,
@@ -289,8 +292,9 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_HTTP_JOB_ENABLED":           &value.HTTPJobEnabled, "TRAP_SSH_JOB_ENABLED": &value.SSHJobEnabled,
 		"TRAP_MCP_RESTORE_ENABLED": &value.MCPRestoreEnabled,
 		"TRAP_MCP_ENABLED":         &value.MCPEnabled, "TRAP_SSH_RECORDING": &value.SSHRecording,
-		"TRAP_SSH_LIFECYCLE": &value.SSHLifecycle,
-		"TRAP_AGENT_ENABLED": &value.AgentEnabled, "TRAP_LLM_ALLOW_HTTP": &value.LLMAllowHTTP,
+		"TRAP_SSH_LIFECYCLE":       &value.SSHLifecycle,
+		"TRAP_SSH_REQUIRE_PLANTED": &value.SSHRequirePlanted,
+		"TRAP_AGENT_ENABLED":       &value.AgentEnabled, "TRAP_LLM_ALLOW_HTTP": &value.LLMAllowHTTP,
 		"TRAP_TRIAL_ALLOW_HTTP": &value.TrialAllowHTTP,
 	}
 	for name, target := range bools {
@@ -377,6 +381,9 @@ func loadEnvFile(directory string, environment map[string]string) error {
 }
 
 func (value Config) Validate() error {
+	if root := value.WorldRuntimeRoot; root != "" && (!filepath.IsAbs(root) || filepath.Clean(root) != root || strings.HasPrefix(root, "//") || strings.HasPrefix(root, `\\`)) {
+		return errors.New("TRAP_WORLD_RUNTIME_ROOT requires a local absolute runtime directory")
+	}
 	if value.RegionalReviewConfig != "" && (!filepath.IsAbs(value.RegionalReviewConfig) || value.EnterprisePolicyFile == "" || value.EnterpriseSite == "") {
 		return errors.New("TRAP_REGIONAL_REVIEW_CONFIG requires a private absolute configuration and enterprise site policy")
 	}

@@ -70,7 +70,11 @@ type Watermark struct {
 }
 
 func openDB(path string) (*sql.DB, error) {
-	dsn, err := sqliteutil.DSN(path, url.Values{"mode": {"rw"}, "_pragma": {"busy_timeout(5000)", "synchronous(FULL)", "foreign_keys(1)", "trusted_schema(OFF)"}, "_txlock": {"immediate"}})
+	return connectDB(path, url.Values{"mode": {"rw"}, "_pragma": {"busy_timeout(5000)", "synchronous(FULL)", "foreign_keys(1)", "trusted_schema(OFF)"}, "_txlock": {"immediate"}})
+}
+
+func connectDB(path string, options url.Values) (*sql.DB, error) {
+	dsn, err := sqliteutil.DSN(path, options)
 	if err != nil {
 		return nil, err
 	}
@@ -132,6 +136,10 @@ func Init(ctx context.Context, root string) error {
 }
 
 func Open(ctx context.Context, root string) (*Store, error) {
+	return openRegistry(ctx, root, openDB)
+}
+
+func openRegistry(ctx context.Context, root string, connect func(string) (*sql.DB, error)) (*Store, error) {
 	if !filepath.IsAbs(root) || privatefile.CheckDirectory(root) != nil || privatefile.CheckDirectory(filepath.Join(root, "worlds")) != nil {
 		return nil, errors.New("runtime root is absent or not private")
 	}
@@ -147,7 +155,7 @@ func Open(ctx context.Context, root string) (*Store, error) {
 			return nil, errors.New("runtime registry companion is not private")
 		}
 	}
-	db, err := openDB(path)
+	db, err := connect(path)
 	if err != nil {
 		return nil, err
 	}
@@ -495,12 +503,17 @@ func (store *Store) Record(ctx context.Context, value Observation) error {
 }
 
 func (store *Store) Status(ctx context.Context) (Status, error) {
-	result := Status{Version: 1, LastObserved: []Observation{}, Watermarks: []Watermark{}}
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return result, err
+		return Status{}, err
 	}
 	defer tx.Rollback()
+	return statusTx(ctx, tx, false)
+}
+
+func statusTx(ctx context.Context, tx *sql.Tx, activeOnly bool) (Status, error) {
+	result := Status{Version: 1, LastObserved: []Observation{}, Watermarks: []Watermark{}}
+	var err error
 	result.Plan, err = currentPlan(ctx, tx)
 	if err != nil {
 		return Status{}, err
@@ -508,7 +521,13 @@ func (store *Store) Status(ctx context.Context) (Status, error) {
 	if err := tx.QueryRowContext(ctx, "SELECT epoch FROM runtime_meta WHERE id=1").Scan(&result.Epoch); err != nil {
 		return Status{}, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT o.instance_id,o.document,e.sequence,e.document FROM runtime_observations o LEFT JOIN runtime_events e ON e.sequence=(SELECT MAX(sequence) FROM runtime_events WHERE instance_id=o.instance_id) ORDER BY o.instance_id`)
+	// The console only needs the current plan (at most MaxInstances).
+	// Retired instances remain available in the paged transition history.
+	filter := ""
+	if activeOnly {
+		filter = " WHERE o.instance_id IN (SELECT json_extract(value,'$.id') FROM json_each((SELECT document FROM runtime_plans ORDER BY generation DESC LIMIT 1),'$.instances'))"
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT o.instance_id,o.document,e.sequence,e.document FROM runtime_observations o LEFT JOIN runtime_events e ON e.sequence=(SELECT MAX(sequence) FROM runtime_events WHERE instance_id=o.instance_id)`+filter+" ORDER BY o.instance_id")
 	if err != nil {
 		return Status{}, err
 	}
@@ -528,7 +547,7 @@ func (store *Store) Status(ctx context.Context) (Status, error) {
 	}
 	_ = rows.Close()
 	var count int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(DISTINCT instance_id) FROM runtime_events").Scan(&count); err != nil || count != len(result.LastObserved) {
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(DISTINCT instance_id) FROM runtime_events o"+filter).Scan(&count); err != nil || count != len(result.LastObserved) {
 		return Status{}, ErrRuntime
 	}
 	for _, value := range result.LastObserved {
@@ -544,10 +563,16 @@ func (store *Store) Status(ctx context.Context) (Status, error) {
 }
 
 func (store *Store) History(ctx context.Context, after int64, limit int) ([]Observation, error) {
+	return historyPage(ctx, store.db, after, limit)
+}
+
+func historyPage(ctx context.Context, reader interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, after int64, limit int) ([]Observation, error) {
 	if after < 0 || limit < 1 || limit > 256 {
 		return nil, errors.New("runtime history page exceeds bounds")
 	}
-	rows, err := store.db.QueryContext(ctx, "SELECT sequence,instance_id,document FROM runtime_events WHERE sequence>? ORDER BY sequence LIMIT ?", after, limit)
+	rows, err := reader.QueryContext(ctx, "SELECT sequence,instance_id,document FROM runtime_events WHERE sequence>? ORDER BY sequence LIMIT ?", after, limit)
 	if err != nil {
 		return nil, err
 	}

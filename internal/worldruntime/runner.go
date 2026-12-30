@@ -457,6 +457,7 @@ func (supervisor Supervisor) reconcile(ctx context.Context, client *http.Client,
 type InstanceStatus struct {
 	Desired      Instance     `json:"desired"`
 	Effective    string       `json:"effective_status"`
+	Reason       string       `json:"effective_reason"`
 	LastObserved *Observation `json:"last_observed,omitempty"`
 }
 
@@ -472,18 +473,32 @@ func Describe(status Status, owned bool, now time.Time) RuntimeStatus {
 		return result
 	}
 	plan := status.Plan.Plan
+	selected := Selection(plan)
 	for _, row := range plan.Instances {
-		entry := InstanceStatus{Desired: row, Effective: "unobserved"}
+		entry := InstanceStatus{Desired: row, Effective: "unobserved", Reason: "no-observation"}
 		if index := slices.IndexFunc(status.LastObserved, func(observation Observation) bool { return observation.InstanceID == row.ID }); index >= 0 {
 			last := status.LastObserved[index]
 			entry.LastObserved = &last
-			if last.Generation == plan.Generation && last.Epoch == status.Epoch {
-				entry.Effective = last.Phase
-				if last.Phase == "ready" || last.Phase == "starting" {
-					if !owned || now.UnixMilli() < last.ObservedAtMS || now.Sub(time.UnixMilli(last.ObservedAtMS)) > FreshnessLimit || plan.ExpiresUnix <= now.Unix() {
-						entry.Effective = "unobserved"
-					}
-				}
+			live := last.Phase == "ready" || last.Phase == "starting" || last.Phase == "waiting_capacity"
+			switch {
+			case last.Generation != plan.Generation:
+				entry.Reason = "plan-changed"
+			case last.Epoch != status.Epoch:
+				entry.Reason = "controller-changed"
+			case row.ResourceID != last.ResourceID || row.WorldID != last.WorldID || row.GenesisSHA256 != last.GenesisSHA256:
+				entry.Reason = "identity-mismatch"
+			case now.UnixMilli() < last.ObservedAtMS:
+				entry.Reason = "future-observation"
+			case live && plan.ExpiresUnix <= now.Unix():
+				entry.Effective, entry.Reason = "lease_expired", "authorization-expired"
+			case live && !owned:
+				entry.Reason = "controller-absent"
+			case live && now.Sub(time.UnixMilli(last.ObservedAtMS)) > FreshnessLimit:
+				entry.Reason = "stale-observation"
+			case live && (row.Desired != "running" || selected[row.ID] == (last.Phase == "waiting_capacity")):
+				entry.Reason = "selection-mismatch"
+			default:
+				entry.Effective, entry.Reason = last.Phase, last.Reason
 			}
 		}
 		result.Instances = append(result.Instances, entry)

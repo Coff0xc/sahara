@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Both synthetic business applications use this transaction and replay
+// All synthetic business applications use this transaction and replay
 // machinery. Domain-specific object types, reducers and event wire formats
 // remain separate. Every stored receipt is derived from the reducer output.
 type domainState interface {
@@ -335,6 +335,32 @@ func (ledger *domainLedger[S, T, C, E]) History(ctx context.Context, cred Ledger
 // Verify re-executes every committed domain command from genesis rather
 // than trusting stored projections or receipt claims.
 func (ledger *domainLedger[S, T, C, E]) Verify(ctx context.Context, cred LedgerCredential) (LedgerVerification, error) {
+	return ledger.verify(ctx, cred, -1, nil)
+}
+
+// LedgerReplay separates the synthetic clock in State from the actual
+// receipt time. Genesis has no receipt. The proof identifies the exact
+// revision even when several commands share the same synthetic instant.
+type LedgerReplay[T any] struct {
+	State        T                  `json:"state"`
+	Verification LedgerVerification `json:"verification"`
+	ObservedAt   *time.Time         `json:"observed_at,omitempty"`
+}
+
+// Replay reconstructs one immutable revision. Always check the remaining
+// history against the live head before returning any historical state.
+func (ledger *domainLedger[S, T, C, E]) Replay(ctx context.Context, cred LedgerCredential, revision int64) (LedgerReplay[T], error) {
+	var result LedgerReplay[T]
+	if revision < 0 || revision > MaxLedgerEvents {
+		return result, ErrLedgerRule
+	}
+	if _, err := ledger.verify(ctx, cred, revision, &result); err != nil {
+		return LedgerReplay[T]{}, err
+	}
+	return result, nil
+}
+
+func (ledger *domainLedger[S, T, C, E]) verify(ctx context.Context, cred LedgerCredential, target int64, replay *LedgerReplay[T]) (LedgerVerification, error) {
 	tx, current, actor, err := ledger.begin(ctx, cred)
 	if err != nil {
 		return LedgerVerification{}, err
@@ -342,6 +368,10 @@ func (ledger *domainLedger[S, T, C, E]) Verify(ctx context.Context, cred LedgerC
 	defer tx.Rollback()
 	if actor.Role != LedgerAdmin && actor.Role != LedgerAuditor {
 		return LedgerVerification{}, ErrLedgerPermission
+	}
+	_, currentRevision, _ := current.state.ledgerPosition()
+	if target > currentRevision {
+		return LedgerVerification{}, ErrLedgerRule
 	}
 	_, state, err := ledger.domain.initialize(current.spec)
 	if err != nil {
@@ -353,6 +383,14 @@ func (ledger *domainLedger[S, T, C, E]) Verify(ctx context.Context, cred LedgerC
 	}
 	defer rows.Close()
 	previous, stateSHA := current.genesisSHA, ledgerDigest(state)
+	proof := func() LedgerVerification {
+		worldID, revision, _ := state.ledgerPosition()
+		return LedgerVerification{WorldID: worldID, Revision: revision, Events: revision,
+			GenesisSHA256: current.genesisSHA, StateSHA256: stateSHA, HeadSHA256: previous}
+	}
+	if target == 0 {
+		*replay = LedgerReplay[T]{State: state, Verification: proof()}
+	}
 	for rows.Next() {
 		var sequence int64
 		var commandID string
@@ -385,15 +423,20 @@ func (ledger *domainLedger[S, T, C, E]) Verify(ctx context.Context, cred LedgerC
 			return LedgerVerification{}, err
 		}
 		state, previous, stateSHA = next, receipt.SHA256, receipt.AfterSHA256
+		if sequence == target {
+			at := time.Unix(0, receipt.ObservedAt).UTC()
+			*replay = LedgerReplay[T]{State: state, Verification: proof(), ObservedAt: &at}
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return LedgerVerification{}, err
 	}
-	worldID, revision, _ := state.ledgerPosition()
-	_, currentRevision, _ := current.state.ledgerPosition()
+	_, revision, _ := state.ledgerPosition()
 	if revision != currentRevision || previous != current.headSHA || stateSHA != current.currentSHA {
 		return LedgerVerification{}, fmt.Errorf("%w: reconstructed state differs", ErrLedgerIntegrity)
 	}
-	return LedgerVerification{WorldID: worldID, Revision: revision, Events: revision,
-		GenesisSHA256: current.genesisSHA, StateSHA256: stateSHA, HeadSHA256: previous}, nil
+	if replay != nil && ledgerDigest(replay.State) != replay.Verification.StateSHA256 {
+		return LedgerVerification{}, ErrLedgerIntegrity
+	}
+	return proof(), nil
 }

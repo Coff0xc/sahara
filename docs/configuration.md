@@ -75,6 +75,7 @@ Config.RequireSecrets 还会按角色要求 control 具备互不相同的 sensor
 | TRAP_MCP_RESTORE_ENABLED | false | bool | 已注册 HTTP 节点的[恢复工单](agent-recovery.md)。需同时启用 MCP、交互验证和诊断探针，并命中灰度。 |
 | TRAP_MCP_ENABLED | false | bool | 是否启用探针端 MCP 入口；详见 [MCP 说明](mcp.md)。 |
 | TRAP_SSH_RECORDING | true | bool | 是否记录 SSH 命令级取证。 |
+| TRAP_SSH_REQUIRE_PLANTED | false | bool | 独立虚拟 SSH 节点开启后仅接受所选 SSH 角色下当前有效的场景合成凭据。未配置该角色的凭据时拒绝启动。默认保留宽松的模拟登录。此设置不影响宿主机 SSH。 |
 | TRAP_SSH_LIFECYCLE | true | bool | 是否新建 SSH 连接阶段观测。关闭不删除本地已排队阶段。 |
 | TRAP_REDIS_PORT | 0，未启用 | 整数 0–65535 | 非零时启用虚拟 Redis 诱饵监听。 |
 | TRAP_FTP_PORT | 0，未启用 | 整数 0–65535 | 非零时启用虚拟 FTP 诱饵监听。 |

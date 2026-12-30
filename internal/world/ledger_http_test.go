@@ -201,6 +201,15 @@ func TestLedgerHTTPRealClientsAndBoundary(t *testing.T) {
 		t.Fatal("history across reconnect is inconsistent", events)
 	}
 	check(get(reconnected, "/v1/history", buyer), http.StatusForbidden, nil)
+	check(get(reconnected, "/v1/replay?revision=1", buyer), http.StatusForbidden, nil)
+	check(get(reconnected, "/v1/replay?revision=1&revision=2", auditor), http.StatusBadRequest, nil)
+	check(get(reconnected, "/v1/replay?revision=6", auditor), http.StatusUnprocessableEntity, nil)
+	var replay LedgerReplay[LedgerState]
+	check(get(reconnected, "/v1/replay?revision=3", auditor), http.StatusOK, &replay)
+	if replay.State.Revision != 3 || replay.Verification.StateSHA256 != events[0].AfterSHA256 ||
+		replay.Verification.HeadSHA256 != events[0].SHA256 || replay.ObservedAt == nil || replay.ObservedAt.UnixNano() != events[0].ObservedAt || state().Revision != 5 {
+		t.Fatal("replayed snapshot diverged from history or changed current state")
+	}
 	var verified LedgerVerification
 	check(get(reconnected, "/v1/verify", auditor), http.StatusOK, &verified)
 	if verified.Events != 5 || verified.StateSHA256 != ledgerDigest(final) || verified.HeadSHA256 != events[2].SHA256 {

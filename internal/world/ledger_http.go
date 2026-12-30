@@ -166,6 +166,7 @@ func ListenLedgerHTTP(ledger *Ledger, bind string) (*LedgerHTTPServer, error) {
 
 type ledgerHTTPApplication[C, P, S, E any] interface {
 	Snapshot(context.Context, LedgerCredential) (S, error)
+	Replay(context.Context, LedgerCredential, int64) (LedgerReplay[S], error)
 	Verify(context.Context, LedgerCredential) (LedgerVerification, error)
 	History(context.Context, LedgerCredential, int64, int) ([]E, error)
 	Preview(context.Context, LedgerCredential, C) (P, error)
@@ -303,17 +304,25 @@ func (h ledgerHTTPHandler[C, P, S, E]) ServeHTTP(w http.ResponseWriter, r *http.
 	}
 	var result any
 	switch r.URL.Path {
-	case "/v1/snapshot", "/v1/verify", "/v1/history":
+	case "/v1/snapshot", "/v1/verify", "/v1/history", "/v1/replay":
 		if !ledgerHTTPMethod(w, r, http.MethodGet) {
 			return
 		}
-		if r.ContentLength != 0 || len(r.TransferEncoding) != 0 || r.URL.Path != "/v1/history" && (r.URL.RawQuery != "" || r.URL.ForceQuery) {
+		if r.ContentLength != 0 || len(r.TransferEncoding) != 0 || r.URL.Path != "/v1/history" && r.URL.Path != "/v1/replay" && (r.URL.RawQuery != "" || r.URL.ForceQuery) {
 			ledgerHTTPError(w, http.StatusBadRequest, "invalid_read_request")
 			return
 		}
 		switch r.URL.Path {
 		case "/v1/snapshot":
 			result, err = h.ledger.Snapshot(r.Context(), credential)
+		case "/v1/replay":
+			raw, ok := strings.CutPrefix(r.URL.RawQuery, "revision=")
+			revision, parseErr := strconv.ParseInt(raw, 10, 64)
+			if !ok || parseErr != nil || revision < 0 || revision > MaxLedgerEvents || raw != strconv.FormatInt(revision, 10) {
+				ledgerHTTPError(w, http.StatusBadRequest, "invalid_replay_revision")
+				return
+			}
+			result, err = h.ledger.Replay(r.Context(), credential, revision)
 		case "/v1/verify":
 			result, err = h.ledger.Verify(r.Context(), credential)
 		case "/v1/history":
