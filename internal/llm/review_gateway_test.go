@@ -37,13 +37,31 @@ func TestReviewGatewayConfiguration(t *testing.T) {
 	if shorter := NewAdviceConfig(c, time.Second, nil); shorter.Timeout != time.Second || shorter.Model != cfg.Model {
 		t.Fatal("caller ceiling or stable audit alias lost")
 	}
+	for raw, want := range map[string]time.Duration{"": 60 * time.Second, "0.001": time.Millisecond, "30.1": 30100 * time.Millisecond, "120": 120 * time.Second} {
+		data := base
+		if raw != "" {
+			data += "TRAP_REVIEW_TIMEOUT=" + raw
+		}
+		settings, err := load(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		managed := NewAdviceConfig(settings, settings.ReviewCallTimeout(), &ManagedReviewBudget{})
+		if managed.Validate() != nil || managed.Timeout != want {
+			t.Fatalf("managed timeout %q: got %v, want %v", raw, managed.Timeout, want)
+		}
+		managed.Managed = nil
+		if want > 30*time.Second && managed.Validate() == nil {
+			t.Fatal("standalone timeout limit was widened")
+		}
+	}
 	raw, _ := json.Marshal(cfg)
 	if strings.Contains(string(raw), c.ReviewKey) || strings.Contains(string(raw), c.ReviewModel) || strings.Contains(string(raw), c.ReviewURL) {
 		t.Fatal("leaked private gateway configuration")
 	}
 	for _, data := range []string{
 		"TRAP_REVIEW_MODEL=local", "TRAP_REVIEW_KEY=fixture-only", "TRAP_REVIEW_URL=http://127.0.0.1:80/path",
-		base + "TRAP_REVIEW_TIMEOUT=NaN", base + "TRAP_REVIEW_TIMEOUT=0", base + "TRAP_REVIEW_TIMEOUT=30.1",
+		base + "TRAP_REVIEW_TIMEOUT=NaN", base + "TRAP_REVIEW_TIMEOUT=0", base + "TRAP_REVIEW_TIMEOUT=120.1",
 		base + "TRAP_REVIEW_ALIAS=bad/alias", base + "TRAP_REVIEW_KEY=fixture-only secret",
 		strings.Replace(base, "team/", "../", 1), strings.Replace(base, "team/", "https://", 1),
 		strings.Replace(base, "[::1]", "fixture-only@127.0.0.1", 1),

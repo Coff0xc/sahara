@@ -79,7 +79,7 @@ function swarmAdviceDialog({tr,modal,part,button,select,line,describe,manual,rev
     if(+budget.value<+count.value){error.textContent=failures.invalid_input;return;}
     const token=state.token;
     pending=new AbortController();
-    const timeout=setTimeout(()=>pending.abort(),26000);
+    const timeout=setTimeout(()=>pending.abort(),140000);
     const controls=[industry,count,budget,maintenance,run];
     controls.forEach(el=>el.disabled=true);
     preview.textContent=tr("正在请求本机模型…","Requesting local model…");

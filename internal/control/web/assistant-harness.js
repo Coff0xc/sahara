@@ -56,7 +56,7 @@ const assistantHarness=(()=>{
   async function reason(payload,scope,signal){
     const controller=new AbortController();
     const abort=()=>controller.abort();
-    const timer=setTimeout(abort,20000);
+    const timer=setTimeout(abort,140000);
     scope.signal.addEventListener("abort",abort,{once:true});
     signal.addEventListener("abort",abort,{once:true});
     try{

@@ -3,7 +3,6 @@ package control
 import (
 	"net/http"
 	"slices"
-	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/llm"
@@ -51,7 +50,7 @@ func (s *Server) assistantModel(w http.ResponseWriter, r *http.Request) {
 	configured := llm.ReviewConfigured(s.Config)
 	model := ""
 	if configured {
-		model = s.reviewModelConfig(0, 0, 12*time.Second).Model
+		model = s.reviewModelConfig(0, 0, s.Config.ReviewCallTimeout()).Model
 	}
 	api.JSON(w, 200, map[string]any{"configured": configured, "model": model, "skills": assistantAllowed(r)})
 }
@@ -77,7 +76,7 @@ func (s *Server) assistantReason(w http.ResponseWriter, r *http.Request) {
 		api.Error(w, 503, "model_unconfigured")
 		return
 	}
-	result, reason := llm.AssistantReason(r.Context(), s.reviewModelConfig(0, 0, 12*time.Second), req, allowed)
+	result, reason := llm.AssistantReason(r.Context(), s.reviewModelConfig(0, 0, s.Config.ReviewCallTimeout()), req, allowed)
 	switch reason {
 	case "":
 		api.JSON(w, 200, result)

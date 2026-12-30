@@ -13,16 +13,36 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/canonical"
+	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/operator"
 )
 
-const manualReviewRequestLifetime = 30 * time.Second
+// Persist a fixed window so status checks after restart use the original
+// expiry, even if the model timeout changed. Keep the original 30s window
+// valid for existing receipts and for calls with a short deadline.
+const (
+	manualReviewShort   = 30 * time.Second
+	manualReviewDefault = config.DefaultReviewTimeout + 10*time.Second
+	manualReviewMax     = config.MaxReviewTimeout + 10*time.Second
+)
+
+func manualReviewLifetime(timeout time.Duration) time.Duration {
+	switch {
+	case timeout <= manualReviewShort-10*time.Second:
+		return manualReviewShort
+	case timeout <= config.DefaultReviewTimeout:
+		return manualReviewDefault
+	default:
+		return manualReviewMax
+	}
+}
 
 var ErrManualReviewRequestConflict = errors.New("manual review request is unavailable for this authorization")
 
 // ManualReviewRequest is constructed at the authenticated control boundary.
 // Only its opaque identifier and commitments enter the review-state audit.
 type ManualReviewRequest struct {
+	ModelTimeout    time.Duration `json:"-"`
 	ID, Session     string
 	AccountRevision int
 	ScopeSHA256     string
@@ -112,9 +132,10 @@ func readManualReviewRequest(ctx context.Context, tx *sql.Tx, request ManualRevi
 			return record, false, ErrManualReviewIntegrity
 		}
 		if count == 1 {
+			window := detail.ExpiresMS - detail.StartedMS
 			if action != "manual_review_started" || detail.State != "pending" || !reviewExchangeDigest.MatchString(detail.Owner) ||
 				!reviewExchangeDigest.MatchString(detail.MaterialSHA256) || !reviewExchangeDigest.MatchString(detail.AdvisoriesSHA256) ||
-				!validModelCallID(detail.Session) || detail.Rule < 0 || detail.StartedMS <= 0 || detail.ExpiresMS-detail.StartedMS != manualReviewRequestLifetime.Milliseconds() {
+				!validModelCallID(detail.Session) || detail.Rule < 0 || detail.StartedMS <= 0 || (window != manualReviewShort.Milliseconds() && window != manualReviewDefault.Milliseconds() && window != manualReviewMax.Milliseconds()) {
 				return record, false, ErrManualReviewIntegrity
 			}
 			if detail.Session != request.Session || detail.Owner != owner {
@@ -272,7 +293,7 @@ func (s *Store) BeginManualReviewRequest(ctx context.Context, request ManualRevi
 		}
 		now := time.Now().UTC().UnixMilli()
 		status = ManualReviewRequestStatus{ID: request.ID, Session: request.Session, State: "pending", RuleVersion: version,
-			MaterialSHA256: reviewRunDigest(source), AdvisoriesSHA256: reviewRunDigest(feed), StartedMS: now, ExpiresMS: now + manualReviewRequestLifetime.Milliseconds()}
+			MaterialSHA256: reviewRunDigest(source), AdvisoriesSHA256: reviewRunDigest(feed), StartedMS: now, ExpiresMS: now + manualReviewLifetime(request.ModelTimeout).Milliseconds()}
 		if err := s.Audit(ctx, tx, "manual_review_started", map[string]any{"request_id": request.ID, "request_version": 1, "session_id": request.Session,
 			"owner_ref": owner, "state": status.State, "rule": version, "source_material_sha256": status.MaterialSHA256,
 			"advisories_sha256": status.AdvisoriesSHA256, "started_ms": status.StartedMS, "expires_ms": status.ExpiresMS}); err != nil {

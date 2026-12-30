@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/canonical"
+	"github.com/Coff0xc/sahara/internal/config"
 )
 
 // Keep the original table and owner domain for paired restore compatibility.
@@ -23,15 +24,14 @@ const reviewClaimSchema = `CREATE TABLE IF NOT EXISTS review_readonly_claims (
  scope_sha256 TEXT NOT NULL, owner_ref TEXT NOT NULL, expires_ms INTEGER NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)));`
 
 const (
-	reviewClaimLifetime = 5 * time.Second
-	// Four calls with 3s provider and 2s settlement deadlines, plus local work.
-	assistedClaimLifetime = 25 * time.Second
+	reviewClaimLifetime   = 5 * time.Second
 	AssistedReviewWorkers = 2
 )
 
 var ErrReviewClaimStale = errors.New("review claim expired or superseded")
 
 type ReviewClaimRequest struct {
+	ModelTimeout  time.Duration
 	Slot, Version int
 	Assist        bool
 	Cursor        int64
@@ -189,7 +189,10 @@ func (s *Store) ClaimReview(ctx context.Context, request ReviewClaimRequest) (Re
 			if running >= AssistedReviewWorkers {
 				return nil
 			}
-			lifetime = assistedClaimLifetime
+			// Fit one slow call, its settlement and the local batch commit.
+			// Fast calls may share the lease. Do not tie up a dead owner's
+			// slot for four full provider deadlines.
+			lifetime = max(25*time.Second, min(request.ModelTimeout, config.MaxReviewTimeout)+15*time.Second)
 		}
 		claim = ReviewClaim{Slot: request.Slot, Version: request.Version, Assist: request.Assist, Cursor: request.Cursor, ScopeSHA256: scope, Generation: previous.Generation + 1, ExpiresMS: now + lifetime.Milliseconds(), Owner: request.Owner}
 		res, err := tx.ExecContext(ctx, `INSERT INTO review_readonly_claims(slot,generation,version,cursor,scope_sha256,owner_ref,expires_ms,active) VALUES(?,?,?,?,?,?,?,1)

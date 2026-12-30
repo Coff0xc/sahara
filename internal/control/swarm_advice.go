@@ -159,7 +159,7 @@ func (s *Server) swarmAdvice(w http.ResponseWriter, r *http.Request) {
 	ctx := store.WithSwarmPlanRequest(r.Context(), swarmOwner(r.Context()), req.RequestID)
 	var cards []swarmCard
 	var changes int
-	proposal, reason := llm.SwarmAdvice(ctx, s.reviewModelConfig(0, 0, 20*time.Second), req.Industry, slots, req.Budget, req.Maintenance, func(groups []llm.SwarmGroup) bool {
+	proposal, reason := llm.SwarmAdvice(ctx, s.reviewModelConfig(0, 0, s.Config.ReviewCallTimeout()), req.Industry, slots, req.Budget, req.Maintenance, func(groups []llm.SwarmGroup) bool {
 		var ok bool
 		cards, changes, ok = allocateSwarmAdvice(targets, prior, groups)
 		return ok && changes <= req.Maintenance

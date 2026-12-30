@@ -108,7 +108,11 @@ func (cfg AdviceConfig) gatewayModel() string {
 }
 
 func (cfg AdviceConfig) Validate() error {
-	if cfg.invalid || !adviceID.MatchString(cfg.Model) || cfg.Timeout < time.Millisecond || cfg.Timeout > 30*time.Second {
+	limit := 30 * time.Second
+	if cfg.Managed != nil {
+		limit = config.MaxReviewTimeout
+	}
+	if cfg.invalid || !adviceID.MatchString(cfg.Model) || cfg.Timeout < time.Millisecond || cfg.Timeout > limit {
 		return errors.New("invalid advice configuration")
 	}
 	c := config.Config{ReviewURL: cfg.Endpoint, ReviewAlias: cfg.Model, ReviewModel: cfg.gatewayModel(), ReviewKey: cfg.key}
@@ -245,7 +249,7 @@ func advise(ctx context.Context, input AdviceInput, cfg AdviceConfig, sequence r
 		return result, nil
 	}
 	if cfg.Validate() != nil || cfg.Managed != nil && input.Purpose != "review" {
-		return AdviceResult{}, errors.New("advice requires an explicit loopback URL, model name and timeout of at most 30 seconds")
+		return AdviceResult{}, errors.New("advice requires an explicit loopback URL, model name and a valid timeout")
 	}
 	result.Model = cfg.Model
 	if cfg.RequireAnalysis && len(sequence) == 0 {

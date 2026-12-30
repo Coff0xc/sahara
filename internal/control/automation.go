@@ -364,12 +364,14 @@ func (s *Server) reviewModelConfig(slot, dailyCap int, timeout time.Duration) ll
 	return cfg
 }
 
+const manualReviewRoute = "POST /api/v1/sessions/{session_id}/review"
+
 // No model endpoint, raw input, prompt, source address or arbitrary action
 // is accepted from the browser. Usage is reserved before leaving the DB.
 func (s *Server) reviewAdvice(ctx context.Context, events []llm.ReviewEvent, protocol string, feed []llm.ReviewAdvisory, assist bool, slot, dailyCap int) (llm.ActivityReview, error) {
 	var cfg llm.AdviceConfig
 	if assist && llm.ReviewConfigured(s.Config) {
-		cfg = s.reviewModelConfig(slot, dailyCap, 3*time.Second)
+		cfg = s.reviewModelConfig(slot, dailyCap, s.Config.ReviewCallTimeout())
 	}
 	start := time.Now()
 	result, err := llm.ReviewActivity(ctx, events, protocol, feed, cfg)
@@ -620,6 +622,9 @@ var errManualReviewRequestAlreadyStarted = errors.New("manual review request alr
 
 func (s *Server) manualReviewRequest(r *http.Request, id, session string) (*store.ManualReviewRequest, error) {
 	request := &store.ManualReviewRequest{ID: id, Session: session}
+	if llm.ReviewConfigured(s.Config) {
+		request.ModelTimeout = s.Config.ReviewCallTimeout()
+	}
 	if actor, ok := r.Context().Value(operatorSessionKey{}).(operator.Session); ok {
 		request.AccountRevision = actor.Account.Revision
 	}
@@ -892,7 +897,7 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 	if err != nil {
 		return err
 	}
-	claim, acquired, err := s.managementStore().ClaimReview(ctx, store.ReviewClaimRequest{Slot: st.Slot, Version: st.Version, Assist: st.Config.Assist, Cursor: st.Cursor, Scope: st.Config.Scope, Owner: owner.String()})
+	claim, acquired, err := s.managementStore().ClaimReview(ctx, store.ReviewClaimRequest{ModelTimeout: s.Config.ReviewCallTimeout(), Slot: st.Slot, Version: st.Version, Assist: st.Config.Assist, Cursor: st.Cursor, Scope: st.Config.Scope, Owner: owner.String()})
 	if err != nil || !acquired {
 		return err
 	}
@@ -1033,7 +1038,8 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 			break
 		}
 		completed = append(completed, reviewRun{item.sequence, st.Version, item.id, item.trigger, now, st.Config.Scope, result})
-		if len(completed) == 4 {
+		// Commit this prefix before another call could exhaust the lease.
+		if len(completed) == 4 || st.Config.Assist && time.Until(time.UnixMilli(claim.ExpiresMS)) < s.Config.ReviewCallTimeout()+5*time.Second {
 			end = item.sequence
 			break
 		}

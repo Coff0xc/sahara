@@ -467,7 +467,7 @@ func (value *Server) buildHandler(proxies, requiredProxies api.TrustedProxies) {
 	mux.Handle("POST /api/v1/automation/compare", value.admin(http.HandlerFunc(value.compareReviewTasks)))
 	mux.Handle("POST /api/v1/automation/advisory", value.admin(http.HandlerFunc(value.assessAdvisory)))
 	mux.Handle("PUT /api/v1/automation", value.admin(http.HandlerFunc(value.saveReviewRule)))
-	mux.Handle("POST /api/v1/sessions/{session_id}/review", value.admin(http.HandlerFunc(value.manualReview)))
+	mux.Handle(manualReviewRoute, value.admin(http.HandlerFunc(value.manualReview)))
 	value.enterprisePolicyRoutes(mux)
 	mux.Handle(dutyRead, value.namedOperator(http.HandlerFunc(value.enterpriseDuty)))
 	mux.Handle(dutyWrite, value.namedOperator(http.HandlerFunc(value.enterpriseDuty)))
@@ -520,7 +520,7 @@ func (value *Server) buildHandler(proxies, requiredProxies api.TrustedProxies) {
 	value.Handler = api.SecureHeaders(proxies.WrapRequired(value.bounded(mux), requiredProxies))
 }
 
-func (value *Server) bounded(next http.Handler) http.Handler {
+func (value *Server) bounded(next *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		value.requests.Add(1)
 		if request.URL.Path != "/healthz" && request.URL.Path != "/readyz" && !isStatic(request.URL.Path) {
@@ -538,7 +538,21 @@ func (value *Server) bounded(next http.Handler) http.Handler {
 				return
 			}
 		}
-		ctx, cancel := context.WithTimeout(request.Context(), 18*time.Second)
+		timeout := 18 * time.Second
+		if request.Method == http.MethodPost {
+			_, route := next.Handler(request)
+			switch route {
+			case manualReviewRoute, assistantReasonRoute, swarmAdviceRoute:
+				// Keep the ordinary listener limits for all other routes. This
+				// also covers tenant listeners, after the host has been selected.
+				timeout = max(timeout, value.Config.ReviewCallTimeout()+10*time.Second)
+				if err := http.NewResponseController(writer).SetWriteDeadline(time.Now().Add(timeout + 5*time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+					api.Error(writer, http.StatusServiceUnavailable, "write_deadline_unavailable")
+					return
+				}
+			}
+		}
+		ctx, cancel := context.WithTimeout(request.Context(), timeout)
 		defer cancel()
 		value.gate.Wrap(next).ServeHTTP(writer, request.WithContext(ctx))
 	})

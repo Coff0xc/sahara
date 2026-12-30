@@ -347,8 +347,8 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 	}
 	if raw, ok := environment["TRAP_REVIEW_TIMEOUT"]; ok {
 		seconds, err := strconv.ParseFloat(raw, 64)
-		if err != nil || !(seconds >= 0.001 && seconds <= 30) {
-			return errors.New("TRAP_REVIEW_TIMEOUT must be between 0.001 and 30 seconds")
+		if err != nil || !(seconds >= 0.001 && seconds <= MaxReviewTimeout.Seconds()) {
+			return errors.New("TRAP_REVIEW_TIMEOUT must be between 0.001 and 120 seconds")
 		}
 		value.ReviewTimeout = time.Duration(seconds * float64(time.Second))
 	}
@@ -422,6 +422,20 @@ func ValidateReviewEndpoint(raw string) error {
 	return nil
 }
 
+const (
+	DefaultReviewTimeout = 60 * time.Second
+	MaxReviewTimeout     = 120 * time.Second
+)
+
+// ReviewCallTimeout applies to one managed review, assistant phase or plan.
+// Background screening has its own shorter ceiling.
+func (value Config) ReviewCallTimeout() time.Duration {
+	if value.ReviewTimeout == 0 {
+		return DefaultReviewTimeout
+	}
+	return value.ReviewTimeout
+}
+
 // ValidateReview requires a complete gateway configuration. A zero timeout
 // inherits the caller's deadline. Gateway IDs are never used as audit aliases
 // unless they already satisfy the restricted alias contract.
@@ -439,7 +453,7 @@ func (value Config) ValidateReview() error {
 		key == value.ReviewAlias || key == value.ReviewModel) {
 		return errors.New("invalid TRAP_REVIEW_KEY")
 	}
-	if d := value.ReviewTimeout; d != 0 && (d < time.Millisecond || d > 30*time.Second) {
+	if d := value.ReviewTimeout; d != 0 && (d < time.Millisecond || d > MaxReviewTimeout) {
 		return errors.New("invalid TRAP_REVIEW_TIMEOUT")
 	}
 	return nil

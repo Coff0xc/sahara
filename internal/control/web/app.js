@@ -124,7 +124,9 @@ async function api(path, options = {}) {
   if (view && !combined) view.signal.addEventListener("abort", leave, {once:true});
   // The two bounded maintenance jobs can take up to 24 seconds.
   const maintenance=options.method==="POST"&&["/api/v1/automation/library","/api/v1/automation/learning"].includes(path);
-  const timeout = setTimeout(() => controller.abort(), maintenance?28000:10000);
+  // Allow the managed model deadline (up to 120s), settlement and receipt.
+  const review=options.method==="POST"&&/^\/api\/v1\/sessions\/[^/]+\/review$/.test(path);
+  const timeout = setTimeout(() => controller.abort(), review?140000:maintenance?28000:10000);
   try {
     const response = await fetch(path, { ...options, signal, cache: "no-store", headers: { "Authorization": `Bearer ${state.token}`, ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers } });
     if (view && !view.current()) throw workspaceEntry.cancelled();
