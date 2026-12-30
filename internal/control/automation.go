@@ -61,15 +61,40 @@ type reviewRun struct {
 	Result   reviewResult `json:"result"`
 }
 type reviewWorker struct {
-	write   sync.Mutex
+	write    sync.Mutex
+	enabled  atomic.Bool
+	inModel  atomic.Bool
+	readOnly reviewLane
+	assisted reviewLane
+}
+
+type reviewLane struct {
 	enabled atomic.Bool
 	busy    atomic.Bool
-	inModel atomic.Bool
 	last    atomic.Int64
 	failed  atomic.Bool
 }
 
+type reviewLaneStatus struct {
+	Enabled bool  `json:"enabled"`
+	Busy    bool  `json:"busy"`
+	Last    int64 `json:"last_check"`
+	Failed  bool  `json:"failed"`
+}
+
+func (l *reviewLane) status() reviewLaneStatus {
+	return reviewLaneStatus{Enabled: l.enabled.Load(), Busy: l.busy.Load(), Last: l.last.Load(), Failed: l.failed.Load()}
+}
+
+func (w *reviewWorker) lane(assist bool) *reviewLane {
+	if assist {
+		return &w.assisted
+	}
+	return &w.readOnly
+}
+
 const reviewLimit = 200
+const readReviewRuleSlice = time.Second
 
 var errReviewVersion = store.ErrReviewVersion
 var errReviewMissing = errors.New("no retained event for this session")
@@ -106,7 +131,11 @@ func reviewAt(states []reviewState, slot int) reviewState {
 func (s *Server) reloadReviews(ctx context.Context) error {
 	states, err := s.reviewStates(ctx)
 	if err == nil {
-		s.reviewer.enabled.Store(slices.ContainsFunc(states, func(st reviewState) bool { return st.Config.Enabled }))
+		readOnly := slices.ContainsFunc(states, func(st reviewState) bool { return st.Config.Enabled && !st.Config.Assist })
+		assisted := slices.ContainsFunc(states, func(st reviewState) bool { return st.Config.Enabled && st.Config.Assist })
+		s.reviewer.readOnly.enabled.Store(readOnly)
+		s.reviewer.assisted.enabled.Store(assisted)
+		s.reviewer.enabled.Store(readOnly || assisted)
 		for _, st := range states {
 			s.confirmManagement(ctx, "review", st.Slot, st.Version)
 		}
@@ -183,7 +212,8 @@ func (s *Server) reviewStatus(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	api.JSON(w, 200, map[string]any{"citation": citation, "rules": states, "stats": stats, "learning": learning, "library": s.libraryStatus(), "rule": st, "runs": runs, "advisories": len(st.Feed), "scope_current": active, "model_configured": s.Config.ReviewURL != "" && s.Config.ReviewModel != "", "last_check": s.reviewer.last.Load(), "failed": s.reviewer.failed.Load(), "busy": s.reviewer.busy.Load(), "daily_limit": reviewLimit})
+	readOnly, assisted := s.reviewer.readOnly.status(), s.reviewer.assisted.status()
+	api.JSON(w, 200, map[string]any{"citation": citation, "rules": states, "stats": stats, "learning": learning, "library": s.libraryStatus(), "rule": st, "runs": runs, "advisories": len(st.Feed), "scope_current": active, "model_configured": s.Config.ReviewURL != "" && s.Config.ReviewModel != "", "last_check": max(readOnly.Last, assisted.Last), "failed": readOnly.Enabled && readOnly.Failed || assisted.Enabled && assisted.Failed, "busy": readOnly.Busy || assisted.Busy, "lanes": map[string]reviewLaneStatus{"read_only": readOnly, "assisted": assisted}, "daily_limit": reviewLimit})
 }
 func (s *Server) saveReviewRule(w http.ResponseWriter, r *http.Request) {
 	slot, ok := reviewSlot(w, r)
@@ -359,6 +389,8 @@ func (s *Server) manualReview(w http.ResponseWriter, r *http.Request) {
 // watermark. Model I/O never runs inside a write transaction or on ingestion.
 func (s *Server) reviewLoop(ctx context.Context, done chan<- struct{}) {
 	defer close(done)
+	var active sync.WaitGroup
+	defer active.Wait()
 	timer := time.NewTicker(5 * time.Second)
 	defer timer.Stop()
 	for {
@@ -369,19 +401,30 @@ func (s *Server) reviewLoop(ctx context.Context, done chan<- struct{}) {
 			if !s.reviewer.enabled.Load() {
 				continue
 			}
-			err := s.reviewBatch(ctx)
-			if ctx.Err() != nil {
-				return
-			}
-			s.reviewer.last.Store(time.Now().Unix())
-			if errors.Is(err, errReviewVersion) {
-				continue
-			}
-			if err != nil && !s.reviewer.failed.Swap(true) {
-				slog.Warn("automatic review paused at last committed position")
-			}
-			if err == nil {
-				s.reviewer.failed.Store(false)
+			for _, assist := range []bool{false, true} {
+				lane := s.reviewer.lane(assist)
+				if !lane.enabled.Load() || !lane.busy.CompareAndSwap(false, true) {
+					continue
+				}
+				active.Add(1)
+				go func() {
+					defer active.Done()
+					defer lane.busy.Store(false)
+					err := s.runReviewLane(ctx, assist)
+					if ctx.Err() != nil {
+						return
+					}
+					lane.last.Store(time.Now().Unix())
+					if errors.Is(err, errReviewVersion) {
+						return
+					}
+					if err != nil && !lane.failed.Swap(true) {
+						slog.Warn("automatic review paused at last committed position", "assisted", assist)
+					}
+					if err == nil {
+						lane.failed.Store(false)
+					}
+				}()
 			}
 		}
 	}
@@ -422,20 +465,47 @@ func reviewTrigger(allowed, signals []string) string {
 	return ""
 }
 func (s *Server) reviewBatch(ctx context.Context) error {
-	if !s.reviewer.busy.CompareAndSwap(false, true) {
-		return nil
+	var first error
+	for _, assist := range []bool{false, true} {
+		lane := s.reviewer.lane(assist)
+		if !lane.busy.CompareAndSwap(false, true) {
+			continue
+		}
+		err := s.runReviewLane(ctx, assist)
+		lane.busy.Store(false)
+		if err != nil && (first == nil || errors.Is(first, errReviewVersion)) {
+			first = err
+		}
 	}
-	defer s.reviewer.busy.Store(false)
+	return first
+}
+
+// Each lane keeps the existing ascending-slot merge order and per-rule
+// completion limit. Read-only work has its own deadline so an expensive
+// local scan can yield to the next slot without reserving a model attempt.
+// The existing assisted lane stays sequential and retains its single model
+// admission gate and budget.
+func (s *Server) runReviewLane(ctx context.Context, assist bool) error {
 	states, err := s.reviewStates(ctx)
 	if err != nil {
 		return err
 	}
 	var first error
 	for _, st := range states {
-		if !st.Config.Enabled {
+		if !st.Config.Enabled || st.Config.Assist != assist {
 			continue
 		}
-		if err := s.runReviewRule(ctx, st); err != nil && (first == nil || errors.Is(first, errReviewVersion)) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		ruleCtx := ctx
+		cancel := func() {}
+		if !assist {
+			ruleCtx, cancel = context.WithTimeout(ctx, readReviewRuleSlice)
+		}
+		err := s.runReviewRule(ruleCtx, st)
+		cancel()
+		if err != nil && (first == nil || errors.Is(first, errReviewVersion)) {
 			first = err
 		}
 	}
