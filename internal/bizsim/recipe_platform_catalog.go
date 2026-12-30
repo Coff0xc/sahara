@@ -18,9 +18,17 @@ func init() {
 	}
 }
 
+func platformRecipes() map[string]Recipe {
+	plans := basePlatformRecipes()
+	refineCloud(plans)
+	refineData(plans)
+	refineSystems(plans)
+	return plans
+}
+
 // Common arguments: object, unit, pool capacity, per-request maximum.
 // Latency and thermal plans also set the local acceptance threshold.
-func platformRecipes() map[string]Recipe {
+func basePlatformRecipes() map[string]Recipe {
 	return map[string]Recipe{
 		"accelerator-bandwidth":        platformLease("互联带宽预留", "Gbps", 200, 80),
 		"accelerator-congestion":       platformIncident("拥塞链路恢复演练", "条", 64, 16),

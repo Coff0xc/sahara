@@ -75,15 +75,45 @@ func productionFree(ctx Context) int {
 		if err != nil || q < 0 || q > r.Quantity {
 			return 0
 		}
-		free -= q
+		free -= productionSpace(r, q)
 	}
 	return free
+}
+
+// Machined lots occupy dedicated trays. Do not re-price the footprint
+// of lots already in storage before tray accounting was introduced.
+func productionSpace(r Record, units int) int {
+	if r.FlowVersion > 0 && r.Resource == "machining-jobs" {
+		return ((units + 11) / 12) * 12
+	}
+	return units
 }
 
 func productionView(ctx Context) []Record {
 	free := strconv.Itoa(productionFree(ctx))
 	for _, r := range ctx.Records {
 		r.Fields["free_slots"] = free
+		if r.FlowVersion == 0 {
+			continue
+		}
+		// Dispatch first-pass stock first. Only a successful inspection
+		// and stock receipt can contribute finished inventory.
+		stock := plantInt(&r, "on_hand")
+		first := min(stock, max(0, plantInt(&r, "first_pass")-plantInt(&r, "shipped")))
+		r.Fields["first_stock"] = strconv.Itoa(first)
+		r.Fields["repaired_stock"] = strconv.Itoa(stock - first)
+		switch ctx.Resource {
+		case "machining-jobs":
+			r.Fields["trays"] = strconv.Itoa(productionSpace(r, stock) / 12)
+		case "electronics-boards":
+			r.Fields["panels"] = strconv.Itoa((r.Quantity + 3) / 4)
+			r.Fields["placements"] = strconv.Itoa(r.Quantity * 120)
+		case "factory-production-output":
+			r.Fields["motors"] = strconv.Itoa(r.Quantity)
+			r.Fields["brackets"] = strconv.Itoa(2 * r.Quantity)
+		case "automotive-sequence":
+			r.Fields["joint_checks"] = strconv.Itoa(r.Quantity * 4)
+		}
 	}
 	return ctx.Records
 }
@@ -108,7 +138,7 @@ func reduceProduction(ctx Context, current *Record, cmd Command) (Record, string
 			return Record{}, "invalid_batch"
 		}
 		return Record{
-			Quantity: cmd.Quantity, State: "produced", NextActions: []string{"inspect"},
+			Quantity: cmd.Quantity, State: "produced", FlowVersion: 1, NextActions: []string{"inspect"},
 			Fields: map[string]string{
 				"product": line.product, "line": line.line, "slots": strconv.Itoa(line.slots),
 				"first_pass": "0", "defects": "0", "recovered": "0", "scrap": "0",
@@ -135,6 +165,13 @@ func reduceProduction(ctx Context, current *Record, cmd Command) (Record, string
 			r.State, r.NextActions = "needs_rework", []string{"rework"}
 		}
 	case cmd.Action == "rework" && r.State == "needs_rework":
+		if r.FlowVersion > 0 {
+			for _, batch := range ctx.Records {
+				if batch.State == "reworked" {
+					return Record{}, "capacity_exceeded"
+				}
+			}
+		}
 		r.State, r.NextActions = "reworked", []string{"reinspect"}
 	case cmd.Action == "reinspect" && r.State == "reworked":
 		defects, err := strconv.Atoi(f["defects"])
@@ -155,7 +192,10 @@ func reduceProduction(ctx Context, current *Record, cmd Command) (Record, string
 		}
 		// Grade A is first pass, grade B is recovered. Neither grade
 		// occupies storage until the entire inspected lot fits.
-		if r.Quantity-scrap > productionFree(ctx) {
+		if plantInt(&r, "first_pass")+plantInt(&r, "recovered") != r.Quantity-scrap {
+			return Record{}, "invalid_batch"
+		}
+		if productionSpace(r, r.Quantity-scrap) > productionFree(ctx) {
 			return Record{}, "storage_full"
 		}
 		f["on_hand"] = strconv.Itoa(r.Quantity - scrap)
@@ -163,7 +203,8 @@ func reduceProduction(ctx Context, current *Record, cmd Command) (Record, string
 	case cmd.Action == "ship" && r.State == "stocked":
 		onHand, err := strconv.Atoi(f["on_hand"])
 		shipped, errShipped := strconv.Atoi(f["shipped"])
-		if err != nil || errShipped != nil || cmd.Quantity < 1 || cmd.Quantity > onHand {
+		if err != nil || errShipped != nil || cmd.Quantity < 1 || cmd.Quantity > onHand ||
+			shipped < 0 || onHand+shipped != r.Quantity-plantInt(&r, "scrap") {
 			return Record{}, "invalid_shipment"
 		}
 		f["on_hand"], f["shipped"] = strconv.Itoa(onHand-cmd.Quantity), strconv.Itoa(shipped+cmd.Quantity)

@@ -87,36 +87,39 @@ var truckCapacity = map[string]int{"V1": 20, "V2": 40, "V3": 60}
 
 // An exception freezes the load in place. Release only at final receipt
 // or confirmed return, including when a different host takes that action.
-func freightAvailable(ctx Context, vehicle string) int {
-	free := truckCapacity[vehicle]
-	for _, r := range ctx.Records {
-		if r.Fields["vehicle"] != vehicle {
+func freightAvailable(ctx Context) [3]int {
+	free := [3]int{truckCapacity["V1"], truckCapacity["V2"], truckCapacity["V3"]}
+	for i := range ctx.Records {
+		r := &ctx.Records[i]
+		vehicle := r.Fields["vehicle"]
+		if len(vehicle) != 2 || vehicle[0] != 'V' || vehicle[1] < '1' || vehicle[1] > '3' {
 			continue
 		}
+		slot := vehicle[1] - '1'
 		switch r.State {
 		case "allocated":
-			free -= r.Quantity
+			free[slot] = max(0, free[slot]-r.Quantity)
 		case "signed", "returned":
 			continue
 		default:
 			// The manifest closes at first departure, even with spare space.
-			return 0
+			free[slot] = 0
 		}
 	}
 	return free
 }
 
 func freightView(ctx Context) []Record {
-	v1 := strconv.Itoa(freightAvailable(ctx, "V1"))
-	v2 := strconv.Itoa(freightAvailable(ctx, "V2"))
-	v3 := strconv.Itoa(freightAvailable(ctx, "V3"))
+	free := freightAvailable(ctx)
+	v1, v2, v3 := strconv.Itoa(free[0]), strconv.Itoa(free[1]), strconv.Itoa(free[2])
+	version := strconv.Itoa(ctx.Scene.Version)
 	for _, r := range ctx.Records {
 		r.Fields["free_v1"], r.Fields["free_v2"], r.Fields["free_v3"] = v1, v2, v3
 		if eta, err := strconv.ParseInt(r.Fields["eta_tick"], 10, 64); err == nil {
 			switch {
 			case r.State == "signed" || r.State == "returned":
 				r.Fields["eta_status"] = "closed"
-			case r.Fields["scene_version"] != strconv.Itoa(ctx.Scene.Version):
+			case r.Fields["scene_version"] != version:
 				r.Fields["eta_status"] = "paused"
 			case ctx.Tick > eta:
 				r.Fields["eta_status"] = "late"
@@ -148,7 +151,7 @@ func reduceFreight(ctx Context, current *Record, cmd Command) (Record, string) {
 		}
 		return newFreight(ctx.Resource, cmd.Quantity), ""
 	}
-	if cmd.Quantity != 0 {
+	if cmd.Quantity != 0 && cmd.Action != "sign" {
 		return Record{}, "invalid_fields"
 	}
 	switch cmd.Action {
@@ -174,7 +177,7 @@ func reduceFreight(ctx Context, current *Record, cmd Command) (Record, string) {
 		if !ok {
 			return Record{}, "invalid_vehicle"
 		}
-		if freightAvailable(ctx, vehicle) < r.Quantity {
+		if freightAvailable(ctx)[vehicle[1]-'1'] < r.Quantity {
 			return Record{}, "vehicle_full"
 		}
 		f["vehicle"], f["capacity"], f["loaded"] = vehicle, strconv.Itoa(capacity), strconv.Itoa(r.Quantity)
@@ -184,11 +187,24 @@ func reduceFreight(ctx Context, current *Record, cmd Command) (Record, string) {
 	case cmd.Action == "handover" && r.State == "in_transit":
 		r.State, r.NextActions = "handed_over", []string{"sign", "exception"}
 	case cmd.Action == "sign" && r.State == "handed_over":
-		f["loaded"], f["signed"] = "0", strconv.Itoa(r.Quantity)
-		r.State, r.NextActions = "signed", []string{}
+		// Quantity zero preserves the original whole-receipt command. A
+		// partial receipt keeps the manifest closed and the truck occupied.
+		loaded, signed := freightValue(&r, "loaded"), freightValue(&r, "signed")
+		if loaded < 1 || signed < 0 || loaded+signed != r.Quantity || cmd.Quantity > loaded {
+			return Record{}, "invalid_quantity"
+		}
+		amount := cmd.Quantity
+		if amount == 0 {
+			amount = loaded
+		}
+		f["loaded"], f["signed"] = strconv.Itoa(loaded-amount), strconv.Itoa(signed+amount)
+		if amount == loaded {
+			r.State, r.NextActions = "signed", []string{}
+		}
 	case cmd.Action == "exception" && (r.State == "in_transit" || r.State == "handed_over"):
 		reason := cmd.Fields["reason"]
-		if reason != "delay" && reason != "damage" && reason != "blocked" {
+		if reason != "delay" && reason != "damage" && reason != "blocked" &&
+			!(reason == "temperature" && ctx.Resource == "coldchain-consignment") {
 			return Record{}, "invalid_reason"
 		}
 		delete(f, "decision")
@@ -197,10 +213,10 @@ func reduceFreight(ctx Context, current *Record, cmd Command) (Record, string) {
 	case cmd.Action == "resolve" && r.State == "exception":
 		switch cmd.Fields["decision"] {
 		case "return":
-			f["loaded"], f["returned"] = "0", strconv.Itoa(r.Quantity)
+			f["loaded"], f["returned"] = "0", f["loaded"]
 			r.State, r.NextActions = "returned", []string{}
 		case "resume":
-			if f["reason"] == "damage" {
+			if f["reason"] == "damage" || f["reason"] == "temperature" {
 				return Record{}, "return_required"
 			}
 			switch f["paused_at"] {

@@ -10,6 +10,35 @@ func init() {
 
 // Explicit catalog IDs keep new projections read-only until their rules exist.
 func freightProfile(info ResourceInfo) Recipe {
+	p := freightBase(info)
+	if len(p.Steps) == 0 {
+		return p
+	}
+	switch info.Group {
+	case "energy", "grid", "water", "utilities", "building":
+		return utilityOperations(info.ID, p)
+	case "supply":
+		return supplyOperations(info.ID, p)
+	default:
+		return transitOperations(info.ID, p)
+	}
+}
+
+// Extend a compiled recipe once, preserving all existing fields, commands
+// and counters. The same guard drives discovery and admission of a step.
+func freightCheck(p *Recipe, check func(Context, *Record, Command, *Record) string) {
+	previous := p.Check
+	p.Check = func(ctx Context, before *Record, cmd Command, next *Record) string {
+		if previous != nil {
+			if code := previous(ctx, before, cmd, next); code != "" {
+				return code
+			}
+		}
+		return check(ctx, before, cmd, next)
+	}
+}
+
+func freightBase(info ResourceInfo) Recipe {
 	switch info.ID {
 	case "supply-replenishment":
 		p := freightReserve("发出仓补货计划", "登记发出仓缺口", "锁定补货库存", "reserved", "已锁定补货", "stock", "分批备齐补货", "ready", "已备妥待装运")
@@ -154,7 +183,7 @@ func freightLoad(packing bool) Recipe {
 		},
 		Check: func(_ Context, _ *Record, c Command, next *Record) string {
 			switch c.Action {
-			case "allocate":
+			case "allocate", "rework":
 				size := freightValue(next, "pack_size")
 				if size <= 0 {
 					return "invalid_fields"
@@ -169,6 +198,13 @@ func freightLoad(packing bool) Recipe {
 			return ""
 		},
 	}
+	p.Steps = append(p.Steps, Step{From: loaded, Action: "rework", To: loaded, Label: "更改装载规格并重算末" + container, Fields: p.Steps[1].Fields})
+	freightCheck(&p, func(_ Context, old *Record, c Command, n *Record) string {
+		if c.Action == "rework" && n.Fields["pack_size"] == old.Fields["pack_size"] {
+			return "invalid_fields"
+		}
+		return ""
+	})
 	if packing {
 		p.Labels["zone"] = "上游备货区"
 		p.Labels["pick"] = "拣货凭据"

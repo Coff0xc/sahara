@@ -7,16 +7,16 @@ import (
 
 func init() {
 	for _, group := range []string{"business", "retail", "agriculture", "construction"} {
-		RegisterDomain(group, serviceGoods)
+		RegisterDomain(group, serviceDomain(serviceGoods))
 	}
 	for _, group := range []string{"payments", "finance"} {
-		RegisterDomain(group, serviceAccounts)
+		RegisterDomain(group, serviceDomain(serviceAccounts))
 	}
 	for _, group := range []string{"education", "gov", "healthcare", "hospitality", "research"} {
-		RegisterDomain(group, serviceFacilities)
+		RegisterDomain(group, serviceDomain(serviceFacilities))
 	}
 	for _, group := range []string{"media", "web3", "internet"} {
-		RegisterDomain(group, serviceDigital)
+		RegisterDomain(group, serviceDomain(serviceDigital))
 	}
 }
 

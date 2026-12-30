@@ -99,14 +99,18 @@ func reduceStay(ctx Context, current *Record, cmd Command) (Record, string) {
 	r := current.clone()
 	f := r.Fields
 	switch {
-	case cmd.Action == "assign" && (r.State == "reserved" || r.State == "waiting"):
+	case cmd.Action == "assign" && (r.State == "reserved" || r.State == "waiting"),
+		cmd.Action == "rework" && r.State == "assigned" && f["previous_room"] == "":
 		stock := rooms(ctx, f["room_type"])
-		if r.State == "waiting" && stock.available() == 0 {
+		if r.State != "reserved" && stock.available() == 0 {
 			return Record{}, "capacity_exceeded"
 		}
 		for i := 1; i <= stock.capacity; i++ {
 			room := fmt.Sprintf("SIM-%s-%02d", f["room_type"], i)
 			if !stock.taken[room] {
+				if cmd.Action == "rework" {
+					f["previous_room"] = f["room"]
+				}
 				f["room"] = room
 				r.State, r.NextActions = "assigned", []string{"checkin", "cancel"}
 				return r, ""
@@ -157,6 +161,11 @@ func stayView(ctx Context) []Record {
 		f["occupancy_pct"] = fmt.Sprintf("%.2f", 100*float64(s.occupied)/float64(s.capacity))
 		f["stay_status"] = r.State
 		switch r.State {
+		case "assigned":
+			r.NextActions = []string{"checkin", "cancel"}
+			if s.available() > 0 && f["previous_room"] == "" {
+				r.NextActions = append(r.NextActions, "rework")
+			}
 		case "waiting":
 			r.NextActions = []string{"cancel"}
 			if s.available() > 0 {

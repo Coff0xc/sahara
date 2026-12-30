@@ -73,7 +73,7 @@ func utilityProfile(info ResourceInfo) Recipe {
 func freightBalance(object, unit, create, part, balance, inspect, finish string, limit int) Recipe {
 	return Recipe{Object: object, Unit: unit, Capacity: 4 * limit, Reserved: []string{"recorded", "counted"},
 		States: map[string]string{"recorded": "总量已登记", "counted": "分项已核对", "balanced": "已确认平衡表"},
-		Labels: map[string]string{"balance_qty": balance, "part_pct": part + "占比（%）", "balance_pct": balance + "占比（%）"},
+		Labels: map[string]string{"balance_qty": balance, "part_pct": part + "占比（%）", "measured_pct": part + "占比（%）", "balance_pct": balance + "占比（%）"},
 		Steps: []Step{
 			freightStart("recorded", create, limit),
 			{From: "recorded", Action: "inspect", To: "counted", Label: inspect, Fields: []Field{freightNumber("part", part+"（不得超过总量）", 0, limit)}},
@@ -86,10 +86,7 @@ func freightBalance(object, unit, create, part, balance, inspect, finish string,
 				if n > next.Quantity {
 					return "invalid_fields"
 				}
-				next.Fields["balance_qty"] = strconv.Itoa(next.Quantity - n)
-				pct := (100*n + next.Quantity/2) / next.Quantity
-				next.Fields["part_pct"] = strconv.Itoa(pct)
-				next.Fields["balance_pct"] = strconv.Itoa(100 - pct)
+				setFreightBalance(next, n)
 			case "sign":
 				if next.Fields["confirmed"] != next.Fields["balance_qty"] {
 					return "invalid_fields"

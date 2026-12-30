@@ -45,9 +45,9 @@ func queuedTicket(priority string, tick int64, version int) Record {
 }
 
 type deskStaff struct {
-	free       int
-	agent      string
-	specialist bool
+	free             int
+	agent            string
+	specialist, crew bool
 }
 
 // Escalation transfers the case to one specialist and frees the intake
@@ -58,13 +58,15 @@ func staff(ctx Context) deskStaff {
 		seats = min(3, 1+ctx.Scene.At("support", ctx.Tick).Capacity/30)
 	}
 	used := make(map[string]bool)
-	s := deskStaff{specialist: true}
+	s := deskStaff{specialist: true, crew: true}
 	for _, r := range ctx.Records {
 		switch r.State {
 		case "assigned":
 			used[r.Fields["agent"]] = true
 		case "escalated":
 			s.specialist = false
+		case "onsite":
+			s.crew = false
 		}
 	}
 	s.free = max(0, seats-len(used))
@@ -109,13 +111,26 @@ func reduceTicket(ctx Context, current *Record, cmd Command) (Record, string) {
 		f["assigned_version"] = strconv.Itoa(ctx.Scene.Version)
 		f["assigned_tick"] = strconv.FormatInt(ctx.Tick, 10)
 		r.State, r.NextActions = "assigned", []string{"escalate", "resolve"}
+	case cmd.Action == "handover" && ctx.Resource == civicDesk && r.State == "assigned" && f["previous_agent"] == "":
+		agent := staff(ctx).agent
+		if agent == "" {
+			return Record{}, "capacity_exceeded"
+		}
+		// Keep the original deadline and first response time across a transfer.
+		f["previous_agent"], f["agent"] = f["agent"], agent
+	case cmd.Action == "depart" && ctx.Resource == hotelDesk && r.State == "assigned":
+		if !staff(ctx).crew {
+			return Record{}, "capacity_exceeded"
+		}
+		f["agent"], f["team"] = "SIM-F1", "field"
+		r.State, r.NextActions = "onsite", []string{"resolve"}
 	case cmd.Action == "escalate" && r.State == "assigned":
 		if !staff(ctx).specialist {
 			return Record{}, "capacity_exceeded"
 		}
 		f["agent"], f["team"] = "SIM-S1", "specialist"
 		r.State, r.NextActions = "escalated", []string{"resolve"}
-	case cmd.Action == "resolve" && (r.State == "assigned" || r.State == "escalated"):
+	case cmd.Action == "resolve" && (r.State == "assigned" || r.State == "escalated" || r.State == "onsite"):
 		f["resolved_version"] = strconv.Itoa(ctx.Scene.Version)
 		f["resolved_tick"] = strconv.FormatInt(ctx.Tick, 10)
 		r.State, r.NextActions = "resolved", []string{"followup"}
@@ -142,6 +157,9 @@ func ticketView(ctx Context) []Record {
 		r := &ctx.Records[i]
 		f := r.Fields
 		f["free_agents"] = strconv.Itoa(shift.free)
+		if ctx.Resource == hotelDesk {
+			f["crew_free"] = strconv.FormatBool(shift.crew)
+		}
 		f["specialist_free"] = strconv.FormatBool(shift.specialist)
 		delete(f, "queue_position")
 		due, _ := strconv.ParseInt(f["due_tick"], 10, 64)
@@ -165,8 +183,14 @@ func ticketView(ctx Context) []Record {
 			}
 		case "assigned":
 			r.NextActions = []string{"resolve"}
+			if ctx.Resource == civicDesk && shift.free > 0 && f["previous_agent"] == "" {
+				r.NextActions = append(r.NextActions, "handover")
+			}
+			if ctx.Resource == hotelDesk && shift.crew {
+				r.NextActions = append(r.NextActions, "depart")
+			}
 			if shift.specialist {
-				r.NextActions = []string{"escalate", "resolve"}
+				r.NextActions = append([]string{"escalate"}, r.NextActions...)
 			}
 		}
 	}

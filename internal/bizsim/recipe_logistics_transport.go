@@ -99,24 +99,6 @@ func transitSlot(object, resource, begin, end, a, b string) Recipe {
 			{From: "in_use", Action: "checkout", To: "done", Label: end},
 			{From: "booked", Action: "cancel", To: "cancelled", Label: "撤销预约"},
 		},
-		Check: func(ctx Context, _ *Record, c Command, next *Record) string {
-			if c.Action != "assign" {
-				return ""
-			}
-			start := freightValue(next, "start")
-			finish := start + next.Quantity
-			if finish > 24 {
-				return "invalid_fields"
-			}
-			for _, other := range ctx.Records {
-				if (other.State == "booked" || other.State == "in_use") && other.Fields["lane"] == next.Fields["lane"] &&
-					start < freightValue(&other, "finish") && freightValue(&other, "start") < finish {
-					return "state_conflict"
-				}
-			}
-			next.Fields["finish"] = strconv.Itoa(finish)
-			return ""
-		},
 	}
 }
 

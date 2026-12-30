@@ -17,6 +17,89 @@ func init() {
 // Bind only projected resources. Never infer a workflow from a display
 // name, an external input or an unrecognized member of the same group.
 func plantProfile(info ResourceInfo) Recipe {
+	p := plantBase(info)
+	switch info.ID {
+	case "production-lot-transfer":
+		return plantReceiving(p)
+	case "production-backlog":
+		return plantCarry(p)
+	case "semiconductor-queue":
+		return plantCarrier(p)
+	case "automotive-marriage":
+		return plantPairing(p)
+	case "mining-ore":
+		return plantDryWeight(p)
+	case "quality-release":
+		return plantWithhold(p)
+	case "factory-tool-life", "ics-drive-hours":
+		return plantWear(p, info.ID == "ics-drive-hours")
+	case "factory-machine-hours", "robotics-arm-runtime":
+		return plantDowntime(p, info.ID == "robotics-arm-runtime")
+	case "factory-plant-efficiency":
+		return plantCatchup(p)
+	case "maintenance-labor":
+		return plantLabor(p)
+	case "textile-loom":
+		return plantLoom(p)
+	case "process-weighbridge":
+		return plantWeighCheck(p)
+	case "mining-haul", "factory-agv-fleet", "robotics-mobile-fleet", "mining-fleet":
+		return plantRedelivery(p)
+	case "maintenance-inspection-round", "electronics-stencil", "historian-backfill", "mining-restoration", "ics-alarm-summary":
+		return plantRevisit(p)
+	case "packaging-labels", "automotive-trim", "additive-post", "paper-packing", "electronics-reflow":
+		return plantReject(p, p.Unit)
+	case "mining-screens":
+		return plantReclassify(p, "粗料复筛转细料")
+	case "quality-nonconforming":
+		return plantReclassify(p, "装配问题复核转外观")
+	case "semiconductor-yield":
+		return plantReclassify(p, "复测转良品")
+	case "machining-chips", "metals-scrap", "packaging-reject", "quality-disposition":
+		return plantRecovery(p)
+	case "process-batch-yield", "process-mass-balance", "mining-concentrate":
+		return plantLoss(p)
+	case "semiconductor-bins":
+		return plantBins(p)
+	case "ics-fieldbus", "robotics-gripper", "semiconductor-probe":
+		return plantRetries(p)
+	case "maintenance-repair-time", "paper-breaks", "additive-failures":
+		return plantTiming(p, false)
+	case "packaging-throughput", "mining-crusher", "process-material-flow", "robotics-pick-rate":
+		return plantTiming(p, true)
+	case "historian-trend-window", "ics-motor-load", "machining-spindle":
+		return plantSampleWindow(p)
+	case "ics-io-quality", "historian-quality-flags", "robotics-vision":
+		return plantSamples(p)
+	case "quality-surface", "quality-inspection-plan", "electronics-optical", "automotive-alignment", "automotive-torque":
+		return plantBench(p, 1)
+	case "machining-tolerance", "additive-scan", "textile-color", "quality-fit-check":
+		return plantRemeasure(p)
+	case "metals-surface", "textile-inspection", "packaging-codes", "packaging-seal", "electronics-placement":
+		return plantSort(p)
+	case "production-work-cell":
+		return plantSupply(p, "production-kit-issue", "预留已发料包")
+	case "semiconductor-assembly":
+		return plantSupply(p, "semiconductor-probe", "预留已测试良品")
+	case "packaging-pallets":
+		return plantSupply(p, "packaging-cartons", "预留已装整箱")
+	case "production-shift-log":
+		return plantLane(p, "shift")
+	case "packaging-run":
+		return plantLane(p, "pack_line")
+	case "packaging-cartons", "production-packing", "process-bagging":
+		return plantTail(p)
+	case "metals-shipping", "textile-stock", "paper-warehouse", "additive-dispatch", "mining-stockpile":
+		return plantRemainder(p, true)
+	case "production-kit-issue", "electronics-components", "packaging-film", "packaging-release", "automotive-release":
+		return plantRemainder(p, false)
+	case "maintenance-repair-tickets", "maintenance-service-due":
+		return plantCrew(p)
+	}
+	return p
+}
+
+func plantBase(info ResourceInfo) Recipe {
 	switch info.ID {
 	case "production-lot-transfer":
 		return plantTransfer("工序交接批", "件", 60)

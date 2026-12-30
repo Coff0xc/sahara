@@ -58,9 +58,10 @@ func platformLease(object, unit string, capacity, limit int) Recipe {
 			return ""
 		}
 		used := r.Quantity
+		plan := profiles[ctx.Resource]
 		for _, other := range ctx.Records {
-			if other.Fields["pool"] == r.Fields["pool"] && (other.State == "held" || other.State == "active") {
-				used += other.Quantity - platformValue(&other, "processed")
+			if other.Fields["pool"] == r.Fields["pool"] {
+				used += plan.held(other)
 			}
 		}
 		if used > half {
@@ -88,8 +89,9 @@ func platformSchedule(object, unit string, capacity, limit int) Recipe {
 		if cmd.Action != "assign" {
 			return ""
 		}
+		plan := profiles[ctx.Resource]
 		for _, o := range ctx.Records {
-			if (o.State == "booked" || o.State == "running" || o.State == "paused") && o.Fields["shift"] == r.Fields["shift"] && o.Fields["lane"] == r.Fields["lane"] {
+			if plan.held(o) > 0 && o.Fields["shift"] == r.Fields["shift"] && o.Fields["lane"] == r.Fields["lane"] {
 				return "capacity_exceeded"
 			}
 		}

@@ -43,22 +43,29 @@ var linkedRoutes = []LinkedRoute{
 func LinkedRoutes() []LinkedRoute { return slices.Clone(linkedRoutes) }
 
 var linkedByTarget = make(map[string]LinkedRoute)
+var linkedTargets = make(map[string]string)
 
 func init() {
-	outbound := map[string]string{}
 	for _, route := range linkedRoutes {
-		if linkedByTarget[route.To].From != "" || outbound[route.From] != "" {
+		if linkedByTarget[route.To].From != "" || linkedTargets[route.From] != "" {
 			panic("bizsim: ambiguous handoff " + route.From)
 		}
 		linkedByTarget[route.To] = route
-		outbound[route.From] = route.To
+		linkedTargets[route.From] = route.To
 	}
-	for start := range outbound {
-		for at := outbound[start]; at != ""; at = outbound[at] {
+	for start := range linkedTargets {
+		for at := linkedTargets[start]; at != ""; at = linkedTargets[at] {
 			if at == start {
 				panic("bizsim: cyclic handoff " + start)
 			}
 		}
+	}
+	for target := range linkedByTarget {
+		var sources []string
+		for at := linkedByTarget[target].From; at != ""; at = linkedByTarget[at].From {
+			sources = append(sources, at)
+		}
+		RegisterDerivationSources(target, sources...)
 	}
 	RegisterDeriver(deriveLinked, slices.Collect(maps.Keys(linkedByTarget))...)
 }
@@ -140,6 +147,15 @@ func linkedFields(r Record) (map[string]string, bool) {
 	return nil, false
 }
 
+func sameLinkedFields(fields, expected map[string]string) bool {
+	for k, v := range expected {
+		if fields[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
 // Only committed terminal facts can transfer quantity. For a second hop,
 // verify the persisted parent chain before forwarding an earlier handoff.
 func linkedSource(source Record, route LinkedRoute, byKey map[[2]string]Record) bool {
@@ -156,13 +172,8 @@ func linkedSource(source Record, route LinkedRoute, byKey map[[2]string]Record) 
 			return false
 		}
 		inherited, valid := linkedFields(parent)
-		if !valid {
+		if !valid || !sameLinkedFields(source.Fields, inherited) {
 			return false
-		}
-		for key, value := range inherited {
-			if source.Fields[key] != value {
-				return false
-			}
 		}
 		route = linkedByTarget[source.Resource]
 		source = parent

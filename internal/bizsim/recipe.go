@@ -29,6 +29,9 @@ type Recipe struct {
 	Labels     map[string]string                               `json:"labels"`
 	Steps      []Step                                          `json:"steps"`
 	Check      func(Context, *Record, Command, *Record) string `json:"-"`
+	// Guard is a read-only predicate run on projected records, including
+	// before writes. Zero FlowVersion identifies a pre-upgrade record.
+	Guard func(Context, Record, Step) bool `json:"-"`
 }
 
 type Step struct {
@@ -58,7 +61,17 @@ var (
 	profiles      = make(map[string]Recipe)
 	deriveRecords func(Context, []Record) []Record
 	deriveTargets = make(map[string]bool)
+	deriveSources = make(map[string][]string)
 )
+
+// RegisterDerivationSources limits the facts exposed to the deriver to
+// the target and its declared ancestors. It is called only during init.
+func RegisterDerivationSources(target string, sources ...string) {
+	if target == "" || deriveSources[target] != nil {
+		panic("bizsim: invalid derivation sources")
+	}
+	deriveSources[target] = append([]string{target}, sources...)
+}
 
 // All registrations are init-only. Domain construction is deferred until
 // first use, after all catalog entries, legacy reducers and aliases exist.
@@ -144,4 +157,20 @@ func Profile(resource string) (Recipe, bool) {
 	loadRecipes()
 	p, ok := profiles[resource]
 	return p.clone(), ok
+}
+
+// RecipeSummary is safe to return without cloning the full action tree.
+type RecipeSummary struct {
+	ResourceInfo
+	Object string `json:"object"`
+	Unit   string `json:"unit"`
+}
+
+func ProfileSummary(resource string) (RecipeSummary, bool) {
+	loadRecipes()
+	p, ok := profiles[resource]
+	if !ok {
+		return RecipeSummary{}, false
+	}
+	return RecipeSummary{ResourceInfo: resourceInfo[resource], Object: p.Object, Unit: p.Unit}, true
 }

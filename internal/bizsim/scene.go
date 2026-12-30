@@ -3,6 +3,7 @@ package bizsim
 import (
 	"errors"
 	"slices"
+	"sync/atomic"
 	"time"
 )
 
@@ -18,9 +19,11 @@ type Scene struct {
 }
 
 type Industry struct {
-	Group    string `json:"group"`
-	Demand   int    `json:"demand"`
-	Capacity int    `json:"capacity"`
+	Group         string `json:"group"`
+	Demand        int    `json:"demand"`
+	Capacity      int    `json:"capacity"`
+	Variant       int    `json:"variant,omitempty"`
+	ReviewPercent int    `json:"review_percent,omitempty"`
 }
 
 type SceneEvent struct {
@@ -61,6 +64,9 @@ func (s Scene) Validate() error {
 		i := slices.Index(sceneGroups[:], g.Group)
 		if i < 0 || seen[i] || g.Demand < 5 || g.Demand > 100 || g.Capacity < 5 || g.Capacity > 100 || g.Demand > 2*g.Capacity {
 			return errors.New("invalid scene industry")
+		}
+		if (g.Variant != 0 || g.ReviewPercent != 0) && (g.Variant < 1 || g.Variant > 3 || g.ReviewPercent < 5 || g.ReviewPercent > 60) {
+			return errors.New("invalid scene intake")
 		}
 		seen[i] = true
 	}
@@ -121,8 +127,7 @@ func (s Scene) load(g Industry, phase, t int64) Pulse {
 	return p
 }
 
-// At evaluates a validated scene in at most two cycles, even after long
-// downtime. Each cycle maps initial queue q to max(finalFromZero, q+net).
+// At evaluates a validated scene without advancing a shared clock.
 func (s Scene) At(group string, tick int64) Pulse {
 	p, _ := s.evaluate(group, tick)
 	return p
@@ -147,27 +152,54 @@ func (s Scene) evaluate(group string, tick int64) (Pulse, int64) {
 		}
 	}
 	phase := (s.Seed*37 + int64(idx)*23) % SceneCycle
+	cycles, t := tick/SceneCycle, tick%SceneCycle
+	p := s.load(g, phase, t)
 	var queue, arrivals int64
-	if cycles := tick / SceneCycle; cycles > 0 {
-		var net int64
-		for t := int64(0); t < SceneCycle; t++ {
-			p := s.load(g, phase, t)
-			delta := int64(p.Demand - p.Capacity)
-			net += delta
-			arrivals += int64(p.Demand)
-			queue = max(0, queue+delta)
+	if tick > 0 {
+		c := s.cycle(idx, g, phase)
+		last := c.prefix[SceneCycle]
+		if cycles > 0 {
+			queue = last.pending + (cycles-1)*max(0, last.net)
 		}
-		arrivals *= cycles
-		queue += (cycles - 1) * max(0, net)
+		before := c.prefix[t]
+		queue = max(before.pending, queue+before.net)
+		arrivals = cycles*last.arrivals + before.arrivals
 	}
-	var p Pulse
-	for t := int64(0); t <= tick%SceneCycle; t++ {
-		p = s.load(g, phase, t)
-		arrivals += int64(p.Demand)
-		queue += int64(p.Demand)
-		p.Completed = int(min(queue, int64(p.Capacity)))
-		queue -= int64(p.Completed)
-	}
+	queue += int64(p.Demand)
+	p.Completed = int(min(queue, int64(p.Capacity)))
+	queue -= int64(p.Completed)
 	p.Backlog = int(min(queue, int64(^uint(0)>>1)))
-	return p, arrivals
+	return p, arrivals + int64(p.Demand)
+}
+
+// Every prefix maps an initial queue q to max(pending, q+net).
+// Store only synthetic curve data. Even across sites sharing a version,
+// a cache hit requires equality of all inputs used by load, not a hash.
+type sceneCycleIndex struct {
+	phase    int64
+	industry Industry
+	events   []SceneEvent
+	prefix   [SceneCycle + 1]struct{ arrivals, net, pending int64 }
+}
+
+// Fixed slots keep memory bounded. Readers see immutable completed indexes.
+var sceneCycles [len(sceneGroups)][16]atomic.Pointer[sceneCycleIndex]
+
+func (s Scene) cycle(idx int, g Industry, phase int64) *sceneCycleIndex {
+	slots := &sceneCycles[idx]
+	slot := &slots[phase%int64(len(slots))]
+	if c := slot.Load(); c != nil && c.phase == phase && c.industry == g && slices.Equal(c.events, s.Events) {
+		return c
+	}
+	c := &sceneCycleIndex{phase: phase, industry: g, events: slices.Clone(s.Events)}
+	for t := int64(0); t < SceneCycle; t++ {
+		p := s.load(g, phase, t)
+		delta := int64(p.Demand - p.Capacity)
+		prev, next := c.prefix[t], &c.prefix[t+1]
+		next.arrivals = prev.arrivals + int64(p.Demand)
+		next.net = prev.net + delta
+		next.pending = max(0, prev.pending+delta)
+	}
+	slot.Store(c)
+	return c
 }

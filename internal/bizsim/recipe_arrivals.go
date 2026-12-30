@@ -20,6 +20,7 @@ func recipeArrival(ctx Context, id string, quantity int, pulse Pulse, inherited 
 		return Record{}, false
 	}
 	cmd := Command{Resource: ctx.Resource, Action: "create", Quantity: quantity, Fields: make(map[string]string)}
+	policy := ctx.Scene.Intake(p.SceneGroup, ctx.Tick, ctx.Resource)
 	// Rotate finite choices within each four-slice intake window. A window
 	// starts at a fixed clock boundary, never at the first viewer's request.
 	batch := id
@@ -38,6 +39,12 @@ func recipeArrival(ctx Context, id string, quantity int, pulse Pulse, inherited 
 				cmd.Fields[f.Key] = value
 				continue
 			}
+			if attempt == 0 {
+				if value, ok := policy.Prefer(f); ok {
+					cmd.Fields[f.Key] = value
+					continue
+				}
+			}
 			h := sha256.Sum256([]byte(fmt.Sprintf("%s/%s/%d/%d/%d/%d/%s/%d", ctx.Resource, batch, ctx.Scene.Seed, pulse.Demand, pulse.Capacity, i, f.Key, attempt)))
 			n := binary.BigEndian.Uint64(h[:8]) + position
 			if len(f.Options) > 0 {
@@ -49,6 +56,10 @@ func recipeArrival(ctx Context, id string, quantity int, pulse Pulse, inherited 
 		r, reason := reduceRecipe(ctx, nil, cmd)
 		if reason == "" {
 			r.Resource, r.ID, r.Revision, r.Tick = ctx.Resource, id, 1, ctx.Tick
+			if policy.Review {
+				r.State = "intake_review"
+				r.Fields["review_status"] = "待复核"
+			}
 			return r, true
 		}
 	}
@@ -124,16 +135,15 @@ func Derived(ctx Context, source Record, id string, quantity int) (Record, bool)
 func (w Workspace) linkedRecords(ctx Context) ([]Record, bool) {
 	index := make(map[[2]string]int)
 	var facts []Record
-	for _, entry := range w.Receipts {
-		if r := entry.Record; r != nil {
-			key := [2]string{r.Resource, r.ID}
-			if i, seen := index[key]; seen {
-				facts[i] = *r
-			} else {
-				index[key] = len(facts)
-				facts = append(facts, *r)
-			}
+	for _, resource := range deriveSources[ctx.Resource] {
+		for _, at := range w.index.resources[resource].latest {
+			r := w.Receipts[at].Record
+			index[[2]string{r.Resource, r.ID}] = len(facts)
+			facts = append(facts, *r)
 		}
+	}
+	if len(facts) == 0 {
+		return nil, true
 	}
 	snapshot := make([]Record, len(facts))
 	for i, r := range facts {

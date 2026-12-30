@@ -8,13 +8,14 @@ import (
 )
 
 type Command struct {
-	Resource  string            `json:"resource"`
-	Action    string            `json:"action"`
-	ID        string            `json:"id,omitempty"`
-	RequestID string            `json:"request_id,omitempty"`
-	Revision  int               `json:"revision,omitempty"`
-	Quantity  int               `json:"quantity,omitempty"`
-	Fields    map[string]string `json:"fields,omitempty"`
+	VisibleTargets []string          `json:"-"` // Server-authorized list projection only.
+	Resource       string            `json:"resource"`
+	Action         string            `json:"action"`
+	ID             string            `json:"id,omitempty"`
+	RequestID      string            `json:"request_id,omitempty"`
+	Revision       int               `json:"revision,omitempty"`
+	Quantity       int               `json:"quantity,omitempty"`
+	Fields         map[string]string `json:"fields,omitempty"`
 }
 
 type Record struct {
@@ -26,13 +27,22 @@ type Record struct {
 	Fields      map[string]string `json:"fields,omitempty"`
 	NextActions []string          `json:"next_actions"`
 	Tick        int64             `json:"tick"`
+	FlowVersion int               `json:"flow_version,omitempty"`
 }
 
 type Context struct {
-	Scene    Scene
-	Tick     int64
-	Resource string
-	Records  []Record
+	Scene     Scene
+	Tick      int64
+	Resource  string
+	Records   []Record
+	workspace *Workspace
+}
+
+func (ctx Context) Related(resource string) []Record {
+	if ctx.workspace == nil {
+		return nil
+	}
+	return ctx.workspace.Committed(resource)
 }
 
 type Event struct {
@@ -42,16 +52,17 @@ type Event struct {
 }
 
 type Result struct {
-	Status            int      `json:"status"`
-	Code              string   `json:"code"`
-	Replayed          bool     `json:"replayed"`
-	Resource          string   `json:"resource"`
-	Tick              int64    `json:"tick"`
-	Records           []Record `json:"records,omitempty"`
-	Record            *Record  `json:"record,omitempty"`
-	History           []Event  `json:"history,omitempty"`
-	ReceiptsRemaining int      `json:"receipts_remaining"`
-	Simulated         bool     `json:"simulated"`
+	Progress          []LinkedProgress `json:"progress,omitempty"`
+	Status            int              `json:"status"`
+	Code              string           `json:"code"`
+	Replayed          bool             `json:"replayed"`
+	Resource          string           `json:"resource"`
+	Tick              int64            `json:"tick"`
+	Records           []Record         `json:"records,omitempty"`
+	Record            *Record          `json:"record,omitempty"`
+	History           []Event          `json:"history,omitempty"`
+	ReceiptsRemaining int              `json:"receipts_remaining"`
+	Simulated         bool             `json:"simulated"`
 }
 
 // Reducers are pure. They receive detached facts and return controlled fields,
@@ -118,6 +129,7 @@ func (r Record) clone() Record {
 }
 
 func (r Result) Clone() Result {
+	r.Progress = slices.Clone(r.Progress)
 	if r.Record != nil {
 		record := r.Record.clone()
 		r.Record = &record

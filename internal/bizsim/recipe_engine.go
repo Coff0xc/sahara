@@ -26,6 +26,7 @@ func (p *Recipe) prepare() {
 	if p.Labels == nil {
 		p.Labels = make(map[string]string)
 	}
+	p.addIntakeSteps()
 	for key, label := range recipeLabels {
 		if p.Labels[key] == "" {
 			p.Labels[key] = label
@@ -175,7 +176,8 @@ func recipeView(ctx Context) []Record {
 		r.Fields["available"] = strconv.Itoa(capacity - used)
 		r.NextActions = []string{}
 		for _, step := range p.Steps {
-			if step.matches(r.State, r.Fields) && !slices.Contains(r.NextActions, step.Action) {
+			if step.matches(r.State, r.Fields) && !slices.Contains(r.NextActions, step.Action) &&
+				(intakeState(r.State) || p.Guard == nil || p.Guard(ctx, *r, step)) {
 				r.NextActions = append(r.NextActions, step.Action)
 			}
 		}
@@ -192,7 +194,10 @@ func reduceRecipe(ctx Context, current *Record, cmd Command) (Record, string) {
 	if reason := step.validate(cmd); reason != "" {
 		return Record{}, reason
 	}
-	next := Record{Quantity: cmd.Quantity, Fields: map[string]string{
+	if current != nil && intakeState(current.State) {
+		return p.reviewIntake(ctx, *current, step, cmd)
+	}
+	next := Record{FlowVersion: 1, Quantity: cmd.Quantity, Fields: map[string]string{
 		"scene_version": strconv.Itoa(ctx.Scene.Version), "arrival_tick": strconv.FormatInt(ctx.Tick, 10),
 	}}
 	oldHold := 0
@@ -202,6 +207,12 @@ func reduceRecipe(ctx Context, current *Record, cmd Command) (Record, string) {
 			oldHold = p.held(*current)
 		}
 		delete(next.Fields, "queued_after")
+		// Keep intake-only evidence on its own receipt. Subsequent work
+		// retains the status without consuming two more domain fields.
+		if next.Fields["review_status"] == "通过" {
+			delete(next.Fields, "review_revision")
+			delete(next.Fields, "verified_qty")
+		}
 	}
 	next.State = step.To
 	maps.Copy(next.Fields, cmd.Fields)
