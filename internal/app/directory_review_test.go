@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -27,6 +29,7 @@ const (
 	organizationReviewID    = "synthetic-employee"
 	organizationReviewSub   = "issuer-only-pairwise-subject"
 	organizationReviewEntry = "0a2bc671-a8cf-4235-a46a-1615c15a5314"
+	organizationReviewSite  = "synthetic/region/site/region"
 )
 
 type directoryFixture struct {
@@ -34,6 +37,10 @@ type directoryFixture struct {
 }
 
 func testDirectoryReview(t *testing.T) directoryFixture {
+	return testDirectoryReviewForSite(t, "")
+}
+
+func testDirectoryReviewForSite(t *testing.T, site string) directoryFixture {
 	t.Helper()
 	f := directoryFixture{root: siteSnapshotFolder(t), pki: siteSnapshotFolder(t), folder: siteSnapshotFolder(t), audit: strings.Repeat("synthetic-audit", 4)}
 	const profile = `{"issuer":"https://identity.example.invalid","origin":"https://127.0.0.1","authorization_endpoint":"https://identity.example.invalid/auth","token_endpoint":"https://identity.example.invalid/token","jwks_uri":"https://identity.example.invalid/keys","client_id":"only-this-client","client_secret":"private-synthetic-only"}`
@@ -53,6 +60,9 @@ func testDirectoryReview(t *testing.T) directoryFixture {
 		"TRAP_CONTROL_TLS_KEY=" + filepath.Join(f.pki, "control.key"),
 		"TRAP_OPERATOR_OIDC_FILE=" + filepath.Join(f.pki, "issuer.oidc.json"),
 	}
+	if site != "" {
+		env = append(env, "TRAP_ENTERPRISE_SITE="+site)
+	}
 	if privatefile.WriteExclusive(filepath.Join(f.root, ".env"), []byte(strings.Join(env, "\n")+"\n")) != nil {
 		t.Fatal("temporary control profile")
 	}
@@ -67,6 +77,90 @@ func testDirectoryReview(t *testing.T) directoryFixture {
 	}
 	data := []byte(`{"format":"sahara-directory-snapshot-v1","source":"ad","captured_at":"` + time.Now().UTC().Add(-2*time.Minute).Format(time.RFC3339) + `","issuer":"https://identity.example.invalid","client_id":"only-this-client","rows":[{"entry_uuid":"` + organizationReviewEntry + `","sub":"` + organizationReviewSub + `","enabled":true,"expires_at":"never"}]}`)
 	return f.withInput(t, "review", data)
+}
+
+func TestDirectoryReviewIndependentlySignedReceipt(t *testing.T) {
+	f := testDirectoryReviewForSite(t, organizationReviewSite)
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(private)
+	key := hex.EncodeToString(public)
+	writeReceipt := func(f directoryFixture, name, site, approved string, sign bool) []string {
+		t.Helper()
+		body := map[string]string{
+			"format": directoryreview.ReceiptFormat, "site": site, "snapshot_sha256": f.pin, "approved_at": approved,
+		}
+		// Independently use the standard JSON map-key ordering; these fixed
+		// receipt identifiers contain no characters with special escaping.
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sig := ed25519.Sign(private, append([]byte("sahara:directory-receipt:v1\x00"), raw...))
+		if !sign {
+			sig[0] ^= 1
+		}
+		body["signature"] = hex.EncodeToString(sig)
+		raw, err = json.Marshal(body)
+		path := filepath.Join(f.folder, name+".receipt.json")
+		if err != nil || privatefile.WriteExclusive(path, raw) != nil {
+			t.Fatal("write independently approved synthetic receipt")
+		}
+		return []string{"--receipt", path, "--receipt-key", key}
+	}
+	approved := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
+	valid := writeReceipt(f, "approved", organizationReviewSite, approved, true)
+	if r := f.result(t, nil, valid...); !r.ReceiptVerified || !r.Compared || r.Clear != 1 {
+		t.Fatal("signed export did not establish the independently confirmed scope", r)
+	}
+	if r := f.result(t, nil); r.ReceiptVerified {
+		t.Fatal("unsigned legacy export claimed a signed receipt")
+	}
+	invalid := [][]string{
+		writeReceipt(f, "different-site", "synthetic/region/other/region", approved, true),
+		writeReceipt(f, "forged", organizationReviewSite, approved, false),
+		writeReceipt(f, "future", organizationReviewSite, time.Now().UTC().Add(time.Hour).Format(time.RFC3339), true),
+		writeReceipt(f, "before-capture", organizationReviewSite, time.Now().UTC().Add(-time.Hour).Format(time.RFC3339), true),
+		{valid[0], valid[1], valid[2], strings.Repeat("0", 64)},
+	}
+	for _, args := range invalid {
+		if r := f.result(t, errDirectoryUnknown, args...); r.ReceiptVerified || r.Compared || r.Reason != "receipt_invalid" {
+			t.Fatal("receipt trust boundary was bypassed", r)
+		}
+	}
+	unbound := testDirectoryReview(t)
+	if r := unbound.result(t, errDirectoryUnknown, writeReceipt(unbound, "unbound", organizationReviewSite, approved, true)...); r.Reason != "receipt_invalid" || r.ReceiptVerified {
+		t.Fatal("signed review accepted a center without an explicit site binding", r)
+	}
+	data, err := os.ReadFile(f.source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabled := f.withInput(t, "approved-disabled", bytes.Replace(data, []byte("true"), []byte("false"), 1))
+	if r := disabled.result(t, errDirectoryUnknown, valid...); r.Reason != "receipt_invalid" {
+		t.Fatal("changed export accepted with old receipt", r)
+	}
+	newReceipt := writeReceipt(disabled, "disabled", organizationReviewSite, approved, true)
+	if r := disabled.result(t, errDirectoryChanged, newReceipt...); !r.ReceiptVerified || !r.Compared || r.Disabled != 1 {
+		t.Fatal("signed disabled state was not identified for review", r)
+	}
+	registry := operator.Registry{StateDir: f.root, AuditKey: f.audit}
+	identity := operator.Identity{Issuer: "https://identity.example.invalid", ClientID: "only-this-client", Subject: organizationReviewSub}
+	if _, err := registry.FederatedAccount(t.Context(), identity, time.Now()); err != nil {
+		t.Fatal("directory review modified existing login eligibility", err)
+	}
+	if _, err := registry.Apply(t.Context(), operator.Mutation{Action: "suspend", ID: organizationReviewID, Revision: 1}, time.Now()); err != nil {
+		t.Fatal("separately authorized account suspension", err)
+	}
+	if _, err := registry.FederatedAccount(t.Context(), identity, time.Now()); !errors.Is(err, operator.ErrInvalid) {
+		t.Fatal("suspended account remained eligible for federated login", err)
+	}
+	if r := disabled.result(t, errDirectoryUnknown, newReceipt...); r.ActiveOIDC != 0 || r.Reason != "no_active_grants" || !r.ReceiptVerified {
+		t.Fatal("subsequent review did not reflect authorized suspension", r)
+	}
+	t.Log("signed export verified, wrong key/site/time/digest rejected; directory review preserved existing authorization until separate audited suspension")
 }
 
 func (f directoryFixture) withInput(t *testing.T, name string, data []byte) directoryFixture {

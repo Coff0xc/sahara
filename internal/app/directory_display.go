@@ -13,6 +13,9 @@ func displayDirectoryReview(w io.Writer, r directoryreview.Report, local bool) e
 	status := map[string]string{"matched": "已核范围一致", "review_required": "检测到停用或到期，需要复核", "unknown": "无法确认全部对应关系"}
 	fmt.Fprintln(&b, "组织账号目录复核 ·", status[r.Status])
 	b.WriteString("本次未连接身份平台、未更改账号。文件摘要不能证明来源或导出范围。\n")
+	if r.ReceiptVerified {
+		b.WriteString("已验证独立固定的目录负责人密钥对本站和清单字节的签收。\n")
+	}
 	if r.Compared {
 		fmt.Fprintf(&b, "目录记录 %d 条，有效组织授权 %d 个，唯一匹配 %d 个，其中启用且未到期 %d 个。\n", r.Rows, r.ActiveOIDC, r.Unambiguous, r.Clear)
 		fmt.Fprintf(&b, "目录停用 %d，到期 %d，状态未知 %d。同一人可能命中多项。\n", r.Disabled, r.Expired, r.UnknownStatus)
@@ -23,6 +26,7 @@ func displayDirectoryReview(w io.Writer, r directoryreview.Report, local bool) e
 		"standalone_required":  "请选择已登记 OIDC 的独立 HTTPS 中心私有目录。",
 		"snapshot_path":        "清单须在站点外的私有目录内，为普通单链接文件，最多 1 MiB。",
 		"digest_mismatch":      "请向授权交付人复核本次独立签收的 SHA-256，不要直接信任同目录的摘要。",
+		"receipt_invalid":      "请核对独立批准的签收密钥、本站范围、清单摘要和签收时间。",
 		"offline_required":     "请停止控制中心及写入进程，确认私有 .env 和数据库均已正常关闭。不要删除日志。",
 		"profile_invalid":      "请核对本站私有 .env、控制端 TLS 配置和固定的身份平台配置。",
 		"control_invalid":      "请确认控制库适用本程序版本，且文件权限符合要求。",

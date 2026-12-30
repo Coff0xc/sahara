@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,7 +25,7 @@ import (
 	"golang.org/x/term"
 )
 
-const directoryUsage = "sahara directory-review --state-dir ABS_DIR --input ABS.directory.json --sha256 HEX [--max-age 24h] [--json] [--local-details]"
+const directoryUsage = "sahara directory-review --state-dir ABS_DIR --input ABS.directory.json --sha256 HEX [--receipt ABS.receipt.json --receipt-key HEX] [--max-age 24h] [--json] [--local-details]"
 
 var (
 	errDirectoryArgs    = errors.New(directoryUsage)
@@ -31,9 +34,10 @@ var (
 )
 
 type directoryOptions struct {
-	state, input, pin string
-	maxAge            time.Duration
-	json, local       bool
+	state, input, pin   string
+	receipt, receiptKey string
+	maxAge              time.Duration
+	json, local         bool
 }
 
 func runDirectoryReview(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -41,7 +45,7 @@ func runDirectoryReview(ctx context.Context, args []string, stdout, stderr io.Wr
 	o.maxAge = 24 * time.Hour
 	fs := flag.NewFlagSet("directory-review", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	for name, ref := range map[string]*string{"state-dir": &o.state, "input": &o.input, "sha256": &o.pin} {
+	for name, ref := range map[string]*string{"state-dir": &o.state, "input": &o.input, "sha256": &o.pin, "receipt": &o.receipt, "receipt-key": &o.receiptKey} {
 		fs.Func(name, "", func(v string) error {
 			if *ref != "" || v == "" || v != strings.TrimSpace(v) {
 				return errDirectoryArgs
@@ -72,7 +76,9 @@ func runDirectoryReview(ctx context.Context, args []string, stdout, stderr io.Wr
 		_, err = fmt.Fprintln(stderr, directoryUsage+"\n停机只读复核本站 OIDC 授权。只接受私有的最小目录清单及独立核准的 SHA-256。默认只输出汇总，--local-details 仅限终端，禁止与 --json 合用。")
 		return err
 	} else if err != nil || fs.NArg() != 0 || !proofDigest(o.pin) || !directoryAbsolute(o.state) || !directoryAbsolute(o.input) ||
-		!strings.HasSuffix(o.input, ".directory.json") || o.local && o.json {
+		!strings.HasSuffix(o.input, ".directory.json") || o.local && o.json ||
+		(o.receipt == "") != (o.receiptKey == "") ||
+		o.receipt != "" && (!directoryAbsolute(o.receipt) || !strings.HasSuffix(o.receipt, ".receipt.json") || !proofDigest(o.receiptKey)) {
 		return errDirectoryArgs
 	}
 	if o.local {
@@ -162,6 +168,23 @@ func (o directoryOptions) review(ctx context.Context) directoryreview.Report {
 	if inputs[0].hash != o.pin {
 		return fail("digest_mismatch")
 	}
+	var receipt []byte
+	var receiptPath string
+	if o.receipt != "" {
+		path, err := snapshotPath(o.receipt, false)
+		if err != nil || snapshotUnder(root, path) || !directoryStandalone(filepath.Dir(path)) || !separateUpdateRoot(path) || !watch(path, directoryreview.MaxReceipt) {
+			return fail("receipt_invalid")
+		}
+		receipt, err = readUpdateFile(path, directoryreview.MaxReceipt)
+		if err != nil {
+			return fail("receipt_invalid")
+		}
+		defer clear(receipt)
+		if sum := sha256.Sum256(receipt); hex.EncodeToString(sum[:]) != inputs[len(inputs)-1].hash {
+			return fail("inputs_changed")
+		}
+		receiptPath = path
+	}
 	if !watch(filepath.Join(root, ".env"), 64<<10) {
 		return fail("profile_invalid")
 	}
@@ -230,10 +253,24 @@ func (o directoryOptions) review(ctx context.Context) directoryreview.Report {
 		Registry: operator.Registry{StateDir: root, AuditKey: cfg.AuditKey},
 		Issuer:   settings.Issuer, ClientID: settings.ClientID, MaxAge: o.maxAge,
 	}
-	report := scope.Evaluate(ctx, payload, o.pin, time.Now().UTC())
+	now := time.Now().UTC()
+	if o.receipt != "" {
+		key, err := hex.DecodeString(o.receiptKey)
+		if err != nil || !directoryreview.VerifyReceipt(receipt, payload, cfg.EnterpriseSite, ed25519.PublicKey(key), now) {
+			return fail("receipt_invalid")
+		}
+	}
+	report := scope.Evaluate(ctx, payload, o.pin, now)
+	report.ReceiptVerified = o.receipt != ""
 	for _, item := range inputs {
 		resolved, err := snapshotPath(item.original, false)
 		if err != nil || resolved != item.path || !item.unchanged(ctx) {
+			return fail("inputs_changed")
+		}
+	}
+	if receiptPath != "" {
+		current, err := snapshotPath(o.receipt, false)
+		if err != nil || current != receiptPath || !directoryStandalone(filepath.Dir(current)) || !separateUpdateRoot(current) {
 			return fail("inputs_changed")
 		}
 	}

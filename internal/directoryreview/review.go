@@ -26,29 +26,30 @@ type Detail struct {
 }
 
 type Report struct {
-	Format        string     `json:"format"`
-	Status        string     `json:"status"`
-	Reason        string     `json:"reason,omitempty"`
-	CheckedAt     time.Time  `json:"checked_at"`
-	Source        string     `json:"source,omitempty"`
-	CapturedAt    *time.Time `json:"captured_at,omitempty"`
-	MaxAgeSeconds int64      `json:"max_age_seconds"`
-	DigestMatched bool       `json:"sha256_matched"`
-	Compared      bool       `json:"compared"`
-	Rows          int        `json:"rows"`
-	ActiveOIDC    int        `json:"active_oidc"`
-	InactiveOIDC  int        `json:"inactive_oidc"`
-	LocalOnly     int        `json:"local_accounts_out_of_scope"`
-	Unambiguous   int        `json:"mapped_active_oidc"`
-	Clear         int        `json:"enabled_not_expired"`
-	Disabled      int        `json:"disabled"`
-	Expired       int        `json:"expired"`
-	UnknownStatus int        `json:"unknown_status"`
-	DuplicateRows int        `json:"duplicate_rows"`
-	UnmatchedRows int        `json:"unmatched_rows"`
-	Missing       int        `json:"missing_active_oidc"`
-	Details       []Detail   `json:"-"`
-	until         time.Time
+	Format          string     `json:"format"`
+	Status          string     `json:"status"`
+	Reason          string     `json:"reason,omitempty"`
+	CheckedAt       time.Time  `json:"checked_at"`
+	Source          string     `json:"source,omitempty"`
+	CapturedAt      *time.Time `json:"captured_at,omitempty"`
+	MaxAgeSeconds   int64      `json:"max_age_seconds"`
+	DigestMatched   bool       `json:"sha256_matched"`
+	ReceiptVerified bool       `json:"receipt_verified,omitempty"`
+	Compared        bool       `json:"compared"`
+	Rows            int        `json:"rows"`
+	ActiveOIDC      int        `json:"active_oidc"`
+	InactiveOIDC    int        `json:"inactive_oidc"`
+	LocalOnly       int        `json:"local_accounts_out_of_scope"`
+	Unambiguous     int        `json:"mapped_active_oidc"`
+	Clear           int        `json:"enabled_not_expired"`
+	Disabled        int        `json:"disabled"`
+	Expired         int        `json:"expired"`
+	UnknownStatus   int        `json:"unknown_status"`
+	DuplicateRows   int        `json:"duplicate_rows"`
+	UnmatchedRows   int        `json:"unmatched_rows"`
+	Missing         int        `json:"missing_active_oidc"`
+	Details         []Detail   `json:"-"`
+	until           time.Time
 }
 
 func Unknown(now time.Time, maxAge time.Duration, reason string) Report {

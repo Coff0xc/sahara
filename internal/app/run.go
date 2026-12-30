@@ -319,7 +319,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara site-access-proof keygen|issue|verify [options]  (verify supports --sensor-https-receipt HEX)\n"+
 		"  sahara access-baseline keygen|capture|verify|inspect [options]  (see access-baseline --help)\n"+
 		"  sahara control-snapshot create|verify|restore [options]  (see control-snapshot --help)\n"+
-		"  sahara directory-review --state-dir ABS_DIR --input ABS.directory.json --sha256 HEX [--max-age 24h] [--json] [--local-details]\n"+
+		"  "+directoryUsage+"\n"+
 		"  sahara operator create [--site DIR | --state-dir DIR] --id ID --role ROLE --output NEW.token [--ttl 720h] [--password-stdin]\n"+
 		"  sahara operator rotate [--site DIR | --state-dir DIR] --id ID --revision N --output NEW.token [--ttl 720h] [--password-stdin]\n"+
 		"  sahara operator oidc-check --state-dir ABS_DIR [--oidc-file ABS.oidc.json]\n"+
