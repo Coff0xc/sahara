@@ -1670,8 +1670,10 @@
       "deliverable": "范围变更命令、修订比较与节点回执",
       "original_acceptance": "同一基准两项冲突变更同时提交时至多一项成功。过期回执、代次不符、审批内容变化、试用失败均不推广。断点重启不重复发布，回滚后未选节点差异 0。",
       "historical_status": "in_progress",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "lab_verified",
+      "current_evidence": [
+        "round5-individual-e12"
+      ]
     },
     {
       "id": "E13",
@@ -3974,6 +3976,30 @@
       },
       "result": "固定公开源码包2350个成员全部摘要验证和解包，实际Windows程序自检11项通过，实际浏览器12项通过、Node22/24各8项及真实工作流通过，完整checkout264指南2933链接和发布预览对应指南通过。解包后全目录91包：84通过、5无测试、2失败；1875顶层通过、75跳过、2失败。",
       "limitations": "一次暂停连接超时在同固定源码独立重复3轮通过；备份nil SIEM stream错误分类兼容性随后已修复5606d78并通过独立9项回归。当前候选尚未完成最终全目录复验。"
+    },
+    {
+      "id": "round5-individual-e12",
+      "source_commit": "309d40f5251d557dcf11e2696967ede6d30004aa",
+      "files": {
+        "internal/control/swarm.go": "fb0819387fdd8629d0f1b22b071b2b23ae50cdd7ec4dd8779ae279401d3a927f",
+        "internal/control/swarm_release.go": "a48240096e6ab047f4a0c0d1ec7ebf91968132be2eed2ad5be79d7ea516f04e4",
+        "internal/control/scenario_deployments.go": "274603a821f3e1e508790bcd7e68c6a2d6a1ab12584c7f1601b866f813044dca",
+        "internal/store/review_rules.go": "d6367ab2f69e0627aa432648597fff3598688ff29b09588266c6a6db7d74d9e0"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round5-20261230/gates/E12",
+      "raw_artifacts": {
+        "business-guard.log": "9c2f07d059e570aee83af0d40ecd0b5913b0d06e244f8da6c341726e803235d3",
+        "candidate-initial.log": "43f4fdbe37f412e8a4905cd6e5df0aa1e603f2e978c34429dfc3524e8b15f25f",
+        "candidate-real-expiry.log": "5c18f194b5658ce8e81f7913b0e7c3b2673549eaf0680e640b5bda05c6cad6a5",
+        "candidate-verified.log": "8888d1f2eb16cd7d941f75eabe9940a4edc1c6239efa8c811abf5b3bd6cf3894",
+        "independent_e12_test.go": "e41122ea96bda8c59ecfad75602c9397f9af86dc57846ddb070e01a3f1c4a296"
+      },
+      "commands": [
+        "固定清洁源码独立双节点批准、并发、真实30秒自然过期、实际本机listener停止、错代次、策略变更、中心Close/New重开DB、回退重放及正常业务守卫。"
+      ],
+      "result": "同基准两实际并发批准200/409，只推进一次；30秒未经改动回执自然过期后409，错代次与试用本机监听停止拒绝推广，审批摘要与画像/策略变化及撤销拒绝。实际中心重开原DB后试用重放仍revision3，回退重放仍revision4，4组持久发布与审计回执，未选节点配置字节差异0，正常业务对照通过。",
+      "limitations": "仅该原实验室门槛，本机隔离双节点。完整E12实际39.753秒、正常业务对照0.560秒，浏览器专项该次缺环境跳过；真实现场和跨主机故障以及E09正式前置项仍需独立验收。"
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
