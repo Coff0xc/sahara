@@ -88,11 +88,31 @@ func (f *updateFixture) build(t *testing.T) {
 	t.Helper()
 	root := siteSnapshotFolder(t)
 	updateWrite(t, filepath.Join(root, "go.mod"), []byte("module github.com/Coff0xc/sahara\n\ngo 1.24\n"))
-	src := filepath.Join(root, "cmd", "sahara")
-	if err := privatefile.MkdirAll(src); err != nil {
-		t.Fatal(err)
+	for _, command := range []string{"sahara", "sahara-guest", "sahara-hivm"} {
+		src := filepath.Join(root, "cmd", command)
+		if err := privatefile.MkdirAll(src); err != nil {
+			t.Fatal(err)
+		}
+		updateWrite(t, filepath.Join(src, "main.go"), []byte("package main\nfunc main(){panic(\"never run release fixtures\")}\n"))
 	}
-	updateWrite(t, filepath.Join(src, "main.go"), []byte("package main\nfunc main(){panic(\"never run release fixtures\")}\n"))
+	f.toolchain = runtime.Version()
+	build := func(command, system, arch, name string, asset updates.Artifact) {
+		t.Helper()
+		dst := filepath.Join(root, name)
+		cmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid=", "-o", dst, "./cmd/"+command)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off", "GOFLAGS=", "GOTOOLCHAIN=local", "GOPROXY=off", "GOOS="+system, "GOARCH="+arch)
+		configureSiteCommand(cmd)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("build %s %v %s", name, err, out)
+		}
+		program := updateRead(t, dst)
+		if err := updates.CheckAssetBuild(bytes.NewReader(program), f.toolchain, asset); err != nil {
+			t.Fatalf("checking %s: %v", name, err)
+		}
+		f.hashes[name] = updates.Digest(program)
+		updateWrite(t, filepath.Join(f.bundle, name), program)
+	}
 	for _, system := range []string{"windows", "darwin", "linux"} {
 		for _, arch := range []string{"amd64", "arm64"} {
 			target := system + "/" + arch
@@ -101,24 +121,14 @@ func (f *updateFixture) build(t *testing.T) {
 				name += ".exe"
 			}
 			f.programs[target] = name
-			dst := filepath.Join(root, name)
-			cmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid=", "-o", dst, "./cmd/sahara")
-			cmd.Dir = root
-			cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off", "GOFLAGS=", "GOTOOLCHAIN=local", "GOPROXY=off", "GOOS="+system, "GOARCH="+arch)
-			configureSiteCommand(cmd)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("build %s %v %s", target, err, out)
-			}
-			program := updateRead(t, dst)
-			f.toolchain = runtime.Version()
-			if err := updates.CheckBuild(bytes.NewReader(program), f.toolchain, target); err != nil {
-				t.Fatalf("checking %s: %v", target, err)
-			}
-			f.hashes[name] = updates.Digest(program)
-			updateWrite(t, filepath.Join(f.bundle, name), program)
+			build("sahara", system, arch, name, updates.Artifact{Target: target, Name: name})
 		}
 	}
-	for _, name := range []string{"sahara-hivm-linux-amd64", "sahara-guest-linux-amd64", "sahara.sbom.cdx.json", "sahara-source.tar.gz", "release-notes.md", "sahara-image-linux-amd64.tar"} {
+	for _, command := range []string{"sahara-guest", "sahara-hivm"} {
+		name := command + "-linux-amd64"
+		build(command, "linux", "amd64", name, updates.Artifact{Name: name})
+	}
+	for _, name := range []string{"sahara.sbom.cdx.json", "sahara-source.tar.gz", "release-notes.md", "sahara-image-linux-amd64.tar"} {
 		data := []byte("synthetic " + name)
 		f.hashes[name] = updates.Digest(data)
 		updateWrite(t, filepath.Join(f.bundle, name), data)
@@ -196,10 +206,34 @@ func (f *updateFixture) sign(t *testing.T, m updates.Manifest) {
 
 func TestOfflineUpdateCandidate(t *testing.T) {
 	if testing.Short() {
-		t.Skip("build six synthetic Go programs offline")
+		t.Skip("build native programs and isolation helpers offline")
 	}
 	f := newUpdateFixture(t)
 	f.build(t)
+	t.Run("reject internally consistent but unrelated helper artifacts at signing preparation", func(t *testing.T) {
+		const helper = "sahara-hivm-linux-amd64"
+		path := filepath.Join(f.bundle, helper)
+		original, digest := updateRead(t, path), f.hashes[helper]
+		t.Cleanup(func() {
+			updateWrite(t, path, original)
+			f.hashes[helper] = digest
+		})
+		for _, replacement := range []struct {
+			name string
+			data []byte
+		}{
+			{"matching checksums for ordinary text", []byte("synthetic non-executable helper")},
+			{"matching checksums for the other real helper", updateRead(t, filepath.Join(f.bundle, "sahara-guest-linux-amd64"))},
+			{"matching checksums for a foreign native program", updateRead(t, filepath.Join(f.bundle, f.programs["linux/arm64"]))},
+		} {
+			t.Run(replacement.name, func(t *testing.T) {
+				updateWrite(t, path, replacement.data)
+				f.hashes[helper] = updates.Digest(replacement.data)
+				f.inventory(t, "7.0.0")
+				f.run(t, "prepare", updates.ErrRelease, "--sequence", "9", "--expires", time.Now().Add(24*time.Hour).UTC().Format(time.RFC3339))
+			})
+		}
+	})
 	m := f.prepare(t, 9, "7.0.0")
 	f.run(t, "verify", nil)
 	t.Run("reject metadata, policy and binary tampering", func(t *testing.T) {

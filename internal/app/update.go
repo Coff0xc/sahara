@@ -251,7 +251,7 @@ func (o updateOptions) prepare(ctx context.Context, stdout io.Writer) error {
 		delete(extra, a.Name)
 	}
 	for name, digest := range extra {
-		if _, err := inspectProgram(ctx, filepath.Join(o.bundle, name), io.Discard, "", updates.Artifact{SHA256: digest}); err != nil {
+		if _, err := inspectProgram(ctx, filepath.Join(o.bundle, name), io.Discard, m.Toolchain, updates.Artifact{Name: name, SHA256: digest}); err != nil {
 			return err
 		}
 	}
@@ -320,8 +320,8 @@ func (c updateCandidate) program(ctx context.Context, path string, w io.Writer) 
 	return err
 }
 
-// A target is specified for the six native programs. For the other release
-// assets prepare still checks the entire SHA256SUMS inventory.
+// The six native programs have explicit targets. The two isolation helpers
+// have fixed release asset names. Other assets are verified by digest.
 func inspectProgram(ctx context.Context, path string, w io.Writer, toolchain string, a updates.Artifact) (int64, error) {
 	f, err := storage.OpenPrivate(path)
 	if err != nil {
@@ -339,7 +339,7 @@ func inspectProgram(ctx context.Context, path string, w io.Writer, toolchain str
 	if err != nil || hash != a.SHA256 {
 		return 0, updates.ErrRelease
 	}
-	if a.Target != "" && updates.CheckBuild(io.NewSectionReader(f, 0, info.Size()), toolchain, a.Target) != nil {
+	if updates.CheckAssetBuild(io.NewSectionReader(f, 0, info.Size()), toolchain, a) != nil {
 		return 0, updates.ErrRelease
 	}
 	after, err := f.Stat()

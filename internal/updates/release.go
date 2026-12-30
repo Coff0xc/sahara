@@ -22,6 +22,7 @@ const (
 var (
 	commitPattern = regexp.MustCompile("^[0-9a-f]{40}$")
 	targets       = []string{"linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64", "windows/arm64"}
+	helpers       = []string{"sahara-guest", "sahara-hivm"}
 )
 
 func programName(target string) string {
@@ -62,12 +63,12 @@ func inventory(raw, sums []byte, issued time.Time) (provenance, error) {
 	var p provenance
 	if !strictJSON(raw, &p) || p.Format != 1 || p.Source != Source || !commitPattern.MatchString(p.Tree) || !commitPattern.MatchString(p.Commit) ||
 		p.Built.IsZero() || p.Built.After(issued) || !strings.HasPrefix(p.Toolchain, "go1.") || len(p.Toolchain) > 32 ||
-		len(p.Programs) != len(targets) || len(p.Helpers) != 2 || p.Image.Target != "linux/amd64" || p.Image.Schema != p.Schema ||
+		len(p.Programs) != len(targets) || len(p.Helpers) != len(helpers) || p.Image.Target != "linux/amd64" || p.Image.Schema != p.Schema ||
 		p.Image.Archive != "sahara-image-linux-amd64.tar" || p.Image.SHA256 != p.SHA256["sahara-linux-amd64"] {
 		return provenance{}, ErrRelease
 	}
 	files := []string{"release-notes.md", "sahara-source.tar.gz", "sahara.sbom.cdx.json", p.Image.Archive}
-	for _, helper := range []string{"sahara-guest", "sahara-hivm"} {
+	for _, helper := range helpers {
 		if p.Helpers[helper] != helper+"-linux-amd64" {
 			return provenance{}, ErrRelease
 		}
@@ -143,9 +144,31 @@ func (m Manifest) CheckInventory(raw, sums []byte) error {
 // builds use -buildvcs=false. The version and control schema are attested by
 // the signed provenance, not inferred from strings in the program.
 func CheckBuild(r io.ReaderAt, toolchain, target string) error {
+	return checkCommandBuild(r, toolchain, target, "sahara")
+}
+
+// CheckAssetBuild checks the actual executable identity for both the native
+// programs and the independently packaged Linux isolation helpers. Other
+// release assets are checked by the complete signed checksum inventory.
+func CheckAssetBuild(r io.ReaderAt, toolchain string, artifact Artifact) error {
+	for _, helper := range helpers {
+		if artifact.Name == helper+"-linux-amd64" {
+			if artifact.Target != "" && artifact.Target != "linux/amd64" {
+				return ErrRelease
+			}
+			return checkCommandBuild(r, toolchain, "linux/amd64", helper)
+		}
+	}
+	if artifact.Target != "" {
+		return CheckBuild(r, toolchain, artifact.Target)
+	}
+	return nil
+}
+
+func checkCommandBuild(r io.ReaderAt, toolchain, target, command string) error {
 	info, err := buildinfo.Read(r)
 	const module = "github.com/Coff0xc/sahara"
-	if err != nil || info.GoVersion != toolchain || info.Path != module+"/cmd/sahara" || info.Main.Path != module || info.Main.Replace != nil {
+	if err != nil || info.GoVersion != toolchain || info.Path != module+"/cmd/"+command || info.Main.Path != module || info.Main.Replace != nil {
 		return ErrRelease
 	}
 	for _, dep := range info.Deps {
