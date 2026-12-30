@@ -107,6 +107,6 @@ code{font-size:.92em;overflow-wrap:anywhere}b{color:#125c54}td.note{white-space:
 <p>训练记录完成 {{.Fit.Training.Complete}} / {{.Fit.Training.Registered}}，校准记录完成 {{.Fit.Calibration.Complete}} / {{.Fit.Calibration.Registered}}。同一任务组有多个单位的组数为 {{.Register.Shared}}。</p>
 </section>
 <section><h2>离线复核</h2><p>算法 <code>{{.Register.Algorithm}}</code></p>
-<p>登记 <code>{{.Register.PlanSHA256}}</code></p><p>判断 <code>{{.PredictionsSHA256}}</code></p><p>真值 <code>{{.TruthSHA256}}</code></p>
+<p>登记 <code>{{.Register.PlanSHA256}}</code></p><p>判断 <code>{{.PredictionsSHA256}}</code></p><p>真值 <code>{{.TruthSHA256}}</code> {{if .TruthCommitmentMatched}}与提供的独立封存摘要一致{{else}}合成样例未提交独立封存摘要{{end}}</p>
 <p>摘要用于比对独立保存的材料。小样本和摘要仍可能关联到研究对象，请在批准范围内保管报告。</p></section>
 </main></body></html>`

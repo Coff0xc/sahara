@@ -322,8 +322,9 @@ func TestBehaviorIntervalConditions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, err := b.Score(raw, labels, p.PredictionsSHA256, func() ([]byte, error) { return behaviorJSON(t, truth), nil })
-		if err != nil || s.IntervalScope != scope || (s.CorrectYield.Wilson95 != nil) != (scope == "wilson95_conditional_declared_independent") || s.EfficacyVerified {
+		truthBytes := behaviorJSON(t, truth)
+		s, err := b.ScoreWithTruthPin(raw, labels, p.PredictionsSHA256, behaviorDigest(truthBytes), func() ([]byte, error) { return truthBytes, nil })
+		if err != nil || s.IntervalScope != scope || (s.CorrectYield.Wilson95 != nil) != (scope == "wilson95_conditional_declared_independent") || s.EfficacyVerified || !s.TruthCommitmentMatched {
 			t.Fatal("unjustified uncertainty claims")
 		}
 	}

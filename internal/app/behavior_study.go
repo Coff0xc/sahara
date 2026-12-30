@@ -21,11 +21,13 @@ synthetic fixtures. No raw events, user identification or automatic actions.
   register --plan FILE
   predict  --plan FILE --plan-sha256 HEX --data FILE --development FILE
   score    --plan FILE --plan-sha256 HEX --data FILE --development FILE
-           --predictions-sha256 HEX --truth FILE [--html NEW.behavior.html]
+           --predictions-sha256 HEX --truth FILE [--truth-sha256 HEX]
+           [--html NEW.behavior.html]
 
 Each FILE is an absolute, private path ending in .behavior.json. Use separate
 files. Keep test labels with an independent reviewer until predictions are
-frozen. Preserve the registration and prediction digests independently.
+frozen. Preserve registration, prediction and truth digests independently.
+The truth digest is required for non-fixture research input.
 Output is JSON. The prediction ledger contains pseudonymous study references.
 `
 
@@ -35,7 +37,7 @@ var (
 )
 
 func parseBehaviorOptions(args []string) (map[string]string, error) {
-	if len(args) == 0 || len(args) > 15 {
+	if len(args) == 0 || len(args) > 17 {
 		return nil, errBehaviorCommand
 	}
 	want := []string{"plan"}
@@ -55,7 +57,7 @@ func parseBehaviorOptions(args []string) (map[string]string, error) {
 	for i := 1; i < len(args); i++ {
 		k, v, inline := strings.Cut(args[i], "=")
 		name, prefixed := strings.CutPrefix(k, "--")
-		if !prefixed || (!slices.Contains(want, name) && !(args[0] == "score" && name == "html")) || m[name] != "" {
+		if !prefixed || (!slices.Contains(want, name) && !(args[0] == "score" && (name == "html" || name == "truth-sha256"))) || m[name] != "" {
 			return nil, errBehaviorCommand
 		}
 		if !inline {
@@ -230,7 +232,7 @@ func runBehaviorStudy(ctx context.Context, args []string, stdout io.Writer) erro
 		return output.Encode(result)
 	}
 	var folder backupFolder
-	score, err := experiment.Score(data, development, opts["predictions-sha256"], func() ([]byte, error) {
+	score, err := experiment.ScoreWithTruthPin(data, development, opts["predictions-sha256"], opts["truth-sha256"], func() ([]byte, error) {
 		// Preflight the report destination after the blind prediction check
 		// and before reading sealed truth that could not be reported there.
 		if path := opts["html"]; path != "" {

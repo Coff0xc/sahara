@@ -3,6 +3,8 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -59,7 +61,7 @@ func TestBehaviorExecutable(t *testing.T) {
 		s.SelectiveAccuracy.Numerator != 4 || s.SelectiveAccuracy.Denominator != 8 ||
 		s.CorrectYield.Numerator != 4 || s.CorrectYield.Denominator != 16 ||
 		s.SetCoverage.Numerator != 6 || s.SetCoverage.Denominator != 16 || s.MajorityYield.Numerator != 4 ||
-		s.MajorityYield.Denominator != 16 || s.Comparison.BothCorrect != 1 || s.EfficacyVerified || s.Register.Online ||
+		s.MajorityYield.Denominator != 16 || s.Comparison.BothCorrect != 1 || s.EfficacyVerified || s.TruthCommitmentMatched || s.Register.Online ||
 		s.Register.ExternallyVerified || s.CorrectYield.Wilson95 != nil {
 		t.Fatal("wrong score")
 	}
@@ -67,6 +69,32 @@ func TestBehaviorExecutable(t *testing.T) {
 	if err != nil || !bytes.Contains(page, []byte("合成样例")) || !bytes.Contains(page, []byte("实际效果未经独立校准验证")) ||
 		!bytes.Contains(page, []byte("25.0%")) || !bytes.Contains(page, []byte("50.0%")) {
 		t.Fatal("missing report")
+	}
+	truth, err := os.ReadFile(path("truth"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	truthDigest := sha256.Sum256(truth)
+	truthPin := hex.EncodeToString(truthDigest[:])
+	pinnedBase := append([]string{"score"}, common...)
+	pinnedBase = append(pinnedBase, "--predictions-sha256", p.PredictionsSHA256, "--truth-sha256", truthPin)
+	pinnedReport := filepath.Join(root, "pinned.behavior.html")
+	var verified study.BehaviorScore
+	run(true, &verified, append(append([]string{}, pinnedBase...), "--truth", path("truth"), "--html", pinnedReport)...)
+	if !verified.TruthCommitmentMatched || verified.TruthSHA256 != truthPin || verified.EfficacyVerified || verified.Register.Source != "fixture" || verified.CorrectYield.Numerator != s.CorrectYield.Numerator || verified.CorrectYield.Denominator != s.CorrectYield.Denominator {
+		t.Fatal("exact pinned synthetic fixture altered evidence or denominator")
+	}
+	if pinnedHTML, err := os.ReadFile(pinnedReport); err != nil || !bytes.Contains(pinnedHTML, []byte("与提供的独立封存摘要一致")) {
+		t.Fatal("pinned report omits actual verification status", err)
+	}
+	changed := path("changed-truth")
+	if err := privatefile.WriteExclusive(changed, append(bytes.Clone(truth), '\n')); err != nil {
+		t.Fatal(err)
+	}
+	voidReport := filepath.Join(root, "must-not-exist.behavior.html")
+	run(false, nil, append(append([]string{}, pinnedBase...), "--truth", changed, "--html", voidReport)...)
+	if _, err := os.Stat(voidReport); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("changed truth produced a report", err)
 	}
 	var fixture struct {
 		Roster []struct {

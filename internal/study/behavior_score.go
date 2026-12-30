@@ -25,29 +25,37 @@ type BehaviorComparison struct {
 }
 
 type BehaviorScore struct {
-	Format            string             `json:"format"`
-	Register          BehaviorRegister   `json:"registration"`
-	Fit               BehaviorFit        `json:"fit"`
-	PredictionsSHA256 string             `json:"predictions_sha256"`
-	TruthSHA256       string             `json:"truth_sha256"`
-	Counts            []BehaviorStratum  `json:"confusion"`
-	KnownComplete     int                `json:"known_complete"`
-	SetCoverage       Count              `json:"set_coverage_when_calibrated"`
-	DecisionCoverage  Count              `json:"singleton_coverage"`
-	SelectiveAccuracy Count              `json:"accuracy_on_singletons"`
-	CorrectYield      Count              `json:"correct_known_complete"`
-	MajorityYield     Count              `json:"majority_known_complete"`
-	Comparison        BehaviorComparison `json:"paired_yield"`
-	UnseenAssigned    Count              `json:"unseen_singleton_rate"`
-	IntervalScope     string             `json:"interval_scope"`
-	EfficacyVerified  bool               `json:"efficacy_verified"`
+	Format                 string             `json:"format"`
+	Register               BehaviorRegister   `json:"registration"`
+	Fit                    BehaviorFit        `json:"fit"`
+	PredictionsSHA256      string             `json:"predictions_sha256"`
+	TruthSHA256            string             `json:"truth_sha256"`
+	TruthCommitmentMatched bool               `json:"truth_commitment_matched"`
+	Counts                 []BehaviorStratum  `json:"confusion"`
+	KnownComplete          int                `json:"known_complete"`
+	SetCoverage            Count              `json:"set_coverage_when_calibrated"`
+	DecisionCoverage       Count              `json:"singleton_coverage"`
+	SelectiveAccuracy      Count              `json:"accuracy_on_singletons"`
+	CorrectYield           Count              `json:"correct_known_complete"`
+	MajorityYield          Count              `json:"majority_known_complete"`
+	Comparison             BehaviorComparison `json:"paired_yield"`
+	UnseenAssigned         Count              `json:"unseen_singleton_rate"`
+	IntervalScope          string             `json:"interval_scope"`
+	EfficacyVerified       bool               `json:"efficacy_verified"`
 }
 
-// Score always repeats fitting and prediction. The truth reader cannot
-// influence predictions, is not invoked on a mismatch, and must be kept by
-// the independent reviewer until the commitment has been recorded.
+// Score keeps the original unpinned synthetic fixture scoring entry point.
+// Research input requires the independent truth commitment via ScoreWithTruthPin.
 func (b *BehaviorExperiment) Score(data, development []byte, pin string, readTruth func() ([]byte, error)) (*BehaviorScore, error) {
-	if !behaviorPin(pin) {
+	return b.ScoreWithTruthPin(data, development, pin, "", readTruth)
+}
+
+// ScoreWithTruthPin always repeats fitting and prediction. Before opening the
+// test labels it verifies the recorded prediction commitment. It compares the
+// exact subsequently read truth bytes against the independently held digest
+// before interpreting labels or returning a report.
+func (b *BehaviorExperiment) ScoreWithTruthPin(data, development []byte, pin, truthPin string, readTruth func() ([]byte, error)) (*BehaviorScore, error) {
+	if !behaviorPin(pin) || (truthPin != "" && !behaviorPin(truthPin)) || (b.register.Source != "fixture" && truthPin == "") {
 		return nil, ErrBehaviorPin
 	}
 	p, rows, err := b.predict(data, development)
@@ -64,11 +72,15 @@ func (b *BehaviorExperiment) Score(data, development []byte, pin string, readTru
 	if err != nil {
 		return nil, err
 	}
+	digest := behaviorDigest(raw)
+	if truthPin != "" && digest != truthPin {
+		return nil, ErrBehaviorPin
+	}
 	truth, err := b.judgments(raw, "test", rows)
 	if err != nil {
 		return nil, err
 	}
-	report := &BehaviorScore{Format: "sahara-behavior-score-v1", Register: b.register, Fit: p.Fit, PredictionsSHA256: pin, TruthSHA256: behaviorDigest(raw)}
+	report := &BehaviorScore{Format: "sahara-behavior-score-v1", Register: b.register, Fit: p.Fit, PredictionsSHA256: pin, TruthSHA256: digest, TruthCommitmentMatched: truthPin != ""}
 	classes := slices.Clone(b.labels)
 	if b.register.Axis != "actor" {
 		classes = append(classes, "unseen")
