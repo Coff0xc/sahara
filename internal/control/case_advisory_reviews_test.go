@@ -2,6 +2,7 @@ package control
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -169,6 +170,136 @@ func TestCaseAdvisoryReevaluationPreservesHistoryAndRetraction(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCaseAdvisoryHistoryRejectsCorruptReviewReceipts(t *testing.T) {
+	f := newControlFixture(t)
+	ctx := t.Context()
+	node, ok, err := f.server.Registry.Authenticate(ctx, f.node)
+	if err != nil || !ok {
+		t.Fatalf("fixture node: %t %v", ok, err)
+	}
+	event := uuid.New()
+	observation := model.Observation{EventID: event, SensorID: node.ID + "-http", Transport: "http",
+		SessionKey: strings.Repeat("a", 64), PeerRef: strings.Repeat("b", 24), Target: "config",
+		Method: "GET", Respond: true}
+	observation.Evidence, err = evidence.Capture(node.EvidenceKey, "192.0.2.14", "http",
+		"synthetic-review-receipt-check", "", event, observation.SensorID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert := func(method, path, token string, input any, status int, target any) {
+		t.Helper()
+		response := f.request(t, method, path, token, input)
+		if response.Code != status {
+			t.Fatalf("%s: HTTP %d, expected %d: %s", method, response.Code, status, response.Body.String())
+		}
+		if status == 409 && !strings.Contains(response.Body.String(), `"code":"advisory_history_unverified"`) {
+			t.Fatalf("%s did not report evidence integrity conflict: %s", method, response.Body.String())
+		}
+		if target != nil {
+			if err := json.Unmarshal(response.Body.Bytes(), target); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	assert(http.MethodPost, "/internal/v1/interact", f.node, observation, 200, nil)
+	const base = "/api/v1/cases"
+	var record casework.Case
+	assert(http.MethodPost, base, f.admin, map[string]string{"event_id": event.String()}, 200, &record)
+	samples := base + "/" + record.ID + "/advisories"
+	fact := casework.InventoryFact{Product: "synthetic/approval", Version: "4.2", Behavior: "read_only"}
+	var initial struct {
+		Sample casework.AdvisoryGroup `json:"sample"`
+	}
+	assert(http.MethodPost, samples, f.admin, map[string]any{"event_id": event.String(),
+		"inventory": casework.AdvisoryInput{CatalogVersion: "exercise-1", Fact: fact}}, 200, &initial)
+	path := samples + "/" + initial.Sample.ID
+	input := casework.AdvisoryReviewInput{Operation: uuid.NewString(), Expected: new(0), Action: "reevaluate",
+		Catalog: &casework.AdvisoryCatalog{Source: "vendor", SourceRef: "synthetic-feed", Version: "exercise-2",
+			Published: time.Now().Add(-time.Hour), Advisories: []casework.Advisory{{
+				ID: "CVE-2099-4242", Product: fact.Product, Versions: []string{"4.2"}, Behavior: "read_only"}}}}
+	var valid casework.AdvisoryReview
+	assert(http.MethodPost, path+"/reviews", f.admin, input, 200, &valid)
+	assert(http.MethodGet, path+"/history", f.admin, nil, 200, nil)
+	mutate := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.server.Store.DB.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var original, fingerprint, round string
+	if err := f.server.Store.DB.QueryRowContext(ctx, `SELECT receipt,request_sha256,round_id
+ FROM investigation_case_advisory_reviews WHERE case_id=? AND sample_id=? AND operation_id=?`,
+		record.ID, initial.Sample.ID, input.Operation).Scan(&original, &fingerprint, &round); err != nil {
+		t.Fatal(err)
+	}
+	if verified, err := f.server.Store.VerifyAudit(ctx); err != nil || !verified {
+		t.Fatalf("initial audit: %t %v", verified, err)
+	}
+	// Simulate damage to a private, synthetic materialized receipt while
+	// retaining its independently authenticated audit record.
+	valid.Result.Classification = "unclassified"
+	damaged, err := json.Marshal(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const update = `UPDATE investigation_case_advisory_reviews SET receipt=? WHERE case_id=? AND sample_id=? AND operation_id=?`
+	mutate(update, string(damaged), record.ID, initial.Sample.ID, input.Operation)
+	assert(http.MethodGet, path+"/history", f.admin, nil, 409, nil)
+	assert(http.MethodPost, path+"/reviews", f.admin, input, 409, nil)
+	next := casework.AdvisoryReviewInput{Operation: uuid.NewString(), Expected: new(1), Action: "retract", Target: input.Operation, Reason: "analyst_correction"}
+	assert(http.MethodPost, path+"/reviews", f.admin, next, 409, nil)
+	mutate(update, original, record.ID, initial.Sample.ID, input.Operation)
+	assert(http.MethodGet, path+"/history", f.admin, nil, 200, nil)
+
+	mutate(`UPDATE investigation_case_advisory_reviews SET request_sha256=? WHERE case_id=? AND sample_id=? AND operation_id=?`,
+		strings.Repeat("1", 64), record.ID, initial.Sample.ID, input.Operation)
+	assert(http.MethodGet, path+"/history", f.admin, nil, 409, nil)
+	mutate(`UPDATE investigation_case_advisory_reviews SET request_sha256=? WHERE case_id=? AND sample_id=? AND operation_id=?`,
+		fingerprint, record.ID, initial.Sample.ID, input.Operation)
+	mutate(`UPDATE investigation_case_advisory_reviews SET round_id=? WHERE case_id=? AND sample_id=? AND operation_id=?`,
+		strings.Repeat("2", 64), record.ID, initial.Sample.ID, input.Operation)
+	assert(http.MethodGet, path+"/history", f.admin, nil, 409, nil)
+	mutate(`UPDATE investigation_case_advisory_reviews SET round_id=? WHERE case_id=? AND sample_id=? AND operation_id=?`,
+		round, record.ID, initial.Sample.ID, input.Operation)
+	mutate(`DELETE FROM investigation_case_advisory_reviews WHERE case_id=? AND sample_id=? AND operation_id=?`,
+		record.ID, initial.Sample.ID, input.Operation)
+	assert(http.MethodGet, path+"/history", f.admin, nil, 409, nil)
+	assert(http.MethodPost, path+"/reviews", f.admin, input, 409, nil)
+	mutate(`INSERT INTO investigation_case_advisory_reviews(case_id,sample_id,operation_id,revision,request_sha256,round_id,receipt)
+ VALUES(?,?,?,?,?,?,?)`, record.ID, initial.Sample.ID, input.Operation, 1, fingerprint, round, original)
+	assert(http.MethodPost, path+"/reviews", f.admin, input, 200, nil)
+	assert(http.MethodPost, path+"/reviews", f.admin, next, 200, nil)
+	// Load a legitimately authenticated historical receipt using its
+	// previous audit format, which recorded only the receipt digest.
+	if err := f.server.Store.Write(ctx, func(tx *sql.Tx) error {
+		var raw string
+		if err := tx.QueryRowContext(ctx, `SELECT detail FROM audit WHERE action='case_advisory_retract'
+ AND json_extract(detail,'$.operation_id')=? AND id=(SELECT MAX(id) FROM audit)`, next.Operation).Scan(&raw); err != nil {
+			return err
+		}
+		var detail map[string]any
+		decoder := json.NewDecoder(strings.NewReader(raw))
+		decoder.UseNumber()
+		if err := decoder.Decode(&detail); err != nil {
+			return err
+		}
+		delete(detail, "request_sha256")
+		delete(detail, "round_id")
+		if _, err := tx.ExecContext(ctx, "DELETE FROM audit WHERE id=(SELECT MAX(id) FROM audit)"); err != nil {
+			return err
+		}
+		return f.server.Store.Audit(ctx, tx, "case_advisory_retract", detail)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var history casework.AdvisoryHistory
+	assert(http.MethodGet, path+"/history", f.admin, nil, 200, &history)
+	if history.Revision != 2 || history.Current.Classification != "retracted" {
+		t.Fatalf("restored and reviewed history: %+v", history)
+	}
+	assert(http.MethodPost, path+"/reviews", f.admin, next, 200, nil)
 }
 
 func checkRetractionHistory(history casework.AdvisoryHistory, original casework.AdvisoryGroup, first, retracted casework.AdvisoryReview) error {

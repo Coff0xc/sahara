@@ -6,6 +6,7 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/casework"
+	"github.com/Coff0xc/sahara/internal/store"
 )
 
 func (value *Server) caseAdvisoryReviewRoutes(mux *http.ServeMux) {
@@ -14,21 +15,26 @@ func (value *Server) caseAdvisoryReviewRoutes(mux *http.ServeMux) {
 }
 
 func (value *Server) caseAdvisoryHistory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	id, sample := r.PathValue("id"), r.PathValue("sample")
 	if !casework.ValidID(id) || !casework.ValidSampleID(sample) {
 		api.Error(w, 422, "validation_failed")
 		return
 	}
 	history, err := value.Store.CaseAdvisoryHistory(r.Context(), id, sample)
+	if errors.Is(err, store.ErrAdvisoryHistoryIntegrity) {
+		api.Error(w, 409, "advisory_history_unverified")
+		return
+	}
 	if err != nil {
 		value.operationsError(w, err)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
 	api.JSON(w, 200, history)
 }
 
 func (value *Server) reviewCaseAdvisory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	var input casework.AdvisoryReviewInput
 	if !api.DecodeJSON(w, r, &input, api.MaxDocumentBody) {
 		return
@@ -39,6 +45,10 @@ func (value *Server) reviewCaseAdvisory(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	review, err := value.Store.ReviewCaseAdvisory(r.Context(), id, sample, input)
+	if errors.Is(err, store.ErrAdvisoryHistoryIntegrity) {
+		api.Error(w, 409, "advisory_history_unverified")
+		return
+	}
 	if errors.Is(err, casework.ErrAdvisoryInput) {
 		api.Error(w, 422, "validation_failed")
 		return
@@ -47,6 +57,5 @@ func (value *Server) reviewCaseAdvisory(w http.ResponseWriter, r *http.Request) 
 		value.operationsError(w, err)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
 	api.JSON(w, 200, review)
 }
