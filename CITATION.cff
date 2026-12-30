@@ -7,8 +7,8 @@ authors:
     website: https://github.com/Coff0xc
 repository-code: https://github.com/Coff0xc/sahara
 license: AGPL-3.0
-version: 3.0.1
-date-released: "2026-12-29"
+version: 3.1.0
+date-released: "2026-12-30"
 abstract: >-
   Stateful HTTP, SSH and AI-decoy honeypot with encrypted evidence,
   a scenario compiler, planted-credential correlation, and a hub-and-node

@@ -7,6 +7,36 @@ Version numbers are the `control.Version` string in `internal/control/server.go`
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-30
+
+**隔离业务演练与调查复核 / Isolated business exercises and investigation review · 控制库 schema 23**
+
+### 新增与改进
+
+- 533 个行业入口可办理合成业务。同类业务可共用规则。生产报工、分批点收、质检退回、物流签收等操作按实际数量和状态推进。只有同一工作区内已授权、已发布的直接上下游可以互查进度。
+- 在 HTTP 或 MCP 上续办共享工作区，使用 SQLite 或 PostgreSQL 保存业务和提交确认。节点恢复后可补送未确认的引用。优化列表、关联查询和历史回放，重试同一请求不会重复记账。
+- 管理员可以预览企业服务编排，核对容量和跨节点共享证据，再确认发布。受管模型可生成合成场景，经预览激活后按心跳分发。抽检、隔离和纠正记录按档位反馈，重放不重复计数。
+- 调查页区分实际交接与计划关联。审计页可在同一检查点筛选和翻页。加强了复核凭据、命名管理员权限、租户边界和区域恢复时的证据核验。
+- 源码包内的 `sahara-component` 和 `sahara-layout` 工具可将已获授权的静态 HTML 映射到预置模拟区块，在本机校对后导出。两项工具需从源码构建。
+
+### 升级注意事项
+
+- 从 3.0.1 升级时控制库仍为 schema 23。先备份并验证恢复路径，再核对共享账本和节点版本。若需降级，旧版无法读取新版自动发布回执，请先使用新版完成一次普通发布。
+
+### Added and changed
+
+- Run synthetic transactions across 533 industry entry points. Related activities can share rules. Production, partial receipt, inspection and shipment steps enforce quantities and state transitions. Linked progress is visible only for authorized, directly connected services published in the same workspace.
+- Resume shared workspaces over HTTP and MCP. SQLite and PostgreSQL store business changes and confirmation references together. Nodes can resend pending references after recovery. Indexed lists, linked queries and replay preserve idempotent retries.
+- Preview service placement, capacity and evidence of shared storage before publishing. Activate a managed model's synthetic scene and distribute it through node heartbeats. Review, hold and correction counts feed back in bands, excluding replays.
+- Distinguish observed handoffs from planned connections and page through filtered audit records at a fixed checkpoint. Strengthen checks on review receipts, named administrator permissions, tenant boundaries and regional recovery evidence.
+- Build `sahara-component` and `sahara-layout` from the source archive to map authorized static HTML to built-in simulation sections, review the result locally and export a layout or component.
+
+### Upgrade notes
+
+- Control schema 23 is unchanged from 3.0.1. Back up the site, verify recovery and check shared ledger and node versions before upgrading. Older programs cannot read the new automatic publication receipts. Complete a regular publication with the new version before downgrading.
+
+[Full comparison / 完整变更](https://github.com/Coff0xc/sahara/compare/v3.0.1...v3.1.0)
+
 ## [3.0.1] - 2026-12-29
 
 **维护版本 / Maintenance release · 控制库 schema 23**

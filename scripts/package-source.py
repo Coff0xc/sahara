@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 
 ROOT_FILES = (
     "Dockerfile", ".dockerignore", "compose.yaml", "go.mod", "go.sum", "README.md", "README_ZH.md",
-    "LICENSE", "NOTICE", "LEGAL.md", "SECURITY.md", "CHANGELOG.md",
+    "LICENSE", "NOTICE", "LEGAL.md", "SECURITY.md", "CHANGELOG.md", "CONTRIBUTING.md",
 )
 REQUIRED_ROOT_FILES = set(ROOT_FILES) | {"pkg/trialprotocol/protocol.go", "pkg/trialclient/client.go"}
 SOURCE_DIRS = ("cmd", "internal", "pkg", "third_party", "deploy", "scripts", "docs", ".github")
@@ -157,6 +157,31 @@ REVIEWED_MEDIA = SHOWCASE_FILES | {
     "docs/agent-pilot/SHA256SUMS", "docs/screenshots/case-en.png", "docs/screenshots/case-zh.png",
     "docs/screenshots/overview-zh.png", "docs/screenshots/receipt-en.png", "docs/screenshots/receipt-zh.png",
 }
+# These scripts and styles are embedded directly by Go, not linked by WebAssets pages.
+DIRECT_WEB_ASSETS = {
+    "internal/atomicview/page_layout.css", "internal/atomicview/page_layout.js",
+    "internal/atomicview/view.css", "internal/atomicview/view.js",
+    "internal/sensor/industry_environment.js",
+    "internal/sensor/industry_page.css", "internal/sensor/industry_page_tabler.css",
+    "internal/sensor/industry_page.js", "internal/sensor/industry_page_profile.js",
+    "internal/sensor/industry_page_board.js", "internal/sensor/industry_page_insights.js",
+    "internal/sensor/industry_page_requests.js",
+    "internal/sensor/simflow_page.css", "internal/sensor/simflow_page.js",
+}
+BUSINESS_VIEW_FILES = {
+    *DIRECT_WEB_ASSETS,
+    "internal/atomicview/components/factory-production-output.json",
+    "internal/sensor/industry_page.LICENSE", "internal/sensor/industry_page.md",
+    "internal/sensor/industry_page.html", "internal/sensor/simflow_page.html",
+    "cmd/sahara-component/README.zh-CN.md",
+    "cmd/sahara-component/mapping.html", "cmd/sahara-component/mapping.js", "cmd/sahara-component/mapping.css",
+    "cmd/sahara-component/preview.html", "cmd/sahara-component/preview.js", "cmd/sahara-component/preview.css",
+    "cmd/sahara-component/examples/ordinary.html", "cmd/sahara-component/examples/production-panel.html",
+    "cmd/sahara-component/examples/return-panel.html", "cmd/sahara-component/examples/room-card.json",
+    "cmd/sahara-layout/README.zh-CN.md", "cmd/sahara-layout/editor.html", "cmd/sahara-layout/editor.js",
+    "cmd/sahara-layout/examples/dispatch.html", "cmd/sahara-layout/examples/workbench.html",
+    "cmd/sahara-layout/examples/factory-production-output.page.json",
+}
 WEB_PAGES = {
     "internal/access/web/login.html": "/_access/",
     "internal/control/web/index.html": "/assets/",
@@ -166,7 +191,7 @@ WEB_PAGES = {
     "docs/status-template-v2/editor.html": None,  # standalone file
 }
 REQUIRED_RELEASE_FILES = PUBLIC_EXAMPLES | set(GO_TEST_FIXTURES) | set(STUDY_FILES) | set(WEB_PAGES) | ACCEPTANCE_FILES | {
-    *SHOWCASE_FILES, "docs/datasheet.md", "docs/datasheet.zh-CN.md",
+    *BUSINESS_VIEW_FILES, *SHOWCASE_FILES, "docs/datasheet.md", "docs/datasheet.zh-CN.md",
     "docs/production-acceptance.md", "docs/recovery-operations.md", "docs/cli.md", "docs/source-maintenance.md",
     "cmd/sahara-hivm/acceptance.md",
     "internal/app/wizardweb/install_browser.py",
@@ -419,7 +444,7 @@ def package(root: Path, output: Path, *, release: bool = False) -> dict:
     output.parent.mkdir(parents=True, exist_ok=True)
     archive_created = manifest_created = False
     hashes = {}
-    web_assets = set()
+    web_assets = set(DIRECT_WEB_ASSETS)
     try:
         with output.open("xb") as destination:
             archive_created = True

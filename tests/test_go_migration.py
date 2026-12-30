@@ -394,7 +394,7 @@ def test_python_schema2_data_credentials_evidence_audit_and_rollback(
         }
         assert overview["counters"] == old_overview["counters"] | expected_new
         assert overview["build"] == {
-            "version": "3.0.1",
+            "version": "3.1.0",
             "database_schema": GO_INTEGRATION_SCHEMA,
         }
         for field in ("states", "protocols", "timeline", "sensors"):

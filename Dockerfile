@@ -14,7 +14,7 @@ RUN mkdir -p /out/data     && touch /out/data/.keep     && CGO_ENABLED=0 GOOS=$T
 
 FROM ${SAHARA_BINARY_SOURCE} AS distribution
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
-ARG SAHARA_VERSION=3.0.1
+ARG SAHARA_VERSION=3.1.0
 ARG SAHARA_REVISION
 WORKDIR /
 LABEL org.opencontainers.image.version=$SAHARA_VERSION \
