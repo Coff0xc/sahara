@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        contract: [base, history, review-authority]
+        contract: [base, history, review-authority, cluster, process-api, mixed-processes, partitions, physical-ha]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -41,7 +41,7 @@ jobs:
           done
           dpkg-query -W -f='${db:Status-Status} ${Package} ${Version}\n' \
             postgresql-16 postgresql-client-16 | tee -a "$logs/runtime.txt"
-          for tool in initdb pg_ctl postgres psql; do
+          for tool in initdb pg_ctl postgres psql pg_basebackup; do
             exe="$pg_bin/$tool"
             test -x "$exe"
             test ! -L "$exe"
@@ -58,13 +58,34 @@ jobs:
             base) ;;
             history) args+=(--history) ;;
             review-authority) args+=(--review-authority) ;;
+            cluster) args+=(--cluster) ;;
+            process-api) args+=(--process-api) ;;
+            mixed-processes) args+=(--mixed-processes) ;;
+            partitions) args+=(--partitions) ;;
+            physical-ha) ;;
             *) exit 1 ;;
           esac
           status=0
-          python3 -B scripts/test_regional_postgres.py --bin "$pg_bin" --diagnostics "${args[@]}" \
-            2>&1 | tee "$logs/contract.log" || status=$?
+          if [[ "$REGIONAL_CONTRACT" == physical-ha ]]; then
+            mkdir -- "$logs/physical-diagnostics"
+            # Keep the NDJSON/stdout exact for the independent verifier.
+            # Process diagnostics and stderr are retained separately.
+            python3 -B scripts/test_regional_ha.py --bin "$pg_bin" --rounds 3 \
+              --diagnostics-dir "$logs/physical-diagnostics" 2> "$logs/physical-stderr.log" \
+              | tee "$logs/contract.log" || status=$?
+            cat "$logs/physical-stderr.log"
+            if [[ "$status" -eq 0 ]]; then
+              report_sha="$(sha256sum "$logs/contract.log" | cut -d ' ' -f 1)"
+              python3 -B scripts/verify_regional_ha.py "$logs/contract.log" \
+                --sha256 "$report_sha" --require-receipt-head \
+                2>&1 | tee "$logs/physical-verification.json" || status=$?
+            fi
+          else
+            python3 -B scripts/test_regional_postgres.py --bin "$pg_bin" --diagnostics "${args[@]}" \
+              2>&1 | tee "$logs/contract.log" || status=$?
+          fi
           printf 'exit=%s\n' "$status" | tee "$logs/contract-status.txt"
-          (cd "$logs" && sha256sum runtime.txt modules.log contract.log contract-status.txt > SHA256SUMS)
+          (cd "$logs" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           exit "$status"
       - uses: actions/upload-artifact@v7
         if: always()

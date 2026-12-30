@@ -65,29 +65,58 @@ def new_private_root(env):
     return local_directory(root)
 
 
+def diagnostic_bytes(path, password):
+    if path.is_symlink():
+        raise RuntimeError("unexpected PostgreSQL diagnostic file")
+    if not path.exists():
+        return None
+    if not path.is_file():
+        raise RuntimeError("unexpected PostgreSQL diagnostic file")
+    with path.open("rb") as source:
+        raw = source.read((8 << 20) + 1)
+    if len(raw) > 8 << 20:
+        raise RuntimeError("PostgreSQL diagnostic exceeds the retained log bound")
+    return raw.replace(password.encode("ascii"), b"[redacted]")
+
+
+def private_diagnostics_directory(path):
+    folder = local_directory(path)
+    if not WINDOWS and folder.stat().st_mode & 0o077:
+        raise ValueError("diagnostic directory must be private")
+    return folder
+
+
+def retain_server_diagnostics(root, destination, names, password, *, prefix=""):
+    """Retain only explicitly named diagnostic logs, outside the cluster."""
+    folder = private_diagnostics_directory(destination)
+    if folder.is_relative_to(root):
+        raise ValueError("diagnostics must be retained outside the private cluster directory")
+    for name in names:
+        if Path(name).name != name or Path(prefix + name).name != prefix + name:
+            raise ValueError("invalid diagnostic log name")
+        raw = diagnostic_bytes(root / name, password)
+        if raw is not None:
+            with (folder / (prefix + name)).open("xb") as output:
+                output.write(raw)
+
+
 def emit_server_diagnostics(root, password):
     """Keep the isolated postmaster's diagnostics with the test output."""
     for name in ("launcher.log", "server.log"):
-        path = root / name
-        if path.is_symlink():
-            raise RuntimeError("unexpected PostgreSQL diagnostic file")
-        if not path.exists():
+        raw = diagnostic_bytes(root / name, password)
+        if raw is None:
             continue
-        if not path.is_file():
-            raise RuntimeError("unexpected PostgreSQL diagnostic file")
-        with path.open("rb") as source:
-            raw = source.read((8 << 20) + 1)
-        if len(raw) > 8 << 20:
-            raise RuntimeError("PostgreSQL diagnostic exceeds the retained log bound")
         print(f"--- disposable PostgreSQL {name} ---", flush=True)
-        sys.stdout.buffer.write(raw.replace(password.encode("ascii"), b"[redacted]") + b"\n")
+        sys.stdout.buffer.write(raw + b"\n")
         sys.stdout.buffer.flush()
 
 
 @contextmanager
-def temporary_postgres(bin_dir, *, replication=False, report_logs=False):
+def temporary_postgres(bin_dir, *, replication=False, report_logs=False, diagnostics_dir=None):
     """Yield an environment only after this instance accepts a SCRAM login."""
     folder = local_directory(bin_dir)
+    if diagnostics_dir is not None:
+        diagnostics_dir = private_diagnostics_directory(diagnostics_dir)
     tools = {}
     for name in ("initdb", "pg_ctl", "postgres", "psql"):
         exe = folder / (name + ".exe" if WINDOWS else name)
@@ -165,6 +194,8 @@ def temporary_postgres(bin_dir, *, replication=False, report_logs=False):
             finally:
                 if report_logs:
                     emit_server_diagnostics(root, password)
+                if diagnostics_dir is not None:
+                    retain_server_diagnostics(root, diagnostics_dir, ("launcher.log", "server.log"), password, prefix="seed-")
             shutil.rmtree(root)
         except BaseException:
             reason = "cleanup incomplete" if stopped else "shutdown not confirmed"

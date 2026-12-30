@@ -12,11 +12,13 @@ import uuid
 
 if __package__:
     from .test_regional_postgres import (
-        HOST, ROOT, USER, WINDOWS, local_directory, new_private_root, temporary_postgres,
+        HOST, ROOT, USER, WINDOWS, local_directory, new_private_root, private_diagnostics_directory,
+        retain_server_diagnostics, temporary_postgres,
     )
 else:
     from test_regional_postgres import (
-        HOST, ROOT, USER, WINDOWS, local_directory, new_private_root, temporary_postgres,
+        HOST, ROOT, USER, WINDOWS, local_directory, new_private_root, private_diagnostics_directory,
+        retain_server_diagnostics, temporary_postgres,
     )
 
 
@@ -131,13 +133,19 @@ class Pair:
                                 cwd=ROOT / "internal" / "regional",
                                 input=json.dumps({"Cut": cut, "Witness": witness, "History": self.history}).encode(),
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+        # Retain the actual helper output for every phase, including the
+        # deliberately terminated control process. Private HISTORY witness
+        # bodies stay in the isolated comparison process.
+        out = result.stdout.replace(self.env["SAHARA_TEST_PG_PASSWORD"].encode(), b"[redacted]")
+        log = b"\n".join(line for line in out.splitlines() if not line.startswith(b"HISTORY "))
+        with (self.root / "helper-steps.log").open("ab") as output:
+            output.write(f"--- {label} {phase} exit={result.returncode} ---\n".encode("ascii"))
+            output.write(log + b"\n")
         if phase == "controller-exit":
             require(result.returncode == 43, "postcommit exit missing")
             return
         if result.returncode:
-            out = result.stdout.replace(self.env["SAHARA_TEST_PG_PASSWORD"].encode(), b"[redacted]")
-            (self.root / "helper-failure.log").write_bytes(
-                b"\n".join(line for line in out.splitlines() if not line.startswith(b"HISTORY ")))
+            (self.root / "helper-failure.log").write_bytes(log)
             raise RuntimeError("regional phase failed: " + phase)
         if phase == "seed":
             pins = [line[8:] for line in result.stdout.splitlines() if line.startswith(b"HISTORY ")]
@@ -206,22 +214,37 @@ class Pair:
                     replayed_lsn=[initial, replica, applied, returned_lsn],
                     history=self.history["Report"], cuts=[seed, outage, restored, taken, frozen, returned], passed=True)
 
-    def close(self, passed):
-        for label in reversed(list(self.live)):
-            self.stop(label)
+    def close(self, passed, diagnostics_dir=None):
         require(os.path.samestat(self.identity, local_directory(self.root).stat()), "lab directory changed")
-        if passed:
-            shutil.rmtree(self.root)
-        else:
-            print("Private diagnostic files retained at", self.root, file=sys.stderr)
+        failure = None
+        try:
+            for label in reversed(list(self.live)):
+                try:
+                    self.stop(label)
+                except BaseException as exc:
+                    if failure is None:
+                        failure = exc
+            require(os.path.samestat(self.identity, local_directory(self.root).stat()), "lab directory changed")
+            if diagnostics_dir is not None:
+                names = ("operations.log", "helper-steps.log", "helper-failure.log", *(label + ".log" for label in self.ports))
+                retain_server_diagnostics(self.root, diagnostics_dir, names, self.env["SAHARA_TEST_PG_PASSWORD"])
+            if failure is not None:
+                raise failure
+            if passed:
+                shutil.rmtree(self.root)
+        finally:
+            if self.root.exists():
+                print("Private diagnostic files retained at", self.root, file=sys.stderr)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--bin", type=Path, required=True)
     parser.add_argument("--rounds", type=int, choices=(1, 2, 3), default=3)
+    parser.add_argument("--diagnostics-dir", type=Path, help="existing private local directory for redacted process logs")
     args = parser.parse_args()
-    with temporary_postgres(args.bin, replication=True) as env:
+    diagnostics_dir = private_diagnostics_directory(args.diagnostics_dir) if args.diagnostics_dir else None
+    with temporary_postgres(args.bin, replication=True, diagnostics_dir=diagnostics_dir) as env:
         h = Pair(args.bin, env)
         ok = False
         try:
@@ -230,7 +253,7 @@ def main():
                 print(json.dumps(h.round(i), sort_keys=True), flush=True)
             ok = True
         finally:
-            h.close(ok)
+            h.close(ok, diagnostics_dir)
 
 
 if __name__ == "__main__":

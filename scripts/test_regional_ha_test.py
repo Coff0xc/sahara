@@ -162,6 +162,53 @@ class GateTest(unittest.TestCase):
         p.run = Mock()
         p.sql = Mock(return_value="t")
 
+    def test_cleanup_retains_only_redacted_diagnostics_even_after_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp).resolve()
+            root = parent / "temporary-cluster"
+            root.mkdir(mode=0o700)
+            diagnostics = parent / "diagnostics"
+            diagnostics.mkdir(mode=0o700)
+            (root / "operations.log").write_bytes(b"private-marker\nlocal operation\n")
+            (root / "r1a.log").write_bytes(b"server ready\n")
+            (root / "helper-steps.log").write_bytes(b"controller-exit exit=43\n")
+            (root / "private-database").write_bytes(b"must not be exported")
+            p = Pair.__new__(Pair)
+            p.root, p.identity = root, root.stat()
+            p.env = {"SAHARA_TEST_PG_PASSWORD": "private-marker"}
+            p.live = {"r1a": None, "r1b": None}
+            p.ports = {"r1a": "15432", "r1b": "15433"}
+
+            def stop(label):
+                if label == "r1b":
+                    raise RuntimeError("synthetic cleanup failure")
+                del p.live[label]
+
+            p.stop = Mock(side_effect=stop)
+            with redirect_stderr(io.StringIO()), self.assertRaisesRegex(RuntimeError, "cleanup failure"):
+                p.close(True, diagnostics)
+            self.assertEqual([call.args for call in p.stop.call_args_list], [("r1b",), ("r1a",)])
+            self.assertTrue(root.exists())
+            self.assertEqual({f.name for f in diagnostics.iterdir()}, {"operations.log", "r1a.log", "helper-steps.log"})
+            self.assertEqual((diagnostics / "operations.log").read_bytes(), b"[redacted]\nlocal operation\n")
+            self.assertIn(b"exit=43", (diagnostics / "helper-steps.log").read_bytes())
+
+    def test_successful_cleanup_keeps_logs_outside_disposable_cluster(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp).resolve()
+            root = parent / "temporary-cluster"
+            root.mkdir(mode=0o700)
+            diagnostics = parent / "diagnostics"
+            diagnostics.mkdir(mode=0o700)
+            (root / "operations.log").write_bytes(b"completed\n")
+            p = Pair.__new__(Pair)
+            p.root, p.identity = root, root.stat()
+            p.env = {"SAHARA_TEST_PG_PASSWORD": "private-marker"}
+            p.live, p.ports = {}, {}
+            p.close(True, diagnostics)
+            self.assertFalse(root.exists())
+            self.assertEqual((diagnostics / "operations.log").read_bytes(), b"completed\n")
+
     def refuse(self):
         with self.assertRaises(RuntimeError):
             self.p.promote("old", "candidate", {"head": 2}, "takeover")
