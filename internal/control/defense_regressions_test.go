@@ -2,13 +2,15 @@ package control
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/Coff0xc/sahara/internal/casework"
 	"github.com/Coff0xc/sahara/internal/defensereview"
-	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/google/uuid"
@@ -69,30 +71,21 @@ func TestDefenseRegressionsAPI(t *testing.T) {
 		t.Fatal("queue lookup", list)
 	}
 
-	// Supply a known, signed two-revision business fixture for the positive
-	// path without depending on a running scenario or external endpoint.
-	first := casework.BusinessProof{Site: "northwind", Asset: "asset-index", Generation: 1, Revision: 1, State: "approved",
-		InventorySHA256: strings.Repeat("a", 64), SourceEvent: strings.Repeat("b", 64), EffectiveMS: 1000, SnapshotMS: 1000, ReplyStatus: 200}
-	second := first
-	second.SourceEvent, second.PreviousRevision, second.Revision = strings.Repeat("c", 64), first.SourceEvent, 2
-	second.EffectiveMS, second.SnapshotMS, second.ReplyStatus = 2000, 2000, 403
-	session := uuid.NewString()
-	snap := casework.Snapshot{Case: c, Facts: []casework.Fact{
-		{ID: c.Anchor, Session: session, Protocol: "http", Sequence: 1, Received: 1000, Action: job.Open, ScenarioVersion: "artifact-search@1", Business: &first},
-		{ID: uuid.NewString(), Session: session, Protocol: "http", Sequence: 2, Received: 2000, Action: job.Submit, ScenarioVersion: "artifact-search@1", Business: &second, Decision: "validated_write_denied"},
-	}}
-	snap.Findings = casework.Evaluate(snap.Facts, nil, nil)
-	bundle, err := casework.Sign(snap, key)
+	// Exercise the normal management API using a case reconstructed from
+	// real retained business fixture observations and encrypted evidence.
+	c, deniedID := retainedRegressionCase(t, f)
+	bundle, err := f.server.Store.ExportCase(t.Context(), c.ID, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := defensereview.NewRegression(bundle, "", "access-control", uuid.NewString(), defensereview.Decision{
-		Actor: "operator:test-analyst", Role: operator.Analyst, Action: "create", At: 1}, key)
-	if err != nil || r.Status != "pending" {
-		t.Fatal(err, r.Status, r.Reasons)
+	snap := bundle.Snapshot
+	if len(snap.Facts) != 2 || snap.Facts[0].ID != c.Anchor || snap.Facts[1].ID != deniedID || len(snap.Gaps) != 0 {
+		t.Fatal("retained source fixture", snap.Facts, snap.Gaps)
 	}
-	if err = f.server.saveRegression(t.Context(), &regressionArchive{bundle, r}); err != nil {
-		t.Fatal(err)
+	var r defensereview.Regression
+	request("POST", path, analyst, map[string]string{"case_id": c.ID, "candidate": "access-control"}, 200, &r)
+	if r.Status != "pending" || r.CaseSHA != bundle.Digest || r.CheckSignature(pub) != nil {
+		t.Fatal("actual created case regression", r.Status, r.Reasons)
 	}
 	denial, err := defensereview.NewRegression(bundle, snap.Facts[1].ID, "access-control", uuid.NewString(), r.Events[0], key)
 	if err != nil || denial.Controls == nil || len(denial.Controls.Operations) != 2 || denial.Controls.Operations[0].Evidence != c.Anchor ||
@@ -146,11 +139,11 @@ func TestDefenseRegressionsAPI(t *testing.T) {
 	expected := []map[string]string{{"id": r.ID, "input_sha256": r.InputSHA}}
 	var check struct {
 		Pass  bool
-		Items []defensereview.BuildCheck
+		Items []liveRegressionBuildCheck
 	}
 	request("POST", path+"/check", auditor, map[string]any{"entries": expected}, 403, nil)
 	request("POST", path+"/check", analyst, map[string]any{"entries": expected}, 200, &check)
-	if !check.Pass || len(check.Items) != 1 || check.Items[0].Actual != r.Details[0].SHA {
+	if !check.Pass || len(check.Items) != 1 || check.Items[0].Actual != r.Details[0].SHA || check.Items[0].ArchiveStatus != "unchanged" || check.Items[0].CurrentSource != "matched" {
 		t.Fatal("build did not reproduce", check)
 	}
 	expected[0]["expected_sha256"] = strings.Repeat("e", 64)
@@ -162,6 +155,65 @@ func TestDefenseRegressionsAPI(t *testing.T) {
 	request("POST", path+"/check", analyst, map[string]any{"entries": expected}, 200, &check)
 	if !check.Pass || check.Items[0].Expected != r.Details[0].SHA {
 		t.Fatal("pinned outcome not checked", check)
+	}
+	// The final transaction must still see the precise archive that was
+	// verified before it began, even when its revision number is unchanged.
+	var verifiedRecord string
+	if err := f.server.Store.DB.QueryRow("SELECT record FROM defense_regressions WHERE id=?", r.ID).Scan(&verifiedRecord); err != nil {
+		t.Fatal(err)
+	}
+	required, edges := regressionEvidenceReferences(regressionArchive{bundle, r})
+	verifiedArchive := regressionCheckedArchive{caseID: r.CaseID, revision: r.Revision, recordSHA: sha256.Sum256([]byte(verifiedRecord)), snapshot: bundle.Snapshot, required: required, edges: edges}
+	rollback := errors.New("rollback isolated record replacement fixture")
+	if err := f.server.Store.Write(t.Context(), func(tx *sql.Tx) error {
+		if _, err := tx.Exec("UPDATE defense_regressions SET record=record||' ' WHERE id=?", r.ID); err != nil {
+			return err
+		}
+		current := liveRegressionBuildCheck{BuildCheck: defensereview.BuildCheck{ID: r.ID, Status: "unchanged"}, ArchiveStatus: "unchanged"}
+		if err := f.server.verifyRegressionCurrent(t.Context(), tx, verifiedArchive, &current); err != nil {
+			return err
+		}
+		if current.Status != "invalid" || current.CurrentSource != "invalid" || current.ArchiveStatus != "unchanged" {
+			t.Fatal("same-revision archive replacement accepted", current)
+		}
+		return rollback
+	}); !errors.Is(err, rollback) {
+		t.Fatal("isolated replacement transaction", err)
+	}
+	// A locally damaged evidence projection may lose a source without
+	// changing the case revision. The frozen archive remains independently
+	// reproducible, but the current workflow cannot confirm that source.
+	var sealed, decision string
+	db := f.server.Store.DB
+	if err := db.QueryRow("SELECT sealed FROM event_evidence WHERE event_id=?", deniedID).Scan(&sealed); err != nil || sealed == "" {
+		t.Fatal("missing original fixture evidence", err)
+	}
+	if _, err := db.Exec("UPDATE event_evidence SET sealed='' WHERE event_id=?", deniedID); err != nil {
+		t.Fatal(err)
+	}
+	request("POST", path+"/check", analyst, map[string]any{"entries": expected}, 200, &check)
+	if check.Pass || check.Items[0].Status != "insufficient" || check.Items[0].ArchiveStatus != "unchanged" || check.Items[0].CurrentSource != "unavailable" {
+		t.Fatal("missing live evidence was accepted", check)
+	}
+	if _, err := db.Exec("UPDATE event_evidence SET sealed=? WHERE event_id=?", sealed, deniedID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow("SELECT decision FROM event_risk WHERE event_id=?", deniedID).Scan(&decision); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE event_risk SET decision=json_set(decision,'$.reason','service_unavailable') WHERE event_id=?", deniedID); err != nil {
+		t.Fatal(err)
+	}
+	request("POST", path+"/check", analyst, map[string]any{"entries": expected}, 200, &check)
+	if check.Pass || check.Items[0].Status != "outdated" || check.Items[0].ArchiveStatus != "unchanged" || check.Items[0].CurrentSource != "changed" {
+		t.Fatal("changed live fact was accepted", check)
+	}
+	if _, err := db.Exec("UPDATE event_risk SET decision=? WHERE event_id=?", decision, deniedID); err != nil {
+		t.Fatal(err)
+	}
+	request("POST", path+"/check", analyst, map[string]any{"entries": expected}, 200, &check)
+	if !check.Pass || check.Items[0].CurrentSource != "matched" {
+		t.Fatal("restored authentic source did not match", check)
 	}
 	setSource := func(revision int) {
 		t.Helper()
@@ -189,6 +241,19 @@ func TestDefenseRegressionsAPI(t *testing.T) {
 	request("GET", detail, approver, nil, 200, &restored)
 	if restored.Status != "reviewed" || restored.Verdict != "pass" || restored.Verify(t.Context(), frozen, pub) != nil {
 		t.Fatal("verification failed")
+	}
+	// The actual automatic retention transaction removes the aged business
+	// observations without rewriting the case header or archive. Verify
+	// the archive independently and reject the current source afterward.
+	if removed, err := f.server.Store.Prune(t.Context(), 7); err != nil || removed != 2 {
+		t.Fatal("actual retained-source deletion", removed, err)
+	}
+	request("POST", path+"/check", analyst, map[string]any{"entries": expected[:1]}, 200, &check)
+	if check.Pass || check.Items[0].Status != "insufficient" || check.Items[0].ArchiveStatus != "unchanged" || check.Items[0].CurrentSource != "unavailable" {
+		t.Fatal("retired source was accepted online", check)
+	}
+	if offline, err := restored.CheckBuild(t.Context(), frozen, pub); err != nil || offline.Status != "unchanged" {
+		t.Fatal("legitimate frozen archive lost offline reproducibility", offline.Status, err)
 	}
 	if valid, err := f.server.Store.VerifyAudit(t.Context()); err != nil || !valid {
 		t.Fatal("invalid audit", err)
