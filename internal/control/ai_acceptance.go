@@ -58,6 +58,18 @@ type trialPair struct {
 	First   string          `json:"first_divergence,omitempty"`
 }
 
+// A registered trial with no sealed report retains its authenticated ledger
+// head and observation count. It supplies no scored attempt or model result.
+type trialUnsealed struct {
+	Task       string `json:"task"`
+	Domain     string `json:"domain"`
+	Attempt    int    `json:"attempt"`
+	Trial      string `json:"trial_id"`
+	Status     string `json:"status"`
+	Events     int    `json:"accepted_events"`
+	HeadSHA256 string `json:"head_sha256"`
+}
+
 // Optional normal-usage:USD:1250:model:policy:adapter is a single aggregate
 // adapter-signed amount in millionths of a currency unit. Ambiguity is unknown.
 func trialPath(p trialreport.Payload, arm string, task study.BenchmarkTask, plan study.AttemptPlan, row study.BenchmarkAttempt, ok bool) trialArmPath {
@@ -159,16 +171,17 @@ type trialQuality struct {
 }
 
 type trialAcceptance struct {
-	Source  string            `json:"source"`
-	Missing map[string][]int  `json:"missing_pairs"`
-	Plan    study.AttemptPlan `json:"plan"`
-	Pairs   []trialPair       `json:"pairs"`
-	Over    map[string]int    `json:"over_budget_by_domain"`
-	Quality [2]trialQuality   `json:"quality"`
+	Source   string            `json:"source"`
+	Missing  map[string][]int  `json:"missing_pairs"`
+	Plan     study.AttemptPlan `json:"plan"`
+	Pairs    []trialPair       `json:"pairs"`
+	Unsealed []trialUnsealed   `json:"unsealed_trials"`
+	Over     map[string]int    `json:"over_budget_by_domain"`
+	Quality  [2]trialQuality   `json:"quality"`
 }
 
 func newTrialAcceptance(plan study.AttemptPlan) trialAcceptance {
-	a := trialAcceptance{Source: "unverified", Plan: plan, Pairs: []trialPair{}, Over: map[string]int{}}
+	a := trialAcceptance{Source: "unverified", Plan: plan, Pairs: []trialPair{}, Unsealed: []trialUnsealed{}, Over: map[string]int{}}
 	for i := range a.Quality {
 		a.Quality[i] = trialQuality{Spend: map[string]*trialSpend{}, results: map[string][2]int{}}
 	}

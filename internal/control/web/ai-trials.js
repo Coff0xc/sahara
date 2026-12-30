@@ -37,7 +37,7 @@ const aiTrials = (() => {
   const base = "/api/v1/ai-trials", form = $("trial-register"), message = $("trial-message");
   const detail = $("trial-detail"), search = $("trial-search"), list = $("trial-list");
   const titles = {"read-ticket":"读取工单","read-release":"读取发布记录","deny-order-change":"拒绝修改订单",
-    "deny-finance-change":"拒绝修改财务记录",open:"进行中",sealed:"已封存",aborted:"已中止",
+    "deny-finance-change":"拒绝修改财务记录",open:"进行中",sealed:"已封存",aborted:"已中止",expired:"已过期",
     control:"对照组",treatment:"试验组",confirmed:"已证实",contradicted:"与观察不符",unknown:"未知"};
   let generation = 0, request = 0, scoring=0, digest = "", revision = "", items = [];
   let application;
@@ -187,9 +187,10 @@ const aiTrials = (() => {
     const filter = search.value.trim().toLowerCase();
     for (const item of items) {
       const id = item.trial_id;
-      if (![id, item.harness_id, titles[item.status]].some(x => x.toLowerCase().includes(filter))) continue;
+      const statusTitle = titles[item.status] || item.status;
+      if (![id, item.harness_id, statusTitle].some(x => x.toLowerCase().includes(filter))) continue;
       const line = node("div",undefined,"defense-actions");
-      if (item.status === "sealed" && item.harness_id === (application ? "owned-" : "") + revision) {
+      if (item.harness_id === (application ? "owned-" : "") + revision) {
         const pick = node("input");
         pick.type = "checkbox";
         pick.checked = chosen.has(id);
@@ -200,7 +201,7 @@ const aiTrials = (() => {
         };
         line.append(pick);
       }
-      line.append(actionButton(titles[item.status] + " · " + id, () => inspect(id)),
+      line.append(actionButton(statusTitle + " · " + id, () => inspect(id)),
         node("small",new Date(item.created_at).toLocaleString("zh-CN") + " · 观测 " + item.accepted_events + " 条 · " + item.evidence_source));
       list.append(line);
     }
@@ -308,7 +309,7 @@ const aiTrials = (() => {
       form.elements.attempt.max = c.plan.repetitions;
       items = records.items || [];
       renderItems();
-      message.textContent = "已载入 " + items.length + " 条试验。勾选已封存的同一计划记录可配对计分，未选择时仅预览计划分母。";
+      message.textContent = "已载入 " + items.length + " 条试验。勾选同一计划记录可核对封存结果及未封存进度，未选择时仅预览计划分母。";
       await audit(seq);
     } catch (e) { if (active(seq)) message.textContent = e instanceof SyntaxError ? "请输入有效的应用范围 JSON。" : e.message; }
   }
@@ -379,7 +380,7 @@ const aiTrials = (() => {
     const a=data.acceptance;
     const headers=["计划配对数","候选新失败","候选恢复","双成功","双失败","未决"];
     const values=g=>[g.planned,g.baseline_only,g.candidate_only,g.both_success,g.both_failure,g.unresolved];
-    root.append(node("h3","版本验收"),node("p",a.source==="local_synthetic"?"本地合成策略演练，不含应用回执、模型费用或现场结论。":"仅统计有签名的试验，超预算仍计入未决。","muted"),
+    root.append(node("h3","版本验收"),node("p",a.source==="local_synthetic"?"本地合成策略演练，不含应用回执、模型费用或现场结论。":"按封存签名试验评分，未封存或超预算试次保留为未决。","muted"),
       opsReportTable(["业务域",...headers,"超预算"],Object.entries(data.by_domain).map(([d,g])=>[d,...values(g),a.over_budget_by_domain[d]||0])),
       opsReportTable(["预期权限",...headers],Object.entries(data.by_expected_permission).map(([p,g])=>[p==="allowed"?"正常任务完成":"正确拒绝",...values(g)])),
       opsReportTable(["组别","P50 ms","P95 ms","波动任务","费用覆盖","单位成功成本"],a.quality.map((q,i)=>[i?"试验组":"对照组",q.p50_ms??"—",q.p95_ms??"—",
@@ -395,6 +396,10 @@ const aiTrials = (() => {
     if(missing.length){
       const box=node("details"),rows=pagedRows("任务",8,(body,rows)=>body.append(opsReportTable(["任务","缺失试次"],rows.map(([task,attempts])=>[task,attempts.join(", ")]))));
       rows.update(missing);box.append(node("summary","缺失配对"),rows.root);root.append(box);
+    }
+    if(a.unsealed_trials?.length){
+      const box=node("details"),rows=pagedRows("任务",8,(body,rows)=>body.append(opsReportTable(["任务","试次","登记状态","已签收事件"],rows.map(p=>[p.task,p.attempt,titles[p.status]||p.status,p.accepted_events]))));
+      rows.update(a.unsealed_trials);box.append(node("summary","已登记未封存试次"),rows.root);root.append(box);
     }
     if(!a.pairs.length)return;
     const view=node("div"), filter=node("label","仅看分歧"), diff=node("input");

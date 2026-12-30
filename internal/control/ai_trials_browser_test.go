@@ -81,6 +81,16 @@ with sync_playwright() as p:
     assert data["capability_token"] and data["trial_id"]
     page.locator("#trial-list button").click()
     expect(page.locator("#trial-detail")).to_contain_text(data["trial_id"])
+    pick=page.locator("#trial-list input[type=checkbox]")
+    expect(pick).to_have_count(1)
+    pick.check()
+    page.locator("#trial-score").click()
+    pending=page.locator("#trial-scores")
+    expect(pending).to_contain_text("未解决 200")
+    pending.get_by_text("已登记未封存试次",exact=True).click()
+    expect(pending.get_by_text("登记状态",exact=True)).to_be_visible()
+    expect(pending.get_by_text("进行中",exact=True)).to_be_visible()
+    pick.uncheck()
     expect(page.locator("#trial-audit")).to_contain_text("今日调用")
     reconciliation=page.locator("#trial-audit table").first
     expect(reconciliation.locator("tbody tr").first.locator("td").nth(0)).to_have_text("2")

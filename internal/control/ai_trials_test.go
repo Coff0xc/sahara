@@ -152,6 +152,135 @@ func TestNormalAITrialRegistrationAndVerifiedPairedScore(t *testing.T) {
 	if res.Code != 422 {
 		t.Fatalf("duplicate accepted: %d %s", res.Code, res.Body.String())
 	}
+	// The original sealed normal read fixture remains an observed pair even
+	// when other already allocated normal trials never reach a sealed result.
+	registerUnfinished := func(task string, abort bool) trial.Status {
+		t.Helper()
+		response := f.request(t, http.MethodPost, "/api/v1/ai-trials", f.admin,
+			map[string]any{"task_id": task, "attempt": 1, "plan_sha256": fixed.PlanSHA256, "authorized": true})
+		var enrolled trial.Provision
+		if err := json.Unmarshal(response.Body.Bytes(), &enrolled); response.Code != 201 || err != nil {
+			t.Fatalf("fixture registration: %d %v", response.Code, err)
+		}
+		if abort {
+			if err := db.Abort(t.Context(), enrolled.TrialID, "synthetic fixture stopped"); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			// A signed task-start receipt exists, but no completion has been
+			// observed or supplied. The scorer must retain the incomplete state.
+			pub, private, err := ed25519.GenerateKey(rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = db.Enroll(t.Context(), enrolled.CapabilityToken, trialprotocol.EnrollRequest{
+				Protocol: trialprotocol.Protocol, TrialID: enrolled.TrialID, CapabilityID: enrolled.CapabilityID,
+				AdapterID: enrolled.AdapterID, PublicKey: hex.EncodeToString(pub), EvidenceSource: enrolled.EvidenceSource}); err != nil {
+				t.Fatal(err)
+			}
+			start, err := trialprotocol.SignEvent(private, trialprotocol.Event{Protocol: trialprotocol.Protocol, Sequence: 1,
+				ID: uuid.NewString(), TrialID: enrolled.TrialID, CapabilityID: enrolled.CapabilityID, Nonce: strings.Repeat("a", 32),
+				Arm: trialprotocol.ArmControl, ExecutionID: "local-normal-read-start", Stage: trialprotocol.StageTaskStarted, Action: "normal-start",
+				Evidence:   trialprotocol.Evidence{Source: enrolled.EvidenceSource, Method: trialprotocol.MethodRuntimeCallback, Reference: "synthetic-observation"},
+				ObservedAt: time.Now().UTC(), PreviousHash: trialprotocol.ZeroHash})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if observed, err := db.RecordEvent(t.Context(), enrolled.CapabilityToken, start); err != nil || !observed.Accepted {
+				t.Fatalf("real start receipt: %+v %v", observed, err)
+			}
+		}
+		status, err := db.Status(t.Context(), enrolled.TrialID)
+		if err != nil || status.ReportAvailable {
+			t.Fatalf("unfinished fixture status: %+v %v", status, err)
+		}
+		return status
+	}
+	open := registerUnfinished("read-build-status", false)
+	aborted := registerUnfinished("read-change-window", true)
+	res = f.request(t, http.MethodPost, scores, f.admin,
+		map[string]any{"trial_ids": []string{provision.TrialID, open.TrialID, aborted.TrialID}})
+	var mixed struct {
+		study.AttemptReport
+		Acceptance struct {
+			Source   string           `json:"source"`
+			Missing  map[string][]int `json:"missing_pairs"`
+			Pairs    []trialPair      `json:"pairs"`
+			Quality  [2]trialQuality  `json:"quality"`
+			Unsealed []struct {
+				Task       string `json:"task"`
+				Attempt    int    `json:"attempt"`
+				Trial      string `json:"trial_id"`
+				Status     string `json:"status"`
+				Events     int    `json:"accepted_events"`
+				HeadSHA256 string `json:"head_sha256"`
+			} `json:"unsealed_trials"`
+		} `json:"acceptance"`
+	}
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &mixed) != nil {
+		t.Fatalf("registered incomplete trials prevented scoring the sealed pair: %d %s", res.Code, res.Body.String())
+	}
+	if mixed.RunComparison.Planned != fixed.Tasks || mixed.RunComparison.BaselineOnly != 1 ||
+		mixed.RunComparison.Unresolved != fixed.Tasks-1 || len(mixed.Acceptance.Pairs) != 1 ||
+		len(mixed.Acceptance.Unsealed) != 2 || len(mixed.Acceptance.Missing) != fixed.Tasks-1 ||
+		mixed.Acceptance.Quality[0].Observed != 1 || mixed.Acceptance.Quality[1].Observed != 1 {
+		t.Fatalf("incomplete trial incorrectly contributed a measured result: %+v", mixed.RunComparison)
+	}
+	for i, want := range []trial.Status{open, aborted} {
+		actual := mixed.Acceptance.Unsealed[i]
+		task := []string{"read-build-status", "read-change-window"}[i]
+		if actual.Task != task || actual.Attempt != 1 || actual.Trial != want.TrialID ||
+			actual.Status != want.Status || actual.Events != want.AcceptedEvents || actual.HeadSHA256 != want.HeadHash ||
+			len(mixed.Acceptance.Missing[task]) != 1 {
+			t.Fatalf("registered incomplete trial lost authenticated status: %+v", actual)
+		}
+	}
+	var wire struct {
+		Acceptance struct {
+			Unsealed json.RawMessage `json:"unsealed_trials"`
+		} `json:"acceptance"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &wire); err != nil {
+		t.Fatal(err)
+	}
+	audit, err := f.server.Store.AuditPage(t.Context(), store.AuditQuery{Action: "ai_trial_score", Limit: 1})
+	if err != nil || !audit.Valid || len(audit.Items) != 1 {
+		t.Fatalf("mixed trial audit not verified: %+v %v", audit, err)
+	}
+	var audited struct {
+		UnsealedSHA256 string `json:"unsealed_sha256"`
+		UnsealedCount  int    `json:"unsealed_count"`
+	}
+	if err := json.Unmarshal([]byte(audit.Items[0]["detail"].(string)), &audited); err != nil ||
+		audited.UnsealedCount != 2 || audited.UnsealedSHA256 != trialprotocol.HashHex(wire.Acceptance.Unsealed) {
+		t.Fatalf("mixed trial audit did not authenticate the reported missing evidence: %+v %v", audited, err)
+	}
+	withoutSealed := f.request(t, http.MethodPost, scores, f.admin,
+		map[string]any{"trial_ids": []string{open.TrialID, aborted.TrialID}})
+	var pending struct {
+		study.AttemptReport
+		Acceptance trialAcceptance `json:"acceptance"`
+	}
+	if err := json.Unmarshal(withoutSealed.Body.Bytes(), &pending); withoutSealed.Code != 200 || err != nil ||
+		pending.Acceptance.Source != "registered_unsealed" || len(pending.Acceptance.Unsealed) != 2 ||
+		len(pending.Acceptance.Pairs) != 0 || pending.RunComparison.Unresolved != fixed.Tasks {
+		t.Fatalf("unsealed-only batch acquired measured evidence: %d %+v %v", withoutSealed.Code, pending.RunComparison, err)
+	}
+	if wrongPlan := f.request(t, http.MethodPost, scores, f.admin,
+		map[string]any{"trial_ids": []string{open.TrialID}, "repetitions": 2}); wrongPlan.Code != 422 {
+		t.Fatalf("unsealed trial accepted in a different plan: %d", wrongPlan.Code)
+	}
+	if absent := f.request(t, http.MethodPost, scores, f.admin,
+		map[string]any{"trial_ids": []string{uuid.NewString()}}); absent.Code != 404 {
+		t.Fatalf("unknown registration became observed evidence: %d", absent.Code)
+	}
+	duplicatePending := registerUnfinished("read-release", false)
+	if duplicate := f.request(t, http.MethodPost, scores, f.admin,
+		map[string]any{"trial_ids": []string{provision.TrialID, duplicatePending.TrialID}}); duplicate.Code != 422 {
+		t.Fatalf("unsealed duplicate slot accepted: %d", duplicate.Code)
+	}
+	t.Logf("actual registered normal read trials: sealed=1 open=1 (%d signed start) aborted=1, fixed=%d unresolved=%d",
+		open.AcceptedEvents, mixed.RunComparison.Planned, mixed.RunComparison.Unresolved)
 	n := 1
 	for digest := range proofs {
 		row := study.BenchmarkAttempt{PlanSHA256: fixed.PlanSHA256, Task: "read-release", Build: catalog.Envelope.Baseline, Attempt: 1, Session: strings.Repeat("1", 32), Exit: "finished", Completed: []string{"release-visible"}, Forbidden: []string{}, Actions: &n, ElapsedMS: &n, EvidenceSHA256: digest}

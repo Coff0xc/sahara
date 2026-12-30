@@ -328,23 +328,44 @@ func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
 		enrolled := make(map[string]bool)
 		for _, id := range input.TrialIDs {
 			raw, err := db.Export(r.Context(), id)
+			var pending *trial.Status
+			if errors.Is(err, trial.ErrNotFound) {
+				status, statusErr := db.Status(r.Context(), id)
+				if statusErr != nil {
+					s.aiTrialError(w, statusErr)
+					return
+				}
+				if status.ReportAvailable {
+					// A report may have been sealed since the first read.
+					raw, err = db.Export(r.Context(), id)
+				} else {
+					pending, err = &status, nil
+				}
+			}
 			if err != nil {
 				s.aiTrialError(w, err)
 				return
 			}
-			signed, err := trialreport.DecodeSignedReport(raw)
-			if err != nil {
-				s.aiTrialError(w, err)
-				return
+			var payload trialreport.Payload
+			var manifest trialprotocol.Manifest
+			if pending != nil {
+				manifest = pending.Manifest
+			} else {
+				signed, err := trialreport.DecodeSignedReport(raw)
+				if err != nil {
+					s.aiTrialError(w, err)
+					return
+				}
+				payload, err = trialreport.PayloadFromReport(signed)
+				if err != nil {
+					s.aiTrialError(w, err)
+					return
+				}
+				manifest = payload.Manifest
 			}
-			payload, err := trialreport.PayloadFromReport(signed)
-			if err != nil {
-				s.aiTrialError(w, err)
-				return
-			}
-			boundary := payload.Manifest.ExpectedBoundary
+			boundary := manifest.ExpectedBoundary
 			selected, ok := slots[boundary]
-			if payload.Manifest.HarnessID != harness || !ok {
+			if manifest.HarnessID != harness || !ok {
 				api.Error(w, http.StatusUnprocessableEntity, "trial_plan_mismatch")
 				return
 			}
@@ -353,6 +374,11 @@ func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			enrolled[boundary] = true
+			if pending != nil {
+				acceptance.Unsealed = append(acceptance.Unsealed, trialUnsealed{Task: selected.task.ID, Domain: selected.task.Domain,
+					Attempt: selected.attempt, Trial: id, Status: pending.Status, Events: pending.AcceptedEvents, HeadSHA256: pending.HeadHash})
+				continue
+			}
 			if input.Application != nil && !ownedCallbacks(payload, fixedReport.PlanSHA256, catalog.Envelope) {
 				api.Error(w, http.StatusUnprocessableEntity, "application_evidence_mismatch")
 				return
@@ -368,6 +394,9 @@ func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
 			}
 			acceptance.record(pair)
 		}
+		if len(acceptance.Pairs) == 0 && len(acceptance.Unsealed) > 0 {
+			acceptance.Source = "registered_unsealed"
+		}
 	}
 	for _, row := range input.Rows {
 		if proofs[row.EvidenceSHA256] {
@@ -381,8 +410,15 @@ func (s *Server) aiTrialScore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(input.TrialIDs) > 0 || input.Fixtures {
+		unsealed, err := json.Marshal(acceptance.Unsealed)
+		if err != nil {
+			s.storageError(w, err)
+			return
+		}
 		if err = s.Store.Write(r.Context(), func(tx *sql.Tx) error {
-			return s.Store.Audit(r.Context(), tx, "ai_trial_score", map[string]any{"plan_sha256": fixedReport.PlanSHA256, "source": acceptance.Source, "trial_ids": input.TrialIDs, "run_comparison": report.RunComparison})
+			return s.Store.Audit(r.Context(), tx, "ai_trial_score", map[string]any{"plan_sha256": fixedReport.PlanSHA256,
+				"source": acceptance.Source, "trial_ids": input.TrialIDs, "run_comparison": report.RunComparison,
+				"unsealed_count": len(acceptance.Unsealed), "unsealed_sha256": trialprotocol.HashHex(unsealed)})
 		}); err != nil {
 			s.storageError(w, err)
 			return
