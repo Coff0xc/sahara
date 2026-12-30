@@ -30,6 +30,7 @@ type Config struct {
 	EnterpriseSite        string
 	EnterprisePolicyFile  string
 	EnterpriseOverviewDir string
+	RegionalReviewConfig  string
 	EnterpriseZones       string
 	StateDir              string
 	RecoveryReplica       string
@@ -231,6 +232,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_ENTERPRISE_POLICY_FILE":    &value.EnterprisePolicyFile,
 		"TRAP_ENTERPRISE_ZONES":          &value.EnterpriseZones,
 		"TRAP_ENTERPRISE_OVERVIEW_DIR":   &value.EnterpriseOverviewDir,
+		"TRAP_REGIONAL_REVIEW_CONFIG":    &value.RegionalReviewConfig,
 		"TRAP_RECOVERY_REPLICA":          &value.RecoveryReplica,
 		"TRAP_OPERATOR_OIDC_FILE":        &value.OperatorOIDCFile,
 		"TRAP_NOTIFICATION_MAIL_FILE":    &value.NotificationMailFile,
@@ -369,6 +371,9 @@ func loadEnvFile(directory string, environment map[string]string) error {
 }
 
 func (value Config) Validate() error {
+	if value.RegionalReviewConfig != "" && (!filepath.IsAbs(value.RegionalReviewConfig) || value.EnterprisePolicyFile == "" || value.EnterpriseSite == "") {
+		return errors.New("TRAP_REGIONAL_REVIEW_CONFIG requires a private absolute configuration and enterprise site policy")
+	}
 	if value.EnterpriseOverviewDir != "" && (!filepath.IsAbs(value.EnterpriseOverviewDir) || value.EnterprisePolicyFile == "") {
 		return errors.New("TRAP_ENTERPRISE_OVERVIEW_DIR requires a private absolute directory and enterprise policy")
 	}

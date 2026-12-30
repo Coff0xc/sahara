@@ -143,6 +143,21 @@ sahara regional-history verify --manifest "$MANIFEST" --manifest-sha256 "$MANIFE
 
 首次导入与逐表读回、审计 MAC、原回复与历史确认点采用同一事务。后续相同导入重新核对全部内容，返回 `rechecked: true`。独立 `verify` 使用目标和原有的外部 manifest、witness 单独复算。保存摘要报告及退出状态，保全原始资料和失败目标以供核对。任何错误都暂停迁移；导入不会覆盖已有不同历史。此命令交付离线历史副本，中心运行期写权移交、现场主备和回迁须另经对应验收。
 
+### 区域恢复证据审查 / Regional recovery evidence review
+
+区域恢复审查使用专用事务权威。由区域责任人在站点私有目录准备配置 JSON，`format` 为 `sahara-regional-review-authority-v1`，`authority_id` 为预先登记的 UUID，`scope` 含 `tenant_id`、`region_id`、`site_id`、`owner_region` 和 `site_lineage`，`backend` 为 `sqlite` 或 `postgres`，`trust_dir` 为独立复核材料的私有绝对目录。SQLite 使用专用 `sqlite_path`。PostgreSQL 使用 `postgres` 对象，字段为 `port`、`database`、`user`、`password`、`schema`，在本机服务中提前准备 `sahara_review_` 前缀的专用 schema。原 `TRAP_AUDIT_KEY` 由受控运行环境提供。
+
+```sh
+sahara regional-review init --config "$REVIEW_CONFIG"
+sahara regional-review verify --config "$REVIEW_CONFIG" --expect-head "$INDEPENDENT_CHECKPOINT_HEAD"
+```
+
+独立复核人将为各次审查签收的 `TakeoverTrust` JSON 保存于 `$trust_dir/<review_id>.json`。其中 `ReviewID` 对应独立审查 UUID，`CutSHA256` 对应独立保留的冻结切面，`FrozenAt` 为 Unix 秒，两个角色公钥 `SourceKey`、`CandidateKey` 为 Ed25519 公钥的 Base64 表示，`SourceFaultDomainSHA256`、`CandidateFaultDomainSHA256` 对应各自故障域。保留两位观察者原始签名以及其证据摘要所引用的现场材料。配置与信任均由区域本地负责人管理。
+
+控制中心启动配置 `TRAP_REGIONAL_REVIEW_CONFIG` 指向该已初始化的私有 JSON，并要求 `TRAP_ENTERPRISE_SITE`、`TRAP_ENTERPRISE_POLICY_FILE` 对应同一绑定。区域命名审批员须在站点策略中明确授予 `review` / `recovery` 权限。向 `PUT /api/v1/enterprise/recovery-reviews/{review_id}` 提交 `TakeoverReview` 的 `source` 和 `candidate` 两份独立签名观察，通过完整冻结切面、写隔离、期限、故障域和信任匹配后持久确认。`GET` 同路径可读取已确认收据。保存返回的序号及 `head`，独立 `verify` 核对 HMAC、签名、历史及外部检查点；相同请求只返回已有收据，冲突版本拒绝。该审查形成历史证据，现场激活和写权移交仍需独立授权、隔离与对账。
+
+独立 PostgreSQL 合约和正常控制路径可用 `python -B scripts/test_regional_postgres.py --bin ABSOLUTE_PATH_TO_PG_BIN --review-authority` 在自有临时服务器复验，启动器要求 SQLite 与 PostgreSQL 两组实际测试均通过。
+
 ## 6. 计划回退到 schema 15
 
 当前导出器使用源 schema 23 和 schema 15 的原始基线。案件分派、分派历史或取证申请存在记录时，旧版无法表示这些数据，导出器将拒绝转换。此前在 schema 22 上完成的回退演练不能证明本次构建已完成现场回退。升级前保留真实的旧库检查点。回退前关闭外部接入，停止任务调度与网关，等待通知完结，核对每个节点的积压、死信、确认 ID 和密钥。排空或隔离新版队列，尤其是旧版无法解析的 `disclosures`。停止中心进程后取得终态快照。在受限目录执行，原 `TRAP_AUDIT_KEY` 通过环境注入。

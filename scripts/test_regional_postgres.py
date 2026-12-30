@@ -153,9 +153,10 @@ def temporary_postgres(bin_dir, *, replication=False):
 
 def run_contract(env, name="TestRegionalContract"):
     if name not in ("TestRegionalContract", "TestRegionalCluster", "TestRegionalHistory",
-                    "TestRegionalProcessAPI", "TestRegionalMixedProcesses", "TestRegionalPartitions", "TestRegionalHistoryCLI"):
+                    "TestRegionalProcessAPI", "TestRegionalMixedProcesses", "TestRegionalPartitions", "TestRegionalHistoryCLI",
+                    "TestRegionalReviewAuthority", "TestRegionalRecoveryReviewControl"):
         raise ValueError("unknown contract")
-    package = "./internal/app" if name == "TestRegionalHistoryCLI" else "./internal/regional"
+    package = {"TestRegionalHistoryCLI": "./internal/app", "TestRegionalRecoveryReviewControl": "./internal/control"}.get(name, "./internal/regional")
     if WINDOWS:
         # The Windows runner already sets -count=1 and creates a private Go TEMP.
         command = ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
@@ -184,10 +185,11 @@ def main():
     parser.add_argument("--mixed-processes", action="store_true",
                         help="overlap two loopback TLS API processes with two worker crashes")
     parser.add_argument("--history", action="store_true", help="import and compare synthetic v23 history")
+    parser.add_argument("--review-authority", action="store_true", help="exercise durable recovery reviews and the normal control API")
     parser.add_argument("--partitions", action="store_true",
                         help="exercise six sites sharing a shadow ledger during a single-site handback")
     args = parser.parse_args()
-    if sum((args.smoke, args.cluster, args.history, args.process_api, args.mixed_processes, args.partitions)) > 1:
+    if sum((args.smoke, args.cluster, args.history, args.review_authority, args.process_api, args.mixed_processes, args.partitions)) > 1:
         parser.error("choose either a smoke check or a contract")
     if not args.smoke and not (ROOT / "go.mod").is_file():
         parser.error("run the contract from this repository's scripts directory")
@@ -202,11 +204,15 @@ def main():
                 name = "TestRegionalProcessAPI"
             elif args.history:
                 name = "TestRegionalHistory"
+            elif args.review_authority:
+                name = "TestRegionalReviewAuthority"
             elif args.cluster:
                 name = "TestRegionalCluster"
             run_contract(env, name)
             if args.history:
                 run_contract(env, "TestRegionalHistoryCLI")
+            elif args.review_authority:
+                run_contract(env, "TestRegionalRecoveryReviewControl")
 
 
 if __name__ == "__main__":

@@ -27,6 +27,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/notify"
 	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/Coff0xc/sahara/internal/persona"
+	"github.com/Coff0xc/sahara/internal/regional"
 	"github.com/Coff0xc/sahara/internal/scenario"
 	"github.com/Coff0xc/sahara/internal/serviceaccount"
 	"github.com/Coff0xc/sahara/internal/siteprocess"
@@ -46,19 +47,20 @@ type terminalSample struct {
 }
 
 type Server struct {
-	management    managementRepository
-	reviewer      reviewWorker
-	library       indicatorLibrary
-	learner       learningWorker
-	swarm         swarmManager
-	Config        config.Config
-	Store         *store.Store
-	Registry      *nodes.Registry
-	Investigation *investigation.Investigation
-	Engine        *engine.Engine
-	Notifications *notify.Manager
-	Broker        *llm.Broker
-	Handler       http.Handler
+	management     managementRepository
+	reviewer       reviewWorker
+	library        indicatorLibrary
+	learner        learningWorker
+	swarm          swarmManager
+	regionalReview *regional.ReviewAuthority
+	Config         config.Config
+	Store          *store.Store
+	Registry       *nodes.Registry
+	Investigation  *investigation.Investigation
+	Engine         *engine.Engine
+	Notifications  *notify.Manager
+	Broker         *llm.Broker
+	Handler        http.Handler
 
 	caseSigningKey        ed25519.PrivateKey
 	sourceContext         sourceContextLookup
@@ -247,6 +249,10 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		value.Close()
 		return nil, err
 	}
+	if err := value.openRegionalReview(ctx); err != nil {
+		value.Close()
+		return nil, err
+	}
 	value.buildHandler(proxies, requiredProxies)
 	return value, nil
 }
@@ -257,6 +263,9 @@ func (value *Server) Close() error {
 	}
 	value.Notifications.Close()
 	value.flushIngress()
+	if value.regionalReview != nil {
+		return errors.Join(value.regionalReview.Close(), value.Store.Close())
+	}
 	return value.Store.Close()
 }
 

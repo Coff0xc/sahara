@@ -62,7 +62,7 @@ func (g SiteGrant) accepts(p Permission) bool {
 		return g.Level == "site" && g.Role == operator.Analyst
 	case Permission{"request", "evidence"}, Permission{"read", "original"}:
 		return g.Level == "site" && g.Role == operator.Evidence
-	case Permission{"review", "evidence"}, Permission{"hold", "evidence"}, Permission{"review", "placement"}:
+	case Permission{"review", "evidence"}, Permission{"hold", "evidence"}, Permission{"review", "placement"}, Permission{"review", "recovery"}:
 		return g.Level == "region" && g.Role == operator.Approver
 	case Permission{"publish", "scenario"}, Permission{"publish", "placement"}:
 		return g.Level == "site" && g.Role == operator.Publisher

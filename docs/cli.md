@@ -69,6 +69,7 @@ sahara version --json
 | `restore` | [将主库备份恢复到独立目录](recovery-operations.md) |
 | `control-recovery-verify` | [复核已恢复主库的完整性、审计及证据](recovery-operations.md) |
 | `regional-history` | [离线迁移和独立复核区域历史数据库](recovery-operations.md) |
+| `regional-review` | [初始化专用区域恢复证据权威并独立复核确认](recovery-operations.md) |
 | `site-recover` | [停机验证后将 WAL 写回原站点](site-runtime.zh-CN.md) |
 | `upgrade-wizard` | [引导将旧站点迁移到新目录](site-upgrade.zh-CN.md) |
 | `site-upgrade` | [备份并升级受管站点的副本](site-upgrade.zh-CN.md) |
@@ -228,6 +229,8 @@ sahara verify-audit [--site DIR | --state-dir DIR]
 sahara control-recovery-verify --database DB
 sahara regional-history import --source ABS_DB --manifest ABS_JSON --manifest-sha256 HEX --witness ABS_JSON --witness-sha256 HEX (--sqlite-target ABS_DB | --postgres-config ABS_JSON) --isolated-target
 sahara regional-history verify --manifest ABS_JSON --manifest-sha256 HEX --witness ABS_JSON --witness-sha256 HEX (--sqlite-target ABS_DB | --postgres-config ABS_JSON) --isolated-target
+sahara regional-review init --config ABS_JSON
+sahara regional-review verify --config ABS_JSON [--expect-head SHA256]
 sahara control-upgrade --state-dir OLD --output NEW --key FILE.key --backup NEW.tar.age [--apply]
 sahara verify-report [--state-dir DIR] REPORT.json
 ```
@@ -241,6 +244,7 @@ sahara verify-report [--state-dir DIR] REPORT.json
 | `verify-audit` | 只读校验已有私有控制库的审计链，不初始化或迁移。完整尾部删除或旧库回滚仍需独立外部检查点检测。 |
 | `control-recovery-verify` | 在隔离的已恢复库核对当前版本、完整性、外键、审计、证据等，直接使用进程环境中的 `TRAP_AUDIT_KEY`。 |
 | `regional-history` | 在隔离的 SQLite 或本机专用 PostgreSQL schema 中事务性导入及独立核对闭合 schema 23 历史，使用外部摘要、回复见证和原审计密钥。 |
+| `regional-review` | 显式初始化专用区域恢复证据审查账本，复核其完整签名记录、HMAC 和独立保留的审查确认点。 |
 | `control-upgrade` | 标准未配对 22 版独立中心的停机迁移。默认预检，`--apply` 创建加密备份并在新目录中迁移。核验和回退见[独立中心迁移](control-upgrade.zh-CN.md)。 |
 
 完整灾备见[备份恢复说明](backup-recovery-v2.4.md)。

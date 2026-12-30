@@ -26,7 +26,7 @@ func permits(role, method, pattern string) bool {
 		return operator.ValidRole(role)
 	case dutyRead, dutyWrite:
 		return role == operator.Administrator
-	case holdRoute, reviewPlacementRoute:
+	case holdRoute, reviewPlacementRoute, regionalReviewRead, regionalReviewWrite:
 		return role == operator.Approver
 	case publishPlacementRoute:
 		return role == operator.Publisher

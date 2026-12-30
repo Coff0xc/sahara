@@ -67,6 +67,8 @@ func (s *Server) enterprisePolicyRoutes(mux *http.ServeMux) {
 	mux.Handle(exportRoute, s.namedOperator(http.HandlerFunc(exports.queue)))
 	mux.Handle(downloadRoute, s.namedOperator(http.HandlerFunc(exports.download)))
 	mux.Handle(holdRoute, s.namedOperator(http.HandlerFunc(s.enterpriseHold)))
+	mux.Handle(regionalReviewRead, s.namedOperator(http.HandlerFunc(s.reviewRegionalEvidence)))
+	mux.Handle(regionalReviewWrite, s.namedOperator(http.HandlerFunc(s.reviewRegionalEvidence)))
 }
 
 func scopedPermission(pattern string) enterprise.Permission {
@@ -85,6 +87,8 @@ func scopedPermission(pattern string) enterprise.Permission {
 		return enterprise.Permission{Action: "hold", Class: "evidence"}
 	case reviewPlacementRoute:
 		return enterprise.Permission{Action: "review", Class: "placement"}
+	case regionalReviewRead, regionalReviewWrite:
+		return enterprise.Permission{Action: "review", Class: "recovery"}
 	case publishPlacementRoute:
 		return enterprise.Permission{Action: "publish", Class: "placement"}
 	case "GET /api/v1/enterprise/inventory", nodeLabelReadRoute:
@@ -181,7 +185,7 @@ func (s *Server) enterpriseLegacyAllowed(w http.ResponseWriter, r *http.Request)
 func (s *Server) enterpriseOperatorAllowed(w http.ResponseWriter, r *http.Request, session operator.Session) bool {
 	if s.Config.EnterprisePolicyFile == "" {
 		switch r.Pattern {
-		case dutyRead, dutyWrite, overviewRoute, summaryRoute, exportRoute, downloadRoute, holdRoute, reviewPlacementRoute, publishPlacementRoute:
+		case dutyRead, dutyWrite, overviewRoute, summaryRoute, exportRoute, downloadRoute, holdRoute, reviewPlacementRoute, publishPlacementRoute, regionalReviewRead, regionalReviewWrite:
 			api.Error(w, http.StatusNotFound, "enterprise_policy_disabled")
 			return false
 		}
