@@ -161,6 +161,54 @@ func periodBinding(key, stream, scope string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
+// A restarted foreground schedule authenticates the published sequence for
+// its own calendar in this private output directory. A historical backfill
+// is permitted only through the explicit pinned-period entrypoint.
+func (c opsOptions) followContinuation(ctx context.Context, parent, key, stream string, w opsreport.Window) error {
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return errReportOutput
+	}
+	prefix := "operations-" + w.Calendar.Period + "-"
+	suffix := "-" + strings.ReplaceAll(w.Timezone, "/", ".")
+	if w.Calendar.WeekStart != "" {
+		suffix += "-" + w.Calendar.WeekStart
+	}
+	var previous *opsReceipt
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, suffix) {
+			continue
+		}
+		date := strings.TrimSuffix(strings.TrimPrefix(name, prefix), suffix)
+		if parsed, err := time.Parse("2006-01-02", date); err != nil || parsed.Format("2006-01-02") != date {
+			continue
+		}
+		// ReadDir orders names. For this exact prefix and suffix the ISO
+		// calendar dates are ordered the same way as the completed periods.
+		receipt, err := verifyOpsReport(filepath.Join(parent, name), key)
+		if err != nil || receipt.Calendar == nil || receipt.Timezone != w.Timezone ||
+			receipt.Calendar.Period != c.period || receipt.Calendar.WeekStart != c.weekStart ||
+			receipt.Calendar.StartDate != date || receipt.Calendar.Format != c.format {
+			return errPeriodConflict
+		}
+		if !hmac.Equal([]byte(receipt.Calendar.Binding), []byte(periodBinding(key, stream, name))) {
+			return errPeriodSource
+		}
+		if previous != nil && !previous.End.Equal(receipt.Start) {
+			return errPeriodGap
+		}
+		previous = &receipt
+	}
+	if previous != nil && !previous.Start.Equal(w.Start) && !previous.End.Equal(w.Start) {
+		return errPeriodGap
+	}
+	return nil
+}
+
 func (r opsReceipt) calendarValid(dir string, raw []byte) bool {
 	p := r.Calendar
 	if p == nil || p.StartDate == "" || !proofDigest(p.Binding) {
@@ -211,6 +259,7 @@ func (r opsReceipt) calendarValid(dir string, raw []byte) bool {
 }
 
 func (c opsOptions) writeCalendar(ctx context.Context, out io.Writer, w opsreport.Window, now time.Time, origin string) (string, error) {
+	startingFollow := c.follow && origin == ""
 	request, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	scope, err := c.reportAccess(request)
@@ -271,6 +320,11 @@ func (c opsOptions) writeCalendar(ctx context.Context, out io.Writer, w opsrepor
 	parent, err := storage.CanonicalDirectory(c.dir)
 	if err != nil || outsideControl(cfg.StateDir, parent) != nil {
 		return "", errReportOutput
+	}
+	if startingFollow {
+		if err := c.followContinuation(request, parent, cfg.AuditKey, stream, w); err != nil {
+			return "", err
+		}
 	}
 	dir := filepath.Join(parent, name)
 	seal := &periodReceipt{

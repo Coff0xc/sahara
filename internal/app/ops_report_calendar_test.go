@@ -513,3 +513,116 @@ func TestOpsReportCalendarFollowStops(t *testing.T) {
 		})
 	}
 }
+
+func TestOpsReportCalendarFollowRestartRejectsPublishedGap(t *testing.T) {
+	site, _ := testLocalSite(t)
+	parent := siteSnapshotFolder(t)
+	zone := "UTC"
+	now := time.Now()
+	if hour := now.UTC().Hour(); hour < 2 || hour >= 22 {
+		zone = "Asia/Tokyo"
+	}
+	w, err := opsreport.NewCalendarWindow(zone, "day", "", "", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--site", site, "--directory", parent, "--timezone", zone, "--period", "day"}
+	older := w.Start.AddDate(0, 0, -2).Format("2006-01-02")
+	missing := w.Start.AddDate(0, 0, -1).Format("2006-01-02")
+	calendarCLI(t, nil, append(append([]string{}, args...), "--period-start", older)...)
+	saved := storageFiles(t, parent)
+	follow := func(want error) *opsStopWriter {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		sink := &opsStopWriter{stop: cancel}
+		actual := Run(ctx, append(append([]string{"report"}, args...), "--follow"), sink, io.Discard)
+		if !errors.Is(actual, want) {
+			t.Fatalf("restarted real foreground command: want %v, got %v", want, actual)
+		}
+		return sink
+	}
+	if sink := follow(errPeriodGap); sink.Len() != 0 || !maps.Equal(saved, storageFiles(t, parent)) {
+		t.Fatal("a missing completed calendar period was silently skipped")
+	}
+	bridge := calendarCLI(t, nil, append(append([]string{}, args...), "--period-start", missing)...)
+	var completed calendarStatus
+	if sink := follow(nil); json.Unmarshal(sink.Bytes(), &completed) != nil || completed.Reused == nil || *completed.Reused ||
+		!completed.Start.Equal(bridge.End) || !completed.Start.Equal(w.Start) {
+		t.Fatal("explicit recovery did not restore the live contiguous schedule")
+	}
+	calendarCLI(t, nil, "verify", "--site", site, "--directory", completed.Directory)
+	saved = storageFiles(t, parent)
+	if sink := follow(nil); json.Unmarshal(sink.Bytes(), &completed) != nil || completed.Reused == nil || !*completed.Reused || !maps.Equal(saved, storageFiles(t, parent)) {
+		t.Fatal("second foreground restart changed the already signed receipt")
+	}
+}
+
+func TestOpsReportCalendarFollowRestartAcrossDSTAndStreamRenewal(t *testing.T) {
+	site, local := testLocalSite(t)
+	parent := siteSnapshotFolder(t)
+	const zone = "America/New_York"
+	args := []string{"--site", site, "--directory", parent, "--timezone", zone, "--period", "day"}
+	first := calendarCLI(t, nil, append(append([]string{}, args...), "--period-start", "2024-03-09")...)
+	last := calendarCLI(t, nil, append(append([]string{}, args...), "--period-start", "2024-03-11")...)
+	c := opsOptions{opsPeriod: opsPeriod{period: "day", follow: true}, site: site, dir: parent, zone: zone, format: "both"}
+	clock := periodClock{
+		now:  func() time.Time { return time.Date(2024, time.March, 12, 12, 0, 0, 0, time.UTC) },
+		wait: func(context.Context, time.Duration) error { return context.Canceled },
+	}
+	var output bytes.Buffer
+	if err := c.runCalendar(t.Context(), &output, clock); !errors.Is(err, errPeriodGap) || output.Len() != 0 {
+		t.Fatal("DST restart silently skipped the missing day", err)
+	}
+	bridge := calendarCLI(t, nil, append(append([]string{}, args...), "--period-start", "2024-03-10")...)
+	if err := c.runCalendar(t.Context(), &output, clock); err != nil {
+		t.Fatal(err)
+	}
+	var third calendarStatus
+	if json.Unmarshal(output.Bytes(), &third) != nil || third.Reused == nil || !*third.Reused || third.Directory != last.Directory ||
+		first.End.Sub(first.Start) != 24*time.Hour || bridge.End.Sub(bridge.Start) != 23*time.Hour ||
+		third.End.Sub(third.Start) != 24*time.Hour || !first.End.Equal(bridge.Start) || !bridge.End.Equal(third.Start) {
+		t.Fatal("recovered signed local calendar dates do not span DST correctly")
+	}
+	for _, report := range []calendarStatus{first, bridge, third} {
+		calendarCLI(t, nil, "verify", "--site", site, "--directory", report.Directory)
+		var generated opsreport.Report
+		if raw, err := opsFile(filepath.Join(report.Directory, "operations.json")); err != nil || json.Unmarshal(raw, &generated) != nil ||
+			generated.ObservedDays != 0 || generated.AdmissionRefusals != nil || generated.Comparison == nil ||
+			generated.Comparison.DurationSeconds != int64(report.End.Sub(report.Start).Seconds()) ||
+			len(generated.Comparison.NoEventDates) != 1 || generated.Comparison.NoEventDates[0] != report.PeriodStart {
+			t.Fatal("a day without retained observations lost its calendar or unknown coverage semantics", err)
+		}
+	}
+	firstReceipt := filepath.Join(first.Directory, "receipt.json")
+	raw, err := opsFile(firstReceipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(firstReceipt, append(append([]byte{}, raw...), ' '), 0600); err != nil {
+		t.Fatal(err)
+	}
+	output.Reset()
+	if err := c.runCalendar(t.Context(), &output, clock); !errors.Is(err, errPeriodConflict) || output.Len() != 0 {
+		t.Fatal("restart accepted a corrupted earlier publication", err)
+	}
+	if err := os.WriteFile(firstReceipt, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	saved := storageFiles(t, parent)
+	cfg, err := local.roleConfig(site, "control")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(t.Context(), filepath.Join(cfg.StateDir, "control.db"), cfg.AuditKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(db.RenewSIEMStream(t.Context()), db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	output.Reset()
+	if err := c.runCalendar(t.Context(), &output, clock); !errors.Is(err, errPeriodSource) || output.Len() != 0 || !maps.Equal(saved, storageFiles(t, parent)) {
+		t.Fatal("a restarted schedule accepted another source stream", err)
+	}
+}
