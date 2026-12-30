@@ -577,7 +577,8 @@
         "local-source-package-completeness",
         "local-captured-source-integration",
         "round5-public-release-inventory",
-        "round5-release-source-rehearsal"
+        "round5-release-source-rehearsal",
+        "round5-candidate-de257ca-integration-observation"
       ]
     },
     {
@@ -1451,7 +1452,8 @@
         "round5-command-guide-and-browser",
         "round5-six-target-portability",
         "round5-public-release-inventory",
-        "round5-release-source-rehearsal"
+        "round5-release-source-rehearsal",
+        "round5-candidate-de257ca-integration-observation"
       ]
     },
     {
@@ -1478,7 +1480,8 @@
         "round5-public-release-inventory",
         "round5-release-source-rehearsal",
         "round5-individual-e05",
-        "round5-siem-backup-error-compatibility"
+        "round5-siem-backup-error-compatibility",
+        "round5-candidate-de257ca-integration-observation"
       ]
     },
     {
@@ -1813,7 +1816,8 @@
       "historical_status": "in_progress",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "local-task-graph"
+        "local-task-graph",
+        "round5-e20-independent-pages-and-writes"
       ]
     },
     {
@@ -2565,7 +2569,8 @@
         "round5-individual-e05",
         "round5-independent-e06-directory",
         "round5-independent-e09-ingress",
-        "round5-siem-backup-error-compatibility"
+        "round5-siem-backup-error-compatibility",
+        "round5-e20-independent-pages-and-writes"
       ]
     },
     {
@@ -3914,6 +3919,61 @@
       ],
       "result": "新严格SIEM权威错误保留ErrControlAuthority分类，同时恢复备份CLI既有errControlUpgradeReconcile错误契约。实际本机9顶层回归与vet通过。",
       "limitations": "较新CI尚待执行完成；本机修复不能替代最终全平台候选回归。"
+    },
+    {
+      "id": "round5-e20-independent-pages-and-writes",
+      "source_commit": "de257ca86b818d2bfb61d6283c99cc6f8cd95d0a",
+      "files": {
+        "eval/capacity/workflow_pages_test.go": "1987ded135896a710ed754a0ebb1b822644cd9cbefc71a4fdaa0676384477385",
+        "eval/capacity/workflow_fixed_test.go": "99dfd2539dbdb6570e1c8c07244bb62c5c8479bb618abe06dbfcee1b2dd5e10b",
+        "eval/capacity/workflow_fullscan_test.go": "420ef2a5ba50bd976c0bef17a4bfe978b233f8262005cdb740c9155977bd1aa9",
+        "internal/store/workflow_summary.go": "d91f14f9766f411766ce72b4892d13989d313f371262bc0093f8452fec3ed375",
+        "internal/control/workflow_timeline.go": "93a69a7fae4a25ece566fc7c755367ad439373d71a92456ff54f827e602de9cd"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round5-20261230/candidate-de257ca",
+      "raw_artifacts": {
+        "e20-A-before-steady.log": "a1180ee925c4497158b631ed3f3eab8444745e396143f2ab2f7b696c3f93df27",
+        "e20-A-candidate-steady.log": "4e743a7e7d36189ae05daf23132d9a4371e7bee343fec7d29f13c0d7df371434",
+        "e20-B-before-steady.log": "e5567245627e166077be7fc2260635642f5bb8acd0a3ebcb57afc6b9639936d2",
+        "e20-B-candidate-steady.log": "d76e62bd4a4c8880e73ee196f11c7c09622df236ab455bbdd0f6653b22d5c0a9",
+        "e20-fullscan.log": "20f4d642abd8157a6319b18523eb7ce2742a9d618786818763303e1f6e435cd5",
+        "e20-generation.log": "8dfbce724d4aa566ff3b78841300e1bf6437f87956d2d3871a0ddcd09dfb5b90",
+        "e20-pages.log": "5940430582da74a1e1c9fa78dca76d0d328b3a0550816cc27b1b90dd4fee9f2d"
+      },
+      "baseline_artifact_sha256": "4374fe7bd8baf459305f20bd4a01e7383c625176aa87032f9f9002b8fba382ef",
+      "candidate_benchmark_sha256": "32d2ecae55f1d418089451069e3f78b0d31c7b4965e1dda0b367e193a0889bd5",
+      "commands": [
+        "BenchmarkWorkflowPages 3档各100次交替/100次重复；TestWorkflowFullScanFixedGeneration；BenchmarkWorkflowPageGeneration tracked/external各100变化；既有经摘要验证旧基线与新候选BenchmarkWorkflowPageFixed/steady A/B两组交错，每组1000次普通写/100次真实回环HTTP翻页。"
+      ],
+      "result": "10000会话下100、1000、10000任务均通过，万任务交替中位0.1699ms、P95 0.229ms、热页中位0.1513ms；真实代次变化tracked中位1.025ms/P95 1.716ms，external强制重建22.102/32.159ms。固定代次10000条证据逐条对照，游标及offset各500页，无重漏，失效与撤回验证通过。",
+      "limitations": "定速写确认P95原10%门槛尚不能验收。A轮旧3.545ms、候选7.223ms（+103.75%）；B轮旧8.042ms、候选6.097ms（-24.19%）。两轮方向相反，保留全部原始值。当前工作站存在其他研发活动，需固定隔离负载复测，不能择优宣布达标。"
+    },
+    {
+      "id": "round5-candidate-de257ca-integration-observation",
+      "source_commit": "de257ca86b818d2bfb61d6283c99cc6f8cd95d0a",
+      "files": {
+        "scripts/package-source.py": "bf1132273886c42e966d3979b4c92a2aa661879d75ead3e36b956a96fce76eb0",
+        "scripts/test-windows.ps1": "0da7e1615cf9018a7737f8968c6926a688677859b7a37bbf184bf7c34e39c34d",
+        "docs/sahara-v3-acceptance-matrix.json": "1b6d10ef87016b5866d440dfccf6dd6bfafdba4ef63b08d506a05bd57eb40bab"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round5-20261230/candidate-de257ca",
+      "raw_artifacts": {
+        "archive-verified.json": "c84b70b4b693703528f48ea10dfb6a9a89be6bb05855cdfb5e3cc223d59f577e",
+        "full-go-test.jsonl": "38c1cf590d0e3c94b354cd6c91fb09093790f4d76b572c18ce0e48e430357ce3",
+        "real-browser-test.jsonl": "1c4a1b1f11dec82e086218149089d4098ec4ea940676798be553c580f4e219b2",
+        "terminal-retest.jsonl": "3eb35d8c260935f014add9bc221b940da4f04b58e25c05450594e09f3459c128",
+        "self-test.json": "b48d57bbe06c866620f97102981986dd7ab1b857090ceb9c9a464b932264e80f",
+        "guides-full-checkout.log": "0f6c21310e1c62a26a9846d54522720383130f40a3f7b7e5fb8dcc5d3f27d431",
+        "guides-round2.log": "95e09a23b8b2a347dab91f692cec09e4aae7f605291ad6e52b1ea5f27c827135",
+        "node22-unit.log": "9828d0af1395e021755ed950c0026f840c52468e98e42714ee8b6000f75f2eda",
+        "node24-unit.log": "402b34cb6f91568fb096e403d7805c70fcb7066ed25cf59e5f96ca04744a00e9",
+        "workflow-ui-22.json": "f41fb237840fef42eea53e4799a21feba10dc4c522593f570c5f5c9155041eb5",
+        "workflow-ui-24.json": "6f4cbc469dcaee84908410bdf0cd47e448bf494994427e827af777164e83b45a"
+      },
+      "result": "固定公开源码包2350个成员全部摘要验证和解包，实际Windows程序自检11项通过，实际浏览器12项通过、Node22/24各8项及真实工作流通过，完整checkout264指南2933链接和发布预览对应指南通过。解包后全目录91包：84通过、5无测试、2失败；1875顶层通过、75跳过、2失败。",
+      "limitations": "一次暂停连接超时在同固定源码独立重复3轮通过；备份nil SIEM stream错误分类兼容性随后已修复5606d78并通过独立9项回归。当前候选尚未完成最终全目录复验。"
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
