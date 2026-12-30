@@ -18,7 +18,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for tool in /usr/sbin/slapd /usr/sbin/slapadd /usr/sbin/slappasswd /usr/bin/ldapsearch; do
+for tool in /usr/sbin/slapd /usr/sbin/slapadd /usr/sbin/slappasswd /usr/sbin/slaptest /usr/bin/ldapsearch; do
   test -x "$tool"
 done
 dpkg-query -W -f='${Package} ${Version}\n' slapd ldap-utils
@@ -154,6 +154,36 @@ member: uid=disabled,ou=people,$base
 member: uid=unknown,ou=people,$base
 EOF
 /usr/sbin/slapadd -f "$root/slapd.conf" -l "$root/synthetic.ldif" > "$root/load.log" 2>&1
+diagnostic() {
+  # Only a sanitized excerpt from the disposable fixture is public; retain
+  # neither credentials, identifiers, absolute paths, nor directory replies.
+  python3 -B - "$root" <<'PY'
+import pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+for name in ("config.log", "server.log", "readiness.err"):
+    path = root / name
+    if not path.exists():
+        continue
+    lines = path.read_text(errors="replace").splitlines()
+    selected = []
+    for line in lines:
+        if not re.search(r"error|fail|denied|cannot|unable|TLS|slapd|mdb|invalid", line, re.I):
+            continue
+        if re.search(r"\b(BIND|SRCH|CMP|ADD|MOD|DEL|MODRDN)\b|password|credential|secret|-----BEGIN .*PRIVATE KEY-----", line, re.I):
+            continue
+        line = line.replace(str(root), "[fixture]")
+        line = re.sub(r'(?i)(?:uid|cn|ou|dc)=[^\s"]+', "[fixture-id]", line)
+        line = re.sub(r'\{[A-Z0-9]+\}[A-Za-z0-9+/=]+', "[redacted]", line)
+        selected.append("".join(c for c in line if c.isprintable())[:240])
+    for line in selected[-12:]:
+        print(f"{name}: {line}")
+PY
+}
+if ! /usr/sbin/slaptest -f "$root/slapd.conf" -u > "$root/config.log" 2>&1; then
+  echo 'isolated OpenLDAP configuration validation failed' >&2
+  diagnostic
+  exit 1
+fi
 port=$(python3 -B - <<'PY'
 import socket
 with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -162,7 +192,14 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
 PY
 )
 endpoint="ldaps://127.0.0.1:$port"
-/usr/sbin/slapd -f "$root/slapd.conf" -h "$endpoint" -d 0 > "$root/server.log" 2>&1 &
+# The synthetic fixture needs only a handful of sockets. A bounded descriptor
+# limit avoids allocating a runner-sized connection table. Stats logging is
+# private; no packet or credential logging is enabled.
+(
+  current_limit=$(ulimit -n)
+  if [[ "$current_limit" == unlimited || "$current_limit" -gt 2048 ]]; then ulimit -n 2048; fi
+  exec /usr/sbin/slapd -f "$root/slapd.conf" -h "$endpoint" -d stats
+) > "$root/server.log" 2>&1 &
 pid=$!
 export LDAPTLS_CACERT="$root/ca.pem" LDAPTLS_REQCERT=demand
 ready=0
@@ -179,6 +216,15 @@ for _ in $(seq 1 25); do
 done
 if [[ "$ready" != 1 ]]; then
   echo 'isolated LDAPS fixture did not become ready' >&2
+  if kill -0 "$pid" 2>/dev/null; then
+    echo 'OpenLDAP fixture process remained alive'
+  else
+    startup_status=0
+    wait "$pid" || startup_status=$?
+    pid=""
+    echo "OpenLDAP fixture process exit=$startup_status"
+  fi
+  diagnostic
   exit 1
 fi
 
@@ -219,5 +265,27 @@ for test in ("TestDirectoryLDAPBeforeConnection", "TestDirectoryLDAPRealLoopback
     if not any(event.get("Test") == test and event.get("Action") == "pass" for event in events):
         raise SystemExit("required actual contract did not pass: " + test)
 print("confirmed both local authorization and real loopback LDAPS contracts passed")
+PY
+python3 -B - "$root/server.log" "$root/fixture.json" <<'PY'
+import json, pathlib, re, sys
+lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
+fixture = json.loads(pathlib.Path(sys.argv[2]).read_text())
+approved_objects = {target["dn"].casefold() for target in fixture["targets"].values()} | {fixture["group"]["dn"].casefold()}
+approved_compares = {fixture["group"]["dn"].casefold(): {"entryuuid", "member"},
+                     "cn=missing-fixture-group,dc=sahara,dc=test": {"entryuuid"}}
+searches = [line for line in lines if re.search(r"\bSRCH base=", line)]
+compares = [line for line in lines if re.search(r"\bCMP dn=", line)]
+writes = [line for line in lines if re.search(r"\b(?:ADD dn=|MOD dn=|DEL dn=|MODRDN dn=)", line)]
+if not searches or any(not re.search(r"\bscope=0\b", line) for line in searches) or not compares or writes:
+    raise SystemExit("actual directory operation scope or read-only contract was not verified")
+for line in searches:
+    found = re.search(r'\bSRCH base="([^"]+)"', line)
+    if not found or found.group(1).casefold() not in approved_objects:
+        raise SystemExit("unexpected search object in real directory log")
+for line in compares:
+    found = re.search(r'\bCMP dn="([^"]+)" attr="([^"]+)"', line)
+    if not found or found.group(2).casefold() not in approved_compares.get(found.group(1).casefold(), set()):
+        raise SystemExit("unexpected comparison object or attribute in real directory log")
+print(f"directory-side confirmation: {len(searches)} base-object searches, {len(compares)} compares, {len(writes)} directory writes")
 PY
 go test -count=1 -timeout=5m -v ./internal/control -run '^TestManagedOperatorHTTP$'
