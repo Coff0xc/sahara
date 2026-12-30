@@ -481,6 +481,7 @@ func (value *Server) buildHandler(proxies, requiredProxies api.TrustedProxies) {
 	mux.Handle("POST /api/v1/enterprise/inventory/preview", value.admin(http.HandlerFunc(value.enterpriseInventory)))
 	mux.Handle("PUT /api/v1/enterprise/inventory", value.admin(http.HandlerFunc(value.enterpriseInventory)))
 	mux.Handle("GET /api/v1/swarm", value.admin(http.HandlerFunc(value.swarmStatus)))
+	mux.Handle(swarmAdviceRoute, value.admin(http.HandlerFunc(value.swarmAdvice)))
 	mux.Handle("PUT /api/v1/swarm", value.admin(http.HandlerFunc(value.publishSwarm)))
 	mux.Handle("GET /api/v1/site-topology", value.admin(http.HandlerFunc(value.siteTopology)))
 	mux.Handle("POST /api/v1/nodes", value.admin(http.HandlerFunc(value.createNode)))

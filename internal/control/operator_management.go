@@ -46,7 +46,7 @@ func administratorRoute(pattern string) bool {
 		return true
 	case "GET /api/v1/enterprise/events/{event_id}", "POST /api/v1/enterprise/plan/preview", "GET /api/v1/enterprise/inventory", "POST /api/v1/enterprise/inventory/preview", "PUT /api/v1/enterprise/inventory":
 		return true
-	case "GET /api/v1/swarm", "PUT /api/v1/swarm", "GET /api/v1/site-topology", "GET /api/v1/nodes", "POST /api/v1/nodes", "POST /api/v1/nodes/{node_id}/credentials",
+	case swarmAdviceRoute, "GET /api/v1/swarm", "PUT /api/v1/swarm", "GET /api/v1/site-topology", "GET /api/v1/nodes", "POST /api/v1/nodes", "POST /api/v1/nodes/{node_id}/credentials",
 		nodeLabelReadRoute, nodeLabelWriteRoute,
 		"POST /api/v1/nodes/{node_id}/evidence-key", "DELETE /api/v1/nodes/{node_id}/credentials",
 		"GET /api/v1/nodes/{node_id}/policy", "PUT /api/v1/nodes/{node_id}/policy", "DELETE /api/v1/nodes/{node_id}/policy",

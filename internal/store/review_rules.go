@@ -267,6 +267,21 @@ func (s *Store) reserveReview(ctx context.Context, slot, dailyCap, reviewLimit i
 	err := s.Write(ctx, func(tx *sql.Tx) error {
 		day := time.Now().UTC().Format(time.DateOnly)
 		manualRequestID := ""
+		planRequestID := ""
+		if reservation != nil && reservation.Function == "swarm_plan" {
+			planRequestID, _ = ctx.Value(swarmPlanRequestKey{}).(string)
+			if slot != 0 || dailyCap != 0 || !validModelCallID(planRequestID) {
+				return errors.New("missing swarm planning request")
+			}
+			var usedBefore bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audit WHERE action='model_call_reserved'
+AND json_extract(detail,'$.swarm_request_id')=?)`, planRequestID).Scan(&usedBefore); err != nil {
+				return err
+			}
+			if usedBefore {
+				return ErrSwarmPlanDuplicate
+			}
+		}
 		execution, scheduled := ctx.Value(reviewExecutionKey{}).(reviewExecution)
 		if scheduled {
 			if err := s.checkReviewExecutionTx(ctx, tx, execution, reservation, slot, dailyCap); err != nil {
@@ -319,7 +334,7 @@ AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.call_id') END=?)`, 
 			var linked, slotLinked, current int
 			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(json_extract(detail,'$.review_slot')=? AND json_extract(detail,'$.rule_call_budget')>0),0)
 FROM audit WHERE action='model_call_reserved' AND json_valid(detail) AND json_extract(detail,'$.function') IN
-('review_rank','indicator_screen','pattern_screen','publisher_screen','assistant_plan','assistant_synthesize') AND json_extract(detail,'$.budget_day')=?`, slot, day).Scan(&linked, &slotLinked); err != nil {
+('review_rank','indicator_screen','pattern_screen','publisher_screen','assistant_plan','assistant_synthesize','swarm_plan') AND json_extract(detail,'$.budget_day')=?`, slot, day).Scan(&linked, &slotLinked); err != nil {
 				return err
 			}
 			if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT calls FROM review_usage WHERE id=1 AND day=?),0)`, day).Scan(&current); err != nil {
@@ -362,6 +377,9 @@ FROM audit WHERE action='model_call_reserved' AND json_valid(detail) AND json_ex
 			}
 			if manualRequestID != "" {
 				detail["manual_review_request_id"] = manualRequestID
+			}
+			if planRequestID != "" {
+				detail["swarm_request_id"] = planRequestID
 			}
 			if scheduled {
 				detail["review_version"] = execution.claim.Version

@@ -28,6 +28,17 @@ type reviewModelReservation struct {
 	ID, Model, Function string
 }
 
+type swarmPlanRequestKey struct{}
+
+var ErrSwarmPlanDuplicate = errors.New("swarm planning request already reserved")
+
+// The management store scopes reservations to this site. Bind retries to
+// the authenticated owner without retaining their ID in provider evidence.
+func WithSwarmPlanRequest(ctx context.Context, owner, id string) context.Context {
+	key := uuid.NewSHA1(uuid.NameSpaceOID, []byte("swarm_plan\x00"+owner+"\x00"+id))
+	return context.WithValue(ctx, swarmPlanRequestKey{}, key.String())
+}
+
 var modelAlias = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$`)
 var reviewExchangeDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var reviewExchangePrice = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})(\.[0-9]{1,12})? [A-Z]{3}$`)
@@ -134,7 +145,7 @@ func validReviewUsage(state string, raw json.RawMessage) bool {
 
 func reviewModelFunction(function string) bool {
 	switch function {
-	case "review_rank", "indicator_screen", "pattern_screen", "publisher_screen", "assistant_plan", "assistant_synthesize":
+	case "review_rank", "indicator_screen", "pattern_screen", "publisher_screen", "assistant_plan", "assistant_synthesize", "swarm_plan":
 		return true
 	default:
 		return false

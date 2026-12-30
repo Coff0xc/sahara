@@ -2,9 +2,11 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -107,6 +109,10 @@ func managedChoice(ctx context.Context, endpoint string, cfg AdviceConfig, funct
 	}
 	acquired = true
 	allowed, err := b.Ledger.ReserveReviewModelCallBudget(ctx, b.Slot, b.RuleCap, b.Limit, receipt.callID, cfg.Model, function)
+	if errors.Is(err, store.ErrSwarmPlanDuplicate) {
+		result, receipt.reason = "skipped", "duplicate_request"
+		return receipt
+	}
 	if err != nil {
 		receipt.reason = callFailureReason(err, "budget_unavailable")
 		return receipt

@@ -709,6 +709,7 @@ const modelAccess = (() => {
       return () => t("调用记录未核实，请查看审计。","Calls unverified. Check the audit.");
     const names = {
       assistant_plan:["助手规划","Assistant plan"], assistant_synthesize:["助手汇总","Assistant synthesis"],
+      swarm_plan:["模拟资源规划","Simulation resource plan"],
       review_rank:["研判排序","Review ranking"]
     };
     for (const row of data.records) {

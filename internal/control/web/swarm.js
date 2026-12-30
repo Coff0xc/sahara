@@ -514,7 +514,7 @@ const swarmConsole = (() => {
     if(!list.length){
       const empty=part("div","sw-empty");
       empty.append(node("h2",mode==="edit"?tr("构建第一组蜜罐","Build your first swarm"):tr("等待设备登记","No devices registered")),
-        node("p",mode==="edit"?tr("从目录拖入服务，或描述你的业务，让 AI 生成一份可编辑的方案。","Drag in a service or describe your environment to generate an editable plan."):tr("登记 HTTP 探针后可在此查看心跳与部署回执。","Register an HTTP sensor to see heartbeat and rollout status.")));
+        node("p",mode==="edit"?tr("从目录拖入服务，或选择行业和容量，让本机模型生成预览。","Drag in a service or choose an industry and capacity for a local model preview."):tr("登记 HTTP 探针后可在此查看心跳与部署回执。","Register an HTTP sensor to see heartbeat and rollout status.")));
       if(mode==="edit")empty.append(button(tr("生成 AI 方案","Generate a plan"),planDialog,"primary"));
       else empty.append(button(tr("前往节点","Open devices"),()=>openTab("nodes"),"primary"));
       map.append(empty);
@@ -526,7 +526,24 @@ const swarmConsole = (() => {
     return r.kind==="retain"?tr("保留已有覆盖","Retain coverage"):r.kind==="match"?tr("匹配需求","Goal match"):tr("补充行业覆盖","Supplemental coverage");
   }
   function planDialog(){
-    const d=modal(tr("AI 自主规划","AI planner"));
+    const generation=epoch,revision=base;
+    const current=()=>active()&&epoch===generation&&mode==="edit"&&!submitting&&!rollout&&!data.trial&&
+      base===revision&&data.plan.revision===revision&&performance.now()-observedAt<30000;
+    swarmAdviceDialog({tr,modal,part,button,select,line,describe,manual:manualPlanDialog,
+      revision,current,services,serviceName,limit:nodeLimit(),
+      capacities:()=>eligible().filter(n=>n.desired_policy.mode!=="paused").map(n=>slotsFor(n.id)).filter(Boolean).sort((a,b)=>b-a),
+      fits:p=>current()&&p.revision===revision&&p.cards.every(c=>{
+        const n=registration(c);
+        return n&&n.desired_policy.mode!=="paused"&&c.services.length<=slotsFor(c.node);
+      }),
+      apply:p=>change(()=>{
+        cards=copy(p.cards);arrange(cards);selected=0;reasons=new Map();
+        layoutHint=()=>tr("本机模型草稿 · ","Local model draft · ")+p.model+" · "+p.call_id;
+      })
+    });
+  }
+  function manualPlanDialog(){
+    const d=modal(tr("手动规则规划","Manual rule planner"));
     const form=part("form","sw-form");
     const prompt=part("textarea","",undefined,"prompt");
     prompt.required=true;prompt.maxLength=600;prompt.rows=3;
@@ -573,7 +590,7 @@ const swarmConsole = (() => {
       });
     },"","compare");
     form.oninput=()=>{comparison.replaceChildren();error.textContent="";};
-    form.append(node("p",tr("本地 AI 使用双语文本分类与容量约束分配服务。描述不会发送到外部。新方案会替换当前草稿，可撤销。","Local text classification matches services to your needs and device limits. No prompt leaves this browser. The new draft can be undone.")),
+    form.append(node("p",tr("手动规则模式按关键词和容量分配服务，不调用模型。描述仅在浏览器内处理。新草稿可撤销。","Manual rules use keywords and capacity in this browser. No model is called. You can undo the draft.")),
       line(tr("业务需求","Requirements"),prompt),samples,settings,compare,comparison,error,run);
     d.append(form);
     function compute(minimal){
