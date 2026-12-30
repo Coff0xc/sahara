@@ -89,7 +89,7 @@ func (r Registry) verifyGrantHead(ctx context.Context, tx *sql.Tx, a record) err
 	}
 	var change Change
 	if len(data) > 1024 || !hmac.Equal([]byte(mac), []byte(r.sign("change", data))) || !hmac.Equal([]byte(mac), []byte(a.Head)) ||
-		json.Unmarshal([]byte(data), &change) != nil || change.Account != a.Account {
+		json.Unmarshal([]byte(data), &change) != nil || change.Account != a.Account || !validManagedChange(change) {
 		return ErrIntegrity
 	}
 	if a.Revision == 1 {
@@ -104,7 +104,7 @@ func (r Registry) verifyGrantHead(ctx context.Context, tx *sql.Tx, a record) err
 	}
 	var prior Change
 	if len(priorData) > 1024 || !hmac.Equal([]byte(priorMAC), []byte(r.sign("change", priorData))) || !hmac.Equal([]byte(priorMAC), []byte(change.Previous)) ||
-		json.Unmarshal([]byte(priorData), &prior) != nil || prior.ID != a.ID || prior.Revision != a.Revision-1 {
+		json.Unmarshal([]byte(priorData), &prior) != nil || prior.ID != a.ID || prior.Revision != a.Revision-1 || !validManagedChange(prior) {
 		return ErrIntegrity
 	}
 	return nil

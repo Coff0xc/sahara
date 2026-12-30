@@ -35,6 +35,9 @@ Object.assign(labels, {
   operator_login: "操作员登录", operator_sso_login: "组织账号登录", operator_logout: "操作员退出",
   operator_login_policy: "变更组织登录要求",
   operator_sessions_read: "查看有效登录", operator_termination_requested: "请求结束指定登录",
+  operator_management_requested: "申请人员权限变更", operator_management_committed: "人员权限变更已提交",
+  operator_management_confirmed: "确认人员权限变更", operator_management_refused: "人员权限变更被拒绝",
+  operator_management_unconfirmed: "人员权限变更待核对",
   operator_denied: "权限拒绝", operator_session_requested: "操作员申请查看会话",
   evidence_requested: "申请读取证据", evidence_approved: "同意读取证据", evidence_rejected: "拒绝读取证据", evidence_revoked: "撤销读取权限"
 });
@@ -198,6 +201,7 @@ function resetOperatorView() {
   if (typeof clearEventSearch === "function") clearEventSearch();
   if (typeof clearOpsReport === "function") clearOpsReport();
   operatorRequest++;
+  pendingManagedOperators.clear();
   state.operator = null;
   $("operator-password").value = "";
   syncOperatorPassword();
@@ -254,13 +258,91 @@ async function showOperatorHistory(id) {
   const {items} = await json("/api/v1/operators/" + encodeURIComponent(id) + "/history");
   if (state.tab !== "operators" || generation !== operatorRequest) return;
   $("operator-changes").replaceChildren(...items.slice().reverse().map(item => accountCells([
-    item.revision, fmtTime(item.changed_at), accountChanges[item.action], operatorRoles[item.role].title, accountStatus[item.status]
+    item.revision, fmtTime(item.changed_at), accountChanges[item.action], operatorRoles[item.role].title, accountStatus[item.status],
+    item.management ? item.management.manager_id + " · r" + item.management.manager_revision : consoleText("本机所有者", "Local owner")
   ])));
   $("operator-history-name").textContent = id + " · 变更历史已校验";
   $("operator-history").hidden = false;
   $("operator-history-close").focus();
 }
 $("operator-history-close").addEventListener("click", () => { operatorRequest++; $("operator-history").hidden = true; });
+
+// A shared owner credential or a directory-scoped site grant never receives
+// these controls. The server independently enforces the same boundaries.
+const pendingManagedOperators = new Map();
+function canManageOperators() {
+  return state.operator?.role === "administrator" && state.operator.login === "oidc" && !state.enterprise;
+}
+function canManageOperator(item) {
+  return canManageOperators() && item.id !== state.operator.id && item.role !== "administrator" && item.status !== "revoked";
+}
+function managedActionText(action) {
+  return ({role: consoleText("变更角色", "Change role"), suspend: consoleText("停用", "Suspend"),
+    resume: consoleText("恢复使用", "Resume"), revoke: consoleText("撤销", "Revoke")})[action];
+}
+async function executeManagedOperator(attempt) {
+  if (!canManageOperators() || state.operator.id !== attempt.manager || state.operator.revision !== attempt.managerRevision) return;
+  try {
+    const outcome = await json("/api/v1/operators/" + encodeURIComponent(attempt.id) + "/change", {
+      method: "POST", body: JSON.stringify(attempt.body)
+    });
+    if (outcome.change?.management?.request_id !== attempt.body.request_id || outcome.current?.id !== attempt.id) throw new Error();
+    if (outcome.control_audit_status === "recorded") {
+      pendingManagedOperators.delete(attempt.id);
+      notify(consoleText("账号变更及审计已核对。", "Account change and audit verified."));
+    } else if (outcome.control_audit_status === "registry_committed_control_pending") {
+      attempt.committed = true;
+      notify(consoleText("账号变更已提交，控制审计待对账。请核对本次记录。", "Account change committed, control audit pending. Verify the same request."), true);
+    } else throw new Error();
+  } catch (error) {
+    if (!canManageOperators() || state.operator.id !== attempt.manager || state.operator.revision !== attempt.managerRevision) return;
+    if ([403, 409, 422].includes(error.status)) {
+      // A stale grant may also refuse a previously sent operation. Do not
+      // infer that an earlier ambiguous request failed to commit.
+      pendingManagedOperators.delete(attempt.id);
+      notify(consoleText("当前请求已拒绝，请刷新并核对已签名变更历史。", "Request refused. Refresh and check signed change history."), true);
+    } else {
+      notify(consoleText("暂未确认本次变更，请核对同一请求，避免重复提交。", "Change outcome unconfirmed. Verify the same request before submitting another."), true);
+    }
+  }
+  if (state.tab === "operators" && state.token) await loadOperatorPage();
+}
+async function requestManagedOperator(item, action, role = "") {
+  if (!canManageOperator(item) || pendingManagedOperators.has(item.id)) return;
+  if (action === "role" && (!operatorRoles[role] || role === item.role || role === "administrator")) {
+    notify(consoleText("请选择新的业务角色。", "Select a new operational role."), true);
+    return;
+  }
+  const description = managedActionText(action) + (role ? " → " + operatorRoles[role].title : "");
+  if (!confirm(consoleText("确认以下账号变更？", "Confirm account change?") + "\n" + item.id + " · r" + item.revision + "\n" + description + "\n" +
+    consoleText("变更成功后，旧授权修订的登录失效。", "Existing sessions under the previous grant expire after the change."))) return;
+  const body = {request_id: crypto.randomUUID(), action, expected_revision: item.revision};
+  if (action === "role") body.role = role;
+  const attempt = {id:item.id, manager:state.operator.id, managerRevision:state.operator.revision, body, committed:false};
+  pendingManagedOperators.set(item.id, attempt);
+  await executeManagedOperator(attempt);
+}
+function appendManagedOperatorActions(detail, item) {
+  if (!canManageOperators()) return;
+  const pending = pendingManagedOperators.get(item.id);
+  if (pending) {
+    detail.append(node("small", pending.committed ? consoleText("审计待对账", "Audit pending") : consoleText("结果待核对", "Outcome unconfirmed")),
+      actionButton(consoleText("核对同一请求", "Verify same request"), () => executeManagedOperator(pending)));
+    return;
+  }
+  if (!canManageOperator(item)) return;
+  if (item.status === "active") detail.append(actionButton(managedActionText("suspend"), () => requestManagedOperator(item, "suspend")));
+  if (item.status === "suspended" && item.expires_at * 1000 > Date.now()) detail.append(actionButton(managedActionText("resume"), () => requestManagedOperator(item, "resume")));
+  if (item.status === "active" || item.status === "suspended") {
+    const select = node("select"); select.setAttribute("aria-label", consoleText("新业务角色", "New operational role"));
+    select.append(new Option(consoleText("选择业务角色", "Choose role"), ""));
+    for (const role of ["analyst", "evidence", "publisher", "auditor", "approver"]) {
+      if (role !== item.role) select.append(new Option(operatorRoles[role].title, role));
+    }
+    detail.append(select, actionButton(managedActionText("role"), () => requestManagedOperator(item, "role", select.value)));
+  }
+  detail.append(actionButton(managedActionText("revoke"), () => requestManagedOperator(item, "revoke")));
+}
 
 let loginListVersion = 0, loginListOwner = null;
 function clearLoginList() {
@@ -432,6 +514,11 @@ async function loadOperatorPage() {
     $("operator-summary").textContent = "正在核验账号记录…";
     const {items, limit} = await json("/api/v1/operators");
     if (tab !== state.tab || generation !== operatorRequest) return;
+    $("operator-management-note").textContent = canManageOperators() ? consoleText(
+      "具名组织管理员可停用、恢复、撤销及调整现有业务账号角色。创建、管理员授权和密钥轮换由本机所有者处理。",
+      "Named organizational administrators can suspend, resume, revoke and change roles of existing operational accounts. Creation, administrator grants and key rotation remain local owner operations.") : consoleText(
+      "由站点所有者在控制主机管理账号。此页按当前身份显示有效授权和签名历史。",
+      "Site owners manage accounts on the control host. This page shows current access and signed history.");
     $("operator-summary").textContent = "有效授权 " + items.filter(item => item.status === "active").length + " 人，累计 " + items.length + " / " + limit + " 个账号，含已撤销。" +
       (organizationRequired ? "本站仅允许组织登录，保留的本地账号不能登录。" : "");
     for (const item of items) {
@@ -440,6 +527,7 @@ async function loadOperatorPage() {
       const detail = node("td");
       detail.append(actionButton("查看历史", () => showOperatorHistory(item.id)));
       if (item.status === "active") detail.append(actionButton("有效登录", () => showLoginList(item.id)));
+      appendManagedOperatorActions(detail,item);
       row.append(detail);
       $("operator-rows").append(row);
     }

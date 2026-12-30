@@ -456,11 +456,11 @@
         <section class="panel">
           <div class="section-heading"><div><h2>站点操作员</h2><p id="operator-summary" aria-live="polite"></p></div></div>
           <div class="table-scroll"><table><thead><tr><th>人员</th><th>登录方式</th><th>角色</th><th>状态</th><th>授权有效期至</th><th>修订</th><th>操作</th></tr></thead><tbody id="operator-rows"></tbody></table></div>
-          <p class="muted">由站点所有者在控制主机使用 sahara operator 管理账号。改角色、轮换、停用或撤销后，原会话不能再发起请求。</p>
+          <p class="muted" id="operator-management-note">由站点所有者在控制主机使用 sahara operator 管理账号。改角色、轮换、停用或撤销后，原会话不能再发起请求。</p>
         </section>
         <section class="panel" id="operator-history" hidden>
           <div class="section-heading"><h2 id="operator-history-name"></h2><button id="operator-history-close" type="button">收起</button></div>
-          <div class="table-scroll"><table><thead><tr><th>修订</th><th>变更时间</th><th>操作</th><th>角色</th><th>当时状态</th></tr></thead><tbody id="operator-changes"></tbody></table></div>
+          <div class="table-scroll"><table><thead><tr><th>修订</th><th>变更时间</th><th>操作</th><th>角色</th><th>当时状态</th><th>操作员</th></tr></thead><tbody id="operator-changes"></tbody></table></div>
         </section>
       </section>
       <section id="approvals-panel" class="tab-panel" hidden>

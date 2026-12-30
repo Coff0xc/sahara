@@ -150,35 +150,8 @@ func (r Registry) Apply(ctx context.Context, m Mutation, now time.Time) (Account
 		if _, err = r.checkHistory(ctx, tx, a); err != nil {
 			return Account{}, err
 		}
-		switch m.Action {
-		case "rotate":
-			if a.Login != "" {
-				return Account{}, ErrConflict
-			}
-		case "renew":
-			if a.Login != OIDC {
-				return Account{}, ErrConflict
-			}
-		case "suspend":
-			if a.Status != "active" {
-				return Account{}, ErrConflict
-			}
-			a.Status = "suspended"
-		case "resume":
-			if a.Status != "suspended" || a.Expires <= now.Unix() {
-				return Account{}, ErrConflict
-			}
-			a.Status = "active"
-		case "revoke":
-			a.Status = "revoked"
-			if a.Login != OIDC {
-				a.Password, a.Digest = "", ""
-			}
-		case "role":
-			if a.Role == m.Role || m.Role == Administrator && a.Login != OIDC {
-				return Account{}, ErrConflict
-			}
-			a.Role = m.Role
+		if err := transitionAccount(&a, m, now); err != nil {
+			return Account{}, err
 		}
 	}
 	if issue || m.Action == "enroll" || m.Action == "renew" {
@@ -187,23 +160,7 @@ func (r Registry) Apply(ctx context.Context, m Mutation, now time.Time) (Account
 	if issue {
 		a.Digest, a.Password = r.sign("login", key), string(hash)
 	}
-	a.Revision++
-	change := Change{Account: a.Account, Action: m.Action, Changed: now.Unix(), Previous: a.Head}
-	raw, err := json.Marshal(change)
-	if err != nil {
-		return Account{}, err
-	}
-	a.Head = r.sign("change", string(raw))
-	if _, err = tx.ExecContext(ctx, "INSERT INTO operator_changes VALUES(?,?,?,?)", a.ID, a.Revision, string(raw), a.Head); err != nil {
-		return Account{}, err
-	}
-	body, err := json.Marshal(a)
-	if err != nil {
-		return Account{}, err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO operators VALUES(?,?,?,?)
- ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,record=excluded.record,mac=excluded.mac`,
-		a.ID, a.Revision, string(body), r.sign("account", string(body))); err != nil {
+	if _, err := r.recordAccountChange(ctx, tx, &a, m.Action, now, nil); err != nil {
 		return Account{}, err
 	}
 	if issue {
@@ -218,6 +175,66 @@ func (r Registry) Apply(ctx context.Context, m Mutation, now time.Time) (Account
 		return Account{}, err
 	}
 	return a.At(now), nil
+}
+
+// Both the local owner and the bounded named management entry point use
+// the same account state machine and independently signed change record.
+func transitionAccount(a *record, m Mutation, now time.Time) error {
+	switch m.Action {
+	case "rotate":
+		if a.Login != "" {
+			return ErrConflict
+		}
+	case "renew":
+		if a.Login != OIDC {
+			return ErrConflict
+		}
+	case "suspend":
+		if a.Status != "active" {
+			return ErrConflict
+		}
+		a.Status = "suspended"
+	case "resume":
+		if a.Status != "suspended" || a.Expires <= now.Unix() {
+			return ErrConflict
+		}
+		a.Status = "active"
+	case "revoke":
+		a.Status = "revoked"
+		if a.Login != OIDC {
+			a.Password, a.Digest = "", ""
+		}
+	case "role":
+		if a.Role == m.Role || m.Role == Administrator && a.Login != OIDC {
+			return ErrConflict
+		}
+		a.Role = m.Role
+	default:
+		return ErrConflict
+	}
+	return nil
+}
+
+func (r Registry) recordAccountChange(ctx context.Context, tx *sql.Tx, a *record, action string, now time.Time, management *ManagementRecord) (Change, error) {
+	a.Revision++
+	change := Change{Account: a.Account, Action: action, Changed: now.Unix(), Previous: a.Head, Management: management}
+	raw, err := json.Marshal(change)
+	if err != nil {
+		return Change{}, err
+	}
+	a.Head = r.sign("change", string(raw))
+	if _, err := tx.ExecContext(ctx, "INSERT INTO operator_changes VALUES(?,?,?,?)", a.ID, a.Revision, string(raw), a.Head); err != nil {
+		return Change{}, err
+	}
+	body, err := json.Marshal(a)
+	if err != nil {
+		return Change{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO operators VALUES(?,?,?,?)
+ ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,record=excluded.record,mac=excluded.mac`, a.ID, a.Revision, string(body), r.sign("account", string(body))); err != nil {
+		return Change{}, err
+	}
+	return change, nil
 }
 
 func (r Registry) History(ctx context.Context, id string) ([]Change, error) {
@@ -260,7 +277,7 @@ func (r Registry) checkHistory(ctx context.Context, tx *sql.Tx, a record) ([]Cha
 		}
 		if len(data) > 1024 || !hmac.Equal([]byte(mac), []byte(r.sign("change", data))) ||
 			json.Unmarshal([]byte(data), &item) != nil || item.ID != a.ID || revision != len(changes)+1 ||
-			item.Revision != revision || item.Previous != previous || revision > MaxRevisions {
+			item.Revision != revision || item.Previous != previous || revision > MaxRevisions || !validManagedChange(item) {
 			return nil, ErrIntegrity
 		}
 		previous = mac

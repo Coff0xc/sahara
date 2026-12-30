@@ -79,9 +79,10 @@ type record struct {
 }
 type Change struct {
 	Account
-	Action   string `json:"action"`
-	Changed  int64  `json:"changed_at"`
-	Previous string `json:"previous"`
+	Action     string            `json:"action"`
+	Changed    int64             `json:"changed_at"`
+	Previous   string            `json:"previous"`
+	Management *ManagementRecord `json:"management,omitempty"`
 }
 
 type Registry struct{ StateDir, AuditKey string }

@@ -104,6 +104,7 @@ func (s *Server) operatorRoutes(mux *http.ServeMux) {
 	})))
 	mux.Handle("GET /api/v1/operators", s.admin(http.HandlerFunc(s.operatorList)))
 	mux.Handle("GET /api/v1/operators/{id}/history", s.admin(http.HandlerFunc(s.operatorHistory)))
+	mux.Handle("POST /api/v1/operators/{id}/change", s.namedOperator(http.HandlerFunc(s.managedOperatorChange)))
 	mux.Handle("GET /api/v1/operator/sessions", s.namedOperator(http.HandlerFunc(s.operatorSessionList)))
 	mux.Handle("POST /api/v1/operator/sessions/revoke", s.namedOperator(http.HandlerFunc(s.operatorSessionRevoke)))
 	mux.Handle("GET /api/v1/operators/{id}/sessions", s.admin(http.HandlerFunc(s.operatorSessionList)))

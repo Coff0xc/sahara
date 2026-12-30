@@ -34,7 +34,7 @@ sahara start --site team
 
 | 角色 | 可完成的工作 | 主要边界 |
 | --- | --- | --- |
-| `administrator` 组织管理员 | 独立 HTTPS 中心的节点、策略、场景、调查、案件、通知与人员会话管理 | 仅限[已登记的组织身份](operator-sso.zh-CN.md)，拒绝本地口令创建或提权，不能读取原始证据或审批 |
+| `administrator` 组织管理员 | 独立 HTTPS 中心的节点、策略、场景、调查、案件、通知、现有业务账号授权及人员会话管理 | 仅限[已登记的组织身份](operator-sso.zh-CN.md)，拒绝本地口令创建或提权，不能读取原始证据或审批 |
 | `analyst` 调查员 | 告警复核、会话、[事件检索与案件图](event-search.zh-CN.md)、时间线、[案件分派](case-queue.zh-CN.md)、关联和撤回 | 无原始证据、节点变更、诱饵撤销及整案导出权限 |
 | `evidence` 证据员 | 查看相关会话和 AI、内部代理索引，按对象申请并读取获批证据 | 无审批、发布和告警处置权限 |
 | `approver` 审批员 | 审批或撤销证据读取许可，处理通知接收方和重放申请 | 无原始证据读取权限，不能审批本人申请 |
@@ -65,6 +65,10 @@ sahara operator history --site team --id analyst-a
 
 每个命令使用实际查询到的当前修订号。角色变更、停用、恢复使用、轮换、企业授权续期和撤销都会增加修订号，旧会话的后续请求会失败。已停用账号轮换后保持停用。永久离岗时使用 `sahara operator revoke --site team --id analyst-a --revision 5`，不可逆，不能以原 ID 重建。组织账号的主体绑定在撤销后继续保留摘要，不能另分配给其他人员。
 
+具名组织管理员在独立 HTTPS 单站点管理台的“人员权限”中也可对已存在的业务账号停用、恢复、变更业务角色或永久撤销。每次操作都需确认目标、当前修订和具体变更。新建账号、登记组织身份、续期、轮换、授予管理员角色及对其他管理员的变更由控制主机所有者处理。共享管理凭据、审计员和采用企业目录范围授权的站点不具备此管理入口。
+
+服务端在控制审计和独立账号写入事务分别复核链条，且在账号事务内再次核验具名管理员的有效授权、目标当前修订和操作权限。变更后旧目标会话的后续请求被拒绝。已开始的请求可能继续完成。只有控制审计记录和账号签名回执均写入时，管理台才显示两者已核对。若账号记录已提交而控制审计写入失败，页面提示“控制审计待对账”；点击“核对同一请求”使用原请求标识。重复请求不会增加新的账号修订。该重试需要原管理员授权仍有效。刷新或退出后，应先查签名历史，核对实际修订和管理员记录，再决定后续操作。
+
 ## API 与审计
 
 | 入口 | 约定 |
@@ -74,12 +78,13 @@ sahara operator history --site team --id analyst-a
 | `GET /api/v1/operator/sessions`、`POST /api/v1/operator/sessions/revoke` | 查看本人所有有效登录，或结束所选的其他登录。在侧栏选择“我的登录”。 |
 | `GET /api/v1/operators/{id}/sessions`、`POST /api/v1/operators/{id}/sessions/revoke` | 管理员和审计员可在“人员权限”查看有效账号的登录。仅管理员可在此处代为结束登录。 |
 | `GET /api/v1/operators`、`GET /api/v1/operators/{id}/history` | 站点管理员或审计员读取账号状态和已核验的授权历史。 |
+| `POST /api/v1/operators/{id}/change` | 已登记且有效的 OIDC 管理员对现有非管理员目标提交 `request_id`（标准小写 UUID）、`expected_revision`、`action`（`suspend`、`resume`、`role`、`revoke`），仅 `role` 动作另含 `role` 业务角色。正文为 JSON。成功 `200` 回传签名历史中的 `change`、当前 `current`、是否复核原交易 `replayed` 及 `control_audit_status: recorded`。`202` 和 `registry_committed_control_pending` 表示账号变更已提交，控制审计待核对。保留并重发原对象、请求标识、原修订、动作和角色。 |
 | `GET /api/v1/evidence-requests`、`POST /api/v1/evidence-requests` | 证据员查询本次登录的申请或提交 `resource`、`object_id` 和 `reason`。类别为 `source`、`session`、`ssh`、`agent` 或 `ai`，用途为 `triage`、`case_review` 或 `integrity_check`。 |
 | `GET /api/v1/approvals/evidence`、`POST /api/v1/approvals/evidence/{id}/{action}` | 独立审批员查询及处理。动作 `approve`、`reject`、`revoke`，正文带 `expected_version`，版本有冲突时请先刷新。 |
 | `GET /api/v1/audit` | 可传 `actor=operator:analyst-a`、`action`、`from`（含）、`until`（不含）、`limit`（1 至 100）和 `before`。时间用 Unix 秒。用返回的 `next_before` 继续查询，链和当页明细在同一数据库快照中读取。 |
 
 结束指定登录时提供列表中的账号修订 `revision` 与要结束的完整引用数组 `references`。引用不授予访问权限。修订变化、重复、已过期、本人当前登录或其他账号的引用均返回 409，须重新获取列表。查看和请求结束登录前会分别写入 `operator_sessions_read` 与 `operator_termination_requested`。如有并发退出，请以响应中的 `ended` 和刷新结果核对实际结束的数量。后续新登录和已开始处理的请求不受影响。离岗时还应停用或撤销账号。此操作不终止身份提供方的会话。
 
-控制中心的登录、退出、拒绝、审批、关键读取与业务变更写入控制库审计。历史事件可能没有操作员字段。账号创建及授权修订写入 `operators.db` 中独立的认证历史，操作主体为本机账号管理权限持有人，未接入操作系统实名审计。没有为每一次普通列表刷新单独写审计。使用 `sahara verify-audit --site team` 只读核对控制库，另存受保护的外部检查点以发现整段历史回退。
+控制中心的登录、退出、拒绝、审批、关键读取与业务变更写入控制库审计。历史事件可能没有操作员字段。账号创建及授权修订写入 `operators.db` 中独立的认证历史，本机操作主体为本机账号管理权限持有人，未接入操作系统实名审计；具名管理台变更在签名历史另含管理员 ID、管理员授权修订、非凭证会话参考和请求标识。控制库中的 `operator_management_requested` 表示已记录变更意向，`operator_management_committed` 表示已观察并记录提交，`operator_management_confirmed` 表示重试已核对原签名交易，`operator_management_refused` 表示明确拒绝，`operator_management_unconfirmed` 表示仍需查询独立账号历史核对结果。没有为每一次普通列表刷新单独写审计。使用 `sahara verify-audit --site team` 只读核对控制库，另存受保护的外部检查点以发现整段历史回退。
 
 [中心检查点](checkpoints.zh-CN.md)不含操作员库。停机后使用[全站快照](site-snapshots.zh-CN.md)或单独保存操作员库、配置及匹配密钥。恢复旧备份可能恢复已撤销账号或旧角色。重新开放服务前，对照外部离岗和轮换记录，确认人员、服务账号和节点身份均为预期版本。
