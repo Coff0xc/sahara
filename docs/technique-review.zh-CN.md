@@ -42,4 +42,6 @@
 go test -count=1 -run "Test(Technique|EventSearch|Assessment)" ./internal/model ./internal/investigation ./internal/store ./internal/control
 ```
 
+运行 `go test ./internal/control -run TestNormalScriptControlsPreserveUnknownBehaviorAndTechniqueCoverage -count=1 -v` 可另外核对本机两个合成节点的普通首页、状态和 robots 请求。测试器事先固定四种正常任务模式、两种后留出的模式和实际普通重试，每个会话保留独立的真实接纳编号。它逐项核对会话的未知身份判断、技术线索空集合以及实际留存清理后的不可用步数。该正常脚本负样本不含真实人工或模型参与者，也没有用于估计正例检出率。
+
 MITRE ATT&CK® 与 ATT&CK® 为 The MITRE Corporation 的注册商标。本地规则不代表其意见或认可。参见[使用条款](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/)与[品牌说明](https://attack.mitre.org/resources/legal-and-branding/)。
