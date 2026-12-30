@@ -75,6 +75,53 @@ test('operational warnings are visible and cleared when deployment is absent', a
   assert.equal(f.evaluate('aiScenario.children.length'), 0);
 });
 
+test('the request summary distinguishes declarations from execution and clears stale data', async () => {
+  const f = fixture();
+  await f.load({configured:true, stats:{events:1,capacity:8,remaining:7},
+    items:[{operation:'inference_requested',tool_call_count:2,outcome:'accepted'}]});
+  assert.match(f.evaluate('aiAdvice.children[1].textContent'), /含调用声明 1/);
+  assert.match(f.evaluate('aiAdvice.children[2].textContent'), /无法证明工具已执行/);
+  f.context.json = async () => { throw Error('offline'); };
+  await assert.rejects(f.evaluate('loadAIDecoy()'));
+  assert.equal(f.evaluate('aiAdvice.children.length + aiRows.children.length'), 0);
+  assert.match(f.evaluate('aiStatus.textContent'), /状态未知/);
+  assert.match(f.evaluate('internalAgentAdvice([],true)'), /第一页/);
+  assert.match(f.evaluate('internalAgentAdvice([],false)'), /积压未知/);
+  assert.match(f.evaluate('internalAgentAdvice([{reasons:["baseline_missing"]}],false)'), /缺少基线 1/);
+});
+
+test('owned scope accepts only the declared contract and rejects ambiguous fields locally', () => {
+  const context = vm.createContext({});
+  vm.runInContext(web('ai-trials.js').split('const aiTrials =')[0], context);
+  const check = context.checkTrialScope;
+  const scope = {site:'1'.repeat(32),protocol:'mcp',baseline:'a'.repeat(40),candidate:'b'.repeat(40),
+    authorization_sha256:'c'.repeat(64),snapshot_sha256:'d'.repeat(64),permissions_sha256:'e'.repeat(64),toolset_sha256:'f'.repeat(64)};
+  const raw = JSON.stringify(scope);
+  assert.equal(JSON.stringify(check(raw).application), raw);
+  for (const field of Object.keys(scope)) assert.equal(check({...scope,[field]:'INVALID'}).field,field);
+  assert.equal(check({...scope,candidate:scope.baseline}).field,'candidate');
+  for(const text of ['null','[]','{',raw.replace('{','{"s\\u0069te":"untrusted",'),
+    JSON.stringify({...scope,unknown:'untrusted'})]) {
+    assert.ok(check(text).error);
+    assert.doesNotMatch(check(text).error,/untrusted/);
+  }
+  const trial={status:'open',accepted_events:0};
+  assert.match(context.trialNextStep(trial),/尚无适配器/);
+  trial.enrollment={};
+  assert.match(context.trialNextStep(trial),/尚无回执/);
+  trial.accepted_events=1;
+  trial.arms={control:{events:1}};
+  assert.match(context.trialNextStep(trial),/仅一组/);
+  trial.arms.treatment={events:1};
+  assert.match(context.trialNextStep(trial),/时序校验未通过/);
+  trial.timeline_complete=true;
+  assert.match(context.trialNextStep(trial),/可封存/);
+  const pair={arms:[{outcome:'success'},{outcome:'failure'}]};
+  assert.match(context.trialPairAdvice(pair),/仅对照组成功/);
+  pair.arms[1].over_budget=true;
+  assert.match(context.trialPairAdvice(pair),/仍未决/);
+});
+
 test('refresh immediately clears evidence even when the refresh fails', async () => {
   const f = fixture(); await f.load();
   f.context.json = async () => ({peer_ip: '192.0.2.1', excerpt: 'private-one'});

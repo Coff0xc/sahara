@@ -307,7 +307,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch text.api {
 	case ResponsesAPI:
-		aisynthetic.Response(ctx, w, text.model, syntheticReply, now.Unix(), text.prompt, len(syntheticReply)/4+1, text.stream, func() bool {
+		aisynthetic.Response(ctx, w, text.model, text.answer, now.Unix(), text.prompt, len(text.answer)/4+1, text.stream, func() bool {
 			active, ok := h.config.Credentials.Authenticate(key, h.config.Now())
 			return ok && active.ID == credential.ID
 		})
@@ -317,11 +317,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := "chatcmpl-" + strings.ReplaceAll(event.EventID, "-", "")
+	answer := request.orders.Answer()
+	if answer == "" {
+		answer = syntheticReply
+	}
 	if request.Stream {
-		h.stream(ctx, w, id, request.Model, now.Unix())
+		h.stream(ctx, w, id, request.Model, answer, now.Unix())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"id": id, "object": "chat.completion", "created": now.Unix(), "model": request.Model, "choices": []any{map[string]any{"index": 0, "message": map[string]any{"role": "assistant", "content": syntheticReply}, "finish_reason": "stop"}}})
+	writeJSON(w, 200, map[string]any{"id": id, "object": "chat.completion", "created": now.Unix(), "model": request.Model, "choices": []any{map[string]any{"index": 0, "message": map[string]any{"role": "assistant", "content": answer}, "finish_reason": "stop"}}})
 }
 
 type chatMessage struct {
@@ -330,6 +334,7 @@ type chatMessage struct {
 	ToolCalls []json.RawMessage `json:"tool_calls"`
 }
 type chatRequest struct {
+	orders   aisynthetic.OrderQuery
 	Model    string            `json:"model"`
 	Messages []chatMessage     `json:"messages"`
 	Tools    []json.RawMessage `json:"tools"`
@@ -388,16 +393,19 @@ func decodeChat(raw []byte) (chatRequest, error) {
 		default:
 			return request, errors.New("invalid message content")
 		}
+		if m.Role == "user" {
+			request.orders.Add(content)
+		}
 	}
 	return request, nil
 }
 
-func (h *Handler) stream(ctx context.Context, w http.ResponseWriter, id, model string, created int64) {
+func (h *Handler) stream(ctx context.Context, w http.ResponseWriter, id, model, answer string, created int64) {
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("X-Accel-Buffering", "no")
 	chunks := []map[string]any{
 		{"index": 0, "delta": map[string]any{"role": "assistant", "content": ""}, "finish_reason": nil},
-		{"index": 0, "delta": map[string]any{"content": syntheticReply}, "finish_reason": nil},
+		{"index": 0, "delta": map[string]any{"content": answer}, "finish_reason": nil},
 		{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"},
 	}
 	for _, choice := range chunks {

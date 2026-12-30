@@ -19,6 +19,7 @@ const (
 // tools, fetch URLs or process client files.
 type textInput struct {
 	api, model    string
+	answer        string
 	count, prompt int
 	stream        bool
 	embedding     aisynthetic.Embeddings
@@ -89,6 +90,10 @@ func decodeText(raw []byte, embed bool) (textInput, bool) {
 	}
 	encoded, _ := json.Marshal(fields["input"])
 	request.prompt += len(encoded)/4 + 4*request.count
+	request.answer = aisynthetic.OrderAnswer(fields["input"])
+	if request.answer == "" {
+		request.answer = syntheticReply
+	}
 	return request, true
 }
 

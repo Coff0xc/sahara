@@ -340,7 +340,14 @@ func (value *Server) serve(writer http.ResponseWriter, request *http.Request) {
 	promptTokens, completionTokens, answer := batch.PromptTokens, 0, ""
 	if !embedding {
 		promptTokens = estimateTokens(messages)
-		answer = syntheticAnswer(value.Config.ServiceName, messages)
+		if path == "/v1/responses" {
+			answer = aisynthetic.OrderAnswer(body["input"])
+		} else {
+			answer = aisynthetic.OrderAnswer(messages)
+		}
+		if answer == "" {
+			answer = syntheticAnswer(value.Config.ServiceName, messages)
+		}
 		completionTokens = estimateTokensText(answer)
 	}
 	reservation, err := value.reserve(request.Context(), strings.ToLower(authKind)+":"+match.ID, peer, promptTokens+completionTokens)
