@@ -41,34 +41,30 @@ func (r Registry) subjectDigest(i Identity) string {
 // Bounded scan of authenticated records avoids maintaining a second unsigned
 // lookup index. A revoked subject stays reserved to its historical operator.
 func (r Registry) matchSubject(ctx context.Context, tx *sql.Tx, digest string) (Account, error) {
-	rows, err := tx.QueryContext(ctx, selectRecords+" ORDER BY id LIMIT ?", MaxUsers+1)
+	rows, err := r.currentRecords(ctx, tx)
 	if err != nil {
 		return Account{}, err
 	}
-	defer rows.Close()
-	var match Account
-	for n := 0; rows.Next(); n++ {
-		if n >= MaxUsers {
-			return Account{}, ErrLimit
-		}
-		row, err := r.decode(rows)
-		if err != nil {
-			return Account{}, err
-		}
+	return r.matchVerifiedSubject(ctx, tx, rows, digest)
+}
+
+func (r Registry) matchVerifiedSubject(ctx context.Context, tx *sql.Tx, rows []record, digest string) (Account, error) {
+	var match record
+	for _, row := range rows {
 		if row.Login == OIDC && hmac.Equal([]byte(row.Digest), []byte(digest)) {
 			if match.ID != "" {
 				return Account{}, ErrIntegrity
 			}
-			match = row.Account
+			match = row
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return Account{}, err
 	}
 	if match.ID == "" {
 		return Account{}, sql.ErrNoRows
 	}
-	return match, nil
+	if _, err := r.checkHistory(ctx, tx, match); err != nil {
+		return Account{}, err
+	}
+	return match.Account, nil
 }
 
 func (r Registry) FederatedAccount(ctx context.Context, id Identity, now time.Time) (Account, error) {
@@ -88,6 +84,9 @@ func (r Registry) FederatedAccount(ctx context.Context, id Identity, now time.Ti
 		return Account{}, err
 	}
 	defer tx.Rollback()
+	if err := verifyRegistryLayout(ctx, tx); err != nil {
+		return Account{}, err
+	}
 	a, err := r.matchSubject(ctx, tx, r.subjectDigest(id))
 	if errors.Is(err, sql.ErrNoRows) || err == nil && a.At(now).Status != "active" {
 		return Account{}, ErrInvalid

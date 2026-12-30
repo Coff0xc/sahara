@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"time"
@@ -45,23 +46,23 @@ func (r Registry) ActiveLogins(ctx context.Context, profile [32]byte, now time.T
 		return nil, err
 	}
 	defer db.Close()
-	rows, err := db.QueryContext(ctx, selectRecords+" ORDER BY id LIMIT ?", MaxUsers+1)
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer tx.Rollback()
+	if err := verifyRegistryLayout(ctx, tx); err != nil {
+		return nil, err
+	}
+	rows, err := r.currentRecords(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	var grants []LoginGrant
-	for n := 0; rows.Next(); n++ {
-		if n >= MaxUsers {
-			return nil, ErrLimit
-		}
-		a, err := r.decode(rows)
-		if err != nil {
-			return nil, err
-		}
+	for _, a := range rows {
 		if a.Login == OIDC && a.At(now).Status == "active" {
 			grants = append(grants, r.loginGrant(a, profile))
 		}
 	}
-	return grants, rows.Err()
+	return grants, nil
 }

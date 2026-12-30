@@ -132,6 +132,7 @@ func (r Registry) open(ctx context.Context, writable, create bool) (*sql.DB, err
 	q := url.Values{}
 	q.Set("mode", "ro")
 	q.Add("_pragma", "busy_timeout(3000)")
+	q.Add("_pragma", "trusted_schema(OFF)")
 	if writable {
 		q.Set("mode", "rw")
 		q.Add("_pragma", "synchronous(FULL)")
@@ -150,22 +151,47 @@ func (r Registry) open(ctx context.Context, writable, create bool) (*sql.DB, err
 	if err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err == nil {
 		switch {
 		case version == 0 && create:
-			var count int
-			if err = db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE type='table'").Scan(&count); err == nil && count != 0 {
-				err = ErrIntegrity
-			}
-			if err == nil {
-				_, err = db.ExecContext(ctx, "BEGIN IMMEDIATE;"+schema+"COMMIT;")
-			}
+			err = initializeRegistry(ctx, db)
 		case version != 1:
 			err = ErrIntegrity
 		}
+	}
+	if err == nil {
+		err = verifyRegistryLayout(ctx, db)
 	}
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
 	return db, nil
+}
+
+func initializeRegistry(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var version int
+	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version == 0 {
+		var count int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema").Scan(&count); err != nil {
+			return err
+		}
+		if count != 0 {
+			return ErrIntegrity
+		}
+		if _, err := tx.ExecContext(ctx, schema); err != nil {
+			return err
+		}
+	}
+	if err := verifyRegistryLayout(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 type scanner interface{ Scan(...any) error }
@@ -180,7 +206,10 @@ func (r Registry) decode(row scanner) (record, error) {
 	if len(data) > 2048 || !hmac.Equal([]byte(mac), []byte(r.sign("account", data))) ||
 		json.Unmarshal([]byte(data), &a) != nil || !validID.MatchString(id) || id != a.ID ||
 		v != a.Revision || !ValidRole(a.Role) || v < 1 || v > MaxRevisions || a.Role == Administrator && a.Login != OIDC ||
-		(a.Login != "" && a.Login != OIDC) || (a.Login == OIDC && (a.Password != "" || len(a.Digest) != 64)) {
+		(a.Status != "active" && a.Status != "suspended" && a.Status != "revoked") || a.Expires <= a.Issued || !canonicalRegistryDigest(a.Head) ||
+		(a.Login != "" && a.Login != OIDC) || (a.Login == OIDC && (a.Password != "" || !canonicalRegistryDigest(a.Digest))) ||
+		a.Login == "" && a.Status == "revoked" && (a.Digest != "" || a.Password != "") ||
+		a.Login == "" && a.Status != "revoked" && (!canonicalRegistryDigest(a.Digest) || a.Password == "") {
 		return record{}, ErrIntegrity
 	}
 	return a, nil
@@ -198,22 +227,22 @@ func (r Registry) List(ctx context.Context, now time.Time) ([]Account, error) {
 		return nil, err
 	}
 	defer db.Close()
-	rows, err := db.QueryContext(ctx, selectRecords+" ORDER BY id LIMIT ?", MaxUsers+1)
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		a, err := r.decode(rows)
-		if err != nil {
-			return nil, err
-		}
-		if len(result) >= MaxUsers {
-			return nil, ErrLimit
-		}
+	defer tx.Rollback()
+	if err := verifyRegistryLayout(ctx, tx); err != nil {
+		return nil, err
+	}
+	records, err := r.currentRecords(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range records {
 		result = append(result, a.Account.At(now))
 	}
-	return result, rows.Err()
+	return result, nil
 }
 
 func (r Registry) lookup(ctx context.Context, id string, now time.Time) (record, error) {
@@ -228,11 +257,24 @@ func (r Registry) lookup(ctx context.Context, id string, now time.Time) (record,
 		return record{}, err
 	}
 	defer db.Close()
-	a, err := r.decode(db.QueryRowContext(ctx, selectRecords+" WHERE id=?", id))
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return record{}, err
+	}
+	defer tx.Rollback()
+	if err := verifyRegistryLayout(ctx, tx); err != nil {
+		return record{}, err
+	}
+	a, err := r.currentRecord(ctx, tx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return record{}, ErrInvalid
 	}
 	if err != nil {
+		return record{}, err
+	}
+	// Authenticate and authorize only a record whose complete, independently
+	// signed revision history is consistent in the same transaction.
+	if _, err := r.checkHistory(ctx, tx, a); err != nil {
 		return record{}, err
 	}
 	if a.At(now).Status != "active" {

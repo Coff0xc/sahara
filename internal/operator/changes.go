@@ -110,7 +110,10 @@ func (r Registry) Apply(ctx context.Context, m Mutation, now time.Time) (Account
 		return Account{}, err
 	}
 	defer tx.Rollback()
-	a, err := r.decode(tx.QueryRowContext(ctx, selectRecords+" WHERE id=?", m.ID))
+	if err := verifyRegistryLayout(ctx, tx); err != nil {
+		return Account{}, err
+	}
+	a, err := r.currentRecord(ctx, tx, m.ID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Account{}, err
 	}
@@ -118,18 +121,18 @@ func (r Registry) Apply(ctx context.Context, m Mutation, now time.Time) (Account
 		if err == nil {
 			return Account{}, ErrConflict
 		}
-		var count int
-		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM operators").Scan(&count); err != nil {
+		records, err := r.currentRecords(ctx, tx)
+		if err != nil {
 			return Account{}, err
 		}
-		if count >= MaxUsers {
+		if len(records) >= MaxUsers {
 			return Account{}, ErrLimit
 		}
 		a = record{Account: Account{ID: m.ID, Role: m.Role, Status: "active"}}
 		if m.Action == "enroll" {
 			a.Login = OIDC
 			a.Digest = r.subjectDigest(m.Identity)
-			if _, err = r.matchSubject(ctx, tx, a.Digest); !errors.Is(err, sql.ErrNoRows) {
+			if _, err = r.matchVerifiedSubject(ctx, tx, records, a.Digest); !errors.Is(err, sql.ErrNoRows) {
 				if err != nil {
 					return Account{}, err
 				}
@@ -231,7 +234,10 @@ func (r Registry) History(ctx context.Context, id string) ([]Change, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	a, err := r.decode(tx.QueryRowContext(ctx, selectRecords+" WHERE id=?", id))
+	if err := verifyRegistryLayout(ctx, tx); err != nil {
+		return nil, err
+	}
+	a, err := r.currentRecord(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
