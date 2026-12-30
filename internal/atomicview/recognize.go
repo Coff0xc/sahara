@@ -190,11 +190,11 @@ func (r *recognizer) group(n *StaticNode, kind, region string) *CandidateGroup {
 		}
 	}
 	for _, d := range strings.Split(style, ";") {
-		key, value, ok := strings.Cut(d, ":")
+		key, _, ok := strings.Cut(d, ":")
 		if !ok {
 			continue
 		}
-		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		key = strings.TrimSpace(key)
 		if oneOf(key, "gap padding border-radius display grid-template-columns flex-direction") {
 			spacing := node{Kind: g.Layout.Kind}
 			if !spacing.spacing(d) {

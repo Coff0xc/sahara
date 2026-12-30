@@ -49,7 +49,7 @@ func main() {
 	}
 }
 
-var badPath = errors.New("use clean local relative paths under the working directory, without links")
+var errBadPath = errors.New("use clean local relative paths under the working directory, without links")
 
 func local(root *os.Root, name string) bool {
 	if !filepath.IsLocal(name) || filepath.Clean(name) != name || strings.ContainsAny(name, ":\x00") {
@@ -66,24 +66,24 @@ func local(root *os.Root, name string) bool {
 
 func read(root *os.Root, name string, limit int64) ([]byte, error) {
 	if !local(root, name) {
-		return nil, badPath
+		return nil, errBadPath
 	}
 	info, err := root.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
-		return nil, badPath
+		return nil, errBadPath
 	}
 	f, err := root.Open(name)
 	if err != nil {
-		return nil, badPath
+		return nil, errBadPath
 	}
 	defer f.Close()
 	live, err := f.Stat()
 	if err != nil || !os.SameFile(info, live) || !live.Mode().IsRegular() {
-		return nil, badPath
+		return nil, errBadPath
 	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil || int64(len(data)) > limit {
-		return nil, badPath
+		return nil, errBadPath
 	}
 	return data, nil
 }
@@ -95,7 +95,7 @@ func run(args []string) error {
 	}
 	root, err := os.OpenRoot(".")
 	if err != nil {
-		return badPath
+		return errBadPath
 	}
 	defer root.Close()
 	var layout atomicview.PageLayout
@@ -103,7 +103,7 @@ func run(args []string) error {
 	if source {
 		name := filepath.FromSlash(args[3])
 		if filepath.Ext(name) != ".html" {
-			return badPath
+			return errBadPath
 		}
 		data, err := read(root, name, maxSource)
 		if err != nil {
@@ -118,7 +118,7 @@ func run(args []string) error {
 	} else {
 		name := filepath.FromSlash(args[1])
 		if filepath.Ext(name) != ".json" {
-			return badPath
+			return errBadPath
 		}
 		data, err := read(root, name, atomicview.MaxBytes)
 		if err != nil {
@@ -141,18 +141,18 @@ func run(args []string) error {
 	name := filepath.FromSlash(args[len(args)-1])
 	if args[0] == "edit" {
 		if filepath.Ext(name) != ".html" {
-			return badPath
+			return errBadPath
 		}
 		data = editorPage(data, signals)
 	} else {
 		if !local(root, name) {
-			return badPath
+			return errBadPath
 		}
 		name = filepath.Join(name, layout.Resource+".page.json")
 		data = append(data, '\n')
 	}
 	if !local(root, name) {
-		return badPath
+		return errBadPath
 	}
 	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {

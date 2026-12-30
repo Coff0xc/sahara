@@ -97,7 +97,7 @@ func ParsePage(data []byte) (PageLayout, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if len(data) > MaxBytes || !utf8.Valid(data) || !json.Valid(data) || !checkTokens(json.NewDecoder(bytes.NewReader(data)), 0) || d.Decode(&p) != nil {
-		return PageLayout{}, malformed
+		return PageLayout{}, errMalformed
 	}
 	if err := p.Validate(); err != nil {
 		return PageLayout{}, err

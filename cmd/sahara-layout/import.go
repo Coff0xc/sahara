@@ -10,7 +10,7 @@ import (
 
 const maxSource = atomicview.MaxStaticBytes
 
-var invalidSource = errors.New("expected a static business layout with recognizable records")
+var errInvalidSource = errors.New("expected a static business layout with recognizable records")
 
 type element = atomicview.StaticNode
 type block = atomicview.PageBlock
@@ -43,7 +43,7 @@ func analyze(resource string, data []byte) (atomicview.PageLayout, map[string]st
 	}
 	s := scan{chosen: map[string]signal{}, explicit: map[string]bool{}, slots: map[*element]string{}, styles: map[*element]map[string]string{}}
 	if !s.inspect(root, false) {
-		return p, nil, invalidSource
+		return p, nil, errInvalidSource
 	}
 	if s.table != nil {
 		p.View = "table"
@@ -55,7 +55,7 @@ func analyze(resource string, data []byte) (atomicview.PageLayout, map[string]st
 	}
 	theme(&p, root.Attr, s.styles[root])
 	if s.chosen["board"].source == nil {
-		return p, nil, invalidSource
+		return p, nil, errInvalidSource
 	}
 	evidence := map[string]string{}
 	for key, c := range s.chosen {
