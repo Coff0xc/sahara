@@ -1,7 +1,7 @@
 {
   "format": "sahara-v3-acceptance-matrix-v1",
   "historical_baseline_commit": "5ced416cde45cd9c378cd00bbd1584e4b6147217",
-  "candidate_state": "round4_local_integration_snapshot_verified_not_final_release",
+  "candidate_state": "round5_existing_product_scope_in_progress",
   "v3_sources": [
     "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
     "dist/sahara-v2-deep-review.zh-CN.md",
@@ -143,8 +143,11 @@
       "historical_tests": "`TestExactAdvisoryInventoryPositiveBenignAndUnclassified`、`TestTechniqueReviewCountsAndRetention`",
       "original_gap_and_acceptance": "多套规则尚未形成完整的 Agent 事件分类标准。需冻结分类版本、允许多重标签和未知类，由独立复核人对同批正常与异常样本核对一致性。",
       "roadmap": "P2-04、P1-06",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-case-advisory-audit",
+        "round5-shadow-denominator"
+      ]
     },
     {
       "id": "CAP-07",
@@ -161,7 +164,9 @@
       "current_evidence": [
         "round2-ai-provider-and-purchase-preview",
         "round3-managed-ai-choices",
-        "round4-domain-advice"
+        "round4-domain-advice",
+        "round5-case-advisory-audit",
+        "round5-shadow-denominator"
       ]
     },
     {
@@ -209,8 +214,10 @@
       "historical_tests": "`TestManagedSiteOutageAcceptance`、`TestSplitSiteOutageAcceptance`、`TestSSHLifecycleDurableQueueReopenThrottledRecoveryAndCapacity`",
       "original_gap_and_acceptance": "在授权的分机环境实测至少 30 分钟断线和中途重启，逐项核对已持久接纳记录、拒收数及恢复后的新确认。短演练只检查流程。",
       "roadmap": "P0-04、P0-02",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-siem-index"
+      ]
     },
     {
       "id": "CAP-11",
@@ -285,8 +292,11 @@
       "historical_tests": "`TestAnalyticsLocalECSAndQuery`、`TestAnalyticsInterruptedBatchAndReplay`、`TestAnalyticsRefusesFutureLedgerGap`、`TestAnalyticsParallelReaders`、`TestAnalyticsCLIPathIsolation`",
       "original_gap_and_acceptance": "二级库只保存统计和完成去重所需的指纹，不能召回原事件。无自动订阅、通用全文查询、分布式分析或集群。需记录 10 万源事件的导入与查询基准及实际介质增长，另按中心容量场景核验每阶段 P99 与补传。",
       "roadmap": "P2-06、P1-07",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-analytics-source-index",
+        "round5-siem-index"
+      ]
     },
     {
       "id": "CAP-16",
@@ -369,7 +379,9 @@
       "roadmap": "P0-03、P0-04",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round3-enterprise-online-retention"
+        "round3-enterprise-online-retention",
+        "round5-analytics-source-index",
+        "round5-siem-index"
       ]
     },
     {
@@ -388,7 +400,8 @@
         "local-captured-source-integration",
         "round2-frozen-source-integration",
         "round3-frozen-source-integration",
-        "round4-frozen-source-integration"
+        "round4-frozen-source-integration",
+        "round5-doctor-ownership"
       ]
     },
     {
@@ -444,8 +457,10 @@
       "historical_tests": "`TestWizardInstallBrowser`、`TestWizardInstallPathScope`、`TestWizardInstallLateChanges`、`TestWizardInstallConcurrent`、`TestWizardInstallIncomplete`、`TestWizardBrowser`",
       "original_gap_and_acceptance": "用户仍须独立核验程序身份、摘要和目标路径。没有系统级安装程序、系统签名验证、自动依赖安装、升级或卸载注册。需在每种承诺平台上用普通账号核对来源标记、真实安装与执行、冲突、取消及站点独立性。",
       "roadmap": "P0-06、P1-06",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-command-guide-and-browser"
+      ]
     },
     {
       "id": "CAP-26",
@@ -458,8 +473,10 @@
       "historical_tests": "`TestWizardCreateAndRetry`、`TestWizardMCPSelection`、`TestPersonalInvestigationBrowser`",
       "original_gap_and_acceptance": "示例会写入正式统计。需让独立新用户完成密钥保管、首次登录、精确检索和停机备份，并记录无浏览器及端口冲突时的重试结果。",
       "roadmap": "P0-06、P1-06",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-command-guide-and-browser"
+      ]
     },
     {
       "id": "CAP-27",
@@ -472,8 +489,11 @@
       "historical_tests": "`TestUpdatePreflightSigned`、`TestOfflineUpdateInstall`、`TestOfflineUpdateInstalledPolicy`",
       "original_gap_and_acceptance": "无自动联网发现、下载或重启。选版后仍须核实实际启动版本。先建立受信渠道、审批窗口与撤回流程，再演练断电、过期签名和不兼容快照。",
       "roadmap": "P0-06、P0-04",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-update-receipt-reconciliation",
+        "round5-command-guide-and-browser"
+      ]
     },
     {
       "id": "CAP-28",
@@ -488,7 +508,8 @@
       "roadmap": "P0-02、P0-04",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "local-ingress-slo"
+        "local-ingress-slo",
+        "round5-doctor-ownership"
       ]
     },
     {
@@ -507,7 +528,8 @@
         "local-layout-compatibility",
         "local-backup-referential-integrity",
         "round3-shared-domain-ledger",
-        "round3-domain-backup-restore"
+        "round3-domain-backup-restore",
+        "round5-update-receipt-reconciliation"
       ]
     },
     {
@@ -575,7 +597,8 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "round3-domain-backup-restore",
-        "round3-enterprise-online-retention"
+        "round3-enterprise-online-retention",
+        "round5-case-advisory-audit"
       ]
     },
     {
@@ -901,8 +924,10 @@
       "historical_tests": "`TestOperatorCLI`、`TestOperatorAuthenticationAndRevocation`、`TestOperatorSessionManagement`",
       "original_gap_and_acceptance": "账号管理仍依赖控制主机权限。用入职、交接、离岗和恢复旧备份场景核对账号修订及旧登录失效。",
       "roadmap": "P0-05、P0-04",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-operator-authority-integrity"
+      ]
     },
     {
       "id": "CAP-57",
@@ -918,7 +943,8 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "round3-maintenance-domain",
-        "round3-hospitality-domain"
+        "round3-hospitality-domain",
+        "round5-operator-authority-integrity"
       ]
     },
     {
@@ -932,8 +958,10 @@
       "historical_tests": "`TestOIDCFederation`、`TestOIDCStrictSettings`、`TestOrganizationOperatorPreflightCLI`、`TestOrganizationLoginPolicy`、`TestOrganizationLoginProviderBoundary`",
       "original_gap_and_acceptance": "可信多因素由身份平台及配置的签名声明共同决定。强制模式限独立 HTTPS 中心，其他部署形态和机器身份各有边界。需按目标身份平台验收错误等级、撤权、失联、配置轮换及来源不明时的拒绝。",
       "roadmap": "P0-05",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-operator-authority-integrity"
+      ]
     },
     {
       "id": "CAP-59",
@@ -946,8 +974,10 @@
       "historical_tests": "`TestOIDCEnrollmentLifecycle`、`TestOIDCFederation`、`TestOrganizationLoginBrowser`、`TestOrganizationOperatorPreflightCLI`",
       "original_gap_and_acceptance": "受管站点和现有访问网关不支持该流程。真实组织需在隔离身份环境验证签名密钥及 CA 轮换、回调失败、离岗本地撤权与双方会话退出。",
       "roadmap": "P0-05",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-operator-authority-integrity"
+      ]
     },
     {
       "id": "CAP-60",
@@ -991,7 +1021,8 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "round2-ai-linked-budget-audit",
-        "round3-managed-ai-choices"
+        "round3-managed-ai-choices",
+        "round5-operator-authority-integrity"
       ]
     },
     {
@@ -1377,7 +1408,8 @@
         "local-captured-source-integration",
         "round2-frozen-source-integration",
         "round3-frozen-source-integration",
-        "round4-frozen-source-integration"
+        "round4-frozen-source-integration",
+        "round5-command-guide-and-browser"
       ]
     },
     {
@@ -1398,7 +1430,9 @@
         "local-captured-source-integration",
         "round2-frozen-source-integration",
         "round3-frozen-source-integration",
-        "round4-frozen-source-integration"
+        "round4-frozen-source-integration",
+        "round5-doctor-ownership",
+        "round5-command-guide-and-browser"
       ]
     },
     {
@@ -1485,8 +1519,10 @@
       "deliverable": "作用域判定、数据分类及保留策略",
       "original_acceptance": "角色与范围矩阵中允许及拒绝用例全部符合预期。总部默认不能读取区内原件，授权撤销后新请求和待执行任务停止。保全中的资料不被普通清理删除，到期清理可复算。",
       "historical_status": "in_progress",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-operator-authority-integrity"
+      ]
     },
     {
       "id": "E08",
@@ -1517,8 +1553,11 @@
       "deliverable": "事件信封 v2 及旧事件转换器",
       "original_acceptance": "旧版回放与新版接入均通过。重传不重复入账，同号异内容隔离。巡检、生成及演练对真实访客和真实告警统计贡献为 0。相同事件号出现在不同站点时互不覆盖。",
       "historical_status": "in_progress",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-analytics-source-index",
+        "round5-siem-index"
+      ]
     },
     {
       "id": "E10",
@@ -1697,7 +1736,8 @@
         "local-ingress-slo",
         "round2-ingress-admission",
         "round3-enterprise-writer-gate",
-        "round3-enterprise-online-retention"
+        "round3-enterprise-online-retention",
+        "round5-analytics-source-index"
       ]
     },
     {
@@ -2020,7 +2060,8 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "round3-domain-backup-restore",
-        "round3-enterprise-online-retention"
+        "round3-enterprise-online-retention",
+        "round5-case-advisory-audit"
       ]
     },
     {
@@ -2058,7 +2099,8 @@
         "round2-ingress-admission",
         "round3-enterprise-writer-gate",
         "round3-enterprise-online-retention",
-        "round4-notification-leases"
+        "round4-notification-leases",
+        "round5-siem-index"
       ]
     },
     {
@@ -2076,7 +2118,9 @@
       "historical_status": "in_progress",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round3-managed-ai-choices"
+        "round3-managed-ai-choices",
+        "round5-case-advisory-audit",
+        "round5-shadow-denominator"
       ]
     },
     {
@@ -2156,7 +2200,9 @@
       "current_evidence": [
         "local-backup-referential-integrity",
         "round3-domain-backup-restore",
-        "round4-local-resource-coordinator"
+        "round4-local-resource-coordinator",
+        "round5-update-receipt-reconciliation",
+        "round5-doctor-ownership"
       ]
     },
     {
@@ -2351,7 +2397,8 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "round2-ingress-admission",
-        "round3-enterprise-writer-gate"
+        "round3-enterprise-writer-gate",
+        "round5-analytics-source-index"
       ]
     },
     {
@@ -2370,7 +2417,10 @@
         "round3-frozen-source-integration",
         "round4-local-resource-coordinator",
         "round4-notification-leases",
-        "round4-frozen-source-integration"
+        "round4-frozen-source-integration",
+        "round5-case-advisory-audit",
+        "round5-operator-authority-integrity",
+        "round5-siem-index"
       ]
     },
     {
@@ -2381,7 +2431,9 @@
       "original_acceptance": "领域/事件有效与系统可知时间、任务分区、可证关系、候选关联、历史结果、水位、增量增加及撤回。独立全量回算与实际增量结果对应，真实规模及长时运行",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "local-task-graph"
+        "local-task-graph",
+        "round5-analytics-source-index",
+        "round5-siem-index"
       ]
     },
     {
@@ -2392,7 +2444,9 @@
       "original_acceptance": "版本化规则、在线图/时序分析、证据和概率候选、必要及充分支持、未知、校准、告警、实际案件及历史更正；独立正常/标注任务的事实、误报、召回、时效和真实业务效用",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "local-task-graph"
+        "local-task-graph",
+        "round5-case-advisory-audit",
+        "round5-shadow-denominator"
       ]
     },
     {
@@ -2414,7 +2468,12 @@
         "round3-frozen-source-integration",
         "round4-local-resource-coordinator",
         "round4-notification-leases",
-        "round4-frozen-source-integration"
+        "round4-frozen-source-integration",
+        "round5-update-receipt-reconciliation",
+        "round5-analytics-source-index",
+        "round5-operator-authority-integrity",
+        "round5-doctor-ownership",
+        "round5-siem-index"
       ]
     },
     {
@@ -2449,7 +2508,8 @@
         "round3-managed-ai-choices",
         "round3-frozen-source-integration",
         "round4-domain-advice",
-        "round4-frozen-source-integration"
+        "round4-frozen-source-integration",
+        "round5-case-advisory-audit"
       ]
     },
     {
@@ -2496,7 +2556,9 @@
         "local-captured-source-integration",
         "round2-frozen-source-integration",
         "round3-frozen-source-integration",
-        "round4-frozen-source-integration"
+        "round4-frozen-source-integration",
+        "round5-update-receipt-reconciliation",
+        "round5-command-guide-and-browser"
       ]
     }
   ],
@@ -3177,6 +3239,133 @@
       "evidence_file": "docs/sahara-v3-round4-integration.json",
       "result": "实际本地 TLS 收件端、写入等待后的租约、确认后的时间、取消、迟到结果和配额；双存储真实故障后恢复同一幂等键和审计回执；实际 Chrome 通知与队列审阅验证。",
       "limitations": "本机 Windows 合成研发制品。未完成 race（gcc 缺失）、PostgreSQL、真实 Linux 独立隔离宿主、现场规模及模型实际效益验证；未达到 V3 独立的 80 行业、3000 资源资格。"
+    },
+    {
+      "id": "round5-update-receipt-reconciliation",
+      "source_commit": "d6db282afa8ad7e33f4864510c08aa2d5d443544",
+      "files": {
+        "docs/offline-updates.zh-CN.md": "4276d7138843c20d257409e78c13b9b473558a15258db65b361a675fa15b4b9b",
+        "internal/app/run.go": "f32b7145bb1ba305b614a85a3d9eec769ea040e1dfc49f716bc74d854f0a48fc",
+        "internal/app/update.go": "ea1ab317380d335cecb2d36e61ab11d495891794d24628bfb9dd3f01c8c38b0c",
+        "internal/app/update_install.go": "f6342f99021dd453b8ba58b88fe3aee55e7d6b56a214848b144ea5ceb8eadba4",
+        "internal/app/update_install_history.go": "fc84efdee530f13d4bf5c1d6200f903db2ce56ce2f69ba2c39fdf3ed4e179b51",
+        "internal/app/update_install_test.go": "b86ac8f71e77c9a825fa63bd45d98a34ed1617895fee1b9ee97d78e8d275f6f3"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "TestOfflineUpdateInstall、TestOfflineUpdateInstalledPolicy、TestUpdatePreflightSigned、六项其他预检、go vet app/updates PASS。"
+      ],
+      "result": "实际签名本地安装、选版、回退，断开 stdout 后正常命令已写入单笔签名回执，旧头查询拒绝；通过独立旧头及精确批准动作、序号、程序和加密快照摘要只读复核该回执，重复读取未新增状态。错误摘要、错误动作、跨多回执及已确认头均拒绝。",
+      "limitations": "仅覆盖完整提交后的确认丢失；孤立或不完整目录、真实断电和发布组织签发仍需对应恢复与现场验收。"
+    },
+    {
+      "id": "round5-analytics-source-index",
+      "source_commit": "d2c17255e7899440a8ed6e7afe93208c7ca0c16b",
+      "files": {
+        "internal/analytics/ingest.go": "40c4eb05e78c36742f0ead6ebf7e411cff491cd6028c18bfa61271afa634dd2e",
+        "internal/analytics/refusal_test.go": "75a9227f4db6989c568dd2dc05f99a566b6762cea5744e0520a143cad9dd1979",
+        "internal/analytics/source.go": "27d8854fbb8ca65c56a31fca5107039dcdb48c1d005145d197a299d05d1d5d95"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "TestAnalyticsRejectsSubstitutedSourceIdentityIndex、完整 analytics 模块及 CLI 联合回归、十万条磁盘基准、go vet PASS。"
+      ],
+      "result": "真实 SQLite 事件索引等量错项复现旧批准错误。真实 plan/ingest 在同一只读事务逐页核对身份，第二页拒绝保留已提交1页1事件，恢复原索引后重放1页并提交1页2事件。十万条合成源实际磁盘导入 200 页 4 批，54813895 字节 NDJSON，9805824 字节统计库，10660 records/s，计划3925ms，导入9381ms，状态58.89ms，月查询11.78ms，季查询37.19ms。",
+      "limitations": "本机脱敏合成数据；未完成三轮正产中心负载、跨域真实分析或统一冷层召回。"
+    },
+    {
+      "id": "round5-case-advisory-audit",
+      "source_commit": "04b02c5f551cad5b3d5372131e760ae18c3fc85f",
+      "files": {
+        "internal/control/case_advisory_reviews.go": "5591418b0a03bd36465d1d4ad101fdd3f4ba581cc444fef1639059a874839ecb",
+        "internal/control/case_advisory_reviews_test.go": "f4171d6d358fb074bdbb270535c2901338eab1d140d0c1c7bc4ad41d46aba862",
+        "internal/store/case_advisory_reviews.go": "7968b03e46c4cc805acf7b21382a7e90c756a8839daafc4ed7136cd00f6602ac"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "真实控制 HTTP、schema20 迁移、TestCaseSources 回归；go vet control/store/casework PASS。"
+      ],
+      "result": "正常案件 API 已持久建议回执，物化条目损坏但旧查询返回 HTTP 200。新路径在同事务核对审计 HMAC 链、回执摘要、次序、索引、请求和轮次绑定，缺失/重复/不一致拒绝；人工撤回、精确重试及旧格式回执验证实际通过。",
+      "limitations": "旧审计格式只能保证原收据摘要。没有真实模型及独立现场分析员效果证据。"
+    },
+    {
+      "id": "round5-operator-authority-integrity",
+      "source_commit": "1416c8d05b14d21f089c5388cd3a9e1a5b3a721c",
+      "files": {
+        "internal/operator/changes.go": "fb2e1cefe565a58c4386c16c31be9b5251887abd28ae637f2c7b0ccd13b51bd2",
+        "internal/operator/identity.go": "523998d621726eed074883e04e71c3a373a732fa05861ed5578d079a6ed3339d",
+        "internal/operator/integrity.go": "842471cd81aa6dfa9aaeaf37015f35681c282064ea1d0e63d074223448198d50",
+        "internal/operator/integrity_test.go": "e16ad1f49ac27f5433cd431df792a0661d8ef57ad0eee6edca0d830deaa7e214",
+        "internal/operator/login_policy.go": "42dc9504340ecb3c85b179108614ebc544c3022dfe632df5a63e558b7cc281ca",
+        "internal/operator/registry.go": "7cae7911ae85bdc3ea19a956689462a956fd895fc3ecd16dfd9a4e6d56056751"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "operator 9顶层、directoryreview 3顶层、control 8顶层含12 OIDC子项、app 3顶层、go vet PASS。"
+      ],
+      "result": "本地部分旧授权恢复后原路径错误接受旧记录。现在实际账号认证、当前会话和组织身份映射在同一事务复核完整签名历史；列表核对当前签名授权、历史连续版本、最新头及孤儿记录；并发初始化6个客户端均正常。",
+      "limitations": "未完成真实组织身份提供方、租户隔离和生产环境撤权时效验收；列表头核对及登录全历史核对范围不同。"
+    },
+    {
+      "id": "round5-doctor-ownership",
+      "source_commit": "05e6c25e72e9c2a7741fa40d4aa1b4adfb5c264d",
+      "files": {
+        "docs/setup.zh-CN.md": "2fe30bb4cb7ddfd37dba3d2174f8c423d3fd62aa586e0f589bd2c2751c2da4ed",
+        "internal/app/doctor.go": "929d136e6c00225859cf01f2a1889e831b0434c3d7965bffe69de9fc77786429",
+        "internal/app/setup_test.go": "b80c3995dd7488c986e24f33d6a5e896a59f3892618fab4251c091a70c8f7b96"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "TestDoctorRequiresExclusiveStoppedSiteLease、TestSetupAndDoctorReadOnly、TestDoctorReportsDriftAndRejectedRegistration、TestDoctorLocalCertificate、TestOperatorApprovalDoctor、TestSiteRuntimeRecoveryRehearsal、TestSiteRuntimeLocalExecutable、go vet PASS。"
+      ],
+      "result": "真实独占 supervisor 锁或共享维护锁持有且三个端口空闲时，旧命令仍输出 offline healthy。新增回归先 RED；复用两个独占租约，拒绝未停机权威且不认证数据库。释放后正常验证通过，库原始字节一致。正常程序启动、故障重启、WAL恢复、退出子进程均通过。",
+      "limitations": "当前实际 Windows 主机；其他平台实机与在线故障治理仍待验证。"
+    },
+    {
+      "id": "round5-siem-index",
+      "source_commit": "7256e4b4bd1ef193692c12d0de800d963798e1e4",
+      "files": {
+        "internal/siemexport/delivery_store.go": "2575d016297df34efc4e6754a26999cd63936b23c1fce7d9dc4227e7d24e3c49",
+        "internal/siemexport/export.go": "48dad8827646de456da61e2889eac439905795b7e2f65cecfdc48d849b4cc5a4",
+        "internal/siemexport/export_test.go": "2289869ec39f8ad0c54547a783d37c6daeb751ed635ee1c944749c42a23c910e"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "TestExportStatusReconcilesIdentityIndex 三格式、完整 siemexport 模块、Analytics/SIEM CLI 联合回归、go vet PASS。"
+      ],
+      "result": "ECS、Elastic、Splunk 三种待发布真实本机 SQLite 索引等量错项旧 status 错误验证；逐段精确成员核对，比较全部已发布及待发布多重集合摘要，拒绝错项与跨页重复，保持常量额外内存。真实主程序 control-to-elastic 和 control-to-splunk 各 accepted=2、无重放。",
+      "limitations": "本机正常合成记录和回环接收端；未完成外部实际 SIEM、长断联或生产性能验收。"
+    },
+    {
+      "id": "round5-shadow-denominator",
+      "source_commit": "b36092388bfc4468697cb3516dc73094f2b6898f",
+      "files": {
+        "internal/casework/detection.go": "94a0220fc2e8a715d5d1d11bed7447631b2f4f36f0881efd78c3ef0cd26e28ad",
+        "internal/control/case_shadow_test.go": "e0c9850b30afea70e2c902fa7242b4c435552ad097fe83a798904b75efa75c36",
+        "internal/control/workflow_timeline_test.go": "c9533488c07b13e68e931414dbb6509d047275479e65b15630ce7acd0181d4fc",
+        "internal/store/cases.go": "573d92742a1f8ddaa646786ac44891420c90974821d94e261e522d949151a8e6"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "实际原 workflow timeline 流程三阶段、证据丢失及空私有站点、已有签收及迁移回归、go vet PASS。"
+      ],
+      "result": "复用原有独立正/常两例。正常两例均在分母，证据留存后异常未知计作漏识别，空站点同已登记身份均计未知，保留原边界；输出记录标签来源、缺失状态、可核快照摘要、分类和未知各自分母。逐例归一摘要与真实 HTTP 案卷一致。",
+      "limitations": "合成、人工登记标签；不能作为实际攻击检出率、现场误判或现场工作量结论。"
+    },
+    {
+      "id": "round5-command-guide-and-browser",
+      "source_commit": "86ad9a904d12db6cdb21217217edc570bafcbc98",
+      "files": {
+        "docs/agent-capability-assessment.zh-CN.md": "f8bfccb8af337d39daa25aa43bb152f86185c978db2754ded965d3c9ecc4d263",
+        "docs/cli.md": "cd06963e08d99e1bbd0b726c292b50814d4a169d169c6d9ca3be8abe0e7dff9b",
+        "docs/production-readiness-research/round2.zh-CN.md": "2dcc18aa26bebe2e85b2c4f4770716b02effea02a40a762a8e246fbf7c9f82c5"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "node --test scripts/test-aidecoy-ui.cjs 两版本；node scripts/test-workflow-ui.cjs 两版本；python scripts/check_guides.py 全量和--round2；11 Python测试；TestWizardInstallBrowser、TestWizardBrowser 和7个预检顶层测试 PASS。"
+      ],
+      "result": "实际 Node 22.24.0 和 24.19.0 各8/8隐私及加载顺序测试；实际Chrome 159.0.8154.113 两版本各3个用户旅程，隐私及案件流程通过。全目录文档检查初次发现 world 命令摘要、模块清单及2处重构后失效引用，修复后 264 份指南、2933 本地链接、75 公开命令、78内部目录、19路线图编号一致。指南专项11测试，实际安装及配置向导 Chrome 测试、七项更新预检通过。",
+      "limitations": "本机已核对 Node 22/24；浏览器脚本用合成受控案例而非真实用户配对；候选 CI 连过3次及跨平台实机仍待完成。"
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
@@ -3217,5 +3406,25 @@
     "local_artifact": "dist/_sahara-v3-swarm-round4-20261230/INTEGRATION.json",
     "evidence_sha256": "67b5e89b3e2d92c0899a686aa29927568b16daddba4a24752aaa117f7b391bab",
     "source_commit": "edbdb606a410711e61658f0f4eb606404eeabcb0"
+  },
+  "active_redevelopment_scope": {
+    "baseline_commit": "0c51fd58996736797f311a71465a34e8c2504be6",
+    "active_requirement_count": 134,
+    "deferred_requirement_ids": [
+      "CAP-77",
+      "CAP-79",
+      "CAP-80",
+      "E25",
+      "E26",
+      "E29",
+      "E30",
+      "E31",
+      "E47",
+      "V3-01",
+      "V3-02",
+      "V3-03",
+      "V3-04"
+    ],
+    "deferred_reason": "用户要求暂停新增行业、业务候选和新增高交互资源建设，既有产品、企业架构、AI 与治理持续研发。保留全部 147 项及原始验收门槛。"
   }
 }
