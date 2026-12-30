@@ -1,5 +1,7 @@
 // English interface catalog. Keep server-provided evidence and identifiers verbatim.
 const englishUI = Object.freeze({
+  "审核与筛选成功有提供方交换回执":"Review and screening successes with provider exchange receipts",
+  "历史成功缺完整交换回执":"Historical successes without complete exchange receipts",
   "按封存签名试验评分，未封存或超预算试次保留为未决。":"Scoring uses sealed, signed trials. Unsealed or over-budget attempts remain unresolved.",
   "已登记未封存试次":"Registered unsealed attempts","登记状态":"Registration status","已签收事件":"Accepted events",
   "条试验。勾选同一计划记录可核对封存结果及未封存进度，未选择时仅预览计划分母。":"trials. Select records from the same plan to review sealed results and unsealed progress. With no selection, only the planned sample size is shown.",

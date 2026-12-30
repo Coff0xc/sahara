@@ -96,6 +96,8 @@ const aiTrials = (() => {
         [reconciliation.reserved_calls,reconciliation.closed_calls,reconciliation.awaiting_outcome,reconciliation.legacy_outcomes,reconciliation.unreserved_outcomes]
       ]));
       else root.append(node("strong","预算预约与结束回执关联存在异常。"));
+      root.append(node("p","审核与筛选成功有提供方交换回执 " + reconciliation.review_success_with_exchange_receipt +
+        " · 历史成功缺完整交换回执 " + reconciliation.review_success_unproven_exchange));
     }
     if (data.review_rule_budgets?.length) root.append(opsReportTable(["规则槽位","今日规则调用","已关联规则预约","预算一致"],
       data.review_rule_budgets.map(row => [row.slot,row.calls_today,row.linked_reservations_today,row.consistent ? "是" : "否"])));

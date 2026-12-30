@@ -1,14 +1,23 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"regexp"
+	"strings"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/canonical"
 	"github.com/google/uuid"
+)
+
+const (
+	ModelPromptTokenLimit     = 8192
+	ModelCompletionTokenLimit = 256
 )
 
 type modelCallReservation struct {
@@ -20,6 +29,108 @@ type reviewModelReservation struct {
 }
 
 var modelAlias = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$`)
+var reviewExchangeDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var reviewExchangePrice = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})(\.[0-9]{1,12})? [A-Z]{3}$`)
+
+type reviewProviderEvidence struct {
+	Version        *int            `json:"provider_evidence_version"`
+	Reason         string          `json:"reason"`
+	InputSHA256    string          `json:"input_sha256"`
+	OutputSHA256   string          `json:"output_sha256"`
+	ProviderStatus int             `json:"provider_status"`
+	ElapsedMS      *int64          `json:"elapsed_ms"`
+	UsageState     string          `json:"usage_state"`
+	Usage          json.RawMessage `json:"usage"`
+	Price          json.RawMessage `json:"price"`
+	PriceSource    string          `json:"price_source"`
+}
+
+func (e reviewProviderEvidence) validSuccess() bool {
+	if e.Reason != "accepted" || e.ProviderStatus != 200 || e.ElapsedMS == nil || *e.ElapsedMS < 0 ||
+		!reviewExchangeDigest.MatchString(e.InputSHA256) || !reviewExchangeDigest.MatchString(e.OutputSHA256) ||
+		e.InputSHA256 == strings.Repeat("0", 64) || e.OutputSHA256 == strings.Repeat("0", 64) ||
+		!validReviewUsage(e.UsageState, e.Usage) {
+		return false
+	}
+	var price *string
+	if json.Unmarshal(e.Price, &price) != nil {
+		return false
+	}
+	if price == nil {
+		return e.PriceSource == ""
+	}
+	return e.PriceSource == "provider_usage" && reviewExchangePrice.MatchString(*price)
+}
+
+func decodeReviewProviderEvidence(raw []byte) (reviewProviderEvidence, error) {
+	var provider reviewProviderEvidence
+	var fields map[string]json.RawMessage
+	if err := canonical.ValidateUniqueJSONKeys(raw); err != nil {
+		return provider, err
+	}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return provider, err
+	}
+	if version, present := fields["provider_evidence_version"]; present && bytes.Equal(bytes.TrimSpace(version), []byte("null")) {
+		return provider, errors.New("missing review provider evidence version")
+	}
+	for key := range fields {
+		lower := strings.ToLower(key)
+		switch lower {
+		case "provider_evidence_version", "reason", "input_sha256", "output_sha256", "provider_status", "elapsed_ms", "usage_state", "usage", "price", "price_source",
+			"call_id", "function", "model", "version", "budget_reserved", "result", "review_slot", "daily_call_budget", "rule_call_budget":
+			if key != lower {
+				return provider, errors.New("noncanonical review provider evidence field")
+			}
+		}
+	}
+	err := json.Unmarshal(raw, &provider)
+	return provider, err
+}
+
+func validReviewUsage(state string, raw json.RawMessage) bool {
+	if state == "missing" {
+		return len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
+	}
+	if state != "partial" && state != "complete" || canonical.ValidateUniqueJSONKeys(raw) != nil {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return false
+	}
+	for key := range fields {
+		if key != "prompt_tokens" && key != "completion_tokens" && key != "total_tokens" {
+			return false
+		}
+	}
+	var usage struct {
+		Prompt     *int64 `json:"prompt_tokens"`
+		Completion *int64 `json:"completion_tokens"`
+		Total      *int64 `json:"total_tokens"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&usage); err != nil || usage.Prompt == nil && usage.Completion == nil && usage.Total == nil {
+		return false
+	}
+	if (state == "complete") != (usage.Prompt != nil && usage.Completion != nil) {
+		return false
+	}
+	counts := [3]*int64{usage.Prompt, usage.Completion, usage.Total}
+	limits := [3]int64{ModelPromptTokenLimit, ModelCompletionTokenLimit, ModelPromptTokenLimit + ModelCompletionTokenLimit}
+	for i, count := range counts {
+		if count != nil && (*count < 0 || *count > limits[i]) {
+			return false
+		}
+	}
+	if usage.Total == nil {
+		return true
+	}
+	return (usage.Prompt == nil || *usage.Prompt <= *usage.Total) &&
+		(usage.Completion == nil || *usage.Completion <= *usage.Total) &&
+		(usage.Prompt == nil || usage.Completion == nil || *usage.Prompt+*usage.Completion == *usage.Total)
+}
 
 func reviewModelFunction(function string) bool {
 	switch function {
@@ -63,6 +174,16 @@ func (s *Store) RecordReviewModelCall(ctx context.Context, detail map[string]any
 		reserved && result != "success" && result != "failure" || !reserved && result != "skipped" && result != "failure" {
 		return errors.New("invalid review model outcome")
 	}
+	raw, err := canonical.Marshal(detail)
+	provider, decodeErr := decodeReviewProviderEvidence(raw)
+	if err != nil || decodeErr != nil || provider.Version != nil && *provider.Version != 1 {
+		return errors.New("invalid review provider evidence")
+	}
+	if result == "success" && !provider.validSuccess() {
+		return errors.New("successful review model outcome requires provider exchange evidence")
+	}
+	detail = maps.Clone(detail)
+	detail["provider_evidence_version"] = 1
 	return s.Write(ctx, func(tx *sql.Tx) error {
 		var reservations, records int
 		if err := tx.QueryRowContext(ctx, `SELECT
@@ -103,6 +224,8 @@ type ModelCallReconciliation struct {
 	LegacyOutcomes              int64 `json:"legacy_outcomes"`
 	UnreservedOutcomes          int64 `json:"unreserved_outcomes"`
 	ReviewReservationsToday     int64 `json:"review_reservations_today"`
+	ReviewSuccessWithExchange   int64 `json:"review_success_with_exchange_receipt"`
+	ReviewSuccessUnproven       int64 `json:"review_success_unproven_exchange"`
 	reviewRuleReservationsToday [8]int64
 }
 
@@ -112,6 +235,7 @@ type modelCallCounts struct {
 	reservationModel, outcomeModel       string
 	reservationFunction, outcomeFunction string
 	reservationBudget, outcomeBudget     reviewModelBudget
+	reviewSuccess, exchangeRecorded      bool
 }
 
 // Reconcile only the linked audit records. Legacy outcomes remain separately
@@ -184,6 +308,20 @@ func reconcileModelCalls(ctx context.Context, tx *sql.Tx, day string) (*ModelCal
 				continue
 			}
 		}
+		var reviewSuccess, exchangeRecorded bool
+		if action == "model_call" && reviewModelFunction(record.Function) {
+			provider, err := decodeReviewProviderEvidence([]byte(detail))
+			if err != nil || provider.Version != nil && *provider.Version != 1 {
+				result.InvalidRecords++
+				continue
+			}
+			reviewSuccess = record.Result == "success"
+			exchangeRecorded = reviewSuccess && provider.validSuccess()
+			if reviewSuccess && provider.Version != nil && !exchangeRecorded {
+				result.InvalidRecords++
+				continue
+			}
+		}
 		counts := byCall[record.CallID]
 		if counts == nil {
 			counts = &modelCallCounts{}
@@ -208,6 +346,7 @@ func reconcileModelCalls(ctx context.Context, tx *sql.Tx, day string) (*ModelCal
 			counts.outcomeModel = record.Model
 			counts.outcomeFunction = record.Function
 			counts.outcomeBudget = reviewBudget
+			counts.reviewSuccess, counts.exchangeRecorded = reviewSuccess, exchangeRecorded
 		} else {
 			counts.unreserved++
 			result.UnreservedOutcomes++
@@ -220,6 +359,13 @@ func reconcileModelCalls(ctx context.Context, tx *sql.Tx, day string) (*ModelCal
 		switch {
 		case counts.reservations == 1 && counts.outcomes == 1 && counts.unreserved == 0 && counts.outcomeID > counts.reservationID && counts.reservationModel == counts.outcomeModel && counts.reservationFunction == counts.outcomeFunction && counts.reservationBudget == counts.outcomeBudget:
 			result.ClosedCalls++
+			if counts.reviewSuccess {
+				if counts.exchangeRecorded {
+					result.ReviewSuccessWithExchange++
+				} else {
+					result.ReviewSuccessUnproven++
+				}
+			}
 		case counts.reservations == 1 && counts.outcomes == 0 && counts.unreserved == 0:
 			result.AwaitingOutcome++
 		case counts.reservations == 0 && counts.outcomes == 0 && counts.unreserved == 1:

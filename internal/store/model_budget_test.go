@@ -117,6 +117,10 @@ func TestReviewModelReservationsRejectDuplicateAndCounterLoss(t *testing.T) {
 		t.Fatal("mismatched rule budget closed an existing reservation")
 	}
 	outcome["review_slot"] = reservedSlot
+	if err := db.RecordReviewModelCall(ctx, outcome); err == nil {
+		t.Fatal("a successful result without provider exchange evidence closed the reservation")
+	}
+	outcome["result"], outcome["reason"], outcome["usage_state"] = "failure", "canceled", "not_requested"
 	if err := db.RecordReviewModelCall(ctx, outcome); err != nil {
 		t.Fatal(err)
 	}
@@ -148,5 +152,88 @@ func TestReviewModelReservationsRejectDuplicateAndCounterLoss(t *testing.T) {
 	if err != nil || page.ModelBudget.ReviewBudgetConsistent || len(page.ModelBudget.ReviewRuleBudgets) != 2 ||
 		page.ModelBudget.ReviewRuleBudgets[0].Consistent || page.ModelBudget.ReviewRuleBudgets[0].LinkedReservations != 2 || !page.ModelBudget.ReviewRuleBudgets[1].Consistent {
 		t.Fatal("per-rule corruption not visible in same audit snapshot", page, err)
+	}
+}
+
+func TestReviewModelSuccessEvidenceDistinguishesHistoricalAndInvalidRecords(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "private", "control.db")
+	key := strings.Repeat("r", 48)
+	db, err := Open(ctx, path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if db != nil {
+			_ = db.Close()
+		}
+	}()
+	// Preserve a signed outcome from the former receipt format. This is a
+	// historical-format test fixture, not a provider inference measurement.
+	historical := uuid.NewString()
+	if allowed, err := db.ReserveReviewModelCallBudget(ctx, 0, 0, 3, historical, "review-local", "review_rank"); err != nil || !allowed {
+		t.Fatal("fixture reservation", allowed, err)
+	}
+	old := map[string]any{"call_id": historical, "model": "review-local", "function": "review_rank", "version": 1,
+		"result": "success", "reason": "accepted", "budget_reserved": true, "review_slot": 0, "rule_call_budget": 0, "daily_call_budget": 3}
+	if err := db.Write(ctx, func(tx *sql.Tx) error { return db.Audit(ctx, tx, "model_call", old) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(ctx, path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := db.AuditPage(ctx, AuditQuery{Action: "model_call", Limit: 10, ReconcileModelCalls: true})
+	if err != nil || !page.Valid || !page.ModelCalls.Valid || page.ModelCalls.ClosedCalls != 1 ||
+		page.ModelCalls.ReviewSuccessWithExchange != 0 || page.ModelCalls.ReviewSuccessUnproven != 1 {
+		t.Fatalf("historical signed identity and exchange completeness were conflated: %+v %v", page, err)
+	}
+	invalid := uuid.NewString()
+	if allowed, err := db.ReserveReviewModelCallBudget(ctx, 0, 0, 3, invalid, "review-local", "review_rank"); err != nil || !allowed {
+		t.Fatal("second reservation", allowed, err)
+	}
+	old["call_id"], old["provider_evidence_version"] = invalid, 1
+	if err := db.RecordReviewModelCall(ctx, old); err == nil {
+		t.Fatal("new successful record lacking provider exchange was accepted")
+	}
+	// An independently authenticated ledger can still contain a malformed
+	// application receipt. Reconciliation must expose it as invalid.
+	if err := db.Write(ctx, func(tx *sql.Tx) error { return db.Audit(ctx, tx, "model_call", old) }); err != nil {
+		t.Fatal(err)
+	}
+	page, err = db.AuditPage(ctx, AuditQuery{Action: "model_call", Limit: 10, ReconcileModelCalls: true})
+	if err != nil || !page.Valid || page.ModelCalls.Valid || page.ModelCalls.InvalidRecords != 1 ||
+		page.ModelCalls.ClosedCalls != 1 || page.ModelCalls.AwaitingOutcome != 1 ||
+		page.ModelCalls.ReviewSuccessWithExchange != 0 || page.ModelCalls.ReviewSuccessUnproven != 1 {
+		t.Fatalf("invalid current receipt was counted as a completed model contribution: %+v %v", page, err)
+	}
+}
+
+func TestReviewProviderUsageCannotInventCompleteMeasurements(t *testing.T) {
+	for _, fixture := range []struct{ state, raw string }{
+		{"complete", `{"prompt_tokens":3,"completion_tokens":0,"total_tokens":2}`},
+		{"partial", `{"Total_Tokens":3}`},
+		{"partial", `{"prompt_tokens":3,"prompt_tokens":4}`},
+		{"partial", `{"completion_tokens":257}`},
+		{"partial", `{"prompt_tokens":8193}`},
+		{"complete", `{"prompt_tokens":3}`},
+		{"partial", `{"prompt_tokens":3,"completion_tokens":0}`},
+		{"missing", `{"total_tokens":0}`},
+	} {
+		if validReviewUsage(fixture.state, []byte(fixture.raw)) {
+			t.Fatalf("inconsistent usage accepted: %s %s", fixture.state, fixture.raw)
+		}
+	}
+	for _, fixture := range []struct{ state, raw string }{
+		{"missing", ""},
+		{"partial", `{"completion_tokens":0}`},
+		{"complete", `{"prompt_tokens":3,"completion_tokens":0}`},
+	} {
+		if !validReviewUsage(fixture.state, []byte(fixture.raw)) {
+			t.Fatalf("explicit zero or unknown total lost: %s %s", fixture.state, fixture.raw)
+		}
 	}
 }

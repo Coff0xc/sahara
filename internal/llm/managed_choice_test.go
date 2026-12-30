@@ -119,7 +119,8 @@ func TestManagedReviewChoiceAdmitsBeforeRequestAndSurvivesCancellation(t *testin
 	}
 	page = readChoiceAudit(t, db)
 	if page.ModelBudget.ReviewCallsToday != 2 || page.ModelBudget.CallsToday != 0 || page.ModelCalls.ReservedCalls != 2 ||
-		page.ModelCalls.ClosedCalls != 2 || page.ModelCalls.AwaitingOutcome != 0 || page.ModelCalls.UnreservedOutcomes != 2 || len(page.Items) != 4 {
+		page.ModelCalls.ClosedCalls != 2 || page.ModelCalls.AwaitingOutcome != 0 || page.ModelCalls.UnreservedOutcomes != 2 || len(page.Items) != 4 ||
+		page.ModelCalls.ReviewSuccessWithExchange != 1 || page.ModelCalls.ReviewSuccessUnproven != 0 {
 		t.Fatal("model receipts not preserved across restart", page)
 	}
 	for _, item := range page.Items {
@@ -136,7 +137,8 @@ func TestManagedReviewChoiceAdmitsBeforeRequestAndSurvivesCancellation(t *testin
 			inputSHA, _ := detail["input_sha256"].(string)
 			outputSHA, _ := detail["output_sha256"].(string)
 			if detail["result"] != "success" || detail["reason"] != "accepted" || detail["price"] != "0.0003 USD" ||
-				!ok || usage["completion_tokens"] != float64(0) || len(inputSHA) != 64 || len(outputSHA) != 64 {
+				!ok || usage["completion_tokens"] != float64(0) || len(inputSHA) != 64 || len(outputSHA) != 64 ||
+				detail["provider_evidence_version"] != float64(1) || detail["provider_status"] != float64(200) {
 				t.Fatal("provider result receipt incomplete")
 			}
 		}
@@ -226,6 +228,9 @@ func TestManagedReviewChoicesShareBudgetAcrossFunctions(t *testing.T) {
 	page := readChoiceAudit(t, db)
 	if page.ModelCalls.ReservedCalls != 1 || page.ModelCalls.ClosedCalls != 1 || page.ModelCalls.UnreservedOutcomes != 2 || page.ModelBudget.ReviewCallsToday != 1 || len(page.Items) != 3 {
 		t.Fatal("cross-function account did not reconcile", page)
+	}
+	if page.ModelCalls.ReviewSuccessWithExchange != 1 || page.ModelCalls.ReviewSuccessUnproven != 0 {
+		t.Fatal("valid provider exchange with explicitly missing usage did not reconcile", page.ModelCalls)
 	}
 	var receipt map[string]any
 	if err := json.Unmarshal([]byte(page.Items[1]["detail"].(string)), &receipt); err != nil || receipt["function"] != "publisher_screen" || receipt["result"] != "success" {

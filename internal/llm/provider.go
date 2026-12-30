@@ -6,11 +6,12 @@ import (
 	"strings"
 
 	"github.com/Coff0xc/sahara/internal/canonical"
+	"github.com/Coff0xc/sahara/internal/store"
 )
 
 const (
-	providerOutputTokens = 256
-	providerPromptTokens = 8192
+	providerOutputTokens = store.ModelCompletionTokenLimit
+	providerPromptTokens = store.ModelPromptTokenLimit
 )
 
 // TokenUsage preserves the provider's reported values, including explicit zero.
