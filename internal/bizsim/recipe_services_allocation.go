@@ -216,32 +216,6 @@ func svcResourceRules(p *Recipe, id string) {
 	case "internet-ad-inventory", "media-ad-breaks":
 		svcAdvertising(p, id)
 	case "healthcare-equipment-cycles", "mes", "hr", "education-internship-placements", "healthcare-referral-network", "hospitality-shuttle-routes", "healthcare-bed-availability", "education-residence-capacity", "agriculture-crop-plans", "agriculture-harvest-estimate":
-		// Use the business-specific capacity unit: a line, crew, route,
-		// growing area or bed wing. The whole resource is
-		// still subject to the engine's independently varying scene limit.
-		action, key, pools := "allocate", "pool", 2
-		switch id {
-		case "mes":
-			key = "line"
-		case "hr", "education-internship-placements":
-			action, key, pools = "inspect", "team", 3
-		case "hospitality-shuttle-routes", "healthcare-referral-network":
-			action, key = "assign", "route"
-
-		case "healthcare-bed-availability", "education-residence-capacity":
-			key = "area"
-
-		case "agriculture-crop-plans", "agriculture-harvest-estimate":
-			key = "plot"
-		}
-		limit := p.Capacity / pools
-		p.Labels["pool_limit"] = "分组容量"
-		p.Check = func(ctx Context, cur *Record, c Command, n *Record) string {
-			if c.Action != action {
-				return ""
-			}
-			svcSet(n, "pool_limit", limit)
-			return svcPool(ctx, cur, n, limit, p.Reserved, key)
-		}
+		svcGroupedWork(p, id)
 	}
 }
