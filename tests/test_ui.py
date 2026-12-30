@@ -416,6 +416,8 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                                 "scenario_id": "ui-fixture",
                                 "node_id": node_id,
                                 "version": 1,
+                                "registration_version": 1,
+                                "registration_revoked": False,
                                 "desired_revision": 2,
                                 "desired_sha256": "a" * 64,
                                 "reported_revision": 1,
@@ -432,6 +434,8 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                                 "scenario_id": "ui-waiting",
                                 "node_id": node_id,
                                 "version": 1,
+                                "registration_version": 1,
+                                "registration_revoked": False,
                                 "desired_revision": 2,
                                 "desired_sha256": "a" * 64,
                                 "reported_revision": 0,
@@ -446,6 +450,8 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                             {
                                 "scenario_id": "ui-incomplete",
                                 "node_id": node_id,
+                                "registration_version": 1,
+                                "registration_revoked": False,
                                 "desired_revision": 2,
                                 "desired_sha256": "a" * 64,
                                 "reported_revision": 1,
@@ -453,6 +459,24 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                                 "applied_revision": 0,
                                 "applied_sha256": "",
                                 "applied": False,
+                                "state": "active",
+                            },
+                            {
+                                "scenario_id": "ui-rotated",
+                                "node_id": node_id,
+                                "version": 1,
+                                "registration_version": 2,
+                                "registration_revoked": False,
+                                "desired_revision": 2,
+                                "desired_sha256": "a" * 64,
+                                "reported_revision": 2,
+                                "reported_sha256": "a" * 64,
+                                "reported_at": 1780585200,
+                                "applied_revision": 2,
+                                "applied_sha256": "a" * 64,
+                                "applied_at": 1780585200,
+                                "applied": True,
+                                "verified": False,
                                 "state": "active",
                             }
                         ],
@@ -481,13 +505,16 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
                 )
                 if tab == "scenarios":
                     rows = page.locator("#scenario-rows tr")
-                    await expect(rows).to_have_count(3)
+                    await expect(rows).to_have_count(4)
                     mismatched = rows.filter(has_text="ui-fixture")
                     waiting = rows.filter(has_text="ui-waiting")
                     incomplete = rows.filter(has_text="ui-incomplete")
+                    rotated = rows.filter(has_text="ui-rotated")
                     await expect(mismatched).to_contain_text("活动 · 自报告与期望不匹配")
                     await expect(waiting).to_contain_text("活动 · 等待版本确认")
                     await expect(incomplete).to_contain_text("活动 · 报告信息不完整")
+                    await expect(rotated).to_contain_text("活动 · 报告信息不完整")
+                    await expect(rotated).not_to_contain_text("已报告匹配")
                     await expect(mismatched.get_by_role("button", name="管理")).to_be_visible()
                     await expect(waiting.get_by_role("button", name="管理")).to_be_visible()
                     await expect(page.locator("#scenario-verification-state")).to_have_text(
