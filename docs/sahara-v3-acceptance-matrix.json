@@ -73,8 +73,10 @@
       "historical_tests": "`TestAssessmentSeparatesObservedBehaviorFromAttribution`、`TestAssessmentRejectsUnverifiedReceiptAndHandlesMissingHistory`",
       "original_gap_and_acceptance": "同一任务可以由人工、脚本或模型完成。固定未见任务和程序版本，盲测各执行方式的信号命中、误判与缺失。",
       "roadmap": "P2-04、P2-02",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-normal-behavior-negative-evidence"
+      ]
     },
     {
       "id": "CAP-02",
@@ -87,8 +89,10 @@
       "historical_tests": "`TestBehaviorReporting`、`TestBehaviorHeldOut`",
       "original_gap_and_acceptance": "暂无真实人群的独立校准。按参与者与任务分离训练、校准和测试，冻结预测后核对真值。样例分数不得用作产品准确率。",
       "roadmap": "P2-04",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-anonymous-independent-truth-commitment"
+      ]
     },
     {
       "id": "CAP-03",
@@ -101,8 +105,10 @@
       "historical_tests": "`TestAttributionFrozenBlindPacket`、`TestAttributionRejectsSplitLeakageAndAliasing`",
       "original_gap_and_acceptance": "未建立真实厂商识别能力。应保留未见家族并在多种框架下交叉验证，分别报告未见误指派、已知拒判与标签未决。",
       "roadmap": "P2-04",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-anonymous-independent-truth-commitment"
+      ]
     },
     {
       "id": "CAP-04",
@@ -115,8 +121,10 @@
       "historical_tests": "`TestAttributionUnknownCombinationAndNoDecision`、`TestAttributionConditionalIntervalsWithheld`",
       "original_gap_and_acceptance": "不能由任务速度直接归因。交叉更换模型、框架和设备，整组留出新组合与新框架，检查是否仍优于同一分母的简单对照。",
       "roadmap": "P2-04",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-anonymous-independent-truth-commitment"
+      ]
     },
     {
       "id": "CAP-05",
@@ -366,8 +374,10 @@
       "historical_tests": "`TestQueueReviewAccess`、`TestQueueReviewBrowser`、`TestConnectorAndReplayRequireIndependentApproval`、`TestAgentDeadletterLocalLifecycle`",
       "original_gap_and_acceptance": "中心只见网关隔离汇总，单条原件、归档与处置留在设备上。现场需核对回执丢失、审批交接和恢复后的重复计数，不能把未上报当作无积压。",
       "roadmap": "P1-07、P1-06、P0-04",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-local-user-queue-recovery"
+      ]
     },
     {
       "id": "CAP-19",
@@ -677,8 +687,10 @@
       "historical_tests": "`TestEventSearchAllowlistAndConditions`、`TestEventSearchCursorAndRetention`、`TestEventSearchAuthorizationAuditAndStream`",
       "original_gap_and_acceptance": "不覆盖独立日志、原始命令或证据正文。先在获准的脱敏字段上验证大样本分页、留存缺口、查询时延及权限隔离。",
       "roadmap": "P1-06、P2-06",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "lab_verified",
+      "current_evidence": [
+        "round6-search-large-normal-history"
+      ]
     },
     {
       "id": "CAP-37",
@@ -691,8 +703,10 @@
       "historical_tests": "`TestOfflineContextLocalReader`、`TestOfflineSourceBoundToOneRetainedSource`、`TestOfflineSourceApprovalAndAudit`",
       "original_gap_and_acceptance": "结果指向当前库中的网络出口，不能确认行为人。复核库许可、版本、未命中及审批撤销，缺库时保持未知。",
       "roadmap": "P1-06、P0-05",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-geo-reference-pinned-bytes"
+      ]
     },
     {
       "id": "CAP-38",
@@ -705,8 +719,10 @@
       "historical_tests": "`TestSourceIndicatorsObservationAndExpiry`、`TestOfflineSourcePinnedIndicatorEvidence`、`TestSourceIndicatorsExecutable`",
       "original_gap_and_acceptance": "不覆盖域名、URL、文件摘要或自动情报订阅。后续使用有来源和期限的合成清单复验撤回优先、同名冲突和误关联。",
       "roadmap": "P1-06、P2-02",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "lab_verified",
+      "current_evidence": [
+        "round6-verified-local-indicator-versions"
+      ]
     },
     {
       "id": "CAP-39",
@@ -719,8 +735,10 @@
       "historical_tests": "`TestTechniqueMetadataContract`、`TestEventSearchTechniqueBindings`、`TestTechniqueReviewCountsAndRetention`",
       "original_gap_and_acceptance": "每个编号仅取一个本地战术，线索不能证明行为意图。用独立标注的正常运维和合成事件分编号报告误判、遗漏与不可判读数。",
       "roadmap": "P1-06、P2-04",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-normal-behavior-negative-evidence"
+      ]
     },
     {
       "id": "CAP-40",
@@ -765,8 +783,10 @@
       "historical_tests": "`TestQuarantineLifecycle`、`TestQuarantineRejectsCorruption`、`TestQuarantineExecutable`",
       "original_gap_and_acceptance": "不自动收集、导出原件或执行动态分析。用无害文件验证留置阻止到期处理、错误密钥拒读和外部复核结论的可追溯性。",
       "roadmap": "P1-06、P0-03",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "lab_verified",
+      "current_evidence": [
+        "round6-existing-quarantine-notification-contracts"
+      ]
     },
     {
       "id": "CAP-43",
@@ -809,8 +829,11 @@
       "historical_tests": "`TestSignedPersistentRetryIdempotencyAndRetraction`、`TestApprovalDeadLetterReplayRevokeAndNoRedirect`",
       "original_gap_and_acceptance": "成功响应不能证明下游处理完成。用获准的模拟端复核验签、响应丢失后的去重及撤回更正。",
       "roadmap": "P1-07",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-local-user-queue-recovery",
+        "round6-existing-quarantine-notification-contracts"
+      ]
     },
     {
       "id": "CAP-46",
@@ -823,8 +846,10 @@
       "historical_tests": "`TestNotificationGroupUsesOptedInKindAndConnectorRevision`、`TestRateLimitedReceiverAcceptsOutOfOrderAndRetriesFrozenAggregation`",
       "original_gap_and_acceptance": "合并可能包含多个主体，静默期间不补发。用跨窗口、跨版本和限流合成样本核对原始事件数、合并数及投递尝试数。",
       "roadmap": "P1-07、P0-04",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "lab_verified",
+      "current_evidence": [
+        "round6-existing-quarantine-notification-contracts"
+      ]
     },
     {
       "id": "CAP-47",
@@ -923,8 +948,11 @@
       "historical_tests": "`TestNotificationHandoffVerifiesEveryReceipt`、`TestNotificationHandoffControl`",
       "original_gap_and_acceptance": "无厂商编排流程或执行结果回传。下一步用授权模拟平台独立核对接收、人工批准、完成和失败四类状态。",
       "roadmap": "P1-07",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-local-user-queue-recovery",
+        "round6-ticket-mock-idempotent-correction"
+      ]
     },
     {
       "id": "CAP-54",
@@ -937,8 +965,11 @@
       "historical_tests": "`TestNotificationHandoffIdempotencyRestartAndCorrection`、`TestNotificationHandoffContractExamples`",
       "original_gap_and_acceptance": "缺少厂商工单号、状态同步和关闭确认。用测试队列验证同一交接仅建一单，更正可追溯到原单。",
       "roadmap": "P1-07",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "lab_verified",
+      "current_evidence": [
+        "round6-local-user-queue-recovery",
+        "round6-ticket-mock-idempotent-correction"
+      ]
     },
     {
       "id": "CAP-55",
@@ -1034,8 +1065,10 @@
       "historical_tests": "`TestDirectoryReviewCoverage`、`TestDirectoryReviewFreshnessAndAuthority`、`TestDirectoryReviewCLI`、`TestDirectoryReviewOfflineAndBoundaries`、`TestDirectoryReviewExecutable`",
       "original_gap_and_acceptance": "未实现直连目录、LDAP 认证、目录组映射或自动同步及撤权。由目录负责人独立确认导出范围、主体映射、签收和时效，按审批流程另行处理差异并核对登录状态。",
       "roadmap": "P0-05",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-signed-directory-export-review"
+      ]
     },
     {
       "id": "CAP-61",
@@ -1050,7 +1083,8 @@
       "roadmap": "P0-05、P2-06",
       "current_acceptance": "lab_verified",
       "current_evidence": [
-        "round6-shared-tenant-control"
+        "round6-shared-tenant-control",
+        "round6-tenant-private-fixture-portability"
       ]
     },
     {
@@ -1401,8 +1435,10 @@
       "historical_tests": "`TestPublishedTemplatesCompileForEveryWorkflowRole`、`TestDeviceHandoffScenarioCLI`、`TestScenarioVerifyHistoricalBundleAndMismatch`",
       "original_gap_and_acceptance": "内置选项与已发布版本清单分开，缺自定义模板入库、检索和下架流程。验收新模板审批、重复导入及历史包可复验。",
       "roadmap": "P2-01、P1-06",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-scenario-catalog-signed-immutability"
+      ]
     },
     {
       "id": "CAP-83",
@@ -1429,8 +1465,10 @@
       "historical_tests": "`TestScenarioImpactReviewedRollback`、`TestScenarioImpactClockAndStaleSnapshot`、`TestScenarioDeploymentRevokeAndCleanupLifecycle`",
       "original_gap_and_acceptance": "中心不能独立核实设备文件，旧报告缺登记代次。需以同代次、修订和实际任务事件核对回滚结果，分列期望、自报与实测。",
       "roadmap": "P1-06、P2-02",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-scenario-generation-unknown"
+      ]
     },
     {
       "id": "CAP-85",
@@ -1640,7 +1678,9 @@
         "round5-analytics-source-index",
         "round5-siem-index",
         "round5-independent-e09-ingress",
-        "round5-e09-authorized-durable-activity"
+        "round5-e09-authorized-durable-activity",
+        "round6-regional-approved-activity-main",
+        "round6-regional-current-history-confirmation"
       ]
     },
     {
@@ -2115,8 +2155,10 @@
       "deliverable": "事件目录、版本化映射和聚合窗口",
       "original_acceptance": "每类至少覆盖成功、失败、重投、晚到四种适用变体，缺采显示未知。聚合前后按事件号复算一致，缺失不按零处理，自检与演练不计入真实告警。",
       "historical_status": "in_progress",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-live-local-activity-classification"
+      ]
     },
     {
       "id": "E33",
@@ -2155,7 +2197,8 @@
       "historical_status": "in_progress",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round6-e34-archive-case-source-integrity"
+        "round6-e34-archive-case-source-integrity",
+        "round6-normal-behavior-negative-evidence"
       ]
     },
     {
@@ -2201,7 +2244,8 @@
         "round6-review-real-short-reconciliation",
         "round6-review-full-production-read-only-paced",
         "round6-durable-local-review-claim",
-        "round6-human-review-exact-signed-material"
+        "round6-human-review-exact-signed-material",
+        "round6-regional-current-history-confirmation"
       ]
     },
     {
@@ -2650,7 +2694,9 @@
         "round6-regional-history-cli",
         "round6-regional-review-anchor",
         "round6-regional-postgres-eight-contracts",
-        "round6-shared-tenant-control"
+        "round6-shared-tenant-control",
+        "round6-regional-approved-activity-main",
+        "round6-regional-current-history-confirmation"
       ]
     },
     {
@@ -2675,7 +2721,8 @@
         "round6-review-local-completion-receipts",
         "round6-review-real-short-reconciliation",
         "round6-review-full-production-read-only-paced",
-        "round6-durable-local-review-claim"
+        "round6-durable-local-review-claim",
+        "round6-regional-current-history-confirmation"
       ]
     },
     {
@@ -2700,7 +2747,8 @@
         "round5-paired-review-cost-evidence",
         "round6-ai-fact-report-authority",
         "round6-human-review-exact-signed-material",
-        "round6-human-review-derived-state-consistency"
+        "round6-human-review-derived-state-consistency",
+        "round6-anonymous-independent-truth-commitment"
       ]
     },
     {
@@ -4796,14 +4844,353 @@
       },
       "result": "第三个结构候选requests WITHOUT ROWID实际降低3.53至4.12% WAL帧；20轮20000真实确认、2000页，额外闭环400确认。原闭环A P95 3791→4457微秒(+17.57%)超过10%，保留全部轮次，拒绝生产合入。",
       "limitations": "原FULL持久化、原阈值不变。三个候选均未满足原门槛，不重试同一候选；独立受控物理环境仍待。"
+    },
+    {
+      "id": "round6-search-large-normal-history",
+      "source_commit": "f75edad9110bb1a9aeb041cfafb80c8b114958e6",
+      "files": {
+        "internal/control/event_search_reconciliation_test.go": "74fa7995a716f29c40bf1168743ab1d6523b4d9228d805f5bf2a63e7a27e34ef",
+        "docs/event-search.zh-CN.md": "c6b9ba378e4432c775d44c2a25c9576ee1e21150d2b781da53c16a8cbbe2be9e"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/search-source-context",
+      "raw_artifacts": {
+        "normal-reconciliation.log": "02925382dca86e0b700c44d3c4402b2d5d09f50afd0fb6bc9cc625b77eccd512",
+        "candidate-sha256.json": "8b0d406f2c5ac52477b1267473e4135750d13b70e696d9f0d858b83c707514da"
+      },
+      "result": "两个已授权合成节点正常接纳8192条；独立按提交顺序核算237匹配、16页、8064实际扫描及128已留存清理缺口。跨页追加不混入旧水位，33查询P95 8.56ms、最大10.43ms；原始私有值查询扫描8065且披露0，具名角色、HMAC审计和权限拒绝均通过。",
+      "limitations": "原CAP-36授权脱敏字段大样本实验室门槛，单机本次实测；独立日志/正文、现场SLA和生产规模未知。"
+    },
+    {
+      "id": "round6-verified-local-indicator-versions",
+      "source_commit": "f75edad9110bb1a9aeb041cfafb80c8b114958e6",
+      "files": {
+        "internal/control/source_indicator_version_test.go": "a138a5ded69986d540c5f6989d08a280fcf38a8cf142a42258e4d756677ed198",
+        "docs/offline-source-context.zh-CN.md": "efacf416305f79244ab0bf42c3728b4b535b17d72666b471a1f9a77ba71947da"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/search-source-context",
+      "raw_artifacts": {
+        "indicator-publication.log": "3c9a6568bb623f2a8d9ab628735b3502aeb1b7c5110f4e342848b29d6fe20cc3",
+        "candidate-sha256.json": "8b0d406f2c5ac52477b1267473e4135750d13b70e696d9f0d858b83c707514da"
+      },
+      "result": "真实私有固定版本依次正常命中、撤回优先于过期、重复冲突不可用、无关未命中；正常控制重启后查询，签名咨询4次，同一原事件不变。",
+      "limitations": "原CAP-38本地来源和期限名单实验室门槛；没有新增外部源、自动订阅或其他类别，现场未验收。"
+    },
+    {
+      "id": "round6-regional-approved-activity-main",
+      "source_commit": "b5e72ed92940a89d08cfbe33c621a420a5d540d7",
+      "files": {
+        "internal/regional/activity_authority.go": "ad6170ff063e47331a58c85e7617d3f3c366f831cb909626896c97aa6da413af",
+        "internal/control/regional_activity.go": "50a76c772db81a47009fd29d9d74cfbc7496afb433221d0d0ba2af55d95cbec2",
+        "internal/control/regional_activity_test.go": "fce4223192ca3dfe3dee1120609ac9e03d8e470881cd40666e80af885dc73b43",
+        "internal/app/regional_activity.go": "43fc02c7616e6512db0e46055349365cc23d0b4cfbf69c70a5e7a04a07aa9126",
+        "internal/app/regional_activity_test.go": "4440cb9fceff6512b4af5ae6aa366a1b4bbc4be11367c09aeb78454a43717afc",
+        "internal/store/regional_activity_admission.go": "6eb08f297a85fb0fb3aa40b31a855f3db38274bae864360053b52c288f8ae07b",
+        "internal/store/regional_activity_authority.go": "69ce81768b9f51db0260f0b4714cfc302b2d3964d48b2131c48bacf82494c689",
+        "scripts/test_regional_postgres.py": "d8490957d61950681503f5e241cbf90ec368ae0379435ba7dbaff2af09f2887e"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/regional-activity",
+      "raw_artifacts": {
+        "activity-contract.log": "070c56110a8fb819aaa17bdadd46ae182400ea474503ab958de6b8c0e339e62a",
+        "activity-contract-status.txt": "19eaf43821a7660ec323a87c8457bf74823beb296c39f5e01aa8a683aa50f061",
+        "activity-SHA256SUMS": "d8d09469d82a159719d321f3cf2aefd39daa69aa13763b48cc97aefecfed7dcc",
+        "activity-authority-decoded-job.log": "17d9bd927a44f4f4dbda4ad4742c1000b369a96c2b59846b107c0bdf561c1399",
+        "history-decoded-job.log": "db8ab23f2dfeee9b16a4e6f17db43204c6697d4a80938dd9e80780a7e1c8879f",
+        "physical-ha-decoded-job.log": "271a759b2b25d69e78a6894d91f2fa147f490707db9ed96e5f0fee00420839be",
+        "go-decoded-job.log": "fa5afc744aea5af7f3ec4563a3d85a183bdac8070d6ad84b71c93e56a1e49620",
+        "macos-decoded-job.log": "6b2b2c1e7662606554bff60c8fa34e46d3c1fcf7c7f00da0141340d405842c31",
+        "before-history-contract.log": "97879f6f2968cd58438cb4ace9e0c9e2aba878e16a1b4e194510ea8bbfb4393e",
+        "before-physical-helper-failure.log": "056bf57cec8293f8aba6365bd851872c67b54495ac8a663b08874c82d9512723"
+      },
+      "result": "实际正常TLS主入口、CLI停机迁移及配对恢复和区域权威合同各在SQLite及真实临时PostgreSQL16.16运行，无跳过。实际旧ID栅栏、同ID重放/冲突、区域确认后本地断点及重启恢复，正常控制水位19，CLI恢复水位4。原本次远端历史/物理兼容及静态检查失败证据保留。",
+      "limitations": "区域权威仅限既有获准内部管理状态活动，尚未覆盖其他业务存储及用户交互。跨真实独立故障域和区域/多租户联合支持未验收。",
+      "remote_runs": [
+        {
+          "run_id": 52718085946,
+          "job_id": 163156682924,
+          "artifact_id": 18227057127,
+          "url": "https://github.com/Coff0xc/sahara/actions/runs/52718085946/job/163156682924"
+        }
+      ]
+    },
+    {
+      "id": "round6-regional-current-history-confirmation",
+      "source_commit": "dc5af8bcb2fac89284d2d48e2b922476f145babb",
+      "files": {
+        "internal/app/regional_activity.go": "67280b6174a2a44eef9c493a8b0d7bb4706951bc5a0eab09f307b99b929fda51",
+        "internal/app/regional_activity_test.go": "63bbe5b7c168380f40399083a43fa7c75ded4307454cb97c1ffb2542f6e41de2",
+        "internal/control/regional_activity_test.go": "af1e4d36b87e15f4c254c73694ecda18683451c7e4219b9c01be0630566058d7",
+        "internal/store/regional_activity_authority.go": "7ff79b5d26593b609eab3cee77037f21a90f2e869be4905e956f07d1d29b8c22",
+        "internal/store/regional_activity_admission.go": "adcaa125700a8af460a054286e979bc07fb62dbb2465ec652887ccfe25e40896"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/regional-activity",
+      "raw_artifacts": {
+        "binding-config-baseline.log": "29e20fe188650fd2ad846a24b94ede7b5afcf5544dc0d266336b582fb886bd6e",
+        "binding-config-history-fixed.log": "75c5ea9d1799d056e96fa060f293a781fde414c1cf95bf98449666419465c23f",
+        "claim-history-verifiers-final.log": "82f4d24c4c70633aee07667a3f8f1d8c882b88250760945ad2a6f2c83b1cb39b",
+        "fixed-activity-authority-contract.log": "505d571289cbe75630d2825db8186c3d716b7311aaf288bc9405af81010bfae4",
+        "fixed-activity-authority-SHA256SUMS": "1fd2fa011c7d3d893cbb2c41e338ccd885e5a3de5b886139814df97f5c6021d6",
+        "fixed-history-contract.log": "db213c9047b35bf2ebfffcb0f5c7ee4a2db083f38b728400edfa5212acf40edd",
+        "fixed-history-SHA256SUMS": "95923c4d961a0f240360a41ba1cc5b73cacc4a920b06cea4d4fb5ec7a06a162d",
+        "fixed-physical-ha-contract.log": "9da8505006d96bd644cb76e37ade456f31cd150465f77b95a86eb0fda084a77d",
+        "fixed-physical-ha-SHA256SUMS": "0d6e2b7b9816fbcd4fdb8cac70daf730e3336b82edf7ded64085597f51fc768e",
+        "physical-independent-verification.json": "385510fe3d8825f26d4cad35c1d4d97b948a018c47837446553b764f8577d1cc"
+      },
+      "result": "旧真实反例：漂移目录初版摘要仍启动、目标配置文件漂移仍激活，现均拒绝。实际远端9/9区域合同通过，SQLite/PG历史60表54行0、86表87行2、当前87表92行4签名审计逐一核对，真实新领取记录纳入物理备份。PG16.16三次物理恢复接管542/550/540ms、回归546/547/545ms，6见证、3归档，独立基于实际报告摘要复算成功。",
+      "limitations": "临时单机CI多个真实数据库实例，独立物理地域和生产现场未验收。活动范围限内部明确授权状态；完整区域事务权威及跨实例多资源调度原门槛仍未满足。",
+      "remote_runs": [
+        {
+          "run_id": 52720450530,
+          "job_id": 163164617710,
+          "artifact_id": 18227328507,
+          "url": "https://github.com/Coff0xc/sahara/actions/runs/52720450530/job/163164617710"
+        },
+        {
+          "run_id": 52720450530,
+          "job_id": 163164617686,
+          "artifact_id": 18228865307,
+          "url": "https://github.com/Coff0xc/sahara/actions/runs/52720450530/job/163164617686"
+        },
+        {
+          "run_id": 52720450530,
+          "job_id": 163164617830,
+          "artifact_id": 18228326352,
+          "url": "https://github.com/Coff0xc/sahara/actions/runs/52720450530/job/163164617830"
+        }
+      ]
+    },
+    {
+      "id": "round6-live-local-activity-classification",
+      "source_commit": "ec4b2e78e50d89ade88e33cb8c262085e8b392e7",
+      "files": {
+        "internal/enterprise/activity_classification.go": "c58d7bf4c82d144c98989631ab9000b057e66366954d0eab6caea6fb3664e21b",
+        "internal/enterprise/activity_classification_test.go": "7e1ce79f13c4bc1c10017890d256fd4ce09f41387fa3bd84c9f8d1537ab755ea",
+        "internal/control/activity_classification.go": "cc1973c5f5beee050eef9d6b318b1e57b3cc7752dc2296c727c544a767af6d25",
+        "internal/control/activity_classification_test.go": "97b02f26a68c186f2c9a31cc132f8027eef66278234db2f8827fd1390261383a",
+        "internal/store/activity_classification.go": "5d8a11fea58ba3a7301af51b43f44950764753af1558073c8bf42214bb0ebf47"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/activity-classification",
+      "raw_artifacts": {
+        "e32-final-control.log": "6de10a9e67655e9fe24dc280bac30dca80acf4747117134cee2f8adb59c31acc",
+        "e32-mapping-boundary.log": "c549ab0e6063786f7dd836b1144d8f752a43a1d71dd260de0f2d7ca6901a0691",
+        "e32-activity-classification.log": "565587df5ccefba83f116cc2c5ed7d52e18c3493a7f16aa3c971f49436711840",
+        "e32-final-vet.log": "c9b9484e4343cacf7d03d28888fbcbf9d85e2ca718d82292e4a2152929c221f2"
+      },
+      "result": "正常真实TLS具名授权、两份签名状态记录成功与失败及重放、真实闭窗、未知计数、缺件、撤权和审计写失败拒绝。区域接管后旧本地未能确认的ID为unknown；三包定向回归及vet通过。",
+      "limitations": "仅明确已知且获准的本站管理状态活动样本；原E32其他类及完整监测、晚到全分母未满足。"
+    },
+    {
+      "id": "round6-signed-directory-export-review",
+      "source_commit": "13f06eb71e6dc6e0a9be71216b7d7761699c167f",
+      "files": {
+        "internal/app/directory_review.go": "b693fc60a2fd07787882c35bbc8aa6be729f161ad2ba4e714202625d0ac8c177",
+        "internal/app/directory_review_test.go": "3d0f03517544b2f6c62226eae358f0ecb68ee7eec7c7c1c1e294da1ac6003afd",
+        "internal/directoryreview/receipt.go": "b72d809bad1374add10c0a193007cf433b2c172513c72b52b73acc551e70a169",
+        "internal/directoryreview/review.go": "2c0c2ce843c2706ee2ebfabf1ccd9f9b68971f273823e464c84bda9ac1c4cdf1",
+        "docs/directory-review.zh-CN.md": "3ab7856fadcef9b3b86fab223a4e317ca229753b4c163a2e7962aed58756d6fb"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/directory-review",
+      "raw_artifacts": {
+        "signed-directory-normal-regression.log": "5df38a1686044144536add43f6f371596e8230043c9c62016be04ea650fc7f9f",
+        "fixed-directory-and-queue.log": "b28c83f9bd795da4cdec18a83aeccaae38e60aa94f92401c5c39f44f2df87d70",
+        "fixed-overlay.json": "7ed7727741fca68f29e5c45a9423711a81a9b2e22cc9ed1477cf3372f0b9f5d3"
+      },
+      "result": "真实独立Ed25519签发绑定本站与清单字节；错误密钥、错误站点、时间边界、被改清单和空站点绑定拒绝。正常已签停用材料由既有授权流程另行停用，实际本地联邦授权不再有效。原目录CLI、实际独立程序及OIDC成功/过期/吊销等正常流程通过；精确候选目录新增测试和兼容回归通过。",
+      "limitations": "目前为独立签收导出与本地授权复核；真实获准目录、LDAP/AD直接连接、本地组识别/同步、用户直登及现场独立身份人员仍待。"
+    },
+    {
+      "id": "round6-anonymous-independent-truth-commitment",
+      "source_commit": "fb576200ee5360347b296d082899297301c9b18c",
+      "files": {
+        "internal/study/behavior_score.go": "9a147c45300060ffe6149e15bd06edc341c78f1e32a9c4e531bf16d28df07c6e",
+        "internal/study/behavior_truth_pin_test.go": "c65c11a4513aa6addc6bea4e8022aa3337ac504771a1cb17f8200ede02d225c7",
+        "internal/app/behavior_study.go": "2067bacded86564de5edd43e213f6328e896eb953f75f35af5efe138044afb56",
+        "internal/app/behavior_study_test.go": "5c5453cd7e0e9bfb145fdb5af6fd5f2d181f08908a81a452a7a50bd575f957d8",
+        "docs/behavior-study.zh-CN.md": "1eade5adf128fa1cf598857146e0876ec1040653b495e07745a9e1b2d9014796"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/anonymous-truth",
+      "raw_artifacts": {
+        "before-fix.log": "4ccec623955182d024c85a3b22fa28f8fd152de0627c49129dccabea315ec113",
+        "candidate-cli.log": "cbc703867adafe20a45270616207bfebd98c5d46cf5ef66859f74e30d2af14be",
+        "candidate-sha256.json": "f6bbe7c428fb8117ae606f403c30f58859b77ce35469d591b3cd83bf953867db",
+        "candidate-vet.log": "1a090efc5d4caecb84c18512c4cda97462a4fb27da7bdc7dccd2f4d558f0de8f",
+        "independent-fixtures.log": "1ac324dfe2d0699f30ec86f94a73a2f7665597b96e3b596cad077adca4257f69",
+        "score-regression.log": "c759e30298c59e50e204756627833037dff433643682be07412b08decdfbb931",
+        "verify_fixture_scores.py": "9fefb69e37a749182d6a195c1921824a48fe89e974a12c4bc4685584db0405b8"
+      },
+      "result": "旧非fixture计分实际允许未独立拘束的真值并读取一次，修复后缺pin/错误pin零真值读取且未生成报告，精确预封存字节匹配成功，追加换行即拒绝。实际程序三级合成fixture独立Python复算actor36、family27、framework18测试样本，真实未见误指派及全分母保留；旧fixture无实证标记与兼容流程保持。",
+      "limitations": "合成正常评测输入安全与算术可复现；未取得真实人群、模型、框架、盲测任务或外部标签，不能认定实际主体、准确率或优于多数。"
+    },
+    {
+      "id": "round6-normal-behavior-negative-evidence",
+      "source_commit": "58019db69055ee98fe3f2a4c689e692e78585563",
+      "files": {
+        "internal/control/normal_behavior_negative_test.go": "365b431e16dd4a7d35519d6936f93cb1355cffe0014b609374ab71f1d0ef9a93",
+        "docs/technique-review.zh-CN.md": "e0b70f836bb21914a91f4f9715781692d443214833428a89acbea9efdef1bd77"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/normal-behavior-negative",
+      "raw_artifacts": {
+        "normal-negative-final.log": "e787c70c46c669919dded5c3544c1c4694fdd2cfbb56d64947e60edf61c8c37c",
+        "candidate-sha256.json": "7620232336b04bf3f4500ac3d04eca9f44904522261d46c520fcced17d2232f2",
+        "candidate-vet.log": "1a090efc5d4caecb84c18512c4cda97462a4fb27da7bdc7dccd2f4d558f0de8f",
+        "existing-approved-source-reconciliation.log": "2c22445eba7b73ed07e3da5060c492d39f5c541f539884c96514824a6b2c99ce"
+      },
+      "result": "实际32个普通脚本会话、80原始普通观察及16次精确重投；32/32未知、AI确认0、技术映射0；实际清理8历史后未映射72、不可用8分别保留。既有获准来源真实三投影接纳、审计、时区、重投、缺采、补证、原件隔离和撤回复验通过。",
+      "limitations": "仅普通脚本负样本与既有批准脱敏来源；无真实人员与模型独立研究、未做原六组跨区归属，不可外推识别或检出率。"
+    },
+    {
+      "id": "round6-scenario-generation-unknown",
+      "source_commit": "f889fa879d4a9698af15383f719d5797804991ad",
+      "files": {
+        "internal/store/scenario_impact.go": "bf40aff44ec929ccf15ec043e2575a1a5a5310d8fa8955583e435befaabee840",
+        "internal/control/scenario_impact_test.go": "9eb98c2109e5569f192d447907e0ae960ce5364745bfdd48425a3a9a2c1a5577",
+        "internal/control/web/scenario-management.js": "08c120231a63f7223cc27d40c8464135cc486e43344d5e27388f012edfb99cb0",
+        "internal/control/testdata/scenario_management.py": "8ffb59461623964e6d2dec8ea6b1bffa8fd1d8311fbbb8d9bf65b00943e811a7"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/scenario-version",
+      "raw_artifacts": {
+        "candidate-base-sha.txt": "54bcdfa1eee35c3ea7f00f5c1823b0a26c4384fb558f3c0d9021dce9492e5982",
+        "cap84-generation-baseline.log": "2d9de8dcd543bde507aeb2639c5c04c6c0051d36b505d279cd0913ded81cf975",
+        "cap84-isolated-final.log": "1c8c79957390a406cfb17eaba177625bdf58ab28bfc431b12948859dbf0d9ce1",
+        "cap84-isolated-vet.log": "cc165d4296a022f33373340c1f427edb437072b5b40ffdfb45af8c1c8e88b243",
+        "cap84-original.log": "71c76819412da4585d1f7a5ba59b6d17aa7cc44360d9eecfc09f8f60b2240d17",
+        "cap84-final.log": "573788d81e93c8e01fa1cd52aa3acd8630bf6276117d75aab4bebe04e7ec9358"
+      },
+      "result": "实际正常已登记轮换后旧代次缺失报告错误matched，基线失败；修复管理端保留原报告而当前确认和计数unknown，区分首次自报、等待、未知。真实原回滚审批/撤回、正常API与Chrome，9组及vet通过。",
+      "limitations": "仅现有管理归属投影与历史契约；实际设备文件同代次独立验证和现场任务仍缺。"
+    },
+    {
+      "id": "round6-local-user-queue-recovery",
+      "source_commit": "13f06eb71e6dc6e0a9be71216b7d7761699c167f",
+      "files": {
+        "internal/control/queue_review_test.go": "8e840b30c7a53049095903413e46a927767af28677f8b74a72b9123350a03db0",
+        "internal/app/agent_deadletter_test.go": "a8ebd08d9269b8dff43a897deeae326dc4e9ba8b8379b377f295ad22d6b04d69",
+        "internal/control/notification_lease_test.go": "a8dce663c7a21a074099f33f14bb3b9aa2fbfb61e4e5d9345c6ba97df6e685d9",
+        "internal/notify/lease_dispatch_test.go": "ece8c052bb56995075f43a727e9e821df95a7453fd5fd543bcf045fae05993be",
+        "internal/notify/wecom_test.go": "db027c5aace38f2663abdc8ca2b567663af582a16dbe21ba07a6f2fc09d2ae70",
+        "internal/notify/handoff_test.go": "4633c435a0cfe5544a6ec687eb02ba6d2e31a927cab3f72fd8a654c93c28ccc1"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/directory-review",
+      "raw_artifacts": {
+        "fixed-directory-and-queue.log": "b28c83f9bd795da4cdec18a83aeccaae38e60aa94f92401c5c39f44f2df87d70",
+        "fixed-queue-live-recovery.log": "3ad11be255533b4fe01e6749d12389027da030bcae1ac811406598ba95507759",
+        "fixed-overlay.json": "7ed7727741fca68f29e5c45a9423711a81a9b2e22cc9ed1477cf3372f0b9f5d3"
+      },
+      "result": "正常死信管理三类权限及浏览器、真实局部网关归档CLI，通知读取期间实际租约及终态。真实回环接收端与配对副本确认中断恢复，同一接收幂等键2次请求仅1个作用；实际不明回复审阅重放和签名更正，原未知及源归属保留。",
+      "limitations": "原CAP-18现场需要真实网关/接收方人员、交接与恢复分母。现仅自建隔离环境完成核心管理及恢复复验。"
+    },
+    {
+      "id": "round6-existing-quarantine-notification-contracts",
+      "source_commit": "f75edad9110bb1a9aeb041cfafb80c8b114958e6",
+      "files": {
+        "internal/quarantine/vault_test.go": "87b90ba4b2154c700ef81463d378f401a94101b71972d1a85198d4e4b7163162",
+        "internal/quarantine/analysis_test.go": "3b5f192b48b923608ad393926fbaa907ba7251eca370c020434e577d7ab03f29",
+        "internal/app/quarantine_test.go": "bdfbc6b39bd5c5c67f87debfb05f76ecb0d5f6cee2f5a3d8955498ad8995bcd3",
+        "internal/notify/notify_test.go": "995ba0dd7d078dbe4fe1e960ec6ea15649b5ec17cc02a8545ab530850bd86944",
+        "internal/notify/operations_metrics_test.go": "8dad38006d5c416a5cff3f56c82b5a11848237b943851819c1b450ad23dab4f2",
+        "internal/store/notification_routing_test.go": "33f5cb31adc6049e75fa5a74329ecc1e0077f45b369bcad3b2b70902159099dd",
+        "internal/store/notification_policy_test.go": "83820de2721aa36499a6dd36f36a23332a63ee17295e7caa5c902eabe3108c73"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/management-notification-quarantine",
+      "raw_artifacts": {
+        "fixed-management-existing.log": "8ff645b6bff11472f9ef9dbb943d9bce89723c7f93d07515520fdd2e8a18ba81"
+      },
+      "result": "实际无害文件私有加密检疫CLI导入、留置/到期保护、错误密钥拒绝、内容及签名链损坏拒绝、外部复核材料与原件生命周期关联、真实浏览器。实际本地TLS验签、签收重试及更正，跨窗口/版本独立事件数、聚合数及限流/重启后真实投递次数复算通过。",
+      "limitations": "CAP-42与CAP-46原合成无害材料和本地受控收件门槛；现场分析判断、真实邮局及下游执行未验收。"
+    },
+    {
+      "id": "round6-ticket-mock-idempotent-correction",
+      "source_commit": "f75edad9110bb1a9aeb041cfafb80c8b114958e6",
+      "files": {
+        "internal/notify/handoff_test.go": "4633c435a0cfe5544a6ec687eb02ba6d2e31a927cab3f72fd8a654c93c28ccc1",
+        "internal/notify/handoff.go": "c03a828f527361fd4a87faf90040f3da74d59ce57d034fc12e71332c62160d68"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/directory-review",
+      "raw_artifacts": {
+        "fixed-queue-live-recovery.log": "3ad11be255533b4fe01e6749d12389027da030bcae1ac811406598ba95507759",
+        "fixed-overlay.json": "7ed7727741fca68f29e5c45a9423711a81a9b2e22cc9ed1477cf3372f0b9f5d3"
+      },
+      "result": "实际本地TLS工单接收端四次普通报告同一键/内容，响应丢失与重启后独立接收账本仅一报告；独立更正键引用原报告与同一事件，计数和签名回执链通过。",
+      "limitations": "原CAP-54授权本机模拟接收队列幂等和更正门槛；未集成真实厂商工单号、状态同步与现场关闭。"
+    },
+    {
+      "id": "round6-geo-reference-pinned-bytes",
+      "source_commit": "2cfcc2016dbe5667b387fe5496d933d91aac0423",
+      "files": {
+        "internal/config/config.go": "e7d7f178d67e439367c565e94dabb9ed04a7b3ff40993ddc0700a8b28d43f44a",
+        "internal/sourcecontext/local.go": "028521c347845cf3cc3dc9478ed635dd1b2d6abc7c41f63cea823580601af926",
+        "internal/sourcecontext/local_test.go": "acd9796baa9017eeed62fda21b3e20a93b972f8704c9de9caf25aa9bb60d1653",
+        "internal/control/server.go": "bf34df848df83a84816bfc58c6dd0d64597f6cea41c4fea393c22a4121777d17",
+        "internal/control/source_context_test.go": "890609d2f6bd878878e1933b29080956af83dd15f0c7be9465686d83a0ebd602",
+        "internal/control/web/app.js": "8bbea77917d914e27e6ec8bd8490a48b001d9146a4b82fdc5a9f6100909ce2aa",
+        "docs/offline-source-context.zh-CN.md": "4f93b3e115d454966c3b5e3203d5e55e4cce6ebe4b9233a294a2794fcccb351b"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/geo-reference-integrity",
+      "raw_artifacts": {
+        "fixed-native-browser.log": "a17b5991d1e4470553e4374c1fb040bbd513acfd4cdae03db37957bb8ae986d0",
+        "fixed-overlay.json": "0adc4693ea0238c1e97cf67cfb28cc69dd1c802e6ae4b5b315bf30e540c1e7a7",
+        "fixed-overlay-final.json": "ac2d120b055a8a2607acd7e08d661d5045ae4694cfebfe70d07755b0c28dad4b",
+        "sourcecontext-final.log": "2546a9b906e56fafa477adb5fd82be3ffc0b7d37a88bd38d6dfec6daaa195f6d"
+      },
+      "result": "真实两个合成MMDB版本固定原字节摘要。正常中心实际接纳一个授权事件并查询，当前加载的版本不被磁盘替换改变，重启拒绝未批准更改，独立ASN仍可用，批准新摘要后读取新版本；无参照原记录不修改，真实浏览器显示摘要证据。首次辅助测试编译错误保留，移除未用导入后受影响包真实通过，正常控制和多租户测试此前已通过。",
+      "limitations": "仅本地合成参考库和经批准的单源查询，未取得实际商业库许可或真实授权数据。SHA-256是版本证据，不能授予许可或认定身份。"
+    },
+    {
+      "id": "round6-tenant-private-fixture-portability",
+      "source_commit": "d1e254b5d2b70fa82454308ce5670c2b0ff499c0",
+      "files": {
+        "internal/app/tenant_control_test.go": "05571338ff2963c354b5029897f96254f4c59514e569fd10b0e83293df967e18"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/geo-reference-integrity",
+      "raw_artifacts": {
+        "fixed-native-browser.log": "a17b5991d1e4470553e4374c1fb040bbd513acfd4cdae03db37957bb8ae986d0",
+        "fixed-overlay-final.json": "ac2d120b055a8a2607acd7e08d661d5045ae4694cfebfe70d07755b0c28dad4b"
+      },
+      "result": "真实macOS远端夹具目录未满足私有ACL/权限而失败。改用既有显式私有目录构造，正常固定Windows候选双租户真实共享中心17.61秒及TLS3.36秒通过。",
+      "limitations": "仅测试夹具跨平台修复，生产私有权限保持原要求；新提交真实macOS远端重新验收仍须核对。"
+    },
+    {
+      "id": "round6-scenario-catalog-signed-immutability",
+      "source_commit": "688005e71552f17ec020578a7149f35b91b7291c",
+      "files": {
+        "internal/store/scenario_catalog.go": "cdba7368ab4325ba925f8475897277c667d4adb2fde24c650daac71d609dea44",
+        "internal/store/scenario_catalog_integrity.go": "f3d9cee78eb4b6df52c31106b5c5f4a483a544ee1edc1f74db3d84fc9513a629",
+        "internal/store/scenario_workflows.go": "500ecb68a444d562e38dc6e2f104e6d4baed95d6b05e40d6abc425a1f3857751",
+        "internal/control/scenario_catalog_integrity_test.go": "9dae9c39cdc7d3b1b39909fb6ad3adccb6b365f8bb41b26fd42d3fcad5a6c7f7",
+        "docs/scenario-management.zh-CN.md": "a307ad130afe02252599572ebdb01bde90cbc72a45be00f7a5babb8c81d1a419"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/scenario-catalog",
+      "raw_artifacts": {
+        "cap82-history-baseline.log": "cc1aea4a0198f29a414f48830f1503b39b71b98a35ad735cc8fe79bb8124831d",
+        "cap82-final.log": "230b4ce8465cb670c36dba30cecc29e2df36f578e4015ee865d8b9d5ef531ff5",
+        "cap82-final-vet.log": "cc165d4296a022f33373340c1f427edb437072b5b40ffdfb45af8c1c8e88b243",
+        "cap82-original-offline-cli.log": "9cae6f9f5bac8627d61da2172a401719834c4e1d3e2319f7b9ff2d598b13b66e"
+      },
+      "result": "真实正常已发布目录先通过授权读取和重复登记；旧版四个独立损坏反例（定义、摘要漂移、整行丢失、签认链）均错误放行，丢失后还出现第二签收。修复在同事务核对已有签名权威及历史定义；四反例真实拒绝、恢复有效签名原件后原登记仍唯一，正常目录、双人管理、真实Chrome、已有模板离线CLI编译与历史包核验通过。",
+      "limitations": "仅既有目录管理和签名历史不可覆盖，未建设新资源；自定义模板完整入库/查询/下架及现场原门槛尚未完成。"
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
   "environment_limits": {
-    "postgresql": "SAHARA_TEST_PG configuration not present; regional PostgreSQL subtest skipped; no PostgreSQL tools detected on PATH",
+    "postgresql": "本机无 PostgreSQL 工具/配置；真实远端临时 PostgreSQL16.16 已通过9/9区域合同及三次真实同机物理切换，独立故障域/现场仍无。",
     "race": "Fourth-round actual -race exited 2 when cgo was disabled, then 1 with cgo enabled because gcc was absent; race acceptance pending.",
     "isolated_hypervisor": "Windows host; no installed WSL distribution reported, actual Linux/KVM/Firecracker host not verified",
-    "field_and_model": "Independent authorized site, real model, independent personnel and continuous observation evidence have not been obtained in this development session"
+    "field_and_model": "Independent authorized site, real model, independent personnel and continuous observation evidence have not been obtained in this development session",
+    "directory": "本机当前未发现 slapd、ldapsearch、docker、podman、Get-ADDomain 或预装 Go LDAP 模块，无明确实际组织目录及目录负责人凭据；实际隔离LDAP验证正在推进。"
   },
   "previous_integration_snapshots": [
     {
