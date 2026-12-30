@@ -13,7 +13,10 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/agentmark"
 	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/canonical"
+	"github.com/Coff0xc/sahara/internal/enterprise"
 	"github.com/Coff0xc/sahara/internal/llm"
+	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
@@ -50,6 +53,18 @@ type reviewResult struct {
 	Steps    int    `json:"steps"`
 	Related  int    `json:"related"`
 	ReviewEvidence
+	manualMaterial []byte
+}
+
+type manualReviewMaterial struct {
+	Session  string            `json:"session"`
+	Protocol string            `json:"protocol"`
+	Steps    int               `json:"steps"`
+	Sample   int               `json:"sample"`
+	Retained int               `json:"retained"`
+	Related  int               `json:"related"`
+	Evidence ReviewEvidence    `json:"evidence"`
+	Events   []llm.ReviewEvent `json:"events"`
 }
 type reviewRun struct {
 	Sequence int64        `json:"sequence"`
@@ -300,6 +315,12 @@ func (s *Server) reviewSession(ctx context.Context, id string, through int, feed
 	if result.Retained < result.Steps {
 		events = append(events, llm.ReviewEvent{})
 	}
+	if slot == 0 {
+		result.manualMaterial, err = canonical.Marshal(manualReviewMaterial{Session: id, Protocol: result.Protocol, Steps: result.Steps, Sample: result.Sample, Retained: result.Retained, Related: result.Related, Evidence: result.ReviewEvidence, Events: events})
+		if err != nil {
+			return result, err
+		}
+	}
 	traceFirst := result.Continuity != "unknown" || len(result.TaskGaps) > 0
 	// A forced task has no ranking decision for a model to improve.
 	assist = assist && !traceFirst && (task == "" || task == "auto")
@@ -370,19 +391,83 @@ func (s *Server) manualReview(w http.ResponseWriter, r *http.Request) {
 		s.storageError(w, err)
 		return
 	}
+	feed, err := canonical.Marshal(st.Feed)
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
 	result, err := s.reviewSession(ctx, id, 0, st.Feed, true, "auto", 0, 0)
 	if errors.Is(err, errReviewMissing) {
 		api.Error(w, 404, "no_retained_events")
 		return
 	}
-	if err == nil {
-		err = s.managementStore().AuditReview(ctx, id, result.Source, st.Version)
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
+	raw, err := canonical.Marshal(result)
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
+	receipt, err := s.managementStore().CommitManualReview(ctx, id, st.Version, raw, result.manualMaterial, feed, s.manualReviewAdmission(r))
+	if errors.Is(err, errReviewVersion) {
+		api.Error(w, 409, "review_conflict")
+		return
+	}
+	if errors.Is(err, operator.ErrInvalid) {
+		s.operatorFailure(w, err)
+		return
+	}
+	if errors.Is(err, enterprise.ErrScope) {
+		s.rejectSiteGrant(w, r)
+		return
 	}
 	if err != nil {
 		s.storageError(w, err)
 		return
 	}
-	api.JSON(w, 200, result)
+	api.JSON(w, 200, struct {
+		reviewResult
+		Receipt store.ManualReviewReceipt `json:"review_receipt"`
+	}{result, receipt})
+}
+
+func (s *Server) manualReviewAdmission(r *http.Request) func(context.Context) error {
+	admitted, named := r.Context().Value(operatorSessionKey{}).(operator.Session)
+	if !named {
+		return nil
+	}
+	token, ok := api.BearerToken(r)
+	return func(ctx context.Context) error {
+		if !ok {
+			return operator.ErrInvalid
+		}
+		now := time.Now()
+		current, err := s.operatorSessions.Verify(ctx, s.operatorRegistry(), token, now)
+		if err != nil || current.Account != admitted.Account || current.Reference != admitted.Reference {
+			return operator.ErrInvalid
+		}
+		if s.Config.EnterprisePolicyFile != "" {
+			admittedPolicy, ok := r.Context().Value(policyContextKey{}).(policyContext)
+			if !ok {
+				return enterprise.ErrScope
+			}
+			home, err := enterprise.ParseBinding(s.Config.EnterpriseSite)
+			if err != nil || home != admittedPolicy.home {
+				return enterprise.ErrScope
+			}
+			policy, err := enterprise.LoadSitePolicy(s.Config.EnterprisePolicyFile)
+			if err != nil {
+				return enterprise.ErrScope
+			}
+			digest, err := policy.Authorize(admittedPolicy.home, current.Account, admittedPolicy.permission, now)
+			if err != nil || digest != admittedPolicy.digest {
+				return enterprise.ErrScope
+			}
+		}
+		return nil
+	}
 }
 
 // Consume at most one bounded page per tick. Only completed batches advance the

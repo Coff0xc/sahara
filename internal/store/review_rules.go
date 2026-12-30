@@ -338,12 +338,6 @@ FROM audit WHERE action='model_call_reserved' AND json_valid(detail) AND json_ex
 	return used && err == nil, err
 }
 
-func (s *Store) AuditReview(ctx context.Context, id, source string, version int) error {
-	return s.Write(ctx, func(tx *sql.Tx) error {
-		return s.Audit(ctx, tx, "session_reviewed", map[string]any{"session_id": id, "source": source, "rule": version})
-	})
-}
-
 // CompletedReviewEvents reads committed results for one rule version within
 // the requesting rule's cursor interval. Model-assisted rules may reuse only
 // a result recorded as model-assisted, never a fallback.

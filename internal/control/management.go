@@ -21,7 +21,7 @@ type reviewRepository interface {
 	SaveReviewRule(context.Context, store.RuleChange) error
 	ReserveReviewModelCallBudget(context.Context, int, int, int, string, string, string) (bool, error)
 	RecordReviewModelCall(context.Context, map[string]any) error
-	AuditReview(context.Context, string, string, int) error
+	CommitManualReview(context.Context, string, int, []byte, []byte, []byte, func(context.Context) error) (store.ManualReviewReceipt, error)
 	ReviewHead(context.Context) (int64, error)
 	ReviewSamples(context.Context, int64) ([]store.ReviewSample, error)
 	CompletedReviewEvents(context.Context, int, int, int64, int64, bool) ([]string, error)

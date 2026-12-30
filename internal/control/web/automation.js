@@ -159,6 +159,20 @@ const automationDesk=(()=>{
     agentMarkers.chains(box,r.signals,r.sample<r.steps);
     if(r.signals.length)box.append(node("code",r.signals.join(" · ")));
     box.append(node("small",t("建议复核顺序","Suggested order"),"muted"),node("p",r.tasks.map(taskLabel).join("  →  ")));
+    if(r.review_receipt){
+      const receipt=r.review_receipt, proof=node("details",undefined,"auto-review-receipt");
+      const states={not_requested:t("未请求模型","Model not requested"),success:t("已验证模型成功回执","Verified model outcome"),failure:t("模型调用失败，规则降级","Model failed, rule fallback"),skipped:t("模型调用未获准","Model call skipped"),awaiting_outcome:t("已预留，结算待核","Reserved, outcome unavailable"),success_not_used:t("模型回执未用于本报告","Model outcome not used in this report"),unverified:t("模型结算未核验","Model settlement unverified")};
+      proof.append(node("summary",t("签名复核回执","Signed review receipt")+" #"+receipt.audit_id),
+        node("p",(states[receipt.model_outcome_status]||receipt.model_outcome_status)+t(" · 规则 v"," · Rule v")+receipt.rule_version),
+        node("p",t("报告摘要 ","Report digest ")+receipt.result_sha256,"mono"),
+        node("p",t("源材料摘要 ","Source material digest ")+receipt.source_material_sha256,"mono"),
+        node("p",t("通告清单摘要 ","Advisory feed digest ")+receipt.advisories_sha256,"mono"),
+        node("p",t("审计签名 ","Audit signature ")+receipt.audit_hash,"mono"));
+      if(receipt.model_call_id)proof.append(node("p",t("模型调用 ","Model call ")+receipt.model_call_id,"mono"));
+      if(receipt.outcome_audit_sha256)proof.append(node("p",t("签名结算 ","Signed outcome ")+receipt.outcome_audit_sha256,"mono"));
+      if(receipt.provider_price)proof.append(node("p",t("提供方报价 ","Provider-reported price ")+receipt.provider_price));
+      box.append(proof);
+    }
     box.append(node("small",t("时间与信号重叠无法确认受影响版本、攻击成功或操作者身份。","Timing and indicators cannot establish product version, successful exploitation or identity.")));
     return box;
   }
