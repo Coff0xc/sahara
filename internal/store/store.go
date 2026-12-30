@@ -844,6 +844,10 @@ func (value *Store) Heartbeat(ctx context.Context, sensorID string, pending int)
 }
 
 func (value *Store) Session(ctx context.Context, sessionID string, after int) (map[string]any, bool, error) {
+	return value.SessionPage(ctx, sessionID, after, 200)
+}
+
+func (value *Store) SessionPage(ctx context.Context, sessionID string, after, limit int) (map[string]any, bool, error) {
 	result := map[string]any{}
 	err := value.Read(ctx, func(tx *sql.Tx) error {
 		var id, sensorID, peerRef, transport, state, classification, signalsRaw string
@@ -866,7 +870,7 @@ func (value *Store) Session(ctx context.Context, sessionID string, after int) (m
 			"transport": transport, "first_seen": firstSeen, "last_seen": lastSeen, "steps": steps,
 			"state": state, "score": score, "classification": classification, "signals": signals}
 		rows, err := tx.QueryContext(ctx, `SELECT id,seq,created,target,method,signals,state,score,response
-          FROM events WHERE session_id=? AND seq>? ORDER BY seq LIMIT 200`, sessionID, after)
+          FROM events WHERE session_id=? AND seq>? ORDER BY seq LIMIT ?`, sessionID, after, limit)
 		if err != nil {
 			return err
 		}

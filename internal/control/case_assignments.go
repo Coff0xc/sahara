@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
@@ -34,7 +35,7 @@ func queueQuery(r *http.Request, history bool) (store.QueueFilter, error) {
 		}
 		switch name {
 		case "offset", "limit":
-		case "owner", "status", "scope":
+		case "owner", "status", "scope", "reference", "anchor":
 			if history {
 				return filter, store.ErrAssignmentInput
 			}
@@ -49,6 +50,7 @@ func queueQuery(r *http.Request, history bool) (store.QueueFilter, error) {
 		return filter, store.ErrAssignmentInput
 	}
 	filter.Status, filter.Owner = q.Get("status"), q.Get("owner")
+	filter.Reference, filter.Anchor = strings.ToLower(q.Get("reference")), q.Get("anchor")
 	switch q.Get("scope") {
 	case "":
 	case "unassigned":

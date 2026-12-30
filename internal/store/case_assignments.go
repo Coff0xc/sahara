@@ -96,16 +96,21 @@ type CaseQueuePage struct {
 }
 
 type QueueFilter struct {
-	Status, Owner string
-	Unassigned    bool
-	Offset, Limit int
+	Status, Owner     string
+	Reference, Anchor string
+	Unassigned        bool
+	Offset, Limit     int
 }
 
 func (f QueueFilter) valid() bool {
 	return (f.Status == "" || f.Status == "open" || f.Status == "closed") &&
+		(f.Anchor == "" || f.Anchor == "retained" || f.Anchor == "missing") &&
+		(f.Reference == "" || queueReference.MatchString(f.Reference)) &&
 		(f.Owner == "" || !f.Unassigned && (f.Owner == LegacyCaseOwner || caseOperatorID.MatchString(f.Owner))) &&
 		f.Offset >= 0 && f.Offset <= maxSiteCases && f.Limit > 0 && f.Limit <= 100
 }
+
+var queueReference = regexp.MustCompile(`^[0-9a-f-]{1,36}$`)
 
 func (s *Store) CaseQueue(ctx context.Context, f QueueFilter) (CaseQueuePage, error) {
 	page := CaseQueuePage{Items: []CaseQueueItem{}, Owners: []string{}, Offset: f.Offset, Limit: f.Limit}
@@ -134,6 +139,14 @@ func (s *Store) CaseQueue(ctx context.Context, f QueueFilter) (CaseQueuePage, er
 
 		query := ` FROM investigation_cases c LEFT JOIN investigation_case_assignments a ON a.case_id=c.id WHERE 1=1`
 		var args []any
+		if f.Reference != "" {
+			query += " AND (instr(c.id,?)>0 OR instr(c.anchor_event,?)>0 OR instr(c.anchor_session,?)>0)"
+			args = append(args, f.Reference, f.Reference, f.Reference)
+		}
+		if f.Anchor != "" {
+			query += " AND EXISTS(SELECT 1 FROM events WHERE id=c.anchor_event)=?"
+			args = append(args, f.Anchor == "retained")
+		}
 		if f.Status != "" {
 			query += " AND COALESCE(a.status,'open')=?"
 			args = append(args, f.Status)

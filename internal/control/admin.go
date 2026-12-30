@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -87,10 +88,31 @@ func (value *Server) sessions(writer http.ResponseWriter, request *http.Request)
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
-	items, err := value.Store.FilterSessions(request.Context(), classification, limit, offset, nodeID, sourceFilter, stage)
+	f := store.SessionBrowse{Classification: classification, Limit: limit + 1, Offset: offset, NodeID: nodeID,
+		Source: sourceFilter, Stage: stage, Query: strings.TrimSpace(query.Get("q"))}
+	if len(f.Query) > 100 || strings.ContainsRune(f.Query, 0) || len(query["cursor"]) > 1 || len(query["q"]) > 1 {
+		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+		return
+	}
+	if cursor := query.Get("cursor"); cursor != "" {
+		stamp, id, ok := strings.Cut(cursor, ",")
+		before, err := strconv.ParseFloat(stamp, 64)
+		if !ok || offset != 0 || err != nil || math.IsNaN(before) || math.IsInf(before, 0) || before < 0 || len(id) != 36 || !validUUID(id) {
+			api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+			return
+		}
+		f.Before, f.AfterID = before, id
+	}
+	items, err := value.Store.BrowseSessions(request.Context(), f)
 	if err != nil {
 		value.storageError(writer, err)
 		return
+	}
+	next := ""
+	if len(items) > limit {
+		items = items[:limit]
+		last := items[limit-1]
+		next = strconv.FormatFloat(last["last_seen"].(float64), 'g', -1, 64) + "," + last["id"].(string)
 	}
 	if _, err = value.learningResults(request.Context(), items); err != nil {
 		value.storageError(writer, err)
@@ -102,7 +124,7 @@ func (value *Server) sessions(writer http.ResponseWriter, request *http.Request)
 			delete(item, "learned")
 		}
 	}
-	api.JSON(writer, http.StatusOK, map[string]any{"items": items, "offset": offset, "limit": limit})
+	api.JSON(writer, http.StatusOK, map[string]any{"items": items, "offset": offset, "limit": limit, "next_cursor": next})
 }
 
 func (value *Server) session(writer http.ResponseWriter, request *http.Request) {
@@ -116,7 +138,12 @@ func (value *Server) session(writer http.ResponseWriter, request *http.Request) 
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
-	result, found, err := value.Store.Session(request.Context(), sessionID, after)
+	limit, err := queryInt(request.URL.Query().Get("limit"), 200, 1, 200)
+	if err != nil {
+		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+		return
+	}
+	result, found, err := value.Store.SessionPage(request.Context(), sessionID, after, limit)
 	if err != nil {
 		value.storageError(writer, err)
 		return
@@ -203,7 +230,7 @@ func (value *Server) contain(writer http.ResponseWriter, request *http.Request) 
 	if !api.DecodeJSON(writer, request, &change, api.MaxDocumentBody) {
 		return
 	}
-	result, err := value.Investigation.Contain(request.Context(), sessionID, change.TTLSeconds)
+	result, err := value.Investigation.Contain(request.Context(), sessionID, change)
 	if err != nil {
 		value.investigationError(writer, err)
 		return
@@ -245,12 +272,29 @@ func (value *Server) alerts(writer http.ResponseWriter, request *http.Request) {
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
-	items, err := value.Store.AlertsWithSourceFilter(request.Context(), status, limit, offset, sourceFilter)
+	if query.Has("view") {
+		// Manual corroboration is a separate, read-only case projection.
+		// Never turn a withdrawn association into a persistent alert.
+		session := query.Get("session_id")
+		if query.Get("view") != "corroborated" || len(query["view"]) != 1 || len(query["session_id"]) > 1 ||
+			session != "" && !validUUID(session) || status != "" || sourceFilter != "all" {
+			api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
+			return
+		}
+		items, err := value.Store.CorroboratedSequences(request.Context(), session, limit+1, offset)
+		if err != nil {
+			value.storageError(writer, err)
+			return
+		}
+		api.JSON(writer, http.StatusOK, map[string]any{"items": items[:min(limit, len(items))], "more": len(items) > limit, "offset": offset})
+		return
+	}
+	items, err := value.Store.AlertsWithSourceFilter(request.Context(), status, limit+1, offset, sourceFilter)
 	if err != nil {
 		value.storageError(writer, err)
 		return
 	}
-	api.JSON(writer, http.StatusOK, map[string]any{"items": items, "offset": offset, "limit": limit})
+	api.JSON(writer, http.StatusOK, map[string]any{"items": items[:min(limit, len(items))], "offset": offset, "limit": limit, "more": len(items) > limit && offset+limit <= 10000})
 }
 
 func (value *Server) alert(writer http.ResponseWriter, request *http.Request) {
@@ -563,6 +607,8 @@ func (value *Server) investigationError(writer http.ResponseWriter, err error) {
 		api.Error(writer, http.StatusNotFound, "record_not_found")
 	case errors.Is(err, investigation.ErrConflict):
 		api.Error(writer, http.StatusConflict, "record_conflict")
+	case errors.Is(err, investigation.ErrSharedSource):
+		api.Error(writer, http.StatusConflict, "shared_source_review_required")
 	case errors.Is(err, store.ErrWriteQueueFull):
 		value.storageError(writer, err)
 	case value.storageInterrupted(err):

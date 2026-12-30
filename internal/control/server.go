@@ -211,7 +211,7 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		flow:           flowMeter{pending: flowSample{From: time.Now().Unix()}},
 		Config:         cfg, Store: database, Registry: registry,
 		ScenarioProject: project,
-		Investigation:   investigation.New(database, registry),
+		Investigation:   investigation.NewWithSourceGuard(database, registry, cfg.PrivacyKey),
 		Engine:          &engine.Engine{Store: database, MaxEvents: cfg.MaxEvents, Persona: scene},
 		Broker:          broker,
 		caseSigningKey:  signingKey,
@@ -503,6 +503,7 @@ func (value *Server) buildHandler(proxies, requiredProxies api.TrustedProxies) {
 	mux.Handle("GET /api/v1/audit", value.admin(http.HandlerFunc(value.audit)))
 	value.operationsRoutes(mux)
 	value.scenarioDeploymentRoutes(mux)
+	mux.Handle(simulationRoute, value.admin(http.HandlerFunc(value.simulationStatus)))
 	value.sourceRulesRoutes(mux)
 	mux.Handle("GET /api/v1/activity-groups", value.admin(http.HandlerFunc(value.activityGroups)))
 	value.sshLifecycleRoutes(mux)

@@ -12,6 +12,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/nodes"
 	"github.com/Coff0xc/sahara/internal/persona"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/store"
 
 	"github.com/google/uuid"
@@ -27,7 +28,11 @@ type assessmentFixture struct {
 
 func newAssessmentFixture(t *testing.T) *assessmentFixture {
 	t.Helper()
-	database, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "control.db"), strings.Repeat("a", 48))
+	dir, err := privatefile.MkdirTemp(t.TempDir(), "assessment-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	database, err := store.Open(context.Background(), filepath.Join(dir, "control.db"), strings.Repeat("a", 48))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -283,16 +283,53 @@ func ValidRestoreStage(stage string) bool {
 
 // FilterSessions intersects the verified workflow stage with the usual source and node filters.
 func (value *Store) FilterSessions(ctx context.Context, classification string, limit, offset int, nodeID, filter, stage string) ([]map[string]any, error) {
+	return value.BrowseSessions(ctx, SessionBrowse{Classification: classification, Limit: limit, Offset: offset, NodeID: nodeID, Source: filter, Stage: stage})
+}
+
+// SessionBrowse uses the last visible row as a seek boundary. Equal timestamps
+// are ordered by ID, including when the boundary row has since expired.
+type SessionBrowse struct {
+	Classification, NodeID, Source, Stage, Query string
+	Limit, Offset                                int
+	Before                                       float64
+	AfterID                                      string
+}
+
+func (value *Store) BrowseSessions(ctx context.Context, f SessionBrowse) ([]map[string]any, error) {
+	filter, stage := f.Source, f.Stage
 	if !ValidSourceFilter(filter) || !ValidRestoreStage(stage) {
 		return nil, ErrSourceRuleInvalid
 	}
 	if filter == "" {
 		filter = "all"
 	}
-	rows, err := value.DB.QueryContext(ctx, `WITH visible AS (SELECT s.*,(`+sourceSuppressedSQL+`) AS source_suppressed FROM sessions s)
+	query := `WITH visible AS (SELECT s.*,(` + sourceSuppressedSQL + `) AS source_suppressed FROM sessions s)
  SELECT id,sensor_id,peer_ref,transport,first_seen,last_seen,steps,state,score,classification,signals,source_suppressed
- FROM visible WHERE (?='' OR instr(signals, ?)>0) AND (?='' OR classification=?) AND (?='' OR sensor_id IN (?,?)) AND `+sourceFilterSQL+`
- ORDER BY last_seen DESC,id LIMIT ? OFFSET ?`, model.Epoch(time.Now()), stage, `"`+stage+`"`, classification, classification, nodeID, nodeID+"-http", nodeID+"-ssh", filter, filter, filter, limit, offset)
+ FROM visible WHERE 1=1`
+	args := []any{model.Epoch(time.Now())}
+	if f.AfterID != "" {
+		query += " AND last_seen<=? AND (last_seen<? OR id>?)"
+		args = append(args, f.Before, f.Before, f.AfterID)
+	}
+	if f.Classification != "" {
+		query += " AND classification=?"
+		args = append(args, f.Classification)
+	}
+	if f.NodeID != "" {
+		query += " AND sensor_id IN (?,?)"
+		args = append(args, f.NodeID+"-http", f.NodeID+"-ssh")
+	}
+	if stage != "" {
+		query += " AND instr(signals,?)>0"
+		args = append(args, `"`+stage+`"`)
+	}
+	if f.Query != "" {
+		q := strings.ToLower(f.Query)
+		query += " AND (instr(id,?) OR instr(lower(peer_ref),?) OR instr(lower(sensor_id),?) OR instr(transport,?) OR instr(lower(signals),?))"
+		args = append(args, q, q, q, q, q)
+	}
+	query += " AND " + sourceFilterSQL + " ORDER BY last_seen DESC,id LIMIT ? OFFSET ?"
+	rows, err := value.DB.QueryContext(ctx, query, append(args, filter, filter, filter, f.Limit, f.Offset)...)
 	if err != nil {
 		return nil, err
 	}
@@ -325,9 +362,9 @@ func (value *Store) AlertsWithSourceFilter(ctx context.Context, status string, l
 	if filter == "" {
 		filter = "all"
 	}
-	rows, err := value.DB.QueryContext(ctx, `WITH visible AS (SELECT a.*,s.sensor_id,s.classification,s.score,COALESCE(r.decision,'') AS risk_decision,
+	rows, err := value.DB.QueryContext(ctx, `WITH visible AS (SELECT a.*,s.sensor_id,s.classification,s.score,s.steps,s.signals,COALESCE(r.decision,'') AS risk_decision,
  (`+sourceSuppressedSQL+`) AS source_suppressed FROM alerts a JOIN sessions s ON s.id=a.session_id LEFT JOIN alert_risk r ON r.alert_id=a.id)
- SELECT id,session_id,severity,status,created,updated,version,sensor_id,classification,score,source_suppressed,risk_decision
+ SELECT id,session_id,severity,status,created,updated,version,sensor_id,classification,score,source_suppressed,risk_decision,steps,signals
  FROM visible WHERE (?='' OR status=?) AND `+sourceFilterSQL+` ORDER BY updated DESC,id LIMIT ? OFFSET ?`, model.Epoch(time.Now()), status, status, filter, filter, filter, limit, offset)
 	if err != nil {
 		return nil, err
@@ -335,12 +372,17 @@ func (value *Store) AlertsWithSourceFilter(ctx context.Context, status string, l
 	defer rows.Close()
 	result := []map[string]any{}
 	for rows.Next() {
-		var id, sessionID, severity, alertStatus, sensorID, classification, rawRisk string
+		var id, sessionID, severity, alertStatus, sensorID, classification, rawRisk, rawSignals string
 		var created, updated float64
-		var version, score int
+		var version, score, steps int
 		var suppressed bool
-		if err := rows.Scan(&id, &sessionID, &severity, &alertStatus, &created, &updated, &version, &sensorID, &classification, &score, &suppressed, &rawRisk); err != nil {
+		if err := rows.Scan(&id, &sessionID, &severity, &alertStatus, &created, &updated, &version, &sensorID, &classification, &score, &suppressed, &rawRisk, &steps, &rawSignals); err != nil {
 			return nil, err
+		}
+		var signals []string
+		var basis string
+		if json.Unmarshal([]byte(rawSignals), &signals) == nil {
+			basis = AgentReviewBasis(signals, steps)
 		}
 		decision, err := DecodeRisk(rawRisk)
 		if err != nil {
@@ -351,7 +393,8 @@ func (value *Store) AlertsWithSourceFilter(ctx context.Context, status string, l
 			decision = &legacy
 		}
 		result = append(result, map[string]any{"permission_risk": decision, "operator": risk.AnonymousOperator(), "id": id, "session_id": sessionID, "severity": severity,
-			"status": alertStatus, "created": created, "updated": updated, "version": version,
+			"behavior_review": basis,
+			"status":          alertStatus, "created": created, "updated": updated, "version": version,
 			"sensor_id": sensorID, "classification": classification, "classification_source": "legacy_signal_rules", "score": score, "source_suppressed": suppressed})
 	}
 	return result, rows.Err()

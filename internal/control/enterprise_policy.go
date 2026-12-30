@@ -106,7 +106,7 @@ func scopedPermission(pattern string) enterprise.Permission {
 		return enterprise.Permission{Action: "review", Class: "evidence"}
 	case "POST /api/v1/sessions/{session_id}/source-identity", "POST /api/v1/sessions/{session_id}/evidence", "POST /api/v1/ssh-connections/{connection_id}/evidence", "POST /api/v1/agent-events/{event_id}/evidence", "POST /api/v1/ai-decoy/events/{event_id}/evidence":
 		return enterprise.Permission{Action: "read", Class: "original"}
-	case "GET /api/v1/scenario-deployments", "GET /api/v1/scenario-templates", "POST /api/v1/scenario-workflow-releases", "GET /api/v1/scenario-workflow-releases", "POST /api/v1/scenario-workflow-preview", "PUT /api/v1/scenarios/{scenario_id}/nodes/{node_id}/deployment", "POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/revoke", "POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/cleanup":
+	case simulationRoute, "GET /api/v1/scenario-deployments", "GET /api/v1/scenario-templates", "POST /api/v1/scenario-workflow-releases", "GET /api/v1/scenario-workflow-releases", "POST /api/v1/scenario-workflow-preview", "PUT /api/v1/scenarios/{scenario_id}/nodes/{node_id}/deployment", "POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/revoke", "POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/cleanup":
 		return enterprise.Permission{Action: "publish", Class: "scenario"}
 	}
 	return enterprise.Permission{}

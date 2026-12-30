@@ -83,7 +83,8 @@ func (value AlertChange) Validate() error {
 }
 
 type ContainmentChange struct {
-	TTLSeconds int `json:"ttl_seconds"`
+	TTLSeconds        int  `json:"ttl_seconds"`
+	AcknowledgeShared bool `json:"acknowledge_shared,omitempty"`
 }
 
 func (value ContainmentChange) Validate() error {
@@ -94,8 +95,9 @@ func (value ContainmentChange) Validate() error {
 }
 
 type Investigation struct {
-	Store *store.Store
-	Nodes *nodes.Registry
+	Store        *store.Store
+	Nodes        *nodes.Registry
+	loopbackRefs map[string]bool
 }
 
 func New(value *store.Store, registry *nodes.Registry) *Investigation {
@@ -121,29 +123,20 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 		return nil, ErrNotFound
 	}
 	now := model.Epoch(time.Now())
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT source_ref FROM event_evidence e JOIN events v ON
-      v.id=e.event_id WHERE v.session_id=? AND source_ref!='' ORDER BY source_ref`, sessionID)
+	sources, err := sessionSources(ctx, tx, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	sources := []string{}
-	for rows.Next() {
-		var source string
-		if err := rows.Scan(&source); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		sources = append(sources, source)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
 	relatedByID := map[string]map[string]any{}
-	for _, source := range sources {
+	scope, err := value.sourceScope(ctx, tx, session.SensorID, session.PeerRef, sources)
+	if err != nil {
+		return nil, err
+	}
+	candidates := sources
+	if scope != "" {
+		candidates = nil
+	}
+	for _, source := range candidates {
 		relatedRows, err := tx.QueryContext(ctx, `SELECT DISTINCT s.id,s.sensor_id,s.transport,s.classification,s.last_seen
           FROM sessions s JOIN events v ON v.session_id=s.id JOIN event_evidence e ON e.event_id=v.id
           WHERE e.source_ref=? AND s.id!=? ORDER BY s.last_seen DESC LIMIT 20`, source, sessionID)
@@ -209,6 +202,12 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 	if err != nil {
 		return nil, err
 	}
+	if scope != "" {
+		assessment.SourceSummary.Summary = "来源为回环、疑似共享出口或存在多个来源，已跳过按地址关联。请核对入口转发及独立交接凭据。"
+		assessment.RecommendedActions = slices.DeleteFunc(assessment.RecommendedActions, func(a assessmentAction) bool {
+			return a.Action == "consider_containment"
+		})
+	}
 	links, err := value.Store.CurrentHandoffLinks(ctx, tx, sessionID)
 	if err != nil {
 		return nil, err
@@ -226,6 +225,7 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 		behavior = append(behavior, workflow.EvaluateBehavior(task))
 	}
 	return map[string]any{
+		"source_scope":      scope,
 		"workflow_behavior": behavior,
 		"permission_risk":   permission, "operator": risk.AnonymousOperator(),
 		"workflow_tasks":    tasks,
@@ -509,11 +509,11 @@ func (value *Investigation) ChangeAlert(ctx context.Context, alertID string, cha
 	return map[string]any{"id": alertID, "status": change.Status, "version": change.ExpectedVersion + 1}, nil
 }
 
-func (value *Investigation) Contain(ctx context.Context, sessionID string, ttl int) (map[string]any, error) {
-	if err := (ContainmentChange{TTLSeconds: ttl}).Validate(); err != nil {
+func (value *Investigation) Contain(ctx context.Context, sessionID string, change ContainmentChange) (map[string]any, error) {
+	if err := change.Validate(); err != nil {
 		return nil, err
 	}
-	expires := model.Epoch(time.Now()) + float64(ttl)
+	expires := model.Epoch(time.Now()) + float64(change.TTLSeconds)
 	err := value.Store.Write(ctx, func(tx *sql.Tx) error {
 		var sensorID, peerRef string
 		err := tx.QueryRowContext(ctx, "SELECT sensor_id,peer_ref FROM sessions WHERE id=?", sessionID).Scan(&sensorID, &peerRef)
@@ -523,13 +523,25 @@ func (value *Investigation) Contain(ctx context.Context, sessionID string, ttl i
 		if err != nil {
 			return err
 		}
+		// Recheck in the write transaction. A preview can be stale or absent.
+		sources, err := sessionSources(ctx, tx, sessionID)
+		if err != nil {
+			return err
+		}
+		scope, err := value.sourceScope(ctx, tx, sensorID, peerRef, sources)
+		if err != nil {
+			return err
+		}
+		if scope == "loopback" || scope == "multiple" || scope == "concentrated" && !change.AcknowledgeShared {
+			return ErrSharedSource
+		}
 		now := model.Epoch(time.Now())
 		if _, err := tx.ExecContext(ctx, `INSERT INTO containment(session_id,sensor_id,peer_ref,expires_at,created)
           VALUES(?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET expires_at=excluded.expires_at,created=excluded.created`,
 			sessionID, sensorID, peerRef, expires, now); err != nil {
 			return err
 		}
-		return value.Store.Audit(ctx, tx, "source_contained", map[string]any{"session_id": sessionID, "expires_at": expires})
+		return value.Store.Audit(ctx, tx, "source_contained", map[string]any{"session_id": sessionID, "expires_at": expires, "shared_acknowledged": scope == "concentrated"})
 	})
 	if err != nil {
 		return nil, err
