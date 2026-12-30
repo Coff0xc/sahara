@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "authorized": true,
+  "synthetic": true,
+  "resource": "factory-production-output",
+  "palette": "cobalt",
+  "gap": 16,
+  "view": "board",
+  "blocks": [
+    {"slot": "title", "span": 8},
+    {"slot": "toolbar", "span": 4},
+    {"slot": "summary", "span": 9},
+    {"slot": "history", "span": 3},
+    {"slot": "filters", "span": 12},
+    {"slot": "board", "span": 12}
+  ]
+}

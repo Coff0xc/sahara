@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-{{CSS_HASH}}'; script-src 'sha256-{{HASH}}'; base-uri 'none'; form-action 'none'">
+<title>页面布局 · 离线编辑</title>
+<style>
+/*PAGE_CSS*/
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#eff3f6;color:#203649;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+h1,h2,h3,p{margin:0}h1{font-size:20px}h2{font-size:16px}
+header,.bar,.controls,.line{display:flex;align-items:center;gap:9px}
+header{background:#152d3c;color:white;padding:16px 3%;flex-wrap:wrap}
+header span{color:#c7dce6;margin-right:auto}button,select{font:inherit;border:1px solid #c8d4db;border-radius:7px;color:inherit;background:white;padding:6px 10px;cursor:pointer}
+button:disabled{opacity:.38;cursor:default}button:enabled:hover{border-color:#006e69;background:#ecfbf8}
+button:focus-visible,select:focus-visible{outline:3px solid #d18126}
+header button{color:#152d3c}#save{background:#97f1d6;font-weight:700;border:0;padding:8px 18px}
+main{display:grid;grid-template-columns:300px minmax(0,1fr);gap:24px;padding:24px 3%;max-width:1700px;margin:auto}
+aside{background:white;padding:18px;border-radius:14px;align-self:start}
+aside p,small{color:#496274;font-size:13px}
+.controls{justify-content:space-between;flex-wrap:wrap;margin:15px 0}
+label,select{display:block}label{flex:1}select{width:100%;margin-top:5px}
+.line{padding:9px 0;border-top:1px solid #e8edf0;gap:6px}
+.line strong{flex:1}.line button{padding:5px 10px}.line select{width:83px;margin:0}
+.bar{justify-content:space-between;flex-wrap:wrap}
+code{font-size:13px;color:#3a5d72;overflow-wrap:anywhere}
+.mark{background:#193c50;color:white;margin-top:14px;padding:10px 15px;border-radius:10px}
+.ap-block b{color:var(--ap-ink)}
+.sample{padding:7px 10px;border-radius:6px;background:var(--ap-wash);color:var(--ap-ink);font-weight:600}
+.ap-grid .fill{background:var(--ap-ink);color:white}
+#board{display:flex;align-items:stretch}
+#board section{flex:1}
+#board article{border:1px solid #dae2e8;border-top:3px solid var(--ap-ink);background:white;display:grid;gap:7px;border-radius:9px;padding:14px;margin-top:9px}
+.ap-list article{grid-template-columns:1fr 1fr}
+#note{margin-top:10px;color:#075f56}
+@media(max-width:1080px){main{grid-template-columns:1fr}}
+@media(max-width:720px){#board{display:grid}.controls{display:grid;grid-template-columns:1fr 1fr}header span{width:100%}}
+</style>
+</head>
+<body data-layout="{{LAYOUT}}">
+<header><h1>页面布局</h1><span>离线编辑 · 仅使用内置区块</span><button id="reset">还原导入布局</button><button id="save">导出布局文件</button></header>
+<main>
+<aside>
+<h2>外观与排列</h2>
+<div class="controls">
+<label>配色<select id="palette"><option value="teal">湖青</option><option value="cobalt">钴蓝</option><option value="forest">松绿</option><option value="ochre">赭石</option><option value="plum">梅紫</option></select></label>
+<label>间距<select id="gap"><option value="8">8 px</option><option value="16">16 px</option><option value="24">24 px</option></select></label>
+<label>视图<select id="view"><option value="board">看板</option><option value="list">列表</option></select></label>
+</div>
+<div id="rows"></div>
+<p>每行 12 列。剩余空间不足时自动换行，窄屏依次纵排。演练标识与自愿检查入口固定保留。</p>
+<p id="note" role="status"></p>
+</aside>
+<div>
+<div class="bar"><h2>合成样例预览</h2><code id="filename"></code></div>
+<div class="mark">隔离模拟 · 虚构业务</div>
+<div id="preview">
+<div data-area="title"><h2>生产交接看板</h2></div>
+<div data-area="toolbar"><span class="sample fill">新建</span><span class="sample">刷新</span></div>
+<div data-area="filters"><b>全部 3</b><span>可办理</span><span>已关注</span><small>搜索编号或状态</small></div>
+<div data-area="summary"><b>当前工作区 · 3 条记录</b><p>生产登记　→　质量复核　→　完成交接</p></div>
+<div data-area="history"><b>操作记录</b><p>最近更新 2 条</p></div>
+<div data-area="board"><div id="board">
+<section><strong>已登记</strong><article><b>样例批次 A</b><small>SIM-01 · 40 件</small></article></section>
+<section><strong>待复核</strong><article><b>样例批次 B</b><small>SIM-02 · 24 件</small></article></section>
+<section><strong>已完成</strong><article><b>样例批次 C</b><small>SIM-03 · 32 件</small></article></section>
+</div></div>
+</div>
+<small>自愿检查 · 可跳过</small>
+</div>
+</main>
+<script>/*EDITOR_JS*/</script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+.ap-mounted > .page-header, .ap-mounted > .page-body > .tools { display:none }
+.ap-grid {
+  --ap-ink:#095d62; --ap-wash:#e9f5f2;
+  --tblr-primary:var(--ap-ink);
+  display:grid; grid-template-columns:repeat(12,minmax(0,1fr));
+  gap:var(--ap-gap); margin-block:20px; align-items:stretch;
+}
+.ap-cobalt { --ap-ink:#244b95; --ap-wash:#eaf0ff }
+.ap-plum { --ap-ink:#713576; --ap-wash:#f6ebfa }
+.ap-ochre { --ap-ink:#884714; --ap-wash:#fff1df }
+.ap-forest { --ap-ink:#27623b; --ap-wash:#e7f5ea }
+.ap-gap8 { --ap-gap:8px }
+.ap-gap16 { --ap-gap:16px }
+.ap-gap24 { --ap-gap:24px }
+.ap-w3 { grid-column:span 3 }
+.ap-w4 { grid-column:span 4 }
+.ap-w5 { grid-column:span 5 }
+.ap-w6 { grid-column:span 6 }
+.ap-w7 { grid-column:span 7 }
+.ap-w8 { grid-column:span 8 }
+.ap-w9 { grid-column:span 9 }
+.ap-w10 { grid-column:span 10 }
+.ap-w11 { grid-column:span 11 }
+.ap-w12 { grid-column:span 12 }
+.ap-block {
+  min-width:0; background:white; padding:var(--ap-gap); border-radius:12px;
+  border:1px solid #d6e0e4; overflow-wrap:anywhere; color:#172d3b;
+}
+.ap-grid :is([data-area=toolbar],[data-area=title],[data-area=filters]) {
+  display:flex; gap:8px; flex-wrap:wrap; align-items:center;
+}
+.ap-grid [data-area=title] {
+  background:var(--ap-wash); color:var(--ap-ink);
+  border-inline-start:4px solid var(--ap-ink);
+}
+.ap-grid [data-area=toolbar] { justify-content:flex-end }
+.ap-grid [data-area=board] { container-type:inline-size; background:transparent; border:none; padding:0 }
+.ap-block :is(#search,#filters,#flow,#changes,button) { min-width:0; max-width:100% }
+.ap-block #search { flex:1 1 180px }
+.ap-grid #board { gap:var(--ap-gap) }
+.ap-grid #board > section { min-width:0 }
+.ap-grid #board .actions button:first-child { background:var(--ap-wash) }
+.ap-list #board { flex-direction:column }
+.ap-list #board > section { flex:auto; width:100% }
+.ap-list #board .row-cards { grid-template-columns:minmax(0,1fr) }
+@container (max-width:740px) {
+  .ap-board #board > section { flex:1 1 100% }
+  .ap-board #board .row-cards { grid-template-columns:minmax(0,1fr) }
+}
+@media(max-width:800px) {
+  .ap-grid { grid-template-columns:minmax(0,1fr); gap:min(var(--ap-gap),14px) }
+  .ap-grid .ap-block { grid-column:1; padding:min(var(--ap-gap),12px) }
+  .ap-grid [data-area=toolbar] { justify-content:flex-start }
+}
