@@ -764,8 +764,11 @@ const swarmConsole = (() => {
             const result=await json(path+"&"+pointQuery);
             if(!d.open||!answer.isConnected)return;
             const point=result.as_of;
+            const unavailable=point.history_availability==="history_retired"?tr("原调查历史已依据签名留存证明清理。","The original history was retired with a signed retention receipt."):
+              point.history_availability==="history_unavailable"?tr("已签名调查历史当前不可用，需复核恢复资料。","A signed investigation history is unavailable. Review recovery material."):
+                tr("该时点未保留可确认的调查决定。","No retained decision is known for this time.");
             answer.replaceChildren(node("p",tr("知识水位 ","Knowledge watermark ")+point.knowledge_watermark+" · "+fmtTime(point.effective_at)),
-              node("p",point.decision?line(point.decision):tr("该时点未保留可确认的调查决定。","No retained decision is known for this time.")));
+              node("p",point.decision?line(point.decision):unavailable));
           }));
           detail.append(label,query,answer);
         }));

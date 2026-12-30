@@ -42,6 +42,7 @@ func previousTestSite(t *testing.T) string {
  DROP TABLE evidence_access_requests;
  DROP INDEX events_workflow_object_latest;
  DROP INDEX events_workflow_list_latest;
+ DROP INDEX audit_investigation_origin_commitment;
  INSERT INTO sessions VALUES('session','offline-1-http','session-key','peer','http',123,123,1,'state',0,'class','[]','dir','canary','[]','','');
  INSERT INTO events(id,session_id,seq,created,target,method,signals,state,score,response) VALUES('event','session',1,123,'synthetic-hidden','GET','[]','state',0,'{}');
  PRAGMA user_version=22;`)

@@ -253,7 +253,7 @@ func (value *Store) initialize(ctx context.Context, staged bool) error {
 			return err
 		}
 	}
-	if _, err := value.DB.ExecContext(ctx, schema+pairSchema); err != nil {
+	if _, err := value.DB.ExecContext(ctx, schema+pairSchema+investigationScopeIndexSQL); err != nil {
 		return err
 	}
 	for _, column := range []string{"credential_id", "placement_id"} {

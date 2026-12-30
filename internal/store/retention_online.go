@@ -104,8 +104,24 @@ func (s *Store) pruneOnlineStep(ctx context.Context, tx *sql.Tx, at time.Time, d
 		if batch == nil {
 			continue
 		}
+		var retired []investigationRetirementGroup
+		if batch.rule == "workflow_investigation_revisions" {
+			encoded, err := boundaryKeyJSON(batch.roots)
+			if err != nil {
+				return onlineRetentionStep{}, err
+			}
+			retired, err = s.prepareInvestigationRetirements(ctx, tx, boundaryKey(batch.rule, "")+" IN (SELECT value FROM json_each(?))", []any{encoded}, at, days)
+			if err != nil {
+				return onlineRetentionStep{}, err
+			}
+		}
 		if err := deleteRetentionBatch(ctx, tx, batch); err != nil {
 			return onlineRetentionStep{}, err
+		}
+		if batch.rule == "workflow_investigation_revisions" {
+			if err := verifyInvestigationRetirements(ctx, tx, retired, int64(len(batch.roots))); err != nil {
+				return onlineRetentionStep{}, err
+			}
 		}
 		changed, err := s.reconcileInvestigationsBounded(ctx, tx, "", model.Epoch(at), limit, true)
 		if err != nil {

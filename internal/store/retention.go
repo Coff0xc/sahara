@@ -87,7 +87,8 @@ func rulesAt(ctx context.Context, db retentionReader, at time.Time, days int, pr
  (origin_event,generation) IN (
  SELECT i.origin_event,i.generation FROM workflow_investigation_revisions i
  WHERE i.status='review' AND i.recorded_at<?
- AND NOT EXISTS (SELECT 1 FROM events e WHERE e.id=i.origin_event OR e.id=i.destination_event))`, cutoff}}, rules...)
+ AND NOT EXISTS (SELECT 1 FROM workflow_investigation_revisions prior JOIN events e ON e.id=prior.origin_event OR e.id=prior.destination_event
+ WHERE prior.origin_event=i.origin_event AND prior.generation=i.generation))`, cutoff}}, rules...)
 	}
 	return rules, nil
 }
@@ -105,6 +106,13 @@ func (s *Store) deleteExpired(ctx context.Context, tx *sql.Tx, at time.Time, day
 		return nil, err
 	}
 	for _, r := range rules {
+		var retired []investigationRetirementGroup
+		if r.table == "workflow_investigation_revisions" {
+			retired, err = s.prepareInvestigationRetirements(ctx, tx, r.predicate, r.args, at, days)
+			if err != nil {
+				return nil, err
+			}
+		}
 		res, err := tx.ExecContext(ctx, "DELETE FROM "+r.table+" WHERE "+r.predicate, r.args...)
 		if err != nil {
 			return nil, err
@@ -112,6 +120,11 @@ func (s *Store) deleteExpired(ctx context.Context, tx *sql.Tx, at time.Time, day
 		counts[r.table], err = res.RowsAffected()
 		if err != nil {
 			return nil, err
+		}
+		if r.table == "workflow_investigation_revisions" {
+			if err := verifyInvestigationRetirements(ctx, tx, retired, counts[r.table]); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return counts, s.reconcileInvestigations(ctx, tx, "", model.Epoch(at))

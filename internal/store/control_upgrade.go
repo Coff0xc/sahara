@@ -40,6 +40,22 @@ func CheckControlUpgradeLayout(ctx context.Context, db *sql.DB, version int) err
 			return unsupported
 		}
 	}
+	// The privacy-preserving lookup is an additive index. Accept the older
+	// exact layout when it predates scoped investigation receipts; any
+	// changed index definition still fails the catalog comparison below.
+	var scopeIndex bool
+	if db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='index'
+ AND name='audit_investigation_origin_commitment')`).Scan(&scopeIndex) != nil {
+		return unsupported
+	}
+	if scopeIndex && (version != 23 || lookupIndexes != 2) {
+		return unsupported
+	}
+	if version == 22 || !scopeIndex {
+		if _, err := reference.ExecContext(ctx, "DROP INDEX audit_investigation_origin_commitment"); err != nil {
+			return unsupported
+		}
+	}
 
 	if version == 23 {
 		var ledger bool

@@ -82,6 +82,11 @@ def optional_ddl():
         yield source("control", filename, r"`(CREATE TABLE IF NOT EXISTS [^`]*)`")
 
 
+def investigation_ddl():
+    source = (ROOT / "internal/store/workflow_investigation.go").read_text(encoding="utf-8")
+    return re.search(r"const workflowInvestigationSchema = `([^`]+)`", source, re.DOTALL)[1]
+
+
 def write(path, script):
     with contextlib.closing(sqlite3.connect(path)) as db, db:
         db.executescript(script)
@@ -185,6 +190,7 @@ class SnapshotTest(unittest.TestCase):
 
     def test_v23_insert_trigger_compatibility(self):
         with contextlib.closing(sqlite3.connect(self.source)) as db, db:
+            db.execute("DROP INDEX audit_investigation_origin_commitment")
             db.executescript("DROP INDEX events_workflow_object_latest; DROP INDEX events_workflow_list_latest;")
             risk = db.execute(
                 "SELECT sql FROM sqlite_schema WHERE name='refresh_event_risk_INSERT'"
@@ -220,6 +226,12 @@ class SnapshotTest(unittest.TestCase):
     def test_v23_workflow_index_compatibility(self):
         with contextlib.closing(sqlite3.connect(self.source)) as db, db:
             self.assertEqual(snap.inventory(db)[1], snap.CORE)
+            db.execute("DROP INDEX audit_investigation_origin_commitment")
+            self.assertEqual(snap.inventory(db)[1], snap.CORE_BEFORE_INVESTIGATION_SCOPE)
+            db.execute("CREATE INDEX audit_investigation_origin_commitment ON audit(id)")
+            with self.assertRaisesRegex(snap.Rejected, "schema"):
+                snap.inventory(db)
+            db.execute("DROP INDEX audit_investigation_origin_commitment")
             db.execute("DROP INDEX events_workflow_object_latest")
             with self.assertRaisesRegex(snap.Rejected, "schema"):
                 snap.inventory(db)
@@ -228,6 +240,14 @@ class SnapshotTest(unittest.TestCase):
         # Lookup-only DDL does not change the logical snapshot.
         self.assertEqual(self.run_check(0)["source"]["schema_sha256"],
                          snap.CORE_BEFORE_WORKFLOW_INDEXES)
+
+    def test_investigation_optional_layout(self):
+        write(self.source, investigation_ddl())
+        with contextlib.closing(sqlite3.connect(self.source)) as db, db:
+            self.assertIn("workflow_investigation_revisions", snap.inventory(db)[0])
+            db.execute("CREATE INDEX unexpected_investigation_lookup ON workflow_investigation_revisions(revision)")
+            with self.assertRaisesRegex(snap.Rejected, "optional_schema"):
+                snap.inventory(db)
 
     def test_independent_import_pin(self):
         self.assertEqual(snap.pin_closed(self.source), snap.summarize(self.source))
@@ -294,6 +314,7 @@ class SnapshotTest(unittest.TestCase):
     def test_optional_groups(self):
         for ddl in optional_ddl():
             write(self.candidate, ddl)
+        write(self.candidate, investigation_ddl())
         report = self.run_check(1)
         self.assertEqual(set(report["differences"]), set(snap.GROUP))
         self.assertEqual(report["differences"]["ingress_batches"], ["added"])

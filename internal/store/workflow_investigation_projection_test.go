@@ -69,6 +69,14 @@ func TestBatchedInvestigationSupportUsesBoundedQueries(t *testing.T) {
 					if i%4 == 1 {
 						truth[c.origin] = true
 					}
+					if i == 13 {
+						// A second generation has an independent signed history.
+						// Losing that entire group must not promote the other one.
+						r := WorkflowInvestigationRevision{OriginEvent: c.origin, Generation: 2, NodeID: c.node}
+						if err := s.appendInvestigation(ctx, tx, r, "missing", "destination_missing", 103); err != nil {
+							return err
+						}
+					}
 					if i%4 == 2 {
 						r, err = s.verifiedInvestigationHead(ctx, tx, c.origin, 1)
 						if err != nil {
@@ -91,6 +99,12 @@ func TestBatchedInvestigationSupportUsesBoundedQueries(t *testing.T) {
 				// its audit receipt. It must no longer support a relationship.
 				searchExec(t, s, "UPDATE workflow_investigation_revisions SET reason='modified' WHERE origin_event='origin-0005' AND revision=2")
 				truth["origin-0005"] = false
+				// A complete missing materialization still has a signed opaque
+				// origin commitment and cannot fall back to legacy semantics.
+				searchExec(t, s, "DELETE FROM workflow_investigation_revisions WHERE origin_event='origin-0009'")
+				truth["origin-0009"] = false
+				searchExec(t, s, "DELETE FROM workflow_investigation_revisions WHERE origin_event='origin-0013' AND generation=2")
+				truth["origin-0013"] = false
 			}
 			if err := s.Read(ctx, func(tx *sql.Tx) error {
 				reader := &countingInvestigationReader{Tx: tx}
@@ -98,7 +112,7 @@ func TestBatchedInvestigationSupportUsesBoundedQueries(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if reader.queries > 3 || !reflect.DeepEqual(actual, truth) {
+				if reader.queries > 4 || !reflect.DeepEqual(actual, truth) {
 					t.Fatalf("batch differs from declared truth or exceeds query bound: %d queries; %d results", reader.queries, len(actual))
 				}
 				t.Logf("%d candidate edges, %d recorded groups, %d SQL reads", size, recorded, reader.queries)

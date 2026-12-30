@@ -54,11 +54,11 @@ func hasInvestigations(ctx context.Context, db retentionReader) (bool, error) {
 		return present, err
 	}
 	var expected bool
-	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM audit WHERE action='workflow_investigation_recorded')").Scan(&expected); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM audit WHERE action IN ('workflow_investigation_recorded','workflow_investigation_retired'))").Scan(&expected); err != nil {
 		return false, err
 	}
 	if expected {
-		return false, errors.New("recorded workflow investigation table missing")
+		return false, ErrWorkflowInvestigationAuthority
 	}
 	return false, nil
 }
@@ -67,14 +67,14 @@ func (s *Store) ensureInvestigations(ctx context.Context, tx *sql.Tx) error {
 	if _, err := hasInvestigations(ctx, tx); err != nil {
 		return err
 	}
-	return s.managementSchema(ctx, tx, workflowInvestigationSchema, "workflow_investigation_revisions")
+	return s.managementSchema(ctx, tx, workflowInvestigationSchema+investigationScopeIndexSQL, "workflow_investigation_revisions")
 }
 
 func (s *Store) WorkflowInvestigation(ctx context.Context, origin string, generation int, watermark int64) ([]WorkflowInvestigationRevision, error) {
 	if origin == "" || generation < 1 || watermark < 0 {
 		return nil, sql.ErrNoRows
 	}
-	return s.investigations(ctx, "WHERE origin_event=?1 AND generation=?2 AND (?3=0 OR watermark<=?3) ORDER BY revision", origin, generation, watermark)
+	return s.investigations(ctx, &investigationHistoryScope{origin, generation, watermark}, "WHERE origin_event=?1 AND generation=?2 AND (?3=0 OR watermark<=?3) ORDER BY revision", origin, generation, watermark)
 }
 
 func (s *Store) WorkflowInvestigationPage(ctx context.Context, before int64, limit int) ([]WorkflowInvestigationRevision, error) {
@@ -82,9 +82,9 @@ func (s *Store) WorkflowInvestigationPage(ctx context.Context, before int64, lim
 		return nil, sql.ErrNoRows
 	}
 	if before == 0 {
-		return s.investigations(ctx, "ORDER BY watermark DESC LIMIT ?", limit)
+		return s.investigations(ctx, nil, "ORDER BY watermark DESC LIMIT ?", limit)
 	}
-	return s.investigations(ctx, "WHERE watermark<? ORDER BY watermark DESC LIMIT ?", before, limit)
+	return s.investigations(ctx, nil, "WHERE watermark<? ORDER BY watermark DESC LIMIT ?", before, limit)
 }
 
 // WorkflowInvestigationAt separates the signed knowledge sequence from the
@@ -92,10 +92,11 @@ func (s *Store) WorkflowInvestigationPage(ctx context.Context, before int64, lim
 // time assigned to the local conclusion, not an independent proof of an
 // external observation. A late correction may have an earlier effective time.
 type WorkflowInvestigationPoint struct {
-	EffectiveAt        float64                        `json:"effective_at"`
-	KnowledgeWatermark int64                          `json:"knowledge_watermark"`
-	State              string                         `json:"state"`
-	Decision           *WorkflowInvestigationRevision `json:"decision,omitempty"`
+	EffectiveAt         float64                        `json:"effective_at"`
+	KnowledgeWatermark  int64                          `json:"knowledge_watermark"`
+	State               string                         `json:"state"`
+	HistoryAvailability string                         `json:"history_availability"`
+	Decision            *WorkflowInvestigationRevision `json:"decision,omitempty"`
 }
 
 var ErrWorkflowInvestigationPoint = errors.New("invalid investigation query time or knowledge watermark")
@@ -104,7 +105,7 @@ func (s *Store) WorkflowInvestigationAt(ctx context.Context, origin string, gene
 	if origin == "" || generation < 1 || watermark < 0 || effectiveAt < 0 || math.IsNaN(effectiveAt) || math.IsInf(effectiveAt, 0) {
 		return WorkflowInvestigationPoint{}, ErrWorkflowInvestigationPoint
 	}
-	point := WorkflowInvestigationPoint{EffectiveAt: effectiveAt, State: "unknown"}
+	point := WorkflowInvestigationPoint{EffectiveAt: effectiveAt, State: "unknown", HistoryAvailability: investigationHistoryUnknown}
 	err := s.Read(ctx, func(tx *sql.Tx) error {
 		exists, err := hasInvestigations(ctx, tx)
 		if err != nil {
@@ -129,10 +130,12 @@ func (s *Store) WorkflowInvestigationAt(ctx context.Context, origin string, gene
 		}
 		if _, err := s.verifiedInvestigationHead(ctx, tx, origin, generation); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return nil
+				point.HistoryAvailability, err = s.missingInvestigationStatus(ctx, tx, origin, generation, point.KnowledgeWatermark)
+				return err
 			}
 			return err
 		}
+		point.HistoryAvailability = "retained"
 		var chosen WorkflowInvestigationRevision
 		err = chosen.scan(tx.QueryRowContext(ctx, `SELECT `+investigationColumns+`
  FROM workflow_investigation_revisions
@@ -153,7 +156,13 @@ func (s *Store) WorkflowInvestigationAt(ctx context.Context, origin string, gene
 	return point, nil
 }
 
-func (s *Store) investigations(ctx context.Context, filter string, args ...any) ([]WorkflowInvestigationRevision, error) {
+type investigationHistoryScope struct {
+	origin     string
+	generation int
+	watermark  int64
+}
+
+func (s *Store) investigations(ctx context.Context, scope *investigationHistoryScope, filter string, args ...any) ([]WorkflowInvestigationRevision, error) {
 	out := []WorkflowInvestigationRevision{}
 	err := s.Read(ctx, func(tx *sql.Tx) error {
 		if exists, err := hasInvestigations(ctx, tx); err != nil || !exists {
@@ -175,6 +184,23 @@ func (s *Store) investigations(ctx context.Context, filter string, args ...any) 
 			out = append(out, r)
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return err
+		}
+		if len(out) == 0 && scope != nil {
+			// A pinned query can legitimately precede the first recorded
+			// revision. An entirely missing previously recorded history must
+			// instead have a verified retirement declaration.
+			_, err := s.verifiedInvestigationHead(ctx, tx, scope.origin, scope.generation)
+			if errors.Is(err, sql.ErrNoRows) {
+				state, err := s.missingInvestigationStatus(ctx, tx, scope.origin, scope.generation, scope.watermark)
+				if err != nil {
+					return err
+				}
+				if state == investigationHistoryUnavailable {
+					return ErrWorkflowInvestigationAuthority
+				}
+				return nil
+			}
 			return err
 		}
 		type group struct {
@@ -213,8 +239,17 @@ func (s *Store) appendInvestigation(ctx context.Context, tx *sql.Tx, r WorkflowI
 		if original != head || r.DestinationEvent != head.DestinationEvent && (head.Status != "missing" || status != "confirmed" || reason != "evidence_supplemented") {
 			return ErrWorkflowInvestigationAuthority
 		}
-	} else if r.Revision != 0 {
-		return ErrWorkflowInvestigationAuthority
+	} else {
+		if r.Revision != 0 {
+			return ErrWorkflowInvestigationAuthority
+		}
+		state, err := s.missingInvestigationStatus(ctx, tx, r.OriginEvent, r.Generation, 0)
+		if err != nil {
+			return err
+		}
+		if state != investigationHistoryUnknown {
+			return ErrWorkflowInvestigationAuthority
+		}
 	}
 	if r.Status == "review" || r.Status == status && r.Reason == reason {
 		return nil
@@ -231,6 +266,7 @@ func (s *Store) appendInvestigation(ctx context.Context, tx *sql.Tx, r WorkflowI
 	if err := s.Audit(ctx, tx, "workflow_investigation_recorded", map[string]any{
 		"revision_sha256": hex.EncodeToString(digest[:]),
 		"generation":      r.Generation, "revision": r.Revision, "reason": r.Reason, "status": r.Status, "previous_watermark": r.Watermark,
+		"origin_commitment": s.investigationOriginCommitment(r.OriginEvent),
 	}); err != nil {
 		return err
 	}

@@ -19,10 +19,12 @@ else:
 # Same catalog columns and order as store.CheckControlUpgradeLayout. The test uses
 # a fresh store.Open database, never either input, as the source of the core pin.
 CATALOG = "SELECT type,name,tbl_name,coalesce(sql,'') FROM sqlite_schema ORDER BY type,name"
-# Four exact v23 catalogs. In order, store.Open replaced refresh_events_INSERT,
-# then refresh_event_risk_INSERT, then added both workflow lookup indexes.
+# Five exact v23 catalogs. In order, store.Open replaced refresh_events_INSERT,
+# then refresh_event_risk_INSERT, added both workflow lookup indexes, and added
+# the private investigation receipt lookup index.
 # An unshipped combination remains invalid.
-CORE = "1a76c4a568c9cccac72c6080b9855958113e616ed853e79478635e0377bd6911"
+CORE = "dea2febad97ca80c67a0fdaba101b28c4cdd03358f0c3298b147bce535cfb3ea"
+CORE_BEFORE_INVESTIGATION_SCOPE = "1a76c4a568c9cccac72c6080b9855958113e616ed853e79478635e0377bd6911"
 CORE_BEFORE_WORKFLOW_INDEXES = "00461b711a969e6c2c63ba0a998d23fabc1eba1bf953c9a89c6a9bc58f19baac"
 CORE_BEFORE_RISK_FIX = "85444e5ddb31d3ee681cb662e9a38bd38c4ce6739f3067555ae7cb6553d841ba"
 CORE_BEFORE_REPLACE_FIX = "4558bdefe0c41c71b5612f4bc784a0e96d3e90d13a05839a0a209b232b4a8079"
@@ -49,6 +51,7 @@ OPTIONAL = {
     ("swarm_validation",): "1983abfc3d84435e456a57caa29a9abfdc5a9201dd23b4e848ecac2f34d58874",
     ("decoy_effort",): "cb5633614eee4052015cf46820613c3ac3a6cd296600b43637b42a725fad6a62",
     ("capacity_latest", "capacity_samples"): "d491a81553f3bb4d5ea2b41765ea46b33831a1252164827959fdf0730d4f625f",
+    ("workflow_investigation_revisions",): "2feb462f06dfa914658ecdb304e3c4cbe832c9eb4efef01b8c89788c08ac2b30",
 }
 GROUP = {name: group for group in OPTIONAL for name in group}
 REQUIRED_BY_ACTION = {
@@ -61,6 +64,8 @@ REQUIRED_BY_ACTION = {
     "enterprise_hold_set": "enterprise_holds",
     "enterprise_release_reviewed": "enterprise_release_reviews",
     "enterprise_duty_assigned": "enterprise_case_duties",
+    "workflow_investigation_recorded": "workflow_investigation_revisions",
+    "workflow_investigation_retired": "workflow_investigation_revisions",
 }
 
 
@@ -102,7 +107,8 @@ def inventory(db):
     for obj in objects:
         parts.setdefault(GROUP.get(obj[2]), []).append(obj)
     if catalog_digest(parts.pop(None, [])) not in (
-            CORE, CORE_BEFORE_WORKFLOW_INDEXES, CORE_BEFORE_RISK_FIX, CORE_BEFORE_REPLACE_FIX):
+            CORE, CORE_BEFORE_INVESTIGATION_SCOPE, CORE_BEFORE_WORKFLOW_INDEXES,
+            CORE_BEFORE_RISK_FIX, CORE_BEFORE_REPLACE_FIX):
         raise Rejected("schema")
     for group, rows in parts.items():
         if catalog_digest(rows) != OPTIONAL[group]:

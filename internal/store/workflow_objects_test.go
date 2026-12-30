@@ -90,17 +90,29 @@ func TestControlUpgradeWorkflowIndexLayouts(t *testing.T) {
 	exec("DROP INDEX events_workflow_object_latest")
 	check(false)
 	exec("DROP INDEX events_workflow_list_latest")
+	check(false)
+	exec("DROP INDEX audit_investigation_origin_commitment")
 	check(true)
 	exec("CREATE INDEX unexpected_lookup ON events(seq)")
 	check(false)
 	exec("DROP INDEX unexpected_lookup")
 	exec(workflowObjectIndexes)
 	check(true)
+	exec(investigationScopeIndexSQL)
+	check(true)
+	exec("DROP INDEX audit_investigation_origin_commitment")
+	check(true)
+	exec("CREATE INDEX audit_investigation_origin_commitment ON audit(id)")
+	check(false)
+	exec("DROP INDEX audit_investigation_origin_commitment")
+	exec(investigationScopeIndexSQL)
+	check(true)
 	exec("DROP INDEX events_workflow_list_latest; CREATE INDEX events_workflow_list_latest ON events(seq)")
 	check(false)
 	// Neither new index existed in the schema 22 predecessor.
 	exec(`DROP INDEX events_workflow_list_latest;
  DROP INDEX events_workflow_object_latest;
+ DROP INDEX audit_investigation_origin_commitment;
  DROP TABLE investigation_case_assignment_history;
  DROP TABLE investigation_case_assignments;
  DROP TABLE evidence_access_requests;
