@@ -36,8 +36,13 @@ func TestScenarioWorkflowCatalogHistoryIntegrity(t *testing.T) {
 					"bundle_sha256": digest, "spec_sha256": generated.SpecDigest})
 				return res.Code
 			}
-			if publish(bundle) != 200 || publish(bundle) != 200 {
-				t.Fatal("normal registration or exact retry failed")
+			initial := publish(bundle)
+			if initial != 200 {
+				t.Fatalf("normal registration failed: status=%d", initial)
+			}
+			retry := publish(bundle)
+			if retry != 200 {
+				t.Fatalf("exact registration retry failed: status=%d", retry)
 			}
 			query := catalog + "?scenario_id=" + generated.ID + "&revision=1"
 			checkOriginal := func() {
