@@ -663,6 +663,10 @@ func serveControl(ctx context.Context, cfg config.Config, address string) error 
 }
 
 func openHTTPSensorWithScenario(ctx context.Context, cfg config.Config, component string) (*sensor.Runtime, *scenario.Bundle, error) {
+	// The public model adapter reuses the HTTP runtime but has no business workspace.
+	if component != "sensor" {
+		cfg.SimFlowEnabled = false
+	}
 	runtime, err := sensor.NewHTTP(ctx, cfg)
 	if err != nil {
 		return nil, nil, err

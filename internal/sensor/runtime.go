@@ -29,6 +29,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/persona"
 	"github.com/Coff0xc/sahara/internal/privacy"
 	"github.com/Coff0xc/sahara/internal/scenario"
+	"github.com/Coff0xc/sahara/internal/simflow"
 	"github.com/Coff0xc/sahara/internal/siteprocess"
 	"github.com/Coff0xc/sahara/internal/swarm"
 	"github.com/Coff0xc/sahara/internal/traffic"
@@ -87,6 +88,7 @@ type ScenarioRoute struct {
 }
 
 type Runtime struct {
+	simFlow                    *simflow.Ledger
 	swarm                      swarmRuntime
 	indicators                 atomic.Pointer[agentmark.Program]
 	Config                     config.Config
@@ -179,13 +181,22 @@ func New(ctx context.Context, cfg config.Config, outboxName string) (*Runtime, e
 	if err := siteprocess.GuardClient(ctx, client); err != nil {
 		return nil, err
 	}
+	ledger, err := openSimFlow(cfg)
+	if err != nil {
+		client.CloseIdleConnections()
+		return nil, err
+	}
 	outbox, err := delivery.OpenOutbox(ctx, filepath.Join(cfg.StateDir, outboxName), cfg.SpoolLimit)
 	if err != nil {
+		client.CloseIdleConnections()
+		if ledger != nil {
+			_ = ledger.Close()
+		}
 		return nil, err
 	}
 	scene := persona.FromSettings(cfg.PrivacyKey, cfg.AuditKey, cfg.PersonaSeed, cfg.SSHPort, cfg.HTTPPort)
 	value := &Runtime{
-		Config: cfg, Outbox: outbox,
+		Config: cfg, Outbox: outbox, simFlow: ledger,
 		Persona: scene,
 		Client:  client, Limiter: delivery.NewRateLimiter(cfg.RequestsPerMinute),
 		policy: model.Policy{Version: 1, Mode: "paused"}, directives: map[string]Directive{},
@@ -193,7 +204,7 @@ func New(ctx context.Context, cfg config.Config, outboxName string) (*Runtime, e
 		now: time.Now, operation: make(chan struct{}, 1), waiting: map[uuid.UUID]chan model.Reply{},
 	}
 	if err := value.buildNarrativeLocked(""); err != nil {
-		_ = outbox.Close()
+		_ = value.Close()
 		return nil, err
 	}
 	value.trustedProxies = proxies
@@ -367,6 +378,9 @@ func NewTerminal(ctx context.Context, cfg config.Config) (*Runtime, error) {
 
 func (value *Runtime) Close() error {
 	value.Client.CloseIdleConnections()
+	if value.simFlow != nil {
+		return errors.Join(value.simFlow.Close(), value.Outbox.Close())
+	}
 	return value.Outbox.Close()
 }
 

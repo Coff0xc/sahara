@@ -28,6 +28,10 @@ var (
 )
 
 type Config struct {
+	SimFlowEnabled         bool
+	SimFlowDir             string
+	SimFlowSite            string
+	SimFlowGeneration      string
 	WorldRuntimeRoot       string
 	EnterpriseSite         string
 	EnterprisePolicyFile   string
@@ -235,6 +239,9 @@ func LoadDirectory(directory string) (Config, error) {
 
 func applyEnvironment(value *Config, environment map[string]string) error {
 	stringsMap := map[string]*string{
+		"TRAP_SIMFLOW_DIR":               &value.SimFlowDir,
+		"TRAP_SIMFLOW_SITE":              &value.SimFlowSite,
+		"TRAP_SIMFLOW_GENERATION":        &value.SimFlowGeneration,
 		"TRAP_WORLD_RUNTIME_ROOT":        &value.WorldRuntimeRoot,
 		"TRAP_GEOIP_COUNTRY_DB":          &value.GeoIPCountryDB,
 		"TRAP_GEOIP_ASN_DB":              &value.GeoIPASNDB,
@@ -288,6 +295,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		value.RequireOperatorOIDCSet, value.RequireOperatorOIDC = true, raw == "true"
 	}
 	bools := map[string]*bool{
+		"TRAP_SIMFLOW_ENABLED":            &value.SimFlowEnabled,
 		"TRAP_RETENTION_ARCHIVE_REQUIRED": &value.RetentionArchiveRequired,
 		"TRAP_PILOT_COUNTERS":             &value.PilotCounters,
 		"TRAP_REQUIRE_EVIDENCE_APPROVAL":  &value.RequireEvidenceApproval,
@@ -464,7 +472,26 @@ func (value Config) ReviewRequested() bool {
 	return value.ReviewURL != "" || value.ReviewModel != "" || value.ReviewAlias != "" || value.ReviewKey != "" || value.ReviewTimeout != 0
 }
 
+func (value Config) ValidateSimFlow() error {
+	if !value.SimFlowEnabled {
+		return nil
+	}
+	dir := value.SimFlowDir
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || filepath.Dir(dir) == dir ||
+		strings.HasPrefix(dir, "//") || strings.HasPrefix(dir, `\\`) ||
+		strings.ContainsAny(dir[len(filepath.VolumeName(dir)):], ":\x00\r\n") {
+		return errors.New("TRAP_SIMFLOW_DIR requires a dedicated local absolute directory")
+	}
+	if !nodePattern.MatchString(value.SimFlowSite) || !nodePattern.MatchString(value.SimFlowGeneration) {
+		return errors.New("TRAP_SIMFLOW_SITE and TRAP_SIMFLOW_GENERATION require 1-32 lowercase letters, digits or hyphens, starting with a letter or digit")
+	}
+	return nil
+}
+
 func (value Config) Validate() error {
+	if err := value.ValidateSimFlow(); err != nil {
+		return err
+	}
 	if value.ReviewRequested() {
 		if err := value.ValidateReview(); err != nil {
 			return err
