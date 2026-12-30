@@ -77,7 +77,7 @@ func runWorldLedger(ctx context.Context, args []string, stdout, stderr io.Writer
 
 type worldLedgerOptions struct {
 	dir, specPath, tokensPath, credentialPath, commandPath string
-	after                                                  int64
+	after, revision                                        int64
 	limit                                                  int
 }
 
@@ -97,6 +97,11 @@ func parseWorldLedgerOptions(name, usage, cmd string, args []string, stderr io.W
 		case "history":
 			flags.Int64Var(&options.after, "after", 0, "exclusive event sequence cursor")
 			flags.IntVar(&options.limit, "limit", 100, "maximum returned events (1–256)")
+		case "replay":
+			if name != "world shipment" {
+				return options, false, errors.New(usage)
+			}
+			flags.Int64Var(&options.revision, "revision", -1, "committed revision to reconstruct (0 for genesis)")
 		case "snapshot", "verify":
 		default:
 			return options, false, errors.New(usage)
@@ -108,7 +113,7 @@ func parseWorldLedgerOptions(name, usage, cmd string, args []string, stderr io.W
 		}
 		return options, false, err
 	}
-	if flags.NArg() != 0 || options.dir == "" || cmd == "init" && (options.specPath == "" || options.tokensPath == "") ||
+	if flags.NArg() != 0 || options.dir == "" || cmd == "replay" && options.revision < 0 || cmd == "init" && (options.specPath == "" || options.tokensPath == "") ||
 		cmd != "init" && options.credentialPath == "" || (cmd == "apply" || cmd == "preview") && options.commandPath == "" {
 		return options, false, errors.New(usage)
 	}

@@ -16,7 +16,7 @@ func TestWorldResourceCatalogCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	var catalog study.LocalResourceCatalog
-	if err := json.Unmarshal(output.Bytes(), &catalog); err != nil || catalog.SHA256 == "" || len(catalog.Resources) != 5 || catalog.Resources[0].ID != study.PurchaseResourceID || catalog.Resources[1].ID != study.MaintenanceResourceID || catalog.Resources[2].ID != study.BookingResourceID || catalog.Resources[3].ID != study.TrainingResourceID || catalog.Resources[4].ID != study.PrintResourceID {
+	if err := json.Unmarshal(output.Bytes(), &catalog); err != nil || catalog.SHA256 == "" || len(catalog.Resources) != 6 || catalog.Resources[0].ID != study.PurchaseResourceID || catalog.Resources[1].ID != study.MaintenanceResourceID || catalog.Resources[2].ID != study.BookingResourceID || catalog.Resources[3].ID != study.TrainingResourceID || catalog.Resources[4].ID != study.PrintResourceID || catalog.Resources[5].ID != study.ShipmentResourceID {
 		t.Fatal("local application inventory does not match the executable resource catalog", err)
 	}
 	for _, resource := range catalog.Resources {

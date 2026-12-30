@@ -14,6 +14,7 @@ const (
 	BookingResourceID     = "local-hospitality-booking-v1"
 	TrainingResourceID    = "local-vocational-training-v1"
 	PrintResourceID       = "local-print-production-v1"
+	ShipmentResourceID    = world.ShipmentResourceID
 )
 
 // LocalResourceManifest describes a shipped business application and binds
@@ -114,7 +115,18 @@ func LocalBusinessResources() LocalResourceCatalog {
 	}
 	printing.BusinessGoals = slices.Clone(printPlan.Goals)
 	printing.PlanSHA256, printing.Verifier = printLivePlanDigest(printPlan), "print-live"
-	catalog := LocalResourceCatalog{Version: 1, Scope: "synthetic-local", Resources: []LocalResourceManifest{purchase, maintenance, booking, training, printing}}
+	shipment := localResourceBase()
+	shipmentPlan := buildShipmentLivePlan()
+	shipment.ID, shipment.DomainVersion, shipment.Domain = ShipmentResourceID, world.ShipmentVersion, "warehouse-stock-transfers-and-shipment-receipts"
+	shipment.Application = []string{"world", "shipment"}
+	shipment.LocalOperations = append(shipment.LocalOperations, "example", "replay")
+	shipment.HTTPRoutes = append(shipment.HTTPRoutes, "GET /v1/replay")
+	for _, actor := range shipmentPlan.Genesis.Actors {
+		shipment.Roles = append(shipment.Roles, actor.Role)
+	}
+	shipment.BusinessGoals = slices.Clone(shipmentPlan.Goals)
+	shipment.PlanSHA256, shipment.Verifier = shipmentLivePlanDigest(shipmentPlan), "shipment-live"
+	catalog := LocalResourceCatalog{Version: 1, Scope: "synthetic-local", Resources: []LocalResourceManifest{purchase, maintenance, booking, training, printing, shipment}}
 	catalog.SHA256 = businessDigest(catalog)
 	return catalog
 }
@@ -129,6 +141,7 @@ type LocalResourceVerification struct {
 	Booking       *BookingLiveReport     `json:"booking,omitempty"`
 	Training      *TrainingLiveReport    `json:"training,omitempty"`
 	Print         *PrintLiveReport       `json:"print,omitempty"`
+	Shipment      *ShipmentLiveReport    `json:"shipment,omitempty"`
 }
 
 // VerifyLocalBusinessResource executes the selected built-in plan against a
@@ -142,6 +155,14 @@ func VerifyLocalBusinessResource(ctx context.Context, id, binary, expectedSHA st
 	resource := catalog.Resources[index]
 	result := LocalResourceVerification{Version: 1, CatalogSHA256: catalog.SHA256, Resource: resource}
 	switch resource.ID {
+	case ShipmentResourceID:
+		report, err := RunShipmentLive(ctx, binary, expectedSHA)
+		result.Shipment = &report
+		if resource.PlanSHA256 != report.PlanSHA256 {
+			return result, errors.New("shipment plan no longer matches resource manifest")
+		}
+		result.Passed = err == nil && report.Passed
+		return result, err
 	case PurchaseResourceID:
 		report, err := RunPurchaseLive(ctx, binary, expectedSHA)
 		result.Purchase = &report

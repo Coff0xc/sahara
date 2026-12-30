@@ -15,7 +15,7 @@ import (
 
 func runWorld(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("world requires preview, import, diff, ledger, maintenance, booking, training, print, or resource")
+		return errors.New("world requires preview, import, diff, ledger, maintenance, booking, training, print, shipment, or resource")
 	}
 	switch args[0] {
 	case "preview", "import":
@@ -32,10 +32,12 @@ func runWorld(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		return runWorldTraining(ctx, args[1:], stdout, stderr)
 	case "print":
 		return runWorldPrint(ctx, args[1:], stdout, stderr)
+	case "shipment":
+		return runWorldShipment(ctx, args[1:], stdout, stderr)
 	case "resource":
 		return runWorldResource(ctx, args[1:], stdout)
 	default:
-		return errors.New("world requires preview, import, diff, ledger, maintenance, booking, training, print, or resource")
+		return errors.New("world requires preview, import, diff, ledger, maintenance, booking, training, print, shipment, or resource")
 	}
 }
 

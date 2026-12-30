@@ -38,7 +38,9 @@ func runWorldBackup(ctx context.Context, args []string, stdout io.Writer) error 
 	if flags.NArg() != 0 || *id == "" || *state == "" || *artifact == "" || *credentialPath == "" || operation == "restore" && digest == "" {
 		return errors.New(worldBackupUsage)
 	}
-	if *id != study.PurchaseResourceID && *id != study.MaintenanceResourceID && *id != study.BookingResourceID && *id != study.TrainingResourceID && *id != study.PrintResourceID {
+	switch *id {
+	case study.PurchaseResourceID, study.MaintenanceResourceID, study.BookingResourceID, study.TrainingResourceID, study.PrintResourceID, study.ShipmentResourceID:
+	default:
 		return errors.New("registered resource does not support domain backup and restore")
 	}
 	cred, err := readWorldLedgerCredential(*credentialPath)
@@ -47,6 +49,12 @@ func runWorldBackup(ctx context.Context, args []string, stdout io.Writer) error 
 	}
 	var result world.DomainBackupReceipt
 	switch *id {
+	case study.ShipmentResourceID:
+		if operation == "backup" {
+			result, err = world.BackupShipmentWorld(ctx, *state, *artifact, cred)
+		} else {
+			result, err = world.RestoreShipmentWorld(ctx, *state, *artifact, digest, cred)
+		}
 	case study.PurchaseResourceID:
 		if operation == "backup" {
 			result, err = world.BackupPurchaseWorld(ctx, *state, *artifact, cred)

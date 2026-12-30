@@ -347,6 +347,8 @@ func writeUsage(writer io.Writer) {
 		"  sahara world booking init|apply|preview|snapshot|history|verify|advise|serve --state-dir DIR ...\n"+
 		"  sahara world training init|apply|preview|snapshot|history|verify|serve --state-dir DIR ...\n"+
 		"  sahara world print init|apply|preview|snapshot|history|verify|serve --state-dir DIR ...\n"+
+		"  sahara world shipment example --dir NEW_LOCAL_DIR\n"+
+		"  sahara world shipment init|apply|preview|snapshot|history|replay|verify|serve --state-dir DIR ... (replay --revision N)\n"+
 		"  sahara world resource list | verify --id RESOURCE --sha256 DIGEST\n"+
 		"  sahara world resource backup|restore --id RESOURCE --state-dir DIR --artifact FILE --credential PRIVATE_JSON [--sha256 DIGEST]\n"+
 		"  sahara world resource runtime init|preview|apply|status|history|run --root PRIVATE_DIR ...\n"+

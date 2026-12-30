@@ -97,6 +97,8 @@ func ledgerAuditor(actors []world.LedgerActor, id string) bool {
 
 func openLocalRuntimeApplication(ctx context.Context, resource, directory string) (worldruntime.Application, error) {
 	switch resource {
+	case study.ShipmentResourceID:
+		return worldruntime.OpenShipmentApplication(ctx, directory)
 	case study.PurchaseResourceID:
 		ledger, err := world.OpenLedger(ctx, directory)
 		if err != nil {

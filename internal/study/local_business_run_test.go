@@ -120,6 +120,10 @@ func TestLocalBusinessRunRefusesUnpinnedExecutable(t *testing.T) {
 		t.Fatal("staged executable differs from pinned local bytes", err)
 	}
 	badDigest := strings.Repeat("0", 64)
+	shipment, err := RunShipmentLive(t.Context(), source, badDigest)
+	if err == nil || shipment.Passed || shipment.Failure == "" || shipment.HTTPRequests != 0 || shipment.ProcessStarts != 0 || !shipment.PrivateStateRemoved || shipment.ExecutableSHA256 != "" {
+		t.Fatalf("unpinned shipment run acquired execution authority: %+v", shipment)
+	}
 	purchase, err := RunPurchaseLive(t.Context(), source, badDigest)
 	if err == nil || purchase.Passed || purchase.Failure == "" || purchase.HTTPRequests != 0 || purchase.ProcessStarts != 0 || !purchase.PrivateStateRemoved || purchase.ExecutableSHA256 != "" {
 		t.Fatalf("unpinned purchase run acquired execution authority: %+v", purchase)

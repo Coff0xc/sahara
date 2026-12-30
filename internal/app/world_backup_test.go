@@ -18,7 +18,7 @@ import (
 )
 
 func TestWorldResourceBackupRestoreCLI(t *testing.T) {
-	for _, domain := range []string{"purchase", "maintenance", "booking", "training", "print"} {
+	for _, domain := range []string{"purchase", "maintenance", "booking", "training", "print", "shipment"} {
 		t.Run(domain, func(t *testing.T) {
 			ctx := t.Context()
 			root, err := privatefile.MkdirTemp(t.TempDir(), "resource-recovery-")
@@ -35,6 +35,14 @@ func TestWorldResourceBackupRestoreCLI(t *testing.T) {
 			actors := []world.LedgerActorSpec{}
 			tokens := map[string]string{}
 			switch domain {
+			case "shipment":
+				cli, resource, wrongResource = "shipment", study.ShipmentResourceID, study.PurchaseResourceID
+				example, steps := study.ShipmentExample("world-cli-backup")
+				for _, actor := range example.Actors {
+					roles = append(roles, actor.Role)
+				}
+				spec, first, continuation = example, steps[0].Command, steps[1].Command
+				firstRole, nextRole = "buyer", "warehouse"
 			case "purchase":
 				cli, resource, wrongResource = "ledger", study.PurchaseResourceID, study.MaintenanceResourceID
 				roles = []world.LedgerRole{world.LedgerBuyer, world.LedgerFinance, world.LedgerWarehouse, world.LedgerScheduler, world.LedgerAdmin, world.LedgerAuditor}
@@ -137,7 +145,7 @@ func TestWorldResourceBackupRestoreCLI(t *testing.T) {
 			invoke(nil, cli, "init", "--state-dir", state, "--spec", write("spec.json", spec), "--tokens", write("tokens.json", tokens))
 			firstPath, continuationPath := write("first.json", first), write("continuation.json", continuation)
 			firstReceipt := invoke(nil, cli, "apply", "--state-dir", state, "--credential", credentials[firstRole], "--command", firstPath)
-			for _, database := range []string{"training-ledger.db", "printing-ledger.db"} {
+			for _, database := range []string{"training-ledger.db", "printing-ledger.db", "shipment-ledger.db"} {
 				for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
 					invoke(world.ErrLedgerConflict, "resource", "backup", "--id", resource, "--state-dir", state, "--artifact", filepath.Join(state, database+suffix), "--credential", credentials["administrator"])
 				}
