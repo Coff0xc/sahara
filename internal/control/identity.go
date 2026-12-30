@@ -21,6 +21,10 @@ func (value *Server) sourceIdentity(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	if request.URL.RawQuery != "" {
+		if request.URL.RawQuery == "context=signals" {
+			value.sourceSignals(writer, request, sessionID)
+			return
+		}
 		if request.URL.RawQuery != "context=offline" {
 			api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 			return

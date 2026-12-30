@@ -50,6 +50,8 @@ type IndicatorSummary struct {
 	Active      int    `json:"active"`
 	Expired     int    `json:"expired"`
 	Withdrawn   int    `json:"withdrawn"`
+	TorExits    int    `json:"tor_exits,omitempty"`
+	VPNReceipts int    `json:"vpn_receipts,omitempty"`
 }
 
 type indicator struct {
@@ -59,6 +61,8 @@ type indicator struct {
 }
 
 type indicatorIndex struct {
+	format, version    string
+	bundle             *sourceBundle
 	published, expires int64
 	entries            map[netip.Addr]indicator
 }
@@ -90,15 +94,15 @@ func parseIndicators(raw []byte) (*indicatorIndex, error) {
 	// case-fold JSON names. Reject duplicate keys at every level first.
 	var header map[string]json.RawMessage
 	if len(raw) > maxIndicatorSize || !utf8.Valid(raw) || canonical.ValidateUniqueJSONKeys(raw) != nil ||
-		json.Unmarshal(raw, &header) != nil || len(header) != 4 {
+		json.Unmarshal(raw, &header) != nil {
 		return nil, ErrIndicatorFormat
 	}
 	var format, published, expires string
-	if json.Unmarshal(header["format"], &format) != nil || format != IndicatorFormat ||
+	if json.Unmarshal(header["format"], &format) != nil || !(format == IndicatorFormat && len(header) == 4 || format == BundleFormat && len(header) == 6) ||
 		json.Unmarshal(header["published_at"], &published) != nil || json.Unmarshal(header["expires_at"], &expires) != nil {
 		return nil, ErrIndicatorFormat
 	}
-	index := &indicatorIndex{published: stamp(published), expires: stamp(expires), entries: make(map[netip.Addr]indicator)}
+	index := &indicatorIndex{format: format, published: stamp(published), expires: stamp(expires), entries: make(map[netip.Addr]indicator)}
 	if index.published == 0 || index.expires <= index.published || index.expires-index.published > 30*86400 {
 		return nil, ErrIndicatorFormat
 	}
@@ -121,6 +125,13 @@ func parseIndicators(raw []byte) (*indicatorIndex, error) {
 		return nil, ErrIndicatorFormat
 	}
 	// An empty, current publication can explicitly replace a retired list.
+	if format == BundleFormat {
+		bundle, err := parseBundle(header, index.published, index.expires)
+		if err != nil {
+			return nil, err
+		}
+		index.bundle = bundle
+	}
 	return index, nil
 }
 
@@ -138,7 +149,11 @@ func loadIndicators(state, path, pin string) (*indicatorIndex, error) {
 	if hex.EncodeToString(sum[:]) != pin {
 		return nil, ErrIndicatorPin
 	}
-	return parseIndicators(raw)
+	index, err := parseIndicators(raw)
+	if err == nil {
+		index.version = pin[:16]
+	}
+	return index, err
 }
 
 // CheckIndicators verifies the very same file type, state isolation, exact
@@ -152,7 +167,10 @@ func CheckIndicators(state, path, pin string, now time.Time) (IndicatorSummary, 
 	if now.Unix() < index.published || now.Unix() >= index.expires {
 		return IndicatorSummary{}, ErrIndicatorWindow
 	}
-	out := IndicatorSummary{Format: IndicatorFormat, SHA256: pin, CheckedAt: now.Unix(), PublishedAt: index.published, ExpiresAt: index.expires, Entries: len(index.entries)}
+	out := IndicatorSummary{Format: index.format, SHA256: pin, CheckedAt: now.Unix(), PublishedAt: index.published, ExpiresAt: index.expires, Entries: len(index.entries)}
+	if index.bundle != nil {
+		out.TorExits, out.VPNReceipts = len(index.bundle.exits), len(index.bundle.receipts)
+	}
 	for _, record := range index.entries {
 		switch {
 		case record.withdrawn:
