@@ -109,9 +109,15 @@ SWARM_EXAMPLES = {
     f"docs/scenarios/enterprise-{domain}-review{suffix}.json"
     for domain in ("purchase", "shipment", "training") for suffix in ("", "-inventory")
 }
+V3_PUBLIC_RECORDS = {
+    "docs/sahara-v3-acceptance-matrix.json",
+    "docs/sahara-v3-round4-integration.json",
+    "docs/sahara-v3-round5-portability.json",
+}
+
 PUBLIC_EXAMPLES = {
     *SWARM_EXAMPLES, *SWARM_RESULTS, *ENTERPRISE_LAB_FILES,
-    "docs/enterprise-honeynet-worklist.json", "docs/sahara-v3-acceptance-matrix.json",
+    "docs/enterprise-honeynet-worklist.json", *V3_PUBLIC_RECORDS,
     "docs/directory-review.schema.json", "docs/scenarios/editor.html",
     "docs/scenarios/artifact-search.json", "docs/scenarios/data-catalog.json",
     "docs/scenarios/enterprise-artifact-search.json", "docs/scenarios/enterprise-data-catalog.json",

@@ -281,6 +281,13 @@ class PackageSourceTests(unittest.TestCase):
         self.assertIn("eval/study/testdata/lab-task-plan.json", accepted)
         self.assertIn("eval/study/testdata/lab-task-trace.json", accepted)
         self.assertIn("eval/study/testdata/synthetic-artifacts.json", accepted)
+        for name in (
+            "docs/sahara-v3-acceptance-matrix.json", "docs/sahara-v3-round4-integration.json",
+            "docs/sahara-v3-round5-portability.json",
+        ):
+            self.assertIn(name, packager.REQUIRED_RELEASE_FILES)
+            self.assertTrue(packager.reviewed_source(PurePosixPath(name)))
+        self.assertFalse(packager.reviewed_source(PurePosixPath("docs/sahara-v3-private-evidence.json")))
         excluded = {
             "eval/study/participants.jsonl", "eval/study/testdata/attribution/notes.json",
             "eval/study/testdata/association-private.json",
