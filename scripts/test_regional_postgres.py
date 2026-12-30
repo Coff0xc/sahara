@@ -65,8 +65,27 @@ def new_private_root(env):
     return local_directory(root)
 
 
+def emit_server_diagnostics(root, password):
+    """Keep the isolated postmaster's diagnostics with the test output."""
+    for name in ("launcher.log", "server.log"):
+        path = root / name
+        if path.is_symlink():
+            raise RuntimeError("unexpected PostgreSQL diagnostic file")
+        if not path.exists():
+            continue
+        if not path.is_file():
+            raise RuntimeError("unexpected PostgreSQL diagnostic file")
+        with path.open("rb") as source:
+            raw = source.read((8 << 20) + 1)
+        if len(raw) > 8 << 20:
+            raise RuntimeError("PostgreSQL diagnostic exceeds the retained log bound")
+        print(f"--- disposable PostgreSQL {name} ---", flush=True)
+        sys.stdout.buffer.write(raw.replace(password.encode("ascii"), b"[redacted]") + b"\n")
+        sys.stdout.buffer.flush()
+
+
 @contextmanager
-def temporary_postgres(bin_dir, *, replication=False):
+def temporary_postgres(bin_dir, *, replication=False, report_logs=False):
     """Yield an environment only after this instance accepts a SCRAM login."""
     folder = local_directory(bin_dir)
     tools = {}
@@ -134,14 +153,18 @@ def temporary_postgres(bin_dir, *, replication=False):
         try:
             if not os.path.samestat(root_identity, local_directory(root).stat()):
                 raise RuntimeError("lab directory changed")
-            if started:
-                if not os.path.samestat(data_identity, local_directory(data).stat()):
-                    raise RuntimeError("cluster directory changed")
-                run("pg_ctl", "stop", "-D", "pgdata", "-m", "fast", "-w", "-t", "45")
-                status = run("pg_ctl", "status", "-D", "pgdata", check=False)
-                if status.returncode != 3 or (data / "postmaster.pid").exists():
-                    raise RuntimeError("cannot verify local cluster shutdown")
-            stopped = True
+            try:
+                if started:
+                    if not os.path.samestat(data_identity, local_directory(data).stat()):
+                        raise RuntimeError("cluster directory changed")
+                    run("pg_ctl", "stop", "-D", "pgdata", "-m", "fast", "-w", "-t", "45")
+                    status = run("pg_ctl", "status", "-D", "pgdata", check=False)
+                    if status.returncode != 3 or (data / "postmaster.pid").exists():
+                        raise RuntimeError("cannot verify local cluster shutdown")
+                stopped = True
+            finally:
+                if report_logs:
+                    emit_server_diagnostics(root, password)
             shutil.rmtree(root)
         except BaseException:
             reason = "cleanup incomplete" if stopped else "shutdown not confirmed"
@@ -174,11 +197,14 @@ def run_contract(env, name="TestRegionalContract"):
         passed = f"--- PASS: {required} (".encode("ascii")
         if not any(line.startswith(passed) for line in lines):
             raise RuntimeError(f"{required} did not pass or was skipped")
+    if any(line.startswith(b"--- SKIP: ") or line == b"testing: warning: no tests to run" for line in lines):
+        raise RuntimeError(f"{name} emitted an unexpectedly skipped test")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--bin", required=True, type=Path, help="absolute directory of trusted local PostgreSQL tools")
+    parser.add_argument("--diagnostics", action="store_true", help="include private disposable server diagnostics in redacted test output")
     parser.add_argument("--smoke", action="store_true", help="verify startup and SELECT 1 only, without running Go")
     parser.add_argument("--cluster", action="store_true", help="exercise two API replicas and two overlapping workers")
     parser.add_argument("--process-api", action="store_true", help="exercise TLS API replicas in two separate processes")
@@ -193,7 +219,7 @@ def main():
         parser.error("choose either a smoke check or a contract")
     if not args.smoke and not (ROOT / "go.mod").is_file():
         parser.error("run the contract from this repository's scripts directory")
-    with temporary_postgres(args.bin) as env:
+    with temporary_postgres(args.bin, report_logs=args.diagnostics) as env:
         if not args.smoke:
             name = "TestRegionalContract"
             if args.partitions:

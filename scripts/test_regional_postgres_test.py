@@ -62,6 +62,9 @@ class RegionalRunnerTests(unittest.TestCase):
                 self.parse(lines, 0)
         complete = [f"--- PASS: {name} (0.01s)" for name in names]
         self.parse(complete, 0)
+        for skip in ("    --- SKIP: TestRegionalContract/PostgreSQL/nested (0s)", "testing: warning: no tests to run"):
+            with self.subTest(skip=skip), self.assertRaisesRegex(RuntimeError, "unexpectedly skipped"):
+                self.parse([*complete, skip], 0)
         with self.assertRaises(subprocess.CalledProcessError):
             self.parse(complete, 1)
 
@@ -78,7 +81,7 @@ class RegionalRunnerTests(unittest.TestCase):
         with (patch.object(sys, "argv", argv), patch.object(runner, "temporary_postgres") as start,
               patch.object(runner, "run_contract") as run):
             runner.main()
-            start.assert_called_once_with(ROOT)
+            start.assert_called_once_with(ROOT, report_logs=False)
             run.assert_called_once_with(start.return_value.__enter__.return_value, contract)
         names = [contract, contract + "/SQLite", contract + "/PostgreSQL"]
         for missing in names:
@@ -99,7 +102,7 @@ class RegionalRunnerTests(unittest.TestCase):
         with (patch.object(sys, "argv", argv), patch.object(runner, "temporary_postgres") as start,
               patch.object(runner, "run_contract") as run):
             runner.main()
-            start.assert_called_once_with(ROOT)
+            start.assert_called_once_with(ROOT, report_logs=False)
             run.assert_called_once_with(start.return_value.__enter__.return_value, contract)
         names = (contract, contract + "/SQLite", contract + "/PostgreSQL")
         passed = [f"--- PASS: {name} (0.01s)" for name in names]
@@ -110,6 +113,37 @@ class RegionalRunnerTests(unittest.TestCase):
                 self.parse(lines, 0, contract)
         with self.assertRaises(subprocess.CalledProcessError):
             self.parse(passed, 1, contract)
+
+    def test_history_and_review_run_library_and_normal_entry_points(self):
+        for option, expected in (
+            ("--history", ("TestRegionalHistory", "TestRegionalHistoryCLI")),
+            ("--review-authority", ("TestRegionalReviewAuthority", "TestRegionalRecoveryReviewControl")),
+        ):
+            argv = ["runner", "--bin", str(ROOT), "--diagnostics", option]
+            with (self.subTest(option=option), patch.object(sys, "argv", argv),
+                  patch.object(runner, "temporary_postgres") as start, patch.object(runner, "run_contract") as run):
+                runner.main()
+                start.assert_called_once_with(ROOT, report_logs=True)
+                env = start.return_value.__enter__.return_value
+                self.assertEqual([call.args for call in run.call_args_list], [(env, name) for name in expected])
+            for contract in expected:
+                complete = [f"--- PASS: {name} (0.01s)" for name in (contract, contract + "/SQLite", contract + "/PostgreSQL")]
+                self.parse(complete, 0, contract)
+                with self.assertRaisesRegex(RuntimeError, "PostgreSQL"):
+                    self.parse(complete[:-1], 0, contract)
+
+    def test_disposable_server_diagnostic_output_redacts_password(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            marker = "private-marker"
+            (root / "launcher.log").write_bytes(b"server started\n")
+            (root / "server.log").write_bytes(b"synthetic log: private-marker\n")
+            output = io.TextIOWrapper(io.BytesIO())
+            with redirect_stdout(output):
+                runner.emit_server_diagnostics(root, marker)
+            self.assertIn(b"server started", output.buffer.getvalue())
+            self.assertIn(b"synthetic log: [redacted]", output.buffer.getvalue())
+            self.assertNotIn(marker.encode(), output.buffer.getvalue())
 
     def parse(self, lines, code, contract="TestRegionalContract"):
         # Parser fixtures only. Never execute the Go command or emit fixture PASS lines.

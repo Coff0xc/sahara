@@ -4,6 +4,75 @@ permissions:
   contents: read
 
 jobs:
+  regional-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        contract: [base, history, review-authority]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run disposable PostgreSQL 16 contract
+        shell: bash
+        env:
+          REGIONAL_CONTRACT: ${{ matrix.contract }}
+        run: |
+          set -euo pipefail
+          umask 077
+          logs="$RUNNER_TEMP/sahara-regional-postgres"
+          mkdir -- "$logs"
+          printf 'source_revision=%s\nworkflow_revision=%s\ncontract=%s\n' \
+            "$(git rev-parse HEAD)" "$GITHUB_SHA" "$REGIONAL_CONTRACT" | tee "$logs/runtime.txt"
+          test "$(id -u)" -ne 0
+          go version | tee -a "$logs/runtime.txt"
+          python3 --version | tee -a "$logs/runtime.txt"
+          # The Ubuntu 24.04 runner supplies the distro PostgreSQL 16 tools.
+          # The launcher creates its own fresh cluster without systemctl or an existing database.
+          pg_bin=/usr/lib/postgresql/16/bin
+          for package in postgresql-16 postgresql-client-16; do
+            test "$(dpkg-query -W -f='${db:Status-Status}' "$package")" = installed
+          done
+          dpkg-query -W -f='${db:Status-Status} ${Package} ${Version}\n' \
+            postgresql-16 postgresql-client-16 | tee -a "$logs/runtime.txt"
+          for tool in initdb pg_ctl postgres psql; do
+            exe="$pg_bin/$tool"
+            test -x "$exe"
+            test ! -L "$exe"
+            test "$(stat -c %u "$exe")" -eq 0
+            dpkg-query -S "$exe" | tee -a "$logs/runtime.txt"
+            version="$("$exe" --version)"
+            printf '%s\n' "$version" | tee -a "$logs/runtime.txt"
+            [[ "$version" == *'(PostgreSQL) 16.'* ]]
+          done
+          go mod download 2>&1 | tee "$logs/modules.log"
+          export TMPDIR="$(mktemp -d "$RUNNER_TEMP/sahara-regional-lab-XXXXXXXX")"
+          args=()
+          case "$REGIONAL_CONTRACT" in
+            base) ;;
+            history) args+=(--history) ;;
+            review-authority) args+=(--review-authority) ;;
+            *) exit 1 ;;
+          esac
+          status=0
+          python3 -B scripts/test_regional_postgres.py --bin "$pg_bin" --diagnostics "${args[@]}" \
+            2>&1 | tee "$logs/contract.log" || status=$?
+          printf 'exit=%s\n' "$status" | tee "$logs/contract-status.txt"
+          (cd "$logs" && sha256sum runtime.txt modules.log contract.log contract-status.txt > SHA256SUMS)
+          exit "$status"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: regional-postgres-${{ matrix.contract }}
+          path: ${{ runner.temp }}/sahara-regional-postgres/
+          if-no-files-found: error
+
   console-tasks:
     runs-on: ubuntu-24.04
     strategy:
