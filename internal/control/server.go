@@ -52,6 +52,7 @@ type Server struct {
 	library          indicatorLibrary
 	learner          learningWorker
 	swarm            swarmManager
+	sceneBusy        atomic.Bool
 	regionalReview   *regional.ReviewAuthority
 	regionalActivity *regional.ActivityAuthority
 	Config           config.Config
@@ -375,6 +376,8 @@ func (value *Server) startBackground(ctx context.Context) func() {
 	}()
 	reviewDone := make(chan struct{})
 	go value.reviewLoop(ctx, reviewDone)
+	sceneDone := make(chan struct{})
+	go value.sceneLoop(ctx, sceneDone)
 	libraryDone := make(chan struct{})
 	go value.libraryLoop(ctx, libraryDone)
 	learningDone := make(chan struct{})
@@ -383,6 +386,7 @@ func (value *Server) startBackground(ctx context.Context) func() {
 		<-notificationsDone
 		<-maintenanceDone
 		<-reviewDone
+		<-sceneDone
 		<-libraryDone
 		<-learningDone
 	}
@@ -482,6 +486,9 @@ func (value *Server) buildHandler(proxies, requiredProxies api.TrustedProxies) {
 	mux.Handle("PUT /api/v1/enterprise/inventory", value.admin(http.HandlerFunc(value.enterpriseInventory)))
 	mux.Handle("GET /api/v1/swarm", value.admin(http.HandlerFunc(value.swarmStatus)))
 	mux.Handle(swarmAdviceRoute, value.admin(http.HandlerFunc(value.swarmAdvice)))
+	mux.Handle(sceneReadRoute, value.admin(http.HandlerFunc(value.scenes)))
+	mux.Handle(sceneWriteRoute, value.admin(http.HandlerFunc(value.scenes)))
+	mux.Handle(sceneGenerateRoute, value.admin(http.HandlerFunc(value.scenes)))
 	mux.Handle("PUT /api/v1/swarm", value.admin(http.HandlerFunc(value.publishSwarm)))
 	mux.Handle("GET /api/v1/site-topology", value.admin(http.HandlerFunc(value.siteTopology)))
 	mux.Handle("POST /api/v1/nodes", value.admin(http.HandlerFunc(value.createNode)))
@@ -542,7 +549,7 @@ func (value *Server) bounded(next *http.ServeMux) http.Handler {
 		if request.Method == http.MethodPost {
 			_, route := next.Handler(request)
 			switch route {
-			case manualReviewRoute, assistantReasonRoute, swarmAdviceRoute:
+			case manualReviewRoute, assistantReasonRoute, swarmAdviceRoute, sceneGenerateRoute:
 				// Keep the ordinary listener limits for all other routes. This
 				// also covers tenant listeners, after the host has been selected.
 				timeout = max(timeout, value.Config.ReviewCallTimeout()+10*time.Second)

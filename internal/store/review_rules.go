@@ -268,10 +268,13 @@ func (s *Store) reserveReview(ctx context.Context, slot, dailyCap, reviewLimit i
 		day := time.Now().UTC().Format(time.DateOnly)
 		manualRequestID := ""
 		planRequestID := ""
-		if reservation != nil && reservation.Function == "swarm_plan" {
+		if reservation != nil && (reservation.Function == "swarm_plan" || reservation.Function == "scene_generate") {
 			planRequestID, _ = ctx.Value(swarmPlanRequestKey{}).(string)
+			if reservation.Function == "scene_generate" {
+				planRequestID, _ = ctx.Value(sceneRequestKey{}).(string)
+			}
 			if slot != 0 || dailyCap != 0 || !validModelCallID(planRequestID) {
-				return errors.New("missing swarm planning request")
+				return errors.New("missing planning request")
 			}
 			var usedBefore bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audit WHERE action='model_call_reserved'
@@ -334,7 +337,7 @@ AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.call_id') END=?)`, 
 			var linked, slotLinked, current int
 			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(json_extract(detail,'$.review_slot')=? AND json_extract(detail,'$.rule_call_budget')>0),0)
 FROM audit WHERE action='model_call_reserved' AND json_valid(detail) AND json_extract(detail,'$.function') IN
-('review_rank','indicator_screen','pattern_screen','publisher_screen','assistant_plan','assistant_synthesize','swarm_plan') AND json_extract(detail,'$.budget_day')=?`, slot, day).Scan(&linked, &slotLinked); err != nil {
+('review_rank','indicator_screen','pattern_screen','publisher_screen','assistant_plan','assistant_synthesize','swarm_plan','scene_generate') AND json_extract(detail,'$.budget_day')=?`, slot, day).Scan(&linked, &slotLinked); err != nil {
 				return err
 			}
 			if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT calls FROM review_usage WHERE id=1 AND day=?),0)`, day).Scan(&current); err != nil {

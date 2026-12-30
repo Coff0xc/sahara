@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS audit (
  id INTEGER PRIMARY KEY, created REAL NOT NULL, action TEXT NOT NULL,
  detail TEXT NOT NULL, previous TEXT NOT NULL, hash TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS audit_scene ON audit(action,id) WHERE action IN ('scene_state','scene_generated');
 CREATE TABLE IF NOT EXISTS budget (
  day TEXT NOT NULL, session_id TEXT NOT NULL, calls INTEGER NOT NULL,
  PRIMARY KEY(day, session_id)

@@ -35,6 +35,7 @@ type choiceReceipt struct {
 	reason   string
 	reserved bool
 	callID   string
+	price    string
 }
 
 // validate is the final typed contract checker, not merely an HTTP success.
@@ -94,6 +95,7 @@ func managedChoice(ctx context.Context, endpoint string, cfg AdviceConfig, funct
 			detail["provider_status"] = exchange.status
 		}
 		if exchange.price != "" {
+			receipt.price = exchange.price
 			detail["price"], detail["price_source"] = exchange.price, "provider_usage"
 		}
 		settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
@@ -147,7 +149,7 @@ func managedChoice(ctx context.Context, endpoint string, cfg AdviceConfig, funct
 	// Preserve existing automated review settlement codes. Interactive
 	// callers can distinguish upstream refusal from a local quota.
 	if exchange.status != 0 && exchange.status != 200 && reason != "timeout" &&
-		(function == "assistant_plan" || function == "assistant_synthesize" || function == "swarm_plan") {
+		(function == "assistant_plan" || function == "assistant_synthesize" || function == "swarm_plan" || function == "scene_generate") {
 		reason = "provider_rejected"
 	}
 	receipt.usage, receipt.reason = usage, reason

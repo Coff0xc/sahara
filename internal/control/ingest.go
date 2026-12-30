@@ -351,7 +351,21 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 			ack["protocol_health_version"] = 1
 			ack["local_models_version"] = 1
 			ack["swarm_slots_version"] = 1
-			ack["swarm"] = value.swarm.exchangeCapacity(identity.ID, identity.Version, input.Swarm, input.SwarmSlots)
+			program := value.swarm.exchangeCapacity(identity.ID, identity.Version, input.Swarm, input.SwarmSlots)
+			// The authenticated assignment remains authoritative. No scene may
+			// publish a route, address an unassigned node or substitute a preview.
+			if len(program.Services) > 0 {
+				if scene, revision, err := value.distributedScene(request.Context()); err == nil {
+					update := swarm.SceneUpdate{Revision: revision, Unix: time.Now().Unix()}
+					if scene.Version != 0 {
+						update.Active = &scene
+					}
+					if update.Valid() {
+						program.Scene = &update
+					}
+				}
+			}
+			ack["swarm"] = program
 		}
 		if value.Config.PilotCounters {
 			ack["pilot_counters_version"] = 1

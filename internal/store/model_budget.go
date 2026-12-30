@@ -30,6 +30,14 @@ type reviewModelReservation struct {
 
 type swarmPlanRequestKey struct{}
 
+type sceneRequestKey struct{}
+
+// WithSceneRequest binds retries to a site-local authenticated principal.
+func WithSceneRequest(ctx context.Context, owner, id string) context.Context {
+	key := uuid.NewSHA1(uuid.NameSpaceOID, []byte("scene_generate\x00"+owner+"\x00"+id))
+	return context.WithValue(ctx, sceneRequestKey{}, key.String())
+}
+
 var ErrSwarmPlanDuplicate = errors.New("swarm planning request already reserved")
 
 // The management store scopes reservations to this site. Bind retries to
@@ -145,7 +153,7 @@ func validReviewUsage(state string, raw json.RawMessage) bool {
 
 func reviewModelFunction(function string) bool {
 	switch function {
-	case "review_rank", "indicator_screen", "pattern_screen", "publisher_screen", "assistant_plan", "assistant_synthesize", "swarm_plan":
+	case "review_rank", "indicator_screen", "pattern_screen", "publisher_screen", "assistant_plan", "assistant_synthesize", "swarm_plan", "scene_generate":
 		return true
 	default:
 		return false
