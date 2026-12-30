@@ -86,16 +86,15 @@ func TestRetentionBoundaryPreviewSynthetic(t *testing.T) {
 			if err := s.ensureInvestigations(ctx, tx); err != nil {
 				return err
 			}
-			for i, status := range []string{"missing", "review"} {
-				if err := s.Audit(ctx, tx, "workflow_investigation_recorded", map[string]any{"fixture": i}); err != nil {
-					return err
-				}
-				if _, err := tx.ExecContext(ctx, `INSERT INTO workflow_investigation_revisions
- VALUES ((SELECT max(id) FROM audit),'gone',1,?,'also-gone','node-01',?,'fixture',1)`, i+1, status); err != nil {
-					return err
-				}
+			revision := WorkflowInvestigationRevision{OriginEvent: "gone", Generation: 1, DestinationEvent: "also-gone", NodeID: "node-01"}
+			if err := s.appendInvestigation(ctx, tx, revision, "missing", "fixture", 1); err != nil {
+				return err
 			}
-			return nil
+			previous, err := s.verifiedInvestigationHead(ctx, tx, "gone", 1)
+			if err != nil {
+				return err
+			}
+			return s.appendInvestigation(ctx, tx, previous, "review", "fixture", 1)
 		}); err != nil {
 			t.Fatal(err)
 		}

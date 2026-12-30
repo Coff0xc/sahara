@@ -91,6 +91,10 @@ func (s *Server) swarmInvestigations(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
+		if errors.Is(err, store.ErrWorkflowInvestigationAuthority) {
+			api.Error(w, http.StatusConflict, "investigation_authority_conflict")
+			return
+		}
 		s.storageError(w, err)
 		return
 	}

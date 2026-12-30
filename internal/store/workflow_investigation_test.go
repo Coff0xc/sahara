@@ -277,3 +277,68 @@ func TestWorkflowInvestigationAtomicRetryAndTableLoss(t *testing.T) {
 		t.Fatal("allowed cleanup after losing recorded history")
 	}
 }
+
+func TestWorkflowInvestigationRejectsUnauthenticatedHistory(t *testing.T) {
+	for _, fault := range []string{"alter_receipt", "remove_predecessor", "remove_successor"} {
+		t.Run(fault, func(t *testing.T) {
+			f := investigationLab(t)
+			ctx := t.Context()
+			f.issue()
+			f.redeem(true)
+			original := f.history("destination_missing", "evidence_supplemented")
+			switch fault {
+			case "alter_receipt":
+				searchExec(t, f.Store, "UPDATE workflow_investigation_revisions SET reason='evidence_withdrawn' WHERE watermark=?", original[1].Watermark)
+			case "remove_predecessor":
+				searchExec(t, f.Store, "DELETE FROM workflow_investigation_revisions WHERE watermark=?", original[0].Watermark)
+			case "remove_successor":
+				searchExec(t, f.Store, "DELETE FROM workflow_investigation_revisions WHERE watermark=?", original[1].Watermark)
+			}
+			if ok, err := f.VerifyAudit(ctx); err != nil || !ok {
+				t.Fatal("fixture must preserve the signed audit chain", err)
+			}
+			if history, err := f.WorkflowInvestigation(ctx, f.h.Origin, 1, 0); !errors.Is(err, ErrWorkflowInvestigationAuthority) || history != nil {
+				t.Fatal("unauthenticated investigation history returned", history)
+			}
+			if page, err := f.WorkflowInvestigationPage(ctx, 0, 1); !errors.Is(err, ErrWorkflowInvestigationAuthority) || page != nil {
+				t.Fatal("unauthenticated investigation page returned", page)
+			}
+			if err := f.WithdrawWorkflowEvidence(ctx, f.h.Origin, 1, time.Unix(110, 0)); !errors.Is(err, ErrWorkflowInvestigationAuthority) {
+				t.Fatal("signed a correction to unverified history", err)
+			}
+			if ok, err := f.VerifyAudit(ctx); err != nil || !ok {
+				t.Fatal("refusal damaged the audit chain", err)
+			}
+		})
+	}
+}
+
+func TestWorkflowInvestigationRejectsIgnoredRevisionReceipt(t *testing.T) {
+	f := investigationLab(t)
+	ctx := t.Context()
+	f.issue()
+	before := f.history("destination_missing")
+	searchExec(t, f.Store, `CREATE TRIGGER ignore_revision BEFORE INSERT ON workflow_investigation_revisions
+ WHEN NEW.status='confirmed' BEGIN SELECT RAISE(IGNORE); END`)
+	err := f.Write(ctx, func(tx *sql.Tx) error {
+		ok, _, err := RedeemHandoff(ctx, tx, f.h.Proof, f.h.NodeID, f.h.Destination, f.h.Scope, f.receipt.ID, 104)
+		if err != nil || !ok {
+			return errors.New("fixture redemption failed")
+		}
+		return f.InsertEvent(ctx, tx, f.receipt, "hidden-fp", f.h.NodeID, "hidden-envelope", "")
+	})
+	if !errors.Is(err, ErrWorkflowInvestigationAuthority) {
+		t.Fatal("committed an audit receipt without its investigation", err)
+	}
+	var audits, events int
+	if err := f.DB.QueryRowContext(ctx, `SELECT count(*),(SELECT count(*) FROM events WHERE id=?)
+ FROM audit WHERE action='workflow_investigation_recorded'`, f.receipt.ID).Scan(&audits, &events); err != nil || audits != 1 || events != 0 {
+		t.Fatal("ignored revision did not roll back the transaction", audits, events, err)
+	}
+	if got := f.history("destination_missing"); !slices.Equal(got, before) {
+		t.Fatal("previous signed history changed")
+	}
+	searchExec(t, f.Store, "DROP TRIGGER ignore_revision")
+	f.redeem(true)
+	f.history("destination_missing", "evidence_supplemented")
+}

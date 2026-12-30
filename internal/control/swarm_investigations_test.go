@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,28 @@ func TestSwarmInvestigationHistory(t *testing.T) {
 	get("&origin="+origin+"&generation=2", 404)
 	f.server.Config.EnterpriseSite = "other/asia/unknown/local"
 	get("", 403)
+}
+
+func TestSwarmInvestigationRejectsUnauthenticatedReceipt(t *testing.T) {
+	f := newControlFixture(t)
+	session := replayFixture(t, f, "e", &model.TerminalCapture{ChannelID: strings.Repeat("a", 32), ChannelMode: "exec", Action: "command", CWD: "/srv", Stdin: "pwd", Stdout: "synthetic-private"})
+	origin := seedExpiredInvestigation(t, f, session)
+	path := "/api/v1/swarm?view=investigations"
+	before := f.request(t, "GET", path+"&origin="+origin+"&generation=1", f.admin, nil)
+	if before.Code != http.StatusOK {
+		t.Fatal("fixture investigation unavailable", before.Code)
+	}
+	if _, err := f.server.Store.DB.ExecContext(t.Context(), `UPDATE workflow_investigation_revisions SET reason='evidence_withdrawn'
+ WHERE origin_event=? AND revision=2`, origin); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"", "&origin=" + origin + "&generation=1"} {
+		result := f.request(t, "GET", path+query, f.admin, nil)
+		if result.Code != http.StatusConflict || result.Header().Get("Cache-Control") != "no-store" ||
+			!strings.Contains(result.Body.String(), "investigation_authority_conflict") || strings.Contains(result.Body.String(), origin) {
+			t.Fatal("invalid original evidence was exposed", result.Code, result.Body.String())
+		}
+	}
 }
 
 func seedExpiredInvestigation(t *testing.T, f *controlFixture, session string) string {

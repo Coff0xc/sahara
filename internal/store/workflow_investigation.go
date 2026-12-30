@@ -92,6 +92,13 @@ func (s *Store) investigations(ctx context.Context, filter string, args ...any) 
 		if exists, err := hasInvestigations(ctx, tx); err != nil || !exists {
 			return err
 		}
+		valid, err := s.VerifyAuditTransaction(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !valid {
+			return ErrWorkflowInvestigationAuthority
+		}
 		rows, err := tx.QueryContext(ctx, "SELECT "+investigationColumns+" FROM workflow_investigation_revisions "+filter, args...)
 		if err != nil {
 			return err
@@ -104,7 +111,25 @@ func (s *Store) investigations(ctx context.Context, filter string, args ...any) 
 			}
 			out = append(out, r)
 		}
-		return rows.Err()
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return err
+		}
+		type group struct {
+			origin     string
+			generation int
+		}
+		verified := make(map[group]bool)
+		for _, revision := range out {
+			key := group{revision.OriginEvent, revision.Generation}
+			if verified[key] {
+				continue
+			}
+			if _, err := s.verifiedInvestigationHead(ctx, tx, key.origin, key.generation); err != nil {
+				return err
+			}
+			verified[key] = true
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -112,13 +137,22 @@ func (s *Store) investigations(ctx context.Context, filter string, args ...any) 
 	return out, nil
 }
 
-func investigationHead(ctx context.Context, tx *sql.Tx, origin string, generation int) (WorkflowInvestigationRevision, error) {
-	var r WorkflowInvestigationRevision
-	err := r.scan(tx.QueryRowContext(ctx, "SELECT "+investigationColumns+" FROM workflow_investigation_revisions WHERE origin_event=? AND generation=? ORDER BY revision DESC LIMIT 1", origin, generation))
-	return r, err
-}
-
 func (s *Store) appendInvestigation(ctx context.Context, tx *sql.Tx, r WorkflowInvestigationRevision, status, reason string, at float64) error {
+	if r.Watermark != 0 {
+		head, err := s.verifiedInvestigationHead(ctx, tx, r.OriginEvent, r.Generation)
+		if err != nil {
+			return err
+		}
+		// Reconciliation may fill the previously missing destination from a
+		// verified receipt. No other predecessor state may change implicitly.
+		original := r
+		original.DestinationEvent = head.DestinationEvent
+		if original != head || r.DestinationEvent != head.DestinationEvent && (head.Status != "missing" || status != "confirmed" || reason != "evidence_supplemented") {
+			return ErrWorkflowInvestigationAuthority
+		}
+	} else if r.Revision != 0 {
+		return ErrWorkflowInvestigationAuthority
+	}
 	if r.Status == "review" || r.Status == status && r.Reason == reason {
 		return nil
 	}
@@ -137,8 +171,34 @@ func (s *Store) appendInvestigation(ctx context.Context, tx *sql.Tx, r WorkflowI
 	}); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO workflow_investigation_revisions ("+investigationColumns+") VALUES ((SELECT max(id) FROM audit),?,?,?,?,?,?,?,?)",
-		r.OriginEvent, r.Generation, r.Revision, r.DestinationEvent, r.NodeID, r.Status, r.Reason, r.RecordedAt)
+	var watermark int64
+	if err := tx.QueryRowContext(ctx, "SELECT max(id) FROM audit").Scan(&watermark); err != nil {
+		return err
+	}
+	if watermark <= r.Watermark {
+		return ErrWorkflowInvestigationAuthority
+	}
+	result, err := tx.ExecContext(ctx, "INSERT INTO workflow_investigation_revisions ("+investigationColumns+") VALUES (?,?,?,?,?,?,?,?,?)",
+		watermark, r.OriginEvent, r.Generation, r.Revision, r.DestinationEvent, r.NodeID, r.Status, r.Reason, r.RecordedAt)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return ErrWorkflowInvestigationAuthority
+	}
+	var stored WorkflowInvestigationRevision
+	if err := stored.scan(tx.QueryRowContext(ctx, "SELECT "+investigationColumns+" FROM workflow_investigation_revisions WHERE watermark=?", watermark)); err != nil {
+		return err
+	}
+	r.Watermark = watermark
+	if stored != r {
+		return ErrWorkflowInvestigationAuthority
+	}
+	_, err = s.verifyInvestigationReceipt(ctx, tx, stored)
 	return err
 }
 
@@ -159,7 +219,7 @@ func (s *Store) InsertHandoffTx(ctx context.Context, tx *sql.Tx, h Handoff, now 
 	if err := tx.QueryRowContext(ctx, "SELECT version FROM nodes WHERE id=?", h.NodeID).Scan(&generation); err != nil {
 		return err
 	}
-	_, err = investigationHead(ctx, tx, h.Origin, generation)
+	_, err = s.verifiedInvestigationHead(ctx, tx, h.Origin, generation)
 	if errors.Is(err, sql.ErrNoRows) {
 		r := WorkflowInvestigationRevision{OriginEvent: h.Origin, NodeID: h.NodeID, Generation: generation}
 		return s.appendInvestigation(ctx, tx, r, "missing", "destination_missing", now)
@@ -178,7 +238,7 @@ func (s *Store) WithdrawWorkflowEvidence(ctx context.Context, origin string, gen
 		} else if !exists {
 			return sql.ErrNoRows
 		}
-		r, err := investigationHead(ctx, tx, origin, generation)
+		r, err := s.verifiedInvestigationHead(ctx, tx, origin, generation)
 		if err != nil {
 			return err
 		}
@@ -211,7 +271,7 @@ func (s *Store) RecordWorkflowReceipt(ctx context.Context, origin, destination, 
 		if err := s.ensureInvestigations(ctx, tx); err != nil {
 			return err
 		}
-		r, err := investigationHead(ctx, tx, origin, generation)
+		r, err := s.verifiedInvestigationHead(ctx, tx, origin, generation)
 		if err == nil {
 			if r.NodeID != node || r.DestinationEvent != destination {
 				return sql.ErrNoRows

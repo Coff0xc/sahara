@@ -268,11 +268,9 @@ func TestOnlineRetentionInvestigationReconciliationBoundaries(t *testing.T) {
 				return err
 			}
 			for i := 1; i <= 3; i++ {
-				if err := s.Audit(ctx, tx, "workflow_investigation_recorded", map[string]any{"fixture": i}); err != nil {
-					return err
-				}
-				if _, err := tx.Exec(`INSERT INTO workflow_investigation_revisions
- VALUES ((SELECT max(id) FROM audit),?,1,1,'','missing-node','missing','destination_missing',1)`, fmt.Sprintf("missing-origin-%d", i)); err != nil {
+				// Use the same signed revision writer as a retained workflow.
+				revision := WorkflowInvestigationRevision{OriginEvent: fmt.Sprintf("missing-origin-%d", i), Generation: 1, NodeID: "missing-node"}
+				if err := s.appendInvestigation(ctx, tx, revision, "missing", "destination_missing", 1); err != nil {
 					return err
 				}
 			}
