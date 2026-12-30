@@ -105,6 +105,11 @@ func (s *Server) distributedScene(ctx context.Context) (bizsim.Scene, int, error
 	if err != nil || st.Active == nil {
 		return bizsim.Scene{}, st.DistributionRevision, err
 	}
+	// A site policy excludes scene management. Withdraw any pre-policy
+	// activation using a newer watermark so probes cannot ignore the stop.
+	if s.Config.EnterprisePolicyFile != "" {
+		return bizsim.Scene{}, st.Revision + 1, nil
+	}
 	return *st.Active, st.DistributionRevision, nil
 }
 

@@ -117,8 +117,16 @@ func TestManagedSceneRefresh(t *testing.T) {
 		}
 	}
 	tick(active.NextRefreshAt - 1)
+	// Simulate reopening this site with a policy that excludes scenes.
+	f.server.Config.EnterprisePolicyFile = "policy-enabled"
+	tick(active.NextRefreshAt)
+	withdrawn, revision, err := f.server.distributedScene(t.Context())
+	if err != nil || withdrawn.Version != 0 || revision <= active.DistributionRevision {
+		t.Fatal("site policy did not withdraw the existing scene")
+	}
+	f.server.Config.EnterprisePolicyFile = ""
 	if calls.Load() != 1 {
-		t.Fatal("read or early refresh charged")
+		t.Fatal("read, early refresh or policy-excluded refresh charged")
 	}
 	tick(active.NextRefreshAt)
 	failed := sceneGET(t, f)

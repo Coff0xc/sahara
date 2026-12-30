@@ -89,6 +89,11 @@ func (s *Server) generateScene(ctx context.Context, revision int, requestID stri
 }
 
 func (s *Server) refreshScene(ctx context.Context, now time.Time) error {
+	// A schedule created before enterprise policy adoption does not
+	// authorize future spending under that policy.
+	if s.Config.EnterprisePolicyFile != "" {
+		return nil
+	}
 	st, err := s.readSceneState(ctx)
 	if err != nil || st.Active == nil || st.NextRefreshAt == 0 || st.NextRefreshAt > now.Unix() {
 		return err
