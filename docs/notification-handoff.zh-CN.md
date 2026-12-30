@@ -89,6 +89,16 @@ timestamp + "." + handoff_key + "." + challenge + "." + request_body
 
 `sahara_notification_handoff_total{channel,outcome}` 与连接器 `outcomes.handoff_*` 按尝试计数，分为 `accepted`、`retry`、`rejected`、`unconfirmed`、`correction_accepted` 和 `correction_unconfirmed`。计数不能直接用作独立事件数量或工单完成率。
 
+## 人工核对接收后的签名状态记录
+
+独立中心的管理员可通过 `GET /api/v1/deliveries/{id}/handoff-status` 核对外部状态，并通过同路径 `POST` 导入获授权接收方签发的状态记录。`id` 为现有原始工单或 SOAR 投递编号。没有已签接收后状态时，返回 `reported_state: unknown`。原交接签收仍只表示接收。此入口只记录接收方已签声明，不向接收端发起调用、执行处置、创建或关闭外部工单，也不变更本地投递状态。
+
+接收方用当前获准通道的 Ed25519 签收密钥签发 `sahara.handoff.status.v1`。提交包含 `receipt` 对象及标准 Base64 `signature` 字符串。`receipt` 的全部字段为 `schema`、`channel`、`handoff_key`、`request_sha256`、`accepted_receipt_sha256`、`external_reference`、`revision`、`previous_sha256`、`reported_state`、`observed_at`。签名输入是 UTF-8 字节 `sahara.handoff.status.v1`、一个 LF 和按键排序的紧凑 JSON `receipt`。两个摘要必须对应已持久确认的原交接请求与签收，首条 `revision=1` 且 `previous_sha256` 为空，后续使用上一条返回的 `receipt_sha256`。`external_reference` 是接收方创建的稳定不含个人信息的编号，最多 128 个 ASCII 字母、数字、点、下划线、冒号或连字符；不得随同一交接改变。`observed_at` 为不早于接收签收且不晚于当前时刻的 Unix 整秒。
+
+工单的首个状态为 `opened`，后续允许 `in_progress`、`completed`、`failed` 或按有效前序关闭为 `closed`。SOAR 的首个状态为 `awaiting_approval`，后续按明确的签名记录进入 `approved`、`denied` 或 `failed`，取得批准后才接受 `completed`，终结状态可追加 `closed`。跳跃前序、错误版本或绑定、变更编号、回退、失效接收方配置均拒绝导入；完全相同的当前签收重投幂等。每次导入须核对当前签名独立连接器审批及配置版本。已撤销或更改通道配置后的历史签收仍可经管理员核对，`current_profile:false` 显示其历史属性。
+
+签名原文、签名和稳定外部编号密封保存在本站经过认证的历史审计链中，仅此已授权状态读取入口显示外部编号。一般审计记录提供状态、版本和独立摘要，不能由这些字段推断执行效果。真实厂商的状态签发适配器、轮询同步和现场人员核对仍须另经授权联调。
+
 ## 本机验收
 
 ```sh

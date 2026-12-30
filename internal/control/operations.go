@@ -26,10 +26,41 @@ func (value *Server) operationsRoutes(mux *http.ServeMux) {
 	mux.Handle("PUT /api/v1/connectors/{id}", value.admin(http.HandlerFunc(value.saveConnector)))
 	mux.Handle("POST /api/v1/connectors/{id}/revoke", value.admin(http.HandlerFunc(value.connectorRevoke)))
 	mux.Handle("GET /api/v1/deliveries", value.admin(http.HandlerFunc(value.deliveries)))
+	mux.Handle("GET /api/v1/deliveries/{id}/handoff-status", value.admin(http.HandlerFunc(value.handoffStatus)))
+	mux.Handle("POST /api/v1/deliveries/{id}/handoff-status", value.admin(http.HandlerFunc(value.handoffStatus)))
 	mux.Handle("POST /api/v1/deliveries/{id}/{action}", value.admin(http.HandlerFunc(value.deliveryAction)))
 	mux.Handle("GET /api/v1/approvals", value.approver(http.HandlerFunc(value.approvals)))
 	mux.Handle("POST /api/v1/approvals/connectors/{id}/{action}", value.approver(http.HandlerFunc(value.connectorApprove)))
 	mux.Handle("POST /api/v1/approvals/deliveries/{id}/{action}", value.approver(http.HandlerFunc(value.deliveryApprove)))
+}
+
+func (value *Server) handoffStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	id := r.PathValue("id")
+	if id == "" || len(id) > 200 || strings.ContainsAny(id, "\x00\r\n") || r.URL.RawQuery != "" {
+		api.Error(w, 422, "validation_failed")
+		return
+	}
+	var status notify.HandoffStatusView
+	var err error
+	if r.Method == http.MethodPost {
+		var input notify.HandoffStatusInput
+		if !api.DecodeJSON(w, r, &input, 4096) {
+			return
+		}
+		status, err = value.Notifications.RecordHandoffStatus(r.Context(), id, input)
+	} else {
+		status, err = value.Notifications.HandoffStatus(r.Context(), id)
+	}
+	if errors.Is(err, notify.ErrHandoffStatusReceipt) {
+		api.Error(w, 422, "validation_failed")
+		return
+	}
+	if err != nil {
+		value.operationsError(w, err)
+		return
+	}
+	api.JSON(w, 200, status)
 }
 func (value *Server) approver(next http.Handler) http.Handler {
 	named := value.namedOperator(next)

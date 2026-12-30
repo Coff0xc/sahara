@@ -66,7 +66,8 @@ func administratorRoute(pattern string) bool {
 		"POST /api/v1/scenario-workflow-preview", "PUT /api/v1/scenarios/{scenario_id}/nodes/{node_id}/deployment",
 		"POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/revoke", "POST /api/v1/scenarios/{scenario_id}/nodes/{node_id}/cleanup",
 		"GET /api/v1/connectors", "PUT /api/v1/connectors/{id}", "POST /api/v1/connectors/preview",
-		"POST /api/v1/connectors/{id}/revoke", "GET /api/v1/deliveries", "POST /api/v1/deliveries/{id}/{action}":
+		"POST /api/v1/connectors/{id}/revoke", "GET /api/v1/deliveries", "POST /api/v1/deliveries/{id}/{action}",
+		"GET /api/v1/deliveries/{id}/handoff-status", "POST /api/v1/deliveries/{id}/handoff-status":
 		return true
 	}
 	return false
