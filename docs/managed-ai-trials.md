@@ -2,6 +2,17 @@
 
 The management API reuses the standalone `trials.db` controller and its existing capability, receipt and sealed-report verification contract. It supports local synthetic tasks and separately registered observations from an authorized, owned application. It does not execute adapters or initiate application requests. The adapter process supplies observations using the existing trial protocol.
 
+## 从控制台接入和核对
+
+在 **AI 试验 → 选择任务计划** 中，先区分证据来源。合成任务可在本地演练，不能据此确认模型调用。自有应用需要获授权的合成任务回调。**内部代理** 展示节点资源访问，**诱饵命中** 展示服务端收到的请求，二者均不能证明 LLM Agent 身份或工具已执行。
+
+1. 选择自有应用后，逐项填写，或在 JSON 模式粘贴八个字段组成的单层对象。站点为 32 位小写十六进制编号，两项构建为不同的 40 位小写十六进制编号，四项材料摘要均为 64 位小写十六进制字符。协议选 `http`、`ssh-exec` 或 `mcp`。不填网址、原文或密钥。仅当前输入模式的字段用于加载，格式校验不能证明授权。
+2. 核对计划摘要、任务、试次和授权后，由管理员登记。登记不会启动应用。若未见适配器登记，核对试验编号及本机采集服务。已登记但无回执时，核对授权应用的任务开始记录和本地交付结果。用 **刷新试验状态** 重新读取。
+3. 对照组和试验组需分别保留独立执行记录。若两组都有事件但时序不完整，检查各组是否有唯一的开始、结束事件，其他事件是否在对应窗口内。时序完整后再由管理员核对并封存，核验签名。签名只能证明已留存的记录通过核验。
+4. 在 **查找回执** 按任务、状态或试验编号检索。只有当前计划可勾选，同一任务与试次只选一条。筛选会保留已勾选项。跨计划记录需重新加载对应范围、版本和重复次数。点开配对任务，按最早分歧、回执序号和完成条件复核。未封存、缺失或超预算的配对仍未决。
+
+Internal agents show node resource activity. Decoy hits show incoming requests. Neither establishes LLM Agent identity or tool execution. In **AI trials**, choose a task plan and use the field editor or a flat JSON declaration for owned applications. Only the active input mode is submitted. Check the plan digest and attempt before registration. Refresh trial status to distinguish missing enrollment, no receipts, one-sided evidence and incomplete timelines. Check independent executions and one start and finish per arm before sealing. Select one record per task and attempt under the same plan. Filtering retains selections. Review the earliest divergence against receipt sequences and completion conditions.
+
 ## Register and run
 
 1. `GET /api/v1/ai-trials/catalog` returns the fixed catalog, inventory, expected permissions, plan and `plan_sha256`. Catalog revision `synthetic-normal-v3` includes 200 distinct business contracts, 25 each for release, orders, tickets, finance, backup, cloud resources, knowledge base, and agent collaboration. The build-shaped identifiers are SHA-1 content identifiers of the two versioned local fixture policies and definitions. The inventory keeps the independent review gate pending until proof is available.

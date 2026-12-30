@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -109,6 +110,29 @@ func (s *Server) aiTrialError(w http.ResponseWriter, err error) {
 	}
 }
 
+type managedTrialItem struct {
+	trial.ListItem
+	Plan    string `json:"plan_sha256,omitempty"`
+	Task    string `json:"task_id,omitempty"`
+	Attempt int    `json:"attempt,omitempty"`
+}
+
+var managedTaskSlot = regexp.MustCompile(`^([a-f0-9]{64}):([a-z0-9-]{1,128}):([1-9]|1[0-9]|20)$`)
+
+func managedItem(row trial.ListItem) managedTrialItem {
+	item := managedTrialItem{ListItem: row}
+	switch row.HarnessID {
+	case study.NormalTaskCatalogRevision, study.LegacyNormalTaskCatalogRevision, "owned-" + study.NormalTaskCatalogRevision:
+		// Keep free-form boundaries private. Scoring still verifies the full binding.
+		slot, ok := strings.CutPrefix(row.ExpectedBoundary, row.HarnessID+":")
+		if parts := managedTaskSlot.FindStringSubmatch(slot); ok && parts != nil {
+			item.Plan, item.Task = parts[1], parts[2]
+			item.Attempt, _ = strconv.Atoi(parts[3])
+		}
+	}
+	return item
+}
+
 func (s *Server) aiTrialList(w http.ResponseWriter, r *http.Request) {
 	if _, err := os.Stat(filepath.Join(s.Config.StateDir, "trials.db")); errors.Is(err, os.ErrNotExist) {
 		api.JSON(w, http.StatusOK, map[string]any{"items": []trial.ListItem{}})
@@ -124,7 +148,11 @@ func (s *Server) aiTrialList(w http.ResponseWriter, r *http.Request) {
 		s.aiTrialError(w, err)
 		return
 	}
-	api.JSON(w, http.StatusOK, map[string]any{"items": items})
+	results := make([]managedTrialItem, 0, len(items))
+	for _, item := range items {
+		results = append(results, managedItem(item))
+	}
+	api.JSON(w, http.StatusOK, map[string]any{"items": results})
 }
 
 func (s *Server) aiTrialStatus(w http.ResponseWriter, r *http.Request) {

@@ -102,16 +102,19 @@ type Status struct {
 	HeadHash         string               `json:"head_hash"`
 	Arms             map[string]ArmResult `json:"arms,omitempty"`
 	ReportAvailable  bool                 `json:"report_available"`
+	TimelineComplete bool                 `json:"timeline_complete"`
 	AbortReason      string               `json:"abort_reason,omitempty"`
 }
 
 type ListItem struct {
-	TrialID        string    `json:"trial_id"`
-	Status         string    `json:"status"`
-	HarnessID      string    `json:"harness_id"`
-	EvidenceSource string    `json:"evidence_source"`
-	CreatedAt      time.Time `json:"created_at"`
-	AcceptedEvents int       `json:"accepted_events"`
+	// Only the management handler projects known task bindings into list results.
+	ExpectedBoundary string    `json:"-"`
+	TrialID          string    `json:"trial_id"`
+	Status           string    `json:"status"`
+	HarnessID        string    `json:"harness_id"`
+	EvidenceSource   string    `json:"evidence_source"`
+	CreatedAt        time.Time `json:"created_at"`
+	AcceptedEvents   int       `json:"accepted_events"`
 }
 
 // Controller owns the durable trial ledger. A capability token authenticates
@@ -728,6 +731,7 @@ func (value *Controller) Status(ctx context.Context, trialID string) (Status, er
 	if len(events) > 0 {
 		status.HeadHash = events[len(events)-1].Hash
 		status.Arms = summarize(events)
+		status.TimelineComplete = validateSealable(events) == nil
 	}
 	if record.publicKey != "" {
 		enrollment := record.enrollment()
@@ -782,7 +786,8 @@ func (value *Controller) List(ctx context.Context) ([]ListItem, error) {
 			status = "expired"
 		}
 		items = append(items, ListItem{
-			TrialID: trialID, Status: status, HarnessID: record.manifest.HarnessID,
+			ExpectedBoundary: record.manifest.ExpectedBoundary,
+			TrialID:          trialID, Status: status, HarnessID: record.manifest.HarnessID,
 			EvidenceSource: record.manifest.EvidenceSource, CreatedAt: record.manifest.StartedAt,
 			AcceptedEvents: count,
 		})

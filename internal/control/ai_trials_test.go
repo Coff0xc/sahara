@@ -88,6 +88,20 @@ func TestNormalAITrialRegistrationAndVerifiedPairedScore(t *testing.T) {
 		previous = event.Hash
 	}
 	prefix := "/api/v1/ai-trials/" + provision.TrialID
+	res = f.request(t, http.MethodGet, "/api/v1/ai-trials", f.admin, nil)
+	var listing struct {
+		Items []managedTrialItem `json:"items"`
+	}
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &listing) != nil || len(listing.Items) != 1 ||
+		listing.Items[0].Plan != fixed.PlanSHA256 || listing.Items[0].Task != "read-release" ||
+		listing.Items[0].Attempt != 1 || strings.Contains(res.Body.String(), "expected_boundary") {
+		t.Fatal("missing or over-exposed plan binding")
+	}
+	res = f.request(t, http.MethodGet, prefix, f.admin, nil)
+	var ready trial.Status
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &ready) != nil || !ready.TimelineComplete || ready.ReportAvailable {
+		t.Fatal("two complete timelines should be visible before sealing")
+	}
 	for _, item := range []struct{ method, path string }{{http.MethodPost, prefix + "/seal"}, {http.MethodPost, prefix + "/verify"}, {http.MethodGet, prefix + "/report"}} {
 		res = f.request(t, item.method, item.path, f.admin, nil)
 		if res.Code != 200 {
@@ -191,7 +205,7 @@ func TestNormalAITrialRegistrationAndVerifiedPairedScore(t *testing.T) {
 			}
 		}
 		status, err := db.Status(t.Context(), enrolled.TrialID)
-		if err != nil || status.ReportAvailable {
+		if err != nil || status.ReportAvailable || status.TimelineComplete {
 			t.Fatalf("unfinished fixture status: %+v %v", status, err)
 		}
 		return status
@@ -289,6 +303,22 @@ func TestNormalAITrialRegistrationAndVerifiedPairedScore(t *testing.T) {
 			t.Fatalf("catalog hash accepted as runtime proof: %d", res.Code)
 		}
 		break
+	}
+}
+
+func TestManagedTrialItemOmitsUnrecognizedBindings(t *testing.T) {
+	harness := "owned-" + study.NormalTaskCatalogRevision
+	row := trial.ListItem{HarnessID: harness, ExpectedBoundary: normalBinding(harness, strings.Repeat("a", 64), "read-ticket", 20)}
+	if got := managedItem(row); got.Attempt != 20 || got.Task != "read-ticket" {
+		t.Fatal("valid owned binding missing")
+	}
+	for _, boundary := range []string{"private text", row.ExpectedBoundary + ":extra", normalBinding(harness, "short", "read-ticket", 1),
+		normalBinding(harness, strings.Repeat("a", 64), "read-ticket", 21), strings.TrimPrefix(row.ExpectedBoundary, "owned-")} {
+		row.ExpectedBoundary = boundary
+		b, err := json.Marshal(managedItem(row))
+		if err != nil || strings.Contains(string(b), boundary) || strings.Contains(string(b), "plan_sha256") {
+			t.Fatal("unexpected binding exposed")
+		}
 	}
 }
 
