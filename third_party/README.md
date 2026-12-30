@@ -15,6 +15,10 @@ Notices are copied from the versioned Go module cache. The inventory includes li
 | github.com/google/pprof | v0.0.0-20261016150608-1facf8f91b50 | [LICENSE](github.com_google_pprof@v0.0.0-20261016150608-1facf8f91b50/LICENSE) |
 | github.com/google/uuid | v1.6.0 | [LICENSE](github.com_google_uuid@v1.6.0/LICENSE) |
 | github.com/hashicorp/golang-lru/v2 | v2.0.7 | [LICENSE](github.com_hashicorp_golang-lru_v2@v2.0.7/LICENSE) |
+| github.com/jackc/pgpassfile | v1.0.0 | [LICENSE](github.com_jackc_pgpassfile@v1.0.0/LICENSE) |
+| github.com/jackc/pgservicefile | v0.0.0-20240606120523-5a60cdf6a761 | [LICENSE](github.com_jackc_pgservicefile@v0.0.0-20240606120523-5a60cdf6a761/LICENSE) |
+| github.com/jackc/pgx/v5 | v5.14.1 | [LICENSE](github.com_jackc_pgx_v5@v5.14.1/LICENSE) |
+| github.com/jackc/puddle/v2 | v2.2.4 | [LICENSE](github.com_jackc_puddle_v2@v2.2.4/LICENSE) |
 | github.com/mattn/go-isatty | v0.0.24 | [LICENSE](github.com_mattn_go-isatty@v0.0.24/LICENSE) |
 | github.com/ncruces/go-strftime | v1.1.0 | [LICENSE](github.com_ncruces_go-strftime@v1.1.0/LICENSE) |
 | github.com/oschwald/maxminddb-golang/v2 | v2.10.1 | [LICENSE](github.com_oschwald_maxminddb-golang_v2@v2.10.1/LICENSE) |
@@ -23,7 +27,7 @@ Notices are copied from the versioned Go module cache. The inventory includes li
 | golang.org/x/mod | v0.42.0 | [LICENSE](golang.org_x_mod@v0.42.0/LICENSE), [PATENTS](golang.org_x_mod@v0.42.0/PATENTS) |
 | golang.org/x/net | v0.65.0 | [LICENSE](golang.org_x_net@v0.65.0/LICENSE), [PATENTS](golang.org_x_net@v0.65.0/PATENTS) |
 | golang.org/x/oauth2 | v0.38.0 | [LICENSE](golang.org_x_oauth2@v0.38.0/LICENSE) |
-| golang.org/x/sync | v0.24.0 | [LICENSE](golang.org_x_sync@v0.24.0/LICENSE), [PATENTS](golang.org_x_sync@v0.24.0/PATENTS) |
+| golang.org/x/sync | v0.25.0 | [LICENSE](golang.org_x_sync@v0.25.0/LICENSE), [PATENTS](golang.org_x_sync@v0.25.0/PATENTS) |
 | golang.org/x/sys | v0.51.0 | [LICENSE](golang.org_x_sys@v0.51.0/LICENSE), [PATENTS](golang.org_x_sys@v0.51.0/PATENTS) |
 | golang.org/x/term | v0.49.0 | [LICENSE](golang.org_x_term@v0.49.0/LICENSE), [PATENTS](golang.org_x_term@v0.49.0/PATENTS) |
 | golang.org/x/text | v0.45.0 | [LICENSE](golang.org_x_text@v0.45.0/LICENSE), [PATENTS](golang.org_x_text@v0.45.0/PATENTS) |
