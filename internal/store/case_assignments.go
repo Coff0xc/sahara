@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS investigation_case_assignments (
  updated_ms INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS case_assignments_owner ON investigation_case_assignments(owner,status);
+CREATE INDEX IF NOT EXISTS case_queue_created ON investigation_cases(created_ms DESC,id);
+CREATE INDEX IF NOT EXISTS case_queue_modified ON investigation_case_assignments(updated_ms DESC,case_id);
 CREATE TABLE IF NOT EXISTS investigation_case_assignment_history (
  case_id TEXT NOT NULL REFERENCES investigation_case_assignments(case_id),
  version INTEGER NOT NULL CHECK(version>=1),
@@ -49,10 +51,11 @@ type AssignmentInput struct {
 	Expected  *int   `json:"expected_version"`
 	Action    string `json:"action"`
 	Assignee  string `json:"assignee,omitempty"`
+	Watermark string `json:"watermark,omitempty"`
 }
 
 func (in AssignmentInput) Valid() bool {
-	if !casework.ValidID(in.Operation) || in.Expected == nil || *in.Expected < 0 || *in.Expected > MaxCaseAssignments {
+	if !casework.ValidID(in.Operation) || in.Expected == nil || *in.Expected < 0 || *in.Expected > MaxCaseAssignments || !validQueueMark(in.Watermark) {
 		return false
 	}
 	switch in.Action {
@@ -88,11 +91,14 @@ type CaseQueueItem struct {
 }
 
 type CaseQueuePage struct {
-	Items  []CaseQueueItem `json:"items"`
-	Owners []string        `json:"owners"`
-	Total  int             `json:"total"`
-	Offset int             `json:"offset"`
-	Limit  int             `json:"limit"`
+	Items      []CaseQueueItem `json:"items"`
+	Owners     []string        `json:"owners"`
+	Total      int             `json:"total"`
+	Offset     int             `json:"offset"`
+	Limit      int             `json:"limit"`
+	Watermark  string          `json:"watermark"`
+	NextCursor string          `json:"next_cursor,omitempty"`
+	PrevCursor string          `json:"prev_cursor,omitempty"`
 }
 
 type QueueFilter struct {
@@ -100,10 +106,13 @@ type QueueFilter struct {
 	Reference, Anchor string
 	Unassigned        bool
 	Offset, Limit     int
+	Cursor, Watermark string
+	Site, Scope       string
 }
 
 func (f QueueFilter) valid() bool {
 	return (f.Status == "" || f.Status == "open" || f.Status == "closed") &&
+		validQueueMark(f.Watermark) && (f.Cursor == "" || f.Offset == 0 && len(f.Cursor) <= 320) &&
 		(f.Anchor == "" || f.Anchor == "retained" || f.Anchor == "missing") &&
 		(f.Reference == "" || queueReference.MatchString(f.Reference)) &&
 		(f.Owner == "" || !f.Unassigned && (f.Owner == LegacyCaseOwner || caseOperatorID.MatchString(f.Owner))) &&
@@ -118,6 +127,9 @@ func (s *Store) CaseQueue(ctx context.Context, f QueueFilter) (CaseQueuePage, er
 		return page, ErrAssignmentInput
 	}
 	err := s.Read(ctx, func(tx *sql.Tx) error {
+		if err := s.queueItems(ctx, tx, f, &page); err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT owner FROM investigation_case_assignments WHERE owner<>'' ORDER BY owner LIMIT 513`)
 		if err != nil {
 			return err
@@ -132,47 +144,6 @@ func (s *Store) CaseQueue(ctx context.Context, f QueueFilter) (CaseQueuePage, er
 		}
 		if err := rows.Close(); err != nil {
 			return err
-		}
-		if err := rows.Err(); err != nil {
-			return err
-		}
-
-		query := ` FROM investigation_cases c LEFT JOIN investigation_case_assignments a ON a.case_id=c.id WHERE 1=1`
-		var args []any
-		if f.Reference != "" {
-			query += " AND (instr(c.id,?)>0 OR instr(c.anchor_event,?)>0 OR instr(c.anchor_session,?)>0)"
-			args = append(args, f.Reference, f.Reference, f.Reference)
-		}
-		if f.Anchor != "" {
-			query += " AND EXISTS(SELECT 1 FROM events WHERE id=c.anchor_event)=?"
-			args = append(args, f.Anchor == "retained")
-		}
-		if f.Status != "" {
-			query += " AND COALESCE(a.status,'open')=?"
-			args = append(args, f.Status)
-		}
-		if f.Unassigned || f.Owner != "" {
-			query += " AND COALESCE(a.owner,'')=?"
-			args = append(args, f.Owner)
-		}
-		if err := tx.QueryRowContext(ctx, "SELECT count(*)"+query, args...).Scan(&page.Total); err != nil {
-			return err
-		}
-		const columns = `SELECT c.id,c.anchor_event,c.anchor_session,c.revision,
-            EXISTS(SELECT 1 FROM events WHERE id=c.anchor_event),
-            COALESCE(a.owner,''),COALESCE(a.status,'open'),COALESCE(a.version,0),COALESCE(a.updated_ms,c.created_ms) AS modified`
-		rows, err = tx.QueryContext(ctx, columns+query+" ORDER BY modified DESC,c.id LIMIT ? OFFSET ?", append(args, f.Limit, f.Offset)...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var item CaseQueueItem
-			if err := rows.Scan(&item.CaseID, &item.Event, &item.Session, &item.CaseRevision, &item.Retained,
-				&item.Owner, &item.Status, &item.Version, &item.Updated); err != nil {
-				return err
-			}
-			page.Items = append(page.Items, item)
 		}
 		return rows.Err()
 	})
@@ -276,6 +247,17 @@ func (s *Store) changeAssignment(ctx context.Context, id string, in AssignmentIn
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		// Committed retries above return the original receipt even though
+		// the operation itself has advanced the queue watermark.
+		if in.Watermark != "" {
+			mark, err := s.queueWatermark(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if mark != in.Watermark {
+				return ErrQueueChanged
+			}
 		}
 		state, err := assignmentState(ctx, tx, id)
 		if err != nil {

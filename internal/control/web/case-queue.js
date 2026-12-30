@@ -1,6 +1,7 @@
 "use strict";
 
-const queueDefaults = {offset:0, limit:12, owner:"", status:"", reference:"", anchor:"", focus:""};
+const queueStart = {offset:0, cursor:"", watermark:"", focus:""};
+const queueDefaults = {...queueStart, limit:12, owner:"", status:"", reference:"", anchor:""};
 const caseQueue = {...queueDefaults, generation:0, pending:null, busy:false};
 const queueActionLabels = {claim: "领取", assign: "转派", release: "释放", close: "结案", reopen: "重开"};
 for (const [action, label] of Object.entries(queueActionLabels)) labels["case_assignment_" + action] = "案件" + label;
@@ -83,7 +84,12 @@ async function loadCaseQueue() {
   const root = $("case-queue-content");
   root.classList.add("panel");
   root.replaceChildren(node("p", "正在读取案件队列…"));
-  const query = new URLSearchParams({offset:caseQueue.offset,limit:caseQueue.limit});
+  const query = new URLSearchParams({limit:caseQueue.limit});
+  if (caseQueue.cursor) query.set("cursor",caseQueue.cursor);
+  else {
+    if (caseQueue.offset) query.set("offset",caseQueue.offset);
+    if (caseQueue.watermark) query.set("watermark",caseQueue.watermark);
+  }
   if (caseQueue.reference) query.set("reference",caseQueue.reference);
   if (caseQueue.anchor) query.set("anchor",caseQueue.anchor);
   if (caseQueue.status) query.set("status", caseQueue.status);
@@ -92,15 +98,28 @@ async function loadCaseQueue() {
   try {
     const page = await json("/api/v1/case-queue?" + query);
     if (!queueActive(generation, token)) return;
-    if (page.offset && !page.items.length) {
-      caseQueue.offset = Math.max(0, Math.ceil(page.total / page.limit) - 1) * page.limit;
-      return loadCaseQueue();
+    if (page.offset !== caseQueue.offset || (caseQueue.watermark && page.watermark !== caseQueue.watermark) ||
+        (page.offset && !page.items.length)) {
+      return queueChanged();
     }
+    caseQueue.watermark = page.watermark;
     renderCaseQueue(root, page);
   } catch (error) {
     if (!queueActive(generation, token)) return;
+    if (error.status === 409) return queueChanged();
     root.replaceChildren(node("p", error.message), actionButton("重试", loadCaseQueue),actionButton("重置",resetCaseQueue));
   }
+}
+
+function queueChanged(){
+  caseQueue.generation++;
+  Object.assign(caseQueue,queueStart,{pending:null,busy:false});
+  const root=$("case-queue-content");
+  root.inert=false;
+  const notice=node("p",consoleText("案件队列已变化，请保留当前筛选刷新并从第一页重新核对。",
+    "The case queue changed. Refresh from page one with the current filters."));
+  notice.setAttribute("role","alert");
+  root.replaceChildren(notice,actionButton(consoleText("刷新队列","Refresh queue"),loadCaseQueue));
 }
 
 function resetCaseQueue(){
@@ -109,6 +128,9 @@ function resetCaseQueue(){
 }
 
 function renderCaseQueue(root, page) {
+  const generation=caseQueue.generation, token=state.token;
+  const current=()=>queueActive(generation,token) && !caseQueue.busy && !dirty;
+  let dirty=false;
   const filters = node("form", undefined, "operations-actions queue-filters");
   const reference=node("input");
   reference.type="search";
@@ -139,8 +161,8 @@ function renderCaseQueue(root, page) {
   });
   filters.addEventListener("submit", event => {
     event.preventDefault();
-    caseQueue.offset = 0;
-    caseQueue.focus="";
+    if(!queueActive(generation,token) || caseQueue.busy)return;
+    Object.assign(caseQueue,queueStart);
     caseQueue.reference=reference.value.trim();
     caseQueue.anchor=$("queue-anchor").value;
     caseQueue.limit=Number($("queue-limit").value);
@@ -171,6 +193,7 @@ function renderCaseQueue(root, page) {
     const history = node("div");
     history.hidden = true;
     const open = async includeCase => {
+      if(!current())return;
       const token = state.token;
       caseQueue.focus=item.case_id;
       await openTab("workflow", {workflowSession: item.anchor_session});
@@ -184,6 +207,7 @@ function renderCaseQueue(root, page) {
     actions.append(actionButton("查看案件", () => open(true)), actionButton("调查时间线", () => open(false)));
     if(item.anchor_retained && operatorTabAllowed("event-search")){
       const trace=actionButton(consoleText("核对锚点","Trace anchor"),()=>{
+        if(!current())return;
         caseQueue.focus=item.case_id;
         return openTab("event-search",{eventID:item.anchor_event});
       });
@@ -191,13 +215,14 @@ function renderCaseQueue(root, page) {
       actions.append(trace);
     }
     const toggle = actionButton("变更历史", async () => {
+      if(!current())return;
       history.hidden = !history.hidden;
       toggle.setAttribute("aria-expanded", String(!history.hidden));
       if (!history.hidden) await queueHistory(history, item, 0);
     });
     toggle.setAttribute("aria-expanded", "false");
     actions.append(toggle);
-    const change = (action, assignee = "") => changeCaseAssignment(item, action, assignee);
+    const change = (action, assignee = "") => current() && changeCaseAssignment(item, action, assignee);
     if (active) {
       actions.append(item.owner ? actionButton("释放", () => change("release")) : actionButton("领取", () => change("claim")));
       const options = page.analysts.filter(id => id !== item.owner);
@@ -231,11 +256,26 @@ function renderCaseQueue(root, page) {
     card.append(actions, history);
     list.append(card);
   }
-  root.append(queuePager(page, page.total, offset => {
+  const pager=queuePager(page, page.total, offset => {
+    if(!current())return;
+    // Only an arbitrary page jump needs a numbered position. Keep the
+    // watermark on jumps and when returning from an investigation.
+    caseQueue.cursor = (offset === page.offset + page.limit ? page.next_cursor :
+      offset === page.offset - page.limit ? page.prev_cursor : "") || "";
     caseQueue.offset = offset;
     root.scrollIntoView({block:"start"});
     return loadCaseQueue();
-  },true));
+  },true);
+  root.append(pager);
+  // Partial or invalid input must not leave actionable old results visible.
+  filters.addEventListener("input",()=>{
+    if(!current())return;
+    dirty=true;
+    list.inert=pager.inert=true;
+    list.replaceChildren();
+    pager.remove();
+    summary.replaceChildren(node("p",consoleText("筛选条件已修改，请检索。","Filters changed. Run the search.")));
+  });
   if(caseQueue.focus) {
     const card=Array.from(list.children).find(el=>el.dataset.caseId===caseQueue.focus);
     card?.querySelector("button")?.focus({preventScroll:true});
@@ -252,7 +292,7 @@ async function queueHistory(root, item, offset) {
     if (!queueActive(generation, token)) return;
     root.replaceChildren();
     if (page.current.version !== item.version) {
-      root.append(node("p", "案件已被更新，请刷新队列。"), actionButton("刷新队列", loadCaseQueue));
+      if(root.isConnected)queueChanged();
       return;
     }
     if (!page.items.length) root.append(node("p", "暂无变更。"));
@@ -272,7 +312,8 @@ async function changeCaseAssignment(item, action, assignee) {
   const generation = caseQueue.generation, token = state.token;
   const fingerprint = [item.case_id, item.version, action, assignee].join("/");
   if (caseQueue.pending?.fingerprint !== fingerprint) {
-    const request = {operation_id: crypto.randomUUID(), action, expected_version: item.version, assignee};
+    const request = {operation_id: crypto.randomUUID(), action, expected_version: item.version, assignee,
+      watermark:caseQueue.watermark};
     caseQueue.pending = {fingerprint, request};
   }
   const root = $("case-queue-content");
@@ -286,9 +327,10 @@ async function changeCaseAssignment(item, action, assignee) {
     notify("案件已" + queueActionLabels[action] + (assignee ? "给 " + assignee : "") + "。");
   } catch (error) {
     if (!queueActive(generation, token)) return;
-    if (error.status === 409 || error.status === 422) {
+    if (error.status === 409) return queueChanged();
+    if (error.status === 422) {
       caseQueue.pending = null;
-      notify(error.status === 409 ? "分派版本已变化，请核对最新队列再操作。" : "接收账号不可用，请重新选择有效的调查员。", true);
+      notify("接收账号不可用，请重新选择有效的调查员。", true);
     } else {
       notify(error.message + " 若回执未确认，可重试相同操作。", true);
       return;
@@ -299,5 +341,6 @@ async function changeCaseAssignment(item, action, assignee) {
       caseQueue.busy = false;
     }
   }
+  Object.assign(caseQueue,queueStart);
   await loadCaseQueue();
 }

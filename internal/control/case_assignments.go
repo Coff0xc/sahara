@@ -35,7 +35,7 @@ func queueQuery(r *http.Request, history bool) (store.QueueFilter, error) {
 		}
 		switch name {
 		case "offset", "limit":
-		case "owner", "status", "scope", "reference", "anchor":
+		case "owner", "status", "scope", "reference", "anchor", "cursor", "watermark":
 			if history {
 				return filter, store.ErrAssignmentInput
 			}
@@ -43,6 +43,10 @@ func queueQuery(r *http.Request, history bool) (store.QueueFilter, error) {
 			return filter, store.ErrAssignmentInput
 		}
 	}
+	if q.Has("cursor") && q.Has("offset") {
+		return filter, store.ErrAssignmentInput
+	}
+	filter.Cursor, filter.Watermark, filter.Scope = q.Get("cursor"), q.Get("watermark"), q.Get("scope")
 	if filter.Offset, err = queryInt(q.Get("offset"), 0, 0, 10000); err != nil {
 		return filter, store.ErrAssignmentInput
 	}
@@ -71,6 +75,8 @@ func queueQuery(r *http.Request, history bool) (store.QueueFilter, error) {
 
 func (s *Server) assignmentError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, store.ErrQueueChanged):
+		api.Error(w, http.StatusConflict, "case_queue_changed")
 	case errors.Is(err, store.ErrAssignmentInput):
 		api.Error(w, 422, "validation_failed")
 	case errors.Is(err, store.ErrAssignmentActor):
@@ -107,6 +113,7 @@ func (s *Server) caseQueue(w http.ResponseWriter, r *http.Request) {
 		s.assignmentError(w, err)
 		return
 	}
+	filter.Site = s.Config.EnterpriseSite
 	page, err := s.Store.CaseQueue(r.Context(), filter)
 	if err != nil {
 		s.assignmentError(w, err)
