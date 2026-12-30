@@ -517,6 +517,13 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 	if err != nil || !ok {
 		return err
 	}
+	head, err := s.managementStore().ReviewHead(ctx)
+	if err != nil {
+		return err
+	}
+	if head < st.Cursor {
+		return errReviewVersion
+	}
 	samples, err := s.managementStore().ReviewSamples(ctx, st.Cursor)
 	if err != nil {
 		return err
@@ -527,13 +534,17 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 		step                 int
 		reason               string
 	}
-	var selected []sample
+	var selected, unknown []sample
 	end := st.Cursor
 	for _, r := range samples {
 		item := sample{sequence: r.Sequence, id: r.ID, session: r.Session, step: r.Step}
 		raw, node, sensor := r.Raw, r.Node, r.Sensor
 		end = item.sequence
 		if item.id == "" {
+			if r.Kind == "interaction" {
+				item.id, item.reason = r.SourceID, store.ReviewObservationUnavailable
+				unknown = append(unknown, item)
+			}
 			continue
 		}
 		if !reviewNodeMatches(st.Config.Scope.Node, node, sensor) {
@@ -547,6 +558,11 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 		if item.trigger != "" {
 			selected = append(selected, item)
 		}
+	}
+	// An empty or final retained page can still have a higher historical
+	// stream watermark. No unidentified position is assumed eligible.
+	if len(samples) < store.ReviewSampleLimit && head > end {
+		end = head
 	}
 	if end == st.Cursor {
 		return nil
@@ -603,6 +619,8 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 		}
 		result, err := s.reviewSession(ctx, item.session, item.step, st.Feed, st.Config.Assist, st.Config.Task, st.Slot, st.Config.DailyCap)
 		if errors.Is(err, errReviewMissing) {
+			item.reason = store.ReviewEvidenceUnavailable
+			skipped = append(skipped, item)
 			continue
 		}
 		if err != nil {
@@ -615,6 +633,22 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 		}
 	}
 	batch := store.ReviewBatch{Slot: st.Slot, Version: st.Version, Cursor: st.Cursor, End: end, Scope: st.Config.Scope}
+	last := st.Cursor
+	for _, item := range samples {
+		if item.Sequence > end {
+			break
+		}
+		if item.Sequence <= last {
+			return errReviewVersion
+		}
+		if item.Sequence > last+1 {
+			batch.Gaps = append(batch.Gaps, store.ReviewStreamGap{First: last + 1, Last: item.Sequence - 1})
+		}
+		last = item.Sequence
+	}
+	if end > last {
+		batch.Gaps = append(batch.Gaps, store.ReviewStreamGap{First: last + 1, Last: end})
+	}
 	for _, run := range completed {
 		raw, err := json.Marshal(run)
 		if err != nil {
@@ -624,6 +658,11 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 	}
 	for _, item := range skipped {
 		batch.Skipped = append(batch.Skipped, store.ReviewOmission{Sequence: item.sequence, Event: item.id, Reason: item.reason})
+	}
+	for _, item := range unknown {
+		if item.sequence <= end {
+			batch.Skipped = append(batch.Skipped, store.ReviewOmission{Sequence: item.sequence, Event: item.id, Reason: item.reason})
+		}
 	}
 	return s.managementStore().CommitReviewBatch(ctx, batch)
 }

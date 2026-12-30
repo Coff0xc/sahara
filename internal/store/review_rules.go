@@ -381,15 +381,24 @@ type ReviewSample struct {
 	ID, Session       string
 	Step              int
 	Raw, Node, Sensor string
+	Kind, SourceID    string
+}
+
+const ReviewSampleLimit = 256
+
+func (s *Store) ReviewHead(ctx context.Context) (int64, error) {
+	var head int64
+	err := s.DB.QueryRowContext(ctx, `SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='siem_offsets'),0)`).Scan(&head)
+	return head, err
 }
 
 func (s *Store) ReviewSamples(ctx context.Context, cursor int64) ([]ReviewSample, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT o.sequence,coalesce(v.id,''),coalesce(v.session_id,''),coalesce(v.seq,0),
- coalesce(v.signals,'[]'),coalesce(e.node_id,''),coalesce(s.sensor_id,'')
- FROM (SELECT sequence,kind,source_id FROM siem_offsets WHERE sequence>? ORDER BY sequence LIMIT 256) o
+ coalesce(v.signals,'[]'),coalesce(e.node_id,''),coalesce(s.sensor_id,''),o.kind,o.source_id
+ FROM (SELECT sequence,kind,source_id FROM siem_offsets WHERE sequence>? ORDER BY sequence LIMIT ?) o
  LEFT JOIN events v ON o.kind='interaction' AND v.id=o.source_id
  LEFT JOIN event_evidence e ON e.event_id=v.id
- LEFT JOIN sessions s ON s.id=v.session_id ORDER BY o.sequence`, cursor)
+ LEFT JOIN sessions s ON s.id=v.session_id ORDER BY o.sequence`, cursor, ReviewSampleLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -398,7 +407,7 @@ func (s *Store) ReviewSamples(ctx context.Context, cursor int64) ([]ReviewSample
 	var samples []ReviewSample
 	for rows.Next() {
 		var r ReviewSample
-		if err = rows.Scan(&r.Sequence, &r.ID, &r.Session, &r.Step, &r.Raw, &r.Node, &r.Sensor); err != nil {
+		if err = rows.Scan(&r.Sequence, &r.ID, &r.Session, &r.Step, &r.Raw, &r.Node, &r.Sensor, &r.Kind, &r.SourceID); err != nil {
 			return nil, err
 		}
 		samples = append(samples, r)
@@ -421,11 +430,25 @@ type ReviewBatch struct {
 	Scope         ReviewScope
 	Completed     []ReviewCompletion
 	Skipped       []ReviewOmission
+	Gaps          []ReviewStreamGap
 }
 
 func (s *Store) CommitReviewBatch(ctx context.Context, b ReviewBatch) error {
 	if b.End <= b.Cursor {
 		return ErrReviewVersion
+	}
+	seen := map[int64]bool{}
+	for _, run := range b.Completed {
+		if run.Sequence <= b.Cursor || run.Sequence > b.End || seen[run.Sequence] {
+			return ErrReviewVersion
+		}
+		seen[run.Sequence] = true
+	}
+	for _, item := range b.Skipped {
+		if item.Sequence <= b.Cursor || item.Sequence > b.End || seen[item.Sequence] {
+			return ErrReviewVersion
+		}
+		seen[item.Sequence] = true
 	}
 	return s.Write(ctx, func(tx *sql.Tx) error {
 		ok, err := reviewScopeCurrent(ctx, tx, b.Scope)
@@ -433,6 +456,13 @@ func (s *Store) CommitReviewBatch(ctx context.Context, b ReviewBatch) error {
 			return err
 		}
 		if !ok {
+			return ErrReviewVersion
+		}
+		var head int64
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='siem_offsets'),0)`).Scan(&head); err != nil {
+			return err
+		}
+		if b.End > head {
 			return ErrReviewVersion
 		}
 		res, err := tx.ExecContext(ctx, `UPDATE review_rules SET cursor=? WHERE id=? AND version=? AND cursor=?`, b.End, b.Slot, b.Version, b.Cursor)
@@ -446,9 +476,12 @@ func (s *Store) CommitReviewBatch(ctx context.Context, b ReviewBatch) error {
 		if n != 1 {
 			return ErrReviewVersion
 		}
+		if err := s.recordReviewStreamGaps(ctx, tx, b); err != nil {
+			return err
+		}
 		auditVerified := false
 		for _, run := range b.Completed {
-			if !json.Valid(run.Raw) || run.Sequence <= b.Cursor || run.Sequence > b.End {
+			if !json.Valid(run.Raw) {
 				return errors.New("invalid review result")
 			}
 			res, err := tx.ExecContext(ctx, `INSERT INTO review_runs(slot,seq,session,trigger,event,version,created,record)
@@ -464,13 +497,28 @@ func (s *Store) CommitReviewBatch(ctx context.Context, b ReviewBatch) error {
 				if err := s.recordReviewRunEvidence(ctx, tx, b, run, &auditVerified); err != nil {
 					return err
 				}
+			} else if err := s.recordReviewTaskUnavailable(ctx, tx, b, run.Sequence, run.Event, "event_removed_before_commit", "selected", ""); err != nil {
+				return err
 			}
 		}
 		for _, item := range b.Skipped {
-			if item.Sequence <= b.Cursor || item.Sequence > b.End {
-				return errors.New("invalid review skip")
+			res, err := tx.ExecContext(ctx, `INSERT INTO review_skips SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM events WHERE id=?)`, b.Slot, item.Sequence, item.Event, b.Version, item.Reason, item.Event)
+			if err != nil {
+				return err
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO review_skips SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM events WHERE id=?)`, b.Slot, item.Sequence, item.Event, b.Version, item.Reason, item.Event); err != nil {
+			inserted, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			switch {
+			case item.Reason == ReviewEvidenceUnavailable:
+				err = s.recordReviewTaskUnavailable(ctx, tx, b, item.Sequence, item.Event, item.Reason, "selected", "")
+			case item.Reason == ReviewObservationUnavailable:
+				err = s.recordReviewTaskUnavailable(ctx, tx, b, item.Sequence, item.Event, item.Reason, "unknown", "")
+			case inserted == 0:
+				err = s.recordReviewTaskUnavailable(ctx, tx, b, item.Sequence, item.Event, "event_removed_before_skip", "selected", item.Reason)
+			}
+			if err != nil {
 				return err
 			}
 		}

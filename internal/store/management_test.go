@@ -130,7 +130,24 @@ func TestManagementRollbackAndCursor(t *testing.T) {
 	if err := s.DB.QueryRow("SELECT detail FROM audit WHERE action='review_rule_updated'").Scan(&detail); err != nil || detail != `{"config":{"cooldown":60,"enabled":false,"task":"z"},"feed_replaced":false,"slot":1,"version":1}` {
 		t.Fatal(detail, err)
 	}
-	batch := ReviewBatch{Slot: 1, Version: 1, End: 1, Completed: []ReviewCompletion{{Sequence: 1, Raw: []byte("{")}}}
+	if err := s.CommitReviewBatch(ctx, ReviewBatch{Slot: 1, Version: 1, End: 1}); !errors.Is(err, ErrReviewVersion) {
+		t.Fatal("cursor moved beyond the actual empty stream", err)
+	}
+	// A normal retained synthetic observation creates its real stream offset
+	// via the production SQLite trigger, so the successful watermark is
+	// independently grounded in an existing event.
+	exec(`INSERT INTO sessions(id,sensor_id,session_key,peer_ref,transport,first_seen,last_seen,steps,state,score,classification,signals,cwd,canary,targets)
+ VALUES('2e51a1e0-3b3d-4ae2-a62a-19073517bb30','fixture-http','fixture','private','http',1,1,1,'observed',0,'unknown','[]','','','[]');
+ INSERT INTO events(id,session_id,seq,created,target,method,signals,state,score,response)
+ VALUES('3d795848-0dc2-402e-a0cc-9ccca4ac467e','2e51a1e0-3b3d-4ae2-a62a-19073517bb30',1,1,'status','GET','[]','observed',0,'{}')`)
+	head, err := s.ReviewHead(ctx)
+	if err != nil || head != 1 {
+		t.Fatal("invalid actual stream watermark", head, err)
+	}
+	if err := s.CommitReviewBatch(ctx, ReviewBatch{Slot: 1, Version: 1, End: head, Gaps: []ReviewStreamGap{{First: head, Last: head}}}); !errors.Is(err, ErrReviewVersion) {
+		t.Fatal("signed gap could conceal actual retained offset", err)
+	}
+	batch := ReviewBatch{Slot: 1, Version: 1, End: head, Completed: []ReviewCompletion{{Sequence: head, Raw: []byte("{")}}}
 	if err := s.CommitReviewBatch(ctx, batch); err == nil {
 		t.Fatal("malformed row committed")
 	}

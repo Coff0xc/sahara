@@ -345,6 +345,11 @@ const automationDesk=(()=>{
     if(eligible.length>=2)panel.append(btn(t("配对复核 · ","Paired review · ")+eligible.length,()=>compareTasks(eligible)));
     else panel.append(node("small",t("同一规则至少需两份有效模型排序才能配对。","Paired review requires two valid model rankings from this slot.")));
     for(const x of stats.skips||[])panel.append(node("p","#"+x.sequence+" · v"+x.version+" · "+(x.reason==="cooldown"?t("同会话冷却","Session cooldown"):x.reason.replace("merged",t("合并至","Merged into")))+" · "+x.event,"mono"));
+    for(const x of stats.unavailable||[]){
+      const reasons={review_evidence_unavailable:t("研判证据已不可用","Review evidence unavailable"),observation_unavailable:t("原观察不可用，资格未知","Observation unavailable, eligibility unknown"),event_removed_before_commit:t("提交前原事件已移除","Source event removed before commit"),event_removed_before_skip:t("跳过时原事件已移除","Source event removed before skip")};
+      const detail=x.kind==="stream_gap"?"#"+x.first_sequence+"–"+x.last_sequence+" · "+t("流位置不可用，任务资格未知","Stream positions unavailable, eligibility unknown"):"#"+x.sequence+" · "+(reasons[x.reason]||x.reason)+" · "+x.event;
+      panel.append(node("p",detail+" · v"+x.version+" · "+t("签名审计 ","Signed audit ")+"#"+x.audit_id,"mono"));
+    }
   }
   function confirmSave(){
     if(!$("auto-cap").reportValidity())return;

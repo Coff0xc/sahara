@@ -13,6 +13,7 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/llm"
+	"github.com/Coff0xc/sahara/internal/store"
 )
 
 func (s *Server) initReviews(ctx context.Context) error {
@@ -50,11 +51,12 @@ type reviewVote struct {
 	Seconds  int      `json:"seconds"`
 }
 type reviewStats struct {
-	Checks   []advisoryDecision   `json:"advisory_checks"`
-	Pending  int64                `json:"pending"`
-	Backlog  reviewBacklogRange   `json:"backlog"`
-	Skips    []reviewSkip         `json:"skips"`
-	Feedback map[int64]reviewVote `json:"feedback"`
+	Checks      []advisoryDecision              `json:"advisory_checks"`
+	Pending     int64                           `json:"pending"`
+	Backlog     reviewBacklogRange              `json:"backlog"`
+	Unavailable []store.ReviewUnavailableRecord `json:"unavailable"`
+	Skips       []reviewSkip                    `json:"skips"`
+	Feedback    map[int64]reviewVote            `json:"feedback"`
 }
 
 type reviewBacklogRange struct {
@@ -81,6 +83,10 @@ func (s *Server) reviewStats(ctx context.Context, st reviewState) (reviewStats, 
 		return out, err
 	}
 	out.Backlog, out.Pending = backlog, backlog.Retained
+	out.Unavailable, err = s.Store.ReviewUnavailable(ctx, st.Slot)
+	if err != nil {
+		return out, err
+	}
 	rows, err := db.QueryContext(ctx, `SELECT seq,event,version,reason FROM review_skips WHERE slot=? ORDER BY seq DESC LIMIT 30`, st.Slot)
 	if err != nil {
 		return out, err
