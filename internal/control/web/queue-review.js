@@ -26,6 +26,7 @@ const queueReview = (() => {
     wecom_receipt_unknown: "企业微信回执不明", handoff_unconfirmed: "交接签收未确认",
     handoff_retry: "交接需重试", handoff_rejected: "接收端明确拒绝交接",
     transport: "连接异常", response_read: "未能读完回执", unexpected_receipt: "回执格式异常",
+    lease_elapsed_before_send: "投递前租约到期", interrupted_before_send: "投递前中断", lease_check_failed: "投递租约核查失败",
     key_unavailable: "连接器凭据不可用", payload_invalid: "通知摘要异常", attempts_exhausted:"已达到尝试上限"
   };
   let generation = 0, request = 0, selected = "notifications", deliveries, health;
@@ -346,6 +347,7 @@ const queueReview = (() => {
     const identity = facts(source + " " + ref(item.connector_id), "版本 " + item.connector_version + " · 尝试 " + num(item.attempts) + " 次");
     const original = item.retraction_of ? "更正通知" : "事件 " + ref(item.event_id);
     const info = facts(original + (item.event_count > 1 ? " · 聚合 " + num(item.event_count) + " 条" : ""), "更新 " + stamp(item.updated));
+    appendDeliveryLease(info,item);
     const button = actionButton(role() === "approver" ? "定位审批申请" : "定位投递记录", () => locate(item, data));
     row.append(identity,info,facts(issue(item),advice(item),"qr-reason"),button);
     if (item.status === "retraction_failed") {

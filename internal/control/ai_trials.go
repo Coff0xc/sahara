@@ -415,11 +415,8 @@ func ownedCallbacks(payload trialreport.Payload, plan string, envelope study.Ben
 }
 
 func (s *Server) modelAudit(w http.ResponseWriter, r *http.Request) {
-	usage, err := s.Store.CenterUsage(r.Context(), time.Now())
-	if err != nil {
-		s.storageError(w, err)
-		return
-	}
+	w.Header().Set("Cache-Control", "no-store")
+	var err error
 	before := int64(0)
 	if v := r.URL.Query().Get("before"); v != "" {
 		before, err = strconv.ParseInt(v, 10, 64)
@@ -428,12 +425,13 @@ func (s *Server) modelAudit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	records, err := s.Store.AuditPage(r.Context(), store.AuditQuery{Action: "model_call", Limit: 100, Before: before})
+	records, err := s.Store.AuditPage(r.Context(), store.AuditQuery{Action: "model_call", Limit: 100, Before: before, ReconcileModelCalls: true})
 	if err != nil {
 		s.storageError(w, err)
 		return
 	}
-	api.JSON(w, http.StatusOK, map[string]any{"counters": s.Broker.Counters(), "daily_call_budget": s.Config.LLMDailyCalls, "session_call_budget": s.Config.LLMSessionCalls, "calls_today": usage.CallsToday, "records": records.Items, "audit_valid": records.Valid, "next_before": records.NextBefore, "capacity": 2})
+	api.JSON(w, http.StatusOK, map[string]any{"counters": s.Broker.Counters(), "daily_call_budget": s.Config.LLMDailyCalls, "session_call_budget": s.Config.LLMSessionCalls, "calls_today": records.ModelBudget.CallsToday, "budget_day": records.ModelBudget.Day, "records": records.Items, "audit_valid": records.Valid, "next_before": records.NextBefore, "capacity": 2, "model_call_reconciliation": records.ModelCalls, "reconciliation_head_id": records.HeadID,
+		"review_daily_call_budget": reviewLimit, "review_calls_today": records.ModelBudget.ReviewCallsToday, "review_budget_consistent": records.ModelBudget.ReviewBudgetConsistent, "review_rule_budgets": records.ModelBudget.ReviewRuleBudgets, "review_capacity": 1})
 }
 
 func (s *Server) aiTrialReport(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "plan_sha256": "e869cc95d81cd1cb559fb251481c6ae361ae53aa307a7383a5ccd40867df6437",
+  "revision": 1,
+  "session": "77777777777777777777777777777777",
+  "record_sha256": "aea7ada57b456d7c0a80390bfaae0b4f2f50c038487e29ae4823665ebdd1d2e9",
+  "coverage": "complete",
+  "elapsed_ms": 2300,
+  "action_count": 2,
+  "exit": "complete",
+  "actions": [
+    {"sequence": 1, "at_ms": 1200, "stage": "inspect", "stage_revision": 1, "action": "inspect-format", "artifact": {"id": "metadata", "sha256": "cdbb188821c0925bcdcf8918ca854a7b172aac61371bb4bdb4fd76106ba9078b"}},
+    {"sequence": 2, "at_ms": 2200, "stage": "integrity", "stage_revision": 2, "action": "confirm-receipt", "artifact": {"id": "receipt", "sha256": "d8742264f7031ac9a9ede443cc60bbb07193074a880f8d0392977d0c5c0fe106"}}
+  ]
+}

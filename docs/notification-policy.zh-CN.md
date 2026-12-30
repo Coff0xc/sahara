@@ -66,9 +66,21 @@ sahara notification-preview --sample | sahara notification-preview
 
 `outcomes` 是每个连接器跨版本累计的筛选、合并、容量等计数。`sahara_notification_suppressed_total` 按固定原因划分未选类别、低于门槛、静默和配置异常。`sahara_notification_aggregated_total` 统计合并掉的额外事件数。多条分组首次领取时单独写入 `notification_group_frozen` 审计，保留版本、投递 ID、总数及合并数。提交和审批审计含目的地指纹和策略字段，不包含完整地址、响应正文和密钥。
 
+### 投递领取、实际回执及恢复
+
+领取事务在取得 SQLite 写入权之后读取本机时钟，登记当前连接器版本、30 秒租约及实际分钟配额，并写入签名 `notification_claimed` 回执后才允许发送。`lease_sha256` 可关联后续审计，原工作者令牌不对 API 或界面公开。时钟回退时保留已登记的较新分钟配额。通知发送前读取当前状态、连接器版本及领取令牌，已明确过期或失去权限的领取不会发起外送，请求上下文还受剩余租约时间限制。
+
+连接器修改、审批和撤回在独立的实际写入事务中校验版本与权限，不等待该进程已有的网络请求完成。策略静默时间在取得写入权后再次校验。已交给网络的消息可能仍由接收端处理，既有撤回和后续接收方核查规则保持有效。
+
+已明确尚未启动发送且领取令牌仍属当前行时，`notification_claim_released` 回执说明原因，释放此次尝试预约并安排再次领取。已扣减的限频名额保守保留。进程异常退出而无此回执时，不能确认是否已发送，仍适用各渠道原有的幂等重试或人工复核机制。`Retry-After` 从实际收到响应后的观察时间计算，上限一小时。
+
+接收结果与原投递状态在同一写事务内结算，并用 `notification_attempt` 审计关联领取摘要、连接器版本、观察时间和是否进入发送路径。所有渠道在调用方取消后可使用独立的两秒结算预算保存已取得的结果。已被取消、撤回或其他工作者接管的旧领取，其实际已取得的结果记录为 `notification_attempt_superseded`，含当前行状态与观察到的结果，签名交接还保留已验证的回执摘要。这种观察不会覆盖现行投递状态，也不会重复计入成功交付、失败或重试。网络发送和数据库事务之间仍存在接收方已处理但回执未持久化的可能，因此签名接收端仍须按原幂等键去重，非幂等渠道仍需独立核查后审批重放。
+
+`GET /api/v1/deliveries` 和运营工作台在 `sending` 行显示 `lease` 中读取时的有效、过期或无法核实状态、可核对的截止时间及摘要。租约行表示本地领取记录；对方是否接收以及工作者是否仍运行须结合持久回执独立核查。
+
 ```sh
 go test ./internal/notify
 go test ./internal/store ./internal/control ./internal/app -run 'Test(Notification|Connector|Delivery)'
 ```
 
-设置 `SAHARA_UI_PYTHON` 指向安装 Playwright 的 Python，`SAHARA_UI_CHROMIUM` 指向本机 Chrome，可启用 `TestNotificationPolicyBrowser`。测试在临时站点使用合成数据，生产传输拒绝回环地址，只有测试专用传输连接本机 TLS 接收端。未向第三方平台投递，未验证真实网络连通性或投递服务等级。
+设置 `SAHARA_UI_PYTHON` 指向安装 Playwright 的 Python，`SAHARA_UI_CHROMIUM` 指向本机 Chrome，可启用 `TestNotificationPolicyBrowser` 和 `TestNotificationLeaseBrowser`。测试在临时站点使用合成数据，生产传输拒绝回环地址，只有测试专用传输连接本机 TLS 接收端。未向第三方平台投递，未验证真实网络连通性或投递服务等级。

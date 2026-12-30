@@ -13,9 +13,13 @@ sahara advise --input approved.json \
   --model operator-model --timeout 5s
 ```
 
-The first command returns the input order, which the operator supplies as the deterministic fallback. The second makes at most one request to an explicitly configured loopback-only OpenAI-compatible endpoint. The endpoint receives only the purpose, fixed kinds and states, and local array indexes. Identifiers remain in the local result. Use a local inference server under operator control, with its own quotas across invocations. The CLI requests at most 256 completion tokens and limits response data to 16 KiB. When present, reported provider token counts are included as reported. A missing usage object remains unknown. The result includes the policy revision, model alias, elapsed milliseconds and fallback reason.
+The first command returns the input order, which the operator supplies as the deterministic fallback. The second makes at most one request to an explicitly configured loopback-only OpenAI-compatible endpoint. The endpoint receives only the purpose, fixed kinds and states, and local array indexes. Identifiers remain in the local result. Use a local inference server under operator control, with its own quotas across invocations. The CLI requests at most 256 completion tokens and limits response data to 16 KiB. The `usage_state` records whether usage was requested, observed and complete. The `usage` object is present when both component counts are reported; `partial_usage` preserves only the individually reported counts, including explicit zero. Contradictory or negative counts, ambiguous response fields, unfinished structured responses and tool calls cause a deterministic fallback. A total is never inferred from incomplete provider data. The result includes the policy revision, model alias, elapsed milliseconds and fallback reason.
 
 默认使用输入顺序。模型只能重排已经登记的候选项。停用、超时、服务错误、结果格式错误或报告的额度超限时，返回同一确定性顺序。排序供人复核，不改变权限、案件事实或发布版本。部署方应固定本地模型及推理配置，保存输入摘要、审批意见和输出，并在推理服务设置跨进程总配额。
+
+`usage_state` 记录用量未请求、未观测、缺失、部分报告、完整分项报告或无效报告。`usage` 仅包含同时报告输入及输出计数的结果，`partial_usage` 保留实际可观测分项和明确的零值。计数矛盾、负值、存在歧义的字段、未结束响应或工具调用将触发确定性降级。不会根据缺失字段推算用量或价格。
+
+控制中心中的正常审核、自动审核以及资料和聚合模式筛选使用同一持久预约及回执机制。控制中心在出站前提交审核额度，返回结果时按对应排序或筛选的类型契约校验，并核对结束回执。取消保留已经预约的额度，回执写入失败则使用确定性审核或保留原筛选版本。管理员和审计员在模型审计页面查看独立的叙述及审核预算、每规则额度、实际报告用量和调用身份。CLI 仍需部署者配置本机模型并管理其配额。详见 [Managed AI trials](managed-ai-trials.md)。
 
 ## Input contract / 数据契约
 

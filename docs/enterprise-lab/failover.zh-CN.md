@@ -10,6 +10,22 @@
 4. 使用 `python -B eval/recovery/site.py --template` 生成[单站故障空表](../../eval/recovery/site.md)。该工具只适用于原约定的单站存储、断电和 WAN 三种场景。区域演练必须另附下列逐轮证据。空表、开发对账、快进时钟和单站结论均不能替代区域放行。
 5. 先在独立目录恢复并按原流程校验签名审计。对关闭的 v23 SQLite 快照使用[快照比较](migration.zh-CN.md)。跨库对照应比较业务字段及规范化结果，禁止把两个引擎的物理文件摘要当作逻辑等价证据。尚未完成全量历史映射时不切库。
 
+### 交接证据离线核对
+
+影子账本的 `regional.Ledger.Snapshot` 提供完整冻结水位，包含恢复谱系、主候选标识、编辑链、事件链、执行代次、投递位置、待发计数以及独立回执链头。使用 `regional.FrozenCutDigest` 或以下离线命令计算并独立保存冻结快照摘要。
+
+```powershell
+Get-Content -Raw frozen-cut.json | go run ./eval/enterprise takeover-review cut-digest
+```
+
+源和候选侧的授权观察者分别保留写权已停用的记录摘要、故障域摘要及实际快照。观察记录使用 `regional.TakeoverObservation`，分别采用 `source_fenced` 和 `candidate_read_only` 角色，`observed_at`、`valid_until` 为 UTC Unix 秒，有效期最多五分钟。通过 `SigningBytes` 生成规范 JSON 消息，以各自的 Ed25519 密钥生成独立签名。私钥由观察者本地保管，复核所用公钥、两个已登记的故障域摘要、演练编号、冻结摘要和实际冻结时间 `FROZEN_AT`（UTC Unix 秒）须通过独立渠道固定。
+
+```text
+enterprise takeover-review verify REVIEW_ID CUT_SHA256 FROZEN_AT SOURCE_PUBLIC_HEX CANDIDATE_PUBLIC_HEX SOURCE_DOMAIN_SHA256 CANDIDATE_DOMAIN_SHA256 < review.json
+```
+
+`review.json` 使用 `regional.TakeoverReview` 结构。工具核对签名、时序、角色、独立故障域、冻结水位以及预留摘要。`review_ready=true` 表示证据间一致，报告包含准确的冻结快照与待发计数。状态码 1 对应证据阻塞，状态码 2 对应输入或信任配置无效。所有报告均为 `field_authorized=false`。现场故障域、源端停写、签名者资格及剩余待发记录仍须按本手册独立验收。
+
 ## 每个场景独立运行三轮
 
 | 场景 | 现场保留的观测与预期 |

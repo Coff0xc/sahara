@@ -19,7 +19,8 @@ type reviewRepository interface {
 	ReviewCitation(context.Context, string, int) (string, error)
 	ReviewRecords(context.Context, int) ([][]byte, error)
 	SaveReviewRule(context.Context, store.RuleChange) error
-	ReserveReview(context.Context, int, int, int) (bool, error)
+	ReserveReviewModelCallBudget(context.Context, int, int, int, string, string, string) (bool, error)
+	RecordReviewModelCall(context.Context, map[string]any) error
 	AuditReview(context.Context, string, string, int) error
 	ReviewSamples(context.Context, int64) ([]store.ReviewSample, error)
 	RecentReview(context.Context, int, string, int, string, int64) (bool, error)

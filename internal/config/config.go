@@ -71,6 +71,8 @@ type Config struct {
 	TrialTLSKey                  string
 	TrialAllowHTTP               bool
 	RetentionDays                int
+	IngressAdmissionSLOBPS       int
+	IngressHandlerSLOBPS         int
 	EvidenceAdmissionDays        int
 	RetentionArchiveRequired     bool
 	PilotCounters                bool
@@ -294,8 +296,10 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 	}
 	ints := map[string]*int{
 		"TRAP_MAX_NODES": &value.MaxNodes, "TRAP_RETENTION_DAYS": &value.RetentionDays,
-		"TRAP_EVIDENCE_ADMISSION_DAYS": &value.EvidenceAdmissionDays,
-		"TRAP_MAX_EVENTS":              &value.MaxEvents, "TRAP_SPOOL_LIMIT": &value.SpoolLimit,
+		"TRAP_INGRESS_ADMISSION_SLO_BPS": &value.IngressAdmissionSLOBPS,
+		"TRAP_INGRESS_HANDLER_SLO_BPS":   &value.IngressHandlerSLOBPS,
+		"TRAP_EVIDENCE_ADMISSION_DAYS":   &value.EvidenceAdmissionDays,
+		"TRAP_MAX_EVENTS":                &value.MaxEvents, "TRAP_SPOOL_LIMIT": &value.SpoolLimit,
 		"TRAP_SSH_LIFECYCLE_MAX_EVENTS":          &value.SSHLifecycleMaxEvents,
 		"TRAP_SSH_LIFECYCLE_MAX_EVENTS_PER_NODE": &value.SSHLifecycleMaxEventsPerNode,
 		"TRAP_NOTIFICATION_PER_MINUTE":           &value.NotificationPerMinute,
@@ -394,6 +398,10 @@ func (value Config) Validate() error {
 	}
 	if value.EvidenceAdmissionDays < 0 || value.EvidenceAdmissionDays > value.RetentionDays {
 		return errors.New("TRAP_EVIDENCE_ADMISSION_DAYS must be zero or within the retention period")
+	}
+	if value.IngressAdmissionSLOBPS < 0 || value.IngressAdmissionSLOBPS > 10000 ||
+		value.IngressHandlerSLOBPS < 0 || value.IngressHandlerSLOBPS > 10000 {
+		return errors.New("ingress SLO targets must be between 0 and 10000 basis points (0 disables the objective)")
 	}
 	if value.RetentionDays < 1 || value.RetentionDays > 365 ||
 		value.MaxEvents < 100 || value.MaxEvents > 10000000 ||

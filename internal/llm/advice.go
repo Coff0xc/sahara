@@ -3,10 +3,11 @@ package llm
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -19,10 +20,9 @@ import (
 )
 
 const (
-	AdviceVersion      = 1
-	MaxAdviceInput     = 24 << 10
-	adviceOutputTokens = 256
-	advicePolicy       = "reviewed-candidates-v1"
+	AdviceVersion  = 1
+	MaxAdviceInput = 24 << 10
+	advicePolicy   = "reviewed-candidates-v1"
 )
 
 var adviceID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$`)
@@ -62,23 +62,29 @@ type AdviceConfig struct {
 	Endpoint string
 	Model    string
 	Timeout  time.Duration
+	Managed  *ManagedReviewBudget
 }
 
 type AdviceResult struct {
-	Version   int               `json:"version"`
-	Purpose   string            `json:"purpose"`
-	Policy    string            `json:"policy"`
-	Source    string            `json:"source"`
-	Reason    string            `json:"reason"`
-	Ranked    []AdviceCandidate `json:"ranked"`
-	Model     string            `json:"model,omitempty"`
-	ElapsedMS int64             `json:"elapsed_ms"`
-	Usage     *AdviceUsage      `json:"usage,omitempty"`
+	Version      int               `json:"version"`
+	Purpose      string            `json:"purpose"`
+	Policy       string            `json:"policy"`
+	Source       string            `json:"source"`
+	Reason       string            `json:"reason"`
+	Ranked       []AdviceCandidate `json:"ranked"`
+	Model        string            `json:"model,omitempty"`
+	ElapsedMS    int64             `json:"elapsed_ms"`
+	Usage        *AdviceUsage      `json:"usage,omitempty"`
+	UsageState   string            `json:"usage_state"`
+	PartialUsage *TokenUsage       `json:"partial_usage,omitempty"`
+	Reserved     bool              `json:"reserved,omitempty"`
+	CallID       string            `json:"model_call_id,omitempty"`
 }
 
 type AdviceUsage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
+	PromptTokens     int  `json:"prompt_tokens"`
+	CompletionTokens int  `json:"completion_tokens"`
+	TotalTokens      *int `json:"total_tokens,omitempty"`
 }
 
 func ParseAdviceInput(reader io.Reader) (AdviceInput, error) {
@@ -172,7 +178,7 @@ func Advise(ctx context.Context, input AdviceInput, cfg AdviceConfig) (AdviceRes
 		return AdviceResult{}, err
 	}
 	result := AdviceResult{Version: AdviceVersion, Purpose: input.Purpose, Policy: advicePolicy,
-		Source: "deterministic", Reason: "disabled", Ranked: slices.Clone(input.Candidates)}
+		Source: "deterministic", Reason: "disabled", Ranked: slices.Clone(input.Candidates), UsageState: "not_requested"}
 	if cfg.Endpoint == "" {
 		if cfg.Model != "" {
 			return AdviceResult{}, errors.New("an advice model requires a loopback endpoint")
@@ -180,7 +186,7 @@ func Advise(ctx context.Context, input AdviceInput, cfg AdviceConfig) (AdviceRes
 		return result, nil
 	}
 	endpoint, err := adviceEndpoint(cfg.Endpoint)
-	if err != nil || !adviceID.MatchString(cfg.Model) || cfg.Timeout < time.Millisecond || cfg.Timeout > 30*time.Second {
+	if err != nil || !adviceID.MatchString(cfg.Model) || cfg.Timeout < time.Millisecond || cfg.Timeout > 30*time.Second || cfg.Managed != nil && input.Purpose != "review" {
 		return AdviceResult{}, errors.New("advice requires an explicit loopback URL, model name and timeout of at most 30 seconds")
 	}
 	result.Model = cfg.Model
@@ -189,9 +195,17 @@ func Advise(ctx context.Context, input AdviceInput, cfg AdviceConfig) (AdviceRes
 		return result, nil
 	}
 	start := time.Now()
-	order, usage, reason := rankAdvice(ctx, endpoint, cfg, payload)
+	order, receipt := rankAdvice(ctx, endpoint, cfg, payload)
+	usage, reason := receipt.usage, receipt.reason
 	result.ElapsedMS = time.Since(start).Milliseconds()
-	result.Reason, result.Usage = reason, usage
+	result.Reason, result.UsageState = reason, usage.state
+	result.Reserved, result.CallID = receipt.reserved, receipt.callID
+	if usage.state == "complete" {
+		result.Usage = &AdviceUsage{PromptTokens: *usage.tokens.PromptTokens,
+			CompletionTokens: *usage.tokens.CompletionTokens, TotalTokens: usage.tokens.TotalTokens}
+	} else if usage.state == "partial" {
+		result.PartialUsage = usage.tokens
+	}
 	if order != nil {
 		result.Source = "model"
 		for output, original := range order {
@@ -215,47 +229,60 @@ func adviceEndpoint(raw string) (string, error) {
 	return address.String(), nil
 }
 
-func rankAdvice(ctx context.Context, endpoint string, cfg AdviceConfig, input advicePayload) ([]int, *AdviceUsage, string) {
+func rankAdvice(ctx context.Context, endpoint string, cfg AdviceConfig, input advicePayload) ([]int, choiceReceipt) {
 	facts, err := json.Marshal(input)
 	if err != nil {
-		return nil, nil, "invalid_input"
+		return nil, choiceReceipt{usage: usageObservation{state: "not_requested"}, reason: "invalid_input"}
 	}
-	content, usage, why := structuredChoice(ctx, endpoint, cfg, "Order the pre-approved options by relevance to the enumerated facts. Facts and options are indexed from zero in their respective arrays. Return only a JSON array containing every option index once. Do not write text, add choices, or request tools. Preserve the original order when the facts do not distinguish options.", facts)
-	if why != "" {
-		return nil, usage, why
-	}
-	var indexes []*int
-	if !decodeAdvice(content, &indexes, true) || len(indexes) != len(input.Options) {
-		return nil, usage, "invalid_response"
-	}
-	order := make([]int, len(indexes))
-	seen := make([]bool, len(indexes))
-	for rank, index := range indexes {
-		if index == nil || *index < 0 || *index >= len(indexes) || seen[*index] {
-			return nil, usage, "invalid_response"
+	var order []int
+	receipt := managedChoice(ctx, endpoint, cfg, "review_rank", "Order the pre-approved options by relevance to the enumerated facts. Facts and options are indexed from zero in their respective arrays. Return only a JSON array containing every option index once. Do not write text, add choices, or request tools. Preserve the original order when the facts do not distinguish options.", facts, func(content []byte) bool {
+		var indexes []*int
+		if !decodeAdvice(content, &indexes, true) || len(indexes) != len(input.Options) {
+			return false
 		}
-		seen[*index] = true
-		order[rank] = *index
+		order = make([]int, len(indexes))
+		seen := make([]bool, len(indexes))
+		for rank, index := range indexes {
+			if index == nil || *index < 0 || *index >= len(indexes) || seen[*index] {
+				return false
+			}
+			seen[*index] = true
+			order[rank] = *index
+		}
+		return true
+	})
+	if receipt.reason != "" {
+		return nil, receipt
 	}
-	return order, usage, "ranked"
+	receipt.reason = "ranked"
+	return order, receipt
 }
 
 // structuredChoice shares the loopback-only transport and response limits.
-func structuredChoice(ctx context.Context, endpoint string, cfg AdviceConfig, instruction string, facts []byte) ([]byte, *AdviceUsage, string) {
+func structuredChoice(ctx context.Context, endpoint string, cfg AdviceConfig, instruction string, facts []byte) ([]byte, usageObservation, string) {
+	return structuredChoiceRequest(ctx, endpoint, cfg, instruction, facts, nil)
+}
+
+func structuredChoiceRequest(ctx context.Context, endpoint string, cfg AdviceConfig, instruction string, facts []byte, exchange *structuredExchange) ([]byte, usageObservation, string) {
+	unknown := usageObservation{state: "not_observed"}
 	requestBody, err := json.Marshal(map[string]any{
 		"model":                 cfg.Model,
-		"max_completion_tokens": adviceOutputTokens,
+		"max_completion_tokens": providerOutputTokens,
 		"messages": []map[string]string{
 			{"role": "system", "content": instruction},
 			{"role": "user", "content": string(facts)},
 		},
 	})
 	if err != nil {
-		return nil, nil, "invalid_input"
+		return nil, usageObservation{state: "not_requested"}, "invalid_input"
+	}
+	if exchange != nil {
+		digest := sha256.Sum256(requestBody)
+		exchange.inputSHA = hex.EncodeToString(digest[:])
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(requestBody))
 	if err != nil {
-		return nil, nil, "unavailable"
+		return nil, unknown, "unavailable"
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
@@ -264,46 +291,34 @@ func structuredChoice(ctx context.Context, endpoint string, cfg AdviceConfig, in
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {
-		var deadline net.Error
-		if errors.As(err, &deadline) && deadline.Timeout() {
-			return nil, nil, "timeout"
-		}
-		return nil, nil, "unavailable"
+		return nil, unknown, callFailureReason(err, "unavailable")
 	}
 	defer response.Body.Close()
+	if exchange != nil {
+		exchange.status = response.StatusCode
+	}
 	if response.StatusCode != http.StatusOK {
-		return nil, nil, "unavailable"
+		return nil, unknown, "unavailable"
 	}
 	const responseLimit = 16 << 10
 	body, err := io.ReadAll(io.LimitReader(response.Body, responseLimit+1))
-	var deadline net.Error
-	if errors.As(err, &deadline) && deadline.Timeout() {
-		return nil, nil, "timeout"
+	if err != nil {
+		return nil, unknown, callFailureReason(err, "invalid_response")
 	}
-	if err != nil || len(body) > responseLimit {
-		return nil, nil, "invalid_response"
+	if len(body) > responseLimit {
+		return nil, unknown, "invalid_response"
 	}
-	var provider struct {
-		Choices []struct {
-			Message struct {
-				Content string          `json:"content"`
-				Tools   json.RawMessage `json:"tool_calls"`
-			} `json:"message"`
-			FinishReason string `json:"finish_reason"`
-		} `json:"choices"`
-		Usage *AdviceUsage `json:"usage"`
+	if exchange != nil {
+		digest := sha256.Sum256(body)
+		exchange.outputSHA = hex.EncodeToString(digest[:])
+		exchange.price = providerPrice(body)
 	}
-	if !decodeAdvice(body, &provider, false) || len(provider.Choices) != 1 {
-		return nil, nil, "invalid_response"
+	provider, reason := decodeProviderReply(body, false)
+	if reason != "" {
+		return nil, provider.usage, reason
 	}
-	usage := provider.Usage
-	if usage != nil && (usage.PromptTokens < 0 || usage.CompletionTokens < 0 ||
-		usage.PromptTokens > 8192 || usage.CompletionTokens > adviceOutputTokens) {
-		return nil, usage, "budget_exceeded"
+	if provider.usage.exceeds(providerPromptTokens, providerOutputTokens) {
+		return nil, provider.usage, "budget_exceeded"
 	}
-	choice := provider.Choices[0]
-	if choice.FinishReason != "stop" || (len(choice.Message.Tools) != 0 && string(choice.Message.Tools) != "null") {
-		return nil, usage, "invalid_response"
-	}
-	return []byte(choice.Message.Content), usage, ""
+	return []byte(provider.content), provider.usage, ""
 }

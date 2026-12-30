@@ -168,7 +168,7 @@ func (s *Server) discover(ctx context.Context, st libraryState, now time.Time, b
 		branches[p.Repository] = repo.Branch
 	}
 	if st.Config.AI && len(candidates) > 0 {
-		keep, err := s.screenLocal(ctx, func(cfg llm.AdviceConfig) ([]bool, error) { return llm.ScreenPublishers(ctx, cfg, candidates) })
+		keep, err := llm.ScreenPublishers(ctx, s.reviewModelConfig(0, 0, 6*time.Second), candidates)
 		if err != nil {
 			return fail("model_unavailable")
 		}

@@ -191,6 +191,19 @@ func TestOutboxMigrationPreservesOriginalPayloadAndOldSQL(t *testing.T) {
 	if batch, err := outbox.Batch(ctx); err != nil || len(batch) != 2 || batch[0].EventID != observation.EventID {
 		t.Fatalf("old FIFO reader cannot see retained records: count=%d err=%v", len(batch), err)
 	}
+	usage, err := outbox.Usage(ctx)
+	if err != nil || usage.Capacity != 10 || usage.Ordinary.Depth != 1 || usage.Ordinary.Oldest != 124 ||
+		usage.Lifecycle.Depth != 1 || usage.Lifecycle.Oldest != 123 {
+		t.Fatalf("migrated lane usage: %+v, %v", usage, err)
+	}
+	if err := outbox.Remove(ctx, observation.EventID.String()); err != nil {
+		t.Fatal(err)
+	}
+	usage, err = outbox.Usage(ctx)
+	if err != nil || usage.Ordinary.Depth != 1 || usage.Ordinary.Oldest != 124 ||
+		usage.Lifecycle.Depth != 0 || usage.Lifecycle.Oldest != 0 {
+		t.Fatalf("lane usage after removal: %+v, %v", usage, err)
+	}
 }
 
 func TestDeferredPayloadIsRetainedAndAutomaticallyBecomesEligible(t *testing.T) {

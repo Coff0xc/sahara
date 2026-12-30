@@ -113,6 +113,9 @@ func RunPool(ctx context.Context, cfg PoolConfig, action PoolCommand) (any, erro
 		return nil, err
 	}
 	manager := poolManager{cfg: cfg, host: host, state: state, now: time.Now, save: func(state poolState) error {
+		if err := validatePoolState(state, cfg, configID); err != nil {
+			return err
+		}
 		return storePoolState(path, state)
 	}}
 	switch action.Name {
@@ -164,37 +167,14 @@ func initPool(cfg PoolConfig, configID, path string) (PoolReport, error) {
 
 func loadPoolState(path string, cfg PoolConfig, configID string) (poolState, error) {
 	var state poolState
-	raw, err := readPoolFile(path, 32<<20)
+	raw, err := readPoolFile(path, maxPoolLedgerBytes)
 	if err != nil {
 		return state, err
 	}
 	if err := decodePoolJSON(raw, &state); err != nil {
 		return state, errors.New("pool ledger is malformed")
 	}
-	if state.Version != poolFormat || state.ConfigSHA256 != configID || state.Refusals == nil ||
-		state.Leases == nil || len(state.Leases) > maxRecords || (state.Quarantined && state.Enabled) {
-		return state, errors.New("pool ledger version, configuration fingerprint, or status is invalid")
-	}
-	ids, tasks := make(map[string]bool), make(map[string]bool)
-	for _, lease := range state.Leases {
-		switch lease.State {
-		case "preparing", "running", "finalizing", "quarantined", "destroyed":
-		default:
-			return state, errors.New("pool ledger contains an unknown lease status")
-		}
-		if !leaseID.MatchString(lease.ID) || ids[lease.ID] || tasks[lease.Request.Task] ||
-			cfg.validateRequest(lease.Request) != nil || !validBootID(lease.BootID) ||
-			lease.ImageSHA256 != cfg.RootFS.SHA256 || lease.Seconds != min(lease.Request.Seconds, cfg.MaxIdleSeconds) ||
-			lease.Expires.IsZero() || lease.AssetBytes < 1 || lease.AssetBytes > cfg.MaxAssetBytes ||
-			len(lease.Events) == 0 || len(lease.Events) > 5 || lease.Events[len(lease.Events)-1].State != lease.State ||
-			(lease.AfterSHA256 != "" && !validSHA256(lease.AfterSHA256)) ||
-			!lease.validCaseResult() ||
-			(lease.State == "quarantined" && !state.Quarantined) {
-			return state, errors.New("pool ledger contains an invalid lease")
-		}
-		ids[lease.ID], tasks[lease.Request.Task] = true, true
-	}
-	return state, nil
+	return state, validatePoolState(state, cfg, configID)
 }
 
 func storePoolState(path string, state poolState) error {

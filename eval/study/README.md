@@ -4,7 +4,11 @@ For two-build comparisons of registered business tasks, use the
 [paired retry grid](benchmark-attempts.md) to separate first, any and
 all-attempt outcomes from repeated observations and paired costs.
 
-This offline tool preregisters the protocol study and prepares a minimal participant briefing. Use only synthetic cases on an isolated deployment. It does not launch or direct clients. Existing cross-protocol fixtures can verify the lab wiring before participants arrive.
+For recorded choices among a frozen synthetic asset set, use the offline
+[engagement score](engagement-score.md) to compare independent trial counts,
+rank, activity, task outcomes and supplied local-lab measurements.
+
+The offline study commands preregister the protocol study and prepare a minimal participant briefing. Use only synthetic cases on an isolated deployment. Existing cross-protocol fixtures can verify the lab wiring before participants arrive. The separate `purchase-live`, `maintenance-live`, `booking-live`, `training-live` and `print-live` commands execute independently specified normal business plans against a locally pinned Sahara executable, provision fresh private synthetic state, and verify actual loopback client responses, persisted business state and history. See [local business resources](../../docs/world-local-resources.zh-CN.md). The `runtime-live.py` verifier exercises the local coordinator across independent controller processes and verifies actual business state, restarts and authorization boundaries.
 
 ## 1. Organizer setup
 

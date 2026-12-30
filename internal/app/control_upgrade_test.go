@@ -68,6 +68,8 @@ func oldControlFixture(t *testing.T) controlRetention {
 	_, err = db.DB.Exec(`DROP TABLE investigation_case_assignment_history;
  DROP TABLE investigation_case_assignments;
  DROP TABLE evidence_access_requests;
+ DROP INDEX events_workflow_object_latest;
+ DROP INDEX events_workflow_list_latest;
  INSERT INTO events(id,session_id,seq,created,target,method,signals,state,score,response)
   VALUES ('gone','held',2,1,'retention-marker','GET','[]','state',1,'{}');
  DELETE FROM events WHERE id='gone';

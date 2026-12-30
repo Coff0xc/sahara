@@ -185,4 +185,5 @@ func TestLearningModelVeto(t *testing.T) {
 	if st.Study.Held != 1 || len(st.Study.Patterns) > 0 || !st.Screened {
 		t.Fatal(st)
 	}
+	assertStructuredModelAudit(t, f, 1, 1, 0, "pattern_screen", "success", "accepted")
 }

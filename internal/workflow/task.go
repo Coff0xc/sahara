@@ -212,13 +212,9 @@ func handoffOwners(events []Event, edges []Edge) map[string]string {
 func buildTasks(events []Event, edges []Edge, missing map[string]bool, timeline bool) []Task {
 	bySession := map[string]*Task{}
 	for _, event := range events {
-		if bySession[event.Session] == nil {
-			bySession[event.Session] = &Task{
-				Entry: "unknown", Version: Version, ScenarioVersion: "unknown", RiskLevel: "unknown",
-				Sessions: []string{}, Events: []Event{}, Edges: []Edge{}, Gaps: []string{},
-				Stages: map[string]string{},
-			}
-		}
+		// A session's membership is known before its root is proved. Allocate
+		// a Task only for a resolved root after the graph has been validated.
+		bySession[event.Session] = nil
 	}
 	parents := map[string]string{}
 	brokenOrigin := map[string]bool{}
@@ -237,10 +233,12 @@ func buildTasks(events []Event, edges []Edge, missing map[string]bool, timeline 
 	}
 	for _, edge := range edges {
 		from, to := edge.OriginSession, edge.DestinationSession
-		if edge.Association != "verified_reference" || to == "" || bySession[to] == nil || brokenOrigin[to] {
+		_, destinationRetained := bySession[to]
+		if edge.Association != "verified_reference" || to == "" || !destinationRetained || brokenOrigin[to] {
 			continue
 		}
-		if from == "" || bySession[from] == nil || endpointGap(edge) != "" || (parents[to] != "" && parents[to] != from) {
+		_, originRetained := bySession[from]
+		if from == "" || !originRetained || endpointGap(edge) != "" || (parents[to] != "" && parents[to] != from) {
 			// A missing parent must not remove its retained child. Conflicting
 			// parents must never be resolved by the order of the input rows.
 			delete(parents, to)
@@ -272,24 +270,45 @@ func buildTasks(events []Event, edges []Edge, missing map[string]bool, timeline 
 			brokenOrigin[event.Session] = parents[event.Session] == ""
 		}
 	}
-	rootOf := func(session string) string {
-		for steps := 0; parents[session] != "" && steps < len(bySession); steps++ {
-			session = parents[session]
+	// The validated parent forest has no cycles. Resolve each session once,
+	// caching every node along its path, and collect membership directly from
+	// the distinct sessions instead of repeatedly scanning a task's members.
+	roots := make(map[string]string, len(bySession))
+	var path []string
+	for session := range bySession {
+		root := session
+		for {
+			if resolved, ok := roots[root]; ok {
+				root = resolved
+				break
+			}
+			path = append(path, root)
+			if parents[root] == "" {
+				break
+			}
+			root = parents[root]
 		}
-		return session
-	}
-	for _, event := range events {
-		root := rootOf(event.Session)
+		for _, unresolved := range path {
+			roots[unresolved] = root
+		}
+		path = path[:0]
 		task := bySession[root]
 		if task == nil {
-			continue
-		}
-		if !slices.Contains(task.Sessions, event.Session) {
-			task.Sessions = append(task.Sessions, event.Session)
-			if missing[event.Session] {
-				task.Gaps = append(task.Gaps, "retention_gap:"+event.Session)
+			task = &Task{
+				Entry: "unknown", Version: Version, ScenarioVersion: "unknown", RiskLevel: "unknown",
+				Sessions: []string{}, Events: []Event{}, Edges: []Edge{}, Gaps: []string{},
+				Stages: map[string]string{},
 			}
+			bySession[root] = task
 		}
+		task.Sessions = append(task.Sessions, session)
+		if missing[session] {
+			task.Gaps = append(task.Gaps, "retention_gap:"+session)
+		}
+	}
+	for _, event := range events {
+		root := roots[event.Session]
+		task := bySession[root]
 		event.Stages = EventStages(event)
 		for _, stage := range event.Stages {
 			task.Stages[stage] = "observed"
@@ -310,10 +329,11 @@ func buildTasks(events []Event, edges []Edge, missing map[string]bool, timeline 
 		}
 	}
 	for _, edge := range edges {
-		task := bySession[rootOf(edge.OriginSession)]
-		if task == nil || len(task.Events) == 0 {
+		root, retained := roots[edge.OriginSession]
+		if !retained {
 			continue
 		}
+		task := bySession[root]
 		if edge.Association == "verified_reference" {
 			if gap := endpointGap(edge); gap != "" {
 				edge.Association = gap
@@ -334,7 +354,7 @@ func buildTasks(events []Event, edges []Edge, missing map[string]bool, timeline 
 	// parent mapping contributes one non-root session, never a separate task.
 	result := make([]Task, 0, len(bySession)-len(parents))
 	for session, task := range bySession {
-		if len(task.Events) == 0 {
+		if task == nil {
 			continue
 		}
 		if task.ID == "" || brokenOrigin[session] {

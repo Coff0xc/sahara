@@ -7,7 +7,7 @@ import (
 )
 
 // CheckControlUpgradeLayout is intentionally narrower than Open. Standalone
-// rehearsal supports the stock 22 layout and exactly its stock 23 successor.
+// rehearsal supports the stock 22 layout and approved stock 23 successors.
 // Never apply DDL supplied by an old database to the reference schema.
 func CheckControlUpgradeLayout(ctx context.Context, db *sql.DB, version int) error {
 	unsupported := errors.New("control database does not have the stock standalone upgrade layout")
@@ -24,6 +24,21 @@ func CheckControlUpgradeLayout(ctx context.Context, db *sql.DB, version int) err
 	reference.SetMaxOpenConns(1)
 	if err := (&Store{DB: reference}).initialize(ctx, false); err != nil {
 		return unsupported
+	}
+	// The two workflow lookup indexes were introduced together without a
+	// schema version change. Accept the earlier exact layout as well. Never
+	// ignore objects in the input: a partial pair or a changed index must fail
+	// the full catalog comparison below.
+	var lookupIndexes int
+	if db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type='index'
+ AND name IN ('events_workflow_object_latest','events_workflow_list_latest')`).Scan(&lookupIndexes) != nil {
+		return unsupported
+	}
+	if version == 22 || lookupIndexes == 0 {
+		if _, err := reference.ExecContext(ctx, `DROP INDEX events_workflow_object_latest;
+ DROP INDEX events_workflow_list_latest;`); err != nil {
+			return unsupported
+		}
 	}
 
 	if version == 23 {

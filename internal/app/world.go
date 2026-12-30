@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -12,17 +13,29 @@ import (
 	"github.com/Coff0xc/sahara/internal/world"
 )
 
-func runWorld(args []string, stdout, stderr io.Writer) error {
+func runWorld(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("world requires preview, import, or diff")
+		return errors.New("world requires preview, import, diff, ledger, maintenance, booking, training, print, or resource")
 	}
 	switch args[0] {
 	case "preview", "import":
 		return reviewWorldInput(args, stdout, stderr)
 	case "diff":
 		return diffWorldInputs(args[1:], stdout, stderr)
+	case "ledger":
+		return runWorldLedger(ctx, args[1:], stdout, stderr)
+	case "maintenance":
+		return runWorldMaintenance(ctx, args[1:], stdout, stderr)
+	case "booking":
+		return runWorldBooking(ctx, args[1:], stdout, stderr)
+	case "training":
+		return runWorldTraining(ctx, args[1:], stdout, stderr)
+	case "print":
+		return runWorldPrint(ctx, args[1:], stdout, stderr)
+	case "resource":
+		return runWorldResource(ctx, args[1:], stdout)
 	default:
-		return errors.New("world requires preview, import, or diff")
+		return errors.New("world requires preview, import, diff, ledger, maintenance, booking, training, print, or resource")
 	}
 }
 

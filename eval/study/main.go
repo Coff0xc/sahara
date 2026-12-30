@@ -20,7 +20,7 @@ func main() {
 }
 
 func run(args []string, stdout io.Writer) error {
-	const usage = "expected plan, packet, inventory, score, cutover, product-compare, association, normal-catalog, benchmark-catalog, benchmark-attempts, analyst-packet, analyst-score, agreement-freeze, agreement-score, attribution-freeze or attribution-score"
+	const usage = "expected plan, packet, inventory, score, cutover, product-compare, association, normal-catalog, benchmark-catalog, benchmark-attempts, engagement-score, task-replay, purchase-live, maintenance-live, booking-live, training-live, print-live, analyst-packet, analyst-score, agreement-freeze, agreement-score, attribution-freeze or attribution-score"
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -62,6 +62,20 @@ func run(args []string, stdout io.Writer) error {
 		return exportNormalCatalog(flags, args[1:], out)
 	case "benchmark-attempts":
 		return runBenchmarkAttempts(flags, args[1:], out)
+	case "engagement-score":
+		return runEngagementScore(flags, args[1:], out)
+	case "task-replay":
+		return runTaskReplay(flags, args[1:], out)
+	case "purchase-live":
+		return runPurchaseLive(flags, args[1:], out)
+	case "maintenance-live":
+		return runMaintenanceLive(flags, args[1:], out)
+	case "booking-live":
+		return runBookingLive(flags, args[1:], out)
+	case "training-live":
+		return runTrainingLive(flags, args[1:], out)
+	case "print-live":
+		return runPrintLive(flags, args[1:], out)
 	}
 	planFile := flags.String("plan", "", "operator-only preregistration")
 	switch args[0] {

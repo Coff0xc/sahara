@@ -248,16 +248,58 @@ func (s *Store) SaveReviewRule(ctx context.Context, c RuleChange) error {
 }
 
 func (s *Store) ReserveReview(ctx context.Context, slot, dailyCap, reviewLimit int) (bool, error) {
+	return s.reserveReview(ctx, slot, dailyCap, reviewLimit, nil)
+}
+
+func (s *Store) reserveReview(ctx context.Context, slot, dailyCap, reviewLimit int, reservation *reviewModelReservation) (bool, error) {
 	used := false
 	err := s.Write(ctx, func(tx *sql.Tx) error {
+		day := time.Now().UTC().Format(time.DateOnly)
+		if reservation != nil {
+			var exists bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audit WHERE action IN ('model_call_reserved','model_call')
+AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.call_id') END=?)`, reservation.ID).Scan(&exists); err != nil {
+				return err
+			}
+			if exists {
+				return errors.New("duplicate model call reservation")
+			}
+		}
 		if err := s.managementSchema(ctx, tx, reviewUsageSchema, "review_usage"); err != nil {
 			return err
 		}
-		day := time.Now().UTC().Format("2006-01-02")
 		if dailyCap > 0 {
 			if err := s.managementSchema(ctx, tx, reviewBudgetSchema, "review_budget"); err != nil {
 				return err
 			}
+		}
+		if reservation != nil {
+			// The counter may include older, unlinked calls. It must never be
+			// smaller than the signed reservations for this day, even after loss
+			// or restoration of an optional management table.
+			var linked, slotLinked, current int
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(json_extract(detail,'$.review_slot')=? AND json_extract(detail,'$.rule_call_budget')>0),0)
+FROM audit WHERE action='model_call_reserved' AND json_valid(detail) AND json_extract(detail,'$.function') IN
+('review_rank','indicator_screen','pattern_screen','publisher_screen') AND json_extract(detail,'$.budget_day')=?`, slot, day).Scan(&linked, &slotLinked); err != nil {
+				return err
+			}
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT calls FROM review_usage WHERE id=1 AND day=?),0)`, day).Scan(&current); err != nil {
+				return err
+			}
+			if current < linked {
+				return errors.New("review model budget undercounts signed reservations")
+			}
+			if dailyCap > 0 {
+				var slotCurrent int
+				if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT calls FROM review_budget WHERE slot=? AND day=?),0)`, slot, day).Scan(&slotCurrent); err != nil {
+					return err
+				}
+				if slotCurrent < slotLinked {
+					return errors.New("review rule budget undercounts signed reservations")
+				}
+			}
+		}
+		if dailyCap > 0 {
 			var exhausted bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM review_budget WHERE slot=? AND day=? AND calls>=?)`, slot, day, dailyCap).Scan(&exhausted); err != nil || exhausted {
 				return err
@@ -274,9 +316,15 @@ func (s *Store) ReserveReview(ctx context.Context, slot, dailyCap, reviewLimit i
 		if err == nil && used && dailyCap > 0 {
 			_, err = tx.ExecContext(ctx, `INSERT INTO review_budget VALUES(?,?,1) ON CONFLICT(slot) DO UPDATE SET day=excluded.day,calls=CASE WHEN review_budget.day=excluded.day THEN calls+1 ELSE 1 END`, slot, day)
 		}
+		if err == nil && used && reservation != nil {
+			err = s.Audit(ctx, tx, "model_call_reserved", map[string]any{
+				"call_id": reservation.ID, "function": reservation.Function, "model": reservation.Model, "version": 1,
+				"budget_day": day, "review_slot": slot, "daily_call_budget": reviewLimit, "rule_call_budget": dailyCap,
+			})
+		}
 		return err
 	})
-	return used, err
+	return used && err == nil, err
 }
 
 func (s *Store) AuditReview(ctx context.Context, id, source string, version int) error {

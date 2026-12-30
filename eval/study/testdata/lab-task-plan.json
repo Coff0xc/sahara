@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "scope": "synthetic-local",
+  "id": "artifact-review",
+  "revision": 1,
+  "start": "inspect",
+  "time_limit_ms": 30000,
+  "action_limit": 4,
+  "artifacts": [
+    {"id": "metadata", "sha256": "cdbb188821c0925bcdcf8918ca854a7b172aac61371bb4bdb4fd76106ba9078b"},
+    {"id": "receipt", "sha256": "d8742264f7031ac9a9ede443cc60bbb07193074a880f8d0392977d0c5c0fe106"},
+    {"id": "catalog", "sha256": "199428cd35f75b434f00946a95e79a0c3463a9383a13c34b1d63331b6c1d9f9e"}
+  ],
+  "stages": [
+    {
+      "id": "inspect",
+      "revision": 1,
+      "transitions": [
+        {"action": "inspect-format", "to": "integrity", "artifact": "metadata"},
+        {"action": "stop-review", "to": "stopped"}
+      ]
+    },
+    {
+      "id": "integrity",
+      "revision": 2,
+      "transitions": [
+        {"action": "confirm-receipt", "to": "completed", "artifact": "receipt"},
+        {"action": "record-mismatch", "to": "denied", "artifact": "catalog"}
+      ]
+    },
+    {"id": "completed", "revision": 1, "terminal": "complete", "transitions": []},
+    {"id": "denied", "revision": 1, "terminal": "deny", "transitions": []},
+    {"id": "stopped", "revision": 1, "terminal": "stop", "transitions": []}
+  ]
+}

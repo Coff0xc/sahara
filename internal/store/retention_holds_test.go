@@ -2,12 +2,56 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+// The automatic maintenance path must fail closed on the same inconsistent
+// session/event timestamps already rejected by the independent archive plan.
+// A parent cascade must never discard a still-retained child event.
+func TestAutomaticRetentionRefusesRetainedEventCascade(t *testing.T) {
+	s := seedCredentials(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	if _, err := s.DB.ExecContext(ctx, `
+INSERT INTO sessions(id,sensor_id,session_key,peer_ref,transport,first_seen,last_seen,steps,state,score,classification,signals,cwd,canary,targets)
+ VALUES ('stale-parent','edge-01-http','stale','fixture','http',1,1,1,'observed',0,'unknown','[]','','','[]'),
+ ('expired-parent','edge-01-http','expired','fixture','http',1,1,1,'observed',0,'unknown','[]','','','[]');
+INSERT INTO events(id,session_id,seq,created,target,method,signals,state,score,response)
+ VALUES ('retained','stale-parent',1,?,'test','GET','[]','observed',0,'{}'),
+ ('expired','expired-parent',1,1,'test','GET','[]','observed',0,'{}');`, float64(now.Unix())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RetentionPlan(ctx, s.DB, now, 7); !errors.Is(err, errRetention) {
+		t.Fatal("archive preview accepted the inconsistent timestamp", err)
+	}
+	removed, refusal := s.Prune(ctx, 7)
+	var events, sessions, audits int
+	if err := s.DB.QueryRow(`SELECT (SELECT COUNT(*) FROM events), (SELECT COUNT(*) FROM sessions),
+ (SELECT COUNT(*) FROM audit WHERE action='retention_pruned')`).Scan(&events, &sessions, &audits); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(refusal, errRetention) || removed != 0 || events != 2 || sessions != 2 || audits != 0 {
+		t.Fatalf("automatic retention did not refuse atomically: removed=%d err=%v, remaining events=%d sessions=%d audit rows=%d", removed, refusal, events, sessions, audits)
+	}
+	if _, err := s.DB.ExecContext(ctx, "UPDATE sessions SET last_seen=? WHERE id='stale-parent'", float64(now.Unix())); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.Prune(ctx, 7); n != 1 || err != nil {
+		t.Fatalf("valid retention could not recover: %d %v", n, err)
+	}
+	var kept string
+	if err := s.DB.QueryRow("SELECT id FROM events").Scan(&kept); err != nil || kept != "retained" {
+		t.Fatalf("wrong surviving event %q: %v", kept, err)
+	}
+	if valid, err := s.VerifyAudit(ctx); err != nil || !valid {
+		t.Fatal("audit invalid after recovery", err)
+	}
+}
 
 func TestRetentionHolds(t *testing.T) {
 	for _, name := range []string{"automatic", "archived"} {

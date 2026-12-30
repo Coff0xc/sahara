@@ -19,9 +19,11 @@ else:
 # Same catalog columns and order as store.CheckControlUpgradeLayout. The test uses
 # a fresh store.Open database, never either input, as the source of the core pin.
 CATALOG = "SELECT type,name,tbl_name,coalesce(sql,'') FROM sqlite_schema ORDER BY type,name"
-# Three exact v23 catalogs. In order, store.Open replaced refresh_events_INSERT,
-# then refresh_event_risk_INSERT. An unshipped combination remains invalid.
-CORE = "00461b711a969e6c2c63ba0a998d23fabc1eba1bf953c9a89c6a9bc58f19baac"
+# Four exact v23 catalogs. In order, store.Open replaced refresh_events_INSERT,
+# then refresh_event_risk_INSERT, then added both workflow lookup indexes.
+# An unshipped combination remains invalid.
+CORE = "1a76c4a568c9cccac72c6080b9855958113e616ed853e79478635e0377bd6911"
+CORE_BEFORE_WORKFLOW_INDEXES = "00461b711a969e6c2c63ba0a998d23fabc1eba1bf953c9a89c6a9bc58f19baac"
 CORE_BEFORE_RISK_FIX = "85444e5ddb31d3ee681cb662e9a38bd38c4ce6739f3067555ae7cb6553d841ba"
 CORE_BEFORE_REPLACE_FIX = "4558bdefe0c41c71b5612f4bc784a0e96d3e90d13a05839a0a209b232b4a8079"
 # Lazy groups from internal/store and internal/control. Group by owning table so
@@ -99,7 +101,8 @@ def inventory(db):
     parts = {}
     for obj in objects:
         parts.setdefault(GROUP.get(obj[2]), []).append(obj)
-    if catalog_digest(parts.pop(None, [])) not in (CORE, CORE_BEFORE_RISK_FIX, CORE_BEFORE_REPLACE_FIX):
+    if catalog_digest(parts.pop(None, [])) not in (
+            CORE, CORE_BEFORE_WORKFLOW_INDEXES, CORE_BEFORE_RISK_FIX, CORE_BEFORE_REPLACE_FIX):
         raise Rejected("schema")
     for group, rows in parts.items():
         if catalog_digest(rows) != OPTIONAL[group]:

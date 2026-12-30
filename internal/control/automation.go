@@ -234,38 +234,21 @@ func (s *Server) saveReviewRule(w http.ResponseWriter, r *http.Request) {
 	api.JSON(w, 200, map[string]int{"version": input.Expected + 1})
 }
 
-func (s *Server) reserveModel(ctx context.Context, slot, dailyCap int) (bool, error) {
-	return s.managementStore().ReserveReview(ctx, slot, dailyCap, reviewLimit)
+func (s *Server) reviewModelConfig(slot, dailyCap int, timeout time.Duration) llm.AdviceConfig {
+	return llm.AdviceConfig{Endpoint: s.Config.ReviewURL, Model: s.Config.ReviewModel, Timeout: timeout,
+		Managed: &llm.ManagedReviewBudget{Ledger: s.managementStore(), Gate: &s.reviewer.inModel, Slot: slot, RuleCap: dailyCap, Limit: reviewLimit}}
 }
 
 // No model endpoint, raw input, prompt, source address or arbitrary action
 // is accepted from the browser. Usage is reserved before leaving the DB.
 func (s *Server) reviewAdvice(ctx context.Context, events []llm.ReviewEvent, protocol string, feed []llm.ReviewAdvisory, assist bool, slot, dailyCap int) (llm.ActivityReview, error) {
 	var cfg llm.AdviceConfig
-	reason := ""
 	if assist && s.Config.ReviewURL != "" && s.Config.ReviewModel != "" {
-		if !s.reviewer.inModel.CompareAndSwap(false, true) {
-			reason = "busy"
-		} else {
-			defer s.reviewer.inModel.Store(false)
-			used, err := s.reserveModel(ctx, slot, dailyCap)
-			if err != nil {
-				return llm.ActivityReview{}, err
-			}
-			if used {
-				cfg = llm.AdviceConfig{Endpoint: s.Config.ReviewURL, Model: s.Config.ReviewModel, Timeout: 3 * time.Second}
-			} else {
-				reason = "daily_limit"
-			}
-		}
+		cfg = s.reviewModelConfig(slot, dailyCap, 3*time.Second)
 	}
 	start := time.Now()
 	result, err := llm.ReviewActivity(ctx, events, protocol, feed, cfg)
 	result.ElapsedMS = time.Since(start).Milliseconds()
-	result.Reserved = cfg.Endpoint != ""
-	if reason != "" {
-		result.Reason = reason
-	}
 	return result, err
 }
 

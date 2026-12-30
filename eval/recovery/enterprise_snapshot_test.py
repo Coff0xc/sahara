@@ -185,6 +185,7 @@ class SnapshotTest(unittest.TestCase):
 
     def test_v23_insert_trigger_compatibility(self):
         with contextlib.closing(sqlite3.connect(self.source)) as db, db:
+            db.executescript("DROP INDEX events_workflow_object_latest; DROP INDEX events_workflow_list_latest;")
             risk = db.execute(
                 "SELECT sql FROM sqlite_schema WHERE name='refresh_event_risk_INSERT'"
             ).fetchone()[0]
@@ -215,6 +216,18 @@ class SnapshotTest(unittest.TestCase):
             db.execute(old.replace("generation+1", "generation+2"))
             with self.assertRaisesRegex(snap.Rejected, "schema"):
                 snap.inventory(db)
+
+    def test_v23_workflow_index_compatibility(self):
+        with contextlib.closing(sqlite3.connect(self.source)) as db, db:
+            self.assertEqual(snap.inventory(db)[1], snap.CORE)
+            db.execute("DROP INDEX events_workflow_object_latest")
+            with self.assertRaisesRegex(snap.Rejected, "schema"):
+                snap.inventory(db)
+            db.execute("DROP INDEX events_workflow_list_latest")
+            self.assertEqual(snap.inventory(db)[1], snap.CORE_BEFORE_WORKFLOW_INDEXES)
+        # Lookup-only DDL does not change the logical snapshot.
+        self.assertEqual(self.run_check(0)["source"]["schema_sha256"],
+                         snap.CORE_BEFORE_WORKFLOW_INDEXES)
 
     def test_independent_import_pin(self):
         self.assertEqual(snap.pin_closed(self.source), snap.summarize(self.source))

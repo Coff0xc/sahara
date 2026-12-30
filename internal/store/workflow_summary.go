@@ -132,6 +132,7 @@ func (s *Store) WorkflowSummary(ctx context.Context) (workflow.Summary, error) {
 	}
 
 	var selected *summarySnapshot
+	var rows *workflowRows
 	err := s.Read(ctx, func(tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, revision).Scan(&generation); err != nil {
 			return err
@@ -140,15 +141,24 @@ func (s *Store) WorkflowSummary(ctx context.Context) (workflow.Summary, error) {
 			selected = cached
 			return nil
 		}
-		tasks, err := workflowTasks(ctx, tx, "", false)
-		if err != nil {
-			return err
-		}
-		selected = &summarySnapshot{generation: generation, value: workflow.Summarize(tasks)}
-		return nil
+		var err error
+		rows, err = readWorkflowRows(ctx, tx, "", false, false)
+		return err
 	})
 	if err != nil {
 		return workflow.Summary{}, err
+	}
+	if selected == nil {
+		// The graph owns the captured data. Interpret it without keeping the
+		// database reader open, as the timeline projection does.
+		if err := ctx.Err(); err != nil {
+			return workflow.Summary{}, err
+		}
+		tasks := workflow.Build(rows.events, rows.edges, rows.missing)
+		selected = &summarySnapshot{generation: generation, value: workflow.Summarize(tasks)}
+		if err := ctx.Err(); err != nil {
+			return workflow.Summary{}, err
+		}
 	}
 	cache.current.Store(selected)
 	return selected.clone(), nil

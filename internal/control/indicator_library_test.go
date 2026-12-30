@@ -190,6 +190,7 @@ func TestIndicatorInvalidModelResponseKeepsSnapshot(t *testing.T) {
 	if st.Outcome != "model_unavailable" || st.Current.Program.Hash != initial || st.Previous != nil {
 		t.Fatal("unverified model changed the active revision")
 	}
+	assertStructuredModelAudit(t, f, 1, 1, 0, "indicator_screen", "failure", "invalid_response")
 }
 
 func TestIndicatorSyncCancelledByRuleChange(t *testing.T) {
@@ -257,6 +258,7 @@ func TestIndicatorModelVeto(t *testing.T) {
 	if !st.Current.Screened || st.Stats.Held != 1 || st.Outcome != "updated" || slices.Contains(st.Known, "agent_feed_ua_samplebot") {
 		t.Fatal(st)
 	}
+	assertStructuredModelAudit(t, f, 1, 1, 0, "indicator_screen", "success", "accepted")
 	automationRequest(t, f, "POST", libURL, f.admin, map[string]any{"action": "sync", "expected": 2, "confirm": true}, 429)
 }
 func TestIndicatorDerivedLabels(t *testing.T) {

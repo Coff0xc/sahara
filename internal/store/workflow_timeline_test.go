@@ -19,7 +19,7 @@ func TestWorkflowTimelineProjectionParity(t *testing.T) {
 		_, err := tx.ExecContext(ctx, `WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<30)
  INSERT INTO sessions(id,sensor_id,session_key,peer_ref,transport,first_seen,last_seen,steps,state,score,classification,signals,cwd,canary,targets)
  SELECT printf('s%02d',i),'fixture',printf('%064x',i),'fixture',CASE i WHEN 29 THEN 'ssh' ELSE 'http' END,1,1,
-        CASE i WHEN 2 THEN 2 WHEN 12 THEN 2 ELSE 1 END,'observed',0,'unknown','[]','','','[]' FROM seq;
+        CASE WHEN i IN (2,12,15) THEN 2 ELSE 1 END,'observed',0,'unknown','[]','','','[]' FROM seq;
  INSERT INTO events(id,session_id,seq,created,target,method,signals,state,score,response)
  SELECT id||'-open',id,1,1,CASE id WHEN 's30' THEN 'job_review_receipt' ELSE 'job_open' END,'GET',
  CASE id WHEN 's01' THEN '["job_offered","handoff_ssh_offered"]'
@@ -33,7 +33,8 @@ func TestWorkflowTimelineProjectionParity(t *testing.T) {
          WHEN 's30' THEN '{"scenario_version":"receipt@3"}'
          ELSE '{"status":200,"scenario_version":"root@1"}' END FROM sessions;
  INSERT INTO events(id,session_id,seq,created,target,method,signals,state,score,response) VALUES
- ('s02-preview','s02',2,2,'job_preview','GET','["job_denied"]','observed',0,'{"status":503,"scenario_version":"alias@2"}');
+ ('s02-preview','s02',2,2,'job_preview','GET','["job_denied"]','observed',0,'{"status":503,"scenario_version":"alias@2"}'),
+ ('s15-ordinary','s15',2,2,'root','GET','[]','observed',0,'{}');
  INSERT INTO alerts VALUES ('fixture-alert','s30','high','open',1,1,1);
  INSERT INTO event_risk VALUES ('s30-open','{"level":"high"}'),('s02-preview','{"level":"low"}');
  INSERT INTO workflow_handoffs(proof,node_id,destination,policy_scope,origin_event,redeemed_event,expires_at,from_http) VALUES

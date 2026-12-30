@@ -563,6 +563,8 @@ func (value *Server) investigationError(writer http.ResponseWriter, err error) {
 		api.Error(writer, http.StatusNotFound, "record_not_found")
 	case errors.Is(err, investigation.ErrConflict):
 		api.Error(writer, http.StatusConflict, "record_conflict")
+	case errors.Is(err, store.ErrWriteQueueFull):
+		value.storageError(writer, err)
 	case value.storageInterrupted(err):
 		api.Error(writer, http.StatusServiceUnavailable, "storage_interrupted")
 	default:

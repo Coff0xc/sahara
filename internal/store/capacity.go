@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS center_overview_signals (name TEXT PRIMARY KEY) WITHO
 // Historical databases have already normalized their source columns at this
 // point. Backfill and trigger installation share the schema version transaction.
 func migrateCapacity(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, capacitySchema+"CREATE INDEX IF NOT EXISTS events_workflow_candidates ON events(session_id,id) WHERE "+workflowEvidenceCandidates); err != nil {
+	if _, err := tx.ExecContext(ctx, capacitySchema+"CREATE INDEX IF NOT EXISTS events_workflow_candidates ON events(session_id,id) WHERE "+workflowEvidenceCandidates+";"+workflowObjectIndexes); err != nil {
 		return err
 	}
 	if err := migrateSensorCounts(ctx, tx); err != nil {

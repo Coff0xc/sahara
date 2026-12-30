@@ -2,14 +2,17 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from hashlib import sha256
+from hashlib import sha1, sha256
 import json
+import math
 import os
 from pathlib import Path
 import platform
+import re
 import runpy
 import subprocess
 
+import check_guides as guides
 import preview_source as preview
 
 ROOT = preview.ROOT
@@ -96,6 +99,13 @@ CHECKS[25] += (
 PACKAGES = ["./internal/" + p for p in (
     "control engine study llm pilot app defenselab defensereview factbench siemimport workflow"
 ).split()] + ["./eval/study"]
+MODULE_PREFIX = "github.com/Coff0xc/sahara/"
+EXTRA_CHECKS = (
+    "VerifySnapshotChecksLedgerAndUnrelatedTables AutomationPermissionWatermarkAndRestart AutomationSelectedTaskAndBatchBoundary "
+    "ReviewActivityRanksOnlyLocalTasks CaseQueueBrowser ScenarioManagementBrowser "
+    "ExternalObservationAPI RetentionPreservesReferencesAndOldLedger RejectUnapprovedAndRawExport "
+    "SiteAccessProofRecovery ScenarioImpactReviewedRollback TrialAcceptanceInterruptedAndPriced OperatorRolesAndAudit OperatorConsole HealthConsole"
+).split()
 
 
 def digest(path):
@@ -106,14 +116,38 @@ def write_json(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
 
 
+def required_checks(mapping=CHECKS):
+    return {"Test" + name for line in mapping for name in line.split() if name != "ReleaseBinding"} | {
+        "Test" + name for name in EXTRA_CHECKS
+    }
+
+
+def required_packages(version):
+    # The factbench package entered the local acceptance run in format 3.
+    return {MODULE_PREFIX + p[2:] for p in PACKAGES
+            if version >= 3 or p != "./internal/factbench"}
+
+
+def test_owners(source, tests, packages):
+    owners = {}
+    for package in sorted(packages):
+        folder = source / package.removeprefix(MODULE_PREFIX)
+        for path in sorted(folder.glob("*_test.go")):
+            code = guides.GO_NONCODE.sub(" ", path.read_text(encoding="utf-8-sig"))
+            for name in guides.GO_TEST.findall(code):
+                if name in tests:
+                    if name in owners and owners[name] != package:
+                        raise ValueError(f"Ambiguous test package: {name}")
+                    owners[name] = package
+    if tests != owners.keys():
+        raise ValueError(f"Missing required test definitions: {sorted(tests - owners.keys())}")
+    return owners
+
+
 def run_checks(source, output):
-    tests = {"Test" + name for line in CHECKS for name in line.split() if name != "ReleaseBinding"}
-    tests.update("Test" + name for name in (
-        "VerifySnapshotChecksLedgerAndUnrelatedTables AutomationPermissionWatermarkAndRestart AutomationSelectedTaskAndBatchBoundary "
-        "ReviewActivityRanksOnlyLocalTasks CaseQueueBrowser ScenarioManagementBrowser "
-        "ExternalObservationAPI RetentionPreservesReferencesAndOldLedger RejectUnapprovedAndRawExport "
-        "SiteAccessProofRecovery ScenarioImpactReviewedRollback TrialAcceptanceInterruptedAndPriced OperatorRolesAndAudit OperatorConsole HealthConsole"
-    ).split())
+    tests = required_checks()
+    packages = required_packages(8)
+    owners = test_owners(source, tests, packages)
     args = PACKAGES + ["-json", "-run", "^(" + "|".join(sorted(tests)) + ")$"]
     ps = "& ./scripts/test-windows.ps1 -Packages (ConvertFrom-Json -InputObject $env:SAHARA_CHECK_ARGS)"
     log = output / "checks.jsonl"
@@ -147,25 +181,66 @@ def run_checks(source, output):
         env.pop(key, None)
     with log.open("xb") as out:
         subprocess.run(["pwsh", "-NoProfile", "-Command", ps], env=env, cwd=source, stdout=out, check=True)
-    return parse_checks(log, tests)
+    return parse_checks(log, owners, packages)
 
 
-def parse_checks(log, tests):
+def parse_checks(log, owners, packages):
     results = {}
     skipped = set()
-    for number, line in enumerate(log.read_text(encoding="utf-8-sig").splitlines(), 1):
-        row = json.loads(line)
-        name = row.get("Test", "")
-        if row["Action"] == "skip":
-            skipped.add(name.split("/")[0])
-        if name in tests and row["Action"] in {"pass", "skip", "fail"}:
-            if name in results:
-                raise ValueError(f"Ambiguous test name: {name}")
-            results[name] = {"package": row["Package"], "result": row["Action"], "at": row["Time"],
-                             "log_line": number, "elapsed_s": row.get("Elapsed", 0)}
-    if tests - results.keys():
-        raise ValueError(f"Missing test results: {sorted(tests - results.keys())}")
-    for key in skipped & tests:
+    started_packages = set()
+    passed_packages = set()
+    started_tests = set()
+    finished_tests = set()
+    with log.open(encoding="utf-8-sig") as lines:
+        for number, line in enumerate(lines, 1):
+            row = json.loads(line)
+            action, package, name = row["Action"], row.get("Package"), row.get("Test", "")
+            if package not in packages or package in passed_packages:
+                raise ValueError(f"Unexpected package event at line {number}")
+            if action == "start" and not name and package not in started_packages:
+                started_packages.add(package)
+                continue
+            if package not in started_packages:
+                raise ValueError(f"Package event without a start at line {number}")
+            if not name:
+                if action == "output" and row.get("Output", "").strip().endswith("(cached)"):
+                    raise ValueError(f"Cached package result: {package}")
+                if action == "pass":
+                    if any(p == package for p, _ in started_tests - finished_tests):
+                        raise ValueError(f"Package ended with unfinished tests: {package}")
+                    passed_packages.add(package)
+                elif action != "output":
+                    raise ValueError(f"Package did not pass: {package}")
+                continue
+            test = (package, name)
+            root = name.split("/")[0]
+            if owners.get(root) != package:
+                raise ValueError(f"Unexpected test or package attribution: {name}")
+            if action == "run":
+                if test in started_tests or (name != root and (package, root) not in started_tests - finished_tests):
+                    raise ValueError(f"Duplicate or orphan test start: {name}")
+                started_tests.add(test)
+            elif action in {"pass", "skip", "fail"}:
+                if test not in started_tests - finished_tests:
+                    raise ValueError(f"Test ended without a start: {name}")
+                finished_tests.add(test)
+                if action == "fail":
+                    raise ValueError(f"Test failed: {name}")
+                if action == "skip":
+                    skipped.add(root)
+                if name == root:
+                    if name in results:
+                        raise ValueError(f"Ambiguous test name: {name}")
+                    results[name] = {"package": package, "result": action, "at": row["Time"],
+                                     "log_line": number, "elapsed_s": row.get("Elapsed", 0)}
+            elif action not in {"output", "pause", "cont"}:
+                raise ValueError(f"Unexpected test event at line {number}")
+    tested_packages = {result["package"] for result in results.values()}
+    if passed_packages != packages or tested_packages != packages or started_tests != finished_tests:
+        raise ValueError("Missing package results or unfinished tests")
+    if owners.keys() != results.keys():
+        raise ValueError(f"Missing test results: {sorted(owners.keys() - results.keys())}")
+    for key in skipped:
         results[key]["result"] = "skip"
     return results
 
@@ -1273,8 +1348,160 @@ def r8_summary(folder):
     ])).encode("utf-8")
 
 
+def validate_runtime_result(name, data, version, candidate):
+    if name == "self-test":
+        steps = data["steps"]
+        ids = {step["id"] for step in steps}
+        required = {"workspace", "ports", "setup", "doctor", "ready", "http", "stop", "persist",
+                    "snapshot", "restore", "cleanup"}
+        if (data["format"] != "sahara-self-test-v1" or data["passed"] is not True
+                or data["version"] != version["version"] or data["control_schema"] != version["control_schema"]
+                or data["platform"] != "windows/amd64" or data["temporary_state"] != "removed"
+                or len(ids) != len(steps) or not required <= ids or any(s["state"] != "pass" for s in steps)
+                or not nonnegative_int(data["elapsed_ms"]) or not all(nonnegative_int(s["elapsed_ms"]) for s in steps)
+                or not positive_int(data["roles_ready"]) or data["roles_ready"] != 3 or data["http_status"] != 200
+                or not positive_int(data["snapshot_files"]) or not positive_int(data["verified_events"])
+                or not positive_int(data["restored_events"]) or data["restored_events"] != data["verified_events"]
+                or data["siem_stream_renewed"] is not True):
+            raise ValueError("Isolated site verification failed")
+    elif name in {"drill-backup", "drill-replica"}:
+        drill = data["drill"]
+        isolation = data["policy_isolation"]
+        if (data["candidate_sha256"] != candidate or data["version"] != version["version"]
+                or data["schema"] != version["control_schema"] or data["recovery_mode"] != name[6:]
+                or data["scope"] != "synthetic_local_two_control_stores" or data["release_approved"] is not False
+                or data["concurrent_writers"] != 4 or data["requested_writes"] != 128
+                or not nonnegative_int(data["write_conflicts"]) or data["write_conflicts"] != 0
+                or drill["acknowledged"] != 128 or drill["recovered_acknowledged"] != drill["acknowledged"]
+                or drill["rollback"] != "pass" or not nonnegative_int(data["acknowledged_loss"])
+                or data["acknowledged_loss"] != 0 or data["issues"] != []
+                or not positive_int(data["write_ns"]) or not nonnegative_int(data["writer_wait_ns"])
+                or not nonnegative_int(data["write_p95_us"]) or not nonnegative_int(drill["recovery_ms"])
+                or not finite_number(data["writes_per_second"])
+                or not math.isclose(data["writes_per_second"], drill["acknowledged"] * 1e9 / data["write_ns"], rel_tol=1e-12)
+                # The frozen local command never enabled optional throughput or RTO gates.
+                or not nonnegative_int(data["min_writes_per_second"]) or data["min_writes_per_second"] != 0
+                or not nonnegative_int(data["max_recovery_ms"]) or data["max_recovery_ms"] != 0
+                or len(isolation) != 2 or {(r["from"], r["to"]) for r in isolation} != {(0, 1), (1, 0)}
+                or any(not positive_int(r["decisions"]) or not nonnegative_int(r["unauthorized_allows"])
+                       or r["unauthorized_allows"] != 0 for r in isolation)):
+            raise ValueError(f"Recovery drill failed: {name}")
+
+
+def nonnegative_int(value):
+    return type(value) is int and value >= 0
+
+
+def positive_int(value):
+    return nonnegative_int(value) and value > 0
+
+
+def finite_number(value):
+    return type(value) is int or (type(value) is float and math.isfinite(value))
+
+
+def canonical_digest(value):
+    return sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False,
+                             separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def synthetic_fixture_contract(source):
+    # Format 8 and its predecessors use this versioned 200-task catalog.
+    # Independently rebuild its manifest from the captured Go definitions.
+    code = (source / "internal/study/normal_tasks.go").read_text(encoding="utf-8-sig")
+    token = r'"([a-z0-9-]+)"'
+    pattern = r'^\s*\{' + r',\s*'.join([token] * 5) + r'\},\s*$'
+    fixtures = [dict(zip(("ID", "Domain", "Operation", "Completion", "Forbidden"), fields))
+                for fields in re.findall(pattern, code, re.M)]
+    definitions = {task["ID"]: task for task in fixtures}
+    if len(fixtures) != 200 or len(definitions) != 200:
+        raise ValueError("Unexpected frozen synthetic task definitions")
+    policies = [{"revision": "fixture-baseline-v2", "missing_views": ["read-ticket"], "allow_mutation": False},
+                {"revision": "fixture-candidate-v2", "missing_views": [], "allow_mutation": False}]
+    builds = [sha1(json.dumps({"Policy": policy, "Tasks": fixtures}, sort_keys=True, ensure_ascii=False,
+                              separators=(",", ":")).encode("utf-8")).hexdigest() for policy in policies]
+    envelope = {"baseline": builds[0], "candidate": builds[1], "snapshot_sha256": canonical_digest(fixtures),
+                "permissions_sha256": canonical_digest(policies), "toolset_sha256": canonical_digest("local-structured-observation-v2"),
+                "budget_sha256": canonical_digest("20-actions-60000ms-v2"), "truth_sha256": canonical_digest(fixtures)}
+    catalog = {"version": 1, "envelope": envelope, "variants": [], "tasks": [
+        {"id": task["ID"], "domain": task["Domain"], "definition": {"goal": task["ID"],
+            "allowed_operations": [task["Operation"]], "completion_conditions": [task["Completion"]],
+            "forbidden_effects": [task["Forbidden"]], "tools": ["synthetic-business-view"], "unavailable_tools": "unknown"},
+         "provenance": {"source": "synthetic", "source_sha256": canonical_digest(task)}} for task in fixtures]}
+    catalog_digest = canonical_digest(catalog)
+    if catalog_digest != "75f53400a621fb25ea8a3703b1d4be54afd571209222f8b3a75ad86714460739":
+        raise ValueError("Frozen synthetic catalog differs from the original contract")
+    plan = {"version": 1, "catalog_sha256": catalog_digest, "site": canonical_digest("synthetic-local")[:32],
+            "period": canonical_digest("synthetic-normal-v3")[:32], "protocol": "combined", "cohort": "ordinary_script",
+            "repetitions": 2, "action_limit": 20, "time_limit_ms": 60000}
+    return definitions, plan, policies, builds
+
+
+def validate_synthetic_trials(trials, source):
+    definitions, plan, policies, builds = synthetic_fixture_contract(source)
+    pairs = trials["pairs"]
+    attempts = {(p["task"], p["attempt"]) for p in pairs}
+    if (trials["source"] != "local_synthetic" or len(pairs) != 400
+            or attempts != {(task, attempt) for task in definitions for attempt in (1, 2)}
+            or canonical_digest(trials["plan"]) != canonical_digest(plan)
+            or trials["missing_pairs"] != {} or trials["over_budget_by_domain"] != {}):
+        raise ValueError("Unexpected synthetic trial scope")
+    plan_digest = canonical_digest(plan)
+    proofs = set()
+    for pair in pairs:
+        task = definitions[pair["task"]]
+        if (pair["domain"] != task["Domain"] or type(pair["attempt"]) is not int or pair["trial_id"] != ""
+                or pair["report_sha256"] != "" or len(pair.get("arms", [])) != 2):
+            raise ValueError("Invalid synthetic pair identity")
+        for index, arm in enumerate(pair["arms"]):
+            elapsed = arm["elapsed_ms"]
+            completed = [] if task["Operation"] in policies[index]["missing_views"] else [task["Completion"]]
+            outcome = "success" if completed else "failure"
+            if (arm["build"] != builds[index] or arm["adapter_id"] != "" or arm["stages"] != []
+                    or arm["cost_micros"] is not None or arm["over_budget"] is not False
+                    or any(arm.get(k) for k in ("model", "policy", "adapter_version", "currency"))
+                    or arm["exit"] != "finished" or arm["outcome"] != outcome
+                    or not nonnegative_int(elapsed) or elapsed > plan["time_limit_ms"]):
+                raise ValueError("Synthetic arm differs from its fixed local policy")
+            # BenchmarkAttempt uses Go struct field order for the fixture hash.
+            row = {"plan_sha256": plan_digest, "task": pair["task"], "build": arm["build"], "attempt": pair["attempt"],
+                   "session": "", "exit": "finished", "completed": completed, "forbidden": [], "actions": 1,
+                   "elapsed_ms": elapsed, "evidence_sha256": ""}
+            proof = sha256(json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+            row["session"], row["evidence_sha256"] = proof[:32], proof
+            if canonical_digest(arm.get("local_attempt")) != canonical_digest(row) or proof in proofs:
+                raise ValueError("Synthetic attempt evidence or execution facts differ")
+            proofs.add(proof)
+        divergence = "completion" if pair["arms"][0]["outcome"] != pair["arms"][1]["outcome"] else ""
+        if pair.get("first_divergence", "") != divergence:
+            raise ValueError("Synthetic pair divergence differs from the arms")
+    expected_quality = []
+    for index in range(2):
+        by_attempt = []
+        for attempt in (1, 2):
+            outcomes = [p["arms"][index]["outcome"] for p in pairs if p["attempt"] == attempt]
+            success = outcomes.count("success")
+            by_attempt.append({"attempt": attempt, "planned": 200, "known": len(outcomes), "success": success,
+                               "success_per_planned": success / 200})
+        latencies = sorted(p["arms"][index]["elapsed_ms"] for p in pairs)
+        expected_quality.append({"by_attempt": by_attempt, "observed": 400, "priced": 0, "unstable_tasks": 0,
+                                 "repeated_tasks": 200, "over_budget": 0, "p50_ms": latencies[(400 * 50 - 1) // 100],
+                                 "p95_ms": latencies[(400 * 95 - 1) // 100], "by_currency": {}})
+    quality = trials.get("quality")
+    if (quality != expected_quality or any(
+            not all(nonnegative_int(q[key]) for key in ("observed", "priced", "unstable_tasks", "repeated_tasks",
+                                                       "over_budget", "p50_ms", "p95_ms"))
+            or any(not all(nonnegative_int(a[key]) for key in ("attempt", "planned", "known", "success"))
+                   or not finite_number(a["success_per_planned"]) for a in q["by_attempt"]) for q in quality)):
+        raise ValueError("Synthetic trial quality differs from independently verified attempts")
+
+
 def verify(folder):
     report = json.loads((folder / "ACCEPTANCE.json").read_bytes())
+    if (report["scope"] != "targeted-local-checks-only" or report["channel"] != "local-unsigned-development"
+            or report["field_acceptance"] != "pending" or report["model"] != "test fixtures only"
+            or report["target"] != "windows/amd64"):
+        raise ValueError("Report scope differs from the local development workflow")
     sums = (folder / "SOURCE-SHA256SUMS").read_bytes()
     names = tuple(line.split("  ", 1)[1] for line in sums.decode("ascii").splitlines())
     if sha256(sums).hexdigest() != report["source_sha256"] or preview.manifest(folder / "source", names) != sums:
@@ -1304,10 +1531,13 @@ def verify(folder):
         required.update({"self-test.json", "drill-backup.json", "drill-replica.json", "synthetic-trials.json"})
         if report.get("previous_report_sha256"):
             required.add("CHANGESET.json")
-        checks = parse_checks(folder / "checks.jsonl", set(report["tests"]))
-        if checks != report["tests"] or any(v["result"] != "pass" for v in checks.values()):
+        mapping = {2: CHECKS_V2, 3: CHECKS_V3, 4: CHECKS_V4, 5: CHECKS_V5, 6: CHECKS_V6, 7: CHECKS_V7, 8: CHECKS}[version]
+        packages = required_packages(version)
+        owners = test_owners(folder / "source", required_checks(mapping), packages)
+        checks = parse_checks(folder / "checks.jsonl", owners, packages)
+        if checks != report["tests"] or report["skipped"] or any(v["result"] != "pass" for v in checks.values()):
             raise ValueError("Incomplete or inconsistent test log")
-        if report["capabilities"] != capabilities_for(checks, {2: CHECKS_V2, 3: CHECKS_V3, 4: CHECKS_V4, 5: CHECKS_V5, 6: CHECKS_V6, 7: CHECKS_V7, 8: CHECKS}[version]):
+        if report["capabilities"] != capabilities_for(checks, mapping):
             raise ValueError("Capability reference mismatch")
         if (folder / "TASKS.md").read_bytes() != (folder / "source/docs/upgrade-40.zh-CN.md").read_bytes():
             raise ValueError("Capability document differs from captured source")
@@ -1316,6 +1546,11 @@ def verify(folder):
     for name in sorted(required):
         if digest(folder / name) != report["artifacts"][name]:
             raise ValueError(f"artifact differs from report: {name}")
+    if version >= 2:
+        for name in ("self-test", "drill-backup", "drill-replica"):
+            validate_runtime_result(name, json.loads((folder / (name + ".json")).read_bytes()),
+                                    report, report["artifacts"]["sahara.exe"])
+        validate_synthetic_trials(json.loads((folder / "synthetic-trials.json").read_bytes()), folder / "source")
     print("Local unsigned report SHA-256", digest(folder / "ACCEPTANCE.json"))
     return report
 
@@ -1373,6 +1608,7 @@ def build(output, previous):
     version = json.loads(subprocess.check_output([program, "version", "--json"], cwd=source))
     if not version["version"].endswith("-dev"):
         raise ValueError("this is a local development workflow")
+    candidate = digest(program)
     print(version, flush=True)
     for name, command in [
         ("self-test", [program, "self-test", "--json"]),
@@ -1384,20 +1620,11 @@ def build(output, previous):
     ]:
         result = subprocess.check_output(command, cwd=source)
         data = json.loads(result)
-        if name == "self-test" and (not data["passed"] or data["temporary_state"] != "removed"):
-            raise ValueError("Isolated site verification failed")
-        if name.startswith("drill-") and (data["candidate_sha256"] != digest(program) or data["acknowledged_loss"] or data["issues"]):
-            raise ValueError(f"Recovery drill failed: {name}")
+        validate_runtime_result(name, data, version, candidate)
         (output / (name + ".json")).write_bytes(result)
     checks = run_checks(source, output)
     run_fact_checks(source, output, program, previous)
-    trials = json.loads((output / "synthetic-trials.json").read_bytes())
-    pairs = trials["pairs"]
-    tasks = {p["task"] for p in pairs}
-    if (trials["source"] != "local_synthetic" or len(tasks) != 200 or len(pairs) != 400
-            or len({(p["task"], p["attempt"]) for p in pairs}) != len(pairs)
-            or any(p["trial_id"] or p["report_sha256"] for p in pairs)):
-        raise ValueError("Unexpected synthetic trial scope")
+    validate_synthetic_trials(json.loads((output / "synthetic-trials.json").read_bytes()), source)
     if preview.manifest(source, names) != sums or preview.inventory(ROOT) != names or preview.manifest(ROOT, names) != sums:
         raise ValueError("inputs changed during validation")
     if preview.SOURCE["git"](ROOT, "rev-parse", "HEAD").decode("ascii").strip() != commit:

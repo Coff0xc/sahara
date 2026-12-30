@@ -3,9 +3,19 @@
 const siteDirectory = (() => {
   const root = $("enterprise-directory");
   const endpoint = "/api/v1/enterprise/inventory";
-  let epoch = 0, preview = null, snapshot = null;
+  let epoch = 0, preview = null, snapshot = null, planResult = null;
+  let snapshotToken = "", snapshotScope = null, statusMessage = ["", ""], planMessage = ["", ""];
   const text = (zh, en) => document.documentElement.lang === "en" ? en : zh;
-  const feedback = message => { $("directory-status").textContent = message; };
+  const authorized = () => !!state.token && siteAdministrator() && (!state.enterprise || !!state.enterprise.inventory);
+  const snapshotAuthorized = () => !snapshot || (snapshotToken === state.token && snapshotScope === state.enterprise);
+  function feedback(zh, en = zh, suffix = "") {
+    statusMessage = [zh + suffix, en + suffix];
+    $("directory-status").textContent = text(...statusMessage);
+  }
+  function planFeedback(zh, en = zh) {
+    planMessage = [zh, en];
+    $("directory-report").textContent = text(...planMessage);
+  }
   const option = (value, name) => {
     const el = node("option", name);
     el.value = value;
@@ -41,7 +51,8 @@ const siteDirectory = (() => {
     title.textContent = body.childElementCount + text(" 条 · ", " links · ") + info;
   }
   function clearReport() {
-    $("directory-report").textContent = "";
+    planResult = null;
+    planFeedback("");
     $("directory-gaps").replaceChildren();
     $("directory-changes").replaceChildren();
   }
@@ -55,6 +66,8 @@ const siteDirectory = (() => {
   function clear() {
     invalidate();
     snapshot = null;
+    snapshotToken = "";
+    snapshotScope = null;
     $("directory-profile").value = "";
     $("directory-plan").open = false;
     $("directory-edges").replaceChildren();
@@ -68,9 +81,28 @@ const siteDirectory = (() => {
     $("directory-approval").value = "";
     feedback("");
   }
+  function renderLocation(value) {
+    const location = $("directory-location");
+    location.textContent = [value.tenant_id, value.region_id, value.site_id].join(" / ")
+      + " · " + text("数据驻留 ", "Residency ") + value.owner_region + " · v" + value.revision;
+    const coverage = value.coverage;
+    if (coverage) {
+      location.append(node("br"),
+        text("计划服务实例 ", "Planned service instances ") + num(coverage.configured_service_instances) + " · " +
+        text("归属已确认 ", "Confirmed assignments ") + num(coverage.confirmed_service_assignments) + " · " +
+        text("归属待确认 ", "Unconfirmed assignments ") + num(coverage.unconfirmed_service_assignments));
+    } else {
+      location.append(node("br"), text("重新读取目录获取当前归属统计。", "Reload the directory for current assignment counts."));
+    }
+    if (!coverage || coverage.state === "unknown") {
+      location.append(node("br"), text("实际适用资产、独立业务验证及覆盖率未知。", "Eligible assets, independent business verification and actual coverage are unknown."));
+    }
+  }
   function fill(value) {
     invalidate();
     snapshot = value;
+    snapshotToken = state.token;
+    snapshotScope = state.enterprise;
     const filter = $("directory-filter"), selected = filter.value;
     filter.replaceChildren(option("", text("全部节点","All nodes")));
     for (const item of value.nodes) {
@@ -78,8 +110,7 @@ const siteDirectory = (() => {
     }
     if (selected && [...filter.options].some(o => o.value === selected)) filter.value = selected;
     relationships();
-    $("directory-location").textContent = [value.tenant_id, value.region_id, value.site_id].join(" / ")
-      + " · " + text("数据驻留 ", "Residency ") + value.owner_region + " · v" + value.revision;
+    renderLocation(value);
     $("directory-zones").replaceChildren(...value.zones.map(zone => {
       const option = node("option");
       option.value = zone;
@@ -112,25 +143,32 @@ const siteDirectory = (() => {
       tr.append(identity, zone, services);
       rows.append(tr);
     }
-    feedback(value.nodes.length ? text("仅管理归属，不改变运行配置。", "Assignments do not change running services.") : text("尚无登记节点", "No registered nodes"));
+    if (value.nodes.length) feedback("仅管理归属，不改变运行配置。", "Assignments do not change running services.");
+    else feedback("尚无登记节点", "No registered nodes");
   }
   async function request(path, options, done, errorLabel = $("directory-status")) {
+    if (!authorized() || root.hidden || !snapshotAuthorized()) return clear();
     invalidate();
-    const current = epoch, token = state.token;
-    const active = () => current === epoch && state.token === token && siteAdministrator() && !root.hidden;
+    const current = epoch, token = state.token, scope = state.enterprise;
+    const active = () => current === epoch && state.token === token && state.enterprise === scope && authorized() && !root.hidden;
     try {
       const value = await json(path, options);
       if (active()) done(value);
     } catch (error) {
-      if (active()) errorLabel.textContent = error.status === 409 ? text("登记或版本已变化，请重新读取。", "Registration or revision changed. Reload the directory.") : error.message;
+      if (active()) {
+        const message = error.status === 409 ? ["登记或版本已变化，请重新读取。", "Registration or revision changed. Reload the directory."] : [error.message, error.message];
+        if (errorLabel === $("directory-report")) planFeedback(...message);
+        else feedback(...message);
+      }
     }
   }
   async function load() {
-    feedback(text("正在读取目录…", "Loading inventory…"));
+    feedback("正在读取目录…", "Loading inventory…");
     await request(endpoint, {}, fill);
   }
   function enable(visible) {
-    if (!visible) return clear();
+    if (!visible || !authorized()) return clear();
+    if (!snapshotAuthorized()) clear();
     root.hidden = false;
     if (root.open && !snapshot) return load();
   }
@@ -144,32 +182,55 @@ const siteDirectory = (() => {
   });
   $("directory-layer").addEventListener("change", relationships);
   $("directory-filter").addEventListener("change", relationships);
+  function renderPlan() {
+    $("directory-report").textContent = text(...planMessage);
+    const gaps = $("directory-gaps"), changes = $("directory-changes");
+    gaps.replaceChildren();
+    changes.replaceChildren();
+    if (!planResult) return;
+    const result = planResult, label = $("directory-report");
+    const actions = {keep:text("保留","Keep"),add:text("新增","Add"),move:text("迁移","Move"),withdraw:text("撤下","Withdraw")};
+    const status = {ready:text("规划条件满足","Planning constraints met"),needs_position:text("需提供位置","Position needed"),unavailable:text("规划条件不足","Planning constraints unmet")};
+    label.textContent = result.blockers.length ? text("预检受阻，未发布。","Preview blocked. No changes made.") :
+      text("仅供审阅 · 计划摘要 ","Preview only · Plan digest ") + result.plan_sha256.slice(0,16);
+    if (result.verification_available !== true) {
+      label.append(" · ", text("尚无实际业务验证及资产覆盖证据。", "Actual business verification and asset coverage are unavailable."));
+    }
+    for (const code of result.blockers) gaps.append(node("li",code));
+    for (const z of result.zones) gaps.append(node("li",[z.zone_id, status[z.status] || z.status,...(z.gaps || [])].join(" · ")));
+    for (const d of result.changes) changes.append(row(actions[d.action] || d.action,d.zone_id,d.service,d.from_instance_id,d.to_instance_id));
+  }
   onTask($("directory-check"), "click", async () => {
     const file = $("directory-profile").files[0], label = $("directory-report");
     invalidate();
     if (!file || file.size === 0 || file.size > 65536) {
-      label.textContent = text("请选择不超过 64 KiB 的 JSON 请求文件。", "Choose a JSON request file up to 64 KiB.");
+      planFeedback("请选择不超过 64 KiB 的 JSON 请求文件。", "Choose a JSON request file up to 64 KiB.");
       return;
     }
-    const current = epoch;
+    const current = epoch, token = state.token, scope = state.enterprise;
+    const active = () => current === epoch && state.token === token && state.enterprise === scope && authorized() && !root.hidden;
     let data;
     try { data = new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer()); }
     catch {
-      if (current === epoch) label.textContent = text("无法读取 UTF-8 请求。","Cannot read a UTF-8 request.");
+      if (active()) planFeedback("无法读取 UTF-8 请求。","Cannot read a UTF-8 request.");
       return;
     }
-    if (current !== epoch || root.hidden) return;
+    if (!active()) return;
     await request("/api/v1/enterprise/plan/preview", {method:"POST",body:data}, result => {
-      const actions = {keep:text("保留","Keep"),add:text("新增","Add"),move:text("迁移","Move"),withdraw:text("撤下","Withdraw")};
-      const status = {ready:text("已具备","Ready"),needs_position:text("需提供位置","Position needed"),unavailable:text("不可覆盖","Unavailable")};
-      label.textContent = result.blockers.length ? text("预检受阻，未发布。","Preview blocked. No changes made.") :
-        text("仅供审阅 · 计划摘要 ","Preview only · Plan digest ") + result.plan_sha256.slice(0,16);
-      const gaps = $("directory-gaps");
-      for (const code of result.blockers) gaps.append(node("li",code));
-      for (const z of result.zones) gaps.append(node("li",[z.zone_id, status[z.status] || z.status,...(z.gaps || [])].join(" · ")));
-      for (const d of result.changes) $("directory-changes").append(row(actions[d.action] || d.action,d.zone_id,d.service,d.from_instance_id,d.to_instance_id));
+      planResult = result;
+      renderPlan();
     }, label);
   });
+  function renderDiff() {
+    const list = $("directory-diff");
+    list.replaceChildren();
+    if (!preview || !snapshot) return;
+    for (const item of preview.assignments) {
+      const old = snapshot.nodes.find(n => n.node_id === item.node_id);
+      const details = old.instances.map(i => i.service + " · " + exposureName(old.exposure?.[i.service]) + " → " + exposureName(item.exposure[i.service]));
+      list.append(node("li", [item.node_id, (old.zone_id || "—") + " → " + item.zone_id, ...details].join(" · ")));
+    }
+  }
   onTask($("directory-reload"), "click", load);
   onTask($("directory-preview"), "click", async () => {
     if (!snapshot) return;
@@ -186,20 +247,16 @@ const siteDirectory = (() => {
         if (select.value) exposure[service] = select.value;
       }
       if (!different && zone === current.zone_id && (!snapshot.changed || !zone)) continue;
-      if (!snapshot.zones.includes(zone)) return feedback(text("请输入有效安全区标识。", "Enter a valid zone ID."));
+      if (!snapshot.zones.includes(zone)) return feedback("请输入有效安全区标识。", "Enter a valid zone ID.");
       assignments.push({node_id: current.node_id, generation: current.generation, zone_id: zone, exposure});
     }
-    if (!approval || !assignments.length) return feedback(text("请填写审批编号并确认归属或暴露属性。", "Enter an approval reference and confirm assignments or exposure."));
+    if (!approval || !assignments.length) return feedback("请填写审批编号并确认归属或暴露属性。", "Enter an approval reference and confirm assignments or exposure.");
     const op = "op-" + Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8,"0")).join("");
     const body = {operation_id:op, approval_ref:approval, expected_revision:snapshot.revision, plan_revision:snapshot.plan_revision, assignments};
     await request(endpoint + "/preview", {method:"POST", body:JSON.stringify(body)}, value => {
       preview = {...body, digest:value.digest};
-      for (const item of assignments) {
-        const old = snapshot.nodes.find(n => n.node_id === item.node_id);
-        const details = old.instances.map(i => i.service + " · " + exposureName(old.exposure?.[i.service]) + " → " + exposureName(item.exposure[i.service]));
-        $("directory-diff").append(node("li", [item.node_id, (old.zone_id || "—") + " → " + item.zone_id, ...details].join(" · ")));
-      }
-      feedback(text("待确认版本 ", "Pending revision ") + value.revision + " · " + value.digest.slice(0,12));
+      renderDiff();
+      feedback("待确认版本 ", "Pending revision ", value.revision + " · " + value.digest.slice(0,12));
       $("directory-apply").disabled = !value.changed;
     });
   });
@@ -209,17 +266,30 @@ const siteDirectory = (() => {
     await request(endpoint, {method:"PUT", body}, value => {
       fill(value);
       $("directory-approval").value = "";
-      feedback(text("已保存版本 ", "Saved revision ") + value.revision);
+      feedback("已保存版本 ", "Saved revision ", value.revision);
     });
   });
   document.addEventListener("sahara:clear-workflow", clear);
   $("logout").addEventListener("click", clear);
   window.addEventListener("pagehide", clear);
   window.addEventListener("sahara:language", () => {
-    if (root.open && !root.hidden && snapshot) {
-      clear();
-      root.hidden = false;
+    if (root.hidden) return;
+    if (!authorized() || !snapshotAuthorized()) return clear();
+    $("directory-status").textContent = text(...statusMessage);
+    if (snapshot) {
+      $("directory-filter").options[0].textContent = text("全部节点","All nodes");
+      relationships();
+      renderLocation(snapshot);
+      const rows = $("directory-rows");
+      for (const field of rows.querySelectorAll("input[data-node]")) {
+        field.setAttribute("aria-label", text("安全区 ", "Zone ") + field.dataset.node);
+        field.placeholder = text("未分配", "Unassigned");
+      }
+      for (const badge of rows.querySelectorAll(".badge.warn")) badge.textContent = text("已撤销", "Revoked");
+      for (const choice of rows.querySelectorAll("select[data-service] option")) choice.textContent = exposureName(choice.value);
+      renderDiff();
     }
+    renderPlan();
   });
   return {enable};
 })();

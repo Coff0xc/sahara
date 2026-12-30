@@ -87,7 +87,7 @@ var publicTopics = []helpTopic{
 	{"ai-verify", "留存和队列", "Retention and queues", "ai-journal.zh-CN.md", "核验 AI 日志数据库及证据", "Verify an AI journal and evidence"},
 	{"ai-migrate", "留存和队列", "Retention and queues", "ai-journal.zh-CN.md", "迁移 AI 日志容量到新文件", "Migrate journal capacity into a new file"},
 	{"scenario", "场景与通知", "Scenarios and notifications", "scenario-management.zh-CN.md", "合成、预览、比较和生成业务场景", "Generate, preview and compare synthetic scenarios"},
-	{"world", "场景与通知", "Scenarios and notifications", "world-inventory.md", "预览、比较或批准导入合成资产关系", "Preview, compare or approve a synthetic asset inventory"},
+	{"world", "场景与通知", "Scenarios and notifications", "world-inventory.md", "预览或导入合成资产关系，运行和验收本地合成业务资源", "Review a synthetic asset inventory, run and verify local business resources"},
 	{"scenario-verify", "场景与通知", "Scenarios and notifications", "scenario-compiler.md", "核验场景部署包及网关配置", "Verify a scenario bundle and gateway configuration"},
 	{"status-template", "场景与通知", "Scenarios and notifications", "status-template-v2/README.zh-CN.md", "生成样例或校验只读状态模板", "Generate or check a read-only status template"},
 	{"source-indicators", "场景与通知", "Scenarios and notifications", "offline-source-context.zh-CN.md", "查看已批准离线来源情报的摘要和范围", "Review the scope of approved offline source indicators"},

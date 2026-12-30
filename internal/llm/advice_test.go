@@ -30,7 +30,7 @@ func TestAdviceKeepsReferencesLocalAndValidatesProviderOrder(t *testing.T) {
 	}
 	baseline, err := Advise(t.Context(), input, AdviceConfig{})
 	if err != nil || baseline.Source != "deterministic" || baseline.Reason != "disabled" ||
-		baseline.Ranked[0].ID != "scenario-ref-a" || baseline.Usage != nil {
+		baseline.Ranked[0].ID != "scenario-ref-a" || baseline.Usage != nil || baseline.UsageState != "not_requested" {
 		t.Fatalf("offline advice = %+v, %v", baseline, err)
 	}
 	var requests atomic.Int64
@@ -54,7 +54,7 @@ func TestAdviceKeepsReferencesLocalAndValidatesProviderOrder(t *testing.T) {
 	got, err := Advise(t.Context(), input, AdviceConfig{Endpoint: server.URL + "/v1/chat/completions", Model: "test-model", Timeout: time.Second})
 	if err != nil || got.Source != "model" || got.Reason != "ranked" || got.Model != "test-model" ||
 		got.Ranked[0].ID != "scenario-ref-b" || got.Ranked[0].Facts[0] != "local-event-130" ||
-		got.Usage == nil || got.Usage.CompletionTokens != 8 || requests.Load() != 1 {
+		got.Usage == nil || got.Usage.CompletionTokens != 8 || got.UsageState != "complete" || requests.Load() != 1 {
 		t.Fatalf("ranked advice = %+v, %v; requests=%d", got, err, requests.Load())
 	}
 }
@@ -68,14 +68,17 @@ func TestAdviceFallsBackForUnusableProviderResponse(t *testing.T) {
 		reply  string
 		reason string
 	}{
-		"duplication":      {`{"choices":[{"message":{"content":"[1,1]"},"finish_reason":"stop"}]}`, "invalid_response"},
-		"null index":       {`{"choices":[{"message":{"content":"[null,1]"},"finish_reason":"stop"}]}`, "invalid_response"},
-		"outside approval": {`{"choices":[{"message":{"content":"[2,0]"},"finish_reason":"stop"}]}`, "invalid_response"},
-		"tool call":        {`{"choices":[{"message":{"content":"[1,0]","tool_calls":[{}]},"finish_reason":"stop"}]}`, "invalid_response"},
-		"budget":           {`{"choices":[{"message":{"content":"[1,0]"},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":257}}`, "budget_exceeded"},
-		"excess data":      {strings.Repeat(" ", (16<<10)+1), "invalid_response"},
-		"redirect":         {"", "unavailable"},
-		"timeout":          {"", "timeout"},
+		"duplication":          {`{"choices":[{"message":{"content":"[1,1]"},"finish_reason":"stop"}]}`, "invalid_response"},
+		"null index":           {`{"choices":[{"message":{"content":"[null,1]"},"finish_reason":"stop"}]}`, "invalid_response"},
+		"outside approval":     {`{"choices":[{"message":{"content":"[2,0]"},"finish_reason":"stop"}]}`, "invalid_response"},
+		"tool call":            {`{"choices":[{"message":{"content":"[1,0]","tool_calls":[{}]},"finish_reason":"stop"}]}`, "invalid_response"},
+		"legacy function call": {`{"choices":[{"message":{"content":"[1,0]","function_call":{"name":"unexpected"}},"finish_reason":"stop"}]}`, "invalid_response"},
+		"inconsistent tokens":  {`{"choices":[{"message":{"content":"[1,0]"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":3}}`, "invalid_response"},
+		"ambiguous fields":     {`{"choices":[{"message":{"content":"[1,0]","CONTENT":"[1,0]"},"finish_reason":"stop"}]}`, "invalid_response"},
+		"budget":               {`{"choices":[{"message":{"content":"[1,0]"},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":257}}`, "budget_exceeded"},
+		"excess data":          {strings.Repeat(" ", (16<<10)+1), "invalid_response"},
+		"redirect":             {"", "unavailable"},
+		"timeout":              {"", "timeout"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var redirected atomic.Bool
@@ -105,6 +108,22 @@ func TestAdviceFallsBackForUnusableProviderResponse(t *testing.T) {
 				t.Fatalf("fallback = %+v, %v; redirected=%v", got, err, redirected.Load())
 			}
 		})
+	}
+}
+
+func TestAdviceDoesNotImputeMissingTokenCounts(t *testing.T) {
+	input, err := ParseAdviceInput(strings.NewReader(approvedAdvice))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"[1,0]"},"finish_reason":"stop"}],"usage":{"completion_tokens":8}}`)
+	}))
+	defer server.Close()
+	got, err := Advise(t.Context(), input, AdviceConfig{Endpoint: server.URL + "/rank", Model: "test", Timeout: time.Second})
+	if err != nil || got.Source != "model" || got.Usage != nil || got.UsageState != "partial" ||
+		got.PartialUsage == nil || got.PartialUsage.PromptTokens != nil || got.PartialUsage.CompletionTokens == nil || *got.PartialUsage.CompletionTokens != 8 {
+		t.Fatalf("partial provider usage must not become complete zero-valued accounting: %+v, %v", got, err)
 	}
 }
 

@@ -12,16 +12,21 @@ import (
 	"github.com/Coff0xc/sahara/internal/hivm"
 )
 
+const poolUsage = "usage: sahara-hivm pool check|init|status|enable|disable|reconcile|request|retire|review-ledger|preview-case|request-case|preflight-case|verify-case"
+
 func pool(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: sahara-hivm pool check|init|status|enable|disable|reconcile|request|retire|preview-case|request-case")
+		return errors.New(poolUsage)
 	}
-	if args[0] == "preview-case" || args[0] == "request-case" {
+	switch args[0] {
+	case "preview-case", "request-case", "preflight-case", "verify-case":
 		return poolCase(args[0], args[1:], os.Stdout, os.Stderr)
+	case "review-ledger":
+		return reviewPoolLedger(args[1:])
 	}
 	command := hivm.PoolCommand{Name: args[0]}
 	if command.Name == "-h" || command.Name == "--help" {
-		fmt.Fprintln(os.Stdout, "usage: sahara-hivm pool check|init|status|enable|disable|reconcile|request|retire|preview-case|request-case")
+		fmt.Fprintln(os.Stdout, poolUsage)
 		return nil
 	}
 	flags := flag.NewFlagSet("pool "+command.Name, flag.ContinueOnError)
@@ -60,4 +65,25 @@ func pool(args []string) error {
 		err = errors.Join(err, json.NewEncoder(os.Stdout).Encode(result))
 	}
 	return err
+}
+
+func reviewPoolLedger(args []string) error {
+	flags := flag.NewFlagSet("pool review-ledger", flag.ContinueOnError)
+	configPath := flags.String("config", "", "private local copy of approved pool configuration")
+	ledgerPath := flags.String("ledger", "", "private local copy of the retained pool ledger")
+	digest := flags.String("ledger-sha256", "", "independently retained ledger SHA-256 digest")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 || *configPath == "" || *ledgerPath == "" || *digest == "" {
+		return errors.New("review-ledger requires -config, -ledger and -ledger-sha256")
+	}
+	review, err := hivm.ReviewPoolLedgerFiles(*configPath, *ledgerPath, *digest)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(review)
 }

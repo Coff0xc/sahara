@@ -38,11 +38,12 @@ func TestEnterprisePlanPreview(t *testing.T) {
 		if res.Code != want || res.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("got %d want %d: %s", res.Code, want, res.Body)
 		}
-		var p enterprise.PlanPreview
-		if want == 200 && (json.Unmarshal(res.Body.Bytes(), &p) != nil || p.FieldAuthorized || strings.Contains(res.Body.String(), "Edge fixture")) {
+		var p enterprisePlanPreviewResponse
+		if want == 200 && (json.Unmarshal(res.Body.Bytes(), &p) != nil || p.FieldAuthorized || p.VerificationAvailable ||
+			p.VerificationReason != "planning_constraints_only" || strings.Contains(res.Body.String(), "Edge fixture")) {
 			t.Fatal(res.Body)
 		}
-		return p
+		return p.PlanPreview
 	}
 	if got := f.request(t, "POST", route, "", body); got.Code != 401 {
 		t.Fatal(got.Code)
@@ -68,7 +69,8 @@ func TestEnterprisePlanPreview(t *testing.T) {
 	}
 	confirm("bind", 0)
 	p := send(200)
-	if len(p.Changes) != 1 || p.Changes[0].To != "synthetic/site/edge-01/1/wiki" || len(p.PlanDigest) != 64 {
+	if len(p.Changes) != 1 || p.Changes[0].To != "synthetic/site/edge-01/1/wiki" || len(p.PlanDigest) != 64 ||
+		len(p.Zones) != 1 || p.Zones[0].Status != "ready" {
 		t.Fatal(p)
 	}
 	body.Revision = 2

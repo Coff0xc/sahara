@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Coff0xc/sahara/internal/privatefile"
 )
 
 func poolTestConfig() PoolConfig {
@@ -32,6 +35,7 @@ type poolTestHost struct {
 	running                         map[string]bool
 	readyErr, launchErr, destroyErr error
 	beforeLaunch                    func(PoolLease)
+	beforeRunning                   func(PoolLease)
 	capture                         func(PoolLease) (string, string, error)
 }
 
@@ -45,6 +49,9 @@ func (h *poolTestHost) Launch(_ context.Context, lease PoolLease) error {
 	return h.launchErr
 }
 func (h *poolTestHost) Running(_ context.Context, lease PoolLease) (bool, error) {
+	if h.beforeRunning != nil {
+		h.beforeRunning(lease)
+	}
 	return h.running[lease.ID], nil
 }
 func (h *poolTestHost) Destroy(_ context.Context, lease PoolLease) error {
@@ -203,6 +210,65 @@ func TestPoolCleansUpPartialLaunchAndInterruptedReservation(t *testing.T) {
 	poolAssertDecision(t, manager, poolTestRequest("unavailable"), "protocol", "host_unavailable")
 }
 
+func TestPoolExpiryDuringHostCheckOrPublication(t *testing.T) {
+	t.Run("existing lease host check crosses deadline", func(t *testing.T) {
+		manager, host, now, _ := poolTestManager()
+		if err := manager.enable(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		req := poolTestRequest("example")
+		lease := poolAssertDecision(t, manager, req, "isolated", "lease_active").Lease
+		host.beforeRunning = func(observed PoolLease) { *now = observed.Expires }
+		decision := poolAssertDecision(t, manager, req, "protocol", "task_closed")
+		if decision.Lease != nil || lease.State != "destroyed" || host.running[lease.ID] || manager.report().Reserved != (PoolResources{}) {
+			t.Fatalf("expired lease remained visible or reserved: %+v, %+v", decision, manager.report())
+		}
+		if lease.Events[2].Reason != "lease_expired" {
+			t.Fatal("lost expiration evidence")
+		}
+	})
+	for _, destroyFails := range []bool{false, true} {
+		name := "crosses deadline during durable running receipt"
+		if destroyFails {
+			name += ", destruction uncertain"
+		}
+		t.Run(name, func(t *testing.T) {
+			manager, host, now, _ := poolTestManager()
+			configID, err := poolConfigID(manager.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			manager.state.ConfigSHA256 = configID
+			manager.save = func(state poolState) error {
+				if err := validatePoolState(state, manager.cfg, configID); err != nil {
+					return err
+				}
+				if len(state.Leases) > 0 && state.Leases[0].State == "running" {
+					*now = state.Leases[0].Expires
+				}
+				return nil
+			}
+			if destroyFails {
+				host.destroyErr = errors.New("cannot verify destruction")
+			}
+			if err := manager.enable(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			reason, state := "lease_expired", "destroyed"
+			if destroyFails {
+				reason, state = "host_quarantined", "quarantined"
+			}
+			decision := poolAssertDecision(t, manager, poolTestRequest("example"), "protocol", reason)
+			lease := manager.state.Leases[0]
+			if decision.Lease != nil || lease.State != state || lease.Events[2].Reason != "lease_expired" ||
+				manager.report().Quarantined != destroyFails ||
+				(manager.report().Reserved.Instances != 0) != destroyFails {
+				t.Fatalf("missing durable expiry or quarantine evidence: %+v, %+v", decision, manager.report())
+			}
+		})
+	}
+}
+
 func TestPoolConfigurationAndRequestValidation(t *testing.T) {
 	cfg := poolTestConfig()
 	if err := cfg.validate(); err != nil {
@@ -233,5 +299,179 @@ func TestPoolConfigurationAndRequestValidation(t *testing.T) {
 	cfg.Firecracker.SHA256 = strings.Repeat("A", 64)
 	if err := cfg.validate(); err == nil {
 		t.Fatal("accepted a noncanonical approved image digest")
+	}
+}
+
+func TestPoolDurableLifecycleAndBudgetRelease(t *testing.T) {
+	manager, host, now, _ := poolTestManager()
+	configID, err := poolConfigID(manager.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.state.ConfigSHA256 = configID
+	// This is the same validation performed before actual RunPool writes the
+	// next snapshot. Check every phase, including the interrupted prefixes.
+	var saved []string
+	manager.save = func(state poolState) error {
+		if err := validatePoolState(state, manager.cfg, configID); err != nil {
+			return err
+		}
+		for _, lease := range state.Leases {
+			if len(saved) == 0 || saved[len(saved)-1] != lease.State {
+				saved = append(saved, lease.State)
+			}
+		}
+		return nil
+	}
+	if err := manager.enable(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	lease := poolAssertDecision(t, manager, poolTestRequest("example"), "isolated", "lease_active").Lease
+	reserved := PoolResources{Instances: 1, VCPUs: 1, MemoryMiB: 192, CPUSeconds: 60, AssetBytes: 500}
+	if manager.report().Reserved != reserved || manager.report().Limits != manager.cfg.resourceLimits() {
+		t.Fatal("live status does not expose the actual reservation and approved limits")
+	}
+	// A backwards adjustment to the wall clock cannot prevent stopping the
+	// lease or recording its unverified destruction; offline chronology still
+	// remains separately subject to review.
+	*now = now.Add(-time.Second)
+	host.destroyErr = errors.New("destruction not verified")
+	if err := manager.retire(t.Context(), lease.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if lease.State != "quarantined" || manager.report().Reserved != reserved || !manager.report().Quarantined {
+		t.Fatalf("unverified cleanup released capacity: %+v", manager.report())
+	}
+	poolAssertDecision(t, manager, poolTestRequest("early"), "protocol", "host_quarantined")
+	host.destroyErr = nil
+	if err := manager.retire(t.Context(), lease.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if manager.report().Reserved != (PoolResources{}) || lease.State != "destroyed" {
+		t.Fatalf("verified destruction failed to release capacity: %+v", manager.report())
+	}
+	if !slices.Equal(saved, []string{"preparing", "running", "finalizing", "quarantined", "destroyed"}) {
+		t.Fatalf("unexpected durable lifecycle: %v", saved)
+	}
+	if err := verifyClosedLifecycle(*lease, true, time.Now()); err == nil {
+		t.Fatal("offline verifier accepted contradictory wall-clock evidence")
+	}
+	if err := manager.enable(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPoolLedgerRejectsInvalidReleaseAndCommitments(t *testing.T) {
+	manager, _, now, _ := poolTestManager()
+	configID, err := poolConfigID(manager.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.state.ConfigSHA256 = configID
+	if err := manager.enable(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	lease := poolAssertDecision(t, manager, poolTestRequest("example"), "isolated", "lease_active").Lease
+	active, err := json.Marshal(manager.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(time.Second)
+	if err := manager.retire(t.Context(), lease.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	closed, err := json.Marshal(manager.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name   string
+		ledger []byte
+		change func(*poolState)
+	}{
+		{"missing reservation receipt", closed, func(s *poolState) { s.Leases[0].Events[0].Reason = "" }},
+		{"unverified running receipt", active, func(s *poolState) { s.Leases[0].Events[1].Reason = "unknown" }},
+		{"missing timestamp", active, func(s *poolState) { s.Leases[0].Events[1].At = time.Time{} }},
+		{"missing finalization", closed, func(s *poolState) { s.Leases[0].Events = append(s.Leases[0].Events[:2], s.Leases[0].Events[3]) }},
+		{"running then launch failed", closed, func(s *poolState) { s.Leases[0].Events[2].Reason = "launch_failed" }},
+		{"destruction not verified", closed, func(s *poolState) { s.Leases[0].Events[3].Reason = "destruction_unverified" }},
+		{"extra terminal receipt", closed, func(s *poolState) { s.Leases[0].Events = append(s.Leases[0].Events, s.Leases[0].Events[3]) }},
+		{"overcommitted live reservations", active, func(s *poolState) {
+			other := s.Leases[0]
+			other.ID = strings.Repeat("d", 32)
+			other.Request.Task = "separate-task"
+			s.Leases = append(s.Leases, other)
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var state poolState
+			if err := json.Unmarshal(test.ledger, &state); err != nil {
+				t.Fatal(err)
+			}
+			if err := validatePoolState(state, manager.cfg, configID); err != nil {
+				t.Fatal("legitimate historical snapshot rejected", err)
+			}
+			test.change(&state)
+			if err := validatePoolState(state, manager.cfg, configID); err == nil {
+				t.Fatal("inconsistent lifecycle or budget was accepted by the live ledger validator")
+			}
+		})
+	}
+}
+
+func TestPrivatePoolLedgerReviewBindsConfigurationAndState(t *testing.T) {
+	manager, _, _, _ := poolTestManager()
+	configID, err := poolConfigID(manager.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.state.ConfigSHA256 = configID
+	if err := manager.enable(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	poolAssertDecision(t, manager, poolTestRequest("example"), "isolated", "lease_active")
+	dir, err := privatefile.MkdirTemp(t.TempDir(), "pool-review-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, "pool.json")
+	configData, err := json.Marshal(manager.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := privatefile.WriteExclusive(config, configData); err != nil {
+		t.Fatal(err)
+	}
+	ledger := filepath.Join(dir, "ledger.json")
+	raw, err := json.Marshal(manager.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := privatefile.WriteExclusive(ledger, raw); err != nil {
+		t.Fatal(err)
+	}
+	digest := evidenceDigest(raw)
+	review, err := ReviewPoolLedgerFiles(config, ledger, digest)
+	if err != nil || review.ConfigSHA256 != configID || review.LedgerSHA256 != digest || review.TargetHostVerified ||
+		review.RecordedStatus.Reserved != manager.state.commitments() || review.RecordedStatus.Limits != manager.cfg.resourceLimits() {
+		t.Fatalf("recorded commitments were not verified: %+v, %v", review, err)
+	}
+	if _, err := ReviewPoolLedgerFiles(config, ledger, strings.Repeat("0", 64)); err == nil {
+		t.Fatal("review accepted a different independently retained digest")
+	}
+	if _, err := ReviewPoolLedgerFiles(config, dir, digest); err == nil {
+		t.Fatal("review accepted a directory as a ledger")
+	}
+	manager.state.Leases[0].Events[1].Reason = "unverified"
+	bad, err := json.Marshal(manager.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	badPath := filepath.Join(dir, "bad-ledger.json")
+	if err := privatefile.WriteExclusive(badPath, bad); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReviewPoolLedgerFiles(config, badPath, evidenceDigest(bad)); err == nil {
+		t.Fatal("an independently pinned invalid lifecycle was accepted")
 	}
 }

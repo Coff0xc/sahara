@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -275,7 +274,7 @@ func TestCheckpointTimeoutsAreIndependentAndCancellationIsQuiet(t *testing.T) {
 func TestCheckpointStopCancelsQueuedHandoff(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	c := &checkpointWorker{cancel: cancel, done: make(chan struct{})}
-	var mu sync.Mutex
+	var mu writerGate
 	mu.Lock()
 	go func() {
 		defer close(c.done)

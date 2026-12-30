@@ -90,7 +90,7 @@ func decode[T any](raw []byte) (result T, err error) {
 func validateEvidenceFields(record any, raw []byte) error {
 	switch record.(type) {
 	case EnterpriseStudyBudget, Walkthrough, AnalystResult, Observation, RecoveryEvidence, Label, Prediction, Report, CutoverPolicy,
-		AttemptPlan, BenchmarkAttempt, BenchmarkCatalog:
+		AttemptPlan, BenchmarkAttempt, BenchmarkCatalog, EngagementPlan, EngagementTrial, LabTaskGraph, LabTaskTrace:
 	default:
 		return nil
 	}
@@ -111,6 +111,17 @@ func validateEvidenceFields(record any, raw []byte) error {
 		}
 	case BenchmarkCatalog:
 		return validateBenchmarkFields(fields)
+	case EngagementPlan:
+		return validateEngagementFields(fields, []string{"arms", "assets"}, "resource_budget")
+	case EngagementTrial:
+		return validateEngagementFields(fields, []string{"actions"}, "resources")
+	case LabTaskGraph:
+		if err := validateEngagementFields(fields, []string{"artifacts", "stages"}, ""); err != nil {
+			return err
+		}
+		return validateTaskReplayFields(fields["stages"], []string{"transitions"}, "")
+	case LabTaskTrace:
+		return validateTaskReplayFields(fields["actions"], nil, "artifact")
 	case Report:
 		return validateRiskFields(fields["cells"])
 	case AnalystResult:
@@ -144,6 +155,49 @@ func validateEvidenceFields(record any, raw []byte) error {
 		}
 	}
 	return err
+}
+
+func validateEngagementFields(fields map[string]json.RawMessage, arrays []string, object string) error {
+	for _, name := range arrays {
+		raw := fields[name]
+		if raw == nil || bytes.Equal(raw, []byte("null")) {
+			continue
+		}
+		var items []json.RawMessage
+		if err := json.Unmarshal(raw, &items); err != nil {
+			return errors.New("expected engagement record array")
+		}
+		for _, item := range items {
+			if _, err := evidenceObject(item); err != nil {
+				return err
+			}
+		}
+	}
+	if raw := fields[object]; raw != nil && !bytes.Equal(raw, []byte("null")) {
+		_, err := evidenceObject(raw)
+		return err
+	}
+	return nil
+}
+
+func validateTaskReplayFields(raw json.RawMessage, arrays []string, object string) error {
+	if raw == nil || bytes.Equal(raw, []byte("null")) {
+		return nil
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return errors.New("expected task replay record array")
+	}
+	for _, item := range items {
+		fields, err := evidenceObject(item)
+		if err != nil {
+			return err
+		}
+		if err := validateEngagementFields(fields, arrays, object); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func validateBenchmarkFields(fields map[string]json.RawMessage) error {

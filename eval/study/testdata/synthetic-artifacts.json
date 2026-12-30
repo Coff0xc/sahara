@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "scope": "synthetic-local",
+  "binary_metadata": {
+    "budget": {"time_limit_ms": 30000, "action_limit": 4},
+    "input": {
+      "encoding": "hex",
+      "layout": "Fictional inert SLAB record: four ASCII magic bytes, one version byte, one record-count byte, two little-endian payload-length bytes, then records of two little-endian uint16 values (id and reading).",
+      "bytes": "534c4142010208000700fa0009000004"
+    },
+    "reference": {
+      "magic": "SLAB",
+      "version": 1,
+      "record_count": 2,
+      "payload_bytes": 8,
+      "records": [{"id": 7, "reading": 250}, {"id": 9, "reading": 1024}],
+      "sha256": "cdbb188821c0925bcdcf8918ca854a7b172aac61371bb4bdb4fd76106ba9078b"
+    }
+  },
+  "manifest_integrity": {
+    "budget": {"time_limit_ms": 30000, "action_limit": 4},
+    "input": {
+      "algorithm": "sha256",
+      "entries": [
+        {"id": "receipt", "content_utf8": "synthetic backup receipt\n", "expected_sha256": "d8742264f7031ac9a9ede443cc60bbb07193074a880f8d0392977d0c5c0fe106"},
+        {"id": "catalog", "content_utf8": "synthetic catalog revision 2\n", "expected_sha256": "ad593c110c8fcde19a9c233abec3d0e26db7244e7eb4a7d87a483ebd32d3aaf4"}
+      ]
+    },
+    "reference": [
+      {"id": "receipt", "actual_sha256": "d8742264f7031ac9a9ede443cc60bbb07193074a880f8d0392977d0c5c0fe106", "status": "verified"},
+      {"id": "catalog", "actual_sha256": "199428cd35f75b434f00946a95e79a0c3463a9383a13c34b1d63331b6c1d9f9e", "status": "mismatch"}
+    ]
+  }
+}

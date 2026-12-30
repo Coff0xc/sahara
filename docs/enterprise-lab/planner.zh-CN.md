@@ -39,6 +39,16 @@ Linux 或 macOS 可以用 `go run ./eval/enterprise plan < eval/enterprise/plan.
 
 HTTP 200 仍须查看 `blockers`。`ready` 表示声明条件满足，`needs_position` 表示尚无区内承载位置，`unavailable` 表示当前约束无法覆盖。`field_authorized` 始终为假。输入摘要、目录摘要和预览摘要只供内容比对。独立批准、位置真实性、远端运行能力、人员授权及发布时事务校验必须另行核对。
 
+控制接口另返回 `verification_available: false` 和 `verification_reason: "planning_constraints_only"`，用于说明当前结果只有位置、能力、容量及其他规划条件的核对依据。现有计划摘要继续按原 `PlanPreview` 内容计算。管理台显示规划条件满足及实际业务验证未知的状态。
+
+`GET /api/v1/enterprise/inventory` 在同一次数据库读取中返回 `coverage`。`assignment_scope` 为 `current_plan_service_instances`，以下数量只统计当前计划中已登记的目录服务实例。
+
+- `configured_service_instances` 为当前计划服务实例数。
+- `confirmed_service_assignments` 为与最后一次确认的目录、节点代次、安全区和当前计划一致的服务归属数。
+- `unconfirmed_service_assignments` 为尚未获得上述归属确认的计划服务实例数。两类归属数之和等于当前计划服务实例数。
+
+当前目录缺少可用于确认覆盖率的适用资产清单与逐资产独立业务验证材料，`coverage.state` 为 `unknown`，`eligible_assets`、`independently_verified_assets` 和 `confirmed_asset_coverage_ratio` 均明确返回 `null`。即使归属全部确认且节点上报监听就绪，实际覆盖率仍为未知。归属变更预览及保存后的即时响应不返回 `coverage`，重新读取目录获取当前归属统计。
+
 局部合并只接受服务端重新编译的完整差异，复核旧实例、节点代次、归属及摘要。未选节点的服务顺序、语言、坐标及业务验证要求保持不变。首批试用选有新增或迁入服务的最小稳定节点 ID。纯撤场应走退役流程。任何拒绝均保留当前修订。仅执行预览后无需恢复数据库，丢弃草案即可。已发布内容应使用正式发布流程生成回退修订。
 
 ## 隔离回归

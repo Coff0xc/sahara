@@ -1504,6 +1504,13 @@ async function loadDeliveryPage(cursors = deliveryPages.cursors) {
     }
   }
 }
+function appendDeliveryLease(parent,item) {
+ const lease=item.lease;if(!lease)return;
+ const labels={active:"读取时租约有效",expired:"读取时租约已到期",unverified:"租约状态未知"};
+ parent.append(node("small",labels[lease.state]||labels.unverified));
+ if(Number.isFinite(lease.deadline)&&lease.deadline>0)parent.append(node("small",fmtTime(lease.deadline)));
+ if(/^[0-9a-f]{64}$/.test(lease.sha256||"")){const ref=node("code",lease.sha256.slice(0,12)+"…");ref.title=lease.sha256;parent.append(ref);}
+}
 function renderDeliveryPage(deliveries) {
  $("delivery-counts").textContent=Object.entries(deliveries.counts).map(([key,count])=>(operationLabels[key]||key)+" "+count).join(" · ")||"暂无外送事件。连接器获批后，新告警会自动进入队列。";
  $("delivery-rows").replaceChildren();for(const item of deliveries.items){const row=node("tr"),identity=node("td"),actions=node("td");identity.append(node("code",item.event_id),node("small",item.connector_id));
@@ -1513,7 +1520,8 @@ function renderDeliveryPage(deliveries) {
  if(item.status==="dead_letter")actions.append(actionButton("申请重放",async()=>{await json("/api/v1/deliveries/"+encodeURIComponent(item.id)+"/replay",{method:"POST"});await loadOperations();}));
  if(item.status==="replay_approval" && !state.operator){for(const [label,action] of [["批准重放","replay"],["驳回重放","reject"]])actions.append(actionButton(label,async()=>{await approvalRequest("/api/v1/approvals/deliveries/"+encodeURIComponent(item.id)+"/"+action,{});await loadOperations();}));}
  if(!item.retraction_of&&!["canceled","retraction_pending","retracted","retraction_failed"].includes(item.status))actions.append(actionButton(item.status==="delivered"?"发送撤回通知":"撤销投递",async()=>{await json("/api/v1/deliveries/"+encodeURIComponent(item.id)+"/cancel",{method:"POST"});await loadOperations();}));
- row.append(identity,node("td",operationLabels[item.status]||item.status),node("td",item.attempts+" / "+(item.status==="pending"?fmtTime(item.next_attempt):"—")),node("td",item.error_class||"—"),actions);$("delivery-rows").append(row);}
+ const status=node("td",operationLabels[item.status]||item.status);appendDeliveryLease(status,item);
+ row.append(identity,status,node("td",item.attempts+" / "+(item.status==="pending"?fmtTime(item.next_attempt):"—")),node("td",item.error_class||"—"),actions);$("delivery-rows").append(row);}
 }
 async function loadHits(id){const data=await json("/api/v1/decoys/"+id+"/hits");$("hit-detail").hidden=false;$("hit-list").replaceChildren();for(const item of data.items){const row=node("article",undefined,"compact-item"),body=node("div"),actions=node("div",undefined,"operations-actions");body.append(node("code",item.event_id),node("small",fmtTime(item.created)+" · v"+item.generation+" · "+operationLabels[item.disposition]),node("span",(decoyOutcomeLabels[item.outcome]||"返回结果未知")+(item.method?" · "+item.method:""),"badge"));for(const key of ["benign","malicious","unknown"])actions.append(actionButton(operationLabels[key],async()=>{await json("/api/v1/decoy-hits/"+item.event_id,{method:"PUT",body:JSON.stringify({disposition:key})});await loadHits(id);await loadOperations();}));row.append(body,actions);$("hit-list").append(row);}if(!data.items.length)$("hit-list").append(node("p","暂无访问尝试。","muted"));}
 async function approvalRequest(path,body){const token=$("approval-token").value.trim();if(!token)throw new Error("请填写独立审批令牌。管理员令牌不能批准自己的外送配置。");try{return await json(path,{method:"POST",headers:{Authorization:"Bearer "+token},body:JSON.stringify(body)});}finally{$("approval-token").value="";}}

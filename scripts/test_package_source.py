@@ -278,9 +278,13 @@ class PackageSourceTests(unittest.TestCase):
         accepted = {"eval/study/main.go", "eval/study/attribution.md", *packager.STUDY_FILES}
         self.assertIn("eval/study/testdata/association-input.json", accepted)
         self.assertIn("eval/study/testdata/association-truth.json", accepted)
+        self.assertIn("eval/study/testdata/lab-task-plan.json", accepted)
+        self.assertIn("eval/study/testdata/lab-task-trace.json", accepted)
+        self.assertIn("eval/study/testdata/synthetic-artifacts.json", accepted)
         excluded = {
             "eval/study/participants.jsonl", "eval/study/testdata/attribution/notes.json",
             "eval/study/testdata/association-private.json",
+            "eval/study/testdata/lab-task-private-trace.json",
             "eval/study/testdata/private/plan.json", "eval/study/extra/debug.go",
             "eval/recovery/field-report.md", "eval/recovery/pins.json", "eval/other/tool.go",
         }
@@ -293,6 +297,8 @@ class PackageSourceTests(unittest.TestCase):
 
     def test_offline_acceptance_tools_ship_with_only_fixed_public_inputs(self):
         accepted = set(packager.ACCEPTANCE_FILES)
+        self.assertIn("eval/enterprise/takeover_review.go", accepted)
+        self.assertIn("eval/enterprise/takeover_review_test.go", accepted)
         excluded = {
             "eval/clientcheck/session.jsonl", "eval/clientcheck/local.directory.json",
             "eval/guestcheck/results/guest.log", "eval/guestcheck/drill.json",

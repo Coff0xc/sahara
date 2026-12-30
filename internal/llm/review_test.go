@@ -149,7 +149,7 @@ func TestReviewActivityRanksOnlyLocalTasks(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	model := run(AdviceConfig{server.URL + "/rank", "local", time.Second})
+	model := run(AdviceConfig{Endpoint: server.URL + "/rank", Model: "local", Timeout: time.Second})
 	want := base
 	want.Tasks = slices.Clone(base.Tasks)
 	slices.Reverse(want.Tasks)
@@ -162,7 +162,7 @@ func TestReviewActivityRanksOnlyLocalTasks(t *testing.T) {
 		server.URL + "/invalid": "invalid_response", server.URL + "/offline": "unavailable",
 		"https://192.0.2.1:443/rank": "invalid_config", "http://localhost:80/review": "invalid_config",
 	} {
-		got := run(AdviceConfig{url, "local", time.Second})
+		got := run(AdviceConfig{Endpoint: url, Model: "local", Timeout: time.Second})
 		want = base
 		want.Reason = reason
 		if !reflect.DeepEqual(got, want) {

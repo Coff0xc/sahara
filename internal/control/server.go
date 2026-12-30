@@ -84,6 +84,13 @@ type Server struct {
 	throttled             atomic.Uint64
 	lifecycleCapacity     atomic.Uint64
 	eventCapacity         atomic.Uint64
+	retentionPruneRuns    atomic.Uint64
+	retentionPruneErrors  atomic.Uint64
+	retentionPruneNanos   atomic.Uint64
+	retentionPruneBatches atomic.Uint64
+	retentionPruneRows    atomic.Uint64
+	retentionReconciled   atomic.Uint64
+	retentionBudgetStops  atomic.Uint64
 	correlationVerified   atomic.Uint64
 	correlationFallback   atomic.Uint64
 	correlationMismatch   atomic.Uint64
@@ -591,6 +598,12 @@ func (value *Server) maintenance(ctx context.Context) {
 	}
 }
 
+const (
+	maintenanceRetentionRows    = 2048
+	maintenanceRetentionBatches = 32
+	maintenanceRetentionBudget  = 30 * time.Second
+)
+
 func (value *Server) maintenanceTick(ctx context.Context, now time.Time) {
 	// Clock reviews are short-lived hints kept only in RAM. Their lifetime
 	// is independent of the site's archive policy for accepted evidence.
@@ -598,10 +611,23 @@ func (value *Server) maintenanceTick(ctx context.Context, now time.Time) {
 	if value.Config.RetentionArchiveRequired {
 		return
 	}
-	if removed, err := value.Store.Prune(ctx, value.Config.RetentionDays); err != nil {
+	started := time.Now()
+	budget, cancel := context.WithTimeout(ctx, maintenanceRetentionBudget)
+	result, err := value.Store.PruneOnline(budget, now, value.Config.RetentionDays, maintenanceRetentionRows, maintenanceRetentionBatches)
+	cancel()
+	value.retentionPruneNanos.Add(uint64(time.Since(started)))
+	value.retentionPruneRuns.Add(1)
+	value.retentionPruneBatches.Add(uint64(result.Batches))
+	value.retentionPruneRows.Add(uint64(result.RemovedRows))
+	value.retentionReconciled.Add(uint64(result.Reconciled))
+	// Earlier confirmed transactions remain valid even if a later batch
+	// is interrupted or fails verification. Their audit receipts persist.
+	value.flow.pruned.Add(result.RemovedEvents)
+	if err != nil {
+		value.retentionPruneErrors.Add(1)
 		slog.Error("maintenance_failed", "component", "control", "error_class", "storage")
-	} else {
-		value.flow.pruned.Add(int64(removed))
+	} else if !result.Complete {
+		value.retentionBudgetStops.Add(1)
 	}
 	value.maintainExternalObservations(ctx, now)
 }
@@ -629,6 +655,11 @@ func (value *Server) storageInterrupted(err error) bool {
 func (value *Server) storageError(writer http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrEvidenceApproval) {
 		api.Error(writer, http.StatusForbidden, "evidence_approval_required")
+		return
+	}
+	if errors.Is(err, store.ErrWriteQueueFull) {
+		writer.Header().Set("Retry-After", "1")
+		api.Error(writer, http.StatusServiceUnavailable, "write_queue_full")
 		return
 	}
 	if value.storageInterrupted(err) {

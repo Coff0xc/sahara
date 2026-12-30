@@ -14,6 +14,40 @@ import (
 	"github.com/google/uuid"
 )
 
+// The directory enumerates planned catalog service instances and confirmed
+// assignments. It does not enumerate eligible enterprise assets or contain
+// independent business health receipts for those assets.
+type directoryCoverage struct {
+	AssignmentScope               string   `json:"assignment_scope"`
+	ConfiguredServiceInstances    int      `json:"configured_service_instances"`
+	ConfirmedServiceAssignments   int      `json:"confirmed_service_assignments"`
+	UnconfirmedServiceAssignments int      `json:"unconfirmed_service_assignments"`
+	State                         string   `json:"state"`
+	Reason                        string   `json:"reason"`
+	EligibleAssets                *int     `json:"eligible_assets"`
+	IndependentlyVerifiedAssets   *int     `json:"independently_verified_assets"`
+	ConfirmedAssetCoverageRatio   *float64 `json:"confirmed_asset_coverage_ratio"`
+}
+
+type directoryInventoryResponse struct {
+	enterprise.Inventory
+	Coverage *directoryCoverage `json:"coverage,omitempty"`
+}
+
+func directoryCoverageFor(graphs *enterprise.Graphs) *directoryCoverage {
+	if graphs == nil {
+		return nil
+	}
+	return &directoryCoverage{
+		AssignmentScope:               "current_plan_service_instances",
+		ConfiguredServiceInstances:    len(graphs.Placements) + graphs.Unassigned,
+		ConfirmedServiceAssignments:   len(graphs.Placements),
+		UnconfirmedServiceAssignments: graphs.Unassigned,
+		State:                         "unknown",
+		Reason:                        "eligible_asset_inventory_and_independent_business_verification_unavailable",
+	}
+}
+
 // This route is site-local. The trusted control binding and the authenticated
 // administrator establish the scope. Callers never select a tenant or a DB.
 func (s *Server) enterpriseInventory(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +101,7 @@ func (s *Server) enterpriseInventory(w http.ResponseWriter, r *http.Request) {
 		s.storageError(w, err)
 	default:
 		view.Zones = zones
-		api.JSON(w, 200, view)
+		api.JSON(w, 200, directoryInventoryResponse{Inventory: view, Coverage: directoryCoverageFor(view.Graphs)})
 	}
 }
 

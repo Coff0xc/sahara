@@ -119,7 +119,7 @@ func (value *Manager) MetricLines(ctx context.Context) ([]string, error) {
 		}
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM notification_deliveries d
  JOIN connectors c ON c.id=d.connector_id AND c.status='active' AND c.version=d.connector_version
- LEFT JOIN notification_rate rate ON rate.connector_id=c.id AND rate.minute=?1
+	LEFT JOIN notification_rate rate ON rate.connector_id=c.id AND rate.minute>=?1
  WHERE ((d.status='pending' AND d.next_attempt<=?3) OR (d.status='sending' AND d.lease_until<=?3))
  AND (COALESCE(rate.used,0)>=CASE WHEN c.id=?4 THEN ?5 WHEN c.id=?6 THEN ?7 ELSE ?2 END OR (c.id=?6 AND ?3<?8))`,
 			int64(now)/60, value.PerMinute, now, MailConnectorID, value.mailLimit(), WeComConnectorID, value.wecomLimit(),
@@ -139,6 +139,12 @@ func (value *Manager) MetricLines(ctx context.Context) ([]string, error) {
 		)
 		for _, reason := range []string{"lease_expired", "transport", "key", "payload", "temporary_http", "permanent_http", "receipt", "smtp", "handoff", "wecom"} {
 			result = append(result, fmt.Sprintf("sahara_notification_dead_letters_total{reason=%q} %d", reason, tallies["dead_letter_"+reason]))
+		}
+		result = append(result, "# TYPE sahara_notification_superseded_outcomes_total counter",
+			fmt.Sprintf("sahara_notification_superseded_outcomes_total %d", tallies["superseded_outcome"]),
+			"# TYPE sahara_notification_claim_released_total counter")
+		for _, reason := range []string{"lease_elapsed_before_send", "interrupted_before_send", "lease_check_failed"} {
+			result = append(result, fmt.Sprintf("sahara_notification_claim_released_total{reason=%q} %d", reason, tallies["claim_released_"+reason]))
 		}
 		result = append(result, "# TYPE sahara_notification_handoff_total counter")
 		for _, channel := range []string{"ticket", "soar"} {

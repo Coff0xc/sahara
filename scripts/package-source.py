@@ -31,8 +31,11 @@ ASSOCIATION_FIXTURES = (
 STUDY_FILES = (
     *ASSOCIATION_FIXTURES,
     "eval/study/analyst.html", "eval/study/cutover-policy.example.json", "eval/study/test_analyst_browser.py",
+    "eval/study/runtime-live.py",
     "eval/study/testdata/attribution/plan.json", "eval/study/testdata/attribution/frame.json",
     "eval/study/testdata/attribution/predictions.jsonl",
+    "eval/study/testdata/lab-task-plan.json", "eval/study/testdata/lab-task-trace.json",
+    "eval/study/testdata/synthetic-artifacts.json",
     "eval/recovery/verify.go", "eval/recovery/site.py", "eval/recovery/reconcile.py",
     "eval/recovery/enterprise_snapshot.py", "eval/recovery/enterprise_snapshot_test.py",
     "eval/recovery/enterprise_dr.py", "eval/recovery/enterprise_dr_test.py",
@@ -56,7 +59,7 @@ ACCEPTANCE_FILES = {
     *(f"eval/enterprise/{module}{suffix}" for module in (
         "admission", "association", "calendar", "capability", "capability_study", "chain", "classification", "delivery",
         "draft", "draft_local", "events", "fairness", "identity", "inquiry", "lifecycle", "main", "offline", "plan",
-        "receiver_stages", "region", "regression", "summary", "value",
+        "receiver_stages", "region", "regression", "summary", "takeover_review", "value",
     ) for suffix in (".go", "_test.go")),
     *(f"eval/enterprise/{name}" for name in (
         "events_multisite_test.go", "plan_scope_test.go", "regional_drill_test.go",
@@ -108,7 +111,7 @@ SWARM_EXAMPLES = {
 }
 PUBLIC_EXAMPLES = {
     *SWARM_EXAMPLES, *SWARM_RESULTS, *ENTERPRISE_LAB_FILES,
-    "docs/enterprise-honeynet-worklist.json",
+    "docs/enterprise-honeynet-worklist.json", "docs/sahara-v3-acceptance-matrix.json",
     "docs/directory-review.schema.json", "docs/scenarios/editor.html",
     "docs/scenarios/artifact-search.json", "docs/scenarios/data-catalog.json",
     "docs/scenarios/enterprise-artifact-search.json", "docs/scenarios/enterprise-data-catalog.json",

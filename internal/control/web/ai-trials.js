@@ -19,7 +19,18 @@ const aiTrialEnglish = {
   "重复次数":"Repetitions", "单位成功成本":"Cost per success", "费用覆盖":"Cost coverage", "波动任务":"Unstable tasks",
   "最早分歧":"First divergence", "核对回执":"Inspect receipt", "证据缺失":"Missing evidence", "查看验收详情":"View acceptance details",
   "下载验收报告":"Download acceptance report", "完成率波动":"Completion rate variation", "有效定价":"Priced observations",
-  "模型与策略版本":"Model and policy versions","签名回执":"Signed receipt","试验阶段":"Trial stage"
+  "模型与策略版本":"Model and policy versions","签名回执":"Signed receipt","试验阶段":"Trial stage",
+  "用量状态":"Usage status","输入 Token":"Prompt tokens","输出 Token":"Completion tokens","总 Token":"Total tokens",
+  "未请求用量":"Not requested","未观测用量":"Not observed","未报告用量":"Not reported","部分报告":"Partially reported",
+  "完整分项报告":"Complete components","无效用量报告":"Invalid usage report","历史未标记":"Unclassified legacy record",
+  "已预约模型调用":"Reserved model calls","已有结束回执":"Outcome receipt present","未观察到结束回执":"No outcome receipt observed",
+  "历史未关联结束记录":"Legacy unlinked outcomes","未预约结束记录":"Unreserved outcomes",
+  "预算预约与结束回执关联存在异常。":"Budget reservation and outcome reconciliation has inconsistencies.",
+  "叙述今日调用":"Narrative calls today","叙述本次进程成功":"Narrative successes in this process",
+  "审核与筛选今日调用":"Review and screening calls today","已关联今日预约":"Linked reservations today",
+  "审核预算与已核验的预约及规则额度存在异常。":"Review budget, verified reservations or rule limits have inconsistencies.",
+  "规则槽位":"Rule slot","今日规则调用":"Rule calls today","已关联规则预约":"Linked rule reservations","预算一致":"Budget consistent",
+  "调用标识":"Call ID","已预约":"Reserved"
 };
 
 const aiTrials = (() => {
@@ -69,17 +80,36 @@ const aiTrials = (() => {
     if (!active(seq)) return;
     const {counters:c} = data;
     const root = $("trial-audit");
-    root.replaceChildren(node("p", "今日调用 " + data.calls_today + " / " + data.daily_call_budget + " · 每会话预算 " +
+    root.replaceChildren(node("p", "叙述今日调用 " + data.calls_today + " / " + data.daily_call_budget + " · 每会话预算 " +
       data.session_call_budget + " · 并发上限 " + data.capacity),
-      node("p", "本次进程成功 " + c.successes + " · 失败 " + c.failures + " · 跳过 " + c.skipped + " · 审计写入失败 " + c.audit_failures));
+      node("p", "叙述本次进程成功 " + c.successes + " · 失败 " + c.failures + " · 跳过 " + c.skipped + " · 审计写入失败 " + c.audit_failures));
     if (!data.audit_valid) {
       root.append(node("strong","审计链未通过核验，无法确认调用记录。"));
       return;
     }
+    const reconciliation = data.model_call_reconciliation;
+    root.append(node("p", "审核与筛选今日调用 " + data.review_calls_today + " / " + data.review_daily_call_budget +
+      " · 已关联今日预约 " + (reconciliation?.review_reservations_today ?? "未知") + " · 并发上限 " + data.review_capacity));
+    if (!data.review_budget_consistent) root.append(node("strong","审核预算与已核验的预约及规则额度存在异常。"));
+    if (reconciliation) {
+      if (reconciliation.valid) root.append(opsReportTable(["已预约模型调用","已有结束回执","未观察到结束回执","历史未关联结束记录","未预约结束记录"], [
+        [reconciliation.reserved_calls,reconciliation.closed_calls,reconciliation.awaiting_outcome,reconciliation.legacy_outcomes,reconciliation.unreserved_outcomes]
+      ]));
+      else root.append(node("strong","预算预约与结束回执关联存在异常。"));
+    }
+    if (data.review_rule_budgets?.length) root.append(opsReportTable(["规则槽位","今日规则调用","已关联规则预约","预算一致"],
+      data.review_rule_budgets.map(row => [row.slot,row.calls_today,row.linked_reservations_today,row.consistent ? "是" : "否"])));
     if (!data.records.length) root.append(node("p","尚无已记录的模型调用。","muted"));
-    else root.append(opsReportTable(["时间","功能","模型","结果","原因","毫秒","Token 数","费用"],data.records.map(row => {
+    else root.append(opsReportTable(["时间","功能","模型","结果","原因","毫秒","用量状态","输入 Token","输出 Token","总 Token","费用","调用标识","已预约"],data.records.map(row => {
       const d = JSON.parse(row.detail);
-      return [fmtTime(row.created),d.function + " v" + d.version,d.model || "—",d.result,d.reason,d.elapsed_ms,d.usage?.total_tokens ?? "未知",d.price ?? "未知"];
+      const usageStates = {not_requested:"未请求用量",not_observed:"未观测用量",missing:"未报告用量",partial:"部分报告",complete:"完整分项报告",invalid:"无效用量报告"};
+      const count = key => {
+        const value = d.usage?.[key];
+        return d.usage_state !== "invalid" && Number.isSafeInteger(value) && value >= 0 ? value : "未知";
+      };
+      return [fmtTime(row.created),d.function + " v" + d.version,d.model || "—",d.result,d.reason,d.elapsed_ms,
+        usageStates[d.usage_state] || "历史未标记",count("prompt_tokens"),count("completion_tokens"),count("total_tokens"),d.price ?? "未知",
+        d.call_id || "—",d.budget_reserved === true ? "是" : d.budget_reserved === false ? "否" : "未知"];
     })));
     if (data.next_before) root.append(actionButton("更早的调用", () => audit(seq,data.next_before)));
     if (before) root.append(actionButton("最近调用", () => audit(seq)));

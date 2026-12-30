@@ -12,6 +12,14 @@ import (
 	"github.com/Coff0xc/sahara/internal/storage"
 )
 
+// The preview digest covers PlanPreview exactly as before. Runtime evidence
+// is separate response metadata, never part of the approved plan material.
+type enterprisePlanPreviewResponse struct {
+	enterprise.PlanPreview
+	VerificationAvailable bool   `json:"verification_available"`
+	VerificationReason    string `json:"verification_reason"`
+}
+
 // A preview is based on the site's confirmed snapshot, never a directory or
 // machine resource readings submitted by a client. There is no publish path.
 func (s *Server) enterprisePlanPreview(w http.ResponseWriter, r *http.Request) {
@@ -29,7 +37,7 @@ func (s *Server) enterprisePlanPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, p, ok := s.compileEnterprisePlan(w, r, req); ok {
-		api.JSON(w, 200, p)
+		api.JSON(w, 200, enterprisePlanPreviewResponse{PlanPreview: p, VerificationReason: "planning_constraints_only"})
 	}
 }
 

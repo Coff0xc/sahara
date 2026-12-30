@@ -17,9 +17,10 @@ import (
 )
 
 var (
-	poolID   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
-	leaseID  = regexp.MustCompile(`^[a-f0-9]{32}$`)
-	poolPath = regexp.MustCompile(`^/[a-zA-Z0-9_./-]+$`)
+	poolID        = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
+	leaseID       = regexp.MustCompile(`^[a-f0-9]{32}$`)
+	poolPath      = regexp.MustCompile(`^/[a-zA-Z0-9_./-]+$`)
+	bootIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 const (
@@ -103,6 +104,19 @@ type PoolReport struct {
 	Quarantined bool              `json:"quarantined"`
 	Refusals    map[string]uint64 `json:"refusals"`
 	Leases      []PoolLease       `json:"leases"`
+	Reserved    PoolResources     `json:"reserved"`
+	Limits      PoolResources     `json:"limits"`
+}
+
+// PoolResources counts reserved capacity, not observed runtime consumption.
+// Memory includes the per-lease VMM allowance, while CPU seconds reserve the
+// full effective lease lifetime until independently verified destruction.
+type PoolResources struct {
+	Instances  int   `json:"instances"`
+	VCPUs      int   `json:"vcpus"`
+	MemoryMiB  int   `json:"memory_mib"`
+	CPUSeconds int   `json:"cpu_seconds"`
+	AssetBytes int64 `json:"asset_bytes"`
 }
 
 type PoolDecision struct {
@@ -121,14 +135,25 @@ type poolHost interface {
 }
 
 func LoadPoolConfig(path string) (PoolConfig, error) {
-	var cfg PoolConfig
 	if err := verifyPoolConfigPath(path); err != nil {
-		return cfg, err
+		return PoolConfig{}, err
 	}
+	return LoadPoolConfigForReview(path)
+}
+
+// LoadPoolConfigForReview reads an archived configuration for offline
+// verification. It does not establish the host ownership required by pool
+// operations; LoadPoolConfig remains their administrative entry point.
+func LoadPoolConfigForReview(path string) (PoolConfig, error) {
 	data, err := readPoolFile(path, 64<<10)
 	if err != nil {
-		return cfg, err
+		return PoolConfig{}, err
 	}
+	return decodePoolConfig(data)
+}
+
+func decodePoolConfig(data []byte) (PoolConfig, error) {
+	var cfg PoolConfig
 	if err := decodePoolJSON(data, &cfg); err != nil {
 		return cfg, errors.New("invalid pool configuration JSON")
 	}
@@ -150,7 +175,11 @@ func readPoolFile(path string, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	return readPoolDocument(f, limit)
+}
+
+func readPoolDocument(reader io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
 	if int64(len(data)) > limit {
 		return nil, errors.New("pool document exceeds its size limit")
 	}
@@ -185,6 +214,8 @@ func (cfg PoolConfig) validate() error {
 func validPoolPath(value string) bool {
 	return poolPath.MatchString(value) && path.IsAbs(value) && path.Clean(value) == value
 }
+
+func validBootID(id string) bool { return bootIDPattern.MatchString(id) }
 
 func validSHA256(value string) bool {
 	decoded, err := hex.DecodeString(value)

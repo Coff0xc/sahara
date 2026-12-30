@@ -87,6 +87,7 @@ type ingressMeter struct {
 	lastAttempt   int64
 	writeFailures int
 	since         int64
+	flushingUntil int64 // arrivals during a frozen batch belong to the next interval
 	next          int
 	receipts      []ingressReceipt
 }
@@ -94,12 +95,13 @@ type ingressMeter struct {
 func (m *ingressMeter) record(r ingressReceipt) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	r.at = max(m.since, m.now().UnixNano())
+	r.at = max(m.since, m.flushingUntil, m.now().UnixNano())
 	if len(m.receipts) < maxReceipts {
 		m.receipts = append(m.receipts, r)
 		return (len(m.receipts) >= 128 || r.at-m.since >= int64(5*time.Second)) && r.at >= m.lastAttempt
 	}
 	m.since = max(m.since, m.receipts[m.next].at+1)
+	r.at = max(r.at, m.since)
 	m.receipts[m.next] = r
 	m.next = (m.next + 1) % maxReceipts
 	return r.at >= m.lastAttempt
@@ -108,6 +110,7 @@ func (m *ingressMeter) record(r ingressReceipt) bool {
 type ingressTotals struct {
 	Persisted     int       `json:"persisted_receipts"`
 	CoverageGaps  int       `json:"coverage_gaps"`
+	Invalid       int       `json:"invalid_receipts"`
 	WriteFailures int       `json:"batch_write_failures"`
 	Since         time.Time `json:"tracked_since"`
 	Through       time.Time `json:"tracked_until"`
@@ -146,7 +149,17 @@ func (m *ingressMeter) snapshot(w analytics.Window) ingressTotals {
 	return v
 }
 
-func (v *ingressTotals) count(r ingressReceipt) {
+func (v *ingressTotals) count(r ingressReceipt) bool {
+	// A capacity refusal is distinct from a replica refusal. The producer
+	// sets capacity only for refusedIngress. Preserve other historical flags
+	// which do not affect the outcome classification.
+	if r.state > replayIngress || r.capacity && r.state != refusedIngress {
+		v.Invalid++
+		if v.State == "complete" {
+			v.State = "partial"
+		}
+		return false
+	}
 	v.Received++
 	switch r.state {
 	case refusedIngress, replicaRefusedIngress:
@@ -165,7 +178,7 @@ func (v *ingressTotals) count(r ingressReceipt) {
 		}
 		if r.state == replayIngress {
 			v.Duplicates++
-			return
+			return true
 		}
 		v.Accepted++
 		if r.stream {
@@ -178,11 +191,13 @@ func (v *ingressTotals) count(r ingressReceipt) {
 			v.Late++
 		}
 	}
+	return true
 }
 
 type telemetryStages struct {
 	Scope           string                               `json:"scope"`
 	Ingress         ingressTotals                        `json:"ingress"`
+	IngressSLIs     ingressServiceLevels                 `json:"ingress_service_levels"`
 	Queues          queueSummary                         `json:"queues"`
 	Samples         map[string]map[string]queueStatus    `json:"queue_samples"`
 	Listeners       map[string]map[string]listenerStatus `json:"listener_samples"`
@@ -279,7 +294,8 @@ func (s *Server) telemetry(writer http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stages := telemetryStages{Scope: "site_wide_completion_window_and_latest_heartbeats", Ingress: ingress,
-		Samples: map[string]map[string]queueStatus{}, Listeners: map[string]map[string]listenerStatus{},
+		IngressSLIs: ingressSLIs(ingress, s.Config.IngressAdmissionSLOBPS, s.Config.IngressHandlerSLOBPS),
+		Samples:     map[string]map[string]queueStatus{}, Listeners: map[string]map[string]listenerStatus{},
 		Checked: now, RetentionDays: s.Config.RetentionDays, ArchiveRequired: s.Config.RetentionArchiveRequired, LateSeconds: analytics.LateSeconds}
 	for _, node := range nodes {
 		if node["revoked"].(bool) {

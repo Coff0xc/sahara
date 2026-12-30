@@ -178,7 +178,18 @@ VALUES ('a','synthetic','a','anon','http',?1-900000,?1,3,'observed',0,'unknown',
 		t.Fatal(err)
 	}
 	reconcile()
-	if removed, err := db.Prune(ctx, 7); err != nil || removed != 1 {
+	// The populated legacy fixture contains a still-retained child of an
+	// expired session. Automatic maintenance must preserve it and its
+	// incremental projections just as the archive preview does.
+	if removed, err := db.Prune(ctx, 7); removed != 0 || !errors.Is(err, errRetention) {
+		t.Fatalf("inconsistent retention must fail atomically: %d %v", removed, err)
+	}
+	reconcile()
+	// Give the synthetic child an expired timestamp so the following
+	// deletion exercises valid retention and the existing counter checks.
+	exec("UPDATE events SET created=? WHERE id='cascade'", anchor-900000)
+	reconcile()
+	if removed, err := db.Prune(ctx, 7); err != nil || removed != 2 {
 		t.Fatalf("pruned=%d err=%v", removed, err)
 	}
 	if err := db.Close(); err != nil {

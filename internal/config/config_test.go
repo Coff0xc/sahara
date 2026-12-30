@@ -16,6 +16,27 @@ func TestMinimumDiskThreshold(t *testing.T) {
 	}
 }
 
+func TestIngressServiceLevelObjectives(t *testing.T) {
+	for _, name := range []string{"TRAP_INGRESS_ADMISSION_SLO_BPS", "TRAP_INGRESS_HANDLER_SLO_BPS"} {
+		for _, raw := range []string{"-1", "10001", "99.9", "invalid"} {
+			cfg := Defaults()
+			if err := applyEnvironment(&cfg, map[string]string{name: raw}); err == nil && cfg.Validate() == nil {
+				t.Fatalf("%s accepted invalid target %q", name, raw)
+			}
+		}
+	}
+	cfg := Defaults()
+	if cfg.IngressAdmissionSLOBPS != 0 || cfg.IngressHandlerSLOBPS != 0 {
+		t.Fatal("deployment objectives must be explicitly configured")
+	}
+	if err := applyEnvironment(&cfg, map[string]string{"TRAP_INGRESS_ADMISSION_SLO_BPS": "9990", "TRAP_INGRESS_HANDLER_SLO_BPS": "10000"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Validate(); err != nil || cfg.IngressAdmissionSLOBPS != 9990 || cfg.IngressHandlerSLOBPS != 10000 {
+		t.Fatalf("valid deployment targets not loaded: %v", err)
+	}
+}
+
 func TestEnvironmentStateDirectorySelectsConfigurationFile(t *testing.T) {
 	directory := t.TempDir()
 	t.Setenv("TRAP_STATE_DIR", directory)

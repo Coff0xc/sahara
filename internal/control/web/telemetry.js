@@ -5,11 +5,12 @@ const telemetry = (() => {
   const comparison = $("telemetry-sites"), files = $("telemetry-files");
   const base = "/api/v1/telemetry";
   const t=(zh,en)=>document.documentElement.lang.startsWith("en")?en:zh;
-  let version = 0, comparisonVersion = 0;
+  let version = 0, comparisonVersion = 0, displayedLevels = null;
   const active = () => state.token && siteAdministrator() && state.tab === "ops-report" && panel.open;
   function clear() {
     version++;
     comparisonVersion++;
+    displayedLevels = null;
     panel.open = false;
     form.reset();
     files.value = "";
@@ -20,6 +21,44 @@ const telemetry = (() => {
     return opsReportTable([name, "记录", "交互", "SSH 关闭", "证据有缺口", "缺少采集内容", "迟到"],
       Object.entries(groups).map(([key,g]) => [key, g.records, g.interactions, g.ssh_lifecycle, g.events_with_evidence_gaps, g.capture_unavailable, g.late]));
   }
+  function serviceLevels(levels) {
+    const section = node("details");
+    section.id = "telemetry-service-levels";
+    section.setAttribute("translate", "no");
+    const unknown = t("未知", "Unknown");
+    const ratio = value => value == null ? unknown : new Intl.NumberFormat(document.documentElement.lang, {style:"percent", maximumFractionDigits:4}).format(value);
+    const states = {
+      unconfigured:t("尚未配置目标", "Objective not configured"),
+      insufficient_coverage:t("时间覆盖不足", "Incomplete time coverage"),
+      no_eligible_attempts:t("无适用请求", "No eligible requests")
+    };
+    const row = (label, level) => {
+      const budget = level.error_budget;
+      return [label,level.successful_attempts_observed,level.eligible_attempts_observed,
+        level.excluded_policy_or_validation_refusals_observed,ratio(level.observed_success_ratio),
+        level.objective_basis_points ? ratio(level.objective_basis_points/10000) : unknown,
+        budget ? t(budget.objective_met ? "达标" : "未达标", budget.objective_met ? "Met" : "Not met") : states[level.objective_state] || unknown,
+        budget ? `${budget.consumed_failed_attempts} / ${budget.allowed_failed_attempts}` : unknown,
+        budget ? budget.remaining_failed_attempts : unknown];
+    };
+    section.append(node("summary",t("事件接纳服务水平", "Event ingress service levels")),
+      node("p",t("站点交互请求，按完成时间统计，包括合法重试、容量及副本失败。验证、策略和冲突拒绝不计入服务错误预算。", "Site interaction requests are counted by completion time, including legitimate retries, capacity and replica failures. Validation, policy and conflict refusals are excluded from service error budgets.")),
+      node("p",t("比率仅反映实际观测请求；目标仅在完整时间窗口中评估。处理完成指接纳后未记录服务器处理错误，客户端收到响应的情况未知。", "Ratios describe observed requests. Objectives are evaluated only for complete windows. Handler completion means no recorded server-side handling error after admission; client receipt is unknown.")),
+      opsReportTable([t("指标", "Indicator"),t("成功", "Successful"),t("适用请求", "Eligible attempts"),t("排除拒绝", "Excluded refusals"),t("观测成功率", "Observed success ratio"),t("目标", "Objective"),t("评估结果", "Evaluation"),t("错误消耗 / 预算", "Failures / budget"),t("剩余错误预算", "Remaining failures")],[
+        row(t("事件接纳或幂等重试", "Admission or idempotent replay"),levels.event_admission),
+        row(t("服务端接纳后处理完成", "Server handler completion after admission"),levels.handler_completion_after_admission)
+      ],document.documentElement.lang.startsWith("en") ? "en" : "zh"));
+    const invalid = levels.event_admission.invalid_receipts_observed;
+    if (invalid > 0) section.append(node("p",t("无法分类的回执已排除，目标无法核对。无效回执数 ", "Unclassifiable receipts are excluded and the objective cannot be verified. Invalid receipts ")+invalid,"error"));
+    return section;
+  }
+  window.addEventListener("sahara:language", () => {
+    const previous = output.querySelector("#telemetry-service-levels");
+    if (!active() || !displayedLevels || !previous) return;
+    const translated = serviceLevels(displayedLevels);
+    translated.open = previous.open;
+    previous.replaceWith(translated);
+  });
   function render(data, query) {
     const {ingress:m, queues:q} = data.stages;
     const scope = {partial:"仅覆盖部分时间", complete:"覆盖所选时间", unavailable:"此时段无计数样本"};
@@ -48,6 +87,8 @@ const telemetry = (() => {
       (m.coverage_gaps ?? "未知") + " · 批次写入失败 " + (m.batch_write_failures ?? "未知")));
     if (m.coverage !== "unavailable") output.append(opsReportTable(["收到","新增接纳","重复","拒收","失败","确认","其中容量拒收","其中副本拒收"],
       [[m.received,m.accepted,m.duplicates,m.refused,m.failed,m.acknowledged,m.capacity_refusals,m.replica_refusals]]));
+    displayedLevels = data.stages.ingress_service_levels || null;
+    if (displayedLevels) output.append(serviceLevels(displayedLevels));
     output.append(node("p", "最新队列心跳 · 有效 " + q.fresh + " · 过期 " + q.stale + " · 未知 " + q.unknown + " · 已知待发 " + q.pending),
       node("h3", "窗口内可查记录 " + num(data.totals.records) + " 条"),
       node("p", "站点流 " + data.site_id + " · 当前流不可查序号 " + num(data.unavailable_sequences), "muted"),
@@ -72,6 +113,7 @@ const telemetry = (() => {
   }
   async function load() {
     const seq = ++version;
+    displayedLevels = null;
     const query = new URLSearchParams(new FormData(form));
     for (const field of ["node_id","protocol","task_family","evidence"]) if (!query.get(field)) query.delete(field);
     for (const field of ["from","until"]) query.set(field, new Date(query.get(field) + "Z").toISOString());

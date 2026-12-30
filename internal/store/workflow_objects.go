@@ -10,11 +10,22 @@ import (
 	"github.com/Coff0xc/sahara/internal/model"
 )
 
+const workflowObjectTargets = "target IN ('" + job.Open + "','" + job.List + "','" + job.Preview + "','" + job.Submit + "')"
+const workflowListedTarget = "target='" + job.List + "'"
+
+// These additive indices keep historical response reads proportional to
+// workflow events rather than the whole session. Older readers can still
+// execute the same queries without the indices.
+const workflowObjectIndexes = `CREATE INDEX IF NOT EXISTS main.events_workflow_object_latest
+ ON events(session_id,seq DESC) WHERE ` + workflowObjectTargets + `;
+ CREATE INDEX IF NOT EXISTS main.events_workflow_list_latest
+ ON events(session_id,seq DESC) WHERE ` + workflowListedTarget + `;`
+
 // The admitted object lives in the transactional event journal. Only a
 // verified redemption can copy it into another protocol session.
 func WorkflowSessionObject(ctx context.Context, tx *sql.Tx, session string) (job.Object, bool, error) {
 	return workflowObject(ctx, tx, `SELECT response FROM events
-	  WHERE session_id=? AND target IN ('job_open','job_list','job_preview','job_submit')
+	  WHERE session_id=? AND `+workflowObjectTargets+`
 	  AND json_type(CASE WHEN json_valid(response ->> '$.body') THEN response ->> '$.body' ELSE '{}' END, '$.object')='object'
 	  ORDER BY seq DESC LIMIT 1`, session)
 }
@@ -43,6 +54,6 @@ func workflowObject(ctx context.Context, tx *sql.Tx, query string, key string) (
 
 func WorkflowListedObject(ctx context.Context, tx *sql.Tx, session string) (job.Object, bool, error) {
 	return workflowObject(ctx, tx, `SELECT response FROM events
-	  WHERE session_id=? AND target='job_list' AND response ->> '$.status'=200
+	  WHERE session_id=? AND `+workflowListedTarget+` AND response ->> '$.status'=200
 	  ORDER BY seq DESC LIMIT 1`, session)
 }

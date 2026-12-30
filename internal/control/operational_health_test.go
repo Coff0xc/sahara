@@ -39,6 +39,16 @@ func diagnostic(t *testing.T, f *controlFixture) healthSnapshot {
 
 func TestHealthStorageInterruptions(t *testing.T) {
 	f := newControlFixture(t)
+	for _, send := range []func(http.ResponseWriter, error){f.server.storageError, f.server.investigationError, f.server.operatorFailure} {
+		w := httptest.NewRecorder()
+		send(w, fmt.Errorf("queued: %w", store.ErrWriteQueueFull))
+		if w.Code != 503 || !strings.Contains(w.Body.String(), "write_queue_full") || w.Header().Get("Retry-After") != "1" {
+			t.Fatal("queue pressure was attributed to another failure", w.Code, w.Body.String())
+		}
+	}
+	if f.server.storageFailures.Load() != 0 || f.server.investigationFailures.Load() != 0 || f.server.authFailed.Load() != 0 {
+		t.Fatal("queue pressure counted as storage, evidence, or credential failure")
+	}
 	for _, failure := range []error{context.Canceled, fmt.Errorf("anonymous: %w", context.DeadlineExceeded)} {
 		w := httptest.NewRecorder()
 		f.server.storageError(w, failure)
@@ -96,6 +106,18 @@ func TestHealthRetentionStopsAutomaticMaintenance(t *testing.T) {
 	metrics := f.request(t, http.MethodGet, "/metrics", f.admin, nil).Body.String()
 	if !strings.Contains(metrics, "sahara_retention_archive_required 1\n") || !strings.Contains(metrics, "sahara_retention_days ") {
 		t.Fatal("archive mode not reported")
+	}
+	if s.retentionPruneRuns.Load() != 0 || !strings.Contains(metrics, "sahara_control_retention_prune_runs_total 0\n") {
+		t.Fatal("archive-required maintenance recorded a prune")
+	}
+	// Only exercise the unchanged normal maintenance path on the isolated
+	// test fixture, then verify the diagnostic attempt is observable.
+	f.server.Config.RetentionArchiveRequired = false
+	f.server.maintenanceTick(t.Context(), now)
+	metrics = f.request(t, http.MethodGet, "/metrics", f.admin, nil).Body.String()
+	if !strings.Contains(metrics, "sahara_control_retention_prune_runs_total 1\n") ||
+		!strings.Contains(metrics, "sahara_control_retention_prune_errors_total 0\n") {
+		t.Fatal("normal retention timing was not reported")
 	}
 }
 

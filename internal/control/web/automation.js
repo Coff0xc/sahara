@@ -26,7 +26,7 @@ const automationDesk=(()=>{
   const describe=s=>s?.scenario?s.scenario+" · r"+s.revision+" / "+s.node+" · v"+s.version:t("全站","Site-wide");
   const explain=r=>{
     if(r.source==="model")return t("本机模型排序","Local model ranking");
-    const why={disabled:["未启用模型","Model disabled"],timeout:["模型超时","Timeout"],busy:["模型忙","Model busy"],unavailable:["模型不可用","Unavailable"],invalid_response:["模型输出未通过校验","Invalid model output"],budget_exceeded:["超出模型预算","Model budget exceeded"],single_candidate:["仅一项可选","Single option"],invalid_config:["配置无效","Invalid configuration"],daily_limit:["已达日限额","Daily limit reached"]};
+    const why={disabled:["未启用模型","Model disabled"],timeout:["模型超时","Timeout"],busy:["模型忙","Model busy"],unavailable:["模型不可用","Unavailable"],invalid_response:["模型输出未通过校验","Invalid model output"],budget_exceeded:["超出模型预算","Model budget exceeded"],single_candidate:["仅一项可选","Single option"],invalid_config:["配置无效","Invalid configuration"],daily_limit:["已达日限额","Daily limit reached"],canceled:["模型调用取消","Model call canceled"],budget_unavailable:["模型预算不可用","Model budget unavailable"],audit_failed:["模型回执写入失败","Model receipt write failed"]};
     return t("规则排序","Rule ranking")+" · "+(why[r.reason]?t(...why[r.reason]):r.reason);
   };
   function btn(title,run,cls="",id=""){

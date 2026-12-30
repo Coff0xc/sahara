@@ -60,6 +60,8 @@ func main() {
 			os.Exit(runSummary(os.Args[2:], os.Stdin, os.Stdout, time.Now().UTC()))
 		case "events":
 			os.Exit(runEvents(os.Args[2:], os.Stdin, os.Stdout))
+		case "takeover-review":
+			os.Exit(runTakeoverReview(os.Args[2:], os.Stdin, os.Stdout, time.Now().UTC()))
 		}
 	}
 	checks := map[string]func(io.Reader, io.Writer, time.Time) int{
@@ -84,6 +86,8 @@ func main() {
   enterprise delivery export|unsigned|demo SLOT
   enterprise delivery verify|page SLOT SITE_PUBLIC_HEX RECEIVER_PUBLIC_HEX < material.json
   enterprise receiver-stages sample|sample-issues|check PRIVATE_DIR < request.json
+  enterprise takeover-review cut-digest < frozen-cut.json
+  enterprise takeover-review verify REVIEW_ID CUT_SHA256 FROZEN_AT SOURCE_PUBLIC_HEX CANDIDATE_PUBLIC_HEX SOURCE_DOMAIN_SHA256 CANDIDATE_DOMAIN_SHA256 < review.json
   enterprise fairness PRIVATE_DIR < request.json`)
 		os.Exit(2)
 	}

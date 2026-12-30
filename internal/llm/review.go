@@ -70,6 +70,7 @@ type ActivityReview struct {
 	Baseline  string            `json:"baseline,omitempty"`
 	ElapsedMS int64             `json:"elapsed_ms"`
 	Reserved  bool              `json:"reserved,omitempty"`
+	CallID    string            `json:"model_call_id,omitempty"`
 	Matches   []DisclosureMatch `json:"matches,omitempty"`
 	Source    string            `json:"source"`
 	Reason    string            `json:"reason"`
@@ -257,6 +258,7 @@ func ReviewActivity(ctx context.Context, events []ReviewEvent, protocol string, 
 		ranking.Reason = "invalid_config"
 	}
 	result.Source, result.Reason = ranking.Source, ranking.Reason
+	result.Reserved, result.CallID = ranking.Reserved, ranking.CallID
 	for _, task := range ranking.Ranked {
 		result.Tasks = append(result.Tasks, task.Kind)
 	}

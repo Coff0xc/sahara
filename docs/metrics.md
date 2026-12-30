@@ -116,6 +116,8 @@ Agent gateway 默认只允许回环客户端，分布式 Compose 还允许指定
 | `sahara_notification_aggregated_total` | 合入其他通知的连接器事件数。底层事件仍单独留存。 |
 | `sahara_notification_omitted_total{reason="capacity"}` | 因全中心通知积压上限省略的新增连接器投递数。 |
 | `sahara_notification_dead_letters_total{reason=...}` | 进入死信的次数，原因仅使用有限类别。 |
+| `sahara_notification_superseded_outcomes_total` | 已被取消或接管的领取，其本地后续观察结果以独立审计登记的次数；这些结果不改变有效投递计数或状态。 |
+| `sahara_notification_claim_released_total{reason=...}` | 可以明确核实尚未启动发送而释放尝试预约的次数。配额仍保守扣减，与实际网络重试统计分开。 |
 | `sahara_notification_backlog` | 占用全中心通知容量的待处理或失败工作数。 |
 | `sahara_notification_failed_backlog`, `sahara_notification_oldest_failed_seconds` | 正在退避的失败投递、待审批重放、死信及失败撤回的积压数和最老年龄。 |
 | `sahara_notification_rate_delayed` | 已到期、当前连接器分钟配额耗尽的工作数。 |
@@ -124,7 +126,7 @@ Agent gateway 默认只允许回环客户端，分布式 Compose 还允许指定
 
 ## 同步副本 WAL
 
-启用控制副本时，已有并发积压的写入设置 750 微秒的合批窗口。空闲写入立即开始。后台每 750 毫秒尝试在两个卷执行被动检查点。两侧仍使用 SQLite WAL 和 FULL 同步。写入成功继续等待两侧提交完成。检查点将已提交的 WAL 页面写回数据库文件。
+启用控制副本时，空闲写入立即开始。已有并发积压在写入交接期间可以合批，等待预算从最早入队时刻起算，单项为 3 毫秒，两项为 12 毫秒，达到 3 项即启动写入调度。后台每 400 毫秒尝试在两个卷执行被动检查点。两侧使用 SQLite WAL 和 FULL 同步。写入成功继续等待两侧提交完成。检查点将已提交的 WAL 页面写回数据库文件。
 
 | 指标 | 含义 |
 |---|---|
@@ -134,6 +136,33 @@ Agent gateway 默认只允许回环客户端，分布式 Compose 还允许指定
 | `sahara_control_replica_refusals_total` | 当前进程因副本不可用或配对不一致而拒绝的请求。 |
 
 长时间打开的读事务会限制检查点进度。发现待写回页数持续增加时，同时检查卷空间、读取请求的持续时间和 I/O 延迟。恢复或复制期间须保留可用 WAL。
+
+### 写入延迟与数据库连接池
+
+| 指标 | 含义 |
+|---|---|
+| `sahara_control_ingest_wait_seconds` | 从事件入队到调度的延迟直方图，以已调度请求为单位。 |
+| `sahara_control_ingest_canceled_queued_total` | 单库模式下在实际分派前取消并从待处理队列移除的请求数，含已经选为组长仍在等待写入权的请求。配对模式仍等待该组的持久化结果。 |
+| `sahara_control_ingest_pending`, `sahara_control_ingest_pending_limit` | 普通观察与模型回执写入队列的即时待分派请求数及固定上限（256）。另最多有一组 16 个请求正在执行。 |
+| `sahara_control_ingest_in_flight` | 已分派但尚未结束的当前写入批次请求数，包括等待最终持久化结果。 |
+| `sahara_control_ingest_oldest_pending_seconds` | 最旧待分派请求等候时间；空队列时为零。 |
+| `sahara_control_ingest_queue_refusals_total` | 写入队列满时在事务之前拒绝的请求数。HTTP 返回 `503 ingest_queue_full` 与 `Retry-After: 1`。节点保留未确认记录后重试；该计数独立于事件留存容量及副本拒绝。 |
+| `sahara_control_write_pending`, `sahara_control_write_oldest_pending_seconds` | 等待单一写入权的队列即时总数及最旧等待时间，包含普通写入、已接纳观察组长以及检查点等内部等待。空队列等候时间为零。 |
+| `sahara_control_write_ordinary_pending`, `sahara_control_write_ordinary_pending_limit` | 普通 `Store.Write` 请求的待授予写入权数量及固定上限（256）。观察组长已经在接纳队列计入配额，检查点等待也有单独的生命周期限制。 |
+| `sahara_control_write_canceled_before_acquire_total` | 普通写入在获得写入权之前取消或到期的请求数，含排队中的遥测写入。 |
+| `sahara_control_write_queue_refusals_total` | 普通写入队列饱和且未运行事务回调而拒绝的次数。适用的控制 HTTP 入口返回 `503 write_queue_full` 和 `Retry-After: 1`；该计数独立于接纳队列、副本和数据库错误。 |
+| `sahara_control_write_mutex_seconds`, `sahara_control_write_begin_seconds` | 写入互斥等待和取得连接、开始数据库事务的耗时直方图。 |
+| `sahara_control_write_apply_seconds`, `sahara_control_write_manifest_seconds`, `sahara_control_write_commit_seconds` | 事务业务逻辑、配对副本清单与 SQLite 提交的耗时直方图。分别按实际执行的阶段采样。 |
+| `sahara_control_db_pool_connections_{max,open,in_use,idle}` | 控制库连接池上限与即时连接数。配对副本的固定写入连接也计入连接池。 |
+| `sahara_control_db_pool_waits_total`, `sahara_control_db_pool_wait_nanoseconds_total` | 控制库连接池等待次数和累计等待时间。 |
+| `sahara_control_retention_prune_runs_total`, `sahara_control_retention_prune_errors_total`, `sahara_control_retention_prune_nanoseconds_total` | 在线普通留存维护的已完成尝试、返回错误及累计耗时（含等待）。要求归档的站点跳过自动清理，计数不增加。 |
+| `sahara_control_retention_prune_batches_total`, `sahara_control_retention_prune_logical_rows_total` | 在线维护确认成功的批次及已有主库逻辑删除行数累计。批次含独立调查对账，逻辑删除含已证明的关联级联。后续批次中断时保留已确认计数。 |
+| `sahara_control_retention_reconciled_total` | 在线批次确认提交的调查修订数，独立于删除行数。 |
+| `sahara_control_retention_budget_stops_total` | 已成功耗尽单次维护批次数量预算且未进行空队列确认的次数。既不表示已确认仍有积压，也不表示数据已全部处理。时间预算中断或其他失败另计错误。 |
+
+直方图含 `_bucket`、`_sum` 和 `_count`，上界以秒为单位，进程重启后重新累计。写入阶段统计包含取得写入权之后的失败尝试，不能作为持久接纳次数。事件调度时间和组长等锁时间存在重叠，分别复核 P95 与 P99。普通写入和观察组长依队列顺序交接写入权；组长取得写入权后按单组上限收集待分派观察。授予写入权前的普通写入与单库观察请求可依据上下文撤销并释放等待位置。配对观察请求既有持久化失败优先级保持有效。
+
+队列满拒绝仍登记到有界接纳遥测缓冲区，但不为本次拒绝同步等待持久化。之后的常规批次或正常关闭补写；如果进程异常退出或环形缓冲区发生覆盖，未观测区间仍标记为覆盖缺口。已经进入持久化中的收据批次与新收据使用互不重复的半开时间区间，写入失败保留未覆盖的记录以便重试。
 
 ## 控制中心运行错误（开发版，控制库 23）
 

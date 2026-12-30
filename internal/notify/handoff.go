@@ -152,15 +152,7 @@ func (m *Manager) sendHandoff(ctx context.Context, id string, link HandoffLink, 
 var handoffOutcomes = []string{"accepted", "rejected", "retry", "unconfirmed", "correction_accepted", "correction_unconfirmed"}
 
 func recordHandoff(ctx context.Context, tx *sql.Tx, link HandoffLink, attempt handoffResult, body []byte, status, class string, detail map[string]any) error {
-	detail["template"] = link.Channel
-	detail["handoff_key"] = link.Key
-	detail["event_key"] = link.EventKey
-	if body != nil {
-		detail["request_sha256"] = handoffDigest(body)
-	}
-	if attempt.receiptDigest != "" {
-		detail["receipt_sha256"] = attempt.receiptDigest
-	}
+	bindHandoffAttempt(detail, link, attempt, body)
 	outcome := "unconfirmed"
 	switch {
 	case status == "delivered":
@@ -171,7 +163,6 @@ func recordHandoff(ctx context.Context, tx *sql.Tx, link HandoffLink, attempt ha
 		outcome = "retry"
 	}
 	if link.Supersedes != "" {
-		detail["supersedes"] = link.Supersedes
 		if status == "delivered" {
 			outcome = "correction_accepted"
 		} else if status != "pending" {
@@ -180,4 +171,21 @@ func recordHandoff(ctx context.Context, tx *sql.Tx, link HandoffLink, attempt ha
 	}
 	detail["handoff_outcome"] = outcome
 	return store.IncrementNotificationCounter(ctx, tx, "route:"+handoffID(link.Channel)+":handoff_"+outcome, 1)
+}
+
+// A verified receipt digest also remains meaningful when local authority for
+// that attempt was superseded. Bind it without updating delivery counters.
+func bindHandoffAttempt(detail map[string]any, link HandoffLink, attempt handoffResult, body []byte) {
+	detail["template"] = link.Channel
+	detail["handoff_key"] = link.Key
+	detail["event_key"] = link.EventKey
+	if body != nil {
+		detail["request_sha256"] = handoffDigest(body)
+	}
+	if attempt.receiptDigest != "" {
+		detail["receipt_sha256"] = attempt.receiptDigest
+	}
+	if link.Supersedes != "" {
+		detail["supersedes"] = link.Supersedes
+	}
 }

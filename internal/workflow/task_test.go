@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -132,6 +133,101 @@ func TestDisplayedAndUnsampledRemainSeparateFromStop(t *testing.T) {
 	for _, task := range tasks {
 		if task.Stages[Stop] != "unknown" {
 			t.Fatal(task)
+		}
+	}
+}
+
+// largeTaskFixture builds one verified component with two events per session.
+// In a chain each session refers to its predecessor. In a wide component every
+// child has the same parent. Both shapes have the same independent membership.
+func largeTaskFixture(size int, chain bool) ([]Event, []Edge, map[string]bool, []string) {
+	events := make([]Event, 0, size*2)
+	edges := make([]Edge, 0, size-1)
+	sessions := make([]string, size)
+	missing := make(map[string]bool)
+	for i := range sessions {
+		session := fmt.Sprintf("s%06d", i)
+		sessions[i] = session
+		events = append(events, Event{
+			ID: session + "-open", Session: session, Protocol: "http", Action: job.Open,
+			Received: float64(i * 2),
+		}, Event{
+			ID: session + "-preview", Session: session, Protocol: "http", Action: job.Preview,
+			Received: float64(i*2 + 1),
+		})
+		if i == 0 {
+			continue
+		}
+		parent := sessions[0]
+		if chain {
+			parent = sessions[i-1]
+		}
+		edges = append(edges, Edge{
+			OriginSession: parent, OriginEvent: parent + "-preview", DestinationSession: session,
+			DestinationEvent: session + "-open", Destination: "http", Association: "verified_reference",
+		})
+		if i%31 == 0 {
+			missing[session] = true
+		}
+	}
+	return events, edges, missing, sessions
+}
+
+func TestLargeTaskComponentMembership(t *testing.T) {
+	for _, shape := range []struct {
+		name  string
+		chain bool
+	}{{"wide", false}, {"deep", true}} {
+		t.Run(shape.name, func(t *testing.T) {
+			events, edges, missing, sessions := largeTaskFixture(1000, shape.chain)
+			events = append(events, Event{ID: "other", Session: "other", Protocol: "http", Action: job.Open})
+			// Exercise reversed input and ensure retained gaps and repeated events
+			// never create duplicate sessions or merge an unrelated event.
+			slices.Reverse(events)
+			slices.Reverse(edges)
+			for _, tasks := range [][]Task{Build(events, edges, missing), BuildForTimeline(events, edges, missing)} {
+				if len(tasks) != 2 || Summarize(tasks).Entries["http"] != 2 {
+					t.Fatalf("unexpected task partition: %+v", Summarize(tasks))
+				}
+				for _, task := range tasks {
+					if task.ID == "other" {
+						if len(task.Sessions) != 1 || len(task.Events) != 1 || len(task.Edges) != 0 {
+							t.Fatal("unrelated task contains component evidence")
+						}
+						continue
+					}
+					if task.ID != sessions[0] || !slices.Equal(task.Sessions, sessions) || len(task.Events) != len(events)-1 || len(task.Edges) != len(edges) {
+						t.Fatal("verified component membership is incomplete")
+					}
+					if task.Stages[Handoff] != "observed" || len(task.Gaps) != len(missing) {
+						t.Fatal("verified handoff or retained gaps missing")
+					}
+					for _, gap := range task.Gaps {
+						session, retained := strings.CutPrefix(gap, "retention_gap:")
+						if !retained || !missing[session] {
+							t.Fatalf("unexpected gap: %s", gap)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkBuildTaskComponents(b *testing.B) {
+	for _, shape := range []struct {
+		name  string
+		chain bool
+	}{{"wide", false}, {"deep", true}} {
+		for _, size := range []int{100, 1000, 5000} {
+			b.Run(fmt.Sprintf("%s/%d", shape.name, size), func(b *testing.B) {
+				events, edges, missing, _ := largeTaskFixture(size, shape.chain)
+				b.ReportAllocs()
+				b.ResetTimer()
+				for range b.N {
+					Build(events, edges, missing)
+				}
+			})
 		}
 	}
 }

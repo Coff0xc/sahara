@@ -16,6 +16,7 @@ import runpy
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = runpy.run_path(str(ROOT / "scripts" / "package-source.py"))
 FIXED = {
+    "eval/study/runtime-live.py",
     "scripts/enterprise_regional_check.py", "scripts/test_enterprise_regional_check.py",
     "scripts/verify_regional_receipts.py", "scripts/test_verify_regional_receipts.py",
     "scripts/enterprise_guide_pack.py", "scripts/test_enterprise_guide_pack.py",
@@ -44,7 +45,8 @@ FIXED = {
     "scripts/test_regional_ha.py", "scripts/test_regional_ha_test.py", "scripts/verify_regional_ha.py",
     "docs/enterprise-lab/regional-rehearsal-v2.ndjson", "docs/enterprise-lab/regional-rehearsal.ndjson",
     "scripts/swarm-qa.py", "scripts/test-aidecoy-ui.cjs", "scripts/test-workflow-ui.cjs",
-    "scripts/accept-development.py", "internal/control/web/mark.svg", "internal/control/web/sahara.jpg",
+    "scripts/accept-development.py", "scripts/test_accept_development.py", "docs/sahara-v3-acceptance-matrix.json",
+    "internal/control/web/mark.svg", "internal/control/web/sahara.jpg",
     "docs/AOF-Tracker-LICENSE.txt", "docs/ThreatDefence-LICENSE.txt",
     "eval/recovery/site.py", "eval/recovery/reconcile.py", "eval/enterprise/value_audit.py",
     "docs/enterprise-lab/r7-registration-wave3.json", "docs/enterprise-lab/r7-shadow-results-wave3.json",

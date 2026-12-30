@@ -503,13 +503,15 @@ func (value *Outbox) Pending(ctx context.Context) (int, error) {
 	return count, err
 }
 
-// Usage reads both lanes from a single snapshot, independent of payload size.
+// Usage reads both lane depths from the transaction-maintained counters and
+// the oldest timestamps from the lane index in a single snapshot. A missing
+// counter is an error so the node cannot report an unknown depth as zero.
 func (value *Outbox) Usage(ctx context.Context) (model.QueueUsage, error) {
 	result := model.QueueUsage{Capacity: value.Limit, Refused: value.refused.Load()}
 	err := value.DB.QueryRowContext(ctx, `
- SELECT (SELECT COUNT(*) FROM outbox WHERE lane='ordinary'),
+ SELECT (SELECT depth FROM outbox_depth WHERE lane='ordinary'),
  (SELECT COALESCE(CAST(MIN(created) AS INTEGER),0) FROM outbox WHERE lane='ordinary'),
- (SELECT COUNT(*) FROM outbox WHERE lane='lifecycle'),
+ (SELECT depth FROM outbox_depth WHERE lane='lifecycle'),
  (SELECT COALESCE(CAST(MIN(created) AS INTEGER),0) FROM outbox WHERE lane='lifecycle')`).
 		Scan(&result.Ordinary.Depth, &result.Ordinary.Oldest, &result.Lifecycle.Depth, &result.Lifecycle.Oldest)
 	return result, err

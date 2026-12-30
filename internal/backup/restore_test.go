@@ -99,6 +99,64 @@ func TestRestoreRejectsWrongAuditKeyWithoutReplacingDestination(t *testing.T) {
 	}
 }
 
+func TestRestoreRejectsBrokenEvidenceReferences(t *testing.T) {
+	ctx := t.Context()
+	key := strings.Repeat("f", 48)
+	sourcePath := filepath.Join(t.TempDir(), "control.db")
+	db, err := store.Open(ctx, sourcePath, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO sessions(id,sensor_id,session_key,peer_ref,transport,first_seen,last_seen,steps,state,score,classification,signals,cwd,canary,targets)
+ VALUES('session','sensor','fixture','fixture','http',1,1,1,'observed',0,'unknown','[]','','','[]');
+INSERT INTO events(id,session_id,seq,created,target,method,signals,state,score,response)
+ VALUES('event','session',1,1,'root','GET','[]','observed',0,'{}')`); err != nil {
+			return err
+		}
+		return db.Audit(ctx, tx, "synthetic_evidence_capture", map[string]any{"value": 1})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := db.VerifyAudit(ctx); err != nil || !ok {
+		t.Fatal("invalid fixture audit", ok, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a relationally incomplete offline copy in the private test
+	// directory. SQLite page integrity and the signed audit remain intact,
+	// but this retained event no longer has its required session.
+	copyDB, err := sql.Open("sqlite", "file:"+filepath.ToSlash(sourcePath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer copyDB.Close()
+	copyDB.SetMaxOpenConns(1)
+	if _, err := copyDB.ExecContext(ctx, "PRAGMA foreign_keys=OFF; DELETE FROM sessions WHERE id='session'"); err != nil {
+		t.Fatal(err)
+	}
+	var integrity string
+	var violations int
+	if err := copyDB.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
+		t.Fatal("fixture must have intact SQLite pages", integrity, err)
+	}
+	if err := copyDB.QueryRowContext(ctx, "SELECT count(*) FROM pragma_foreign_key_check").Scan(&violations); err != nil || violations != 1 {
+		t.Fatal("fixture must have exactly one broken evidence reference", violations, err)
+	}
+	if err := copyDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	destination := t.TempDir()
+	if _, err := Restore(ctx, sourcePath, destination, key); err == nil || !strings.Contains(err.Error(), "foreign key") {
+		t.Fatalf("restore accepted or misclassified broken evidence references: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(destination, "control.db")); !os.IsNotExist(err) {
+		t.Fatal("failed restore installed a database")
+	}
+}
+
 func TestRestoreMigratesSchema3BackupToCurrent(t *testing.T) {
 	ctx := context.Background()
 	auditKey := strings.Repeat("c", 48)

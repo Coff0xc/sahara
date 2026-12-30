@@ -150,6 +150,8 @@ func (s *Server) operatorFailure(w http.ResponseWriter, err error) {
 	case errors.Is(err, operator.ErrLimit):
 		w.Header().Set("Retry-After", "60")
 		api.Error(w, 503, "operator_capacity")
+	case errors.Is(err, store.ErrWriteQueueFull):
+		s.storageError(w, err)
 	default:
 		slog.Warn("operator_registry_unavailable", "component", "control")
 		api.Error(w, 503, "operator_registry_unavailable")

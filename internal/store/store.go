@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -127,7 +126,7 @@ type Store struct {
 	ingest           ingestQueue
 	observations     observationStatements
 	summary          summaryCache
-	writeMu          sync.Mutex
+	writeMu          writerGate
 	regressionsReady atomic.Bool
 	ingressReady     atomic.Bool
 	lockWaitNanos    atomic.Uint64
@@ -433,7 +432,14 @@ func (value *Store) writeCounted(ctx context.Context, class *atomic.Uint64, fn f
 	// in-process lock keeps high-contention API writes deterministic and avoids
 	// spending the SQLite busy timeout competing with ourselves.
 	queued := time.Now()
-	value.writeMu.Lock()
+	if err := value.writeMu.lock(ctx, true); err != nil {
+		if errors.Is(err, ErrWriteQueueFull) {
+			value.writeStats.writeRefused.Add(1)
+		} else {
+			value.writeStats.writeCanceled.Add(1)
+		}
+		return err
+	}
 	wait := time.Since(queued)
 	defer value.writeMu.Unlock()
 	return value.writeLocked(ctx, class, wait, fn)
@@ -451,8 +457,11 @@ func (value *Store) writeLocked(ctx context.Context, class *atomic.Uint64, wait 
 		begin = value.replica.writer.BeginTx
 	}
 	tx, err := begin(ctx, &sql.TxOptions{})
+	beginWait := time.Since(acquired)
 	value.lockWaitNanos.Add(uint64(wait))
-	value.beginWaitNanos.Add(uint64(time.Since(acquired)))
+	value.beginWaitNanos.Add(uint64(beginWait))
+	value.writeStats.mutexWait.observe(wait)
+	value.writeStats.beginWait.observe(beginWait)
 	value.writeStarts.Add(1)
 	if class != nil {
 		class.Add(1)
@@ -475,7 +484,9 @@ func (value *Store) writeLocked(ctx context.Context, class *atomic.Uint64, wait 
 	timelineFrom := value.summary.timeline.beginCapture(ctx, tx)
 	started := time.Now()
 	applyErr := fn(tx)
-	value.writeStats.applyNanos.Add(uint64(time.Since(started)))
+	applied := time.Since(started)
+	value.writeStats.applyNanos.Add(uint64(applied))
+	value.writeStats.apply.observe(applied)
 	if applyErr != nil {
 		return applyErr
 	}
@@ -501,7 +512,9 @@ func (value *Store) writeLocked(ctx context.Context, class *atomic.Uint64, wait 
 	}
 	advanced := time.Now()
 	err = value.advanceReplica(ctx, tx)
-	value.writeStats.manifestNanos.Add(uint64(time.Since(advanced)))
+	manifestWait := time.Since(advanced)
+	value.writeStats.manifestNanos.Add(uint64(manifestWait))
+	value.writeStats.manifest.observe(manifestWait)
 	if err != nil {
 		if errors.Is(err, ErrReplica) && ctx.Err() == nil {
 			value.replica.failed.Store(true)
@@ -967,10 +980,24 @@ func (value *Store) RecentEvents(ctx context.Context, limit int) ([]map[string]a
 	return result, rows.Err()
 }
 func (value *Store) ReserveBudget(ctx context.Context, sessionID string, daily, perSession int) (bool, error) {
+	return value.reserveBudget(ctx, sessionID, daily, perSession, nil)
+}
+
+func (value *Store) reserveBudget(ctx context.Context, sessionID string, daily, perSession int, reservation *modelCallReservation) (bool, error) {
 	allowed := false
 	err := value.Write(ctx, func(tx *sql.Tx) error {
 		var total, current int
 		today := time.Now().UTC().Format("2006-01-02")
+		if reservation != nil {
+			var exists bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audit WHERE action IN ('model_call_reserved','model_call')
+ AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.call_id') END=?)`, reservation.ID).Scan(&exists); err != nil {
+				return err
+			}
+			if exists {
+				return errors.New("duplicate model call reservation")
+			}
+		}
 		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(SUM(calls),0) FROM budget WHERE day=?", today).Scan(&total); err != nil {
 			return err
 		}
@@ -986,10 +1013,21 @@ func (value *Store) ReserveBudget(ctx context.Context, sessionID string, daily, 
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO budget(day,session_id,calls) VALUES(?,?,1)
           ON CONFLICT(day,session_id) DO UPDATE SET calls=calls+1`, today, sessionID)
-		allowed = err == nil
-		return err
+		if err != nil {
+			return err
+		}
+		if reservation != nil {
+			if err := value.Audit(ctx, tx, "model_call_reserved", map[string]any{
+				"call_id": reservation.ID, "function": "narrative", "version": 1, "model": reservation.Model,
+				"budget_day": today, "daily_call_budget": daily, "session_call_budget": perSession,
+			}); err != nil {
+				return err
+			}
+		}
+		allowed = true
+		return nil
 	})
-	return allowed, err
+	return allowed && err == nil, err
 }
 
 func (value *Store) AuditEntries(ctx context.Context) ([]map[string]any, error) {

@@ -128,7 +128,7 @@ func TestReviewSlotsMigrationAndFeedback(t *testing.T) {
 		t.Fatal(s, err)
 	}
 	for i, slot := range []int{2, 2, 1} {
-		allowed, err := f.server.reserveModel(t.Context(), slot, 1)
+		allowed, err := f.server.managementStore().ReserveReviewModelCallBudget(t.Context(), slot, 1, reviewLimit, uuid.NewString(), "local-test", "review_rank")
 		if err != nil || allowed != (i != 1) {
 			t.Fatal("slot budget", slot, allowed, err)
 		}

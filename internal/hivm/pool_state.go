@@ -19,6 +19,98 @@ type poolState struct {
 	Leases       []PoolLease       `json:"leases"`
 }
 
+// validatePoolState checks the portable ledger format without accessing a
+// host. Both the protected live ledger reader and offline review use it.
+func validatePoolState(state poolState, cfg PoolConfig, configID string) error {
+	if state.Version != poolFormat || state.ConfigSHA256 != configID || state.Refusals == nil ||
+		state.Leases == nil || len(state.Leases) > maxRecords || (state.Quarantined && state.Enabled) {
+		return errors.New("pool ledger version, configuration fingerprint, or status is invalid")
+	}
+	ids, tasks := make(map[string]bool), make(map[string]bool)
+	for _, lease := range state.Leases {
+		switch lease.State {
+		case "preparing", "running", "finalizing", "quarantined", "destroyed":
+		default:
+			return errors.New("pool ledger contains an unknown lease status")
+		}
+		if !leaseID.MatchString(lease.ID) || ids[lease.ID] || tasks[lease.Request.Task] ||
+			cfg.validateRequest(lease.Request) != nil || !validBootID(lease.BootID) ||
+			lease.ImageSHA256 != cfg.RootFS.SHA256 || lease.Seconds != min(lease.Request.Seconds, cfg.MaxIdleSeconds) ||
+			lease.Expires.IsZero() || lease.AssetBytes <= lease.Request.caseAssetBytes() || lease.AssetBytes > cfg.MaxAssetBytes ||
+			(lease.AfterSHA256 != "" && !validSHA256(lease.AfterSHA256)) ||
+			!lease.validCaseResult() ||
+			(lease.State == "quarantined" && !state.Quarantined) {
+			return errors.New("pool ledger contains an invalid lease")
+		}
+		if _, err := verifyLeaseLifecycle(lease); err != nil {
+			return errors.New("pool ledger contains invalid lifecycle receipts: " + err.Error())
+		}
+		ids[lease.ID], tasks[lease.Request.Task] = true, true
+	}
+	if !state.commitments().within(cfg) {
+		return errors.New("pool ledger contains commitments beyond the approved limits")
+	}
+	return nil
+}
+
+// verifyLeaseLifecycle validates every persisted prefix of the lease state
+// machine, including a verified destruction receipt before capacity can be
+// released. Wall-clock chronology is checked separately by offline acceptance:
+// a corrected system clock must not prevent reconciliation of known leases.
+func verifyLeaseLifecycle(lease PoolLease) (bool, error) {
+	events := lease.Events
+	if len(events) < 1 || len(events) > 5 || events[len(events)-1].State != lease.State ||
+		events[0].State != "preparing" || events[0].Reason != "reservation_persisted" {
+		return false, errors.New("invalid or missing reservation receipt")
+	}
+	for _, event := range events {
+		if event.At.IsZero() {
+			return false, errors.New("missing lifecycle receipt timestamp")
+		}
+	}
+	i := 1
+	started := i < len(events) && events[i].State == "running"
+	if started {
+		if events[i].Reason != "verified_unit_active" {
+			return false, errors.New("invalid running receipt")
+		}
+		i++
+	}
+	if i == len(events) {
+		return started, nil
+	}
+	if events[i].State != "finalizing" {
+		return false, errors.New("missing finalization receipt")
+	}
+	switch events[i].Reason {
+	case "operator_stop", "pool_disabled", "interrupted_lifecycle", "lease_expired":
+	case "running_unit_unverified":
+		if !started {
+			return false, errors.New("running unit was never verified")
+		}
+	case "launch_failed", "unverified_launch":
+		if started {
+			return false, errors.New("launch failure conflicts with verified running receipt")
+		}
+	default:
+		return false, errors.New("unknown finalization receipt")
+	}
+	i++
+	if i < len(events) && events[i].State == "quarantined" {
+		if events[i].Reason != "destruction_unverified" {
+			return false, errors.New("invalid quarantine receipt")
+		}
+		i++
+	}
+	if i == len(events) {
+		return started, nil
+	}
+	if i != len(events)-1 || events[i].State != "destroyed" || events[i].Reason != "unit_inactive_and_stage_absent" {
+		return false, errors.New("verified destruction receipt is missing or not terminal")
+	}
+	return started, nil
+}
+
 type poolManager struct {
 	cfg   PoolConfig
 	host  poolHost
@@ -63,7 +155,7 @@ func (p *poolManager) request(ctx context.Context, req PoolRequest) (PoolDecisio
 			return p.fallback("task_request_conflict")
 		}
 		if lease.State == "running" {
-			return PoolDecision{Tier: "isolated", Reason: "existing_lease", Lease: lease}, nil
+			return p.activeDecision(ctx, lease, "existing_lease")
 		}
 		return p.fallback("task_closed")
 	}
@@ -119,23 +211,59 @@ func (p *poolManager) request(ctx context.Context, req PoolRequest) (PoolDecisio
 		// still has its own hard lifetime even if this process dies now.
 		return PoolDecision{}, err
 	}
-	return PoolDecision{Tier: "isolated", Reason: "lease_active", Lease: lease}, nil
+	return p.activeDecision(ctx, lease, "lease_active")
 }
 
-func (p *poolManager) hasCapacity(req PoolRequest, seconds int, bytes int64) bool {
-	instances, cpus, memory, cpuSeconds := 1, req.VCPUs, req.MemoryMiB+vmOverheadMiB, req.VCPUs*seconds
-	for _, lease := range p.state.Leases {
+// A host verification or durable ledger write may complete after the lease
+// deadline. Recheck before returning an isolated decision; a stale running
+// receipt does not renew the lease or release its resource commitments.
+func (p *poolManager) activeDecision(ctx context.Context, lease *PoolLease, reason string) (PoolDecision, error) {
+	if p.now().Before(lease.Expires) {
+		return PoolDecision{Tier: "isolated", Reason: reason, Lease: lease}, nil
+	}
+	if err := p.finish(ctx, lease, "lease_expired"); err != nil {
+		return PoolDecision{}, err
+	}
+	if p.state.Quarantined {
+		return p.fallback("host_quarantined")
+	}
+	return p.fallback("lease_expired")
+}
+
+func (r *PoolResources) change(req PoolRequest, seconds int, bytes int64, direction int) {
+	r.Instances += direction
+	r.VCPUs += direction * req.VCPUs
+	r.MemoryMiB += direction * (req.MemoryMiB + vmOverheadMiB)
+	r.CPUSeconds += direction * req.VCPUs * seconds
+	r.AssetBytes += int64(direction) * bytes
+}
+
+func (r PoolResources) within(cfg PoolConfig) bool {
+	return r.Instances >= 0 && r.Instances <= cfg.MaxInstances && r.VCPUs >= 0 && r.VCPUs <= cfg.MaxVCPUs &&
+		r.MemoryMiB >= 0 && r.MemoryMiB <= cfg.MaxMemoryMiB && r.CPUSeconds >= 0 && r.CPUSeconds <= cfg.MaxCPUSeconds &&
+		r.AssetBytes >= 0 && r.AssetBytes <= cfg.MaxAssetBytes
+}
+
+func (state poolState) commitments() PoolResources {
+	var used PoolResources
+	for _, lease := range state.Leases {
 		if lease.State == "destroyed" {
 			continue
 		}
-		instances++
-		cpus += lease.Request.VCPUs
-		memory += lease.Request.MemoryMiB + vmOverheadMiB
-		cpuSeconds += lease.Request.VCPUs * lease.Seconds
-		bytes += lease.AssetBytes
+		used.change(lease.Request, lease.Seconds, lease.AssetBytes, 1)
 	}
-	return instances <= p.cfg.MaxInstances && cpus <= p.cfg.MaxVCPUs && memory <= p.cfg.MaxMemoryMiB &&
-		cpuSeconds <= p.cfg.MaxCPUSeconds && bytes <= p.cfg.MaxAssetBytes
+	return used
+}
+
+func (cfg PoolConfig) resourceLimits() PoolResources {
+	return PoolResources{Instances: cfg.MaxInstances, VCPUs: cfg.MaxVCPUs, MemoryMiB: cfg.MaxMemoryMiB,
+		CPUSeconds: cfg.MaxCPUSeconds, AssetBytes: cfg.MaxAssetBytes}
+}
+
+func (p *poolManager) hasCapacity(req PoolRequest, seconds int, bytes int64) bool {
+	used := p.state.commitments()
+	used.change(req, seconds, bytes, 1)
+	return used.within(p.cfg)
 }
 
 func (p *poolManager) find(id string) *PoolLease {
@@ -222,9 +350,13 @@ func (p *poolManager) reconcile(ctx context.Context, drain bool) error {
 			boot, bootErr := p.host.BootID()
 			running, err := p.host.Running(ctx, *lease)
 			if bootErr == nil && boot == lease.BootID && err == nil && running {
-				continue
+				if p.now().Before(lease.Expires) {
+					continue
+				}
+				reason = "lease_expired"
+			} else {
+				reason = "running_unit_unverified"
 			}
-			reason = "running_unit_unverified"
 		}
 		if err := p.finish(ctx, lease, reason); err != nil {
 			return err
@@ -259,5 +391,6 @@ func (p *poolManager) disable(ctx context.Context) error {
 }
 
 func (p *poolManager) report() PoolReport {
-	return PoolReport{Site: p.cfg.Site, Enabled: p.state.Enabled, Quarantined: p.state.Quarantined, Refusals: p.state.Refusals, Leases: p.state.Leases}
+	return PoolReport{Site: p.cfg.Site, Enabled: p.state.Enabled, Quarantined: p.state.Quarantined, Refusals: p.state.Refusals,
+		Leases: p.state.Leases, Reserved: p.state.commitments(), Limits: p.cfg.resourceLimits()}
 }

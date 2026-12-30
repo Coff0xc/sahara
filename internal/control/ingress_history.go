@@ -41,10 +41,11 @@ func (s *Server) flushIngress() {
 func (s *Server) commitIngress() {
 	m := &s.telemetryMeter
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if len(m.receipts) == 0 {
+		m.mu.Unlock()
 		return
 	}
+	since := m.since
 	until := m.now().UnixNano()
 	payload := make([]byte, 0, len(m.receipts)*9)
 	for _, r := range m.receipts {
@@ -55,16 +56,37 @@ func (s *Server) commitIngress() {
 		payload = append(payload, r.flags())
 		until = max(until, r.at+1)
 	}
+	// Freeze the half-open interval. Do not hold the receipt ring lock while
+	// waiting for a database write: even a rejected request must be able to
+	// record its outcome while the primary writer is busy. New arrivals use
+	// timestamps at or after until, including on a coarse or fixed clock.
+	m.flushingUntil = until
+	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := s.Store.AppendIngress(ctx, m.since, until, payload, s.Config.RetentionDays); err != nil {
+	err := s.Store.AppendIngress(ctx, since, until, payload, s.Config.RetentionDays)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.flushingUntil = 0
+	if err != nil {
 		m.writeFailures++
 		m.lastAttempt = m.now().Add(5 * time.Second).UnixNano()
 		return
 	}
-	m.since = until
+	// A ring overwrite may already have moved the observed floor beyond the
+	// persisted interval, in which case the intervening coverage stays missing.
+	m.since = max(m.since, until)
+	kept := make([]ingressReceipt, 0, len(m.receipts))
+	for i := range m.receipts {
+		// When the ring is full next is its oldest slot. Keep the surviving
+		// post-batch receipts in ring order, even if the ring wrapped mid-write.
+		r := m.receipts[(m.next+i)%len(m.receipts)]
+		if r.at >= m.since {
+			kept = append(kept, r)
+		}
+	}
 	m.next = 0
-	m.receipts = m.receipts[:0]
+	m.receipts = kept
 }
 
 func (s *Server) ingressHistory(ctx context.Context, w analytics.Window) (ingressTotals, error) {
@@ -108,8 +130,9 @@ func (s *Server) ingressHistory(ctx context.Context, w analytics.Window) (ingres
 			if at < w.From.UnixNano() || at >= end {
 				continue
 			}
-			v.count(ingressReceipt{at: at, state: b & 7, capacity: b&8 != 0, stream: b&16 != 0, timed: b&32 != 0, late: b&64 != 0, ackFailed: b&128 != 0})
-			v.Persisted++
+			if v.count(ingressReceipt{at: at, state: b & 7, capacity: b&8 != 0, stream: b&16 != 0, timed: b&32 != 0, late: b&64 != 0, ackFailed: b&128 != 0}) {
+				v.Persisted++
+			}
 		}
 		return nil
 	})
@@ -123,7 +146,7 @@ func (s *Server) ingressHistory(ctx context.Context, w analytics.Window) (ingres
 	switch {
 	case !observed:
 		v.State = "unavailable"
-	case v.CoverageGaps > 0:
+	case v.CoverageGaps > 0 || v.Invalid > 0:
 		v.State = "partial"
 	default:
 		v.State = "complete"

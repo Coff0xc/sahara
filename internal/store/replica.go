@@ -253,6 +253,12 @@ func (s *Store) attach(ctx context.Context, path string) error {
 	} else if err = s.checkManifest(ctx, tx, true); err != nil {
 		return err
 	}
+	// A paired store skips the standalone schema migration on Open. Add
+	// lookup-only indices on the primary inside the validated attach
+	// transaction. The recovery file mirrors rows and needs no such indices.
+	if _, err = tx.ExecContext(ctx, workflowObjectIndexes); err != nil {
+		return err
+	}
 	tables, err := mirrorTables(ctx, tx)
 	if err != nil {
 		return err

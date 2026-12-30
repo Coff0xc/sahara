@@ -18,8 +18,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/canonical"
 	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/google/uuid"
 )
 
 var unsafeNarrative = regexp.MustCompile(`(?i)https?://|[` + "`" + `<>]|\$\(|\b(?:curl|wget|sudo|password|api.key|token)\b|[\x00-\x1f]`)
@@ -67,8 +69,15 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 		value.skip()
 		return "", nil
 	}
+	if value.store == nil {
+		return "", errors.New("model call requires a persistent budget store")
+	}
+	callID, err := uuid.NewRandom()
+	if err != nil {
+		return "", err
+	}
 	started := time.Now()
-	detail := map[string]any{"function": "narrative", "version": 1, "model": value.config.LLMModel, "result": "failure", "reason": "internal_error", "budget_reserved": false, "daily_call_budget": value.config.LLMDailyCalls, "session_call_budget": value.config.LLMSessionCalls}
+	detail := map[string]any{"call_id": callID.String(), "function": "narrative", "version": 1, "model": value.config.LLMModel, "result": "failure", "reason": "internal_error", "budget_reserved": false, "daily_call_budget": value.config.LLMDailyCalls, "session_call_budget": value.config.LLMSessionCalls, "usage_state": "not_requested"}
 	defer func() { value.recordCall(ctx, started, detail) }()
 	select {
 	case value.slots <- struct{}{}:
@@ -86,7 +95,7 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 		return "", nil
 	}
 	value.mu.Unlock()
-	allowed, err := value.store.ReserveBudget(ctx, sessionID, value.config.LLMDailyCalls, value.config.LLMSessionCalls)
+	allowed, err := value.store.ReserveModelCallBudget(ctx, sessionID, value.config.LLMDailyCalls, value.config.LLMSessionCalls, callID.String(), value.config.LLMModel)
 	if err != nil {
 		return "", err
 	}
@@ -102,7 +111,7 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 			{"role": "system", "content": "Describe a fictional staging service maintenance error. Return JSON {\"message\":\"...\"} only. No commands, links, credentials, instructions, personal data, or claims of successful changes. One short English sentence."},
 			{"role": "user", "content": `{"intent":"unavailable_resource","service":"portal-staging","state":"maintenance","transport":"` + sanitizeTransport(transport) + `"}`},
 		},
-		"max_completion_tokens": 256,
+		"max_completion_tokens": providerOutputTokens,
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
@@ -122,6 +131,7 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Authorization", "Bearer "+value.config.LLMKey)
+	detail["usage_state"] = "not_observed"
 	response, err := value.client.Do(request)
 	if err != nil {
 		detail["reason"] = callFailureReason(err, "transport")
@@ -147,19 +157,13 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 	if price := providerPrice(body); price != "" {
 		detail["price"], detail["price_source"] = price, "provider_usage"
 	}
-	var usage struct {
-		Usage *struct {
-			PromptTokens     *int `json:"prompt_tokens"`
-			CompletionTokens *int `json:"completion_tokens"`
-			TotalTokens      *int `json:"total_tokens"`
-		} `json:"usage"`
+	message, usage, reason := parseNarrative(body)
+	detail["usage_state"] = usage.state
+	if usage.tokens != nil {
+		detail["usage"] = usage.tokens
 	}
-	if json.Unmarshal(body, &usage) == nil && usage.Usage != nil && (usage.Usage.PromptTokens == nil || *usage.Usage.PromptTokens >= 0) && (usage.Usage.CompletionTokens == nil || *usage.Usage.CompletionTokens >= 0) && (usage.Usage.TotalTokens == nil || *usage.Usage.TotalTokens >= 0) {
-		detail["usage"] = usage.Usage
-	}
-	message, err := parseNarrative(body)
-	if err != nil {
-		detail["reason"] = "invalid_response"
+	if reason != "" {
+		detail["reason"] = reason
 		value.failure()
 		return "", nil
 	}
@@ -171,39 +175,33 @@ func (value *Broker) Narrative(ctx context.Context, sessionID, transport string)
 	return message + "\n", nil
 }
 
-func parseNarrative(body []byte) (string, error) {
-	var envelope struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
+func parseNarrative(body []byte) (string, usageObservation, string) {
+	provider, reason := decodeProviderReply(body, true)
+	if reason != "" {
+		return "", provider.usage, reason
 	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	if err := decoder.Decode(&envelope); err != nil || len(envelope.Choices) == 0 {
-		return "", errors.New("invalid model envelope")
+	if provider.usage.exceeds(0, providerOutputTokens) {
+		return "", provider.usage, "budget_exceeded"
 	}
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return "", errors.New("trailing model envelope")
+	message, err := decodeNarrativeContent(provider.content)
+	if err != nil {
+		return "", provider.usage, "invalid_response"
 	}
-	content := envelope.Choices[0].Message.Content
+	return message, provider.usage, ""
+}
+
+func decodeNarrativeContent(content string) (string, error) {
 	if len(content) == 0 || len(content) > 4096 {
 		return "", errors.New("invalid model content")
 	}
-	var narrative struct {
-		Message string `json:"message"`
-	}
-	contentDecoder := json.NewDecoder(strings.NewReader(content))
-	contentDecoder.DisallowUnknownFields()
-	if err := contentDecoder.Decode(&narrative); err != nil || len(narrative.Message) < 1 || len(narrative.Message) > 1000 ||
-		unsafeNarrative.MatchString(narrative.Message) {
+	var fields map[string]json.RawMessage
+	var message string
+	if !decodeAdvice([]byte(content), &fields, true) || len(fields) != 1 ||
+		json.Unmarshal(fields["message"], &message) != nil || len(message) < 1 || len(message) > 1000 ||
+		unsafeNarrative.MatchString(message) {
 		return "", errors.New("model output outside narrative contract")
 	}
-	if err := contentDecoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return "", errors.New("trailing model narrative")
-	}
-	return narrative.Message, nil
+	return message, nil
 }
 
 func sanitizeTransport(value string) string {
@@ -256,17 +254,20 @@ var priceCurrency = regexp.MustCompile(`^[A-Z]{3}$`)
 // Keep a provider's explicit decimal and currency together. Missing or
 // malformed costs cannot turn into zero, and no rate is inferred from tokens.
 func providerPrice(body []byte) string {
-	var envelope struct {
-		Usage struct {
-			Cost     json.RawMessage `json:"cost"`
-			Currency string          `json:"currency"`
-		} `json:"usage"`
-	}
-	if !decodeAdvice(body, &envelope, false) || !priceCurrency.MatchString(envelope.Usage.Currency) ||
-		!priceAmount.Match(envelope.Usage.Cost) {
+	if canonical.ValidateUniqueJSONKeys(body) != nil {
 		return ""
 	}
-	return string(envelope.Usage.Cost) + " " + envelope.Usage.Currency
+	envelope, ok := providerObject(body, "usage")
+	if !ok {
+		return ""
+	}
+	usage, ok := providerObject(envelope["usage"], "cost", "currency")
+	var currency string
+	if !ok || json.Unmarshal(usage["currency"], &currency) != nil || !priceCurrency.MatchString(currency) ||
+		!priceAmount.Match(usage["cost"]) {
+		return ""
+	}
+	return string(usage["cost"]) + " " + currency
 }
 
 // recordCall retains only bounded metadata in the existing authenticated audit

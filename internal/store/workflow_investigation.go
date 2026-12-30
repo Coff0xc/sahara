@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -264,14 +265,31 @@ func (s *Store) RefreshWorkflowInvestigations(ctx context.Context, at time.Time)
 // Event metadata alone may survive an interrupted import or evidence purge.
 // Require both node-owned envelopes before establishing or keeping a link.
 func (s *Store) reconcileInvestigations(ctx context.Context, tx *sql.Tx, origin string, at float64) error {
+	_, err := s.reconcileInvestigationsBounded(ctx, tx, origin, at, 0, false)
+	return err
+}
+
+// Online retention can first settle a limited set of already-due changes.
+// When a deletion requires reconciliation, requireAll prevents a partial
+// history update from committing with the deleted source evidence.
+func (s *Store) reconcileInvestigationsBounded(ctx context.Context, tx *sql.Tx, origin string, at float64, limit int, requireAll bool) (int, error) {
 	if exists, err := hasInvestigations(ctx, tx); err != nil || !exists {
-		return err
+		return 0, err
 	}
 	filter := ""
 	args := []any{at, job.SSHJoined, job.MCPJoined}
 	if origin != "" {
 		filter = " AND i.origin_event=?4"
 		args = append(args, origin)
+	}
+	tail := ""
+	if limit > 0 {
+		tail = " LIMIT ?"
+		count := limit
+		if requireAll {
+			count++
+		}
+		args = append(args, count)
 	}
 	rows, err := tx.QueryContext(ctx, `WITH decisions AS (
  SELECT i.*,coalesce(h.redeemed_event,'') AS receipt,
@@ -303,9 +321,9 @@ func (s *Store) reconcileInvestigations(ctx context.Context, tx *sql.Tx, origin 
  AND NOT EXISTS (SELECT 1 FROM workflow_investigation_revisions newer
  WHERE newer.origin_event=i.origin_event AND newer.generation=i.generation AND newer.revision>i.revision))
  SELECT watermark,origin_event,generation,revision,destination_event,node_id,status,reason,recorded_at,receipt,change_reason
- FROM decisions WHERE change_reason<>'' AND change_reason<>reason ORDER BY watermark`, args...)
+ FROM decisions WHERE change_reason<>'' AND change_reason<>reason ORDER BY watermark`+tail, args...)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer rows.Close()
 	type change struct {
@@ -317,7 +335,7 @@ func (s *Store) reconcileInvestigations(ctx context.Context, tx *sql.Tx, origin 
 		var r WorkflowInvestigationRevision
 		var receipt, reason string
 		if err := rows.Scan(&r.Watermark, &r.OriginEvent, &r.Generation, &r.Revision, &r.DestinationEvent, &r.NodeID, &r.Status, &r.Reason, &r.RecordedAt, &receipt, &reason); err != nil {
-			return err
+			return 0, err
 		}
 		if reason == "evidence_supplemented" {
 			r.DestinationEvent = receipt
@@ -325,10 +343,13 @@ func (s *Store) reconcileInvestigations(ctx context.Context, tx *sql.Tx, origin 
 		updates = append(updates, change{r, reason})
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return 0, err
 	}
 	if err := rows.Close(); err != nil {
-		return err
+		return 0, err
+	}
+	if limit > 0 && requireAll && len(updates) > limit {
+		return 0, fmt.Errorf("%w: deletion requires too many investigation revisions", ErrRetentionBoundary)
 	}
 	for _, c := range updates {
 		status := "review"
@@ -339,8 +360,8 @@ func (s *Store) reconcileInvestigations(ctx context.Context, tx *sql.Tx, origin 
 			status = "confirmed"
 		}
 		if err := s.appendInvestigation(ctx, tx, c.r, status, c.reason, at); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return nil
+	return len(updates), nil
 }

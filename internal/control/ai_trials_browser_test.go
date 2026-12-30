@@ -1,10 +1,13 @@
 package control
 
 import (
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
 
+	"github.com/Coff0xc/sahara/internal/llm"
 	"github.com/Coff0xc/sahara/internal/operator"
 )
 
@@ -14,6 +17,25 @@ func TestAITrialConsole(t *testing.T) {
 		t.Skip("set SAHARA_UI_PYTHON to exercise the trial console")
 	}
 	f := newControlFixture(t)
+	// A locally observed real provider response reports an explicit zero
+	// completion count while leaving prompt and total counts unknown.
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/rank" {
+			_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"[1,0]"}}],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"{\"message\":\"Maintenance in progress.\"}"}}],"usage":{"completion_tokens":0}}`)
+	}))
+	defer provider.Close()
+	f.server.Config.ReviewURL, f.server.Config.ReviewModel = provider.URL+"/rank", "review-synthetic"
+	if result, err := f.server.reviewAdvice(t.Context(), nil, "http", nil, true, 1, 5); err != nil || result.Source != "model" || !result.Reserved || result.CallID == "" {
+		t.Fatal("review provider fixture", result, err)
+	}
+	f.server.Config.LLMURL, f.server.Config.LLMModel, f.server.Config.LLMAllowHTTP = provider.URL, "synthetic", true
+	f.server.Broker = llm.New(f.server.Config, f.server.Store)
+	if result, err := f.server.Broker.Narrative(t.Context(), "audit-fixture", "http"); err != nil || result == "" {
+		t.Fatal("provider fixture", result, err)
+	}
 	hub := httptest.NewServer(f.server.Handler)
 	defer hub.Close()
 	runOpsConsole(t, python, trialConsole, []string{hub.URL, f.admin, provisionTestOperator(t, f, operator.Auditor), testOperatorPass})
@@ -60,6 +82,29 @@ with sync_playwright() as p:
     page.locator("#trial-list button").click()
     expect(page.locator("#trial-detail")).to_contain_text(data["trial_id"])
     expect(page.locator("#trial-audit")).to_contain_text("今日调用")
+    reconciliation=page.locator("#trial-audit table").first
+    expect(reconciliation.locator("tbody tr").first.locator("td").nth(0)).to_have_text("2")
+    expect(reconciliation.locator("tbody tr").first.locator("td").nth(1)).to_have_text("2")
+    expect(reconciliation.locator("tbody tr").first.locator("td").nth(2)).to_have_text("0")
+    expect(page.locator("#trial-audit")).to_contain_text("审核与筛选今日调用 1 / 200")
+    expect(page.locator("#trial-audit table").nth(1)).to_contain_text("已关联规则预约")
+    expect(page.locator("#trial-audit table").nth(1).locator("tbody tr").first.locator("td").nth(2)).to_have_text("1")
+    expect(page.locator("#trial-audit table").last.locator("tbody tr").nth(1)).to_contain_text("review_rank v1")
+    audit_row=page.locator("#trial-audit table").last.locator("tbody tr").first
+    expect(audit_row.locator("td").nth(6)).to_have_text("部分报告")
+    expect(audit_row.locator("td").nth(7)).to_have_text("未知")
+    expect(audit_row.locator("td").nth(8)).to_have_text("0")
+    expect(audit_row.locator("td").nth(9)).to_have_text("未知")
+    page.locator("#console-language").click()
+    expect(page.locator("html")).to_have_attribute("lang","en")
+    expect(page.locator("#trial-audit")).to_contain_text("Partially reported")
+    expect(page.locator("#trial-audit")).to_contain_text("No outcome receipt observed")
+    expect(page.locator("#trial-audit")).to_contain_text("Review and screening calls today")
+    expect(page.locator("#trial-audit")).to_contain_text("Linked rule reservations")
+    page.locator("#console-language").click()
+    expect(page.locator("#trial-audit")).to_contain_text("部分报告")
+    assert page.evaluate("Object.keys(localStorage).sort().join(',') === 'sahara.language,ui.language' && localStorage.getItem('ui.language') === 'zh-CN' && localStorage.getItem('sahara.language') === 'zh-CN' && !sessionStorage.length")
+    page.evaluate("localStorage.removeItem('ui.language'); localStorage.removeItem('sahara.language')")
     page.locator("#trial-score").click()
     catalog=page.request.get(url+"/api/v1/ai-trials/catalog",headers={"Authorization":"Bearer "+admin}).json()
     expect(page.locator("#trial-scores")).to_contain_text("未解决 "+str(len(catalog["catalog"]["tasks"])*catalog["plan"]["repetitions"]))

@@ -248,10 +248,9 @@ func (s *Store) checkpointTailWithinBudget(budget context.Context, volume *check
 }
 
 // Avoid starving catch-up behind a continuous stream of foreground writers.
-// Mutex.Lock cannot be canceled. Allow at most one queued handoff, which
-// releases the mutex itself if the worker times out or stops. The waiter
-// never touches a database connection, even during shutdown.
-func (c *checkpointWorker) lockWriter(ctx context.Context, mu *sync.Mutex) bool {
+// The common FIFO gate removes a canceled handoff directly. There is never
+// a helper goroutine left waiting to release a writer after shutdown.
+func (c *checkpointWorker) lockWriter(ctx context.Context, mu *writerGate) bool {
 	if ctx.Err() != nil {
 		return false
 	}
@@ -261,22 +260,8 @@ func (c *checkpointWorker) lockWriter(ctx context.Context, mu *sync.Mutex) bool 
 	if !c.waiting.CompareAndSwap(false, true) {
 		return false
 	}
-	acquired := make(chan struct{})
-	go func() {
-		defer c.waiting.Store(false)
-		mu.Lock()
-		select {
-		case acquired <- struct{}{}:
-		case <-ctx.Done():
-			mu.Unlock()
-		}
-	}()
-	select {
-	case <-acquired:
-		return true
-	case <-ctx.Done():
-		return false
-	}
+	defer c.waiting.Store(false)
+	return mu.lock(ctx, false) == nil
 }
 
 // SQLite cannot interrupt an in-progress kernel flush. Count an overrun

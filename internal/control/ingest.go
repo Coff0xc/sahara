@@ -42,9 +42,10 @@ type heartbeatInput struct {
 func (value *Server) interact(writer http.ResponseWriter, request *http.Request) {
 	var observation model.Observation
 	receipt := ingressReceipt{state: refusedIngress}
+	backpressured := false
 	started := time.Now()
 	defer func() {
-		if value.telemetryMeter.record(receipt) {
+		if value.telemetryMeter.record(receipt) && !backpressured {
 			value.tryFlushIngress()
 		}
 	}()
@@ -152,6 +153,10 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 			api.Error(writer, http.StatusConflict, "evidence_outside_admission_window")
 		case errors.Is(err, store.ErrSSHLifecycleConflict):
 			api.Error(writer, http.StatusConflict, "connection_conflict")
+		case errors.Is(err, store.ErrWriteQueueFull):
+			backpressured = true
+			receipt.storageError(err)
+			value.storageError(writer, err)
 		case err != nil:
 			receipt.storageError(err)
 			value.storageError(writer, err)
@@ -172,6 +177,14 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 	reply, narrate, replayed, err := selected.InteractDeliveryWithin(request.Context(), observation, sourceRef, value.Config.LLMURL != "", observedAt, window)
 	if err != nil {
 		switch {
+		case errors.Is(err, store.ErrIngestQueueFull):
+			backpressured = true
+			receipt.storageError(err)
+			writeIngestBackpressure(writer)
+		case errors.Is(err, store.ErrWriteQueueFull):
+			backpressured = true
+			receipt.storageError(err)
+			value.storageError(writer, err)
 		case errors.Is(err, engine.ErrCapacity):
 			receipt.capacity = true
 			value.eventCapacity.Add(1)
@@ -198,11 +211,26 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 		reply, err = value.resolveNarrative(request.Context(), observation.EventID.String(), observation.Transport, reply)
 		if err != nil {
 			receipt.storageError(err)
+			if errors.Is(err, store.ErrIngestQueueFull) {
+				backpressured = true
+				writeIngestBackpressure(writer)
+				return
+			}
+			if errors.Is(err, store.ErrWriteQueueFull) {
+				backpressured = true
+			}
 			value.storageError(writer, err)
 			return
 		}
 	}
 	api.JSON(writer, http.StatusOK, reply)
+}
+
+// Queue pressure is a transient service failure distinct from persistent
+// event capacity and replica refusals. The node retains its unconfirmed item.
+func writeIngestBackpressure(writer http.ResponseWriter) {
+	writer.Header().Set("Retry-After", "1")
+	api.Error(writer, http.StatusServiceUnavailable, "ingest_queue_full")
 }
 
 func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request) {

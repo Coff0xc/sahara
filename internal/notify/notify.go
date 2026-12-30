@@ -64,7 +64,10 @@ type Manager struct {
 	PerMinute  int
 	wecomAfter atomic.Int64
 	wrapping   string
-	mu         sync.Mutex
+	// Dispatch alone is serialized across local sends. Connector mutations
+	// and operator cancellations use the database authority, so a blocked
+	// network request cannot hold their authorization or cancellation hostage.
+	dispatchMu sync.Mutex
 	now        func() time.Time
 }
 
@@ -182,14 +185,14 @@ func (value *Manager) Save(ctx context.Context, id string, input Input) (Connect
 	if err != nil {
 		return Connector{}, err
 	}
-	value.mu.Lock()
-	defer value.mu.Unlock()
-	if input.Policy != nil && input.Policy.ValidateSubmission(value.now()) != nil {
-		return Connector{}, store.ErrNotificationPolicy
-	}
-	now := epoch(value.now())
-	result := Connector{ID: id, Label: input.Label, URL: route.Origin, Fingerprint: route.Fingerprint, Policy: route.Policy, Status: "pending_approval", Version: input.ExpectedVersion + 1, Created: now, Updated: now}
+	result := Connector{ID: id, Label: input.Label, URL: route.Origin, Fingerprint: route.Fingerprint, Policy: route.Policy, Status: "pending_approval", Version: input.ExpectedVersion + 1}
 	err = value.Store.Write(ctx, func(tx *sql.Tx) error {
+		at := value.now()
+		if input.Policy != nil && input.Policy.ValidateSubmission(at) != nil {
+			return store.ErrNotificationPolicy
+		}
+		now := epoch(at)
+		result.Created, result.Updated = now, now
 		var version int
 		err := tx.QueryRowContext(ctx, "SELECT version,created FROM connectors WHERE id=?", id).Scan(&version, &result.Created)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -217,7 +220,7 @@ func (value *Manager) Save(ctx context.Context, id string, input Input) (Connect
  (SELECT retraction_of FROM notification_deliveries WHERE connector_id=? AND retraction_of<>'' AND status IN ('pending','sending','dead_letter','replay_approval'))`, now, id); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE notification_deliveries SET status='canceled',updated=? WHERE connector_id=? AND status IN ('pending','sending','dead_letter','replay_approval')", now, id); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE notification_deliveries SET status='canceled',lease_until=0,lease_token='',updated=? WHERE connector_id=? AND status IN ('pending','sending','dead_letter','replay_approval')", now, id); err != nil {
 			return err
 		}
 		return value.Store.Audit(ctx, tx, "connector_submitted", connectorAudit(id, result.Version, route))
@@ -276,9 +279,9 @@ func (value *Manager) List(ctx context.Context) ([]Connector, error) {
 	return items, err
 }
 func (value *Manager) Transition(ctx context.Context, id, action string, expected int) error {
-	value.mu.Lock()
-	defer value.mu.Unlock()
 	return value.Store.Write(ctx, func(tx *sql.Tx) error {
+		at := value.now()
+		now := epoch(at)
 		var version int
 		var status, descriptor, sealed string
 		if err := tx.QueryRowContext(ctx, "SELECT version,status,url,secret FROM connectors WHERE id=?", id).Scan(&version, &status, &descriptor, &sealed); errors.Is(err, sql.ErrNoRows) {
@@ -302,7 +305,7 @@ func (value *Manager) Transition(ctx context.Context, id, action string, expecte
 			}
 			_, key, policy, err := value.openDestination(vault, id, version, descriptor, sealed)
 			clear(key)
-			if err != nil || (policy != nil && policy.ValidateSubmission(value.now()) != nil) {
+			if err != nil || (policy != nil && policy.ValidateSubmission(at) != nil) {
 				return store.ErrStateConflict
 			}
 			route, legacy, err := store.ParseNotificationRoute(descriptor)
@@ -334,15 +337,15 @@ func (value *Manager) Transition(ctx context.Context, id, action string, expecte
 		default:
 			return errors.New("invalid connector transition")
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE connectors SET status=?,version=version+1,updated=? WHERE id=?", next, epoch(value.now()), id); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE connectors SET status=?,version=version+1,updated=? WHERE id=?", next, now, id); err != nil {
 			return err
 		}
 		if next != "active" {
 			if _, err := tx.ExecContext(ctx, `UPDATE notification_deliveries SET status='retraction_failed',updated=? WHERE id IN
- (SELECT retraction_of FROM notification_deliveries WHERE connector_id=? AND retraction_of<>'' AND status IN ('pending','sending','dead_letter','replay_approval'))`, epoch(value.now()), id); err != nil {
+ (SELECT retraction_of FROM notification_deliveries WHERE connector_id=? AND retraction_of<>'' AND status IN ('pending','sending','dead_letter','replay_approval'))`, now, id); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, "UPDATE notification_deliveries SET status='canceled',updated=? WHERE connector_id=? AND status IN ('pending','sending','dead_letter','replay_approval')", epoch(value.now()), id); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE notification_deliveries SET status='canceled',lease_until=0,lease_token='',updated=? WHERE connector_id=? AND status IN ('pending','sending','dead_letter','replay_approval')", now, id); err != nil {
 				return err
 			}
 		}
@@ -371,18 +374,29 @@ func (value *Manager) Start(ctx context.Context) <-chan struct{} {
 func (value *Manager) Close() { value.Client.CloseIdleConnections() }
 
 type Delivery struct {
-	Handoff          *HandoffLink `json:"handoff,omitempty"`
-	ID               string       `json:"id"`
-	ConnectorID      string       `json:"connector_id"`
-	EventID          string       `json:"event_id"`
-	Status           string       `json:"status"`
-	Attempts         int          `json:"attempts"`
-	ErrorClass       string       `json:"error_class"`
-	NextAttempt      float64      `json:"next_attempt"`
-	Updated          float64      `json:"updated"`
-	ConnectorVersion int          `json:"connector_version"`
-	RetractionOf     string       `json:"retraction_of,omitempty"`
-	EventCount       int          `json:"event_count"`
+	Handoff          *HandoffLink   `json:"handoff,omitempty"`
+	Lease            *DeliveryLease `json:"lease,omitempty"`
+	ID               string         `json:"id"`
+	ConnectorID      string         `json:"connector_id"`
+	EventID          string         `json:"event_id"`
+	Status           string         `json:"status"`
+	Attempts         int            `json:"attempts"`
+	ErrorClass       string         `json:"error_class"`
+	NextAttempt      float64        `json:"next_attempt"`
+	Updated          float64        `json:"updated"`
+	ConnectorVersion int            `json:"connector_version"`
+	RetractionOf     string         `json:"retraction_of,omitempty"`
+	EventCount       int            `json:"event_count"`
+}
+
+// Lease is a live database observation, not evidence that a receiver has
+// accepted a request or that the worker is still running. Only the digest
+// is exposed to correlate with authenticated claim/outcome audit records.
+type DeliveryLease struct {
+	State    string  `json:"state"`
+	Deadline float64 `json:"deadline,omitempty"`
+	Checked  float64 `json:"checked_at"`
+	SHA256   string  `json:"sha256,omitempty"`
 }
 
 func (value *Manager) Deliveries(ctx context.Context, statusFilter ...string) ([]Delivery, error) {
@@ -422,7 +436,9 @@ func (value *Manager) DeliveryPage(ctx context.Context, filter string, limit int
 		}
 	}
 	rows, err := value.Store.DB.QueryContext(ctx, `SELECT d.id,d.connector_id,d.event_id,d.status,d.attempts,d.error_class,d.next_attempt,d.updated,d.connector_version,
- d.retraction_of,COALESCE(g.event_count,1) FROM notification_deliveries d LEFT JOIN notification_groups g ON g.delivery_id=d.id
+ d.retraction_of,COALESCE(g.event_count,1),d.lease_until,d.lease_token,
+ EXISTS(SELECT 1 FROM connectors c WHERE c.id=d.connector_id AND c.version=d.connector_version AND c.status='active')
+ FROM notification_deliveries d LEFT JOIN notification_groups g ON g.delivery_id=d.id
  WHERE (?1='' OR d.status=?1) AND (?2='' OR d.updated<?3 OR (d.updated=?3 AND d.id>?2))
  ORDER BY d.updated DESC,d.id LIMIT ?4`, filter, after.ID, after.Updated, limit+1)
 	if err != nil {
@@ -430,10 +446,24 @@ func (value *Manager) DeliveryPage(ctx context.Context, filter string, limit int
 	}
 	defer rows.Close()
 	items := []Delivery{}
+	checked := epoch(value.now())
 	for rows.Next() {
 		var item Delivery
-		if err := rows.Scan(&item.ID, &item.ConnectorID, &item.EventID, &item.Status, &item.Attempts, &item.ErrorClass, &item.NextAttempt, &item.Updated, &item.ConnectorVersion, &item.RetractionOf, &item.EventCount); err != nil {
+		var deadline float64
+		var token string
+		var active bool
+		if err := rows.Scan(&item.ID, &item.ConnectorID, &item.EventID, &item.Status, &item.Attempts, &item.ErrorClass, &item.NextAttempt, &item.Updated, &item.ConnectorVersion, &item.RetractionOf, &item.EventCount, &deadline, &token, &active); err != nil {
 			return nil, "", err
+		}
+		if item.Status == "sending" {
+			item.Lease = &DeliveryLease{State: "unverified", Checked: checked, SHA256: dispatchLeaseDigest(token)}
+			if active && item.Lease.SHA256 != "" && deadline > 0 && deadline < 253402300800 {
+				item.Lease.Deadline = deadline
+				item.Lease.State = "expired"
+				if deadline > checked {
+					item.Lease.State = "active"
+				}
+			}
 		}
 		if channel := handoffChannel(item.ConnectorID); channel != "" {
 			link := makeHandoffLink(value.Store.AuditKey, channel, item.ID, item.EventID, item.RetractionOf)
@@ -452,33 +482,37 @@ func (value *Manager) DeliveryPage(ctx context.Context, filter string, limit int
 	return items[:limit], base64.RawURLEncoding.EncodeToString(raw), nil
 }
 func (value *Manager) Dispatch(ctx context.Context) error {
-	value.mu.Lock()
-	defer value.mu.Unlock()
+	value.dispatchMu.Lock()
+	defer value.dispatchMu.Unlock()
 	{
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		var id, connector, event, payload, endpoint, sealed, retractionOf, previousStatus string
+		var id, connector, event, payload, endpoint, sealed, retractionOf, previousStatus, previousLeaseToken string
 		var mailUncertain, wecomUncertain, slackUncertain bool
 		leaseToken := uuid.NewString()
+		leaseDigest := dispatchLeaseDigest(leaseToken)
 		var attempts, eventCount, connectorVersion int
 		var created float64
 		var window int64
-		now := epoch(value.now())
-		minute := int64(now) / 60
 		err := value.Store.Write(ctx, func(tx *sql.Tx) error {
+			// Sample after writer admission and transaction start. An older
+			// queue wait must not consume the new worker's lease or charge
+			// a previous connector rate window.
+			now := epoch(value.now())
+			minute := int64(now) / 60
 			err := tx.QueryRowContext(ctx, `SELECT d.id,d.connector_id,d.event_id,e.payload,c.url,c.secret,d.attempts,d.retraction_of,
- d.created,COALESCE(g.event_count,1),COALESCE(g.window,0),d.connector_version,d.status
+ d.created,COALESCE(g.event_count,1),COALESCE(g.window,0),d.connector_version,d.status,d.lease_token
  FROM notification_deliveries d JOIN connectors c ON c.id=d.connector_id JOIN notification_events e ON e.id=d.event_id
  LEFT JOIN notification_groups g ON g.delivery_id=d.id
- LEFT JOIN notification_rate rate ON rate.connector_id=c.id AND rate.minute=?3
+ LEFT JOIN notification_rate rate ON rate.connector_id=c.id AND rate.minute>=?3
  LEFT JOIN notification_counters pause ON pause.name='wecom_pause_until_ms'
  WHERE c.status='active' AND c.version=d.connector_version AND ((d.status='pending' AND d.next_attempt<=?1) OR
  (d.status='sending' AND d.lease_until<=?2)) AND COALESCE(rate.used,0)<CASE WHEN c.id=?5 THEN ?6 WHEN c.id=?7 THEN ?8 ELSE ?4 END
  AND (c.id<>?7 OR ?1>=MAX(?9,COALESCE(pause.total,0)/1000.0))
  ORDER BY CASE d.status WHEN 'sending' THEN d.lease_until ELSE d.next_attempt END,d.id LIMIT 1`,
 				now, now, minute, value.PerMinute, MailConnectorID, value.mailLimit(), WeComConnectorID, value.wecomLimit(), value.wecomDeadline()).Scan(&id, &connector, &event, &payload, &endpoint, &sealed, &attempts,
-				&retractionOf, &created, &eventCount, &window, &connectorVersion, &previousStatus)
+				&retractionOf, &created, &eventCount, &window, &connectorVersion, &previousStatus, &previousLeaseToken)
 			if err != nil {
 				return err
 			}
@@ -511,31 +545,36 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 				if err != nil {
 					return err
 				}
+				detail := map[string]any{"delivery_id": id, "attempt": attempts, "error_class": class,
+					"connector_version": connectorVersion, "previous_state": previousStatus}
+				if previous := dispatchLeaseDigest(previousLeaseToken); previous != "" {
+					detail["lease_sha256"] = previous
+				}
+				action := "notification_claim_exhausted"
 				if mailUncertain {
 					if err := recordMailOutcome(ctx, tx, class); err != nil {
 						return err
 					}
-					if err := value.Store.Audit(ctx, tx, "notification_mail_interrupted", map[string]any{"delivery_id": id, "attempt": attempts, "error_class": class}); err != nil {
-						return err
-					}
+					action = "notification_mail_interrupted"
 				}
 				if wecomUncertain {
 					if err := recordWeCom(ctx, tx, class); err != nil {
 						return err
 					}
-					if err := value.Store.Audit(ctx, tx, "notification_wecom_interrupted", map[string]any{"delivery_id": id, "attempt": attempts, "error_class": class}); err != nil {
-						return err
-					}
+					action = "notification_wecom_interrupted"
 				}
 				if slackUncertain {
-					if err := value.Store.Audit(ctx, tx, "notification_slack_interrupted", map[string]any{"delivery_id": id, "attempt": attempts, "error_class": class}); err != nil {
-						return err
-					}
+					action = "notification_slack_interrupted"
+				}
+				if err := value.Store.Audit(ctx, tx, action, detail); err != nil {
+					return err
 				}
 				return store.IncrementNotificationCounter(ctx, tx, "dead_letter_lease_expired", 1)
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO notification_rate(connector_id,minute,used) VALUES(?,?,1)
- ON CONFLICT(connector_id) DO UPDATE SET used=CASE WHEN minute=excluded.minute THEN used+1 ELSE 1 END,minute=excluded.minute`, connector, minute); err != nil {
+			var chargedMinute int64
+			if err := tx.QueryRowContext(ctx, `INSERT INTO notification_rate(connector_id,minute,used) VALUES(?,?,1)
+ ON CONFLICT(connector_id) DO UPDATE SET used=CASE WHEN minute>=excluded.minute THEN used+1 ELSE 1 END,
+ minute=MAX(minute,excluded.minute) RETURNING minute`, connector, minute).Scan(&chargedMinute); err != nil {
 				return err
 			}
 			frozen, err := tx.ExecContext(ctx, "UPDATE notification_groups SET closed=1 WHERE delivery_id=? AND closed=0", id)
@@ -553,8 +592,21 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 					}
 				}
 			}
-			_, err = tx.ExecContext(ctx, "UPDATE notification_deliveries SET status='sending',attempts=attempts+1,lease_until=?,lease_token=?,updated=? WHERE id=?", now+30, leaseToken, now, id)
-			return err
+			deadline := now + notificationLeaseDuration.Seconds()
+			claim, err := tx.ExecContext(ctx, "UPDATE notification_deliveries SET status='sending',attempts=attempts+1,lease_until=?,lease_token=?,updated=? WHERE id=?", deadline, leaseToken, now, id)
+			if err != nil {
+				return err
+			}
+			if changed, err := claim.RowsAffected(); err != nil || changed != 1 {
+				return store.ErrStateConflict
+			}
+			detail := map[string]any{"delivery_id": id, "lease_sha256": leaseDigest, "attempt_reservation": attempts + 1,
+				"connector_version": connectorVersion, "granted_at": now, "lease_until": deadline, "rate_minute": chargedMinute,
+				"previous_state": previousStatus}
+			if previous := dispatchLeaseDigest(previousLeaseToken); previous != "" && previousStatus == "sending" {
+				detail["supersedes_lease_sha256"] = previous
+			}
+			return value.Store.Audit(ctx, tx, "notification_claimed", detail)
 		})
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -582,26 +634,41 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 		errorClass := "key_unavailable"
 		retryAfter := 0
 		accepted, permanent := false, false
+		sendAttempted := false
+		sendCtx := ctx
+		if keyErr == nil && bodyErr == nil {
+			remaining, err := value.dispatchLeaseRemaining(ctx, id, leaseToken, connectorVersion)
+			if err != nil {
+				return value.releaseUndispatchedClaim(ctx, id, leaseToken, attempts+1, err)
+			}
+			var cancel context.CancelFunc
+			sendCtx, cancel = context.WithTimeout(ctx, remaining)
+			defer cancel()
+		}
 		switch {
 		case bodyErr != nil:
 			errorClass = "payload_invalid"
 		case keyErr == nil && isHandoff(policy):
-			receipt = value.sendHandoff(ctx, connector, link, body)
+			sendAttempted = true
+			receipt = value.sendHandoff(sendCtx, connector, link, body)
 			errorClass, permanent, retryAfter = receipt.class, receipt.permanent, receipt.delay
 			accepted = errorClass == ""
 		case keyErr == nil && isEmail(policy):
-			errorClass, permanent = value.sendMail(ctx, id, created, body)
+			sendAttempted = true
+			errorClass, permanent = value.sendMail(sendCtx, id, created, body)
 			accepted = errorClass == ""
 		case keyErr == nil && isWeCom(policy):
-			errorClass, permanent, retryAfter = value.sendWeCom(ctx, key, body)
+			sendAttempted = true
+			errorClass, permanent, retryAfter = value.sendWeCom(sendCtx, key, body)
 			accepted = errorClass == ""
 			permanent = permanent || attempts >= 3
 		case keyErr != nil && (connector == MailConnectorID || connector == WeComConnectorID || handoffChannel(connector) != ""):
 			permanent = true
 		case keyErr == nil:
-			request, requestErr := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(body))
+			request, requestErr := http.NewRequestWithContext(sendCtx, "POST", endpoint, bytes.NewReader(body))
 			if requestErr != nil {
-				return errDestination
+				errorClass, permanent = "destination_invalid", true
+				break
 			}
 			timestamp := strconv.FormatInt(value.now().Unix(), 10)
 			request.Header.Set("Content-Type", "application/json")
@@ -611,6 +678,7 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 				request.Header.Set("X-Sahara-Timestamp", timestamp)
 				request.Header.Set("X-Sahara-Signature", "sha256="+Signature(key, timestamp, id, body))
 			}
+			sendAttempted = true
 			response, sendErr := value.Client.Do(request)
 			errorClass = "transport"
 			if sendErr != nil && slack {
@@ -639,13 +707,14 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 			}
 		}
 		status := "pending"
-		next := epoch(value.now()) + float64(uint64(1)<<uint(attempts+1))*5
+		completedAt := epoch(value.now())
+		next := completedAt + float64(uint64(1)<<uint(attempts+1))*5
 		if retryAfter > 0 {
 			if retryAfter > 3600 {
 				retryAfter = 3600
 			}
-			if now+float64(retryAfter) > next {
-				next = now + float64(retryAfter)
+			if completedAt+float64(retryAfter) > next {
+				next = completedAt + float64(retryAfter)
 			}
 		}
 		if accepted || (code >= 200 && code < 300) {
@@ -654,15 +723,13 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 		} else if permanent || bodyErr != nil || errorClass == "unexpected_receipt" || attempts+1 >= 8 || (code >= 300 && code < 500 && code != 408 && code != 429) {
 			status = "dead_letter"
 		}
-		if isEmail(policy) || isHandoff(policy) || isWeCom(policy) || slack {
-			// Preserve a known result even if shutdown canceled the network
-			// context just after the relay's final acknowledgement.
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-			defer cancel()
-		}
-		err = value.Store.Write(ctx, func(tx *sql.Tx) error {
-			result, err := tx.ExecContext(ctx, "UPDATE notification_deliveries SET status=?,next_attempt=?,lease_until=0,lease_token='',error_class=?,updated=? WHERE id=? AND status='sending' AND lease_token=?", status, next, errorClass, epoch(value.now()), id, leaseToken)
+		// A known result should survive caller/shutdown cancellation for
+		// every destination. Only this bounded settlement is detached from
+		// the send context. The transaction still fences by current token.
+		settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), notificationSettleBudget)
+		defer cancel()
+		err = value.Store.Write(settle, func(tx *sql.Tx) error {
+			result, err := tx.ExecContext(settle, "UPDATE notification_deliveries SET status=?,next_attempt=?,lease_until=0,lease_token='',error_class=?,updated=? WHERE id=? AND status='sending' AND lease_token=?", status, next, errorClass, epoch(value.now()), id, leaseToken)
 			if err != nil {
 				return err
 			}
@@ -671,44 +738,60 @@ func (value *Manager) Dispatch(ctx context.Context) error {
 				return err
 			}
 			if changed == 0 {
-				return nil
+				observed := "not_sent"
+				if sendAttempted {
+					switch status {
+					case "delivered":
+						observed = "accepted"
+					case "pending":
+						observed = "retryable_failure"
+					default:
+						observed = "permanent_failure"
+					}
+				}
+				detail := map[string]any{"lease_sha256": leaseDigest, "connector_version": connectorVersion, "observed_at": completedAt}
+				if isHandoff(policy) && sendAttempted {
+					bindHandoffAttempt(detail, link, receipt, body)
+				}
+				return value.recordSupersededOutcome(settle, tx, id, attempts+1, observed, errorClass, sendAttempted, detail)
 			}
 			if retractionOf != "" && (status == "delivered" || status == "dead_letter") {
 				originalStatus := "retracted"
 				if status == "dead_letter" {
 					originalStatus = "retraction_failed"
 				}
-				if _, err := tx.ExecContext(ctx, "UPDATE notification_deliveries SET status=?,updated=? WHERE id=?", originalStatus, epoch(value.now()), retractionOf); err != nil {
+				if _, err := tx.ExecContext(settle, "UPDATE notification_deliveries SET status=?,updated=? WHERE id=?", originalStatus, epoch(value.now()), retractionOf); err != nil {
 					return err
 				}
 			}
-			if err := recordDeliveryOutcome(ctx, tx, status, errorClass, code, epoch(value.now())-created); err != nil {
+			if err := recordDeliveryOutcome(settle, tx, status, errorClass, code, epoch(value.now())-created); err != nil {
 				return err
 			}
-			detail := map[string]any{"delivery_id": id, "status": status, "attempt": attempts + 1, "error_class": errorClass}
+			detail := map[string]any{"delivery_id": id, "status": status, "attempt": attempts + 1, "error_class": errorClass,
+				"send_attempted": sendAttempted, "lease_sha256": leaseDigest, "connector_version": connectorVersion, "observed_at": completedAt}
 			if isWeCom(policy) {
 				detail["template"] = "wecom"
 				if errorClass == "wecom_limited" {
-					if err := value.rememberWeComPause(ctx, tx); err != nil {
+					if err := value.rememberWeComPause(settle, tx); err != nil {
 						return err
 					}
 				}
-				if err := recordWeCom(ctx, tx, errorClass); err != nil {
+				if err := recordWeCom(settle, tx, errorClass); err != nil {
 					return err
 				}
 			}
 			if isHandoff(policy) {
-				if err := recordHandoff(ctx, tx, link, receipt, body, status, errorClass, detail); err != nil {
+				if err := recordHandoff(settle, tx, link, receipt, body, status, errorClass, detail); err != nil {
 					return err
 				}
 			}
 			if isEmail(policy) {
 				detail["template"] = "email"
-				if err := recordMailOutcome(ctx, tx, errorClass); err != nil {
+				if err := recordMailOutcome(settle, tx, errorClass); err != nil {
 					return err
 				}
 			}
-			return value.Store.Audit(ctx, tx, "notification_attempt", detail)
+			return value.Store.Audit(settle, tx, "notification_attempt", detail)
 		})
 		if err != nil {
 			return err
@@ -723,8 +806,6 @@ func Signature(key []byte, timestamp, id string, payload []byte) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 func (value *Manager) ChangeDelivery(ctx context.Context, id, action string, approve bool) error {
-	value.mu.Lock()
-	defer value.mu.Unlock()
 	return value.Store.Write(ctx, func(tx *sql.Tx) error {
 		var status, connector, event, retractionOf string
 		var version, attempts int

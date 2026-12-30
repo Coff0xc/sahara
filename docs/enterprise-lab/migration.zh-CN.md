@@ -25,9 +25,9 @@ python -B eval/recovery/enterprise_snapshot.py original.db restored.db
 ## 校验范围
 
 - 复用 `center_snapshot` 以 `mode=ro&immutable=1` 打开输入，额外启用 `query_only` 和内存临时表。开始与结束时均检查文件标识、长度、时间戳和边车。此检查用于发现中途变化，不能替代冻结写入。工具不接受相同文件、UNC 路径或链接，操作方须另外确认底层磁盘为本地存储。
-- 严格要求 `PRAGMA user_version=23`，并执行完整性及外键检查。按 [CheckControlUpgradeLayout](../../internal/store/control_upgrade.go) 的顺序取得 `sqlite_schema` 中的类型、名称、所属表和 SQL，按类型与名称排序，使用紧凑 UTF-8 JSON 的 SHA-256 校验结构。基准由真实 `store.Open` 初始化，含 60 张表及合计 196 个结构对象，覆盖隐式索引和触发器。另接受与源码逐组相符的 20 组按需对象，共 26 张表，含接纳账本、回归、企业目录及回执、授权冻结、发布复核、案件值守等。检查关联组和启用审计，允许旧版仅有计划的发布记录。未知表、额外索引或视图、残缺组、配对保护触发器及其他非标准布局均拒绝。不得通过修改原库结构使其通过。
+- 严格要求 `PRAGMA user_version=23`，并执行完整性及外键检查。按 [CheckControlUpgradeLayout](../../internal/store/control_upgrade.go) 的顺序取得 `sqlite_schema` 中的类型、名称、所属表和 SQL，按类型与名称排序，使用紧凑 UTF-8 JSON 的 SHA-256 校验结构。当前基准由真实 `store.Open` 初始化，含 60 张表及合计 198 个结构对象，覆盖隐式索引和触发器。另接受与源码逐组相符的 20 组按需对象，共 26 张表，含接纳账本、回归、企业目录及回执、授权冻结、发布复核、案件值守等。检查关联组和启用审计，允许旧版仅有计划的发布记录。未知表、额外索引或视图、残缺组、配对保护触发器及其他非标准布局均拒绝。不得通过修改原库结构使其通过。
 
-已固定三套 v23 基础结构，对应原版、调整事件 INSERT 触发器后、再调整风险 INSERT 触发器后。第三套基础目录摘要为 `00461b711a969e6c2c63ba0a998d23fabc1eba1bf953c9a89c6a9bc58f19baac`。按整套判定，不能把各版触发器任意混配。Python 离线快照报告中的 `audit_mac_verified=false` 表示未做审计 MAC 验证。验签须有独立信任材料和相应核验步骤。
+已固定四套 v23 基础结构，对应原版、调整事件 INSERT 触发器后、再调整风险 INSERT 触发器后、以及新增两项工作流对象查询索引后。第三套基础目录摘要为 `00461b711a969e6c2c63ba0a998d23fabc1eba1bf953c9a89c6a9bc58f19baac`，第四套为 `1a76c4a568c9cccac72c6080b9855958113e616ed853e79478635e0377bd6911`。按整套判定，触发器混配或仅有一项新增索引的布局均拒绝。Python 离线快照报告中的 `audit_mac_verified=false` 表示未做审计 MAC 验证。验签须有独立信任材料和相应核验步骤。
 - 对每个已核准表，按声明主键顺序与二进制排序规则读取所有列。`sqlite_sequence` 按生成器名称排序，缺键或重复键拒绝。没有主键的 `chain_hits` 按全部字段排序并保留重复行及空值。物理页序与插入顺序不影响摘要，持久化业务序号、回复、时间精度和数据实际类型影响摘要。
 - `source.tables` 和 `candidate.tables` 中每张表各有 `rows` 与 `sha256`。摘要按表名、声明列名及逐行字段生成。字段使用 NULL、整数、实数、文本、二进制五种独立标记，数字为大端 64 位，文本和二进制使用 64 位长度前缀。非有限浮点数拒绝。比较过程逐行读取，SQLite 的排序和完整性检查仍会消耗资源。
 - 比较包含 `requests.fingerprint`、`events.response`、`sessions`、证据、节点撤销、交接撤销、案件修订请求及回执、撤回记录、指派现状及历史、审计、通知待发、SIEM 流和序号。检查审计序号、前一条摘要链接及格式。`audit_mac_verified` 始终为 `false`，比较过程无法判断两份一致的记录是否来自可信源，也不验证所有业务规则。

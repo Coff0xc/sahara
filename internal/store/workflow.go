@@ -87,13 +87,13 @@ func readWorkflowRows(ctx context.Context, tx *sql.Tx, session string, detail, l
 		from = "FROM json_each(?1) scope CROSS JOIN events e INDEXED BY events_workflow_candidates ON e.session_id=scope.value"
 		edgeFilter = "WHERE source.session_id IN (SELECT value FROM json_each(?1))"
 	}
-	enrichment := `0,0`
+	stepsColumn := "0"
+	if detail || list {
+		stepsColumn = "s.steps"
+	}
 	detailFields := `'',''`
 	joins := ""
 	replyColumn := "e.response"
-	if detail || list {
-		enrichment = `s.steps,(SELECT count(*) FROM events r WHERE r.session_id=s.id)`
-	}
 	if list {
 		replyColumn = timelineReplyVersion
 		detailFields = `'',COALESCE(r.decision,'')`
@@ -102,7 +102,7 @@ func readWorkflowRows(ctx context.Context, tx *sql.Tx, session string, detail, l
 		detailFields = `COALESCE(v.node_id,''),COALESCE(r.decision,'')`
 		joins = " LEFT JOIN event_evidence v ON v.event_id=e.id LEFT JOIN event_risk r ON r.event_id=e.id "
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT e.id,e.session_id,s.transport,e.seq,e.created,e.target,e.signals,`+replyColumn+","+enrichment+`,
+	rows, err := tx.QueryContext(ctx, `SELECT e.id,e.session_id,s.transport,e.seq,e.created,e.target,e.signals,`+replyColumn+","+stepsColumn+`,
         COALESCE((SELECT json_group_array(a.id) FROM alerts a WHERE a.session_id=s.id AND a.created=e.created),'[]'),
         s.sensor_id,`+detailFields+" "+from+` JOIN sessions s ON s.id=e.session_id `+joins+`
  WHERE (`+qualifiedWorkflowPredicate(workflowEvidenceCandidates, "e.")+`)
@@ -117,16 +117,17 @@ func readWorkflowRows(ctx context.Context, tx *sql.Tx, session string, detail, l
 	defer rows.Close()
 	events := []workflow.Event{}
 	missing := map[string]bool{}
+	var gapCandidates []string
 	var event workflow.Event
 	var signals, alerts, riskJSON string
 	var response sql.NullString
-	var steps, retained int
+	var steps int
 	for rows.Next() {
 		// Reuse the Scan destinations. Reset the entire event first so JSON
 		// decoding cannot overwrite slices owned by an earlier row.
 		event = workflow.Event{EvidenceSource: "event"}
 		if err := rows.Scan(&event.ID, &event.Session, &event.Protocol, &event.Sequence, &event.Received, &event.Action,
-			&signals, &response, &steps, &retained, &alerts, &event.Sensor, &event.Node, &riskJSON); err != nil {
+			&signals, &response, &steps, &alerts, &event.Sensor, &event.Node, &riskJSON); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(signals), &event.Signals); err != nil {
@@ -174,7 +175,12 @@ func readWorkflowRows(ctx context.Context, tx *sql.Tx, session string, detail, l
 		case slices.Contains(event.Signals, job.EntryUnsampled):
 			event.Action, event.EvidenceSource, event.Failure = "entry_attempt", "probe_entry", "not_sampled"
 		}
-		missing[event.Session] = steps > retained
+		if _, seen := missing[event.Session]; !seen {
+			missing[event.Session] = false
+			if steps > 1 {
+				gapCandidates = append(gapCandidates, event.Session)
+			}
+		}
 		events = append(events, event)
 	}
 	if err := rows.Err(); err != nil {
@@ -189,6 +195,35 @@ func readWorkflowRows(ctx context.Context, tx *sql.Tx, session string, detail, l
 	candidateSessions, err := json.Marshal(slices.Collect(maps.Keys(missing)))
 	if err != nil {
 		return nil, err
+	}
+	if len(gapCandidates) > 0 {
+		// Each selected session has at least one retained candidate. Count all
+		// its retained events once, including ordinary noncandidate events, in
+		// the same transaction as the candidate and handoff reads.
+		encoded, err := json.Marshal(gapCandidates)
+		if err != nil {
+			return nil, err
+		}
+		gaps, err := tx.QueryContext(ctx, `SELECT s.id FROM json_each(?) active
+ CROSS JOIN sessions s ON s.id=active.value
+ WHERE s.steps>(SELECT count(*) FROM events r WHERE r.session_id=s.id)`, string(encoded))
+		if err != nil {
+			return nil, err
+		}
+		defer gaps.Close()
+		for gaps.Next() {
+			var id string
+			if err := gaps.Scan(&id); err != nil {
+				return nil, err
+			}
+			missing[id] = true
+		}
+		if err := gaps.Err(); err != nil {
+			return nil, err
+		}
+		if err := gaps.Close(); err != nil {
+			return nil, err
+		}
 	}
 	closed, err := tx.QueryContext(ctx, `SELECT l.id,s.id,l.created,json_extract(l.metadata,'$.reason'),c.sensor_id,c.node_id
  FROM json_each(?) active

@@ -340,20 +340,13 @@ func (s *Server) collectIndicators(ctx context.Context, st libraryState, now tim
 		}
 	}
 	if st.Config.AI {
-		if !s.reviewer.inModel.CompareAndSwap(false, true) {
-			return rev, stats, "model_unavailable"
-		}
-		defer s.reviewer.inModel.Store(false)
 		var accepted []agentmark.Rule
+		cfg := s.reviewModelConfig(0, 0, 6*time.Second)
 		for batch := range slices.Chunk(proposal.Rules, 32) {
 			if s.library.state.Load().Version != st.Version {
 				return rev, stats, "changed"
 			}
-			allowed, err := s.reserveModel(ctx, 0, 0)
-			if err != nil || !allowed {
-				return rev, stats, "model_unavailable"
-			}
-			keep, err := llm.ScreenIndicators(ctx, llm.AdviceConfig{Endpoint: s.Config.ReviewURL, Model: s.Config.ReviewModel, Timeout: 6 * time.Second}, batch)
+			keep, err := llm.ScreenIndicators(ctx, cfg, batch)
 			if err != nil {
 				return rev, stats, "model_unavailable"
 			}

@@ -2,6 +2,8 @@
 
 Use this offline workflow to review asset, role and dependency changes before publishing a new enterprise scenario revision. The input must contain site-approved pseudonymous identifiers and synthetic aliases. Keep production hostnames, addresses, account names, credentials, request bodies and free-form metadata outside the import file. The parser accepts a finite schema and fails on extra fields, duplicate JSON keys, repeated relationships and references to absent assets or roles.
 
+The separate `world resource list` and `world resource verify` commands expose executable local synthetic business applications and their independent normal-client verification plans. The `world resource runtime` commands coordinate approved local instances with persistent desired state and actual health observations. See [local business resources](world-local-resources.zh-CN.md) and [local runtime coordination](world-resource-runtime.zh-CN.md).
+
 ## Review and approve a revision
 
 The example inventory and enterprise calendar belong to the synthetic site `northwind`. Update the calendar dates and placement expiry for an active lab if needed. Supply the expected site independently at each step.

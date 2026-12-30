@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -29,8 +28,6 @@ const (
 	systemdRun = "/usr/bin/systemd-run"
 	kvmPath    = "/dev/kvm"
 )
-
-var bootIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type linuxPoolHost struct{ cfg PoolConfig }
 
@@ -122,8 +119,6 @@ func (h linuxPoolHost) BootID() (string, error) {
 	}
 	return id, nil
 }
-
-func validBootID(id string) bool { return bootIDPattern.MatchString(id) }
 
 func (h linuxPoolHost) stage(lease PoolLease) string {
 	return filepath.Join(h.cfg.StateDir, "lease-"+lease.ID)

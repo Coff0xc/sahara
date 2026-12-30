@@ -84,6 +84,17 @@ An isolated decision has `tier=isolated`. A protocol decision has `tier=protocol
 
 The ledger caps stored leases at 10,000 per configuration. Plan controlled archival before reaching that limit. Preserve each archive under the site's evidence retention policy. Reconcile also runs before admission to an enabled pool. If strict unit and cgroup checks fail, the ledger disables admission and marks the host quarantined. Once cleanup is independently verified, run `enable` to release quarantine. Status remains queryable while quarantined. `disable`, `reconcile` and `retire` return a failing status while quarantine remains, so operators can alert on the result.
 
+The live pool validates the lifecycle receipt sequence and the sum of all unreleased commitments when reading or saving its ledger. A terminal record must include the reservation, finalization and verified-destruction receipts in order. Preparing, running, finalizing and quarantined leases retain their entire reservation. The `reserved` and `limits` fields in `pool status` report the corresponding instance, vCPU, memory, CPU-second and artifact-byte amounts. These are capacity commitments, not measured resource consumption. The pool rechecks the lease deadline after host verification and durable publication. An elapsed lease is finalized instead of returned as an active decision. An inconsistent ledger is refused without silently dropping uncertain commitments. Preserve the original record and arrange independent host cleanup and verification if its integrity cannot be established.
+
+For an offline review, copy the approved configuration and retained ledger into a private local directory, with private regular-file permissions. Supply the ledger SHA-256 recorded independently when it was retained:
+
+```sh
+sahara-hivm pool review-ledger -config ./review/pool.json -ledger ./review/ledger.json \
+  -ledger-sha256 "$retained_digest"
+```
+
+The command uses the same configuration, lifecycle and aggregate-budget validator as the live path. It reports a `recorded_status` snapshot and `target_host_verified=false`, without opening or starting a VM or contacting the original host. Offline case acceptance also checks chronology and recorded reservation history using the pinned case evidence. An archived or syntactically valid ledger by itself does not establish physical isolation, successful guest execution or verified destruction on its original host.
+
 ## Stop and roll back
 
 ```sh

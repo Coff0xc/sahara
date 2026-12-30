@@ -257,6 +257,7 @@ func TestAutomationModelRankingManualReviewAndFallback(t *testing.T) {
 	if err := f.server.Store.DB.QueryRow("SELECT count(*) FROM audit WHERE action='session_reviewed'").Scan(&audited); err != nil || audited != 1 {
 		t.Fatal("manual review audit", audited, err)
 	}
+	assertStructuredModelAudit(t, f, 2, 2, 0, "review_rank", "failure", "invalid_response")
 	if _, err := f.server.Store.DB.Exec("UPDATE review_usage SET calls=? WHERE id=1", reviewLimit); err != nil {
 		t.Fatal(err)
 	}
@@ -264,6 +265,34 @@ func TestAutomationModelRankingManualReviewAndFallback(t *testing.T) {
 	limited := automationTick(t, f)
 	if calls.Load() != 2 || len(limited.Runs) != 2 || limited.Runs[0].Result.Reason != "daily_limit" || limited.Runs[0].Result.Source != "deterministic" {
 		t.Fatal("daily cap bypass", limited)
+	}
+	assertStructuredModelAudit(t, f, 2, 3, 1, "review_rank", "skipped", "daily_limit")
+}
+
+func assertStructuredModelAudit(t *testing.T, f *controlFixture, reserved, outcomes, unreserved int, function, result, reason string) {
+	t.Helper()
+	var page struct {
+		Valid   bool `json:"audit_valid"`
+		Records []struct {
+			Detail string `json:"detail"`
+		} `json:"records"`
+		Reconciliation struct {
+			Valid      bool `json:"valid"`
+			Reserved   int  `json:"reserved_calls"`
+			Closed     int  `json:"closed_calls"`
+			Unreserved int  `json:"unreserved_outcomes"`
+		} `json:"model_call_reconciliation"`
+	}
+	if err := json.Unmarshal(automationRequest(t, f, "GET", "/api/v1/model-audit", f.admin, nil, 200), &page); err != nil {
+		t.Fatal(err)
+	}
+	if !page.Valid || !page.Reconciliation.Valid || page.Reconciliation.Reserved != reserved || page.Reconciliation.Closed != reserved ||
+		page.Reconciliation.Unreserved != unreserved || len(page.Records) != outcomes {
+		t.Fatalf("model audit missing actual structured calls: %+v", page)
+	}
+	var call map[string]any
+	if err := json.Unmarshal([]byte(page.Records[0].Detail), &call); err != nil || call["function"] != function || call["result"] != result || call["reason"] != reason || call["call_id"] == nil {
+		t.Fatal("structured outcome", call, err)
 	}
 }
 

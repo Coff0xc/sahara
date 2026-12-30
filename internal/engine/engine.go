@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -17,7 +16,6 @@ import (
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/persona"
 	"github.com/Coff0xc/sahara/internal/restore"
-	"github.com/Coff0xc/sahara/internal/risk"
 	"github.com/Coff0xc/sahara/internal/store"
 
 	"github.com/google/uuid"
@@ -76,7 +74,6 @@ func (value *Engine) InteractDeliveryWithin(ctx context.Context, obs model.Obser
 	if err := obs.Validate(); err != nil {
 		return model.Reply{}, false, false, err
 	}
-	passiveHTTP := obs.Passive
 	fingerprintJSON, err := canonical.Marshal(obs)
 	if err != nil {
 		return model.Reply{}, false, false, err
@@ -88,9 +85,6 @@ func (value *Engine) InteractDeliveryWithin(ctx context.Context, obs model.Obser
 		nodeID = obs.SensorID
 	}
 	eligible := enabled && obs.Respond && obs.Target == "unknown"
-	shouldNarrate := func(policy model.Policy) bool {
-		return eligible && policy.Mode == "adaptive" && job.SampleBucket(obs.SessionKey) < policy.SamplePercent
-	}
 	err = value.Store.Ingest(ctx, func(tx *sql.Tx) error {
 		clock := value.clock
 		if clock == nil {
@@ -116,100 +110,8 @@ func (value *Engine) InteractDeliveryWithin(ctx context.Context, obs model.Obser
 		}
 		if existing := admission.Previous; existing != nil {
 			replayed = true
-			if existing.SensorID != obs.SensorID || existing.SessionKey != obs.SessionKey {
-				return ErrConflict
-			}
-			if existing.Fingerprint != "" && existing.Fingerprint != fingerprint {
-				return ErrDuplicateContent
-			}
-			if err := json.Unmarshal(existing.Response, &reply); err != nil {
-				return err
-			}
-			if passiveHTTP {
-				// A retained observation never becomes an active response on replay.
-				reply = model.Reply{Status: 503, Body: "Service temporarily unavailable.\n", MediaType: "text/plain", Source: "fallback", SessionID: reply.SessionID}
-				return nil
-			}
-			if obs.Target == job.Receipt || job.Target(string(obs.Target)) || restore.IsTarget(string(obs.Target)) || obs.Target == "managed_decoy" || obs.Target == "config" || obs.Target == "projects" {
-				policy, policyErr := value.Store.PolicyTx(ctx, tx, value.NodeID)
-				if policyErr != nil {
-					return policyErr
-				}
-				if policy.Mode == "paused" {
-					reply = model.Reply{Status: 503, Body: "Service temporarily unavailable.\n", MediaType: "text/plain", Source: "fallback", SessionID: reply.SessionID}
-					return nil
-				}
-				if (isJob || isReceipt) && (!deployment.Loaded || obs.WorkflowBundle != deployment.Bundle) {
-					id := reply.SessionID
-					reply = workflowError("scenario_changed")
-					reply.SessionID = id
-					return nil
-				}
-				if isJob {
-					current, ok, err := value.Store.SessionTx(ctx, tx, obs.SensorID, obs.SessionKey)
-					if err != nil {
-						return err
-					}
-					if object, found := job.ReadObject(reply.Body); found && object.Expires <= now {
-						id := reply.SessionID
-						reply = workflowError("window_expired")
-						reply.SessionID = id
-						return nil
-					}
-					if !ok || !jobAllowed(policy, obs.SessionKey, contains(current.Signals, job.SSHJoined)) || !job.HasWindow(current.Targets, jobWindow(current, policy, deployment)) {
-						id := reply.SessionID
-						reply = restoreUnavailable()
-						if deployment.Generation > 0 && ok && contains(current.Signals, job.Offered) {
-							reply = workflowError("scenario_changed")
-						}
-						reply.SessionID = id
-					}
-					return nil
-				}
-				if isReceipt {
-					scope := store.HandoffScope(policy, deployment)
-					valid, err := store.RetainedHandoff(ctx, tx, obs.EventID.String(), value.NodeID, scope, now)
-					if err == nil && valid && reply.Status == 200 && deployment.Definition.Enterprise != nil {
-						valid, err = store.BusinessHandoffEvidenceTx(ctx, tx, obs.HandoffProof, value.NodeID, "mcp", scope, obs.EventID.String())
-					}
-					if err != nil {
-						return err
-					}
-					if (reply.Status == 200 && !valid) || !jobAllowed(policy, obs.SessionKey, true) {
-						id := reply.SessionID
-						reply = restoreUnavailable()
-						reply.SessionID = id
-					}
-					return nil
-				}
-				if restore.IsTarget(string(obs.Target)) && !restoreAllowed(policy, obs.SessionKey) {
-					id := reply.SessionID
-					reply = restoreUnavailable()
-					reply.SessionID = id
-					return nil
-				}
-			}
-			if eligible && !existing.NarrativeDone {
-				policy, err := value.Store.PolicyTx(ctx, tx, value.NodeID)
-				if err != nil {
-					return err
-				}
-				narrate = shouldNarrate(policy)
-			}
-			if obs.Target == "managed_decoy" {
-				decoy, generation, lookupErr := value.Store.ResolveLocatorTx(ctx, tx, value.NodeID, decoyTransport(obs), obs.DecoyLocator)
-				if lookupErr != nil && !errors.Is(lookupErr, store.ErrOperationMissing) {
-					return lookupErr
-				}
-				if lookupErr != nil || decoy.Status != "active" || generation != decoy.Version {
-					reply = model.Reply{Status: 404, Body: "The requested resource is not available.\n", MediaType: "text/plain", Source: "rules", SessionID: reply.SessionID}
-				}
-			}
-			_, err = value.discoveryReplyTx(ctx, tx, obs, &reply, true)
-			if err != nil {
-				return err
-			}
-			return nil
+			reply, narrate, err = value.replayObservationTx(ctx, tx, obs, existing, fingerprint, deployment, now, eligible)
+			return err
 		}
 		if !window.Allows(observedAt) {
 			return store.ErrEvidenceAdmissionWindow
@@ -217,340 +119,14 @@ func (value *Engine) InteractDeliveryWithin(ctx context.Context, obs model.Obser
 		if admission.Count >= value.MaxEvents {
 			return ErrCapacity
 		}
-		policy, err := value.Store.PolicyTx(ctx, tx, value.NodeID)
-		if err != nil {
-			return err
-		}
-		narrate = shouldNarrate(policy)
-		session, exists, err := value.Store.SessionTx(ctx, tx, obs.SensorID, obs.SessionKey)
-		if err != nil {
-			return err
-		}
-		if exists {
-			if session.PeerRef != obs.PeerRef || session.Transport != obs.Transport {
-				return ErrConflict
-			}
-			session.Canary = canonicalCanary(session.Canary)
-			if session.CorrelationKey == "" && obs.CorrelationKey != "" {
-				session.CorrelationKey = obs.CorrelationKey
-				session.KeyScheme = obs.KeyScheme
-			}
-		} else {
-			session = store.Session{ID: uuid.NewString(), SensorID: obs.SensorID, SessionKey: obs.SessionKey,
-				PeerRef: obs.PeerRef, Transport: obs.Transport, FirstSeen: now, State: "observed",
-				CorrelationKey: obs.CorrelationKey, KeyScheme: obs.KeyScheme,
-				CWD: "/srv/portal", Canary: newCanary(), Signals: []string{}, Targets: []string{}}
-		}
-		priorTargets := append([]string(nil), session.Targets...)
-		incoming := []string{}
-		if obs.WorkflowEntry != "" {
-			incoming = append(incoming, obs.WorkflowEntry)
-		}
-		for _, signal := range obs.Signals {
-			if signal != model.SignalSemanticFollowup {
-				incoming = append(incoming, string(signal))
-			}
-		}
-		var handoff *store.Handoff
-		var object job.Object
-		var hasObject bool
-		if (isJob || isReceipt) && (!deployment.Loaded || obs.WorkflowBundle != deployment.Bundle) {
-			code := "scenario_not_loaded"
-			if contains(session.Signals, job.Offered) || isReceipt || obs.HandoffProof != "" {
-				code = "scenario_changed"
-			}
-			reply = workflowError(code)
-		}
-		if reply.Status == 0 && (isReceipt || obs.HandoffProof != "") {
-			redeemed, fromHTTP, failure, err := value.redeemHandoff(ctx, tx, obs, policy, session, at, deployment)
-			if err != nil {
-				return err
-			}
-			if !redeemed {
-				if failure != "" {
-					incoming = append(incoming, failure)
-				}
-				id := session.ID
-				reply = handoffError()
-				reply.SessionID = id
-			} else {
-				object, hasObject, err = store.WorkflowOriginObject(ctx, tx, obs.EventID.String())
-				if err != nil {
-					return err
-				}
-			}
-			if redeemed && isReceipt {
-				receipt, err := json.Marshal(struct {
-					Status string `json:"review_status"`
-					Scope  string `json:"scope"`
-					Name   string `json:"receipt"`
-				}{"preview_ready", deployment.Definition.Permission, deployment.Definition.ReceiptName})
-				if err != nil {
-					return err
-				}
-				reply = model.Reply{Status: 200, Body: string(receipt), MediaType: "application/json", Source: "rules"}
-				incoming = append(incoming, job.MCPJoined)
-				if hasObject {
-					object = projectWorkflowObject(object, deployment, "mcp", at)
-					if err := attachWorkflowObject(&reply, object); err != nil {
-						return err
-					}
-				}
-				if fromHTTP {
-					incoming = append(incoming, job.FullReview)
-				}
-			} else if redeemed {
-				session.Signals = store.SortUniqueStrings(append(session.Signals, job.SSHJoined))
-				incoming = append(incoming, job.SSHJoined)
-			}
-		}
-		if isJob && reply.Status == 0 {
-			if !hasObject && exists {
-				object, hasObject, err = store.WorkflowSessionObject(ctx, tx, session.ID)
-				if err != nil {
-					return err
-				}
-			}
-			own := workflowObject(session, policy, deployment)
-			local := !contains(session.Signals, job.SSHJoined)
-			if !hasObject && local {
-				object, hasObject = own, true
-				if deployment.Definition.Enterprise == nil && contains(session.Signals, job.Revised) {
-					object.Revision = 2
-				}
-			}
-			var derived []string
-			var window string
-			reply, derived, window = jobReply(obs, session, policy, value.Persona.Service, deployment)
-			if hasObject && object.Expires <= now && object.Scenario == deployment.Version && workflowObjectVisible(reply, derived) {
-				reply, derived, window = workflowError("window_expired"), nil, ""
-			}
-			if hasObject && workflowObjectVisible(reply, derived) {
-				object = projectWorkflowObject(object, deployment, obs.Transport, at)
-				if object.Business == nil && object.ID == own.ID && contains(derived, job.Revised) {
-					object.Revision = 2
-				}
-				if object.Business != nil {
-					reply, derived, err = enterpriseDecision(ctx, tx, obs, session.ID, reply, derived, object)
-					if err != nil {
-						return err
-					}
-					if !workflowObjectVisible(reply, derived) {
-						window = ""
-						if e := deployment.Definition.Enterprise; e != nil && e.Input.Template == job.DeviceHandoff && object.Business.Record == nil {
-							// A denied metadata read must not reveal even the synthetic
-							// inventory aliases in the access decision.
-							hasObject = false
-						}
-					}
-				}
-				if hasObject {
-					if err := attachWorkflowObject(&reply, object); err != nil {
-						return err
-					}
-				}
-			}
-			handoff, derived, err = value.offerHandoff(obs, session, policy, now, &reply, derived, deployment, object)
-			if err != nil {
-				return err
-			}
-			incoming = append(incoming, derived...)
-			if window != "" {
-				priorTargets = append(priorTargets, window)
-			}
-		}
-		if (isJob || isReceipt) && deployment.Generation > 0 {
-			reply.ScenarioVersion = deployment.Version
-		}
-		isRestore := restore.IsTarget(string(obs.Target))
-		if isRestore {
-			var derived []string
-			reply, derived = restoreReply(obs, session, policy, value.Persona.Service)
-			incoming = append(incoming, derived...)
-		}
-		session.Signals = store.SortUniqueStrings(append(session.Signals, incoming...))
-		validatedFollowup := false
-		if obs.Target == "canary" && obs.Canary == session.Canary && contains(priorTargets, "debug") && contains(session.Signals, "challenge_issued") {
-			session.Signals = store.SortUniqueStrings(append(session.Signals, "semantic_followup"))
-			validatedFollowup = true
-		}
-		session.Targets = store.SortUniqueStrings(append(priorTargets, string(obs.Target)))
-		session.Steps++
-		session.LastSeen = now
-		session.Score = 0
-		for _, signal := range session.Signals {
-			session.Score += Weight(signal)
-		}
-		if session.Score > 100 {
-			session.Score = 100
-		}
-		writeAttempt := contains(session.Signals, restore.WriteAttempt)
-		denied := contains(session.Signals, job.Denied)
-		followed := contains(session.Signals, "semantic_followup")
-		switch {
-		case (followed && session.Steps >= 3) || (writeAttempt && !contains(session.Signals, restore.Mismatch)):
-			session.Classification = "suspected_agent"
-		case contains(session.Signals, "scanner"):
-			session.Classification = "automation"
-		default:
-			session.Classification = "unknown"
-		}
-		resources := len(session.Targets)
-		if contains(session.Signals, job.Offered) {
-			resources--
-		} // The policy window is not a visited resource.
-		switch {
-		case followed || writeAttempt || denied:
-			session.State = "canary"
-		case resources >= 3:
-			session.State = "engaged"
-		case session.Score > 0:
-			session.State = "probing"
-		default:
-			session.State = "observed"
-		}
-		sampled := job.SampleBucket(obs.SessionKey) < policy.SamplePercent
-		adaptive := policy.Mode == "adaptive" && sampled
-		challenge := obs.Respond && !passiveHTTP && adaptive && policy.ChallengeEnabled && obs.Target == "debug" && !contains(session.Signals, "semantic_followup")
-		renderSession := session
-		if challenge {
-			// HEAD renders the GET representation for metadata but sends no
-			// challenge body. Keep that presentation separate from saved facts.
-			renderSession.Signals = store.SortUniqueStrings(append(append([]string(nil), session.Signals...), "challenge_issued"))
-			if obs.Method != "HEAD" {
-				session.Signals = renderSession.Signals
-			}
-		}
-		if obs.Target == "cd_app" {
-			session.CWD = "/srv/portal"
-		} else if obs.Target == "cd_root" {
-			session.CWD = "/"
-		}
-		clean := obs
-		eventSignalNames := append([]string(nil), incoming...)
-		if validatedFollowup {
-			eventSignalNames = append(eventSignalNames, "semantic_followup")
-		}
-		eventSignalNames = store.SortUniqueStrings(eventSignalNames)
-		clean.Signals = make([]model.Signal, 0, len(eventSignalNames))
-		for _, signal := range eventSignalNames {
-			clean.Signals = append(clean.Signals, model.Signal(signal))
-		}
-		if !isJob && !isRestore && !isReceipt {
-			reply = responseFor(clean, renderSession, adaptive, challenge, value.Persona)
-		}
-		outcome := "unavailable"
-		deliveryState := "unknown"
-		if obs.Target == "managed_decoy" {
-			decoy, generation, lookupErr := value.Store.ResolveLocatorTx(ctx, tx, value.NodeID, decoyTransport(obs), obs.DecoyLocator)
-			if lookupErr != nil && !errors.Is(lookupErr, store.ErrOperationMissing) {
-				return lookupErr
-			}
-			if lookupErr == nil {
-				if err := value.Store.RecordDecoyHitTx(ctx, tx, decoy.ID, obs.EventID.String(), generation); err != nil {
-					return err
-				}
-				if !passiveHTTP && decoy.Status == "active" && generation == decoy.Version {
-					reply = model.Reply{Status: 200, Body: decoy.Body, MediaType: decoy.MediaType, Source: "rules"}
-					outcome = "resolved"
-					// Content exists; delivery to the wire is a separate, later fact.
-					deliveryState = "generated"
-					if obs.Method == "HEAD" {
-						outcome = "metadata"
-					}
-				}
-				if err := value.Store.EnqueueNotificationTx(ctx, tx, "decoy:"+obs.EventID.String(), "decoy.hit", map[string]any{"event_id": obs.EventID.String(), "decoy_id": decoy.ID, "node_id": value.NodeID, "generation": generation}); err != nil {
-					return err
-				}
-			}
-		}
-		reply.SessionID = session.ID
-		if policy.Mode == "paused" || passiveHTTP {
-			reply = model.Reply{Status: 503, Body: "Service temporarily unavailable.\n", MediaType: "text/plain", Source: "fallback", SessionID: session.ID}
-			outcome = "suppressed"
-			deliveryState = "unknown"
-		}
-		publications, err := value.discoveryReplyTx(ctx, tx, obs, &reply, false)
-		if err != nil {
-			return err
-		}
-		replyJSON, err := json.Marshal(reply)
-		if err != nil {
-			return err
-		}
-		chain, err := behaviorChain(ctx, tx, session.ID, session.Steps, eventSignalNames)
-		if err != nil {
-			return err
-		}
-		if chain != "" {
-			eventSignalNames = store.SortUniqueStrings(append(eventSignalNames, chain))
-			session.Signals = store.SortUniqueStrings(append(session.Signals, chain))
-		}
-		if err := value.Store.SaveSession(ctx, tx, session); err != nil {
-			return err
-		}
-		event := store.Event{ID: obs.EventID.String(), SessionID: session.ID, Seq: session.Steps,
-			Created: now, Target: string(obs.Target), Method: string(obs.Method), Signals: eventSignalNames,
-			State: session.State, Score: session.Score, Response: replyJSON, CommandRef: obs.CommandRef,
-			CredentialID: obs.CredentialID, PlacementID: obs.PlacementID, CorrelationKey: obs.CorrelationKey, KeyScheme: obs.KeyScheme, Disclosures: obs.Disclosures}
-		if err := value.Store.InsertEvent(ctx, tx, event, fingerprint, nodeID, obs.Evidence, sourceRef); err != nil {
-			return err
-		}
-		if obs.Target == "managed_decoy" {
-			if err := value.Store.RecordDecoyOutcomeTx(ctx, tx, obs.EventID.String(), outcome, deliveryState, string(obs.Method)); err != nil {
-				return err
-			}
-		}
-		var replyOutcome struct {
-			Status string `json:"status"`
-		}
-		if reply.Status == 403 {
-			_ = json.Unmarshal([]byte(reply.Body), &replyOutcome)
-		}
-		decision := risk.Assess(event.ID, reply.Status, replyOutcome.Status, eventSignalNames)
-		if err := value.Store.StoreEventRiskTx(ctx, tx, event.ID, decision); err != nil {
-			return err
-		}
-		if handoff != nil {
-			if err := value.Store.InsertHandoffTx(ctx, tx, *handoff, now); err != nil {
-				return err
-			}
-		}
-		for _, item := range publications {
-			if err := value.Store.RecordDecoyPublicationTx(ctx, tx, obs.EventID.String(), item.ID, item.Generation, session.ID); err != nil {
-				return err
-			}
-		}
-		if decision.Level == "medium" || decision.Level == "high" {
-			changedAlert := false
-			severity := decision.Level
-			var alertID, currentSeverity string
-			var versioned bool
-			err := tx.QueryRowContext(ctx, `SELECT a.id,a.severity,EXISTS(SELECT 1 FROM alert_risk r WHERE r.alert_id=a.id)
-                FROM alerts a WHERE a.session_id=?`, session.ID).Scan(&alertID, &currentSeverity, &versioned)
-			if errors.Is(err, sql.ErrNoRows) {
-				changedAlert = true
-				_, err = tx.ExecContext(ctx, "INSERT INTO alerts(id,session_id,severity,status,created,updated,version) VALUES(?,?,?,'open',?,?,1)",
-					func() string { alertID = uuid.NewString(); return alertID }(), session.ID, severity, now, now)
-			} else if err == nil && severity == "high" && (currentSeverity != "high" || !versioned) {
-				changedAlert = true
-				_, err = tx.ExecContext(ctx, "UPDATE alerts SET severity='high',status='open',updated=?,version=version+1 WHERE id=?", now, alertID)
-			}
-			if err != nil {
-				return err
-			}
-			if changedAlert {
-				if err := store.StoreAlertRiskTx(ctx, tx, alertID, decision); err != nil {
-					return err
-				}
-				if err := value.Store.EnqueueNotificationTx(ctx, tx, "alert:"+obs.EventID.String(), "alert.raised", map[string]any{"alert_id": alertID, "session_id": session.ID, "sensor_id": obs.SensorID, "severity": severity, "permission_risk": decision, "operator": risk.AnonymousOperator()}); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+		reply, narrate, err = value.acceptObservationTx(ctx, tx, obs, sourceRef, fingerprint, nodeID, at, deployment, eligible)
+		return err
 	})
 	return reply, narrate, replayed, err
+}
+
+func narrativeAllowed(policy model.Policy, sessionKey string, eligible bool) bool {
+	return eligible && policy.Mode == "adaptive" && job.SampleBucket(sessionKey) < policy.SamplePercent
 }
 
 func responseFor(obs model.Observation, session store.Session, adaptive, challenge bool, scene persona.Persona) model.Reply {

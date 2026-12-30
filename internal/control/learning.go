@@ -187,18 +187,6 @@ func (s *Server) history(ctx context.Context) ([]agentmark.Observation, bool, er
 	return out, false, rows.Err()
 }
 
-func (s *Server) screenLocal(ctx context.Context, fn func(llm.AdviceConfig) ([]bool, error)) ([]bool, error) {
-	if !s.reviewer.inModel.CompareAndSwap(false, true) {
-		return nil, errors.New("model busy")
-	}
-	defer s.reviewer.inModel.Store(false)
-	allowed, err := s.reserveModel(ctx, 0, 0)
-	if err != nil || !allowed {
-		return nil, errors.New("model budget")
-	}
-	return fn(llm.AdviceConfig{Endpoint: s.Config.ReviewURL, Model: s.Config.ReviewModel, Timeout: 6 * time.Second})
-}
-
 func (s *Server) learn(ctx context.Context, st learningState, op string) error {
 	if !s.learner.busy.CompareAndSwap(false, true) {
 		return errReviewVersion
@@ -223,7 +211,7 @@ func (s *Server) learn(ctx context.Context, st learningState, op string) error {
 		if s.learner.state.Load().Version != st.Version {
 			return errReviewVersion
 		}
-		keep, err := s.screenLocal(run, func(cfg llm.AdviceConfig) ([]bool, error) { return llm.ScreenPatterns(run, cfg, study.Patterns) })
+		keep, err := llm.ScreenPatterns(run, s.reviewModelConfig(0, 0, 6*time.Second), study.Patterns)
 		if err != nil {
 			st.Outcome = "model_unavailable"
 			return s.saveLearning(ctx, st, op, nil, false)

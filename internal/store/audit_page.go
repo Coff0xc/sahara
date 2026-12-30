@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"regexp"
+	"time"
 )
 
 var ErrAuditFilter = errors.New("invalid audit query")
@@ -16,6 +17,7 @@ type AuditQuery struct {
 	Limit               int
 	Actor, Action, Node string
 	From, Until         int64
+	ReconcileModelCalls bool
 }
 
 func (q AuditQuery) Valid() bool {
@@ -25,11 +27,69 @@ func (q AuditQuery) Valid() bool {
 }
 
 type AuditPage struct {
-	Valid      bool             `json:"valid"`
-	Items      []map[string]any `json:"items"`
-	HeadID     int64            `json:"head_id"`
-	HeadHash   string           `json:"head_hash"`
-	NextBefore int64            `json:"next_before,omitempty"`
+	Valid       bool                     `json:"valid"`
+	Items       []map[string]any         `json:"items"`
+	HeadID      int64                    `json:"head_id"`
+	HeadHash    string                   `json:"head_hash"`
+	NextBefore  int64                    `json:"next_before,omitempty"`
+	ModelCalls  *ModelCallReconciliation `json:"model_calls,omitempty"`
+	ModelBudget *ModelBudgetSnapshot     `json:"model_budget,omitempty"`
+}
+
+type ModelBudgetSnapshot struct {
+	Day                    string                     `json:"day"`
+	CallsToday             int64                      `json:"calls_today"`
+	ReviewCallsToday       int64                      `json:"review_calls_today"`
+	ReviewBudgetConsistent bool                       `json:"review_budget_consistent"`
+	ReviewRuleBudgets      []ReviewRuleBudgetSnapshot `json:"review_rule_budgets"`
+}
+
+type ReviewRuleBudgetSnapshot struct {
+	Slot               int   `json:"slot"`
+	CallsToday         int64 `json:"calls_today"`
+	LinkedReservations int64 `json:"linked_reservations_today"`
+	Consistent         bool  `json:"consistent"`
+}
+
+func reviewRuleBudgetSnapshot(ctx context.Context, tx *sql.Tx, budget *ModelBudgetSnapshot, calls *ModelCallReconciliation) error {
+	var exists bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='review_budget')`).Scan(&exists); err != nil {
+		return err
+	}
+	var current [8]int64
+	if exists {
+		rows, err := tx.QueryContext(ctx, `SELECT slot,calls FROM review_budget WHERE day=?`, budget.Day)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var slot int
+			var count int64
+			if err := rows.Scan(&slot, &count); err != nil {
+				return err
+			}
+			if slot < 1 || slot > len(current) {
+				budget.ReviewBudgetConsistent = false
+				continue
+			}
+			current[slot-1] = count
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	budget.ReviewRuleBudgets = []ReviewRuleBudgetSnapshot{}
+	for index, count := range current {
+		linked := calls.reviewRuleReservationsToday[index]
+		if count == 0 && linked == 0 {
+			continue
+		}
+		consistent := count >= linked
+		budget.ReviewRuleBudgets = append(budget.ReviewRuleBudgets, ReviewRuleBudgetSnapshot{Slot: index + 1, CallsToday: count, LinkedReservations: linked, Consistent: consistent})
+		budget.ReviewBudgetConsistent = budget.ReviewBudgetConsistent && consistent
+	}
+	return nil
 }
 
 // AuditPage verifies the complete chain and reads the requested rows from
@@ -45,6 +105,32 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 			return err
 		}
 		page.Valid = valid
+		if q.ReconcileModelCalls {
+			page.ModelBudget = &ModelBudgetSnapshot{Day: time.Now().UTC().Format(time.DateOnly)}
+			if err := tx.QueryRowContext(ctx, "SELECT COALESCE(SUM(calls),0) FROM budget WHERE day=?", page.ModelBudget.Day).Scan(&page.ModelBudget.CallsToday); err != nil {
+				return err
+			}
+			// review_usage is an optional lazy management table in existing stores.
+			var reviewUsageExists bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='review_usage')`).Scan(&reviewUsageExists); err != nil {
+				return err
+			}
+			if reviewUsageExists {
+				if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT calls FROM review_usage WHERE id=1 AND day=?),0)`, page.ModelBudget.Day).Scan(&page.ModelBudget.ReviewCallsToday); err != nil {
+					return err
+				}
+			}
+			if valid {
+				page.ModelCalls, err = reconcileModelCalls(ctx, tx, page.ModelBudget.Day)
+				if err != nil {
+					return err
+				}
+				page.ModelBudget.ReviewBudgetConsistent = page.ModelCalls.Valid && page.ModelBudget.ReviewCallsToday >= page.ModelCalls.ReviewReservationsToday
+				if err := reviewRuleBudgetSnapshot(ctx, tx, page.ModelBudget, page.ModelCalls); err != nil {
+					return err
+				}
+			}
+		}
 		err = tx.QueryRowContext(ctx, "SELECT id, hash FROM audit ORDER BY id DESC LIMIT 1").Scan(&page.HeadID, &page.HeadHash)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil

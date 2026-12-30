@@ -112,7 +112,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "scenario":
 		return runScenario(args[1:], stdout, stderr)
 	case "world":
-		return runWorld(args[1:], stdout, stderr)
+		return runWorld(ctx, args[1:], stdout, stderr)
 	case "trial":
 		return runTrial(ctx, args[1:], stdout, stderr)
 	case "defense-lab":
@@ -334,6 +334,14 @@ func writeUsage(writer io.Writer) {
 		"  sahara scenario synthesize --input FILE [--revision NUMBER]\n"+
 		"  sahara world preview|import --site SITE --spec FILE --input FILE [--approve-sha256 DIGEST]\n"+
 		"  sahara world diff --site SITE --before FILE --after FILE\n"+
+		"  sahara world ledger init|apply|preview|snapshot|history|verify|advise|serve --state-dir DIR ...\n"+
+		"  sahara world maintenance init|apply|preview|snapshot|history|verify|advise|serve --state-dir DIR ...\n"+
+		"  sahara world booking init|apply|preview|snapshot|history|verify|advise|serve --state-dir DIR ...\n"+
+		"  sahara world training init|apply|preview|snapshot|history|verify|serve --state-dir DIR ...\n"+
+		"  sahara world print init|apply|preview|snapshot|history|verify|serve --state-dir DIR ...\n"+
+		"  sahara world resource list | verify --id RESOURCE --sha256 DIGEST\n"+
+		"  sahara world resource backup|restore --id RESOURCE --state-dir DIR --artifact FILE --credential PRIVATE_JSON [--sha256 DIGEST]\n"+
+		"  sahara world resource runtime init|preview|apply|status|history|run --root PRIVATE_DIR ...\n"+
 		"  sahara scenario generate --spec FILE --output DIRECTORY\n"+
 		"  sahara scenario preview --spec FILE | diff --spec FILE --against FILE\n"+
 		"  sahara trial create --harness ID --source SOURCE --boundary TEXT --provision FILE\n"+

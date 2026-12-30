@@ -93,6 +93,9 @@ func rulesAt(ctx context.Context, db retentionReader, at time.Time, days int, pr
 }
 
 func (s *Store) deleteExpired(ctx context.Context, tx *sql.Tx, at time.Time, days int) (map[string]int64, error) {
+	if err := validateRetentionSelection(ctx, tx, at, days); err != nil {
+		return nil, err
+	}
 	counts := map[string]int64{}
 	rules, err := rulesAt(ctx, tx, at, days, false)
 	if err != nil {
@@ -117,16 +120,28 @@ type retentionReader interface {
 
 var errRetention = errors.New("retention selection changed, is inconsistent or cannot be verified")
 
-// RetentionPlan uses the same frozen cutoff as the ensuing transaction.
-// Project child rows that disappear earlier in the ordered maintenance pass.
-func RetentionPlan(ctx context.Context, db retentionReader, at time.Time, days int) (map[string]int64, error) {
+// Before any deletion, verify that an expired parent cannot cascade into a
+// retained event. The same guard serves online retention and the independent
+// archive preview. Start from expired sessions using sessions_recent, then
+// examine their events through the existing per-session unique index.
+func validateRetentionSelection(ctx context.Context, db retentionReader, at time.Time, days int) error {
 	if days < 1 || days > 365 || at.IsZero() {
-		return nil, errRetention
+		return errRetention
 	}
 	cutoff := model.Epoch(at) - float64(days*86400)
 	var overlap int
-	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM events e JOIN sessions s ON s.id=e.session_id WHERE s.last_seen<?1 AND e.created>=?1)", cutoff).Scan(&overlap); err != nil || overlap != 0 {
-		return nil, errRetention
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.last_seen<?1
+ AND EXISTS(SELECT 1 FROM events e WHERE e.session_id=s.id AND e.created>=?1))`, cutoff).Scan(&overlap); err != nil || overlap != 0 {
+		return errRetention
+	}
+	return nil
+}
+
+// RetentionPlan uses the same frozen cutoff as the ensuing transaction.
+// Project child rows that disappear earlier in the ordered maintenance pass.
+func RetentionPlan(ctx context.Context, db retentionReader, at time.Time, days int) (map[string]int64, error) {
+	if err := validateRetentionSelection(ctx, db, at, days); err != nil {
+		return nil, err
 	}
 	counts := map[string]int64{}
 	rules, err := rulesAt(ctx, db, at, days, true)

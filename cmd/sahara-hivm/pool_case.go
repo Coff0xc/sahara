@@ -22,11 +22,23 @@ func poolCase(name string, args []string, stdout, stderr io.Writer) error {
 	event := flags.String("event", "", "primary case event, defaults to the anchor")
 	site := flags.String("site", "", "expected site identifier")
 	seconds := flags.Int("seconds", 30, "maximum requested lifetime")
-	replay := flags.Bool("replay", false, "restore and verify the scoped read in an approved replay guest")
+	offline := name == "preflight-case" || name == "verify-case"
+	replay := flags.Bool("replay", offline, "restore and verify the scoped read in an approved replay guest")
 	var config, approval string
+	var ledgerPath, ledgerDigest, manifestDigest, leaseID string
 	if name == "request-case" {
 		flags.StringVar(&config, "config", "/etc/sahara-hivm/pool.json", "root-owned pool configuration")
 		flags.StringVar(&approval, "approve-sha256", "", "reviewed handoff digest")
+	}
+	if offline {
+		flags.StringVar(&config, "config", "", "local copy of reviewed pool configuration")
+	}
+	if name == "verify-case" {
+		flags.StringVar(&ledgerPath, "ledger", "", "local copy of the drained pool ledger")
+		flags.StringVar(&approval, "approve-sha256", "", "independently approved handoff digest")
+		flags.StringVar(&manifestDigest, "manifest-sha256", "", "independently approved preflight manifest digest")
+		flags.StringVar(&ledgerDigest, "ledger-sha256", "", "independently retained ledger file digest")
+		flags.StringVar(&leaseID, "lease", "", "recorded lease identifier")
 	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -36,6 +48,12 @@ func poolCase(name string, args []string, stdout, stderr io.Writer) error {
 	}
 	if flags.NArg() != 0 || *path == "" || *keyPath == "" || *site == "" {
 		return errors.New("case handoff requires -case, -public and -site")
+	}
+	if offline && (config == "" || !*replay) {
+		return errors.New("offline case verification requires -config and a scoped replay")
+	}
+	if name == "verify-case" && (ledgerPath == "" || approval == "" || manifestDigest == "" || ledgerDigest == "" || leaseID == "") {
+		return errors.New("verify-case requires -ledger, -approve-sha256, -manifest-sha256, -ledger-sha256 and -lease")
 	}
 	key, err := casework.ReadKey(*keyPath, ed25519.PublicKeySize)
 	if err != nil {
@@ -50,6 +68,33 @@ func poolCase(name string, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	output := json.NewEncoder(stdout)
+	if offline {
+		cfg, err := hivm.LoadPoolConfigForReview(config)
+		if err != nil {
+			return err
+		}
+		if name == "preflight-case" {
+			result, err := hivm.PrepareCasePreflight(bundle, cfg, *site, *event, *seconds)
+			if err != nil {
+				return err
+			}
+			return output.Encode(result)
+		}
+		ledger, err := os.Open(ledgerPath)
+		if err != nil {
+			return err
+		}
+		defer ledger.Close()
+		result, err := hivm.VerifyCaseAcceptance(bundle, cfg, hivm.CaseAcceptanceOptions{
+			Site: *site, Event: *event, Seconds: *seconds, ApprovedHandoffSHA256: approval,
+			ManifestSHA256: manifestDigest, LedgerSHA256: ledgerDigest, LeaseID: leaseID,
+		}, ledger)
+		if err != nil {
+			return err
+		}
+		return output.Encode(result)
+	}
 	prepare := hivm.PrepareCaseHandoff
 	if *replay {
 		prepare = hivm.PrepareCaseReplay
@@ -58,7 +103,6 @@ func poolCase(name string, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	output := json.NewEncoder(stdout)
 	if name == "preview-case" {
 		return output.Encode(plan)
 	}

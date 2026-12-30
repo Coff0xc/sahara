@@ -75,6 +75,9 @@ func Restore(ctx context.Context, source, stateDir, auditKey string) (string, er
 	if integrity != "ok" {
 		return "", errors.New("backup integrity check failed")
 	}
+	if err := verifyForeignKeys(ctx, incoming); err != nil {
+		return "", err
+	}
 	var version int
 	if err := incoming.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return "", err
@@ -106,6 +109,11 @@ func Restore(ctx context.Context, source, stateDir, auditKey string) (string, er
 	valid, verifyErr := staged.VerifyAudit(ctx)
 	if verifyErr == nil && valid {
 		verifyErr = staged.ResetRestoredIdentity(ctx)
+		if verifyErr == nil {
+			// Validate the exact staged database after both schema migration
+			// and the restore-specific identity reset, before publishing it.
+			verifyErr = verifyForeignKeys(ctx, staged.DB)
+		}
 	}
 	closeErr := staged.Close()
 	if verifyErr != nil {
@@ -132,6 +140,19 @@ func Restore(ctx context.Context, source, stateDir, auditKey string) (string, er
 		return "", err
 	}
 	return target, nil
+}
+
+// SQLite's integrity_check verifies its page structure and several local
+// constraints, but does not detect broken foreign-key relationships.
+func verifyForeignKeys(ctx context.Context, db *sql.DB) error {
+	var valid bool
+	if err := db.QueryRowContext(ctx, "SELECT NOT EXISTS(SELECT 1 FROM pragma_foreign_key_check)").Scan(&valid); err != nil {
+		return fmt.Errorf("backup foreign key check: %w", err)
+	}
+	if !valid {
+		return errors.New("backup foreign key check failed")
+	}
+	return nil
 }
 
 func prepareDestination(stateDir string) error {

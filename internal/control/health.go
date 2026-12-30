@@ -130,6 +130,20 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 		fmt.Sprintf("sahara_retention_archive_required %d", boolMetric(health.ArchiveRequired)),
 		"# TYPE sahara_retention_days gauge",
 		"sahara_retention_days " + strconv.Itoa(health.RetentionDays),
+		"# TYPE sahara_control_retention_prune_runs_total counter",
+		"sahara_control_retention_prune_runs_total " + strconv.FormatUint(value.retentionPruneRuns.Load(), 10),
+		"# TYPE sahara_control_retention_prune_errors_total counter",
+		"sahara_control_retention_prune_errors_total " + strconv.FormatUint(value.retentionPruneErrors.Load(), 10),
+		"# TYPE sahara_control_retention_prune_nanoseconds_total counter",
+		"sahara_control_retention_prune_nanoseconds_total " + strconv.FormatUint(value.retentionPruneNanos.Load(), 10),
+		"# TYPE sahara_control_retention_prune_batches_total counter",
+		"sahara_control_retention_prune_batches_total " + strconv.FormatUint(value.retentionPruneBatches.Load(), 10),
+		"# TYPE sahara_control_retention_prune_logical_rows_total counter",
+		"sahara_control_retention_prune_logical_rows_total " + strconv.FormatUint(value.retentionPruneRows.Load(), 10),
+		"# TYPE sahara_control_retention_reconciled_total counter",
+		"sahara_control_retention_reconciled_total " + strconv.FormatUint(value.retentionReconciled.Load(), 10),
+		"# TYPE sahara_control_retention_budget_stops_total counter",
+		"sahara_control_retention_budget_stops_total " + strconv.FormatUint(value.retentionBudgetStops.Load(), 10),
 		"# TYPE sahara_nodes_registered gauge",
 		"sahara_nodes_registered " + strconv.Itoa(len(registered)),
 		"# TYPE sahara_node_online gauge",
@@ -139,7 +153,7 @@ func (value *Server) metrics(writer http.ResponseWriter, request *http.Request) 
 		lines = append(lines, "# TYPE sahara_control_backup_rehearsal_timestamp_seconds gauge",
 			"sahara_control_backup_rehearsal_timestamp_seconds "+strconv.FormatInt(health.ControlBackup.VerifiedAt, 10))
 	}
-	lines = appendWriteMetrics(lines, value.Store.WriteWait(), wal)
+	lines = appendWriteMetrics(lines, value.Store.WriteWait(), value.Store.WriteLatencies(), wal, value.Store.DB.Stats())
 	lines = append(lines, "# TYPE sahara_notification_deliveries gauge")
 	for _, status := range []string{"pending", "sending", "delivered", "dead_letter", "canceled", "replay_approval", "retraction_pending", "retracted", "retraction_failed"} {
 		lines = append(lines, fmt.Sprintf("sahara_notification_deliveries{status=%q} %d", status, notificationCounts[status]))
