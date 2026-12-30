@@ -749,8 +749,10 @@
       "historical_tests": "`TestCaseQueueLifecycleAndRoleChecks`、`TestCaseAssignmentConcurrencyAndAuditRollback`、`TestCaseQueueBrowser`",
       "original_gap_and_acceptance": "负责人用于协调，本站其他调查员仍可处理该案。用两人抢领、负责人停用和重开交接验收，确认不额外授予取证权限。",
       "roadmap": "P1-06、P0-05",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "lab_verified",
+      "current_evidence": [
+        "round6-management-case-service-continuity"
+      ]
     },
     {
       "id": "CAP-42",
@@ -777,8 +779,10 @@
       "historical_tests": "`TestOpsReportCalendarFollow`、`TestOpsReportCalendarReceiptBinding`、`TestOpsReportCalendarConsole`",
       "original_gap_and_acceptance": "不注册系统任务，补报只能读当前留存。跨夏令时和进程中断后逐期核对签收记录，未见交互的日期不能计为停机。",
       "roadmap": "P1-06、P2-02",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "lab_verified",
+      "current_evidence": [
+        "round6-calendar-continuity"
+      ]
     },
     {
       "id": "CAP-44",
@@ -1044,8 +1048,10 @@
       "historical_tests": "—",
       "original_gap_and_acceptance": "无共享中心内的租户级访问边界。需用两组隔离合成数据逐项验证案件、检索、通知、导出及备份恢复的归属。",
       "roadmap": "P0-05、P2-06",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "lab_verified",
+      "current_evidence": [
+        "round6-shared-tenant-control"
+      ]
     },
     {
       "id": "CAP-62",
@@ -1079,8 +1085,10 @@
       "historical_tests": "`TestServiceAccountLifecycle`、`TestLifetimesAndRecordIntegrity`、`TestSitesStatusActualMonitor`",
       "original_gap_and_acceptance": "仅覆盖监控和事件导出，已开始的请求可能完成。联调时分别验证跨角色拒绝、轮换连续性和撤销后的下一次请求。",
       "roadmap": "P0-05、P1-07",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "lab_verified",
+      "current_evidence": [
+        "round6-management-case-service-continuity"
+      ]
     },
     {
       "id": "CAP-64",
@@ -1840,7 +1848,8 @@
         "local-task-graph",
         "round5-e20-independent-pages-and-writes",
         "round6-investigation-batch-projection",
-        "round6-e20-write-experiments"
+        "round6-e20-write-experiments",
+        "round6-e20-third-layout-rejected"
       ]
     },
     {
@@ -2144,8 +2153,10 @@
       "deliverable": "经批准的本地证据关联和协查记录",
       "original_acceptance": "同出口多设备、设备换地址、同账号多设备、时钟偏差、缺日志、撤销六组对照全过。弱证据确认身份 0，拒绝协查不妨碍本地调查。跨区未批准原件传输 0。",
       "historical_status": "in_progress",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-e34-archive-case-source-integrity"
+      ]
     },
     {
       "id": "E35",
@@ -2188,7 +2199,9 @@
         "round6-review-unavailable",
         "round6-review-local-completion-receipts",
         "round6-review-real-short-reconciliation",
-        "round6-review-full-production-read-only-paced"
+        "round6-review-full-production-read-only-paced",
+        "round6-durable-local-review-claim",
+        "round6-human-review-exact-signed-material"
       ]
     },
     {
@@ -2247,8 +2260,11 @@
       "deliverable": "离线固定基准与在线当前修订两道检查",
       "original_acceptance": "每条线至少 6 个完整签收样例。缺件、未签收、过期、修订漂移、证据不足分别由对应门槛拦截。未说明变化 0，合法更新保留旧基准。",
       "historical_status": "in_progress",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-e39-current-retained-authority",
+        "round6-e34-archive-case-source-integrity"
+      ]
     },
     {
       "id": "E40",
@@ -2633,7 +2649,8 @@
         "round5-delivery-integration",
         "round6-regional-history-cli",
         "round6-regional-review-anchor",
-        "round6-regional-postgres-eight-contracts"
+        "round6-regional-postgres-eight-contracts",
+        "round6-shared-tenant-control"
       ]
     },
     {
@@ -2657,7 +2674,8 @@
         "round6-review-unavailable",
         "round6-review-local-completion-receipts",
         "round6-review-real-short-reconciliation",
-        "round6-review-full-production-read-only-paced"
+        "round6-review-full-production-read-only-paced",
+        "round6-durable-local-review-claim"
       ]
     },
     {
@@ -2680,7 +2698,9 @@
         "round5-unsealed-trial-denominator",
         "round5-provider-exchange-settlement",
         "round5-paired-review-cost-evidence",
-        "round6-ai-fact-report-authority"
+        "round6-ai-fact-report-authority",
+        "round6-human-review-exact-signed-material",
+        "round6-human-review-derived-state-consistency"
       ]
     },
     {
@@ -2712,7 +2732,8 @@
         "local-source-package-completeness",
         "round3-live-resource-catalog-oracles",
         "round4-notification-leases",
-        "round6-regional-release-licenses"
+        "round6-regional-release-licenses",
+        "round6-release-helper-identity"
       ]
     },
     {
@@ -4576,6 +4597,205 @@
       ],
       "result": "实际远端发布检查原先缺pgx及链接依赖许可、x/sync版本不符失败。补齐对应精确本地模块缓存官方许可文本和PATENTS、库存版本，原规则未放宽。新增提交的真实release-rehearsal成功，6主程序、2隔离辅助制品及linux/amd64镜像实际构建，release-provenance.json通过，产物已上传。",
       "limitations": "仅实际现有发行构建及许可门槛。辅助制品签发本身的额外执行身份核验正在另开发；独立场地生产准入未验收。"
+    },
+    {
+      "id": "round6-management-case-service-continuity",
+      "source_commit": "fa9ca95ab4576c59b6260cb6316dc82a6178e151",
+      "files": {
+        "internal/control/case_assignments_test.go": "f21960f398b1793980275315f0a2607d6d81092f869661ac066940047d425081",
+        "internal/app/service_account_test.go": "ed8accc610aaddf88491da8e2c6fbf583a1ece54299cdea7becc50b6b253ea20"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/management-continuity",
+      "raw_artifacts": {
+        "management-regression.log": "8a2a48f059b1113260935137f24410fdf23adab609422d5cb75e6ca175035845",
+        "management-browser.log": "3d93e11657e85735970ce13174a9148e67ac6982bf1867098fc18ed73e3eb647",
+        "overlay-sha256.json": "5c0619789b69dba649b4e445c018302c2f8be2c84598b627bef7ba9c7452704e"
+      },
+      "result": "正常具名两个调查员并发领取一成功一冲突；旧负责人停用、交接、控制重启、结案重开恢复同一证据，原件读取权限始终拒绝，审计完整。真实监控和SIEM角色分别发行、跨权拒绝、轮换保留导出游标，撤销旧编号下次请求拒绝，新编号继续有效。正常浏览器案例队列通过。",
+      "limitations": "仅自建独立实验室的原两项功能门槛；真实站点人员验收仍未取得。"
+    },
+    {
+      "id": "round6-calendar-continuity",
+      "source_commit": "dcaa06c173fee9d9b56bea4a12088e1ae6d28d46",
+      "files": {
+        "internal/app/ops_report_calendar.go": "1d5f58097da81df23a5e9cb591d172c643d3212aa103eefc0d8e0faa3d500272",
+        "internal/app/ops_report_calendar_test.go": "799be5efb16457f46098465c46ce5d6fa61f053147252876e9deac5836dab62a",
+        "docs/operations-reports.zh-CN.md": "63821d8c09533ae778fa7c71dc1ce1579e8b03368a5acdf04a540404d3dde46f"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/management-continuity",
+      "raw_artifacts": {
+        "calendar-restart-before.log": "b10eb6a82b2782a3fa428ab26620f22172651594d0c44f378d883475c90fb14e",
+        "management-regression.log": "8a2a48f059b1113260935137f24410fdf23adab609422d5cb75e6ca175035845",
+        "management-browser.log": "3d93e11657e85735970ce13174a9148e67ac6982bf1867098fc18ed73e3eb647",
+        "calendar-actual-process.log": "d2c11589c0e956b9b3e10439ed2120c813acb3388a7a8a98999c2f05470fec06"
+      },
+      "result": "修复正常报告计划重启跳过历史缺期问题，逐期认证真实持久签收与当前源流。独立进程真实启动、中断和重新启动后复用签收；跨夏令时日长24/23/24小时，缺失期拒绝越过，旧签收损坏与源重建拒绝，未见交互为未知。浏览器与应用测试运行成功。",
+      "limitations": "实验室固定历史和前台本地进程；未取得现场独立持续运行。"
+    },
+    {
+      "id": "round6-shared-tenant-control",
+      "source_commit": "5b4dbf5324ef0bf3d9a8e75f53ffd3381dc644fa",
+      "files": {
+        "internal/app/tenant_control.go": "58eba004449d6d5e5f5a7b370093d467f7944befb56c3b01f43ee08a0bda9d72",
+        "internal/app/tenant_control_test.go": "622193c8c82978507c77708a2ea391f1a291820d85419ce6e2f79d4c0f5d8aa1",
+        "internal/control/tenant_host.go": "1fe781994c6c4b75d49d13cb1ff32e8288692428e55333ff27142d8bf4421e9a",
+        "internal/control/tenant_host_test.go": "cfebe6617959e5bf25f20486f495e807d682cbdee176f556e1e50a2167bb5e93",
+        "internal/store/shared_tenant.go": "3770440663f7a3e13ec1e04a9fb2e591fbbc0e3a5c2ca7c6b27c6c606c8560bc",
+        "internal/control/server.go": "64f5305ebb2e07c88b3379ab902f4d1ba3c8a3437fa64679d7f481c5995bf75a",
+        "internal/app/run.go": "d66e0cbed09a129290cab9873952659288626e6f789476733a38490388fff0b4"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/tenant-isolation",
+      "raw_artifacts": {
+        "candidate-overlay-sha256.json": "da6ae49deff3156a8277836f0d0022d25cbb2437262bd1bdd843358f7ba46091",
+        "shared-source.patch": "d638380767f988172e5a1faa968f41ef702f13ac09aa487c6f3e60ba2d57ab3e",
+        "tenant-final.log": "a9b782754f9f9a9b1c13da88ea23c16ec4c7ec01641eb18013e08d17c4a1ef15",
+        "tenant-tls-and-management.log": "b63a4349fc0e471d88a12bd8d265d5157691ec73d12ea7ce1e4fccb524a8eaaa",
+        "tenant-first-real.log": "76d01cebb059ca85b22d93489e20f80d7509d7eee61c6d78d83d32a05590a2d5"
+      },
+      "result": "正常CLI共享中心真实监听两组独立签名绑定库，独立账户及节点身份，同UUID数据、案件、查询、通知队列、SIEM导出、预算/告警/后台状态、检查点与恢复数据归属通过。真实TLS不同SNI证书且SNI/Host不符拒绝，普通启动错误绑定拒绝。",
+      "limitations": "原CAP-61合成双租户实验室门槛；当前独立本地数据目录模式，禁止外部区域权威或物理副本联合配置。企业跨区域联合运行、现场独立故障域与物理恢复未验收。"
+    },
+    {
+      "id": "round6-durable-local-review-claim",
+      "source_commit": "8fbac357e138bcc99916925beff90ff8e9440121",
+      "files": {
+        "internal/control/automation.go": "f607d107b519ee906674e65885317443d37cb795575b4773689f32bcdbd1ea6f",
+        "internal/control/review_claim_integration_test.go": "f054403535912a6394ec330a45338572afd71a760d0182d8208f2bcfb4167828",
+        "internal/store/review_claim.go": "44efd59f055f70067e5793ba01d2cc42b2eb79dfcbdf495a0f3fb7f260f46bac",
+        "internal/store/review_claim_test.go": "1e3d5c051edba253c2dcee580f536f05be5bed583a12e5278ba9164b4c612379",
+        "internal/store/review_rules.go": "7c442e1d7d9d4aab263deeedfaef38a419be7d4275541314d240c6526c2bf748",
+        "eval/recovery/enterprise_snapshot.py": "b7bf69d9f4922dc5ef035c24124b9a8d01b6f6ba7429025696b13a8526265a13"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/review-claim",
+      "raw_artifacts": {
+        "candidate-regression.log": "8072f46a109f96060dfc079946f2a2815b75228e322c92cc95b19674c186f0c7",
+        "candidate-layout.log": "299f8ba75997c8e4fcbe424fe29be872cad0434882d30e83ec51f258699e7858",
+        "candidate-paced.log": "8615213b8569904aa40dd1f29c5abd009d18c37743e6d2e84a9e17156c0b6023",
+        "candidate-paced-process-conditions.log": "e01fb7a371b2c7eafe681e7514e079e97046227a4269ebe8b299bd6418a9f6ed",
+        "candidate-vet.log": "1a090efc5d4caecb84c18512c4cda97462a4fb27da7bdc7dccd2f4d558f0de8f",
+        "candidate-sha256.json": "9ec547812cfb986ff9b4c23e4ea6a0707db4e0730b021af3c6410801770881eb",
+        "claim-paired-fixed.log": "513a97cc07538cbcb9fed661a4da3884d29a91fec03c796dee0bdc92fc9c487e"
+      },
+      "result": "生产本地只读批次持久领取、代次及游标栅栏，两个实际独立控制/Store实例，真实租约到期后拒绝旧持有者；配对恢复重新领取与原完成回执绑定。同候选实际75.38秒/42接纳/336已签完结，无遗漏、无超时、无模型预留；P95 4.247至5.244秒。",
+      "limitations": "当前改动后的短真实负载；32分钟原负载在前一固定源码完成。跨独立区域共享、真实模型及多资源调度原门槛仍未满足。"
+    },
+    {
+      "id": "round6-human-review-exact-signed-material",
+      "source_commit": "9d57e743b6ba45306dcb9e8b135e18d5ba91ea46",
+      "files": {
+        "internal/store/manual_review.go": "cd97dac1254d0eb48a14f3ea480016e718feeffbb76dc9e0c1de885c9af3a538",
+        "internal/control/automation.go": "9681b89559d8233599c49f4755b9d75a836f5ee4a5b984c0cd2eb224c3d52362",
+        "internal/control/manual_review_receipt_test.go": "02ff738bc76705c2f9d0de43a48919967c827223bcd5883cca668e941b02027c",
+        "internal/control/web/automation.js": "944ddac746ae2a57ceb147ddacb3761f91e92c67dc5f12f2d5f404b06451a6fc"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/manual-receipt",
+      "raw_artifacts": {
+        "before.log": "cf94f0830f819f7ccb6f50ea942a4ed89fae8d4597b858ff7af1b970f6403de7",
+        "regression.log": "9d65dd52f4158120c0b981fc429d86912491eb41bdd5588446fa34496211b9d1",
+        "browser.log": "09ee0d985f8e5ea7aa26bccd6c51f97c3a322d76adb0060c4dc4b8fb95938b42",
+        "vet.log": "2095d5302e465922147e220c0389f7a923ea0c1509a23097f04b3c220798aef8"
+      },
+      "result": "正常模型路径曾实际成功返回但未有签收；修复后材料、具体结果、现有提供方预算预留和授权一并签收。拒绝错误材料与会话撤权后的写入；真实浏览器通过。",
+      "limitations": "仅正常本机合成输入和现有模型回环契约，不代表真实模型效用、完整统一AI网关或现场验收。"
+    },
+    {
+      "id": "round6-human-review-derived-state-consistency",
+      "source_commit": "5a1cd4fd52ba2952e3e9745ba4eacc6b013e91ab",
+      "files": {
+        "internal/store/manual_review.go": "d93d1151067c93b0164e6402c22449e446f0e2dff9b4ef795c540e096db8500a",
+        "internal/control/automation.go": "bfe892c66ff6086e288935a86e97575b303276199a76304dd8cb9a7c365192cf",
+        "internal/control/findings.go": "2e2a4a022be294c8f7b490fef800adcb7ff13cbd9386b7dfa6526c66f46f2b3d",
+        "internal/control/manual_review_consistency_test.go": "9aa746583f357f7349cc96387314fc76b5b9acae513f447dbe6268949d9739b5"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/manual-derived",
+      "raw_artifacts": {
+        "before-fix.log": "9027780bbe0d15c37a1d858016c266fe1002c6def66fafff59e66a11c656eca8",
+        "after-first.log": "9bbf2c0efad0a0b2ae70e7e6d4d5bb7843b873e261a11b6ac93da02bd98e6aef",
+        "candidate-regression.log": "24a9709504d793ac49fa5134bab8b8c02626b4699700e2a80660bec5e7031dbb",
+        "candidate-vet.log": "1a090efc5d4caecb84c18512c4cda97462a4fb27da7bdc7dccd2f4d558f0de8f",
+        "human-association.log": "e1dfb72dbb7f5b60f3483bd3c41767d062891898a5cc27220a9d1a45376ee4de",
+        "candidate-sha256.json": "b246f57c08b9769ddd379227d982c719ed06311cfbf0d59b3d9486dd526acc0a"
+      },
+      "result": "实际正常心跳改变待发0到7，旧候选错误签收；修复后核验事务中衍生风险和证据关联变化，具名调查员改变关联后旧材料拒绝，正常新增但超出原固定截面的记录不会改变其核验。真实浏览器和针对性回归通过。",
+      "limitations": "现有本机人工复核流程一致性；真实模型效果、团队计划与完整原V3范围仍待。"
+    },
+    {
+      "id": "round6-e39-current-retained-authority",
+      "source_commit": "afa7803d8f0fac711ccf558c98ecd5f13d2b2541",
+      "files": {
+        "internal/control/defense_check.go": "c2263661aeb62bc0f4b51b79a54aa476733e01954577bb869b6b52b39e6bba80",
+        "internal/control/defense_regressions_source_test.go": "4e4828da1016a020ebdbf7044ff5414f8e3578f46734eeb79ff938c6b2b5c4ce",
+        "internal/store/regression_source.go": "b272f242dee3383d9640d5e9ce8b0c2c230df4814245c2cc9c0de06e328f03f2",
+        "internal/store/regression_source_test.go": "962dd6dda0c575b81f3ec05c5c62bfeeeb3f447d591d1ee0d5c18c39ab06f20f"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/regression-current-source",
+      "raw_artifacts": {
+        "e39-current-source.zh-CN.md": "136c5febb8523f6c883ff63fe7a736d86b169e9d7f1c5316bdb8d230531bb4de",
+        "frozen-e39-six-packages.log": "98c74bd5740536e46b6d4766a8a435ac0a188e5aeabc44a8ec48d4ca655401a9",
+        "frozen-e39-control-post-method.log": "e3ddf90c3373303500d847001e6d3bd79d1e215c1ddb1154f53d3c25e8055b21",
+        "overlay-sha256.json": "0ef96a2d9189c07cd66360c97505ff2568b4563bbaf580ccc93db14695bd0044"
+      },
+      "result": "真实入库风险事件、加密原件及当前案卷经正常注册、批准、运行、复核和签收。缺当前留存、修订事实漂移、同修订档案偏差与撤回正确区分；原离线门槛保留。固定候选6包通过。",
+      "limitations": "尚需按每条业务线6个完整独立签收的原分母、独立授权人员及场地复核，合成样例不作为现场验收。"
+    },
+    {
+      "id": "round6-e34-archive-case-source-integrity",
+      "source_commit": "e0786581069e95424819bc2c48cf847dba594b3e",
+      "files": {
+        "internal/control/case_sources.go": "d836a72153394ed5046bf694e61f5a8d39e88119a82cfb892a9418fd4d198936",
+        "internal/control/case_sources_test.go": "633d0d111d41d4b3803e3e9a3bd0cb3598de94dcd4279f16c75d81b6c7d31e95"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/regression-current-source",
+      "raw_artifacts": {
+        "e34-source-integrity.log": "c8bf2ed6ab1d4bcd48c647baaf79b716456f0190bbc9ddd087f74e5f7310ef66"
+      },
+      "result": "实际已签引用经正常授权入口必须验证归档案卷整套签名。损坏归档无法读取且拒绝新写入，原角色权限和拒绝、撤回、本地留存与回归契约保持。3个真实API定向测试通过。",
+      "limitations": "原六种跨来源对照并未在此一次性完成，完整跨区协查授权及现场要求待验证。"
+    },
+    {
+      "id": "round6-release-helper-identity",
+      "source_commit": "3d2f6ff11b5bcdef446e7d8dbfc75329fa284241",
+      "files": {
+        "internal/app/update.go": "58dc2cff29799016f16e5f9f395b0417e31e52efb83a514e5a134b915aa4dc5a",
+        "internal/app/update_test.go": "c7c1de7560fd065f8b1056f080a9b50360a2087706becfc32bb26335758329bf",
+        "internal/updates/release.go": "fe221dbe76dbcacc6f8574bd4789be990136711faf02c92548781130cb00ab24",
+        "docs/offline-updates.zh-CN.md": "73b466dbdbff815c4a9ac513810fe5f8de952bb021a956e5c286619322a3ad33"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/release-helpers",
+      "raw_artifacts": {
+        "baseline.log": "8a289dca573c0addd9cf81c988dff714cf3fcf0b7894dfe192d70c0daf1f82bc",
+        "fixed.log": "cfe65bd5ddc3e6ce8ecef57f3a78676c2d18124edfae92eec46f564443ea6d2a",
+        "production-helper-signing.log": "95e02920e5d7eb905a39a5e9a8918e3c5f33cb636d041fefb83ebc03db2ae6ae",
+        "actual-helper-overlay.json": "e2fb4a7412a9c6665a6cf1c51c9417be70750e1ab2b9c9b273fa2b06df4f04dc"
+      },
+      "result": "修复原签发门槛接受普通文本、错误辅助身份及错误架构三种真实RED。构建两个实际Linux辅助二进制并正常验证准备、签名验证、准备用更新流程，应用/更新包及vet通过。",
+      "limitations": "实际交付制品身份与签名流程；不能据此认定生产隔离运行环境、完整AI或现场交付达标。"
+    },
+    {
+      "id": "round6-e20-third-layout-rejected",
+      "source_commit": "1640e4fb9eb286a3cdc896ad6d25a7c844453dcc",
+      "files": {
+        "internal/store/store.go": "15bafa5e039ed5edd47d420eb16042eace34e61dd01df7f78c27afad998eba7a"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/e20-requests-layout",
+      "raw_artifacts": {
+        "requests-layout-results.zh-CN.md": "210a4a222987102d53920541afe0d8a26e54e3efbcc7109ba9d276777dd0b666",
+        "measurements.json": "11fe8b0c0845a7d78c0c686b86f3cd4393ecb07ea4b7c07f32ffe36d3bff6b32",
+        "requests-only.diff": "cbe9505d6dbc9062ca58e8b98202e0902724dca5da1415587d147bbac4af18bd",
+        "measurement-order.log": "ecbfa70f977b51169ce5d774670414adc6a29fda412565668ab223268e15dbda"
+      },
+      "result": "第三个结构候选requests WITHOUT ROWID实际降低3.53至4.12% WAL帧；20轮20000真实确认、2000页，额外闭环400确认。原闭环A P95 3791→4457微秒(+17.57%)超过10%，保留全部轮次，拒绝生产合入。",
+      "limitations": "原FULL持久化、原阈值不变。三个候选均未满足原门槛，不重试同一候选；独立受控物理环境仍待。"
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
