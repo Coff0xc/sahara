@@ -9,7 +9,6 @@ import (
 	"github.com/Coff0xc/sahara/internal/bizsim"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/simflow"
-	"github.com/Coff0xc/sahara/internal/swarm"
 )
 
 type mcpBusinessRoute struct {
@@ -27,20 +26,15 @@ func (p mcpPublication) routes(resource string, routes []industryRoute) []mcpBus
 		if other == bizsim.Canonical(resource) {
 			other = route.From
 		}
-		for _, id := range p.resources {
-			if bizsim.Canonical(id) != other {
-				continue
-			}
-			if service, ok := swarm.Lookup(id); ok && service.Path == route.Path {
-				result = append(result, mcpBusinessRoute{industryRoute: route, Resource: id})
-				break
-			}
+		id := mcpBusinessServices().paths[route.Path]
+		if _, ok := slices.BinarySearch(p.resources, id); ok && bizsim.Canonical(id) == other {
+			result = append(result, mcpBusinessRoute{industryRoute: route, Resource: id})
 		}
 	}
 	return result
 }
 
-func (p mcpPublication) command(params callParams) (businessHTTPCommand, bool) {
+func (p mcpPublication) command(params callParams, query *mcpBusinessQuery) (businessHTTPCommand, bool) {
 	args := params.Arguments
 	var cmd businessHTTPCommand
 	if len(p.resources) == 0 || params.Meta[mcpResumeCode] != nil {
@@ -50,7 +44,10 @@ func (p mcpPublication) command(params callParams) (businessHTTPCommand, bool) {
 		cmd.Action = "list"
 		return cmd, true
 	}
-	if json.Unmarshal(args["resource"], &cmd.Resource) != nil || !slices.Contains(p.resources, cmd.Resource) {
+	if json.Unmarshal(args["resource"], &cmd.Resource) != nil {
+		return cmd, false
+	}
+	if _, ok := slices.BinarySearch(p.resources, cmd.Resource); !ok {
 		return cmd, false
 	}
 	switch params.Name {
@@ -59,7 +56,7 @@ func (p mcpPublication) command(params callParams) (businessHTTPCommand, bool) {
 		return cmd, len(args) == 1
 	case "business_list", "business_history":
 		cmd.Action = params.Name[len("business_"):]
-		return cmd, len(args) == 1
+		return cmd, query.parse(args, cmd.Action)
 	case "business_change":
 		change, ok := decodeBusinessCommand(args, cmd.Resource)
 		return change, ok && validMCPChange(change.Command, args["quantity"] != nil)
@@ -74,7 +71,8 @@ func (v *Runtime) callMCPBusiness(w http.ResponseWriter, r *http.Request, peer, 
 		return
 	}
 	p := v.mcpPublication()
-	cmd, ok := p.command(params)
+	var query mcpBusinessQuery
+	cmd, ok := p.command(params, &query)
 	v.mcpSessions.usage.operation("tools/call", !ok)
 	if !ok {
 		writeRPCError(w, id, -32602, "Unknown tool or invalid business arguments", http.StatusOK)
@@ -96,16 +94,17 @@ func (v *Runtime) callMCPBusiness(w http.ResponseWriter, r *http.Request, peer, 
 		result = p.catalog(cmd.Resource)
 	} else if reply.Version == "" {
 		result = reply.Result
-	} else if len(reply.Routes) > 0 {
-		result = struct {
-			businessReply
-			Routes []mcpBusinessRoute `json:"routes,omitempty"`
-		}{reply, p.routes(cmd.Resource, reply.Routes)}
+	} else if reply.Status == http.StatusOK {
+		result = p.businessView(cmd.Command, query, reply)
 	}
-	data, _ := json.Marshal(result)
+	data, err := json.Marshal(result)
+	if err != nil {
+		writeRPCError(w, id, -32603, "Invalid business result", http.StatusInternalServerError)
+		return
+	}
 	writeRPC(w, http.StatusOK, rpcResult{JSONRPC: "2.0", ID: id, Result: map[string]any{
 		"content":           []map[string]string{{"type": "text", "text": string(data)}},
-		"structuredContent": result, "isError": reply.Status >= 400,
+		"structuredContent": json.RawMessage(data), "isError": reply.Status >= 400,
 	}})
 }
 
@@ -159,19 +158,22 @@ func (v *Runtime) runMCPBusiness(r *http.Request, peer, peerRef, key string, ses
 		list := bizsim.Result{Status: 200, Code: "ok", Simulated: true}
 		return businessReply{Result: list}, accept(list)
 	}
-	result, err := session.book.ApplyBusinessAtChecked("mcp", scene, at, cmd.Command, accept)
+	if cmd.Action == "list" {
+		cmd.Command.VisibleTargets = p.industryTargets(cmd.Resource)
+	}
+	result, err := session.book.applyBusinessAtConfirmed("mcp", scene, at, cmd.Command, accept, func() *simflow.BusinessConfirmation {
+		return v.businessConfirmation(admitted, p.generation)
+	})
 	if err != nil {
 		return businessReply{}, err
 	}
-	if result.Status == http.StatusOK && result.Record != nil && !result.Replayed && admitted != nil {
+	reply := businessReply{Result: result, Enabled: v.SimFlowEnabled(), Shared: session.book.Shared(), Version: session.version}
+	// Shared writes already persisted their receipt in the ledger transaction.
+	if !reply.Shared && result.Status == http.StatusOK && result.Record != nil && !result.Replayed && admitted != nil {
 		committed = *admitted
 	}
-	reply := businessReply{Result: result, Enabled: v.SimFlowEnabled(), Shared: session.book.Shared(), Version: session.version}
 	if result.Status == http.StatusOK && cmd.Action == "list" {
 		reply.Health = v.simFlow.Health()
-		if recipe, ok := bizsim.Profile(cmd.Resource); ok {
-			reply.Recipe = &recipe
-		}
 		reply.Routes = v.industryRoutes(cmd.Resource)
 		if !active() {
 			return businessReply{}, simflow.ErrLedgerUnavailable

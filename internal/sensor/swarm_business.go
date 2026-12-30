@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -29,19 +30,23 @@ var businessPaths = sync.OnceValue(func() map[string]bool {
 // Keep the same binding for all resources in this browser session. A missing
 // shared workspace cannot silently become a private, empty simulation.
 func (s *SimFlowSession) ApplyBusinessAtChecked(scope string, scene bizsim.Scene, at time.Time, cmd bizsim.Command, check func(bizsim.Result) error) (bizsim.Result, error) {
+	return s.applyBusinessAtConfirmed(scope, scene, at, cmd, check, nil)
+}
+
+func (s *SimFlowSession) applyBusinessAtConfirmed(scope string, scene bizsim.Scene, at time.Time, cmd bizsim.Command, check func(bizsim.Result) error, confirmation func() *simflow.BusinessConfirmation) (bizsim.Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.code == "" {
 		return s.local.ApplyBusinessAtChecked(scope, scene, at, cmd, check)
 	}
 	checked := false
-	result, err := s.ledger.ApplyBusinessAtChecked(s.code, scene, at, cmd, func(result bizsim.Result) error {
+	result, err := s.ledger.ApplyBusinessAtConfirmed(s.code, scene, at, cmd, func(result bizsim.Result) error {
 		checked = true
 		if check == nil {
 			return nil
 		}
 		return check(result)
-	})
+	}, confirmation)
 	if !checked && errors.Is(err, simflow.ErrLedgerInvalid) {
 		result = bizsim.Result{Status: 404, Code: "workspace_unavailable", Simulated: true, Resource: cmd.Resource}
 		if check != nil {
@@ -98,6 +103,9 @@ func (v *Runtime) applyBusiness(r *http.Request, peer string, signals []model.Si
 		return reply, nil
 	}
 	scene, at := v.businessClock()
+	if cmd.Action == "list" {
+		cmd.Command.VisibleTargets = v.industryTargets(f.resource)
+	}
 	var admitted *model.SimFlow
 	accept := func(result bizsim.Result) error {
 		if result.Status >= 500 {
@@ -108,18 +116,22 @@ func (v *Runtime) applyBusiness(r *http.Request, peer string, signals []model.Si
 			return err
 		}
 		current, _ := v.businessClock()
-		if current.Version != scene.Version {
+		if current.Version != scene.Version ||
+			len(cmd.VisibleTargets) != 0 && !slices.Equal(cmd.VisibleTargets, v.industryTargets(f.resource)) {
 			return simflow.ErrLedgerConflict
 		}
 		return nil
 	}
-	result, err := f.book.ApplyBusinessAtChecked(f.key, scene, at, cmd.Command, accept)
+	result, err := f.book.applyBusinessAtConfirmed(f.key, scene, at, cmd.Command, accept, func() *simflow.BusinessConfirmation {
+		return v.businessConfirmation(admitted, generation)
+	})
 	if err != nil {
 		return businessReply{}, err
 	}
-	// The callback can succeed before a competing ledger update wins.
-	// Only the completed transaction can confirm its admitted event.
-	if result.Record != nil && r.Method == http.MethodPost && admitted != nil {
+	// Only private sessions use the post-commit outbox. The shared ledger
+	// already stored the admission reference atomically with the change.
+	reply.Shared = f.book.Shared()
+	if !reply.Shared && result.Record != nil && r.Method == http.MethodPost && admitted != nil {
 		committed = *admitted
 	}
 	if cmd.Action == "list" && result.Status == http.StatusOK {
@@ -129,7 +141,8 @@ func (v *Runtime) applyBusiness(r *http.Request, peer string, signals []model.Si
 		}
 	}
 	reply.Result = result
-	reply.Enabled, reply.Shared, reply.Version = v.SimFlowEnabled(), f.book.Shared(), f.version
+	v.restrictIndustrySources(f.resource, &reply.Result)
+	reply.Enabled, reply.Version = v.SimFlowEnabled(), f.version
 	return reply, nil
 }
 

@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/Coff0xc/sahara/internal/agentmark"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/agentmark"
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/canonical"
 	"github.com/Coff0xc/sahara/internal/controlclient"
@@ -24,6 +24,7 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 	eligible := node != "" && (input.SensorID == node+"-http" || input.SensorID == node+"-ssh")
 	httpRole := eligible && input.SensorID == node+"-http" && input.SensorID == v.Config.SensorID
 	input.BusinessCommits = nil
+	var delivery *businessDelivery
 	input.LedgerScope = ""
 	if httpRole {
 		// Only a freshly obtained witness can establish continuity. Do
@@ -32,9 +33,11 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 			input.LedgerScope = v.ledgerScope(ctx)
 		}
 		input.Swarm = v.swarmSnapshot()
-		if batch := v.businessCommitBatch(); v.reportBusinessCommits && batch != nil &&
-			input.Swarm != nil && input.Swarm.Generation == batch.Generation {
-			input.BusinessCommits = batch
+		if v.reportBusinessCommits && input.Swarm != nil {
+			delivery = v.businessCommitBatch()
+			if delivery != nil && input.Swarm.Generation == delivery.Generation {
+				input.BusinessCommits = &delivery.BusinessCommits
+			}
 		}
 		if input.Swarm != nil {
 			input.Swarm.Scene = v.sceneReceipt(input.Swarm)
@@ -173,12 +176,16 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 			Pilot      int                `json:"pilot_counters_version"`
 		}
 		accepted := eligible && json.Unmarshal(response, &ack) == nil && ack.Status == "ok"
-		v.reportBusinessCommits = httpRole && accepted && heartbeatCapability(response, "business_commits_version")
-		v.reportLedgerScope = httpRole && accepted && heartbeatCapability(response, "ledger_scope_version")
-		if input.BusinessCommits != nil && v.reportBusinessCommits && heartbeatField(response, "business_commits_ack", "true") {
-			v.acknowledgeBusinessCommits(input.BusinessCommits)
+		var fields heartbeatFields
+		if accepted {
+			fields = parseHeartbeatFields(response)
 		}
-		v.reportSwarmSlots = httpRole && accepted && heartbeatCapability(response, "swarm_slots_version")
+		v.reportBusinessCommits = httpRole && fields.has("business_commits_version", "1")
+		v.reportLedgerScope = httpRole && fields.has("ledger_scope_version", "1")
+		if input.BusinessCommits != nil && v.reportBusinessCommits && fields.has("business_commits_ack", "true") {
+			v.acknowledgeBusinessCommits(delivery)
+		}
+		v.reportSwarmSlots = httpRole && fields.has("swarm_slots_version", "1")
 		if ack.Swarm != nil && (len(ack.Swarm.Services) > v.Config.SwarmSlots ||
 			len(ack.Swarm.Services) > swarm.LegacyServices && input.SwarmSlots == nil) {
 			// Never apply a partial or unnegotiated assignment. Clear stale routes.
@@ -190,7 +197,7 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 			if v.now != nil {
 				now = v.now
 			}
-			if ack.Swarm != nil && ack.Swarm.Scene != nil && canonical.ValidateUniqueJSONKeys(response) != nil {
+			if ack.Swarm != nil && ack.Swarm.Scene != nil && fields == nil {
 				ack.Swarm.Scene = nil
 			}
 			v.swarm.apply(ack.Swarm, now())
@@ -200,31 +207,43 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 		}
 		v.reportTraffic = accepted && ack.Traffic == 1
 		v.reportPilot = accepted && ack.Pilot == 1
-		v.reportProtocols = httpRole && accepted && protocolAcknowledged(response)
-		v.reportLocalModels = v.reportProtocols && heartbeatCapability(response, "local_models_version")
-		v.reportPolicyReceipt = eligible && input.SensorID == v.Config.SensorID && accepted && heartbeatCapability(response, "policy_receipt_version")
+		v.reportProtocols = httpRole && fields.has("protocol_health_version", "1")
+		v.reportLocalModels = v.reportProtocols && fields.has("local_models_version", "1")
+		v.reportPolicyReceipt = eligible && input.SensorID == v.Config.SensorID && fields.has("policy_receipt_version", "1")
 		return nil
 	}
 }
 
 func protocolAcknowledged(raw []byte) bool {
-	return heartbeatCapability(raw, "protocol_health_version")
+	return parseHeartbeatFields(raw).has("protocol_health_version", "1")
 }
 
-func heartbeatCapability(raw []byte, field string) bool {
-	return heartbeatField(raw, field, "1")
-}
+// Validate and decode once per heartbeat, including any embedded scenario.
+// Capabilities and explicit acknowledgements require exact and unique keys.
+type heartbeatFields map[string]json.RawMessage
 
-func heartbeatField(raw []byte, field, expected string) bool {
+func parseHeartbeatFields(raw []byte) heartbeatFields {
 	if len(raw) > api.MaxDocumentBody || canonical.ValidateUniqueJSONKeys(raw) != nil {
-		return false
+		return nil
 	}
-	var ack map[string]json.RawMessage
-	if json.Unmarshal(raw, &ack) != nil || string(ack[field]) != expected || string(ack["status"]) != `"ok"` {
+	var ack heartbeatFields
+	if json.Unmarshal(raw, &ack) != nil || string(ack["status"]) != `"ok"` {
+		return nil
+	}
+	for k := range ack {
+		if k != "status" && strings.EqualFold(k, "status") {
+			return nil
+		}
+	}
+	return ack
+}
+
+func (ack heartbeatFields) has(field, expected string) bool {
+	if string(ack[field]) != expected {
 		return false
 	}
 	for k := range ack {
-		if k != field && strings.EqualFold(k, field) || k != "status" && strings.EqualFold(k, "status") {
+		if k != field && strings.EqualFold(k, field) {
 			return false
 		}
 	}

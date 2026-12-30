@@ -1,9 +1,13 @@
 package sensor
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"maps"
 	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/Coff0xc/sahara/internal/bizsim"
 	"github.com/Coff0xc/sahara/internal/swarm"
@@ -12,12 +16,13 @@ import (
 // The original hand-written reducers predate declarative recipes. Keep
 // their wire format and rules separate from new resources in the same group.
 type mcpActionRule struct {
-	QuantityMax   int      `json:"quantity_max,omitempty"`
-	QuantityLimit string   `json:"quantity_limit,omitempty"`
-	Field         string   `json:"field,omitempty"`
-	Optional      bool     `json:"optional,omitempty"`
-	Values        []string `json:"values,omitempty"`
-	CountLimit    string   `json:"count_limit,omitempty"`
+	QuantityOptional bool     `json:"quantity_optional,omitempty"`
+	QuantityMax      int      `json:"quantity_max,omitempty"`
+	QuantityLimit    string   `json:"quantity_limit,omitempty"`
+	Field            string   `json:"field,omitempty"`
+	Optional         bool     `json:"optional,omitempty"`
+	Values           []string `json:"values,omitempty"`
+	CountLimit       string   `json:"count_limit,omitempty"`
 }
 
 var mcpBusinessRules = map[string]map[string]mcpActionRule{
@@ -32,13 +37,13 @@ var mcpBusinessRules = map[string]map[string]mcpActionRule{
 	"logistics": {
 		"create":   {QuantityMax: 60},
 		"allocate": {Field: "vehicle", Values: []string{"V1", "V2", "V3"}},
-		"depart":   {}, "handover": {}, "sign": {},
+		"depart":   {}, "handover": {}, "sign": {QuantityOptional: true, QuantityMax: 60, QuantityLimit: "fields.loaded"},
 		"exception": {Field: "reason", Values: []string{"delay", "damage", "blocked"}},
 		"resolve":   {Field: "decision", Values: []string{"resume", "return"}},
 	},
 	"hospitality": {
 		"create": {QuantityMax: 7, Field: "room_type", Optional: true, Values: []string{"standard", "suite"}},
-		"assign": {}, "checkin": {}, "extend": {}, "checkout": {}, "clean": {}, "cancel": {},
+		"assign": {}, "rework": {}, "checkin": {}, "extend": {}, "checkout": {}, "clean": {}, "cancel": {},
 	},
 	"support": {
 		"create": {QuantityMax: 1, Field: "priority", Optional: true, Values: []string{"normal", "urgent"}},
@@ -46,13 +51,71 @@ var mcpBusinessRules = map[string]map[string]mcpActionRule{
 	},
 }
 
-func legacyMCPGroup(id string) string {
-	item, _ := swarm.Lookup(id)
-	return swarm.SceneGroup(item)
+func init() {
+	cold := maps.Clone(mcpBusinessRules["logistics"])
+	cold["exception"] = mcpActionRule{Field: "reason", Values: []string{"delay", "damage", "blocked", "temperature"}}
+	mcpBusinessRules["coldchain"] = cold
+	civic := maps.Clone(mcpBusinessRules["support"])
+	civic["handover"] = mcpActionRule{}
+	mcpBusinessRules["civic"] = civic
+	hotel := maps.Clone(mcpBusinessRules["support"])
+	hotel["depart"] = mcpActionRule{}
+	mcpBusinessRules["hotel_desk"] = hotel
 }
 
+type mcpRecipe struct {
+	*bizsim.Recipe
+	version string
+}
+
+type mcpServiceIndex struct {
+	paths, groups map[string]string
+	profiles      map[string]func() *mcpRecipe
+}
+
+// Cache immutable compiled metadata only. Never cache a publication, a
+// record or a workspace grant. Unrequested recipes need no copy.
+var mcpBusinessServices = sync.OnceValue(func() mcpServiceIndex {
+	idx := mcpServiceIndex{map[string]string{}, map[string]string{}, map[string]func() *mcpRecipe{}}
+	for _, svc := range swarm.Catalog {
+		id := svc.ID
+		if !bizsim.Registered(id) {
+			continue
+		}
+		idx.paths[svc.Path] = id
+		idx.groups[id] = swarm.SceneGroup(svc)
+		switch bizsim.Canonical(id) {
+		case "coldchain-consignment":
+			idx.groups[id] = "coldchain"
+		case "gov-service-requests":
+			idx.groups[id] = "civic"
+		case "hospitality-service-desk":
+			idx.groups[id] = "hotel_desk"
+		}
+		idx.profiles[id] = sync.OnceValue(func() *mcpRecipe {
+			recipe, ok := bizsim.Profile(id)
+			if !ok {
+				return nil
+			}
+			data, _ := json.Marshal(recipe)
+			hash := sha256.Sum256(data)
+			return &mcpRecipe{&recipe, hex.EncodeToString(hash[:16])}
+		})
+	}
+	return idx
+})
+
+func mcpProfile(id string) *mcpRecipe {
+	if get := mcpBusinessServices().profiles[id]; get != nil {
+		return get()
+	}
+	return nil
+}
+
+func legacyMCPGroup(id string) string { return mcpBusinessServices().groups[id] }
+
 func validMCPChange(cmd bizsim.Command, quantityPresent bool) bool {
-	if recipe, ok := bizsim.Profile(cmd.Resource); ok {
+	if recipe := mcpProfile(cmd.Resource); recipe != nil {
 		// Only check the shape here. The ledger checks the receipt before
 		// matching From, When and remaining capacity against current facts.
 		for _, step := range recipe.Steps {
@@ -87,7 +150,7 @@ func validMCPStep(step bizsim.Step, cmd bizsim.Command) bool {
 }
 
 func (rule mcpActionRule) valid(cmd bizsim.Command, quantityPresent bool) bool {
-	if quantityPresent != (rule.QuantityMax > 0) || quantityPresent && (cmd.Quantity < 1 || cmd.Quantity > rule.QuantityMax) {
+	if !quantityPresent && rule.QuantityMax > 0 && !rule.QuantityOptional || quantityPresent && (cmd.Quantity < 1 || cmd.Quantity > rule.QuantityMax) {
 		return false
 	}
 	if len(cmd.Fields) == 0 {
@@ -144,10 +207,12 @@ func (p mcpPublication) catalog(selected string) map[string]any {
 		if selected != "" && selected != resource {
 			continue
 		}
-		if recipe, ok := bizsim.Profile(resource); ok {
+		if recipe, ok := bizsim.ProfileSummary(resource); ok {
 			services[resource] = "recipe"
 			if selected != "" {
-				result["recipe"] = recipe
+				profile := mcpProfile(resource)
+				result["recipe"] = profile.Recipe
+				result["recipe_version"] = profile.version
 			} else {
 				summaries[resource] = map[string]string{"name": recipe.Name, "group": recipe.Group, "object": recipe.Object, "unit": recipe.Unit}
 			}
@@ -173,7 +238,7 @@ func (v *Runtime) mcpBusinessTools() []map[string]any {
 	var maxQuantity, maxFields int
 	hasRecipes := false
 	for _, resource := range p.resources {
-		if recipe, ok := bizsim.Profile(resource); ok {
+		if recipe := mcpProfile(resource); recipe != nil {
 			hasRecipes = true
 			for _, step := range recipe.Steps {
 				actions[step.Action] = true
@@ -190,7 +255,7 @@ func (v *Runtime) mcpBusinessTools() []map[string]any {
 			}
 			if rule.CountLimit != "" {
 				fields[rule.Field] = map[string]any{"type": "string", "pattern": "^(0|[1-9][0-9]{0,2})$"}
-			} else if rule.Field != "" {
+			} else if rule.Field != "" && (rule.Field != "reason" || fields["reason"] == nil || legacyMCPGroup(resource) == "coldchain") {
 				fields[rule.Field] = map[string]any{"type": "string", "enum": rule.Values}
 			}
 		}
@@ -208,7 +273,15 @@ func (v *Runtime) mcpBusinessTools() []map[string]any {
 	if len(p.resources) > 16 {
 		resource = map[string]any{"type": "string", "description": "Published ID from business_catalog."}
 	}
-	read := map[string]any{"resource": resource}
+	read := map[string]any{"resource": resource,
+		"id":    map[string]any{"type": "string", "pattern": mcpRowID.String()},
+		"after": map[string]any{"type": "integer", "minimum": 0, "maximum": mcpMaxOffset},
+		"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": mcpPageSize},
+	}
+	read["dispatch_ref"] = map[string]any{"type": "string", "pattern": mcpDispatchRef.String()}
+	list := maps.Clone(read)
+	list["source_id"] = read["id"]
+	list["recipe_version"] = map[string]any{"type": "string", "pattern": receiptPattern.String()}
 	change := map[string]any{
 		"resource":          resource,
 		"action":            map[string]any{"type": "string", "enum": slices.Sorted(maps.Keys(actions))},
@@ -228,8 +301,8 @@ func (v *Runtime) mcpBusinessTools() []map[string]any {
 	}
 	return []map[string]any{
 		tool("business_catalog", "List published simulations or select one resource for its recipe. Match steps by action, from state and when fields. Send quantity within min..max only if max is positive. Send every step field as an option or decimal integer string. Legacy workflows use quantity_max and optional fields.", catalog, []string{}),
-		tool("business_list", "Read simulated records, next_actions, recipe where available, receipt budget and workspace_version. Partial steps cannot exceed remaining units. Keep the requested resource for aliases. Follow published routes by resource ID in the same workspace. Shared sessions use the fulfillment workspace tools.", read, []string{"resource"}),
-		tool("business_history", "Read simulated transitions in this workspace for one published resource.", read, []string{"resource"}),
+		tool("business_list", "Read simulated records and current actions. Use one of id, source_id or dispatch_ref for lookup. Follow routes[].resource in this workspace. Pass next_after as after. Reuse recipe_version to omit unchanged recipes. actions uses zero-based step indexes into recipe.steps and per-record limits. Keep the requested alias.", list, []string{"resource"}),
+		tool("business_history", "Read simulated transitions, optionally by id or dispatch_ref. Pass next_after as after.", read, []string{"resource"}),
 		tool("business_change", "Apply a simulated action from business_catalog. Use workspace_version from business_list. Except for create, send id, revision and one of the record's next_actions. Retry with identical request_id and arguments. Refresh after conflicts or replay.", change, []string{"resource", "action", "workspace_version", "request_id"}),
 	}
 }

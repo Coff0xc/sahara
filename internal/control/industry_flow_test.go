@@ -143,7 +143,7 @@ func TestIndustryTransferReceipts(t *testing.T) {
 }
 
 // Stop between a successful admission and its confirmation heartbeat.
-// A fresh node process can only recover that reference from its outbox.
+// A new local outbox rules out recovery from the sensor state directory.
 func TestIndustryCommitRestart(t *testing.T) {
 	f := newControlFixture(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -190,7 +190,7 @@ func TestIndustryCommitRestart(t *testing.T) {
 		return
 	}
 	t.Run("confirm-after-reopen", func(t *testing.T) {
-		rt := openSceneRuntime(t, f, dir, state)
+		rt := openSceneRuntime(t, f, dir, t.TempDir())
 		if err := rt.Synchronize(t.Context()); err != nil {
 			t.Fatal(err)
 		}
