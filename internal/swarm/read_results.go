@@ -82,7 +82,7 @@ type ReadOutcome struct {
 
 func (outcome ReadOutcome) Valid() bool {
 	id, err := uuid.Parse(outcome.EventID)
-	_, known := Lookup(outcome.Service)
+	item, known := Lookup(outcome.Service)
 	if err != nil || id == uuid.Nil || id.String() != outcome.EventID || !known ||
 		outcome.Revision < 1 || (outcome.Method != "GET" && outcome.Method != "HEAD") {
 		return false
@@ -90,6 +90,8 @@ func (outcome ReadOutcome) Valid() bool {
 	switch outcome.State {
 	case "render_failed":
 		switch outcome.Reason {
+		case "invalid_filter":
+			return item.Group == "fulfillment"
 		case "binding_unavailable", "review_unavailable", "revision_mismatch", "invalid_content", "paused", "observation_queued":
 			return true
 		}

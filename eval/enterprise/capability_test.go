@@ -14,7 +14,7 @@ import (
 
 func TestCapabilityInventory(t *testing.T) {
 	c := buildCapabilityCatalog(swarm.Catalog)
-	if !c.Baseline || len(c.Rows) != 1045 || c.Rendered != 6270 || c.GroupCount != 90 || c.VerifiedClients != 0 || len(c.Operations) != 9 {
+	if !c.Baseline || len(c.Rows) != 1057 || c.Rendered != 6342 || c.GroupCount != 91 || c.VerifiedClients != 0 || len(c.Operations) != 9 {
 		t.Fatal(c.Baseline, len(c.Rows), c.Rendered, c.GroupCount, c.Failures)
 	}
 	shared, receipts := 0, 0

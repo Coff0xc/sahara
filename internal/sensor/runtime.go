@@ -66,6 +66,7 @@ type Metrics struct {
 }
 
 type heartbeatInput struct {
+	SwarmSlots    *int                        `json:"swarm_slots,omitempty"`
 	Swarm         *swarm.Report               `json:"swarm,omitempty"`
 	SensorID      string                      `json:"sensor_id"`
 	Pending       int                         `json:"pending"`
@@ -102,6 +103,7 @@ type Runtime struct {
 	Traffic                    traffic.Meter
 	reportTraffic              bool // protected by operation
 	reportPilot                bool // negotiated on the same serialized heartbeat
+	reportSwarmSlots           bool
 	reportPolicyReceipt        bool
 	reportReadBatches          bool // negotiated by the current HTTP heartbeat
 	reportProtocols            bool // registered HTTP role only

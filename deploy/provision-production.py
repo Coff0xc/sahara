@@ -52,11 +52,14 @@ def main():
     parser.add_argument("--release", type=Path, required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--host", required=True)
+    parser.add_argument("--max-nodes", type=int, default=20, help="registration limit for a new hub (1–64)")
     parser.add_argument("--management-cidr", type=ipaddress.IPv4Network, required=True,
                         help="management client IPv4 network for host SSH and admin HTTPS")
     parser.add_argument("--public-bind", type=ipaddress.IPv4Address, required=True, help="local business interface IPv4 for decoy listeners")
     parser.add_argument("--admin-bind", type=ipaddress.IPv4Address, default="127.0.0.1", help="management HTTPS interface, default loopback")
     args = parser.parse_args()
+    if not 1 <= args.max_nodes <= 64:
+        parser.error("--max-nodes must be between 1 and 64")
     if not args.management_cidr.prefixlen or args.management_cidr.is_multicast:
         parser.error("specify the management clients' IPv4 network, not a wildcard")
     connection = os.environ.get("SSH_CONNECTION", "").split()
@@ -97,7 +100,7 @@ def main():
     if not hub.exists():
         run("docker", "run", "--rm", "--network", "none", "--user", "0:0", "-v", f"{private}:/work", args.image, "init", "--output", "/work/hub.env")
         with hub.open("a") as stream:
-            stream.write("\nTRAP_MAX_NODES=4\nTRAP_MAX_EVENTS=500000\nTRAP_SSH_LIFECYCLE_MAX_EVENTS=500000\nTRAP_SSH_LIFECYCLE_MAX_EVENTS_PER_NODE=500000\nTRAP_MINIMUM_DISK_MB=1024\nTRAP_AGENT_ENABLED=false\n")
+            stream.write(f"\nTRAP_MAX_NODES={args.max_nodes}\nTRAP_MAX_EVENTS=500000\nTRAP_SSH_LIFECYCLE_MAX_EVENTS=500000\nTRAP_SSH_LIFECYCLE_MAX_EVENTS_PER_NODE=500000\nTRAP_MINIMUM_DISK_MB=1024\nTRAP_AGENT_ENABLED=false\n")
     ai_env = private / "aidecoy.env"
     if not ai_env.exists():
         save(ai_env, "TRAP_AIDECOY_EVIDENCE_KEY=" + base64.urlsafe_b64encode(secrets.token_bytes(32)).decode() + "\n")

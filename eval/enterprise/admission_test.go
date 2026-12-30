@@ -28,7 +28,7 @@ func TestAdmissionLinkedRecheck(t *testing.T) {
 			t.Fatalf("missing independent evidence exit=%d", code)
 		}
 		var r admissionCheck
-		if json.Unmarshal(out.Bytes(), &r) != nil || r.Authorized || r.VerifiedClients != 0 || r.Resources != 1045 || r.Passed != 12 || len(r.Value.Lines) != 2 || !r.Trial.Purged || r.Decision != "keep_catalog" {
+		if json.Unmarshal(out.Bytes(), &r) != nil || r.Authorized || r.VerifiedClients != 0 || r.Resources != 1057 || r.Passed != 12 || len(r.Value.Lines) != 2 || !r.Trial.Purged || r.Decision != "keep_catalog" {
 			t.Fatal("unsafe admission")
 		}
 		for _, reason := range []string{"independent_template_client_required", "candidate_value_missing", "candidate_signed_cases_missing", "trusted_current_revision_required", "independent_field_review_required"} {

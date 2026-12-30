@@ -64,6 +64,8 @@ func runSetup(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	flags.IntVar(&site.Control, "control-port", 9000, "loopback control port")
 	flags.IntVar(&site.HTTP, "http-port", defaults.HTTPPort, "loopback HTTP port")
 	flags.IntVar(&site.SSH, "ssh-port", defaults.SSHPort, "loopback SSH port")
+	maxNodes := flags.Int("max-nodes", defaults.MaxNodes, "site registration limit (1-64)")
+	swarmSlots := flags.Int("swarm-slots", defaults.SwarmSlots, "read-only routes on the loopback HTTP port (0-64)")
 	var enableMCP, sensorHTTPS bool
 	choice := func(name, description string, target *bool) {
 		set := false
@@ -85,6 +87,10 @@ func runSetup(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	}
 	if flags.NArg() != 0 || (*interactive && *asJSON) {
 		return errors.New("setup accepts only options; use --interactive or --json separately")
+	}
+	defaults.MaxNodes, defaults.SwarmSlots = *maxNodes, *swarmSlots
+	if err := defaults.Validate(); err != nil {
+		return err
 	}
 	if *interactive {
 		if _, err := fmt.Fprintln(stderr, "请选择程序目录外的本机私有位置。若使用含空格的路径，请直接输入完整路径，不要加引号。"); err != nil {
@@ -121,7 +127,7 @@ func runSetup(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 		}
 		return fmt.Errorf("cannot create private site directory, check the parent: %w", err)
 	}
-	if err = site.provision(ctx, root, *requireApproval, enableMCP, sensorHTTPS); err != nil {
+	if err = site.provision(ctx, root, *requireApproval, enableMCP, sensorHTTPS, *maxNodes, *swarmSlots); err != nil {
 		// Only remove the known files of this attempt. Never remove an existing
 		// site, or recursively delete unrelated files placed here by another process.
 		for _, name := range []string{"control.db-wal", "control.db-shm", "control.db-journal", "control.db"} {
@@ -225,7 +231,7 @@ func (s *localSite) prompt(stdin io.Reader, out io.Writer, dir *string, enableMC
 	return nil
 }
 
-func (s localSite) provision(ctx context.Context, root string, requireApproval, enableMCP, sensorHTTPS bool) (result error) {
+func (s localSite) provision(ctx context.Context, root string, requireApproval, enableMCP, sensorHTTPS bool, maxNodes, swarmSlots int) (result error) {
 	for _, role := range localRoles {
 		if err := privatefile.Mkdir(filepath.Join(root, role)); err != nil {
 			return err
@@ -240,6 +246,7 @@ func (s localSite) provision(ctx context.Context, root string, requireApproval, 
 		"TRAP_PRIVACY_KEY=%s\nTRAP_AUDIT_KEY=%s\nTRAP_CONTROL_URL=%s\n"+
 		"TRAP_ALLOW_LEGACY_SENSORS=false\nTRAP_HTTP_PORT=%d\nTRAP_SSH_PORT=%d\n",
 		secrets[0], secrets[1], secrets[2], secrets[3], secrets[4], controlURL, s.HTTP, s.SSH)
+	doc += fmt.Sprintf("TRAP_MAX_NODES=%d\n", maxNodes)
 	if requireApproval {
 		doc += "TRAP_REQUIRE_EVIDENCE_APPROVAL=true\n"
 	}
@@ -283,6 +290,9 @@ func (s localSite) provision(ctx context.Context, root string, requireApproval, 
 				line = name + "=false"
 			}
 			fmt.Fprintln(&data, line)
+		}
+		if role == "sensor" {
+			fmt.Fprintf(&data, "TRAP_SWARM_SLOTS=%d\n", swarmSlots)
 		}
 		if sensorHTTPS && role == "sensor" {
 			rollback, err := provisionSensorHTTPSWithRollback(filepath.Join(root, role))

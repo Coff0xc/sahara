@@ -11,6 +11,7 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/config"
+	"github.com/Coff0xc/sahara/internal/enterprise"
 	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/Coff0xc/sahara/internal/swarm"
 )
@@ -30,6 +31,7 @@ type swarmManager struct {
 	mu       sync.RWMutex
 	current  swarmPlan
 	previous *swarmPlan
+	budgets  map[string]swarmBudget
 	reports  map[string]swarmObservation
 	trial    *swarmTrial
 }
@@ -37,7 +39,7 @@ type swarmManager struct {
 var errSwarmConflict = store.ErrReleaseConflict
 
 func validCards(cards []swarmCard) bool {
-	if cards == nil || len(cards) > 20 {
+	if cards == nil || len(cards) > enterprise.PlanNodeLimit {
 		return false
 	}
 	seen := map[string]bool{}
@@ -130,6 +132,7 @@ func (s *Server) swarmStatus(w http.ResponseWriter, r *http.Request) {
 	m.mu.RLock()
 	current, previous, trial := m.current, m.previous, m.trial
 	reports := make(map[string]swarmObservation)
+	limits := m.limits(nodes, now)
 	for _, n := range nodes {
 		if a, ok := m.reports[n.ID]; ok && a.Generation == n.RegistrationVersion && n.Registration == "active" && a.Revision == current.Revision {
 			reports[n.ID] = a
@@ -137,9 +140,10 @@ func (s *Server) swarmStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	m.mu.RUnlock()
 	status := map[string]any{"plan": current, "previous": previous, "nodes": nodes, "reports": reports, "now": now.Unix(), "max_services": swarm.MaxServices, "max_nodes": s.Config.MaxNodes}
+	status["service_limits"] = limits
 	status["trial"] = trial
 	if trial != nil {
-		status["rollback"] = trial.rollback(nodes)
+		status["rollback"] = trial.rollback(nodes, limits)
 	} else {
 		status["rollback"] = nil
 	}
@@ -153,7 +157,7 @@ func (s *Server) swarmStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) publishSwarm(w http.ResponseWriter, r *http.Request) {
 	var request swarmChange
-	if !api.DecodeJSON(w, r, &request, 32768) {
+	if !api.DecodeJSON(w, r, &request, 256<<10) {
 		return
 	}
 	if request.Action == "preflight" {
@@ -193,7 +197,7 @@ func (s *Server) commitSwarm(ctx context.Context, change swarmChange) error {
 	m := &s.swarm
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.current.Revision != expected {
+	if m.current.Revision != expected || !validCards(cards) || !m.fits(cards, s.Config.MaxNodes, time.Now()) {
 		return errSwarmConflict
 	}
 	var trial *swarmTrial
@@ -213,7 +217,7 @@ func (s *Server) commitSwarm(ctx context.Context, change swarmChange) error {
 				return errSwarmConflict
 			}
 		case "rollback":
-			if !sameSwarm(cards, m.trial.rollback(nodes)) {
+			if !sameSwarm(cards, m.trial.rollback(nodes, m.limits(nodes, time.Now()))) {
 				return errSwarmConflict
 			}
 		default:
@@ -225,7 +229,7 @@ func (s *Server) commitSwarm(ctx context.Context, change swarmChange) error {
 			trial.Review = change.Placement.Review.ID
 		}
 		cards = trial.firstBatch()
-		if !validCards(cards) || sameSwarm(cards, m.current.Cards) {
+		if !validCards(cards) || !m.fits(cards, s.Config.MaxNodes, time.Now()) || sameSwarm(cards, m.current.Cards) {
 			return errSwarmConflict
 		}
 	} else if change.Action != "" {
@@ -266,11 +270,36 @@ func (s *Server) commitSwarm(ctx context.Context, change swarmChange) error {
 }
 
 func (m *swarmManager) exchange(id string, generation int, receipt *swarm.Report) swarm.Program {
+	return m.exchangeCapacity(id, generation, receipt, nil)
+}
+
+func (m *swarmManager) exchangeCapacity(id string, generation int, receipt *swarm.Report, slots *int) swarm.Program {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := swarm.Program{ReadResultsVersion: 2, CheckVersion: 1, Revision: m.current.Revision, Generation: generation, Services: []string{}}
+	now := time.Now()
+	if prior, ok := m.budgets[id]; ok && prior.generation > generation {
+		return p
+	}
+	if m.budgets == nil {
+		m.budgets = make(map[string]swarmBudget)
+	}
+	limit := swarm.LegacyServices
+	if slots != nil {
+		limit = *slots
+	} else if prior := m.budgets[id]; prior.generation == generation {
+		// A missed extension must never turn a disabled node back on.
+		limit = min(prior.slots, limit)
+	}
+	m.budgets[id] = swarmBudget{generation, limit, now}
 	for _, c := range m.current.Cards {
 		if c.Node == id && c.Generation == generation {
+			if len(c.Services) > limit {
+				// Withdraw the entire program on shrink. An empty receipt
+				// cannot stand in for a successful check of the desired plan.
+				delete(m.reports, id)
+				return p
+			}
 			p.Services = c.Services
 			p.RequirePurchase = c.RequirePurchase
 			p.RequireArtifact = c.RequireArtifact

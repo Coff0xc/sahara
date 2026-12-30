@@ -266,7 +266,21 @@ func (v *Runtime) serveSwarm(w http.ResponseWriter, r *http.Request, clean, peer
 		api.Error(w, 503, "unavailable")
 		return true
 	} else {
-		body = swarm.Render(item, lang)
+		var err error
+		body, err = swarm.RenderQuery(item, lang, r.URL.RawQuery)
+		if err != nil {
+			status, code := http.StatusUnprocessableEntity, "invalid_filter"
+			if err == swarm.ErrUnknownRevision {
+				status, code = http.StatusConflict, "revision_mismatch"
+			}
+			result.Reason = code
+			if r.Method == http.MethodHead {
+				w.WriteHeader(status)
+			} else {
+				api.Error(w, status, code)
+			}
+			return true
+		}
 	}
 	if body == "null" || !json.Valid([]byte(body)) {
 		result.Reason = "invalid_content"

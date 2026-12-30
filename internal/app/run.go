@@ -260,7 +260,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara pilot keygen|plan|witness|sample|verify [options] (see pilot --help)\n"+
 		"  sahara status --site DIR [--json]\n"+
 		"  "+supportUsage+"\n"+
-		"  sahara setup [--site NEW_DIR] [--node-id ID] [--control-port N] [--http-port N] [--ssh-port N] [--enable-mcp] [--sensor-https] [--require-evidence-approval] [--interactive | --json]\n"+
+		"  sahara setup [--site NEW_DIR] [--node-id ID] [--control-port N] [--http-port N] [--ssh-port N] [--max-nodes N] [--swarm-slots N] [--enable-mcp] [--sensor-https] [--require-evidence-approval] [--interactive | --json]\n"+
 		"  sahara doctor [--site DIR] [--json]\n"+
 		"  sahara storage report "+storageScopeUsage+"\n"+
 		"  sahara capacity-plan --offline DURATION --disk-mib M --sensor RATE,BURST,CONTROL,QUEUE [--json]  (see capacity-plan --help)\n"+
@@ -684,6 +684,9 @@ func openHTTPSensorWithScenario(ctx context.Context, cfg config.Config, componen
 }
 
 func serveSensor(ctx context.Context, cfg config.Config, address string) error {
+	if err := validateSwarmListener(cfg, address); err != nil {
+		return err
+	}
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return err

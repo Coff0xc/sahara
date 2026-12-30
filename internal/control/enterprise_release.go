@@ -96,7 +96,7 @@ func (s *Server) placementRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var c placementAction
-	if !api.DecodeJSON(w, r, &c, api.MaxAPIBody) {
+	if !api.DecodeJSON(w, r, &c, 1<<20) {
 		return
 	}
 	if c.Action == "preview" && c.Request != nil && !c.Confirm && c.Review == "" && c.Digest == "" {
@@ -199,7 +199,9 @@ func (s *Server) placementRelease(w http.ResponseWriter, r *http.Request) {
 				s.storageError(w, err)
 				return
 			}
-			change.Cards = trial.rollback(nodes)
+			m.mu.RLock()
+			change.Cards = trial.rollback(nodes, m.limits(nodes, time.Now()))
+			m.mu.RUnlock()
 		} else {
 			change.Cards = trial.Desired
 		}

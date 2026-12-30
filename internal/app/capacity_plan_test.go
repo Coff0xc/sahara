@@ -123,7 +123,7 @@ func TestCapacityPlanDecisions(t *testing.T) {
 		{"--sensor 0,8,1,1 --spool-limit 10", "adjust", "quota_warning"},
 		{"--sensor 0,11,1,1 --spool-limit 10", "adjust", "quota_shortfall"},
 		{"--sensor 0,100001,1,1", "blocked", "above_supported_max"},
-		{"--sensor 0,1,1,1 --nodes 21", "blocked", "above_supported_max"},
+		{"--sensor 0,1,1,1 --nodes 65", "blocked", "above_supported_max"},
 		{"--sensor 100000,0,1,1", "blocked", "above_supported_max"},
 		{"--sensor 0,1,1,1 --control-min-free-mib 1024", "blocked", "volume_shortfall"},
 		{"--sensor 0,1,1,? --replicas 1 --replica-disk-mib 0", "blocked", "volume_shortfall"},
@@ -174,7 +174,7 @@ func TestCapacityPlanLimits(t *testing.T) {
 		t.Fatal("conflicting shared limit suggestions")
 	}
 	checkCapacityPlan(t, "adjust", base+"--sensor 0,1,4294967297,1 --backups 1")
-	checkCapacityPlan(t, "within_model", base+"--nodes 20 --sensor 1,0,1,1 --retention-days 365 --max-nodes 20 --max-events 10000000 --spool-limit 100000 --backups 1000 --ssh-max-events 10000000 --ssh-per-node 10000000")
+	checkCapacityPlan(t, "within_model", base+"--nodes 64 --sensor 1,0,1,1 --retention-days 365 --max-nodes 64 --max-events 10000000 --spool-limit 100000 --backups 1000 --ssh-max-events 10000000 --ssh-per-node 10000000")
 }
 
 func TestCapacityPlanInvalidInputs(t *testing.T) {
@@ -188,7 +188,7 @@ func TestCapacityPlanInvalidInputs(t *testing.T) {
 			t.Fatal("bad input", line)
 		}
 	}
-	for _, extra := range []string{"--layout other", "--nodes 0", "--replicas 2", "--replica-disk-mib 5", "--backups 1001", "--backup-disk-mib 5", "--node-disk-mib 5", "--layout fleet --spool-limit 10", "--layout fleet --node-min-free-mib 64", "--min-free-mib 1099511627777", "--node-min-free-mib 2147483648", "--archive-required=false", "--cleanup-lag 1s", "--drain-in 0s", "--max-events 99", "--max-events 10000001", "--max-nodes 21", "--ssh-max-events 3 --ssh-per-node 4", "--ssh-per-node 2", "--spool-limit 9", "--spool-limit 100001", "--retention-days 366", "--retention-days 0"} {
+	for _, extra := range []string{"--layout other", "--nodes 0", "--replicas 2", "--replica-disk-mib 5", "--backups 1001", "--backup-disk-mib 5", "--node-disk-mib 5", "--layout fleet --spool-limit 10", "--layout fleet --node-min-free-mib 64", "--min-free-mib 1099511627777", "--node-min-free-mib 2147483648", "--archive-required=false", "--cleanup-lag 1s", "--drain-in 0s", "--max-events 99", "--max-events 10000001", "--max-nodes 65", "--ssh-max-events 3 --ssh-per-node 4", "--ssh-per-node 2", "--spool-limit 9", "--spool-limit 100001", "--retention-days 366", "--retention-days 0"} {
 		if err := runCapacityPlan(strings.Fields("--sensor 1,0,1,1 --offline 1m "+extra), io.Discard); err == nil || errors.Is(err, errCapacityUnmet) {
 			t.Fatal("not rejected", extra)
 		}

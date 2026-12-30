@@ -390,6 +390,7 @@ func init() {
 	industries = append(industries, manufacturingIndustries...)
 	industries = append(industries, operationsIndustries...)
 	industries = append(industries, enterpriseIndustries...)
+	industries = append(industries, fulfillmentIndustry())
 	sectors := make(map[string]resourceNames)
 	for name, labels := range baseNames {
 		sectors[name] = labels
@@ -435,11 +436,9 @@ func localizedSnapshots(item Service, names resourceNames) [6]string {
 		panic("invalid built-in service " + item.ID)
 	}
 	var result [6]string
-	for i, lang := range languages {
+	for i := range languages {
 		for _, record := range records {
-			record["snapshot"] = map[string]string{
-				"language": lang, "sector": names[i], "access": accessText[i], "as_of": "2026-06-30T08:00:00Z",
-			}
+			record["snapshot"] = snapshotMetadata(names, i)
 		}
 		var payload any = records
 		if !list {
@@ -454,6 +453,12 @@ func localizedSnapshots(item Service, names resourceNames) [6]string {
 	return result
 }
 
+func snapshotMetadata(names resourceNames, i int) map[string]string {
+	return map[string]string{
+		"language": languages[i], "sector": names[i], "access": accessText[i], "as_of": "2026-06-30T08:00:00Z",
+	}
+}
+
 // Render selects a precomputed response by catalog ID. Unknown language
 // tags fall back to English. Arbitrary request content is never reflected.
 func Render(item Service, lang string) string {
@@ -461,11 +466,15 @@ func Render(item Service, lang string) string {
 	if !ok {
 		return "null"
 	}
+	return out[languageIndex(lang)]
+}
+
+func languageIndex(lang string) int {
 	short, _, _ := strings.Cut(strings.TrimSpace(lang), "-")
 	for i, code := range languages {
 		if strings.EqualFold(short, code) {
-			return out[i]
+			return i
 		}
 	}
-	return out[1]
+	return 1
 }

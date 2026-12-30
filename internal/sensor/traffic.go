@@ -25,6 +25,9 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 	httpRole := eligible && input.SensorID == node+"-http" && input.SensorID == v.Config.SensorID
 	if httpRole {
 		input.Swarm = v.swarmSnapshot()
+		if v.reportSwarmSlots {
+			input.SwarmSlots = &v.Config.SwarmSlots
+		}
 	}
 	input.Protocols = nil
 	input.PolicyReceipt = nil
@@ -80,6 +83,11 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 		}
 		response, err := v.controlRequest(ctx, http.MethodPost, "/internal/v1/heartbeat", heartbeat)
 		var status *controlclient.StatusError
+		if input.SwarmSlots != nil && errors.As(err, &status) && (status.Status == 422 || status.Status == 413) {
+			input.SwarmSlots = nil
+			v.reportSwarmSlots = false
+			continue
+		}
 		if input.Swarm != nil && errors.As(err, &status) && (status.Status == 422 || status.Status == 413) {
 			if input.Swarm.ReadResults != nil {
 				input.Swarm.ReadResults = nil
@@ -125,6 +133,12 @@ func (v *Runtime) sendHeartbeat(ctx context.Context, input heartbeatInput) error
 			Pilot      int                `json:"pilot_counters_version"`
 		}
 		accepted := eligible && json.Unmarshal(response, &ack) == nil && ack.Status == "ok"
+		v.reportSwarmSlots = httpRole && accepted && heartbeatCapability(response, "swarm_slots_version")
+		if ack.Swarm != nil && (len(ack.Swarm.Services) > v.Config.SwarmSlots ||
+			len(ack.Swarm.Services) > swarm.LegacyServices && input.SwarmSlots == nil) {
+			// Never apply a partial or unnegotiated assignment. Clear stale routes.
+			ack.Swarm = nil
+		}
 		v.reportReadBatches = httpRole && accepted && ack.Swarm != nil && ack.Swarm.ReadResultsVersion == 2
 		if httpRole && accepted {
 			now := time.Now

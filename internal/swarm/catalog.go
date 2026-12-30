@@ -7,7 +7,10 @@ import (
 	"slices"
 )
 
-const MaxServices = 24
+const (
+	LegacyServices = 24 // No explicit budget in the v1 heartbeat.
+	MaxServices    = 64
+)
 
 type Service struct {
 	ID    string `json:"id"`

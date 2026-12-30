@@ -78,6 +78,12 @@
 #scenario-projections details { overflow-wrap:anywhere; }
 .sw-dialog .sw-form { display:grid; gap:14px; }
 .sw-dialog .sw-form label { display:grid; gap:5px; min-width:0; }
+.sw-batch-targets { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr)); gap:8px; max-height:22vh; overflow:auto; }
+.sw-dialog .sw-batch-targets label { display:flex; align-items:center; gap:6px; overflow-wrap:anywhere; }
+.sw-batch-targets label:has(:disabled) { color:var(--muted); }
+.sw-dialog .sw-form #sw-batch-preview { margin:0; max-height:28vh; }
+#sw-batch-progress { overflow-wrap:anywhere; }
+#sw-batch-progress span { flex:1 1 180px; }
 .sw-form :is(input,select),.sw-form>* { min-width:0; max-width:100%; }
 .sw-dialog .sw-diff { overflow-wrap:anywhere; }
 .sw-dialog .sw-diff pre { white-space:pre-wrap; overflow-wrap:anywhere; }

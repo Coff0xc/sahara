@@ -13,9 +13,8 @@ import (
 
 const PlanFormat = "sahara-placement-v1"
 
-// The station currently registers up to 20 nodes. config imports enterprise,
-// so its corresponding limit is exercised by a parity test outside the package.
-const PlanNodeLimit = 20
+// Shared ceiling for site registration, placement and release snapshots.
+const PlanNodeLimit = 64
 
 var ErrPlanInput = errors.New("invalid enterprise placement input")
 
@@ -47,6 +46,8 @@ type LocalResources struct {
 	CPUs         int
 	FreeMiB      int64
 	DiskFloorMiB int64
+	// Optional trusted, generation-matched HTTP budgets from the control plane.
+	ServiceLimits map[string]int
 }
 
 type PlanRequest struct {

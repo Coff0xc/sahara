@@ -1,0 +1,41 @@
+"use strict";
+
+// Offline planner checks only. No controller, network, or deployment.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const source = fs.readFileSync(path.join(__dirname, "../internal/control/web/swarm-planner.js"), "utf8");
+const planner = vm.runInNewContext(source + "\nswarmPlanner;");
+const nodes = Array.from({length:64}, (_,i)=>({id:"node-"+i,registration_version:i+1}));
+const ids = Array.from({length:64}, (_,i)=>"item-"+i);
+const full = planner.expand([],nodes,ids,64,64,4096,8);
+assert.equal(full.batches.length,8);
+assert.equal(full.added,4096);
+assert.equal(full.missing,0);
+full.batches.forEach(({cards,delta},i)=>{
+  assert.equal(cards.length,(i+1)*8);
+  assert.equal(delta.length,8);
+  for(const card of cards)assert.equal(new Set(card.services).size,64);
+});
+const before = [{node:"node-1",generation:2,services:["erp"],language:"fr",require_purchase:true,x:30,y:200}];
+const selected = nodes.slice(0,4);
+const cap = id=>({"node-0":0,"node-1":2,"node-2":64}[id]??24);
+const mixed = planner.expand(before,selected,["erp",...ids],cap,2,30,1);
+assert.equal(mixed.added,30);
+assert.equal(mixed.free,89);
+assert.equal(mixed.missing,99);
+const final = mixed.batches.at(-1).cards;
+assert.equal(final.length,3);
+assert.equal(final[0].language,"fr");
+assert.equal(final[0].require_purchase,true);
+assert.equal(final[0].services[0],"erp");
+assert.equal(before[0].services.length,1);
+for(const card of final)assert.ok(card.services.length<=cap(card.node));
+assert.equal(planner.expand([{...before[0],generation:1}],selected,ids,cap,1,10,1),null);
+assert.equal(planner.expand([],selected,ids,cap,1,10,0),null);
+const catalog=ids.map(id=>({id,group:"cloud",zh:id,en:id}));
+const plan=planner.plan("cloud",catalog,selected.slice(1),3,64,{},[],false,Infinity,cap);
+assert.equal(plan.cards.flatMap(c=>c.services).length,64);
+for(const card of plan.cards)assert.ok(card.services.length<=cap(card.node));
+console.log("PASS: bounded incremental batches, mixed limits, generation checks and planner capacity");

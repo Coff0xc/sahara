@@ -56,10 +56,10 @@ func (t swarmTrial) firstBatch() []swarmCard {
 	return append(result, t.Desired[i])
 }
 
-func (t swarmTrial) rollback(nodes []topologyNode) []swarmCard {
+func (t swarmTrial) rollback(nodes []topologyNode, limits map[string]int) []swarmCard {
 	result := []swarmCard{}
 	for _, card := range t.Before {
-		if slices.ContainsFunc(nodes, func(n topologyNode) bool {
+		if len(card.Services) <= limits[card.Node] && slices.ContainsFunc(nodes, func(n topologyNode) bool {
 			return n.ID == card.Node && n.RegistrationVersion == card.Generation && n.Registration == "active"
 		}) {
 			result = append(result, card)
@@ -173,6 +173,13 @@ func (s *Server) swarmHistory(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) saveSwarmDraft(w http.ResponseWriter, r *http.Request, c swarmChange) {
 	ctx := r.Context()
+	s.swarm.mu.RLock()
+	fits := s.swarm.fits(c.Cards, s.Config.MaxNodes, time.Now())
+	s.swarm.mu.RUnlock()
+	if !fits {
+		api.Error(w, 409, "swarm_conflict")
+		return
+	}
 	owner := swarmOwner(ctx)
 	err := s.managementStore().SaveReleaseDraft(ctx, owner, c.Expected, c.Draft, c.Cards)
 	if errors.Is(err, errSwarmConflict) {

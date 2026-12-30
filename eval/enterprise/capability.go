@@ -123,8 +123,8 @@ func buildCapabilityCatalog(services []swarm.Service) capabilityCatalog {
 	slices.Sort(c.Failures)
 	c.GroupCount, c.ResourceCount = len(groups), len(services)
 	extended := swarm.GroupNames()
-	c.Baseline = len(services) == 1045 && len(groups) == 90 && len(extended) == 85 && dynamic == 5 && receipts == 1 &&
-		len(c.Failures) == 0 && c.Rendered == 1045*6 && len(c.Operations) == 9
+	c.Baseline = len(services) == 1057 && len(groups) == 91 && len(extended) == 86 && dynamic == 5 && receipts == 1 &&
+		len(c.Failures) == 0 && c.Rendered == 1057*6 && len(c.Operations) == 9
 	for id := range extended {
 		if groups[id] != 12 {
 			c.Baseline = false

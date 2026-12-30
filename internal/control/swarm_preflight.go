@@ -3,6 +3,7 @@ package control
 import (
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/store"
@@ -37,11 +38,12 @@ func (s *Server) swarmPreflight(w http.ResponseWriter, r *http.Request, request 
 	}
 	m.mu.RLock()
 	changed := m.current.Revision != plan.Revision
+	fits := m.fits(plan.Cards, s.Config.MaxNodes, time.Now())
 	m.mu.RUnlock()
 	if changed {
 		api.Error(w, 409, "swarm_conflict")
 		return
 	}
-	ok := !slices.ContainsFunc(checks, func(check store.ReleaseBindingCheck) bool { return check.Reason != "ok" })
-	api.JSON(w, 200, map[string]any{"revision": plan.Revision, "ok": ok, "checks": checks})
+	ok := fits && !slices.ContainsFunc(checks, func(check store.ReleaseBindingCheck) bool { return check.Reason != "ok" })
+	api.JSON(w, 200, map[string]any{"revision": plan.Revision, "ok": ok, "capacity_ok": fits, "checks": checks})
 }

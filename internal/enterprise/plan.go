@@ -113,7 +113,7 @@ func (c *placementDraft) gap(zone, code string) {
 	}
 }
 
-func (c *placementDraft) index(d Directory, profile SiteProfile) error {
+func (c *placementDraft) index(d Directory, profile SiteProfile, limits map[string]int) error {
 	for _, n := range d.Nodes {
 		if c.hosts[n.Node] != nil || !planNodeID.MatchString(n.Node) || n.Generation < 1 ||
 			(n.Zone != "" && !validID(n.Zone)) || len(n.Instances) > swarm.MaxServices ||
@@ -152,7 +152,13 @@ func (c *placementDraft) index(d Directory, profile SiteProfile) error {
 		case !slices.ContainsFunc(x.Services, func(id string) bool { return slices.Contains(x.Capabilities, id) }):
 			c.gap(x.Zone, "capability_missing")
 		default:
-			h.position = x
+			// Keep the approved request immutable. A disabled node
+			// can still release its existing assignments.
+			position := *x
+			if limits != nil {
+				position.Slots = min(position.Slots, max(0, limits[x.Node]))
+			}
+			h.position = &position
 		}
 	}
 	return nil
@@ -341,7 +347,7 @@ func CompilePlan(p PlanRequest, d Directory, local LocalResources, now time.Time
 		hosts: map[string]*planHost{}, current: map[string]PlanDelta{}, assigned: map[string]*planHost{}, claimed: map[string]bool{}, zones: map[string]*ZoneCheck{},
 		preview: PlanPreview{Format: "sahara-plan-preview-v1", Source: p.Source, Blockers: p.Profile.check(local, now), Zones: []ZoneCheck{}, Changes: []PlanDelta{}},
 	}
-	if err = c.index(d, p.Profile); err != nil {
+	if err = c.index(d, p.Profile, local.ServiceLimits); err != nil {
 		return PlanPreview{}, err
 	}
 	for _, id := range p.Withdraw {

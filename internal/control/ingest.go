@@ -27,6 +27,7 @@ import (
 )
 
 type heartbeatInput struct {
+	SwarmSlots    *int                        `json:"swarm_slots,omitempty"`
 	Swarm         *swarm.Report               `json:"swarm,omitempty"`
 	SensorID      string                      `json:"sensor_id"`
 	Pending       int                         `json:"pending"`
@@ -292,6 +293,10 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}
+	if input.SwarmSlots != nil && (!registered || role != "http" || *input.SwarmSlots < 0 || *input.SwarmSlots > swarm.MaxServices) {
+		api.Error(writer, http.StatusUnprocessableEntity, "invalid_swarm_capacity")
+		return
+	}
 	if input.Swarm != nil && (!registered || role != "http" || !input.Swarm.Valid()) {
 		api.Error(writer, http.StatusUnprocessableEntity, "invalid_swarm_report")
 		return
@@ -344,7 +349,8 @@ func (value *Server) heartbeat(writer http.ResponseWriter, request *http.Request
 			}
 			ack["protocol_health_version"] = 1
 			ack["local_models_version"] = 1
-			ack["swarm"] = value.swarm.exchange(identity.ID, identity.Version, input.Swarm)
+			ack["swarm_slots_version"] = 1
+			ack["swarm"] = value.swarm.exchangeCapacity(identity.ID, identity.Version, input.Swarm, input.SwarmSlots)
 		}
 		if value.Config.PilotCounters {
 			ack["pilot_counters_version"] = 1

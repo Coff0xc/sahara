@@ -46,7 +46,8 @@ Config.RequireSecrets 还会按角色要求 control 具备互不相同的 sensor
 
 | 变量 | 默认 | 格式/范围 | 使用范围和说明 |
 |---|---|---|---|
-| TRAP_MAX_NODES | 20 | 整数 1–20 | 中心登记节点上限。 |
+| TRAP_MAX_NODES | 20 | 整数 1–64 | 中心登记节点上限。 |
+| TRAP_SWARM_SLOTS | 24 | 整数 0–64 | 在探针私有环境设置逻辑服务槽位。0 禁用，超过 24 要求探针监听数字回环地址，且端口与 TRAP_HTTP_PORT 一致。旧节点最多 24 个。 |
 | TRAP_CONTROL_URL | http://127.0.0.1:9000 | 绝对 HTTP(S) URL，不含 userinfo、query、fragment；远端默认须 HTTPS | 节点访问中心地址。 |
 | TRAP_CONTROL_CA | 空 | CA 文件路径 | 节点 HTTP 客户端附加信任的 CA；空值使用系统信任库。 |
 | TRAP_CONTROL_ALLOW_HTTP | false | bool | 显式允许远端明文控制连接。只适用于受隔离网络；loopback 可用 HTTP。 |

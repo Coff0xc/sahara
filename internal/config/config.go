@@ -58,6 +58,7 @@ type Config struct {
 	// Removing the option must not silently unlock a previously enforced center.
 	RequireOperatorOIDCSet bool
 	MaxNodes               int
+	SwarmSlots             int
 	ControlURL             string
 	ControlCA              string
 	// ControlPinnedCA is set only by the authenticated fleet device loader.
@@ -151,6 +152,7 @@ func Defaults() Config {
 		SensorID:                     "edge-01",
 		AllowLegacy:                  false,
 		MaxNodes:                     20,
+		SwarmSlots:                   24,
 		ControlURL:                   "http://127.0.0.1:9000",
 		TrialPort:                    9085,
 		RetentionDays:                7,
@@ -307,7 +309,8 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		}
 	}
 	ints := map[string]*int{
-		"TRAP_MAX_NODES": &value.MaxNodes, "TRAP_RETENTION_DAYS": &value.RetentionDays,
+		"TRAP_SWARM_SLOTS": &value.SwarmSlots,
+		"TRAP_MAX_NODES":   &value.MaxNodes, "TRAP_RETENTION_DAYS": &value.RetentionDays,
 		"TRAP_INGRESS_ADMISSION_SLO_BPS": &value.IngressAdmissionSLOBPS,
 		"TRAP_INGRESS_HANDLER_SLO_BPS":   &value.IngressHandlerSLOBPS,
 		"TRAP_EVIDENCE_ADMISSION_DAYS":   &value.EvidenceAdmissionDays,
@@ -410,8 +413,11 @@ func (value Config) Validate() error {
 	if value.ApproverToken != "" && (len(value.ApproverToken) < 32 || value.ApproverToken == value.AdminToken || value.ApproverToken == value.SensorToken) {
 		return errors.New("approver token must be distinct and at least 32 characters")
 	}
-	if value.MaxNodes < 1 || value.MaxNodes > 20 {
-		return errors.New("TRAP_MAX_NODES must be between 1 and 20")
+	if value.MaxNodes < 1 || value.MaxNodes > enterprise.PlanNodeLimit {
+		return fmt.Errorf("TRAP_MAX_NODES must be between 1 and %d", enterprise.PlanNodeLimit)
+	}
+	if value.SwarmSlots < 0 || value.SwarmSlots > 64 {
+		return errors.New("TRAP_SWARM_SLOTS must be between 0 and 64")
 	}
 	if value.SSHLifecycleMaxEvents < 3 || value.SSHLifecycleMaxEvents > 10000000 ||
 		value.SSHLifecycleMaxEventsPerNode < 3 || value.SSHLifecycleMaxEventsPerNode > value.SSHLifecycleMaxEvents {

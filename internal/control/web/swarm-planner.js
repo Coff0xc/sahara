@@ -113,7 +113,7 @@ const swarmPlanner = (() => {
     [/集群资源|节点容量|allocatable|cluster capacity/i,["k8s-nodes","kubeops-allocatable"]],
     [/算力分配|设备布局|gpu allocation|gpu layout/i,["compute-gpu-nodes","accelerator-layout"]]
   ];
-  function plan(prompt,catalog,targets,count,budget,groupNames={},previous=[],minimal=false,maxChanges=Infinity) {
+  function plan(prompt,catalog,targets,count,budget,groupNames={},previous=[],minimal=false,maxChanges=Infinity,capacity=24) {
     // Capacity words (e.g. “3 nodes”) do not identify a sector or service.
     const input=prompt.toLowerCase().replace(/(?:节点|台设备|探针|服务总数|\b(?:nodes?|sensors?|devices?|services?|resources?|profiles?)\b)/g," ");
     const query=words(input);
@@ -151,7 +151,8 @@ const swarmPlanner = (() => {
     goals.sort((a,b)=>(a.length-kept(a))-(b.length-kept(b))||a.length-b.length);
     const reasons=new Map(),required=new Set(goals.flat());
     const ranked=catalog.slice().sort((a,b)=>((scores.get(b.id)||0)+Number(existing.has(b.id))*.4)-((scores.get(a.id)||0)+Number(existing.has(a.id))*.4));
-    const size=Math.min(budget,24*count);
+    const limits=Array.from({length:count},(_,i)=>typeof capacity==="function"?capacity(targets[i]?.id):capacity);
+    const size=Math.min(budget,limits.reduce((sum,n)=>sum+n,0));
     const selected=new Set();
     for(const chain of goals){
       for(const [i,id] of chain.entries())if(selected.size<size){
@@ -190,7 +191,7 @@ const swarmPlanner = (() => {
         if(needEmpty&&card.services.length)return;
         const c=card.services.length-(groups[i].has(svc.group) ? .8 : 0)-
           (original.get(card.node)?.includes(svc.id)?(constrained?50:4):0)-(card.services.includes(reasons.get(svc.id)?.after)?8:0);
-        if(c<cost&&card.services.length<24){cost=c;best=i;}
+        if(c<cost&&card.services.length<limits[i]){cost=c;best=i;}
       });
       cards[best].services.push(svc.id);
       groups[best].add(svc.group);
@@ -208,5 +209,54 @@ const swarmPlanner = (() => {
     const removed=previous.reduce((n,c)=>n+c.services.length,0)-retained;
     return {cards,topic,reasons,done,missed,minimum,changes,goals:goals.length,retained,removed};
   }
-  return {plan};
+  // Entries are read-only HTTP services, not new listeners. Each replica
+  // needs a distinct registered node. Never evict a service to make room.
+  function expand(previous,targets,ids,capacity,copies,budget,batchSize) {
+    if (![copies,budget,batchSize].every(n=>Number.isSafeInteger(n)&&n>0) ||
+        copies>targets.length || new Set(targets.map(n=>n.id)).size!==targets.length) return null;
+    const before=new Map(previous.map(c=>[c.node,c]));
+    const work=targets.map(n=>{
+      const original=before.get(n.id);
+      const limit=typeof capacity==="function"?capacity(n.id):capacity;
+      return {node:n.id,generation:n.registration_version,original,limit,added:[],used:new Set(original?.services)};
+    });
+    if(work.some(c=>!Number.isSafeInteger(c.limit)||c.used.size>c.limit || c.original&&c.original.generation!==c.generation))return null;
+    const free=work.reduce((sum,c)=>sum+c.limit-c.used.size,0);
+    const wanted=[...new Set(ids)];
+    let added=0,missing=0;
+    // Maximise distinct coverage before adding another copy of a service.
+    for(let round=1;round<=copies;round++){
+      for(const id of wanted){
+        const have=work.filter(c=>c.used.has(id)).length;
+        if(have>=round)continue;
+        if(added<budget){
+          const available=work.filter(c=>c.used.size<c.limit&&!c.used.has(id));
+          available.sort((a,b)=>a.used.size-b.used.size||a.added.length-b.added.length);
+          if(available.length){
+            available[0].used.add(id);
+            available[0].added.push(id);
+            added++;
+            continue;
+          }
+        }
+        missing++;
+      }
+    }
+    const changes=work.filter(c=>c.added.length);
+    const batches=[];
+    let current=previous;
+    for(let i=0;i<changes.length;i+=batchSize){
+      const delta=changes.slice(i,i+batchSize);
+      current=current.slice();
+      for(const entry of delta){
+        const card=entry.original||{node:entry.node,generation:entry.generation,language:"auto"};
+        const next={...card,services:[...entry.used]};
+        if(entry.original) current[current.indexOf(entry.original)]=next;
+        else current.push(next);
+      }
+      batches.push({cards:current,delta:delta.map(({node,generation,added})=>({node,generation,added}))});
+    }
+    return {batches,free,added,missing,changed:changes.length};
+  }
+  return {plan,expand};
 })();

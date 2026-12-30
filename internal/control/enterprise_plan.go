@@ -33,7 +33,7 @@ func (s *Server) enterprisePlanPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req enterprise.PlanRequest
-	if !api.DecodeJSON(w, r, &req, api.MaxAPIBody) {
+	if !api.DecodeJSON(w, r, &req, 1<<20) {
 		return
 	}
 	if _, p, ok := s.compileEnterprisePlan(w, r, req); ok {
@@ -92,9 +92,17 @@ func (s *Server) compileEnterprisePlan(w http.ResponseWriter, r *http.Request, r
 	if err != nil {
 		available = 0
 	}
+	now := time.Now().UTC()
+	limits := make(map[string]int, len(view.Nodes))
+	s.swarm.mu.RLock()
+	for _, n := range view.Nodes {
+		limits[n.Node] = s.swarm.serviceLimit(n.Node, n.Generation, now)
+	}
+	s.swarm.mu.RUnlock()
 	preview, err := enterprise.CompilePlan(req, view.Directory, enterprise.LocalResources{
-		CPUs: runtime.NumCPU(), FreeMiB: available >> 20, DiskFloorMiB: int64(s.Config.MinimumDiskMB),
-	}, time.Now().UTC())
+		ServiceLimits: limits,
+		CPUs:          runtime.NumCPU(), FreeMiB: available >> 20, DiskFloorMiB: int64(s.Config.MinimumDiskMB),
+	}, now)
 	switch {
 	case errors.Is(err, enterprise.ErrRevision):
 		api.Error(w, 409, "plan_conflict")

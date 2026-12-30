@@ -14,6 +14,7 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/enterprise"
+	"github.com/Coff0xc/sahara/internal/swarm"
 )
 
 type planInput = enterprise.PlanReplay
@@ -33,7 +34,13 @@ func planFixture(t testing.TB) (planInput, time.Time, enterprise.LocalResources)
 
 func TestPlanDeterminismAndIsolation(t *testing.T) {
 	f, now, local := planFixture(t)
-	if enterprise.PlanNodeLimit != config.Defaults().MaxNodes {
+	cfg := config.Defaults()
+	cfg.MaxNodes = enterprise.PlanNodeLimit
+	if cfg.Validate() != nil {
+		t.Fatal("registration ceiling unavailable")
+	}
+	cfg.MaxNodes++
+	if cfg.Validate() == nil {
 		t.Fatal("registration ceiling does not match the station")
 	}
 	before, _ := json.Marshal(f)
@@ -128,7 +135,9 @@ func TestPlanGapsAndRecovery(t *testing.T) {
 		{"rotated", "registration_unavailable", func(f *planInput, _ *enterprise.LocalResources) { f.Request.Profile.Positions[0].Generation++ }},
 		{"unapproved", "position_unapproved", func(f *planInput, _ *enterprise.LocalResources) { f.Request.Profile.Positions[0].Approval = "" }},
 		{"over_capacity", "insufficient_slots", func(f *planInput, _ *enterprise.LocalResources) { f.Request.Profile.Positions[2].Slots = 1 }},
-		{"over_limit", "invalid_capacity", func(f *planInput, _ *enterprise.LocalResources) { f.Request.Profile.Positions[2].Slots = 25 }},
+		{"over_limit", "invalid_capacity", func(f *planInput, _ *enterprise.LocalResources) {
+			f.Request.Profile.Positions[2].Slots = swarm.MaxServices + 1
+		}},
 		{"forbidden_withdrawal", "withdrawal_unapproved", func(f *planInput, _ *enterprise.LocalResources) {
 			f.Request.Profile.Positions = f.Request.Profile.Positions[:3]
 		}},
