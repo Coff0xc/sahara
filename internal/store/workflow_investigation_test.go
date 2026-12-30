@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -341,4 +342,72 @@ func TestWorkflowInvestigationRejectsIgnoredRevisionReceipt(t *testing.T) {
 	searchExec(t, f.Store, "DROP TRIGGER ignore_revision")
 	f.redeem(true)
 	f.history("destination_missing", "evidence_supplemented")
+}
+
+func TestWorkflowInvestigationEffectiveAndKnowledgeTime(t *testing.T) {
+	f := investigationLab(t)
+	ctx := t.Context()
+	f.issue()      // missing is effective at 103.
+	f.redeem(true) // the later received confirmation is effective at 102.
+	if err := f.WithdrawWorkflowEvidence(ctx, f.h.Origin, 1, time.Unix(110, 0)); err != nil {
+		t.Fatal(err)
+	}
+	rows := f.history("destination_missing", "evidence_supplemented", "evidence_withdrawn")
+	var auditHead int64
+	if err := f.DB.QueryRowContext(ctx, "SELECT max(id) FROM audit").Scan(&auditHead); err != nil {
+		t.Fatal(err)
+	}
+	// Independent reference: the fixture creates three decisions in this
+	// signed knowledge order, with the confirmation arriving late. The
+	// expected effective times and statuses come from the input operations.
+	type transition struct {
+		watermark int64
+		at        float64
+		status    string
+		reason    string
+	}
+	truth := []transition{{rows[0].Watermark, 103, "missing", "destination_missing"},
+		{rows[1].Watermark, 102, "confirmed", "evidence_supplemented"},
+		{rows[2].Watermark, 110, "review", "evidence_withdrawn"}}
+	for _, requested := range []int64{0, rows[0].Watermark, rows[1].Watermark, rows[2].Watermark} {
+		known := requested
+		if known == 0 {
+			known = auditHead
+		}
+		for _, at := range []float64{0, 101, 102, 103, 109, 110, 111} {
+			var want *transition
+			for _, item := range truth {
+				if item.watermark <= known && item.at <= at {
+					want = &item
+				}
+			}
+			point, err := f.WorkflowInvestigationAt(ctx, f.h.Origin, 1, requested, at)
+			if err != nil || point.KnowledgeWatermark != known || point.EffectiveAt != at {
+				t.Fatal(requested, at, point, err)
+			}
+			if want == nil {
+				if point.State != "unknown" || point.Decision != nil {
+					t.Fatal("invented a prior decision", requested, at, point)
+				}
+			} else if point.State != "known" || point.Decision == nil || point.Decision.Watermark != want.watermark ||
+				point.Decision.Status != want.status || point.Decision.Reason != want.reason || point.Decision.RecordedAt != want.at {
+				t.Fatal("effective/knowledge query disagrees with independent fixture", requested, at, point, want)
+			}
+		}
+	}
+	for _, at := range []float64{-1, math.NaN(), math.Inf(1)} {
+		if _, err := f.WorkflowInvestigationAt(ctx, f.h.Origin, 1, 0, at); !errors.Is(err, ErrWorkflowInvestigationPoint) {
+			t.Fatal("accepted invalid effective time", at, err)
+		}
+	}
+	if _, err := f.WorkflowInvestigationAt(ctx, f.h.Origin, 1, auditHead+1, 110); !errors.Is(err, ErrWorkflowInvestigationPoint) {
+		t.Fatal("accepted knowledge beyond the signed head", err)
+	}
+	if point, err := f.WorkflowInvestigationAt(ctx, f.h.Origin, 2, 0, 111); err != nil || point.State != "unknown" || point.Decision != nil {
+		t.Fatal("crossed registration generation", point, err)
+	}
+	var after int64
+	if err := f.DB.QueryRowContext(ctx, "SELECT max(id) FROM audit").Scan(&after); err != nil || after != auditHead {
+		t.Fatal("historical read changed the knowledge head", after, err)
+	}
 }

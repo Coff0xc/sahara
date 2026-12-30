@@ -85,6 +85,49 @@ func TestSwarmInvestigationRejectsUnauthenticatedReceipt(t *testing.T) {
 	}
 }
 
+func TestSwarmInvestigationAsOf(t *testing.T) {
+	f := newControlFixture(t)
+	session := replayFixture(t, f, "e", &model.TerminalCapture{ChannelID: strings.Repeat("a", 32), ChannelMode: "exec", Action: "command", CWD: "/srv", Stdin: "pwd", Stdout: "synthetic-private"})
+	origin := seedExpiredInvestigation(t, f, session)
+	base := "/api/v1/swarm?view=investigations"
+	path := base + "&origin=" + origin + "&generation=1"
+	var history struct {
+		Items []store.WorkflowInvestigationRevision `json:"items"`
+	}
+	reply := f.request(t, "GET", path, f.admin, nil)
+	if reply.Code != http.StatusOK || json.Unmarshal(reply.Body.Bytes(), &history) != nil || len(history.Items) != 2 {
+		t.Fatal("fixture history", reply.Code)
+	}
+	first, last := history.Items[0], history.Items[1]
+	check := func(watermark int64, at float64, want string) {
+		t.Helper()
+		response := f.request(t, "GET", fmt.Sprintf("%s&watermark=%d&effective_at=%.9f", path, watermark, at), f.admin, nil)
+		var result struct {
+			AsOf store.WorkflowInvestigationPoint `json:"as_of"`
+		}
+		if response.Code != 200 || response.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(response.Body.Bytes(), &result) != nil ||
+			result.AsOf.KnowledgeWatermark != watermark || strings.Contains(response.Body.String(), "synthetic-private") {
+			t.Fatal("temporal query", response.Code, response.Body.String())
+		}
+		if want == "unknown" {
+			if result.AsOf.State != "unknown" || result.AsOf.Decision != nil {
+				t.Fatal("invented decision", result)
+			}
+		} else if result.AsOf.State != "known" || result.AsOf.Decision == nil || result.AsOf.Decision.Reason != want {
+			t.Fatal("incorrect effective time or knowledge boundary", result)
+		}
+	}
+	check(last.Watermark, first.RecordedAt-1, "unknown")
+	check(first.Watermark, last.RecordedAt+1, "destination_missing")
+	check(last.Watermark, first.RecordedAt+1, "destination_missing")
+	check(last.Watermark, last.RecordedAt+1, "handoff_expired")
+	for _, p := range []string{base + "&effective_at=1", path + "&effective_at=NaN", path + "&effective_at=-1", path + "&effective_at=1&watermark=9223372036854775807"} {
+		if response := f.request(t, "GET", p, f.admin, nil); response.Code != 422 {
+			t.Fatal("accepted invalid temporal query", response.Code, p)
+		}
+	}
+}
+
 func seedExpiredInvestigation(t *testing.T, f *controlFixture, session string) string {
 	t.Helper()
 	ctx := t.Context()

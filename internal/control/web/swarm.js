@@ -753,6 +753,21 @@ const swarmConsole = (() => {
           const history=await json(path+"&"+q);
           if(!d.open||!detail.isConnected)return;
           detail.replaceChildren(...history.items.map(entry=>node("p",line(entry))));
+          const effective=node("input"),when=new Date(item.recorded_at*1000),answer=node("div");
+          effective.type="datetime-local";effective.step="1";
+          if(Number.isFinite(when.valueOf()))effective.value=new Date(when.valueOf()-when.getTimezoneOffset()*60000).toISOString().slice(0,19);
+          const label=node("label",tr("有效时点","Effective time"));label.append(effective);
+          const query=button(tr("按有效时点复核","Review effective time"),()=>run(async()=>{
+            const at=new Date(effective.value).valueOf()/1000;
+            if(!Number.isFinite(at)||at<0){answer.replaceChildren(node("p",tr("请选择有效时间。","Choose a valid time.")));return;}
+            const pointQuery=new URLSearchParams(q);pointQuery.set("effective_at",String(at));
+            const result=await json(path+"&"+pointQuery);
+            if(!d.open||!answer.isConnected)return;
+            const point=result.as_of;
+            answer.replaceChildren(node("p",tr("知识水位 ","Knowledge watermark ")+point.knowledge_watermark+" · "+fmtTime(point.effective_at)),
+              node("p",point.decision?line(point.decision):tr("该时点未保留可确认的调查决定。","No retained decision is known for this time.")));
+          }));
+          detail.append(label,query,answer);
         }));
         row.append(node("strong",line(item)),node("p",item.node_id+" · g"+item.generation),
           node("code",item.origin_event+" → "+(item.destination_event||"—")),inspect,detail);

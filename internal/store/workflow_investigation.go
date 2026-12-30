@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -86,18 +87,80 @@ func (s *Store) WorkflowInvestigationPage(ctx context.Context, before int64, lim
 	return s.investigations(ctx, "WHERE watermark<? ORDER BY watermark DESC LIMIT ?", before, limit)
 }
 
+// WorkflowInvestigationAt separates the signed knowledge sequence from the
+// effective time already recorded in each revision. The latter is the
+// time assigned to the local conclusion, not an independent proof of an
+// external observation. A late correction may have an earlier effective time.
+type WorkflowInvestigationPoint struct {
+	EffectiveAt        float64                        `json:"effective_at"`
+	KnowledgeWatermark int64                          `json:"knowledge_watermark"`
+	State              string                         `json:"state"`
+	Decision           *WorkflowInvestigationRevision `json:"decision,omitempty"`
+}
+
+var ErrWorkflowInvestigationPoint = errors.New("invalid investigation query time or knowledge watermark")
+
+func (s *Store) WorkflowInvestigationAt(ctx context.Context, origin string, generation int, watermark int64, effectiveAt float64) (WorkflowInvestigationPoint, error) {
+	if origin == "" || generation < 1 || watermark < 0 || effectiveAt < 0 || math.IsNaN(effectiveAt) || math.IsInf(effectiveAt, 0) {
+		return WorkflowInvestigationPoint{}, ErrWorkflowInvestigationPoint
+	}
+	point := WorkflowInvestigationPoint{EffectiveAt: effectiveAt, State: "unknown"}
+	err := s.Read(ctx, func(tx *sql.Tx) error {
+		exists, err := hasInvestigations(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err := s.verifyInvestigationAudit(ctx, tx); err != nil {
+			return err
+		}
+		var head int64
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM audit").Scan(&head); err != nil {
+			return err
+		}
+		if watermark > head {
+			return ErrWorkflowInvestigationPoint
+		}
+		point.KnowledgeWatermark = watermark
+		if watermark == 0 {
+			point.KnowledgeWatermark = head
+		}
+		if !exists {
+			return nil
+		}
+		if _, err := s.verifiedInvestigationHead(ctx, tx, origin, generation); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			return err
+		}
+		var chosen WorkflowInvestigationRevision
+		err = chosen.scan(tx.QueryRowContext(ctx, `SELECT `+investigationColumns+`
+ FROM workflow_investigation_revisions
+ WHERE origin_event=? AND generation=? AND watermark<=? AND recorded_at<=?
+ ORDER BY revision DESC LIMIT 1`, origin, generation, point.KnowledgeWatermark, effectiveAt))
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		point.State, point.Decision = "known", &chosen
+		return nil
+	})
+	if err != nil {
+		return WorkflowInvestigationPoint{}, err
+	}
+	return point, nil
+}
+
 func (s *Store) investigations(ctx context.Context, filter string, args ...any) ([]WorkflowInvestigationRevision, error) {
 	out := []WorkflowInvestigationRevision{}
 	err := s.Read(ctx, func(tx *sql.Tx) error {
 		if exists, err := hasInvestigations(ctx, tx); err != nil || !exists {
 			return err
 		}
-		valid, err := s.VerifyAuditTransaction(ctx, tx)
-		if err != nil {
+		if err := s.verifyInvestigationAudit(ctx, tx); err != nil {
 			return err
-		}
-		if !valid {
-			return ErrWorkflowInvestigationAuthority
 		}
 		rows, err := tx.QueryContext(ctx, "SELECT "+investigationColumns+" FROM workflow_investigation_revisions "+filter, args...)
 		if err != nil {

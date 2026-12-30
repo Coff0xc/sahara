@@ -17,6 +17,17 @@ import (
 // be served as an authoritative prior decision.
 var ErrWorkflowInvestigationAuthority = errors.New("workflow investigation history does not match its signed receipts")
 
+func (s *Store) verifyInvestigationAudit(ctx context.Context, tx *sql.Tx) error {
+	valid, err := s.VerifyAuditTransaction(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !valid {
+		return ErrWorkflowInvestigationAuthority
+	}
+	return nil
+}
+
 type investigationAuditReceipt struct {
 	Digest            string `json:"revision_sha256"`
 	Generation        int    `json:"generation"`

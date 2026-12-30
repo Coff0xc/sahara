@@ -45,7 +45,7 @@ func (s *Server) swarmInvestigations(w http.ResponseWriter, r *http.Request) {
 	}
 	for key, values := range q {
 		switch key {
-		case "view", "origin", "generation", "watermark", "before", "limit":
+		case "view", "origin", "generation", "watermark", "effective_at", "before", "limit":
 		default:
 			invalid()
 			return
@@ -72,6 +72,25 @@ func (s *Server) swarmInvestigations(w http.ResponseWriter, r *http.Request) {
 			invalid()
 			return
 		}
+		if q.Has("effective_at") {
+			at, parseErr := strconv.ParseFloat(q.Get("effective_at"), 64)
+			if parseErr != nil {
+				invalid()
+				return
+			}
+			point, err := s.Store.WorkflowInvestigationAt(ctx, id.String(), int(gen), watermark, at)
+			switch {
+			case errors.Is(err, store.ErrWorkflowInvestigationPoint):
+				invalid()
+			case errors.Is(err, store.ErrWorkflowInvestigationAuthority):
+				api.Error(w, http.StatusConflict, "investigation_authority_conflict")
+			case err != nil:
+				s.storageError(w, err)
+			default:
+				api.JSON(w, http.StatusOK, map[string]any{"as_of": point})
+			}
+			return
+		}
 		rows, err = s.Store.WorkflowInvestigation(ctx, id.String(), int(gen), watermark)
 		if errors.Is(err, sql.ErrNoRows) || err == nil && len(rows) == 0 {
 			api.Error(w, 404, "investigation_missing")
@@ -80,7 +99,7 @@ func (s *Server) swarmInvestigations(w http.ResponseWriter, r *http.Request) {
 	} else {
 		limit, errLimit := queryInt(q.Get("limit"), 30, 1, 100)
 		before, ok := positive("before")
-		if errLimit != nil || !ok || q.Has("watermark") || q.Has("generation") {
+		if errLimit != nil || !ok || q.Has("watermark") || q.Has("generation") || q.Has("effective_at") {
 			invalid()
 			return
 		}
