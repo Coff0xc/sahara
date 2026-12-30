@@ -114,6 +114,7 @@ V3_PUBLIC_RECORDS = {
     "docs/sahara-v3-round4-integration.json",
     "docs/sahara-v3-round5-portability.json",
     "docs/sahara-v3-round5-gates.json",
+    "docs/sahara-v3-round5-integration.json",
 }
 
 PUBLIC_EXAMPLES = {

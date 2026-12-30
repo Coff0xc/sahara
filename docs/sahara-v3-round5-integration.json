@@ -1,0 +1,919 @@
+{
+  "format": "sahara-v3-round5-local-integration-v1",
+  "generated_at_utc": "2026-12-30T06:27:29.309115+00:00",
+  "source_commit": "8f58be71ca2c21c429fa71ebbe784adc3c140431",
+  "source_archive": {
+    "source_commit": "8f58be71ca2c21c429fa71ebbe784adc3c140431",
+    "sha256": "cf0ac277d15816e1345bc3fd98723224662014f2d0f41f3192c0ee17d14866d8",
+    "archive_bytes": 14123473,
+    "members": 2357,
+    "inventoried_files": 2356,
+    "inventory_sha256": "23ee8aceb8bdba0c93aee51949cd5126b697083deba8006d3ceea0827e508e52",
+    "matrix_sha256": "2c2fb882bfc41f4e6c4cbdabb65621b04f47e9a1a9b3567539ffd30f90f49e68",
+    "verified_required_files": {
+      "docs/sahara-v3-acceptance-matrix.json": "2c2fb882bfc41f4e6c4cbdabb65621b04f47e9a1a9b3567539ffd30f90f49e68",
+      "internal/control/node_label.go": "2426b87f37c59eb122d59c7e5defc4bb86f39953bceeacda3f9fb24b3bb57047",
+      "internal/control/testdata/node_label.py": "26eff9fbf7fec917a119b31bb582cd1a8a8fe1e534d225baf7b1be4d10681f6c",
+      "internal/control/enterprise_activity_ingress.go": "db56d82af95fa23739de12a9cf087de6800a7e453b08c5983721cc863a1671f0",
+      "internal/store/enterprise_activity_ingress.go": "b2e5b701f6cd563f28ae7015b97bd2e9cab87848f046ccaa9aab383c9e1f16ef",
+      "internal/analytics/federation.go": "86d8b1121ea4570152153beb8ec8600d0c677620c5edbf1dae043242838d8d68",
+      "internal/store/retention_evidence_authority_test.go": "1ce4e80dd98ff1c6a3c0daeea58deaec8b974aa006aa04e7f69576e542da551e"
+    },
+    "differences_from_full_go_test_commit": [
+      "docs/sahara-v3-acceptance-matrix.json",
+      "internal/store/retention_evidence_authority_test.go"
+    ],
+    "full_go_test_commit": "6f824da0baf749b64540884477c7f213745edf14"
+  },
+  "local_state": "development_candidate_local_integration_verified_original_v3_incomplete",
+  "formal_release_signed": false,
+  "source_sha256": "cf0ac277d15816e1345bc3fd98723224662014f2d0f41f3192c0ee17d14866d8",
+  "captured_matrix_sha256": "2c2fb882bfc41f4e6c4cbdabb65621b04f47e9a1a9b3567539ffd30f90f49e68",
+  "matrix_annotation_after_capture": true,
+  "session_commits_before_annotation": 36,
+  "active_requirement_count": 134,
+  "all_requirement_count": 147,
+  "deferred_requirement_ids": [
+    "CAP-77",
+    "CAP-79",
+    "CAP-80",
+    "E25",
+    "E26",
+    "E29",
+    "E30",
+    "E31",
+    "E47",
+    "V3-01",
+    "V3-02",
+    "V3-03",
+    "V3-04"
+  ],
+  "acceptance_counts": {
+    "not_reverified": 56,
+    "in_progress": 72,
+    "lab_verified": 6
+  },
+  "lab_verified": [
+    {
+      "id": "E03",
+      "title": "消除遥测刷新导致的写入波动"
+    },
+    {
+      "id": "E04",
+      "title": "建立企业交付与验收范围表"
+    },
+    {
+      "id": "E05",
+      "title": "拆开控制层与事务持久化职责"
+    },
+    {
+      "id": "E10",
+      "title": "客户画像导入与现场自检"
+    },
+    {
+      "id": "E11",
+      "title": "按约束生成差异部署计划"
+    },
+    {
+      "id": "E12",
+      "title": "局部发布、灰度、回滚与防并发覆盖"
+    }
+  ],
+  "remaining_active_requirement_ids": [
+    "CAP-01",
+    "CAP-02",
+    "CAP-03",
+    "CAP-04",
+    "CAP-05",
+    "CAP-06",
+    "CAP-07",
+    "CAP-08",
+    "CAP-09",
+    "CAP-10",
+    "CAP-11",
+    "CAP-12",
+    "CAP-13",
+    "CAP-14",
+    "CAP-15",
+    "CAP-16",
+    "CAP-17",
+    "CAP-18",
+    "CAP-19",
+    "CAP-20",
+    "CAP-21",
+    "CAP-22",
+    "CAP-23",
+    "CAP-24",
+    "CAP-25",
+    "CAP-26",
+    "CAP-27",
+    "CAP-28",
+    "CAP-29",
+    "CAP-30",
+    "CAP-31",
+    "CAP-32",
+    "CAP-33",
+    "CAP-34",
+    "CAP-35",
+    "CAP-36",
+    "CAP-37",
+    "CAP-38",
+    "CAP-39",
+    "CAP-40",
+    "CAP-41",
+    "CAP-42",
+    "CAP-43",
+    "CAP-44",
+    "CAP-45",
+    "CAP-46",
+    "CAP-47",
+    "CAP-48",
+    "CAP-49",
+    "CAP-50",
+    "CAP-51",
+    "CAP-52",
+    "CAP-53",
+    "CAP-54",
+    "CAP-55",
+    "CAP-56",
+    "CAP-57",
+    "CAP-58",
+    "CAP-59",
+    "CAP-60",
+    "CAP-61",
+    "CAP-62",
+    "CAP-63",
+    "CAP-64",
+    "CAP-65",
+    "CAP-66",
+    "CAP-67",
+    "CAP-68",
+    "CAP-69",
+    "CAP-70",
+    "CAP-71",
+    "CAP-72",
+    "CAP-73",
+    "CAP-74",
+    "CAP-75",
+    "CAP-76",
+    "CAP-78",
+    "CAP-81",
+    "CAP-82",
+    "CAP-83",
+    "CAP-84",
+    "CAP-85",
+    "E01",
+    "E02",
+    "E06",
+    "E07",
+    "E08",
+    "E09",
+    "E13",
+    "E14",
+    "E15",
+    "E16",
+    "E17",
+    "E18",
+    "E19",
+    "E20",
+    "E21",
+    "E22",
+    "E23",
+    "E24",
+    "E27",
+    "E28",
+    "E32",
+    "E33",
+    "E34",
+    "E35",
+    "E36",
+    "E37",
+    "E38",
+    "E39",
+    "E40",
+    "E41",
+    "E42",
+    "E43",
+    "E44",
+    "E45",
+    "E46",
+    "E48",
+    "V3-05",
+    "V3-06",
+    "V3-07",
+    "V3-08",
+    "V3-09",
+    "V3-10",
+    "V3-11",
+    "V3-12",
+    "V3-13",
+    "V3-14"
+  ],
+  "full_checkout_go": {
+    "source_commit": "6f824da0baf749b64540884477c7f213745edf14",
+    "package_results": {
+      "pass": 88,
+      "skip": 9
+    },
+    "top_level_test_results": {
+      "pass": 1884,
+      "skip": 76
+    },
+    "all_test_results": {
+      "pass": 3380,
+      "skip": 88
+    },
+    "no_tests_packages": [
+      "github.com/Coff0xc/sahara/cmd/sahara-guest",
+      "github.com/Coff0xc/sahara/cmd/sahara-hivm",
+      "github.com/Coff0xc/sahara/eval/corpus-hash",
+      "github.com/Coff0xc/sahara/eval/credential-chain-demo",
+      "github.com/Coff0xc/sahara/eval/migration-rehearsal",
+      "github.com/Coff0xc/sahara/eval/recovery",
+      "github.com/Coff0xc/sahara/eval/scenario-01",
+      "github.com/Coff0xc/sahara/eval/score",
+      "github.com/Coff0xc/sahara/internal/testutil"
+    ],
+    "skipped_top_level_tests": [
+      {
+        "package": "github.com/Coff0xc/sahara/internal/access",
+        "test": "TestEntryLanguageBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestAITrialConsole"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestAssistantBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestDutyAndPairedReviewBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestAutomationBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestLearningBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestCaseQueueBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestConsoleViews"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestEnterpriseInventoryBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestDiscoveryPublic"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestEnterpriseDutyBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestEnterpriseOverviewBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestEnterprisePolicyBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestBackupWizardWindowsConsole"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestEnterpriseReleaseBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestBehaviorReportBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestCaseComparePage"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestEventSearchAndCaseGraphBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestEvidenceApprovalConsole"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestExternalObservationsConsole"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestFactBenchmarkBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestFactReviewBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestFindingsBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestFleetConsole"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestHealthConsole"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestIndicatorPublicSources"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestControlUpgradePreviewBinary"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestNodeLabelBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestNotificationLeaseBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestNotificationPolicyBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestControlWriterLegacyPrograms"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestDirectoryReviewExecutable"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestOperatorConsole"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestManagedOperatorLifecycleBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestOIDCConsole"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestOrganizationLoginBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestOpsReportCalendarConsole"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestOpsReportConsole"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestQueueReviewBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/localproto",
+        "test": "TestPostgresNormalClient"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/lureproto",
+        "test": "TestLowInteractionClients"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestScenarioManagementBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestScenarioReviewBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/lureproto",
+        "test": "TestTelnetRealClients"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/lureproto",
+        "test": "TestStatusV2RealClients"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestOfflineSourceConsole"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestSwarmBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestPersonalInvestigationBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestTelemetryTrustBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestPersonalBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestIngressServiceLevelBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestTerminalReplayConsole"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestTrainingBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestSessionTriageBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestWorkflowReplayPrivacyBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestWorkflowReplayBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestWorkflowTimelineCursorBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/control",
+        "test": "TestWorkspaceEntryBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestQuarantineReportBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestScenarioEditorBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/regional",
+        "test": "TestRegionalSwitch"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestWizardSensorHTTPSBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/store",
+        "test": "TestControlSchemaDowngradeMatrix"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/terminal",
+        "test": "TestSSHParamikoLoopback"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/store",
+        "test": "TestSourceRulesLegacyReleaseRefusesKeyringSchema"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestManagedSiteOutageAcceptance"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestSiteUpgradePreviewBinary"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestSitesHistoryPage"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestSitesStatusPage"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestSplitSiteOutageAcceptance"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestSplitColdRecoveryAcceptance"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestStatusTemplateEditorBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestSupportReportBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestUpgradeWizardWindowsConsole"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestWizardInstallBrowser"
+      },
+      {
+        "package": "github.com/Coff0xc/sahara/internal/app",
+        "test": "TestWizardBrowser"
+      }
+    ],
+    "failures": [],
+    "runner": "Windows test-windows.ps1, package parallelism 4, all 97 packages"
+  },
+  "subsequent_test_only_changes": [
+    "docs/sahara-v3-acceptance-matrix.json",
+    "internal/store/retention_evidence_authority_test.go"
+  ],
+  "retention_clock_retest": {
+    "source_commit": "e2c3549fba0b298f6f584482019873b545a7854f",
+    "package_results": {
+      "pass": 1
+    },
+    "top_level_test_results": {
+      "pass": 30
+    },
+    "all_test_results": {
+      "pass": 210
+    },
+    "no_tests_packages": [],
+    "skipped_top_level_tests": [],
+    "failures": []
+  },
+  "actual_chromium_go": {
+    "package_results": {
+      "pass": 2
+    },
+    "top_level_test_results": {
+      "pass": 13
+    },
+    "all_test_results": {
+      "pass": 13
+    },
+    "no_tests_packages": [],
+    "skipped_top_level_tests": [],
+    "failures": []
+  },
+  "node_console": {
+    "22": {
+      "version": "v22.24.0",
+      "unit_pass": 8,
+      "unit_fail": 0,
+      "actual_chromium_workflow": {
+        "browser": "159.0.8154.113",
+        "scripted": true,
+        "results": [
+          {
+            "mode": "desktop English",
+            "outcome": "verified MCP → SSH → HTTP",
+            "checks": 7,
+            "milliseconds": 357
+          },
+          {
+            "mode": "narrow Chinese",
+            "outcome": "verified MCP → SSH → HTTP",
+            "checks": 7,
+            "milliseconds": 348
+          },
+          {
+            "mode": "keyboard English",
+            "outcome": "verified MCP → SSH → HTTP",
+            "checks": 7,
+            "milliseconds": 228
+          }
+        ],
+        "privacy": "passed",
+        "caseWorkflow": "passed"
+      }
+    },
+    "24": {
+      "version": "v24.19.0",
+      "unit_pass": 8,
+      "unit_fail": 0,
+      "actual_chromium_workflow": {
+        "browser": "159.0.8154.113",
+        "scripted": true,
+        "results": [
+          {
+            "mode": "desktop English",
+            "outcome": "verified MCP → SSH → HTTP",
+            "checks": 7,
+            "milliseconds": 338
+          },
+          {
+            "mode": "narrow Chinese",
+            "outcome": "verified MCP → SSH → HTTP",
+            "checks": 7,
+            "milliseconds": 348
+          },
+          {
+            "mode": "keyboard English",
+            "outcome": "verified MCP → SSH → HTTP",
+            "checks": 7,
+            "milliseconds": 225
+          }
+        ],
+        "privacy": "passed",
+        "caseWorkflow": "passed"
+      }
+    }
+  },
+  "native_self_test": {
+    "format": "sahara-self-test-v1",
+    "version": "3.0.1",
+    "control_schema": 23,
+    "platform": "windows/amd64",
+    "started_at": "2026-12-30T06:22:12.1961644Z",
+    "elapsed_ms": 7178,
+    "passed": true,
+    "steps": [
+      {
+        "id": "workspace",
+        "label": "创建独立私有临时目录",
+        "state": "pass",
+        "elapsed_ms": 3
+      },
+      {
+        "id": "ports",
+        "label": "预留三个随机回环端口",
+        "state": "pass",
+        "elapsed_ms": 1
+      },
+      {
+        "id": "setup",
+        "label": "创建临时站点并注册测试节点",
+        "state": "pass",
+        "elapsed_ms": 111
+      },
+      {
+        "id": "doctor",
+        "label": "停机检查配置和数据库",
+        "state": "pass",
+        "elapsed_ms": 9
+      },
+      {
+        "id": "ready",
+        "label": "启动并核验控制中心、HTTP 与 SSH",
+        "state": "pass",
+        "elapsed_ms": 5311
+      },
+      {
+        "id": "http",
+        "label": "读取一次合成业务状态",
+        "state": "pass",
+        "elapsed_ms": 9
+      },
+      {
+        "id": "stop",
+        "label": "按顺序停止三个角色",
+        "state": "pass",
+        "elapsed_ms": 24
+      },
+      {
+        "id": "persist",
+        "label": "只读核对事件、密封证据记录和导出序号",
+        "state": "pass",
+        "elapsed_ms": 24
+      },
+      {
+        "id": "snapshot",
+        "label": "生成并核验加密快照",
+        "state": "pass",
+        "elapsed_ms": 1048
+      },
+      {
+        "id": "restore",
+        "label": "恢复至独立目录并核对事件和新数据流",
+        "state": "pass",
+        "elapsed_ms": 631
+      },
+      {
+        "id": "cleanup",
+        "label": "清理本次创建的临时目录",
+        "state": "pass",
+        "elapsed_ms": 3
+      }
+    ],
+    "roles_ready": 3,
+    "http_status": 200,
+    "verified_events": 1,
+    "snapshot_files": 12,
+    "restored_events": 1,
+    "siem_stream_renewed": true,
+    "temporary_state": "removed",
+    "report_saved": false
+  },
+  "two_independent_windows_builds": {
+    "bytes": 58944512,
+    "archive_sha256": "8b7631f49fd7c6aca9171b142518e7409370a02d82d25724bf3a09723a303a06",
+    "same": true,
+    "checkout_sha256": "8b7631f49fd7c6aca9171b142518e7409370a02d82d25724bf3a09723a303a06"
+  },
+  "six_target_builds": [
+    {
+      "target": "windows/amd64",
+      "file": "sahara-windows-amd64.exe",
+      "bytes": 58944512,
+      "sha256": "8b7631f49fd7c6aca9171b142518e7409370a02d82d25724bf3a09723a303a06",
+      "native_execution": true
+    },
+    {
+      "target": "windows/arm64",
+      "file": "sahara-windows-arm64.exe",
+      "bytes": 54038528,
+      "sha256": "13b57c4d74387dce8c8c92e1dc351efda4b617e5d71dc39a435e0df0b83e4cec",
+      "native_execution": false
+    },
+    {
+      "target": "linux/amd64",
+      "file": "sahara-linux-amd64",
+      "bytes": 58499607,
+      "sha256": "603f2c6c0f99650e63e4a369af75e28509896404b12f4bc2b62a4c095a83fb8a",
+      "native_execution": false
+    },
+    {
+      "target": "linux/arm64",
+      "file": "sahara-linux-arm64",
+      "bytes": 54134920,
+      "sha256": "917966fca8238ef2c8c058aa39199b0298c123c4415390ae16f6e67cd999282c",
+      "native_execution": false
+    },
+    {
+      "target": "darwin/amd64",
+      "file": "sahara-darwin-amd64",
+      "bytes": 59564976,
+      "sha256": "74f79c00143d033804be6633ab3ffb8a96eff1534e9eb24bf8e46e0dd011f1d7",
+      "native_execution": false
+    },
+    {
+      "target": "darwin/arm64",
+      "file": "sahara-darwin-arm64",
+      "bytes": 55657602,
+      "sha256": "ada718feb30f9d44e80658cab3e067fd0dd211034471c2ea058ecdaf80098548",
+      "native_execution": false
+    }
+  ],
+  "supporting_linux_amd64_builds": [
+    {
+      "file": "sahara-gateway-linux-amd64",
+      "bytes": 34857608,
+      "sha256": "b103fa67238c4550844cdc65df642ea8ce03bc9210bc35bb90e12d2952192249"
+    },
+    {
+      "file": "sahara-guest-linux-amd64",
+      "bytes": 16773944,
+      "sha256": "162a0fc7e3df04bbb18fe2ca004cd57730261b0d826893c77185b4940f1b41c5"
+    },
+    {
+      "file": "sahara-hivm-linux-amd64",
+      "bytes": 17688195,
+      "sha256": "d678b2d8e45382cb69ac02fc9e2cee5b7d0f4acebe3079c068b8a21e010ac9b4"
+    },
+    {
+      "file": "workflow-init-linux-amd64",
+      "bytes": 33861089,
+      "sha256": "dd71f2fbe4b0b381e36662ee7a5021409c69b7363a021d8560d207add1510b00"
+    }
+  ],
+  "guides_full_checkout": {
+    "external_skipped": 802,
+    "guides": 264,
+    "historical_outputs_skipped": 1,
+    "internal_directories": 78,
+    "local_links": 2933,
+    "public_commands": 75,
+    "referenced_go_tests": 43,
+    "roadmap_ids": 19,
+    "scope": "checkout"
+  },
+  "guides_release_tree": {
+    "external_skipped": 5,
+    "guides": 3,
+    "internal_directories": 78,
+    "local_links": 115,
+    "public_commands": 75,
+    "referenced_go_tests": 43,
+    "roadmap_ids": 19,
+    "scope": "round2"
+  },
+  "archive_eval_compile": "exit_0",
+  "release_notices": "exit_0",
+  "core_go_vet": "exit_0",
+  "ci_observed_snapshots": [
+    {
+      "source_commit": "5606d7807c2f0c310c15f047694d8a8bd17e557a",
+      "run_id": 52689828707,
+      "successful_jobs": [
+        "deployment-acceptance",
+        "release-rehearsal",
+        "browser-ui",
+        "go",
+        "console-tasks (22)",
+        "console-tasks (24)",
+        "native-platforms (macos-15)"
+      ],
+      "failed_jobs": {
+        "native-platforms (windows-2025)": "retention test reused stale time across seconds; corrected e2c3549 and 30 actual repetitions pass"
+      },
+      "pending_jobs": [
+        "go-race"
+      ],
+      "url": "https://github.com/Coff0xc/sahara/actions/runs/52689828707"
+    },
+    {
+      "source_commit": "6f824da0baf749b64540884477c7f213745edf14",
+      "run_id": 52692612040,
+      "successful_jobs": [
+        "release-rehearsal",
+        "browser-ui",
+        "native-platforms (macos-15)",
+        "console-tasks (22)",
+        "console-tasks (24)",
+        "deployment-acceptance"
+      ],
+      "failed_jobs": {},
+      "pending_jobs": [
+        "go",
+        "go-race",
+        "native-platforms (windows-2025)"
+      ],
+      "url": "https://github.com/Coff0xc/sahara/actions/runs/52692612040"
+    },
+    {
+      "source_commit": "8f58be71ca2c21c429fa71ebbe784adc3c140431",
+      "run_id": 52693899548,
+      "successful_jobs": [
+        "release-rehearsal",
+        "console-tasks (24)",
+        "browser-ui",
+        "console-tasks (22)"
+      ],
+      "failed_jobs": {},
+      "pending_jobs": [
+        "deployment-acceptance",
+        "go-race",
+        "native-platforms (windows-2025)",
+        "go",
+        "native-platforms (macos-15)"
+      ],
+      "url": "https://github.com/Coff0xc/sahara/actions/runs/52693899548"
+    }
+  ],
+  "limitations_and_remaining_work": [
+    "E06 跨地区、站点及数据驻留归属迁移审核生产入口仍缺。",
+    "E09 专用授权内部状态活动生产接纳已实现，通用原生 v2 访客采集与企业规模性能未完成。",
+    "E16 签名汇总出区字段已封闭，恢复谱系去重、生产区域签发持久接纳及真实 PostgreSQL 落库未完成。",
+    "E20 万任务固定代次无重漏且读取时延达标，四轮定速写入对照三轮超过10%退化门槛，需独立固定负载再验。",
+    "原要求中的24小时断联及多站联测、各容量档正式独立负荷、跨主机PostgreSQL/故障域、高可用和本地授权现场演练尚未完整验收。",
+    "独立真人真值样本、400正常任务误报预算、实际授权模型供应商效果、真实人员/客户审批、正式发行签发以及连续三次候选CI要求尚未达成。",
+    "128项现有能力尚未达到独立实验室验收状态，仍有本地生产实现缺口，不能将局部或全目录测试视为各原始产品要求已经完成。"
+  ],
+  "raw_artifact_sha256": {
+    "delivery/archive-eval-compile.log": "a8d257da2c095b6a66877ff59617d2d48d443d6c0a3ee399984ed6cbf5e0ddbf",
+    "delivery/archive-verified.json": "86f0154e1994f6b2708a32c14c14da7716fad0d07835dc858a8d3496e9d62787",
+    "delivery/guides-full-checkout.log": "0f6c21310e1c62a26a9846d54522720383130f40a3f7b7e5fb8dcc5d3f27d431",
+    "delivery/guides-round2.log": "95e09a23b8b2a347dab91f692cec09e4aae7f605291ad6e52b1ea5f27c827135",
+    "delivery/node22-unit.log": "f8cc22c6995dd37a7ecd5b0ca84f21550a4edf1d38e7aa294f4764fca28e7a60",
+    "delivery/node22-version.txt": "cc81d30e1d9d91a96c9d7b2f6a583c202b8d8a17351b0b659c5b728f66d8280a",
+    "delivery/node22-workflow.log": "4d7bd4f35a6d2dfe6658681575f7da3c694125094a6776b9c704b6a8743b7eff",
+    "delivery/node24-unit.log": "e5a1a30f099444603d6dddab02553c142f33cb01d66ae889844fb607f8994b43",
+    "delivery/node24-version.txt": "bc697de995dc791df53d688ef69c08994cdffc8ce30c906b1ffc65b131ccd0eb",
+    "delivery/node24-workflow.log": "62c91473f3e1ade0b0ff5ae059f76de8ef803b5d02923b87181dae33d3f524a2",
+    "delivery/package.json": "a01cd68460982660503ac53d886730d9262172c82d332072bfa5cbe0df09fe6a",
+    "delivery/portability.json": "0549c2280dfc8fcc07351f8637ed126a40b34ba6515c038c724857cc3734af2b",
+    "delivery/real-browser-test.jsonl": "8a31e53b351117b7eb3932bd09eb3a314166f70a5dbc455528e6d9e256e44e61",
+    "delivery/release-notices.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "delivery/self-test.json": "2e8f77ddd6b06d3368734cb4fbfa24afc08028bef15c2fec2d3821181d05e897",
+    "delivery/source-commit.txt": "571dca66a5acb8b796075c3f11332d4f86a9ee9f9e601d526560e6010fbce68e",
+    "delivery/two-builds.json": "ed936365decb33102fab59bd05799591eb08f7d4358baf478c55eda055b861fc",
+    "delivery/vet.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "delivery/windows-amd64-buildinfo.txt": "a35530b7ca0350c89f5dc82c26800edc3d1672190d66b5c6fffe202f3a6cbdeb",
+    "delivery/workflow-ui-22.json": "ca7a1035caf8cf92ff1be19122a262da1c7b6666f15b740a821256d0e2a9b80b",
+    "delivery/workflow-ui-24.json": "79f8b500880fe47151195f17d3d28108ed49b723f6efb37559fee786d012c239"
+  },
+  "full_go_raw_path": "dist/_sahara-v3-existing-round5-20261230/candidate-6f824da/full-go-test.jsonl",
+  "full_go_raw_sha256": "1ae6b19749c5c298d2e1607120becd3a9f1fed8793c450c6bce685201e0a9f10",
+  "retention_raw_sha256": "a47b2b169c7928f84dcfe8822898bd53f32efa032b5a1d16f40860fe6d018007"
+}

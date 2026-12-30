@@ -1,7 +1,7 @@
 {
   "format": "sahara-v3-acceptance-matrix-v1",
   "historical_baseline_commit": "5ced416cde45cd9c378cd00bbd1584e4b6147217",
-  "candidate_state": "round5_existing_product_scope_in_progress",
+  "candidate_state": "round5_existing_product_local_integration_verified_v3_incomplete",
   "v3_sources": [
     "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
     "dist/sahara-v2-deep-review.zh-CN.md",
@@ -579,7 +579,8 @@
         "round5-public-release-inventory",
         "round5-release-source-rehearsal",
         "round5-candidate-de257ca-integration-observation",
-        "round5-complete-checkout-go-regression"
+        "round5-complete-checkout-go-regression",
+        "round5-delivery-integration"
       ]
     },
     {
@@ -1457,7 +1458,8 @@
         "round5-public-release-inventory",
         "round5-release-source-rehearsal",
         "round5-candidate-de257ca-integration-observation",
-        "round5-complete-checkout-go-regression"
+        "round5-complete-checkout-go-regression",
+        "round5-delivery-integration"
       ]
     },
     {
@@ -1487,7 +1489,8 @@
         "round5-siem-backup-error-compatibility",
         "round5-candidate-de257ca-integration-observation",
         "round5-complete-checkout-go-regression",
-        "round5-retention-clock-ci-regression"
+        "round5-retention-clock-ci-regression",
+        "round5-delivery-integration"
       ]
     },
     {
@@ -2591,7 +2594,8 @@
         "round5-siem-backup-error-compatibility",
         "round5-e20-independent-pages-and-writes",
         "round5-e06-named-node-rename",
-        "round5-e09-authorized-durable-activity"
+        "round5-e09-authorized-durable-activity",
+        "round5-delivery-integration"
       ]
     },
     {
@@ -4154,6 +4158,19 @@
       ],
       "result": "远程旧测试重复使用较早时间戳跨秒产生合法状态冲突，用每次实际操作时间修正纯测试。30轮全通过；210项含子项PASS，零失败，保持三种保留路径/两种保护状态、撤销及审计原断言。",
       "limitations": "生产功能源码未变化；最终候选远程Windows还需重新完成。"
+    },
+    {
+      "id": "round5-delivery-integration",
+      "source_commit": "8f58be71ca2c21c429fa71ebbe784adc3c140431",
+      "evidence_file": "docs/sahara-v3-round5-integration.json",
+      "files": {
+        "docs/sahara-v3-round5-integration.json": "1fb57bb8143aceb08e9020120e1f88ca85a8d8078f14f152649713db387d0dc5"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "evidence_recorded_after_capture": true,
+      "local_artifact": "dist/_sahara-v3-existing-round5-20261230/INTEGRATION.json",
+      "result": "完整97包零失败，1884顶层通过，后续纯测试修复30轮通过；源归档全部2357成员逐文件核验，两次独立 Windows 构建摘要一致，11步真实自检、13项实际Chrome、Node22/24各8项与3个实际Chrome流程通过；六目标主程序交叉构建及四个配套Linux工具构建、静态检查、许可及文档检查通过。",
+      "limitations": "仅现有产品开发候选，六项原始实验室验收，其余128项仍未达到独立实验室验收，正式发行未签发，完整原始V3尚未实现或验收。"
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
@@ -4184,16 +4201,26 @@
       "matrix_annotation_after_capture": true,
       "evidence": "dist/_sahara-v3-swarm-round3-20261230/INTEGRATION.json",
       "evidence_sha256": "aa4b417c71423c3bfaac895f1623d5f02a5d29a6e06c097297806ba0222b822b"
+    },
+    {
+      "source_sha256": "1ccc744d4e6b3636e16908f9db4a9a6ce606adc1169c0852b61d7cf98479d786",
+      "captured_matrix_sha256": "90ad40d75ee3e038a01d83beb4bee81c193304d785f8aba9b0c31d3bd03c0242",
+      "matrix_annotation_after_capture": true,
+      "evidence": "docs/sahara-v3-round4-integration.json",
+      "local_artifact": "dist/_sahara-v3-swarm-round4-20261230/INTEGRATION.json",
+      "evidence_sha256": "67b5e89b3e2d92c0899a686aa29927568b16daddba4a24752aaa117f7b391bab",
+      "source_commit": "edbdb606a410711e61658f0f4eb606404eeabcb0"
     }
   ],
   "integration_snapshot": {
-    "source_sha256": "1ccc744d4e6b3636e16908f9db4a9a6ce606adc1169c0852b61d7cf98479d786",
-    "captured_matrix_sha256": "90ad40d75ee3e038a01d83beb4bee81c193304d785f8aba9b0c31d3bd03c0242",
+    "source_sha256": "cf0ac277d15816e1345bc3fd98723224662014f2d0f41f3192c0ee17d14866d8",
+    "source_archive_format": "tar.gz",
+    "captured_matrix_sha256": "2c2fb882bfc41f4e6c4cbdabb65621b04f47e9a1a9b3567539ffd30f90f49e68",
     "matrix_annotation_after_capture": true,
-    "evidence": "docs/sahara-v3-round4-integration.json",
-    "local_artifact": "dist/_sahara-v3-swarm-round4-20261230/INTEGRATION.json",
-    "evidence_sha256": "67b5e89b3e2d92c0899a686aa29927568b16daddba4a24752aaa117f7b391bab",
-    "source_commit": "edbdb606a410711e61658f0f4eb606404eeabcb0"
+    "evidence": "docs/sahara-v3-round5-integration.json",
+    "local_artifact": "dist/_sahara-v3-existing-round5-20261230/INTEGRATION.json",
+    "evidence_sha256": "1fb57bb8143aceb08e9020120e1f88ca85a8d8078f14f152649713db387d0dc5",
+    "source_commit": "8f58be71ca2c21c429fa71ebbe784adc3c140431"
   },
   "active_redevelopment_scope": {
     "baseline_commit": "0c51fd58996736797f311a71465a34e8c2504be6",
