@@ -42,6 +42,10 @@ func ClassificationMapping(code, target string) (ClassificationRule, error) {
 		return ClassificationRule{"association", "case"}, nil
 	case "enterprise_inventory_updated", "enterprise_inventory_confirmed", "case_revoke_decoy":
 		return ClassificationRule{"management", "action"}, nil
+	case "activity_status":
+		if target == "status" {
+			return ClassificationRule{"management", "action"}, nil
+		}
 	case "advisory_review", "review_task_comparison":
 		return ClassificationRule{"model", "decision"}, nil
 	case "ingress_health", "heartbeat":
@@ -168,7 +172,7 @@ func classificationTiming(e EventEnvelope) (string, bool) {
 // retry. Sorting after admission makes grouping independent of scan order.
 func ClassifyEvents(w ClassificationWindow, samples []ClassificationSample, now time.Time) (ClassificationReport, error) {
 	var invalid ClassificationReport
-	if w.Version != ClassificationVersion || !w.Scope.Valid() || w.From.Unix() < 0 ||
+	if w.Version != ClassificationVersion && w.Version != ActivityClassificationVersion || !w.Scope.Valid() || w.From.Unix() < 0 ||
 		!w.From.Before(w.Until) || w.Until.After(now) || w.Until.Sub(w.From) > 24*time.Hour ||
 		!w.From.Equal(w.From.Truncate(time.Minute)) || !w.Until.Equal(w.Until.Truncate(time.Minute)) ||
 		len(samples) > 100000 || len(w.Coverage) > len(classificationCategories) {
@@ -179,6 +183,9 @@ func ClassifyEvents(w ClassificationWindow, samples []ClassificationSample, now 
 		state[c] = "missing"
 	}
 	for _, c := range w.Coverage {
+		if w.Version == ActivityClassificationVersion && (c.Category != "management" || c.Status != "partial") {
+			return invalid, ErrClassification
+		}
 		if state[c.Category] != "missing" || c.Status != "complete" && c.Status != "partial" && c.Status != "failed" {
 			return invalid, ErrClassification
 		}
@@ -204,6 +211,8 @@ func ClassifyEvents(w ClassificationWindow, samples []ClassificationSample, now 
 			return invalid, err
 		}
 		if rule.Category == "health" && e.Origin == "interaction" ||
+			(w.Version == ActivityClassificationVersion) != (sample.Code == "activity_status") ||
+			sample.Code == "activity_status" && !ActivityOrigin(e.Origin) ||
 			sample.Code == "ssh_closed" && (e.Observation.Lifecycle == nil || e.Observation.Lifecycle.Stage != "closed") ||
 			sample.Code == "interaction" && e.Observation.Lifecycle != nil {
 			return invalid, ErrClassification

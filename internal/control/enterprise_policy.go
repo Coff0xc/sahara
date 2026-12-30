@@ -64,6 +64,7 @@ const (
 func (s *Server) enterprisePolicyRoutes(mux *http.ServeMux) {
 	exports := &summaryExports{server: s, items: map[string]*summaryJob{}}
 	mux.Handle(summaryRoute, s.namedOperator(http.HandlerFunc(s.enterpriseSummary)))
+	mux.Handle(activityClassificationRoute, s.namedOperator(http.HandlerFunc(s.activityClassification)))
 	mux.Handle(exportRoute, s.namedOperator(http.HandlerFunc(exports.queue)))
 	mux.Handle(downloadRoute, s.namedOperator(http.HandlerFunc(exports.download)))
 	mux.Handle(holdRoute, s.namedOperator(http.HandlerFunc(s.enterpriseHold)))
@@ -97,7 +98,7 @@ func scopedPermission(pattern string) enterprise.Permission {
 		return enterprise.Permission{Action: "assign", Class: "inventory"}
 	case "POST /api/v1/enterprise/plan/preview":
 		return enterprise.Permission{Action: "plan", Class: "inventory"}
-	case workflowReplayRoute, "GET /api/v1/enterprise/events/{event_id}", "GET /api/v1/sessions", "GET /api/v1/sessions/{session_id}", "GET /api/v1/sessions/{session_id}/analysis", "GET /api/v1/activity-groups", "GET /api/v1/ssh-connections", "GET /api/v1/workflow-timeline", "GET /api/v1/alerts", "POST /api/v1/event-search":
+	case activityClassificationRoute, workflowReplayRoute, "GET /api/v1/enterprise/events/{event_id}", "GET /api/v1/sessions", "GET /api/v1/sessions/{session_id}", "GET /api/v1/sessions/{session_id}/analysis", "GET /api/v1/activity-groups", "GET /api/v1/ssh-connections", "GET /api/v1/workflow-timeline", "GET /api/v1/alerts", "POST /api/v1/event-search":
 		return enterprise.Permission{Action: "investigate", Class: "observations"}
 	case "GET /api/v1/evidence-requests", "POST /api/v1/evidence-requests":
 		return enterprise.Permission{Action: "request", Class: "evidence"}
@@ -185,7 +186,7 @@ func (s *Server) enterpriseLegacyAllowed(w http.ResponseWriter, r *http.Request)
 func (s *Server) enterpriseOperatorAllowed(w http.ResponseWriter, r *http.Request, session operator.Session) bool {
 	if s.Config.EnterprisePolicyFile == "" {
 		switch r.Pattern {
-		case dutyRead, dutyWrite, overviewRoute, summaryRoute, exportRoute, downloadRoute, holdRoute, reviewPlacementRoute, publishPlacementRoute, regionalReviewRead, regionalReviewWrite:
+		case activityClassificationRoute, dutyRead, dutyWrite, overviewRoute, summaryRoute, exportRoute, downloadRoute, holdRoute, reviewPlacementRoute, publishPlacementRoute, regionalReviewRead, regionalReviewWrite:
 			api.Error(w, http.StatusNotFound, "enterprise_policy_disabled")
 			return false
 		}

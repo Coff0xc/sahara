@@ -1,6 +1,6 @@
 # E32 站内事件分类、展示聚合和采集缺口
 
-[分类器](../../internal/enterprise/classification.go)在一个站点、一个恢复谱系、一个已结束的观察窗口内复算事件。它复用 [E09](event-envelope.zh-CN.md) 归属及去重逻辑。现有原始检索仍可逐条查证。当前交付含 Go 接口和本地合成命令行，未接入生产采集、前端及跨区传输。
+[分类器](../../internal/enterprise/classification.go)在一个站点、一个恢复谱系、一个已结束的观察窗口内复算事件。它复用 [E09](event-envelope.zh-CN.md) 归属及去重逻辑。现有原始检索仍可逐条查证。当前交付含 Go 接口、本地合成命令行和受限本站管理状态回执查询。其余六类事件的生产采集适配、前端及跨区传输仍待接入。
 
 ## 映射版本
 
@@ -17,6 +17,12 @@
 | 协作 `collaboration` | `evidence_requested`、`evidence_approved`、`evidence_rejected`、`evidence_revoked`、`workflow_handoff_revoked` | 处置 |
 
 输入使用 `ClassificationSample` 包装 E09 v2 活动。站内适配器负责提供独立核准的 `ClassificationWindow`、服务端分类代码、实际风险等级及认证后的 `EventAuthority`。单次最多 100,000 条。分类器在 `ClassifyEvents` 中调用 `RecordVerified` 核对站点、节点和代次。现有审计动作与健康计数转为独立 v2 活动的生产适配器仍待接入。无可靠时间的历史记录继续使用原始检索，不能强行塞入观察窗口。
+
+## 本站管理状态回执查询
+
+`POST /api/v1/enterprise/activity-classification` 使用当前本站具名分析员的 `observations/investigate` 权限。请求只包含已知的 `event_ids`（1–64 个互异回执编号）、`from` 与 `until`（已结束的分钟对齐窗口，最长 24 小时）。查询不接受站点、节点、风险、来源或覆盖声明。回执、批准记录及本地审计签名在同一读取事务内校验。固定的原状态观察经原输入摘要、回执内容摘要和观察指纹复核后，使用版本 `sahara-activity-classification-v1` 的 `activity_status` 管理处置映射。沿用正常状态回执中的来源与结果，风险显示未知。成功与失败的正常自检均属于管理样本。
+
+全部请求回执可证实且位于窗口中时，`source_status=sampled`；仅部分可证实为 `partial`；无可证实样本时为 `unknown`，`recorded=null`。任何这些状态均不能证明类别完整覆盖，七类总体计数、真实交互告警数、监测失败数、重投及冲突总体数保持 `null` 或 `unknown`。查询不返回输入事件编号、观察指纹、节点、授权或原件。区域权威已接管时，本地旧活动记录不能作为当前来源，状态保持 `unknown`。每次正常读取均在返回前记录最小审计收据，现有逐条查证入口仍可使用。
 
 ## 复算与降噪
 
