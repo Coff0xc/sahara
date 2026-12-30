@@ -174,17 +174,14 @@ func (s *Store) ReviewRecords(ctx context.Context, slot int) ([][]byte, error) {
 }
 
 type RuleChange struct {
-	Slot, Expected      int
-	Options, Advisories json.RawMessage
+	Slot, Expected             int
+	Options, Advisories        json.RawMessage
+	BacklogMode, BacklogReason string
+	BacklogThrough             *int64
 }
 
 func (s *Store) SaveReviewRule(ctx context.Context, c RuleChange) error {
-	var rule struct {
-		Enabled       bool
-		Packet        string `json:"packet_id"`
-		PacketVersion int    `json:"packet_version"`
-		Scope         ReviewScope
-	}
+	var rule reviewRuleIdentity
 	if err := json.Unmarshal(c.Options, &rule); err != nil {
 		return err
 	}
@@ -204,13 +201,19 @@ func (s *Store) SaveReviewRule(ctx context.Context, c RuleChange) error {
 			return err
 		}
 		var version int
+		var cursor, head int64
+		var oldOptions []byte
 		feed := []byte("[]")
-		err := tx.QueryRowContext(ctx, "SELECT version,advisories FROM review_rules WHERE id=?", c.Slot).Scan(&version, &feed)
+		err := tx.QueryRowContext(ctx, "SELECT version,cursor,options,advisories FROM review_rules WHERE id=?", c.Slot).Scan(&version, &cursor, &oldOptions, &feed)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		if version != c.Expected {
 			return ErrReviewVersion
+		}
+		var previous reviewRuleIdentity
+		if version > 0 && json.Unmarshal(oldOptions, &previous) != nil {
+			return errors.New("invalid prior review options")
 		}
 		if rule.Enabled {
 			if rule.Packet != "" {
@@ -230,14 +233,22 @@ func (s *Store) SaveReviewRule(ctx context.Context, c RuleChange) error {
 				return ErrReviewVersion
 			}
 		}
+		oldFeed := feed
 		if c.Advisories != nil {
 			feed = c.Advisories
 		}
+		if err = tx.QueryRowContext(ctx, "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='siem_offsets'),0)").Scan(&head); err != nil {
+			return err
+		}
+		nextCursor, err := s.reviewDisposition(ctx, tx, c, version, cursor, head, previous, rule, oldFeed, feed)
+		if err != nil {
+			return err
+		}
 		// Use UPDATE on replacement so recovery mirrors see the previous row.
 		if _, err = tx.ExecContext(ctx, `INSERT INTO review_rules(id,version,cursor,options,advisories)
- VALUES (?,?,coalesce((SELECT seq FROM sqlite_sequence WHERE name='siem_offsets'),0),?,?)
+ VALUES (?,?,?,?,?)
  ON CONFLICT(id) DO UPDATE SET version=excluded.version,cursor=excluded.cursor,options=excluded.options,advisories=excluded.advisories`,
-			c.Slot, version+1, []byte(c.Options), feed); err != nil {
+			c.Slot, version+1, nextCursor, []byte(c.Options), feed); err != nil {
 			return err
 		}
 		if err = s.Audit(ctx, tx, "review_rule_updated", map[string]any{"slot": c.Slot, "version": version + 1, "config": config, "feed_replaced": c.Advisories != nil}); err != nil {

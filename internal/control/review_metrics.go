@@ -52,8 +52,22 @@ type reviewVote struct {
 type reviewStats struct {
 	Checks   []advisoryDecision   `json:"advisory_checks"`
 	Pending  int64                `json:"pending"`
+	Backlog  reviewBacklogRange   `json:"backlog"`
 	Skips    []reviewSkip         `json:"skips"`
 	Feedback map[int64]reviewVote `json:"feedback"`
+}
+
+type reviewBacklogRange struct {
+	From     int64 `json:"from_exclusive"`
+	Through  int64 `json:"through_inclusive"`
+	Retained int64 `json:"retained_offsets"`
+}
+
+func (s *Server) reviewBacklog(ctx context.Context, st reviewState) (reviewBacklogRange, error) {
+	result := reviewBacklogRange{From: st.Cursor}
+	err := s.Store.DB.QueryRowContext(ctx, `SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='siem_offsets'),0),
+ (SELECT count(*) FROM (SELECT 1 FROM siem_offsets WHERE sequence>? LIMIT 10001))`, st.Cursor).Scan(&result.Through, &result.Retained)
+	return result, err
 }
 
 func (s *Server) reviewStats(ctx context.Context, st reviewState) (reviewStats, error) {
@@ -62,9 +76,11 @@ func (s *Server) reviewStats(ctx context.Context, st reviewState) (reviewStats, 
 		return out, nil
 	}
 	db := s.Store.DB
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1 FROM siem_offsets WHERE sequence>? LIMIT 10001)`, st.Cursor).Scan(&out.Pending); err != nil {
+	backlog, err := s.reviewBacklog(ctx, st)
+	if err != nil {
 		return out, err
 	}
+	out.Backlog, out.Pending = backlog, backlog.Retained
 	rows, err := db.QueryContext(ctx, `SELECT seq,event,version,reason FROM review_skips WHERE slot=? ORDER BY seq DESC LIMIT 30`, st.Slot)
 	if err != nil {
 		return out, err
@@ -178,6 +194,12 @@ func (s *Server) previewReviewRule(w http.ResponseWriter, r *http.Request, slot 
 			others = append(others, st)
 		}
 	}
+	candidate := reviewAt(states, slot)
+	backlog, err := s.reviewBacklog(ctx, candidate)
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
 	rows, err := s.Store.DB.QueryContext(ctx, `SELECT v.signals,coalesce(e.node_id,''),s.sensor_id FROM
   (SELECT kind,source_id FROM siem_offsets ORDER BY sequence DESC LIMIT 256) o
   JOIN events v ON o.kind='interaction' AND v.id=o.source_id
@@ -189,7 +211,6 @@ func (s *Server) previewReviewRule(w http.ResponseWriter, r *http.Request, slot 
 	defer rows.Close()
 	scanned, matched := 0, 0
 	overlap := map[int]int{}
-	candidate := reviewAt(states, slot)
 	candidate.Config = cfg
 	if feed != nil {
 		candidate.Feed = *feed
@@ -229,7 +250,7 @@ func (s *Server) previewReviewRule(w http.ResponseWriter, r *http.Request, slot 
 		s.storageError(w, err)
 		return
 	}
-	api.JSON(w, 200, map[string]any{"scanned": scanned, "matched": matched, "overlap": overlap, "mergeable": mergeable})
+	api.JSON(w, 200, map[string]any{"scanned": scanned, "matched": matched, "overlap": overlap, "mergeable": mergeable, "backlog": backlog})
 }
 
 func (s *Server) reviewFeedback(w http.ResponseWriter, r *http.Request) {

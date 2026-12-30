@@ -191,11 +191,14 @@ func (s *Server) saveReviewRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Expected   int                   `json:"expected"`
-		Confirm    bool                  `json:"confirm"`
-		Preview    bool                  `json:"preview"`
-		Config     reviewRule            `json:"config"`
-		Advisories *[]llm.ReviewAdvisory `json:"advisories,omitempty"`
+		Expected       int                   `json:"expected"`
+		Confirm        bool                  `json:"confirm"`
+		Preview        bool                  `json:"preview"`
+		Config         reviewRule            `json:"config"`
+		Advisories     *[]llm.ReviewAdvisory `json:"advisories,omitempty"`
+		BacklogMode    string                `json:"backlog_mode,omitempty"`
+		BacklogReason  string                `json:"backlog_reason,omitempty"`
+		BacklogThrough *int64                `json:"backlog_through,omitempty"`
 	}
 	if !api.DecodeJSON(w, r, &input, 270<<10) {
 		return
@@ -212,7 +215,8 @@ func (s *Server) saveReviewRule(w http.ResponseWriter, r *http.Request) {
 	defer s.reviewer.write.Unlock()
 	ctx := r.Context()
 	options, err := json.Marshal(input.Config)
-	change := store.RuleChange{Slot: slot, Expected: input.Expected, Options: options}
+	change := store.RuleChange{Slot: slot, Expected: input.Expected, Options: options,
+		BacklogMode: input.BacklogMode, BacklogReason: input.BacklogReason, BacklogThrough: input.BacklogThrough}
 	if err == nil && input.Advisories != nil {
 		change.Advisories, err = json.Marshal(*input.Advisories)
 	}
@@ -221,6 +225,10 @@ func (s *Server) saveReviewRule(w http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, errReviewVersion) {
 		api.Error(w, 409, "review_conflict")
+		return
+	}
+	if errors.Is(err, store.ErrReviewBacklog) {
+		api.Error(w, 409, "review_backlog_disposition_required")
 		return
 	}
 	if err != nil {

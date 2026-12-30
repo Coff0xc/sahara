@@ -355,18 +355,35 @@ const automationDesk=(()=>{
     modal.append(node("h2",title),node("p",describe(draft.scope)+" · "+taskLabel(draft.task)),
       node("p",draft.triggers.map(k=>t(...triggers[k])).join(" · ")+" / "+draft.cooldown+"s"),
       node("p",draft.assist?t("允许向本机已配置的模型提交固定类别。","Allow fixed categories to reach the configured local model."):t("仅使用规则排序。","Use rule-based ranking only.")),
-      node("p",t("每次保存从新的事件序号开始，不补跑历史或旧规则尚未处理的记录。任务只读，不执行封禁或修改部署。","Saving starts at the new event watermark. Historical and pending events are skipped. Reviews cannot block traffic or deploy changes.")));
+      node("p",t("新规则从当前事件位置开始。已有待办须在保存时确认继续、暂存或跳过，任务只读。","New rules start at the current event watermark. Existing pending reviews require an explicit disposition; review tasks are read-only.")));
     if(feed!==undefined)modal.append(node("p",t("替换持久化通告清单，保存条数 ","Replace saved advisory feed with entries ")+feed.length,"auto-caution"));
     const page=epoch;
     const overlaps=(view.rules||[]).filter(({slot:id,config:c})=>id!==slot&&draft.enabled&&c.enabled&&(!c.scope.node||!draft.scope.node||c.scope.node===draft.scope.node));
-    modal.append(node("p",t("此规则未处理的流记录 ","Pending offsets in this rule ")+(view.stats.pending>10000?"10000+":view.stats.pending)));
+    const backlogInfo=node("p"), disposition=node("div");
+    disposition.hidden=true;
+    const mode=field("backlog-mode",[["",t("选择待办处理方式","Choose pending disposition")],
+      ...(draft.enabled?[["resume",t("同一只读规则继续","Resume identical read-only review")]]:[["pause",t("暂停并保留待办","Pause and preserve pending reviews")]]),
+      ["skip",t("按固定理由跳过已预演范围","Skip the previewed range with a reason")]],"");
+    const reason=field("backlog-reason",[["",t("选择理由","Choose reason")],["manual_review",t("记录需人工跟进","Mark for manual follow-up")],["superseded_scope",t("原范围已替换","Prior scope superseded")],["obsolete_rule",t("原规则已废止","Obsolete rule")]],"");
+    const why=label(t("跳过理由","Skip reason"),reason);why.hidden=true;
+    disposition.append(label(t("待办处理","Pending disposition"),mode),why,
+      node("small",t("仅未启用模型且任务、触发条件、范围和通告清单一致的规则可继续。范围或模型有变化须明确移交或跳过。","Resume requires unchanged read-only task, triggers, scope and advisory feed. Changed scope or model-assisted pending work requires explicit disposition.")));
+    modal.append(backlogInfo,disposition);
     for(const {slot:id,config:c} of overlaps){
       const shared=c.triggers.some(k=>draft.triggers.includes(k)||k==="visit")||draft.triggers.includes("visit");
       modal.append(node("p","#"+id+" · "+taskLabel(c.task||"auto")+" · "+(shared?t("触发条件重合","Overlapping triggers"):t("多信号事件可能同时命中","Multi-signal events may overlap"))+(draft.merge?"":t("，独立执行与计费。",". Runs and charges separately.")),"auto-caution"));
     }
+    let previewed=null;
     const submit=btn(t("确认保存","Confirm save"),async()=>{
       if(!active()||page!==epoch||saving)return;
       const input={confirm:true,expected:base,config:draft,advisories:feed};
+      if(previewed&&base>0&&previewed.through_inclusive>previewed.from_exclusive){
+        if(!mode.value||mode.value==="skip"&&!reason.value)return;
+        input.backlog_mode=mode.value;
+        if(mode.value==="skip"){
+          input.backlog_reason=reason.value;input.backlog_through=previewed.through_inclusive;
+        }
+      }
       saving=true;submit.disabled=true;
       submit.setAttribute("aria-busy","true");
       try{
@@ -378,12 +395,20 @@ const automationDesk=(()=>{
         if(active()&&page===epoch){modal.close();notice(e.message,true);}
       }finally{if(page===epoch){saving=false;stateLine();}}
     },"primary","confirm");
+    const updateDisposition=()=>{
+      const pending=previewed&&base>0&&previewed.through_inclusive>previewed.from_exclusive;
+      disposition.hidden=!pending;why.hidden=mode.value!=="skip";
+      submit.disabled=!previewed||pending&&(!mode.value||mode.value==="skip"&&!reason.value);
+    };
+    mode.onchange=reason.onchange=updateDisposition;
     const sample=node("p",t("预演近 256 个流位置…","Previewing up to 256 recent offsets…"));
     modal.append(sample);submit.disabled=true;
     json("/api/v1/automation?slot="+slot,{method:"PUT",body:JSON.stringify({config:draft,advisories:feed,preview:true})}).then(x=>{
       const counts=Object.entries(x.overlap).map(([id,n])=>"#"+id+" × "+n);
       sample.textContent=t("冷却前匹配 ","Matches before cooldown ")+x.matched+"/"+x.scanned+t(" · 同事件命中 "," · Same-event overlaps ")+(counts.join(" · ")||"0")+t(" · 可合并候选（执行前复核） "," · Potential merges, rechecked at runtime ")+x.mergeable;
-      submit.disabled=false;
+      previewed=x.backlog;
+      backlogInfo.textContent=t("此规则未处理的留存流位置 ","Retained pending offsets ")+(previewed.retained_offsets>10000?"10000+":previewed.retained_offsets)+" · ("+previewed.from_exclusive+", "+previewed.through_inclusive+"]";
+      updateDisposition();
     }).catch(e=>{sample.textContent=e.message;});
     modal.append(submit,btn(t("取消","Cancel"),()=>{if(!saving)modal.close();},"text-button"));
     modal.oncancel=e=>{if(saving)e.preventDefault();};
