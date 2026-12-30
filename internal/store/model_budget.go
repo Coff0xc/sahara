@@ -134,7 +134,7 @@ func validReviewUsage(state string, raw json.RawMessage) bool {
 
 func reviewModelFunction(function string) bool {
 	switch function {
-	case "review_rank", "indicator_screen", "pattern_screen", "publisher_screen":
+	case "review_rank", "indicator_screen", "pattern_screen", "publisher_screen", "assistant_plan", "assistant_synthesize":
 		return true
 	default:
 		return false

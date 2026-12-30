@@ -92,16 +92,19 @@ func TestReviewLocalReceiptRollsBackAndRetriesOnce(t *testing.T) {
 func TestReviewLocalFallbackReceiptRetainsActualReservation(t *testing.T) {
 	var attempts atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		attempts.Add(1)
+		if attempts.Add(1) > 1 {
+			writeReviewAnalysis(w, "[0,1]", "0:other", nil)
+			return
+		}
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer provider.Close()
 	f := newControlFixtureWithConfig(t, func(c *config.Config) { c.ReviewURL, c.ReviewModel = provider.URL+"/rank", "local-review" })
 	setReviewLaneRule(t, f, 1, true)
 	normalReviewEvidence(t, f, 0)
-	automationTick(t, f)
-	receipt := readLocalReviewReceipt(t, f)
-	if attempts.Load() != 1 || !receipt.Reserved || receipt.CallID == "" || receipt.Reason == "disabled" {
+	state := automationTick(t, f)
+	receipt := state.Pending
+	if attempts.Load() != 1 || len(state.Runs) != 0 || receipt == nil || !receipt.Reserved || !receipt.Retryable || receipt.CallID == "" || receipt.Reason != "unavailable" {
 		t.Fatal("fallback lost actual provider reservation", receipt)
 	}
 	var n int
@@ -113,5 +116,15 @@ func TestReviewLocalFallbackReceiptRetainsActualReservation(t *testing.T) {
 	}
 	if ok, err := f.server.Store.VerifyAudit(t.Context()); err != nil || !ok {
 		t.Fatal("reservation and fallback audit invalid", err)
+	}
+	if again := automationTick(t, f); again.Pending == nil || attempts.Load() != 1 {
+		t.Fatal("charged failure auto-retried")
+	}
+	retry := map[string]any{"expected": 1, "confirm": true, "retry_sequence": receipt.Sequence, "retry_call_id": receipt.CallID}
+	automationRequest(t, f, "PUT", automationURL, f.admin, retry, 200)
+	automationRequest(t, f, "PUT", automationURL, f.admin, retry, 409)
+	got := automationTick(t, f)
+	if attempts.Load() != 2 || got.Pending != nil || len(got.Runs) != 1 || got.Runs[0].Result.Analysis == nil || got.Runs[0].Result.CallID == receipt.CallID {
+		t.Fatal("explicit retry did not complete exactly once", got)
 	}
 }

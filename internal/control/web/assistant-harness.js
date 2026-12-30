@@ -37,7 +37,126 @@ const assistantHarness=(()=>{
     };
     return (err.status?"HTTP "+err.status+" · ":"")+(reason[err.status]||t("未取得有效结果，请核对连接和查询条件。","No valid result. Check connectivity and filters."));
   }
-  async function execute(query,context,alive,confirmed,selected){
+  // Model responses select IDs only. Never interpret an answer as a query,
+  // action descriptor, endpoint or argument. The same read budget spans all steps.
+  const modelIDs=new Set(["site-health","node-status","alert-review","case-queue","delivery-review","audit-review","swarm-status","operations-report","session-review","source-correlation","event-search"]);
+  const candidates=config=>config.configured&&limits.tools?
+    skills.available().filter(s=>modelIDs.has(s.id)&&config.skills.includes(s.id)):[];
+  const validQuestion=q=>Array.from(q).length<=300&&!/(?:https?:|www\.|[\w.+-]+@|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[\da-f]{8}-[\da-f-]{27}\b|[\w-]{32,}|\b(?:token|secret|cookie|credential|authorization|passphrase|password|bearer|api[_ -]?key)\b|密码|密钥|口令|令牌|身份证|手机号|\d{7,})/i.test(q);
+  function reasonError(err){
+    return ({
+      403:t("当前角色不能使用此模型或技能。","This role cannot access the model or skill."),
+      422:t("问题或摘要不合规。请移除敏感内容并缩短问题。","Question or summary rejected. Remove sensitive data and shorten the question."),
+      429:t("本机模型繁忙或已达额度。","Local model busy or budget exhausted."),
+      502:t("模型计划、引用或来源标记无效。","Invalid model plan, citations or source metadata."),
+      503:t("请检查本机模型配置和服务状态。","Check the local model configuration and service."),
+      504:t("本机模型超时，未自动重试。","Local model timed out. No automatic retry.")
+    })[err.status]||diagnose(err);
+  }
+  async function reason(payload,scope,signal){
+    const controller=new AbortController();
+    const abort=()=>controller.abort();
+    const timer=setTimeout(abort,20000);
+    scope.signal.addEventListener("abort",abort,{once:true});
+    signal.addEventListener("abort",abort,{once:true});
+    try{
+      const response=await fetch("/api/v1/assistant/reason",{
+        method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",signal:controller.signal,
+        headers:{"Content-Type":"application/json",Authorization:"Bearer "+state.token},body:JSON.stringify(payload)
+      });
+      if(!scope.current()||signal.aborted)throw Error("stopped");
+      if(response.status===401&&state.operator)$("logout").click();
+      if(!response.ok)throw Object.assign(Error("reason"),{status:response.status});
+      return await response.json();
+    }catch(err){
+      if(controller.signal.aborted)throw Object.assign(Error("timeout"),{status:504});
+      throw err;
+    }finally{
+      clearTimeout(timer);
+      scope.signal.removeEventListener("abort",abort);
+      signal.removeEventListener("abort",abort);
+    }
+  }
+  // Only counts created by the fixed handlers leave the browser. Never send
+  // their localized text, previous prompts, IDs, search cursors or evidence.
+  function summary(counts){
+    const parts=[];
+    for(const [key,value] of Object.entries(counts||{})){
+      if(!Number.isSafeInteger(value)||value<0||value>=1e15)continue;
+      const part=key+"="+value;
+      if([...parts,part].join(" ").length>240)break;
+      parts.push(part);
+    }
+    return parts.join(" ");
+  }
+  async function modelRun(input,context,run,scope,{config,progress,signal}){
+    const allowed=candidates(config).map(s=>s.id);
+    const facts=[],calls=[],results=[];
+    let phase="plan";
+    const fail=text=>({text,failed:true,calls,results});
+    const invalid=()=>Object.assign(Error("model"),{status:502});
+    const validIDs=(ids,valid)=>Array.isArray(ids)&&ids.length>0&&ids.length<=4&&new Set(ids).size===ids.length&&ids.every(id=>valid.includes(id));
+    if(!run.tools)return fail(t("本地工具已关闭，请在运行设置中开启。","Enable local tools in run settings."));
+    if(!config.configured||!allowed.length||!validQuestion(input))return fail(t("请检查模型、权限和问题范围。","Check the model, access and question scope."));
+    let question=input;
+    const language=document.documentElement.lang.startsWith("en")?"en":"zh";
+    for(const fact of context.facts||[]){
+      if(!allowed.includes(fact.skill))continue;
+      const next=question+"\n"+(language==="zh"?"上轮 ":"Previous ")+fact.skill+" "+fact.summary;
+      if(Array.from(next).length<=300)question=next;
+    }
+    const check=()=>{if(!run.alive()||signal.aborted)throw Error("stopped");};
+    async function request(params){
+      check();
+      const response=await reason({phase,question:phase==="plan"?question:input,language,...params},scope,signal);
+      check();
+      if(!response||!response.model||response.model!==config.model||typeof response.call_id!=="string"||!response.call_id)throw invalid();
+      calls.push({phase,model:response.model,id:response.call_id});
+      return response;
+    }
+    try{
+      progress(t("本机模型正在规划…","Planning locally…"));
+      const {steps}=await request({skills:allowed});
+      if(!validIDs(steps,allowed))throw invalid();
+      if(steps.length>run.steps)return fail(t("模型计划超过步骤上限，未执行查询。","Plan exceeds the step limit. No queries sent."));
+      phase="read";
+      for(const [i,id] of steps.entries()){
+        check();
+        const skill=skills.lookup(id);
+        if(!skills.enabled(skill))throw Error("stopped");
+        progress((i+1)+"/"+steps.length+" · "+skill.title());
+        // Search criteria and report windows come only from the operator.
+        // A follow-up uses the session resolved by the previous read.
+        const follow=id==="session-review"||id==="source-correlation";
+        let query="/"+id;
+        if(id==="event-search"||id==="operations-report")query+=" "+input;
+        if(follow&&!facts.some(f=>f.skill==="event-search"||f.skill==="session-review"||f.skill==="source-correlation")){
+          if(/最新|最近一次|latest|most recent/i.test(input))query+=" latest";
+          else if(/第\s*(?:[一二三四五六七八九十]|\d+)\s*条|(?:result|item|event)\s*#?\d+\b/i.test(input))query+=" "+input;
+        }
+        const reply=await skills.answer(query,context,run);
+        check();
+        if(reply.failed||reply.skill!==id)return fail(skill.title()+" · "+reply.text);
+        const value=summary(reply.counts);
+        if(!value)return fail(skill.title()+t(" · 没有可核对的统计。"," · No verified counts."));
+        facts.push({skill:id,summary:value});
+        results.push({skill:id,text:reply.text,summary:value});
+        if(reply.stop)break;
+      }
+      phase="synthesize";
+      progress(t("本机模型正在综合研判…","Synthesizing locally…"));
+      const ids=facts.map(f=>f.skill);
+      const output=await request({skills:ids,facts});
+      if(output.fact_source!=="client_reported"||output.verified!==false||
+        !validIDs(output.citations,ids)||typeof output.answer!=="string"||!output.answer.trim()||Array.from(output.answer).length>800)throw invalid();
+      context.facts=facts;
+      return {ai:true,text:output.answer.trim(),citations:output.citations,calls,results};
+    }catch(err){
+      const label=phase==="plan"?t("规划失败","Planning failed"):phase==="read"?t("查询中止","Read stopped"):t("综合研判失败","Synthesis failed");
+      return fail(label+" · "+(phase==="read"?diagnose(err):reasonError(err)));
+    }
+  }
+  async function execute(query,context,alive,confirmed,selected,model){
     const sources=[], version=revision, scope=workspaceEntry.read();
     const current=()=>!!state.token&&state.tab==="assistant"&&operatorTabAllowed("assistant")&&scope.current()&&alive()&&version===revision;
     const run={...limits,selected,alive:current,diagnose,async read(skill,path,filters){
@@ -63,7 +182,7 @@ const assistantHarness=(()=>{
     try{
       if(!current())throw Error("stopped");
       const pending={...context};
-      const result=await skills.answer(query,pending,run,confirmed);
+      const result=model?await modelRun(query,pending,run,scope,model):await skills.answer(query,pending,run,confirmed);
       if(!current())throw Error("stopped");
       if(!result.failed)Object.assign(context,pending);
       return {...result,sources};
@@ -122,5 +241,5 @@ const assistantHarness=(()=>{
     const reply=await execute(query,context,alive);
     return ok({content:[{type:"text",text:reply.text}],isError:!!reply.failed,_meta:{sources:reply.sources}});
   }
-  return {execute,rpc,reset,configure,toggle,enabled:id=>!disabled.has(id),settings:()=>({...limits})};
+  return {execute,rpc,reset,configure,toggle,validQuestion,candidates,enabled:id=>!disabled.has(id),settings:()=>({...limits})};
 })();

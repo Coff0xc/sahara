@@ -11,9 +11,13 @@ type reviewExecutionKey struct{}
 
 const ReviewPriorResultUnavailable = "prior_result_unavailable"
 
-const scheduledReservationFilter = ` FROM audit WHERE action='model_call_reserved'
+// Retry permits retire exactly one confirmed failed attempt. The original
+// reservation and its charge remain in the ledger and daily counters.
+const scheduledReservationFilter = ` FROM audit AS a WHERE action='model_call_reserved'
  AND json_extract(detail,'$.function')='review_rank'
- AND json_extract(detail,'$.review_slot')=? AND json_extract(detail,'$.review_version')=?`
+ AND json_extract(detail,'$.review_slot')=? AND json_extract(detail,'$.review_version')=?
+ AND NOT EXISTS (SELECT 1 FROM audit p WHERE p.action='review_model_retry' AND p.id>a.id
+ AND json_extract(p.detail,'$.call_id')=json_extract(a.detail,'$.call_id'))`
 
 type reviewExecution struct {
 	claim    ReviewClaim
@@ -79,8 +83,7 @@ func checkReviewReservations(ctx context.Context, tx *sql.Tx, b ReviewBatch) err
 	if len(b.Completed) == 0 {
 		return nil
 	}
-	// Read the batch once under the writer lock. A later owner can account
-	// for an old reservation, but cannot attach a new result to that exchange.
+	// Only this generation's verified model results may complete AI work.
 	rows, err := tx.QueryContext(ctx, `SELECT json_extract(detail,'$.review_sequence'),
  json_extract(detail,'$.call_id'),json_extract(detail,'$.review_generation')`+scheduledReservationFilter+`
  AND json_extract(detail,'$.review_sequence')>? AND json_extract(detail,'$.review_sequence')<=?`,
@@ -114,10 +117,8 @@ func checkReviewReservations(ctx context.Context, tx *sql.Tx, b ReviewBatch) err
 			return ErrReviewVersion
 		}
 		r, reserved := reservations[run.Sequence]
-		prior := reserved && r.generation < b.Claim.Generation
 		result := material.Result
-		if result.Reserved != reserved || reserved && result.CallID != r.id ||
-			(result.Reason == ReviewPriorResultUnavailable) != prior || prior && result.Source != "deterministic" {
+		if !reserved || !result.Reserved || result.CallID != r.id || r.generation != b.Claim.Generation || result.Source != "model" {
 			return ErrReviewClaimStale
 		}
 	}

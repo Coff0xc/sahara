@@ -17,9 +17,9 @@ pytestmark = pytest.mark.skipif(
 
 
 WORKSPACE_TABS = (
-    "enterprise", "overview", "alerts", "event-search", "aidecoy", "external-observations",
-    "case-queue",
-    "sessions", "workflow", "evidence-access", "swarm", "automation", "scenarios", "operations",
+    "enterprise", "overview", "model-access", "assistant", "automation", "alerts", "event-search",
+    "aidecoy", "external-observations", "case-queue",
+    "sessions", "workflow", "evidence-access", "swarm", "scenarios", "operations",
     "defense", "ai-trials", "nodes", "agents", "policy", "sources", "ops-report", "queue-review",
     "audit", "operators", "approvals",
 )

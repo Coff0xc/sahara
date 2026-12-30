@@ -47,6 +47,10 @@ func (value *Server) overview(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	result["runtime_status"] = runtime
+	if result["review_ai"], err = value.reviewAISummary(request.Context()); err != nil {
+		value.storageError(writer, err)
+		return
+	}
 	result["build"] = map[string]any{"version": Version, "database_schema": store.SchemaVersion}
 	result["require_evidence_approval"] = value.Config.RequireEvidenceApproval
 	if value.ManagedLocal {

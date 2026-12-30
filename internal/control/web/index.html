@@ -114,8 +114,10 @@
           <button type="button" data-tab="overview" class="nav-button active" aria-current="page" aria-controls="overview-panel"><span>总览</span></button>
         </section>
         <section class="nav-region" id="nav-assistant" aria-labelledby="nav-assistant-label">
-          <h2 id="nav-assistant-label" class="nav-region-heading">运维助手</h2>
+          <h2 id="nav-assistant-label" class="nav-region-heading">AI 研判</h2>
+          <button type="button" data-tab="model-access" class="nav-button" aria-controls="model-access-panel"><span>模型接入</span></button>
           <button type="button" data-tab="assistant" class="nav-button" aria-controls="assistant-panel"><span>运维助手</span></button>
+          <button type="button" data-tab="automation" class="nav-button" aria-controls="automation-panel"><span>自动研判</span></button>
         </section>
         <section class="nav-region" id="nav-triage" aria-labelledby="nav-triage-label">
           <h2 id="nav-triage-label" class="nav-region-heading">研判</h2>
@@ -134,7 +136,6 @@
         <section class="nav-region" id="nav-scenarios" aria-labelledby="nav-scenarios-label">
           <h2 id="nav-scenarios-label" class="nav-region-heading">场景</h2>
           <button type="button" data-tab="swarm" class="nav-button" aria-controls="swarm-panel"><span>蜜罐群</span></button>
-          <button type="button" data-tab="automation" class="nav-button" aria-controls="automation-panel"><span>自动研判</span></button>
           <button type="button" data-tab="scenarios" class="nav-button" aria-controls="scenarios-panel"><span>场景部署</span></button>
           <button type="button" data-tab="operations" class="nav-button" aria-controls="operations-panel"><span>诱饵与通知</span></button>
         </section>
@@ -193,6 +194,31 @@
           <button id="export" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>导出事件</button>
         </div>
       </header>
+      <section id="model-access-panel" class="tab-panel" hidden aria-labelledby="page-title">
+        <section class="panel" aria-labelledby="model-access-title">
+          <div class="section-heading">
+            <h2 id="model-access-title">本机研判模型</h2>
+            <button type="button" id="model-access-jump" class="text-button" aria-controls="model-access-audit">查看调用审计</button>
+          </div>
+          <div id="model-access-status" role="status"></div>
+          <details id="model-access-setup">
+            <summary>接入前置条件</summary>
+            <ol>
+              <li>由管理员在控制端配置 <code>TRAP_REVIEW_URL</code>，填写本机回环 IP、端口和完整的对话接口路径。</li>
+              <li><code>TRAP_REVIEW_MODEL</code> 指定服务提供的模型。鉴权密钥只保存在控制端，勿粘贴到浏览器。</li>
+              <li>配置生效后刷新本页。用运维助手发起一次脱敏查询，再核对规划与汇总两条调用回执。</li>
+            </ol>
+          </details>
+        </section>
+        <section class="panel" aria-labelledby="model-tasks-title">
+          <h2 id="model-tasks-title">日常研判</h2>
+          <div id="model-access-tasks" translate="no"></div>
+        </section>
+        <section class="panel" aria-labelledby="model-audit-title">
+          <h2 id="model-audit-title" tabindex="-1">模型用量与调用审计</h2>
+          <div id="model-access-audit"></div>
+        </section>
+      </section>
       <section id="assistant-panel" class="tab-panel" hidden aria-labelledby="page-title" translate="no">
        <div id="assistant">
         <header class="ask-head">
@@ -341,6 +367,7 @@
           <div class="defense-actions">
             <button type="button" id="trial-start">选择任务计划</button>
             <button type="button" id="trial-track">查找回执</button>
+            <button type="button" class="text-button" id="trial-model-access" hidden>打开模型接入</button>
           </div>
         </section>
         <p id="trial-message" role="status"></p>

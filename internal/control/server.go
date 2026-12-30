@@ -429,6 +429,8 @@ func (value *Server) buildHandler(proxies, requiredProxies api.TrustedProxies) {
 	mux.Handle("POST /internal/v1/swarm/read-results", value.node(http.HandlerFunc(value.recordSwarmReads)))
 
 	mux.Handle("GET /api/v1/overview", value.admin(http.HandlerFunc(value.overview)))
+	mux.Handle(assistantModelRoute, value.admin(http.HandlerFunc(value.assistantModel)))
+	mux.Handle(assistantReasonRoute, value.admin(http.HandlerFunc(value.assistantReason)))
 	mux.Handle("POST /api/v1/training", value.admin(http.HandlerFunc(value.training)))
 	mux.Handle("GET /api/v1/telemetry", value.admin(http.HandlerFunc(value.telemetry)))
 	mux.Handle("POST /api/v1/telemetry/aggregate", value.admin(http.HandlerFunc(value.aggregateTelemetry)))

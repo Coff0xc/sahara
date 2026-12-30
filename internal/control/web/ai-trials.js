@@ -1,6 +1,16 @@
 "use strict";
 
 const aiTrialEnglish = {
+  "AI 研判":"AI review", "模型接入":"Model setup", "日常研判":"Daily review",
+  "查看本机模型配置、只读技能和实际调用记录。":"Check local model settings, read-only skills and recorded calls.",
+  "本机研判模型":"Local review model", "查看调用审计":"View call audit",
+  "接入前置条件":"Setup requirements",
+  "由管理员在控制端配置":"An administrator sets",
+  "，填写本机回环 IP、端口和完整的对话接口路径。":" on the controller with a loopback IP, port and full chat API path.",
+  "指定服务提供的模型。鉴权密钥只保存在控制端，勿粘贴到浏览器。":"selects a model offered by the service. Keep keys on the controller and out of the browser.",
+  "配置生效后刷新本页。用运维助手发起一次脱敏查询，再核对规划与汇总两条调用回执。":"Refresh after setup. Ask the assistant a sanitized question, then check for both planning and synthesis receipts.",
+  "读取模型信息…":"Reading model details…", "调用审计读取失败，请刷新重试。":"Cannot read the call audit. Refresh to retry.",
+  "打开模型接入":"Open model setup",
   "接入 LLM Agent 观测":"Connect LLM Agent observations",
   "只接收获授权的合成任务回调。内部代理记录节点资源访问，诱饵命中记录服务端请求，两者都不能证明模型调用。":"Use authorized synthetic task callbacks only. Internal agents record node resource access. Decoy hits record requests received by the service. Neither establishes a model call.",
   "选择任务计划":"Choose a task plan",
@@ -249,11 +259,10 @@ const aiTrials = (() => {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href),1500);
   }
-  async function audit(seq, before) {
-    const data = await json("/api/v1/model-audit" + (before ? "?before=" + before : ""));
-    if (!active(seq)) return;
+  async function showModelAudit(root, current, snapshot, before) {
+    const data = snapshot || await json("/api/v1/model-audit" + (before ? "?before=" + before : ""));
+    if (!current()) return;
     const {counters:c} = data;
-    const root = $("trial-audit");
     root.replaceChildren(node("p", "叙述今日调用 " + data.calls_today + " / " + data.daily_call_budget + " · 每会话预算 " +
       data.session_call_budget + " · 并发上限 " + data.capacity),
       node("p", "叙述本次进程成功 " + c.successes + " · 失败 " + c.failures + " · 跳过 " + c.skipped + " · 审计写入失败 " + c.audit_failures));
@@ -287,8 +296,8 @@ const aiTrials = (() => {
         usageStates[d.usage_state] || "历史未标记",count("prompt_tokens"),count("completion_tokens"),count("total_tokens"),d.price ?? "未知",
         d.call_id || "—",d.budget_reserved === true ? "是" : d.budget_reserved === false ? "否" : "未知"];
     })));
-    if (data.next_before) root.append(actionButton("更早的调用", () => audit(seq,data.next_before)));
-    if (before) root.append(actionButton("最近调用", () => audit(seq)));
+    if (data.next_before) root.append(actionButton("更早的调用", () => showModelAudit(root,current,null,data.next_before)));
+    if (before) root.append(actionButton("最近调用", () => showModelAudit(root,current)));
   }
   async function review(id, hash, seq, ticket, before) {
     const path = base + "/" + id + "/labels";
@@ -491,6 +500,7 @@ const aiTrials = (() => {
     message.textContent = "计划已更改，请加载并核对计划。";
   }
   async function load(focusID="") {
+    $("trial-model-access").hidden = !operatorTabAllowed("model-access");
     invalidatePlan();
     const seq = generation;
     const mode = $("trial-plan-mode").value;
@@ -519,7 +529,9 @@ const aiTrials = (() => {
       if(focusID) search.value="";
       renderItems();
       message.textContent = "已载入 " + items.length + " 条试验。勾选同一计划记录可核对封存结果及未封存进度，未选择时仅预览计划分母。";
-      const auditRead=audit(seq).catch(error=>{if(active(seq)) $("trial-audit").textContent=error.message;});
+      const auditRead=showModelAudit($("trial-audit"),()=>active(seq)).catch(error=>{
+        if(active(seq)) $("trial-audit").textContent=error.message;
+      });
       if(focusID) await inspect(focusID);
       await auditRead;
     } catch (e) { if (active(seq)) planState.textContent=message.textContent=e.message; }
@@ -661,5 +673,127 @@ const aiTrials = (() => {
   }
   onTask($("trial-score"),"click",()=>score(false));
   search.addEventListener("input",renderItems);
-  return {clear,load};
+  $("trial-model-access").onclick = () => openTab("model-access");
+  return {clear,load,showModelAudit};
+})();
+
+// Only the two roles with model-audit access can enter this workspace.
+workspaceTitles["model-access"] = "模型接入";
+workspaceDescriptions["model-access"] = "查看本机模型配置、只读技能和实际调用记录。";
+for (const role of [operatorRoles.administrator,operatorRoles.auditor]) role.tabs.push("model-access");
+
+const modelAccess = (() => {
+  const status = $("model-access-status"), tasks = $("model-access-tasks");
+  const audit = $("model-access-audit"), setup = $("model-access-setup");
+  const t = consoleText;
+  let generation = 0, redraw;
+  function clear() {
+    ++generation;
+    redraw = undefined;
+    setup.open = false;
+    status.replaceChildren();
+    tasks.replaceChildren();
+    audit.replaceChildren();
+  }
+  $("model-access-jump").onclick = () => {
+    const heading = $("model-audit-title");
+    heading.focus({preventScroll:true});
+    heading.scrollIntoView({block:"start"});
+  };
+  window.addEventListener("sahara:language", () => redraw?.());
+
+  // Only compare calls for the current alias on the newest audit page.
+  // A reservation, a legacy success or a narrative call cannot prove a review.
+  function latestCall(data, model) {
+    if (!data?.audit_valid || !data.model_call_reconciliation?.valid || !data.review_budget_consistent)
+      return () => t("调用记录未核实，请查看审计。","Calls unverified. Check the audit.");
+    const names = {
+      assistant_plan:["助手规划","Assistant plan"], assistant_synthesize:["助手汇总","Assistant synthesis"],
+      review_rank:["研判排序","Review ranking"]
+    };
+    for (const row of data.records) {
+      const d = JSON.parse(row.detail);
+      if (d.model !== model || !Object.hasOwn(names,d.function)) continue;
+      const confirmed = d.result === "success" && d.provider_evidence_version === 1 &&
+        d.provider_status === 200 && d.reason === "accepted" && d.budget_reserved === true && d.call_id;
+      return () => [
+        t("最近记录","Latest record"), fmtTime(row.created), t(...names[d.function]),
+        confirmed ? t("已有交换回执","Exchange recorded") :
+          d.result === "failure" ? t("调用失败","Failed") :
+          d.result === "skipped" ? t("已跳过","Skipped") : t("回执未核实","Receipt unverified")
+      ].join(" · ");
+    }
+    return () => t("最近一页未见此模型的助手或研判调用。","No assistant or review calls for this model on the latest page.");
+  }
+  function task(tab, title, note, label) {
+    if (!operatorTabAllowed(tab)) return;
+    const row = node("div"), copy = node("div"), button = node("button",label);
+    button.type = "button";
+    button.dataset.destination = tab;
+    button.onclick = () => openTab(tab);
+    copy.append(node("h3",title),node("p",note));
+    row.append(copy,button);
+    tasks.append(row);
+  }
+  async function load() {
+    if (!state.token || !operatorTabAllowed("model-access")) return;
+    clear();
+    const seq = generation, view = workspaceEntry.read();
+    view.signal.addEventListener("abort",clear,{once:true});
+    const current = () => seq === generation && view.current() && state.tab === "model-access";
+    status.textContent = "读取模型信息…";
+    const [capability,overview,history] = await Promise.allSettled([
+      operatorTabAllowed("assistant") ? json("/api/v1/assistant/model") : null,
+      operatorTabAllowed("automation") && operatorTabAllowed("overview") ? json("/api/v1/overview") : null,
+      json("/api/v1/model-audit")
+    ]);
+    if (!current()) return;
+    const config = capability.value, rules = overview.value?.review_ai;
+    const alias = config?.configured === true && config.model;
+    const skills = Array.isArray(config?.skills) ? config.skills.length : null;
+    const data = history.value;
+    let latest;
+    try {
+      if (!data) throw new Error();
+      if (alias) latest = latestCall(data,alias);
+      await aiTrials.showModelAudit(audit,current,data);
+    } catch {
+      if (!current()) return;
+      latest = undefined;
+      audit.textContent = "调用审计读取失败，请刷新重试。";
+    }
+    if (!current()) return;
+    setup.open = !alias;
+    redraw = () => {
+      const heading = alias ? t("已配置 · ","Configured · ")+alias :
+        config?.configured === false ? t("尚未配置","Not configured") : t("配置状态未知","Setup unknown");
+      status.replaceChildren(node("strong",heading));
+      if (alias) status.append(node("p",latest ? latest() : t("调用状态未知","Call status unknown")));
+      if (data?.audit_valid && data.review_budget_consistent && data.model_call_reconciliation?.valid) {
+        const used = data.review_calls_today, limit = data.review_daily_call_budget;
+        status.append(node("p",t("今日共享预留（UTC）","Shared reservations today (UTC) ")+used+" / "+limit+
+          (used >= limit ? t(" · 已达日限额"," · Daily limit reached") : "")));
+      }
+      tasks.replaceChildren();
+      if (capability.reason?.status !== 403) {
+        const scope = skills === null ? "" : skills+t(" 项授权技能。"," authorized skills. ");
+        task("assistant",t("运维助手 · 只读","Assistant · Read only"),
+          scope+(alias ? t("本机 AI 规划查询并汇总结果。手动技能不调用模型。","Local AI plans queries and summarizes results. Manual skills make no model calls.") :
+            t("可先选择手动技能，只查询本站数据，不调用模型。","Choose manual skills for local queries without a model call.")),
+          t("打开助手","Open assistant"));
+      }
+      const facts = rules ? [
+        t("启用 AI 规则 ","Active AI rules ")+rules.enabled_rules,
+        t("待处理 ","Pending ")+rules.pending_rules,
+        rules.busy && t("本机队列执行中","Local queue processing"),
+        rules.failed && t("队列执行失败","Queue failed")
+      ].filter(Boolean).join(" · ") : t("规则状态未知，请刷新重试。","Rule status unknown. Refresh to retry.");
+      task("automation",t("自动研判","Automated review"),facts,t("查看规则","View rules"));
+      task("ai-trials",t("AI 试验 · 独立评测","AI trials · Evaluation"),
+        t("比较合成任务与授权回执。评测结果不能证明日常模型调用。","Compare synthetic tasks and authorized receipts. Trial results do not establish daily model use."),
+        t("进入评测","Open trials"));
+    };
+    redraw();
+  }
+  return {load};
 })();

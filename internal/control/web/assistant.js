@@ -20,13 +20,46 @@ const saharaAssistant=(()=>{
     return b;
   };
   const status=text=>{$("ask-status").textContent=text;};
-  const describe=()=>t("仅本页内存 · 退出后清空。请勿输入密码或密钥。","Page memory only. Cleared on sign-out. Keep secrets out of chat.");
+  const mode=node("select"), modelLabel=node("small"), modelBar=node("div",undefined,"ask-model");
+  mode.id="ask-mode";
+  mode.append(new Option("","ai"),new Option("","manual"));
+  const ai=()=>mode.value==="ai";
+  let config={},checking=false,configRequest=0,controller;
+  const retry=action("",loadModel,"text-button");
+  const auditButton=()=>action(t("查看模型调用审计","View model call audit"),()=>navigate({kind:"page",tab:"model-access"}),"ask-audit text-button");
+  retry.id="ask-model-refresh";
+  modelLabel.id="ask-model-status";
+  modelLabel.setAttribute("role","status");
+  modelBar.append(mode,modelLabel,retry);
+  $("ask-form").prepend(modelBar);
+  mode.onchange=()=>{view="chat";draw();input.focus();};
+  async function loadModel(){
+    if(!visible()||busy)return;
+    const ticket=++configRequest;
+    checking=true;controls();
+    let result;
+    try{
+      result=await json("/api/v1/assistant/model",{redirect:"error"});
+      if(typeof result?.configured!=="boolean"||result.configured&&(!Array.isArray(result.skills)||typeof result.model!=="string"||!result.model.trim()))throw Error("model");
+    }catch(err){result={error:err.status||true};}
+    if(ticket!==configRequest||!visible())return;
+    config=result;checking=false;
+    if(!busy&&ai()&&view==="chat"&&!current.messages.length)draw();else controls();
+  }
+  function modelStatus(){
+    if(checking)return t("正在检查模型…","Checking model…");
+    if(config.error===403)return t("此角色无模型权限","Model access denied");
+    if(config.error)return t("无法读取模型配置","Model settings unavailable");
+    if(!config.configured)return t("未配置本机模型","Local model not configured");
+    if(!harness.settings().tools)return t("本地工具已关闭","Local tools disabled");
+    return config.model+" · "+harness.candidates(config).length+t(" 项只读技能"," read-only skills");
+  }
   function controls(){
     const button=$("ask-sahara");
     button.title=t("打开运维助手","Open assistant")+" (Alt J)";
     button.setAttribute("aria-label",button.title);
     button.querySelector("span").textContent=t("运维助手","Assistant");
-    $("ask-title").textContent=t("本地对话","Local chat");
+    $("ask-title").textContent=ai()?t("本机研判","Local analysis"):t("手动查询","Manual query");
     $("ask-new").textContent=t("＋ 新对话","+ New");
     $("ask-library").textContent=view==="skills"?t("返回对话","Back to chat"):t("技能库","Skills");
     $("ask-library").setAttribute("aria-pressed",String(view==="skills"));
@@ -35,22 +68,36 @@ const saharaAssistant=(()=>{
     $("ask-settings").disabled=busy;
     $("ask-clear").textContent=t("清空","Clear");
     $("ask-close").textContent=t("返回工作台","Return");
-    $("ask-limits").textContent=describe();
-    input.placeholder=t("描述目标，或输入 / 查看技能","Describe your goal or enter / for skills");
+    mode.options[0].textContent=t("本机 AI","Local AI");
+    mode.options[1].textContent=t("手动技能","Manual");
+    mode.setAttribute("aria-label",t("运行方式","Run mode"));
+    mode.disabled=busy;
+    retry.textContent=t("重查","Recheck");
+    retry.disabled=busy||checking;
+    retry.hidden=!ai();
+    modelLabel.textContent=ai()?modelStatus():t("仅执行本地技能，不调用模型","Local skills only. No model calls.");
+    $("ask-limits").textContent=ai()?t("本机模型接收问题和本轮、上轮统计。勿输入身份、业务原文或密钥。/ 指令仅手动查询。","Local AI receives your question and current and prior counts. Omit personal data, raw records and secrets. / runs manually."):
+      t("仅本页内存 · 退出后清空。请勿输入密码或密钥。","Page memory only. Cleared on sign-out. Keep secrets out of chat.");
+    input.placeholder=ai()?t("描述要核对的问题，最多 300 字。输入 / 选择手动技能","Ask a question in up to 300 characters. Use / for manual skills"):t("描述目标，或输入 / 查看技能","Describe your goal or enter / for skills");
     input.setAttribute("aria-label",t("向助手提问","Ask the assistant"));
     $("ask-send").textContent=busy?t("停止","Stop"):t("发送 ↑","Send ↑");
     input.required=!busy;
     input.readOnly=busy;
     log.setAttribute("aria-busy",String(busy));
     const target=current.context.session?.id;
-    status(busy?t("正在核对…","Checking…"):target?t("会话 ","Session ")+target:t("本地技能 · Enter 发送","Local skills · Enter to send"));
+    status(busy?t("正在核对…","Checking…"):target?t("会话 ","Session ")+target:t("Enter 发送 · Shift + Enter 换行","Enter to send · Shift + Enter for a new line"));
     $("ask-library").disabled=busy;
   }
   const bottom=()=>{log.scrollTop=log.scrollHeight;};
   function stop(){
     sequence++;
+    controller?.abort();
+    controller=undefined;
+    if(busy&&current.messages.at(-1)?.user){
+      current.messages.at(-1).stopped=true;
+    }
     busy=false;
-    controls();
+    if(visible())draw();
   }
   function switchTo(thread){
     stop();view="chat";
@@ -67,7 +114,7 @@ const saharaAssistant=(()=>{
     switchTo(thread);
   }
   function clear(logout=true){
-    if(logout){harness.reset();previous=undefined;}
+    if(logout){harness.reset();previous=undefined;config={};configRequest++;checking=false;mode.value="ai";}
     view="chat";
     threads=[current=fresh()];
     stop();
@@ -90,17 +137,22 @@ const saharaAssistant=(()=>{
     const welcome=node("div",undefined,"ask-welcome");
     const mark=node("img");mark.src="/assets/mark.svg";mark.alt="";
     welcome.append(mark,node("h3",t("今天要查什么？","What would you like to check?")),
-      node("p",t("我可以查询本站数据，结合当前会话分析线索，也能帮你规划蜜罐群。","Check site readings, examine a session or draft a swarm.")));
+      node("p",ai()?t("本机模型规划只读查询，依据实际结果给出带引用的研判。","The local model plans read-only queries and cites the results in its assessment."):
+        t("按技能查询、分析会话或准备编排草稿。","Run a skill, inspect a session or prepare a swarm draft.")));
     const choices=node("div",undefined,"ask-choices");
-    const options=skills.available();
+    const options=ai()?(checking?[]:harness.candidates(config)):skills.available();
     const order=["site-health","session-review","swarm-plan","source-correlation","alert-review","operations-report","audit-review"];
     const ordered=order.map(id=>options.find(s=>s.id===id)).filter(Boolean);
     for(const s of [...new Set([...ordered,...options])].slice(0,4)){
-      const b=action("",()=>ask("/"+s.id+" "+s.example()));
+      const b=action("",()=>ai()?ask(s.example()):ask("/"+s.id+" "+s.example()));
       b.append(node("strong",s.title()),node("span",s.example()));
       choices.append(b);
     }
-    if(!options.length&&skills.permitted().length){
+    if(ai()&&!options.length){
+      welcome.querySelector("p").textContent=checking?modelStatus():modelStatus()+t("。可检查配置和技能开关，或选择手动查询。",". Check settings and skills, or select manual queries.");
+      if(!checking&&operatorTabAllowed("model-access"))choices.append(auditButton());
+      if(!checking)choices.append(action(t("使用手动技能","Use manual skills"),()=>{mode.value="manual";mode.onchange();}));
+    }else if(!options.length&&skills.permitted().length){
       welcome.querySelector("p").textContent=t("全部技能已停用。可在技能库中重新启用。","All skills are off. Enable them in Skills.");
     }else if(!options.length){
       welcome.querySelector("p").textContent=t("本角色可通过页面名称进入已授权的工作台。","Open authorized workspaces by name.");
@@ -131,6 +183,7 @@ const saharaAssistant=(()=>{
     for(const s of permitted){
       const item=node("article",undefined,"ask-skill");
       const use=action(s.title(),()=>{
+        mode.value="manual";
         view="chat";draw();
         input.value="/"+s.id+" "+s.example();input.focus();
         input.setSelectionRange(s.id.length+2,input.value.length);
@@ -143,6 +196,7 @@ const saharaAssistant=(()=>{
       toggle.setAttribute("aria-label",s.title());
       toggle.onchange=()=>{
         harness.toggle(s.id,toggle.checked);
+        controls();
         const top=log.scrollTop;
         showCatalog();
         log.scrollTop=top;
@@ -173,7 +227,7 @@ const saharaAssistant=(()=>{
     label.prepend(tools);bounds.append(label);
     const list=node("div",undefined,"ask-tools");
     log.replaceChildren(node("h3",t("运行约束 · Harness","Run limits · Harness")),bounds,
-      node("p",t("每次提问最多 1–5 步、1–25 次查询，每页计一次。设置仅在本次登录生效。","Set 1–5 steps and 1–25 reads per question. Each page counts once. Settings last for this sign-in.")),
+      node("p",t("手动查询最多 5 步，本机 AI 最多 4 步。每页计一次查询，模型调用另计。设置仅在本次登录生效。","Up to 5 manual steps or 4 AI steps. Each page costs one read. Model calls count separately. Settings last for this sign-in.")),
       node("h3",t("只读工具 · MCP","Read-only tools · MCP")),
       node("p",t("仅在此页面内发现和调用已启用的工具。请求只发往本站，结果进入当前对话。","Discovery and calls stay in this page. Only this site receives queries. Results appear in this chat.")),list);
     log.scrollTop=0;
@@ -181,10 +235,10 @@ const saharaAssistant=(()=>{
       const field=e.target,key=field.id.slice(4);
       if(!field.reportValidity()){field.value=harness.settings()[key];return;}
       harness.configure(key,field===tools?tools.checked:field.valueAsNumber);
-      drawSide();
+      controls();drawSide();
       if(field===tools)showSettings();
     };
-    if(!limits.tools){list.append(node("p",t("工具已关闭，仍可直接提问。","Tools off. Chat remains available.")));return;}
+    if(!limits.tools){list.append(node("p",t("工具已关闭。可使用手动查询。","Tools off. Manual queries remain available.")));return;}
     const response=await harness.rpc({jsonrpc:"2.0",id:1,method:"tools/list"});
     if(!list.isConnected)return;
     if(!response.result?.tools.length)list.append(node("p",t("没有可用工具，请核对权限和技能开关。","No tools available. Check access and skills.")));
@@ -231,10 +285,33 @@ const saharaAssistant=(()=>{
     if(!m.user){
       const caption=node("div",undefined,"ask-byline");
       const skill=m.skill&&skills.lookup(m.skill);
-      caption.append(node("strong",skill?skill.title():"Sahara"),node("small",m.at));
+      const label=m.ai?t("AI 研判","AI assessment"):m.modelAttempt?t("未生成 AI 研判","No AI assessment"):t("手动查询","Manual query");
+      caption.append(node("strong",label+(skill?" · "+skill.title():"")),node("small",m.at));
+      if(m.ai)caption.append(node("small",m.calls[0].model));
       item.append(caption);
     }
     item.append(node("p",m.text));
+    if(m.stopped)item.append(node("small",t("已停止，后续结果将被忽略。","Stopped. Late results will be ignored.")));
+    if(m.ai){
+      item.append(node("p",t("引用仅来自本轮页面汇总，未经服务端独立核验，不是服务端原始证据。模型研判仅供复核。",
+        "Citations refer to this turn’s page summaries. The server has not independently verified them. They are not original server evidence. Review the assessment manually."),"ask-provenance"));
+    }
+    if(m.calls?.length){
+      const audit=node("details",undefined,"ask-help ask-model-trace");
+      audit.append(node("summary",t("模型调用","Model calls")+" · "+m.calls.length),
+        node("p",m.calls.map(c=>(c.phase==="plan"?t("规划","Plan"):t("合成","Synthesis"))+" · "+c.model+" · "+c.id).join("\n")),
+        node("small",t("调用编号仅用于核对调用记录。","Call IDs identify model requests only.")));
+      item.append(audit);
+    }
+    for(const result of m.results||[]){
+      const source=node("details",undefined,"ask-help ask-fact");
+      source.dataset.skillId=result.skill;
+      const label=m.citations?.includes(result.skill)?t("引用 · 本轮页面汇总","Cited · Page summary"):t("站内查询","Site read");
+      source.append(node("summary",label+" · "+skills.lookup(result.skill).title()+" · "+result.skill),
+        node("p",result.text),node("small",result.summary));
+      item.append(source);
+    }
+    if(m.modelAttempt&&operatorTabAllowed("model-access"))item.append(auditButton());
     if(m.actions?.length||m.library){
       const buttons=node("div",undefined,"ask-actions");
       if(m.library)buttons.append(action(t("查看技能","Explore skills"),()=>{if(!busy){view="skills";draw();}}));
@@ -266,20 +343,32 @@ const saharaAssistant=(()=>{
     if(text.length>600||text.includes(state.token)||/(?:bearer\s+\S+|password\s*[:=]|api[_-]?key\s*[:=]|密码\s*[:：=]|密钥\s*[:：=]|-----BEGIN .*PRIVATE KEY-----)/i.test(text)){
       input.value="";status(t("请移除敏感内容，并保持在 600 字以内。","Remove sensitive text and stay within 600 characters."));return;
     }
+    const model=ai()&&!tool&&!follow&&!confirmed&&!text.startsWith("/");
+    if(model&&!harness.validQuestion(text)){
+      status(t("请移除身份、网址和敏感内容，并限制在 300 字内。","Remove identifiers, URLs and secrets. Use at most 300 characters."));return;
+    }
+    if(model&&checking){status(modelStatus());return;}
     input.value=current.draft="";
-    if(/^(?:\/|help|技能|技能库|帮助|你好|hi|hello|你能做什么)[?？!！]*$/i.test(text)){
+    if(text==="/"||!model&&/^(?:help|技能|技能库|帮助|你好|hi|hello|你能做什么)[?？!！]*$/i.test(text)){
       view="skills";draw();return;
     }
     view="chat";
     const seq=++sequence;
     const alive=()=>seq===sequence&&visible();
     const ctx={...current.context};
+    if(!model)delete ctx.facts;
     if(follow)ctx.session={id:follow.id,protocol:follow.protocol};
     busy=true;
     add({user:true,text});
     try{
       let result;
-      if(tool){
+      if(model){
+        controller=new AbortController();
+        if(!config.configured||!harness.candidates(config).length)
+          result={failed:true,text:modelStatus()+t("。请核对模型接入和技能开关，或选择手动技能。",". Check model setup and enabled skills, or select manual skills.")};
+        else result=await harness.execute(text,ctx,alive,false,current.selected,{config,progress:status,signal:controller.signal});
+        result.modelAttempt=true;
+      }else if(tool){
         const response=await harness.rpc({jsonrpc:"2.0",id:seq,method:"tools/call",params:tool},alive,ctx);
         const output=response.result;
         result=output?{skill:tool.name,text:output.content[0].text,sources:output._meta?.sources,tool:true,failed:output.isError}:
@@ -293,9 +382,9 @@ const saharaAssistant=(()=>{
         add(result);
       }
     }catch(err){
-      if(alive())add({text:err.status===403?t("当前账号没有相应权限。","Not authorized for this operation."):t("未取得可用数据。请核对目标、连接和权限。","No verified result. Check the target, connection and permissions.")});
+      if(alive())add({modelAttempt:model,text:err.status===403?t("当前账号没有相应权限。","Not authorized for this operation."):t("未取得可用数据。请核对目标、连接和权限。","No verified result. Check the target, connection and permissions.")});
     }finally{
-      if(alive()){busy=false;controls();input.focus();bottom();}
+      if(alive()){controller=undefined;busy=false;controls();input.focus();bottom();}
     }
   }
   async function navigate(a){
@@ -358,12 +447,14 @@ const saharaAssistant=(()=>{
     previous=tab;
     current.selected=tab==="sessions"&&operatorTabAllowed("sessions")?state.selected:undefined;
     if(current.selected&&current.selected!==current.context.session?.id)
-      current.context.session={id:current.selected};
+      current.context={...current.context,session:{id:current.selected},facts:undefined};
   }
   function leave(){
+    configRequest++;checking=false;
     if(busy)stop();
   }
   function open(){
+    loadModel();
     draw();
     input.focus({preventScroll:true});
   }

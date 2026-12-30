@@ -9,14 +9,13 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/netip"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/canonical"
+	"github.com/Coff0xc/sahara/internal/config"
 )
 
 const (
@@ -59,10 +58,61 @@ type AdviceCandidate struct {
 }
 
 type AdviceConfig struct {
-	Endpoint string
-	Model    string
-	Timeout  time.Duration
-	Managed  *ManagedReviewBudget
+	Endpoint        string `json:"-"`
+	Model           string // Public audit alias, never a gateway credential.
+	Timeout         time.Duration
+	Managed         *ManagedReviewBudget `json:"-"`
+	RequireAnalysis bool
+	modelID         string
+	key             string
+	invalid         bool
+}
+
+// ReviewConfigured validates settings only. A successful, typed response
+// from the budgeted request itself establishes the requested capability.
+func ReviewConfigured(c config.Config) bool {
+	return c.ValidateReview() == nil
+}
+
+// NewAdviceConfig preserves the caller's time ceiling and the ledger alias.
+// The real model ID is used only in the loopback request body.
+func NewAdviceConfig(c config.Config, timeout time.Duration, managed *ManagedReviewBudget) AdviceConfig {
+	cfg := AdviceConfig{Timeout: timeout, Managed: managed}
+	if !c.ReviewRequested() {
+		return cfg
+	}
+	if !ReviewConfigured(c) {
+		cfg.invalid = true
+		return cfg
+	}
+	if c.ReviewTimeout != 0 {
+		cfg.Timeout = min(timeout, c.ReviewTimeout)
+	}
+	cfg.Endpoint, cfg.modelID, cfg.key = c.ReviewURL, c.ReviewModel, c.ReviewKey
+	cfg.Model = c.ReviewAlias
+	if cfg.Model == "" {
+		cfg.Model = cfg.modelID
+		if !adviceID.MatchString(cfg.Model) {
+			sum := sha256.Sum256([]byte(cfg.modelID))
+			cfg.Model = "review-" + hex.EncodeToString(sum[:12])
+		}
+	}
+	return cfg
+}
+
+func (cfg AdviceConfig) gatewayModel() string {
+	if cfg.modelID != "" {
+		return cfg.modelID
+	}
+	return cfg.Model
+}
+
+func (cfg AdviceConfig) Validate() error {
+	if cfg.invalid || !adviceID.MatchString(cfg.Model) || cfg.Timeout < time.Millisecond || cfg.Timeout > 30*time.Second {
+		return errors.New("invalid advice configuration")
+	}
+	c := config.Config{ReviewURL: cfg.Endpoint, ReviewAlias: cfg.Model, ReviewModel: cfg.gatewayModel(), ReviewKey: cfg.key}
+	return c.ValidateReview()
 }
 
 type AdviceResult struct {
@@ -186,23 +236,29 @@ func advise(ctx context.Context, input AdviceInput, cfg AdviceConfig, sequence r
 	result := AdviceResult{Version: AdviceVersion, Purpose: input.Purpose, Policy: advicePolicy,
 		Source: "deterministic", Reason: "disabled", Ranked: slices.Clone(input.Candidates), UsageState: "not_requested"}
 	if cfg.Endpoint == "" {
-		if cfg.Model != "" {
+		if cfg.Model != "" || cfg.invalid || cfg.modelID != "" || cfg.key != "" {
 			return AdviceResult{}, errors.New("an advice model requires a loopback endpoint")
+		}
+		if cfg.RequireAnalysis {
+			result.Reason = "model_unconfigured"
 		}
 		return result, nil
 	}
-	endpoint, err := adviceEndpoint(cfg.Endpoint)
-	if err != nil || !adviceID.MatchString(cfg.Model) || cfg.Timeout < time.Millisecond || cfg.Timeout > 30*time.Second || cfg.Managed != nil && input.Purpose != "review" {
+	if cfg.Validate() != nil || cfg.Managed != nil && input.Purpose != "review" {
 		return AdviceResult{}, errors.New("advice requires an explicit loopback URL, model name and timeout of at most 30 seconds")
 	}
 	result.Model = cfg.Model
-	if len(input.Candidates) == 1 {
+	if cfg.RequireAnalysis && len(sequence) == 0 {
+		result.Reason = "invalid_input"
+		return result, nil
+	}
+	if len(input.Candidates) == 1 && !cfg.RequireAnalysis {
 		result.Reason = "single_candidate"
 		return result, nil
 	}
 	start := time.Now()
 	payload.Sequence = sequence
-	order, analysis, receipt := rankAdvice(ctx, endpoint, cfg, payload)
+	order, analysis, receipt := rankAdvice(ctx, cfg.Endpoint, cfg, payload)
 	usage, reason := receipt.usage, receipt.reason
 	result.ElapsedMS = time.Since(start).Milliseconds()
 	result.Reason, result.UsageState = reason, usage.state
@@ -224,17 +280,7 @@ func advise(ctx context.Context, input AdviceInput, cfg AdviceConfig, sequence r
 }
 
 func adviceEndpoint(raw string) (string, error) {
-	address, err := url.Parse(raw)
-	if err != nil || (address.Scheme != "http" && address.Scheme != "https") || address.User != nil ||
-		address.RawQuery != "" || address.ForceQuery || address.Fragment != "" || address.RawPath != "" ||
-		address.Port() == "" || !strings.HasPrefix(address.Path, "/") {
-		return "", errors.New("invalid advice endpoint")
-	}
-	ip, err := netip.ParseAddr(address.Hostname())
-	if err != nil || ip.Zone() != "" || !ip.IsLoopback() {
-		return "", errors.New("advice endpoint must use a literal loopback IP")
-	}
-	return address.String(), nil
+	return raw, config.ValidateReviewEndpoint(raw)
 }
 
 func rankAdvice(ctx context.Context, endpoint string, cfg AdviceConfig, input advicePayload) ([]int, *ReviewAnalysis, choiceReceipt) {
@@ -253,7 +299,7 @@ func rankAdvice(ctx context.Context, endpoint string, cfg AdviceConfig, input ad
 		if len(input.Sequence) > 0 && bytes.HasPrefix(bytes.TrimSpace(content), []byte("{")) {
 			missing := slices.Contains(input.Facts, adviceFact{"event_coverage", "missing"})
 			indexes, analysis = input.Sequence.interpret(content, missing)
-		} else if !decodeAdvice(content, &indexes, true) {
+		} else if cfg.RequireAnalysis || !decodeAdvice(content, &indexes, true) {
 			return false
 		}
 		if len(indexes) != len(input.Options) {
@@ -284,8 +330,11 @@ func structuredChoice(ctx context.Context, endpoint string, cfg AdviceConfig, in
 
 func structuredChoiceRequest(ctx context.Context, endpoint string, cfg AdviceConfig, instruction string, facts []byte, exchange *structuredExchange) ([]byte, usageObservation, string) {
 	unknown := usageObservation{state: "not_observed"}
+	if cfg.Validate() != nil || endpoint != cfg.Endpoint {
+		return nil, usageObservation{state: "not_requested"}, "invalid_config"
+	}
 	requestBody, err := json.Marshal(map[string]any{
-		"model":                 cfg.Model,
+		"model":                 cfg.gatewayModel(),
 		"max_completion_tokens": providerOutputTokens,
 		"messages": []map[string]string{
 			{"role": "system", "content": instruction},
@@ -305,6 +354,9 @@ func structuredChoiceRequest(ctx context.Context, endpoint string, cfg AdviceCon
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
+	if cfg.key != "" {
+		request.Header.Set("Authorization", "Bearer "+cfg.key)
+	}
 	transport := &http.Transport{DisableKeepAlives: true}
 	client := &http.Client{Timeout: cfg.Timeout, Transport: transport,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
@@ -315,6 +367,12 @@ func structuredChoiceRequest(ctx context.Context, endpoint string, cfg AdviceCon
 	defer response.Body.Close()
 	if exchange != nil {
 		exchange.status = response.StatusCode
+	}
+	if response.StatusCode == http.StatusTooManyRequests {
+		return nil, unknown, "budget_exceeded"
+	}
+	if response.StatusCode == http.StatusRequestTimeout || response.StatusCode == http.StatusGatewayTimeout {
+		return nil, unknown, "timeout"
 	}
 	if response.StatusCode != http.StatusOK {
 		return nil, unknown, "unavailable"
@@ -338,6 +396,9 @@ func structuredChoiceRequest(ctx context.Context, endpoint string, cfg AdviceCon
 	}
 	if provider.usage.exceeds(providerPromptTokens, providerOutputTokens) {
 		return nil, provider.usage, "budget_exceeded"
+	}
+	if cfg.key != "" && strings.Contains(provider.content, cfg.key) {
+		return nil, provider.usage, "invalid_response"
 	}
 	return []byte(provider.content), provider.usage, ""
 }

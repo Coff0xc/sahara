@@ -1,10 +1,16 @@
 package control
 
 import (
+	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/Coff0xc/sahara/internal/config"
+	"github.com/Coff0xc/sahara/internal/llm"
+	"github.com/Coff0xc/sahara/internal/operator"
 )
 
 func TestAssistantBrowser(t *testing.T) {
@@ -25,6 +31,167 @@ func TestAssistantBrowser(t *testing.T) {
 	}
 	runOpsConsole(t, py, assistantBrowser, []string{site.URL, f.admin, out})
 }
+
+func TestAssistantModelBrowser(t *testing.T) {
+	py := os.Getenv("SAHARA_UI_PYTHON")
+	if py == "" {
+		t.Skip("set SAHARA_UI_PYTHON to exercise assistant model calls")
+	}
+	// Only the loopback provider is synthetic. Exercise the console, site
+	// permissions, skill reads, shared call budget and audit together.
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct{ Content string }
+		}
+		var req llm.AssistantRequest
+		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Messages) != 2 ||
+			json.Unmarshal([]byte(body.Messages[1].Content), &req) != nil {
+			t.Error("unexpected assistant request")
+			http.Error(w, "invalid", 400)
+			return
+		}
+		steps := []string{"site-health", "node-status"}
+		if strings.Contains(req.Question, "事件") {
+			steps = []string{"event-search", "session-review", "source-correlation"}
+		}
+		result := map[string]any{"steps": steps}
+		if req.Phase == "synthesize" {
+			answer := "请人工复核本轮读数。"
+			if req.Language == "en" {
+				answer = "Review the readings manually."
+			}
+			result = map[string]any{"answer": answer, "citations": req.Skills[:1]}
+		}
+		content, _ := json.Marshal(result)
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{
+			{"message": map[string]string{"content": string(content)}, "finish_reason": "stop"},
+		}})
+	}))
+	defer provider.Close()
+	f := newControlFixtureWithConfig(t, func(c *config.Config) {
+		c.ReviewURL = provider.URL + "/chat"
+		c.ReviewModel = "local/fixture"
+		c.ReviewAlias = "assistant-local"
+	})
+	registeredRuntime(t, f, "http")
+	insertSyntheticSearchEvent(t, f, strings.Repeat("b", 64))
+	analyst := provisionTestOperator(t, f, operator.Analyst)
+	site := httptest.NewServer(f.server.Handler)
+	defer site.Close()
+	runOpsConsole(t, py, assistantModelBrowser, []string{site.URL, f.admin, analyst, testOperatorPass})
+}
+
+const assistantModelBrowser = `
+import os,re
+from playwright.sync_api import sync_playwright,expect
+url,admin,analyst,password=input(),input(),input(),input()
+with sync_playwright() as p:
+ b=p.chromium.launch(executable_path=os.environ.get('SAHARA_UI_CHROMIUM'),args=['--disable-background-networking','--disable-sync','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'])
+ pg=b.new_page(viewport=dict(width=1400,height=960))
+ pg.set_default_timeout(9000)
+ errors,requests,held=[],[],[]
+ pg.on('pageerror',lambda e:errors.append(str(e)))
+ def isolate(r):
+  req=r.request
+  path=req.url.split('?')[0]
+  if not req.url.startswith(url+'/') or (req.method!='GET' and path not in [url+'/api/v1/'+s for s in ['assistant/reason','event-search','operator/session']]):
+   errors.append(req.method+' '+path)
+   return r.abort()
+  if path.endswith('/assistant/reason'):
+   requests.append(req.post_data_json)
+  return r.continue_()
+ pg.route('**/*',isolate)
+ def login(key):
+  pg.fill('#token:enabled',key)
+  if key==analyst:pg.fill('#operator-password',password)
+  pg.click('#login-form button')
+  pg.wait_for_selector('#workspace')
+  pg.click('#ask-sahara')
+  expect(pg.locator('#ask-model-status')).to_contain_text('assistant-local')
+  expect(pg.locator('#ask-mode')).to_have_value('ai')
+ def send(q):
+  pg.fill('#ask-input',q)
+  pg.press('#ask-input','Enter')
+ def ask(q,want):
+  before=pg.locator('.ask-reply').count()
+  send(q)
+  expect(pg.locator('.ask-reply')).to_have_count(before+1)
+  expect(pg.locator('.ask-reply').last).to_contain_text(want)
+ pg.goto(url)
+ login(admin)
+ expect(pg.locator('#ask-model-status')).to_contain_text('11 项只读技能')
+ ask('检查本站和节点','请人工复核本轮读数')
+ assert [r['phase'] for r in requests]==['plan','synthesize']
+ assert 'facts' not in requests[0] and requests[1]['skills']==['site-health','node-status']
+ facts=requests[1]['facts']
+ assert 'ready=' in facts[0]['summary'] and 'nodes=1' in facts[1]['summary']
+ expect(pg.locator('.ask-provenance')).to_contain_text('未经服务端独立核验')
+ expect(pg.locator('.ask-provenance')).to_contain_text('不是服务端原始证据')
+ expect(pg.locator('.ask-fact summary').first).to_contain_text('引用 · 本轮页面汇总')
+ expect(pg.locator('.ask-fact summary').last).to_contain_text('站内查询')
+ pg.click('.ask-model-trace summary')
+ ids=[line.split(' · ')[-1] for line in pg.inner_text('.ask-model-trace p').splitlines()]
+ assert len(set(ids))==2
+ pg.click('.ask-audit')
+ for call in ids:expect(pg.locator('#model-access-audit')).to_contain_text(call)
+ assert pg.url.endswith('#work/model-access')
+ pg.click('#model-access-tasks [data-destination=assistant]')
+ expect(pg.locator('#ask-model-status')).to_contain_text('assistant-local')
+ pg.click('#console-language')
+ pg.set_viewport_size(dict(width=375,height=812))
+ expect(pg.locator('.ask-provenance')).to_contain_text('not original server evidence')
+ ask('Review again','Review the readings manually.')
+ assert requests[-2]['language']=='en' and 'Previous site-health ready=' in requests[-2]['question']
+ assert requests[-1]['question']=='Review again'
+ assert pg.locator('#assistant').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+ ask('/site-health','Manual query')
+ assert len(requests)==4
+ # Delay an actual site read, switch chats and let the stale response arrive.
+ pg.route('**/api/v1/nodes',lambda r:held.append(r),times=1)
+ with pg.expect_request('**/api/v1/nodes'):
+  send('Check again')
+ pg.click('#ask-new')
+ assert len(held)==1
+ with pg.expect_response('**/api/v1/nodes'):
+  held.pop().continue_()
+ ask('Check status','Review the readings manually.')
+ assert requests[-2]['question']=='Check status'
+ assert [r['phase'] for r in requests[4:]]==['plan','plan','synthesize']
+ pg.locator('#ask-history button').nth(1).click()
+ expect(pg.locator('.ask-user').last).to_contain_text('Stopped.')
+ expect(pg.locator('.ask-reply')).to_have_count(3)
+ pg.route('**/api/v1/assistant/reason',lambda r:held.append(r),times=1)
+ with pg.expect_request('**/api/v1/assistant/reason'):
+  send('Check status')
+ pg.click('#ask-send')
+ expect(pg.locator('.ask-user').last).to_contain_text('Stopped.')
+ held.pop().abort()
+ expect(pg.locator('#ask-mode')).to_be_enabled()
+ def invalid_source(r):
+  if r.request.post_data_json['phase']=='plan':return r.fallback()
+  res=r.fetch()
+  data=res.json()
+  assert data['fact_source']=='client_reported' and data['verified'] is False
+  data['verified']=True
+  r.fulfill(response=res,json=data)
+ pg.route('**/api/v1/assistant/reason',invalid_source)
+ ask('Review again','No AI assessment')
+ assert not pg.locator('.ask-reply').last.locator('.ask-provenance').count()
+ pg.unroute('**/api/v1/assistant/reason',invalid_source)
+ pg.set_viewport_size(dict(width=1400,height=960))
+ pg.click('#console-language')
+ pg.click('#logout')
+ expect(pg.locator('#ask-log')).to_be_empty()
+ login(analyst)
+ ask('检索事件并核对来源','请人工复核本轮读数')
+ assert 'site-health' not in requests[-2]['skills']
+ assert requests[-1]['skills']==['event-search','session-review','source-correlation']
+ for fact in requests[-1]['facts']:
+  assert set(fact)=={'skill','summary'} and re.fullmatch(r'[a-z_]+=\d+( [a-z_]+=\d+)*',fact['summary'])
+ assert not pg.locator('.ask-audit').count()
+ assert not errors,errors
+ b.close()
+`
 
 const assistantBrowser = `
 import os
@@ -65,7 +232,17 @@ with sync_playwright() as p:
  pg.click('.nav-button[data-tab=assistant]')
  expect(pg.locator('#assistant-panel')).to_be_visible()
  assert pg.url.endswith('#work/assistant') and not pg.locator('dialog[open]').count()
+ expect(pg.locator('#ask-mode')).to_have_value('ai')
+ expect(pg.locator('#ask-model-status')).to_have_text('未配置本机模型')
+ with pg.expect_response(lambda r:r.url.endswith('/api/v1/assistant/model')) as settings:
+  pg.click('#ask-model-refresh')
+ assert settings.value.json()['configured'] is False
+ expect(pg.locator('#ask-model-refresh')).to_be_enabled()
  shot('welcome')
+ ask('帮我做一次全站巡检','未生成 AI 研判')
+ assert '未配置本机模型' in pg.locator('.ask-reply').last.inner_text()
+ assert not pg.locator('.ask-sources,.ask-fact,.ask-model-trace').count()
+ pg.select_option('#ask-mode','manual')
  pg.click('#ask-library')
  assert pg.locator('.ask-skill').count()==18
  assert pg.evaluate("async()=> (await Promise.all(assistantSkills.available().map(s=>assistantSkills.guide(s.id)))).every(t=>t.length>25)")

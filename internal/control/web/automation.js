@@ -24,11 +24,16 @@ const automationDesk=(()=>{
   };
   const taskLabel=key=>tasks[key]?t(...tasks[key]):key;
   const describe=s=>s?.scenario?s.scenario+" · r"+s.revision+" / "+s.node+" · v"+s.version:t("全站","Site-wide");
+  const modelReason=reason=>{
+    if(reason==="model_unconfigured")return t("未配置研判模型","Review model unconfigured");
+    if(reason==="prior_result_unavailable")return t("原调用结果不可用","Original outcome unavailable");
+    const why={disabled:["未启用模型","Model disabled"],timeout:["模型超时","Timeout"],busy:["模型忙","Model busy"],unavailable:["模型不可用","Unavailable"],invalid_response:["模型输出未通过校验","Invalid model output"],budget_exceeded:["超出模型预算","Model budget exceeded"],single_candidate:["仅一项可选","Single option"],invalid_config:["配置无效","Invalid configuration"],daily_limit:["已达日限额","Daily limit reached"],canceled:["模型调用取消","Model call canceled"],budget_unavailable:["模型预算不可用","Model budget unavailable"],audit_failed:["模型回执写入失败","Model receipt write failed"]};
+    return Object.hasOwn(why,reason)?t(...why[reason]):t("未取得有效模型结果","No valid model output");
+  };
   const explain=r=>{
     if(r.source==="model")return r.analysis?t("本机模型时序分析","Local sequence analysis"):t("本机模型排序","Local model ranking");
-    if(r.reason==="prior_result_unavailable")return t("规则排序 · 原调用已预留额度，结果不可用，未重复调用","Rule ranking · Original call reserved, result unavailable. No retry.");
-    const why={disabled:["未启用模型","Model disabled"],timeout:["模型超时","Timeout"],busy:["模型忙","Model busy"],unavailable:["模型不可用","Unavailable"],invalid_response:["模型输出未通过校验","Invalid model output"],budget_exceeded:["超出模型预算","Model budget exceeded"],single_candidate:["仅一项可选","Single option"],invalid_config:["配置无效","Invalid configuration"],daily_limit:["已达日限额","Daily limit reached"],canceled:["模型调用取消","Model call canceled"],budget_unavailable:["模型预算不可用","Model budget unavailable"],audit_failed:["模型回执写入失败","Model receipt write failed"]};
-    return t("规则排序","Rule ranking")+" · "+(why[r.reason]?t(...why[r.reason]):r.reason);
+    if(!r.reason||r.reason==="disabled")return t("仅规则排序 · 未使用 AI","Rule ranking only · No AI");
+    return t("仅规则结果","Rules only")+" · "+modelReason(r.reason);
   };
   function btn(title,run,cls="",id=""){
     const b=node("button",title,cls);b.type="button";if(id)b.id="auto-"+id;b.onclick=run;return b;
@@ -172,7 +177,7 @@ const automationDesk=(()=>{
   function reviewBody(r,run){
     const box=node("div",undefined,"auto-result");
     const badges=node("div",undefined,"auto-tags");
-    badges.append(node("span",explain(r),"badge "+(r.source==="model"?"good":"")));
+    badges.append(node("span",explain(r),"badge "+(r.source==="model"?"good":r.reason&&r.reason!=="disabled"?"warn":"")));
     badges.append(node("small",t("本次分析 ","Sampled ")+r.sample+t(" 条 · 留存 "," · Retained ")+r.retained+" / "+r.steps));
     box.append(badges);
     const unit={
@@ -287,9 +292,9 @@ const automationDesk=(()=>{
     area.append(run,cancel,hint,result);parent.append(area);
   }
 
-  let slot=1;
+  let slot=1,requestedSlot;
   let epoch=0,seq=0,interval,view,scopes=[],draft,feed,base=0,saving=false,dirty=false;
-  const active=()=>!!state.token&&siteAdministrator()&&state.tab==="automation"&&!root.hidden;
+  const active=()=>!!state.token&&siteAdministrator()&&operatorTabAllowed("automation")&&state.tab==="automation"&&!root.hidden;
   function leave(){
     ++epoch;++seq;clearInterval(interval);
     root.querySelector("dialog[open]")?.close();
@@ -299,6 +304,7 @@ const automationDesk=(()=>{
   function snapshot(){
     const version=view.rule.version;
     base=version;draft=JSON.parse(JSON.stringify(view.rule.config));
+    if(!version)draft.assist=true;
     if(!draft.task)draft.task="auto";
     dirty=false;feed=undefined;
   }
@@ -307,19 +313,99 @@ const automationDesk=(()=>{
     const n=$("auto-notice");if(!n)return;
     n.textContent=text;n.hidden=!text;n.classList.toggle("error",bad);
   }
+  function showPending() {
+    const box=$("auto-pending"), p=view.pending;
+    box.hidden=!p;
+    if(!p){box.replaceChildren();return;}
+    const signature=JSON.stringify([view.rule.version,view.model_configured,view.scope_current,p]);
+    if(box.dataset.signature!==signature||!box.childElementCount){
+      box.dataset.signature=signature;
+      const head=node("strong",t("AI 研判待处理","AI review pending")+" · #"+p.sequence+" · "+modelReason(p.reason));
+      const detail=node("p");
+      const paused=!view.rule.config.enabled||!view.scope_current;
+      const next=p.reserved?(p.retryable?
+        t("上次调用已预留额度。再次调用须人工确认。","Budget was reserved. Another call requires confirmation."):
+        t("上次调用已预留额度，结果待核。不允许重复调用，请核对审计记录。","Budget was reserved. No repeat call is allowed. Check the audit log.")) :
+        paused?t("请先核对规则启用状态与场景范围。","Check rule status and scope first.") :
+        !view.model_configured?t("请检查控制中心的本机研判模型配置。接入后将自动重试。","Check the local review model settings on the hub. Processing resumes automatically.") :
+        p.retry_after?t("最早自动重试时间 ","Automatic retry no earlier than ")+fmtTime(p.retry_after):
+        t("尚未预留额度，等待后台重试。","No budget reserved. Waiting for an automatic retry.");
+      detail.textContent=t("该事件仍在队列中，未以规则结果代替。","The event remains queued without a rule fallback.")+" "+next;
+      box.replaceChildren(head,detail);
+      const actions=node("div",undefined,"triage-tools");
+      if(p.reserved&&p.retryable&&p.call_id&&Number.isSafeInteger(p.sequence)&&!paused&&view.model_configured){
+        actions.append(btn(t("核对重试","Review retry"),confirmRetry,"","retry"));
+      }
+      if(workspaceTitles["model-access"]&&operatorTabAllowed("model-access"))actions.append(btn(t("模型接入与调用审计","Model setup and audit"),()=>openTab("model-access"),"text-button"));
+      else if(operatorTabAllowed("audit"))actions.append(btn(t("核对调用审计","Review call audit"),()=>openTab("audit"),"text-button"));
+      if(actions.childElementCount)box.append(actions);
+    }
+    if($("auto-retry"))$("auto-retry").disabled=saving;
+  }
+  function confirmRetry(){
+    const p=view?.pending;
+    if(!active()||saving||!p?.reserved||!p.retryable||!p.call_id||!view.model_configured)return;
+    const page=epoch,id=slot,version=view.rule.version;
+    const modal=node("dialog",undefined,"auto-confirm");
+    const title=t("确认再次调用 AI","Confirm another AI call");
+    modal.setAttribute("aria-label",title);
+    const submit=btn(t("确认重试","Confirm retry"),async()=>{
+      if(!active()||page!==epoch||saving||slot!==id)return;
+      const current=view.pending;
+      if(version!==view.rule.version||p.sequence!==current?.sequence||p.call_id!==current?.call_id||!current?.retryable){
+        modal.close();notice(t("待处理记录已变化，请重新核对。","The pending item changed. Review it again."),true);return;
+      }
+      saving=true;submit.disabled=true;submit.setAttribute("aria-busy","true");
+      const input={confirm:true,expected:version,retry_sequence:p.sequence,retry_call_id:p.call_id};
+      let message,failed=false;
+      try{
+        await json("/api/v1/automation?slot="+id,{method:"PUT",body:JSON.stringify(input)});
+        message=t("重试已登记。请核对后续运行记录。","Retry registered. Check subsequent runs for the outcome.");
+      }catch(e){
+        failed=true;
+        message=e.status===409?t("规则或待处理记录已变化，请重新核对。","Rule or pending item changed. Review again."):
+          t("无法确认重试结果，请先核对记录，避免重复申请。","Retry status unknown. Check records before requesting another call.");
+      }finally{
+        if(page===epoch&&active()){
+          modal.close();
+          notice(message,failed);
+          await refresh();
+          if(page===epoch&&active()){saving=false;stateLine();}
+        }
+      }
+    },"primary","retry-confirm");
+    modal.append(node("h2",title),node("p",t("规则 ","Rule ")+"#"+id+" · v"+version+" · "+t("事件 ","Event ")+"#"+p.sequence),
+      node("code",p.call_id),node("p",t("原调用已预留额度，再次调用将额外消耗一次预算。只重试这条待处理事件，未保存的编辑不会生效。",
+        "The previous call already reserved budget. Another call consumes a new reservation. Only this event is retried. Unsaved edits do not apply."),"auto-caution"),
+      submit,btn(t("取消","Cancel"),()=>{if(!saving)modal.close();},"text-button"));
+    modal.oncancel=e=>{if(saving)e.preventDefault();};
+    modal.onclose=()=>modal.remove();
+    root.append(modal);modal.showModal();
+  }
   function stateLine(){
     if(!view||!$("auto-state"))return;
     libraryLine();learningLine();
-    const r=view.rule,enabled=r.config.enabled,live=enabled&&view.scope_current&&!view.failed;
-    const title=!enabled?t("未启用","Off"):!view.scope_current?t("需重新绑定","Rebind scope"):view.failed?t("重试中","Retrying"):view.busy?t("执行中","Processing"):t("监测中","Monitoring");
+    const r=view.rule,enabled=r.config.enabled,ai=r.version?r.config.assist:true;
+    const lane=view.lanes?.[ai?"assisted":"read_only"]||view;
+    const blocked=ai&&!view.model_configured;
+    const live=enabled&&view.scope_current&&!lane.failed&&!view.pending&&!blocked;
+    const title=!enabled?t("未启用","Off"):!view.scope_current?t("需重新绑定","Rebind scope"):
+      view.pending?t("待处理","Pending"):blocked?t("接入配置待检查","Check setup"):
+      lane.failed?t("队列执行失败","Queue failed"):lane.busy?t("队列执行中","Queue running"):t("监测中","Monitoring");
     const badge=node("span",title,"badge "+(live?"good":enabled?"warn":""));
-    const last=enabled&&view.last_check?fmtTime(view.last_check):"—";
-    $("auto-state").replaceChildren(badge,node("span","v"+r.version+" · "+describe(r.config.scope)),node("small",t("最近检查 ","Last check ")+last+" · "+t("进度 #","Cursor #")+r.cursor));
+    const last=enabled&&lane.last_check?fmtTime(lane.last_check):"—";
+    const mode=ai?t("AI 研判","AI review"):t("仅规则","Rules only");
+    $("auto-state").replaceChildren(badge,node("span",mode+" · v"+r.version+" · "+describe(r.config.scope)),node("small",t("队列最近检查 ","Last queue check ")+last+" · "+t("进度 #","Cursor #")+r.cursor));
+    showPending();
     if(r.config.packet_id){
       const states={reviewed:["已复核","Reviewed"],withdrawn:["已撤回","Withdrawn"],expired:["已过期","Expired"],superseded:["已替换","Superseded"],missing:["缺记录","Missing"],trial:["试用","Trial"]};
       $("auto-state").append(node("small",t("情报引用 ","Intelligence citation ")+r.config.packet_id+" v"+r.config.packet_version+" · "+t(...states[view.citation]),view.citation==="reviewed"?"":"auto-caution"));
     }
-    $("auto-model").textContent=view.model_configured?t("已配置本机模型 · 每日上限 ","Local model configured · Daily cap ")+view.daily_limit:t("未配置本机模型 · 使用规则排序","No model configured · Rule ranking");
+    $("auto-model").classList.toggle("auto-caution",draft.assist&&!view.model_configured);
+    $("auto-model").textContent=!draft.assist?t("仅按规则处理，不调用 AI。","Rules only. AI will not be called."):
+      view.model_configured?t("本机模型已配置 · 共享日限额 ","Local model configured · Shared daily cap ")+view.daily_limit+
+      t("。未取得有效 AI 结果时保留待办。"," · Missing AI results stay pending."):
+      t("研判模型未配置或配置无效。启用后匹配事件将等待接入，不自动改用规则排序。","Review model settings missing or invalid. Matched events will wait for a model without falling back to rules.");
     $("auto-feed-count").textContent=t("站点清单 ","Site feed ")+view.advisories+t(" 项",view.advisories===1?" entry":" entries")+(feed===undefined?"":t(" → 待保存 "," → Draft ")+feed.length);
     $("auto-save").disabled=saving||!dirty||!draft.triggers.length||base!==r.version;
     if(base!==r.version)notice(t("规则已在其他页面更新，请重新载入。","Rule changed elsewhere. Reload before editing."),true);
@@ -368,9 +454,10 @@ const automationDesk=(()=>{
     const cooldown=field("cooldown",[[0,t("逐条处理","Every event")],[60,t("1 分钟","1 minute")],[300,t("5 分钟","5 minutes")],[900,t("15 分钟","15 minutes")]],String(draft.cooldown));
     cooldown.onchange=()=>{draft.cooldown=+cooldown.value;setDirty();};
     pane.append(label(t("执行的只读任务","Read-only task"),priority),label(t("同会话、同触发条件的冷却时间","Cooldown by session and trigger"),cooldown),
-      check(t("允许本机 AI 时序分析和排序","Allow local AI sequence analysis and ranking"),"assist",draft.assist,v=>{draft.assist=v;setDirty();}),
+      check(t("要求本机 AI 时序分析和排序","Require local AI analysis and ranking"),"assist",draft.assist,v=>{draft.assist=v;setDirty();}),
+      tag(node("small"),"model"),
       check(t("合并低编号规则已完成的同事件、同范围、同任务和同通告复核","Merge equivalent completed reviews from lower slots"),"merge",draft.merge,v=>{draft.merge=v;setDirty();}),
-      tag(node("small"),"model"));
+    );
     const packet=node("input"),revision=node("input");
     packet.value=draft.packet_id||"";packet.maxLength=36;packet.autocomplete="off";
     revision.type="number";revision.min=1;revision.value=draft.packet_version||"";
@@ -466,8 +553,9 @@ const automationDesk=(()=>{
     modal.setAttribute("aria-label",title);
     modal.append(node("h2",title),node("p",describe(draft.scope)+" · "+taskLabel(draft.task)),
       node("p",draft.triggers.map(k=>t(...triggers[k])).join(" · ")+" / "+draft.cooldown+"s"),
-      node("p",draft.assist?t("允许向本机模型提交固定类别、样本顺序和粗略时间间隔。模型解释仅供人工复核。","Share fixed categories, sample order and coarse intervals with the local model. Interpretations are for human review only."):t("仅使用规则排序。","Use rule-based ranking only.")),
+      node("p",draft.assist?t("仅向本机模型提交固定类别、样本顺序和粗略时间间隔。AI 未返回有效结果时保留待办。","Only fixed categories, sample order and coarse intervals reach the local model. Events remain pending without valid AI output."):t("仅使用规则排序，不调用 AI。","Use rule-based ranking only. AI is disabled.")),
       node("p",t("新规则从当前事件位置开始。已有待办须在保存时确认继续、暂存或跳过，任务只读。","New rules start at the current event watermark. Existing pending reviews require an explicit disposition; review tasks are read-only.")));
+    if(draft.assist&&draft.enabled&&!view.model_configured)modal.append(node("p",t("研判模型未接入，匹配事件将等待接入后处理。","Review model unconfigured. Matching events will wait for configuration."),"auto-caution"));
     if(feed!==undefined)modal.append(node("p",t("替换持久化通告清单，保存条数 ","Replace saved advisory feed with entries ")+feed.length,"auto-caution"));
     const page=epoch;
     const overlaps=(view.rules||[]).filter(({slot:id,config:c})=>id!==slot&&draft.enabled&&c.enabled&&(!c.scope.node||!draft.scope.node||c.scope.node===draft.scope.node));
@@ -884,14 +972,17 @@ const automationDesk=(()=>{
       }
     };
     banner.append(label(t("规则","Rule"),selector));
-    banner.append(tag(node("div"),"state"),btn(t("查看场景分配","View assignments"),()=>openTab("scenarios"),"text-button"));
+    banner.append(tag(node("div"),"state"));
+    if(operatorTabAllowed("scenarios"))banner.append(btn(t("查看场景分配","View assignments"),()=>openTab("scenarios"),"text-button"));
     const right=node("section",undefined,"panel auto-log");
     const top=node("div",undefined,"section-heading");
     top.append(node("h2",t("最近任务","Recent reviews")),tag(node("small"),"size"));
     right.append(top,tag(node("div"),"list"));
     const group=node("div",undefined,"auto-layout");group.append(edit(),right);
     const msg=tag(node("p",undefined,"notice"),"notice");msg.hidden=true;msg.setAttribute("role","status");
-    root.append(banner,msg);
+    const pending=tag(node("section",undefined,"panel"),"pending");
+    pending.hidden=true;
+    root.append(banner,msg,pending);
     const modules=node("div",undefined,"review-modules");
     if(view.library)modules.append(ruleLibrary());
     if(view.learning)modules.append(learningPanel());
@@ -904,7 +995,7 @@ const automationDesk=(()=>{
     if(!active())return;
     const request=++seq,page=epoch;
     try{
-      const [status,deployments]=await Promise.all([json("/api/v1/automation?slot="+slot),rebuild||!view?json("/api/v1/scenario-deployments"):null]);
+      const [status,deployments]=await Promise.all([json("/api/v1/automation?slot="+slot),(rebuild||!view)&&operatorTabAllowed("scenarios")?json("/api/v1/scenario-deployments"):null]);
       if(!active()||request!==seq||page!==epoch)return;
       if(deployments)scopes=(deployments.items||[]).filter(a=>a.applied&&a.state==="active"&&!a.registration_revoked).map(a=>({scenario:a.scenario_id,node:a.node_id,version:a.version,revision:a.desired_revision,generation:a.registration_version}));
       const first=!view;
@@ -918,12 +1009,20 @@ const automationDesk=(()=>{
     }
   }
   async function open(){
+    const requested=requestedSlot;
+    requestedSlot=undefined;
     leave();if(!active())return;
+    if(requested)slot=requested;
     root.append(node("p",t("正在载入规则…","Loading rule…"),"muted"));
     interval=setInterval(()=>{if(active()&&!document.hidden&&!saving&&!root.querySelector("dialog[open]"))refresh();},5000);
     await refresh(true);
   }
+  async function openSlot(id){
+    if(!state.token||state.tab!=="overview"||!siteAdministrator()||!operatorTabAllowed("automation"))return;
+    requestedSlot=Number.isInteger(id)&&id>=1&&id<=8?id:1;
+    try{await openTab("automation");}finally{requestedSlot=undefined;}
+  }
   $("scenario-review-link").onclick=()=>openTab("automation");
   window.addEventListener("sahara:language",()=>{if(active()&&view)build();if(state.tab==="sessions")sessionHits(selectedHits);});
-  return {open,leave,manual,refresh,sessionHits};
+  return {open,openSlot,leave,manual,refresh,sessionHits};
 })();

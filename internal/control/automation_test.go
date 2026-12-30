@@ -16,16 +16,18 @@ import (
 	"github.com/Coff0xc/sahara/internal/llm"
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/operator"
+	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/google/uuid"
 )
 
 const automationURL = "/api/v1/automation"
 
 type automationSnapshot struct {
-	Rule       reviewState `json:"rule"`
-	Runs       []reviewRun `json:"runs"`
-	Advisories int         `json:"advisories"`
-	Current    bool        `json:"scope_current"`
+	Pending    *store.ReviewPending `json:"pending"`
+	Rule       reviewState          `json:"rule"`
+	Runs       []reviewRun          `json:"runs"`
+	Advisories int                  `json:"advisories"`
+	Current    bool                 `json:"scope_current"`
 }
 
 func automationRequest(t *testing.T, f *controlFixture, method, path, token string, body any, status int) []byte {
@@ -181,7 +183,7 @@ func TestAutomationModelRankingManualReviewAndFallback(t *testing.T) {
 			t.Error("disclosure fact missing")
 		}
 		if report == 1 {
-			_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"[3,2,1,0]"},"finish_reason":"stop"}]}`)
+			writeReviewAnalysis(w, "[3,2,1,0]", "0:anomaly", nil)
 		} else {
 			_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"[1,1,1,1]"},"finish_reason":"stop"}]}`)
 		}
@@ -263,7 +265,7 @@ func TestAutomationModelRankingManualReviewAndFallback(t *testing.T) {
 	}
 	automationObservation(t, f, f.node, "edge-01-http", "d", model.SignalSQLProbe, model.SignalSensitivePath)
 	limited := automationTick(t, f)
-	if calls.Load() != 2 || len(limited.Runs) != 2 || limited.Runs[0].Result.Reason != "daily_limit" || limited.Runs[0].Result.Source != "deterministic" {
+	if calls.Load() != 2 || len(limited.Runs) != 1 || limited.Pending == nil || limited.Pending.Reason != "daily_limit" || limited.Pending.Reserved || limited.Pending.RetryAfter <= time.Now().Unix() {
 		t.Fatal("daily cap bypass", limited)
 	}
 	assertStructuredModelAudit(t, f, 2, 3, 1, "review_rank", "skipped", "daily_limit")

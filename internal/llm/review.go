@@ -129,7 +129,7 @@ func ValidateAdvisories(feed []ReviewAdvisory, now time.Time) error {
 func observedSignal(s string) bool {
 	switch s {
 	case "planted_credential", "unattributed_login", "unknown_key", "job_listed", "job_changed", "job_matched",
-		"job_denied", "restore_write_attempt", "handoff_mcp_joined", "handoff_ssh_joined":
+		"job_denied", "restore_write_attempt", "handoff_mcp_joined", "handoff_ssh_joined", "handoff_review_complete", "verified_handoff":
 		return true
 	}
 	return agentmark.Behavior(s) || agentmark.Known(s) || slices.Contains(advisorySignals, s)
@@ -198,7 +198,7 @@ func (r ActivityReview) options(has map[string]bool, retained, gap bool) AdviceI
 		indicators = append(indicators, fact("scanner_marker", "observed"))
 	}
 	if len(indicators) > 0 {
-		if slices.ContainsFunc(r.Signals, agentmark.Behavior) || has["semantic_followup"] || has["job_matched"] || has["handoff_mcp_joined"] || has["handoff_ssh_joined"] {
+		if slices.ContainsFunc(r.Signals, agentmark.Behavior) || has["semantic_followup"] || has["job_matched"] || has["handoff_mcp_joined"] || has["handoff_ssh_joined"] || has["handoff_review_complete"] || has["verified_handoff"] {
 			indicators = append(indicators, fact("context_reuse", "observed"))
 		}
 		add("review_automation", indicators...)

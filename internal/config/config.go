@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -127,8 +128,11 @@ type Config struct {
 	PublicAILatencyMS            int
 	PublicAIOllama               bool
 	AgentEnabled                 bool
-	ReviewURL                    string
-	ReviewModel                  string
+	ReviewURL                    string `json:"-"`
+	ReviewModel                  string `json:"-"`
+	ReviewAlias                  string
+	ReviewKey                    string `json:"-"`
+	ReviewTimeout                time.Duration
 	LLMURL                       string
 	LLMModel                     string
 	LLMKey                       string
@@ -263,6 +267,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_CONTROL_CA": &value.ControlCA, "TRAP_CONTROL_TLS_CERT": &value.ControlTLSCert,
 		"TRAP_CONTROL_TLS_KEY": &value.ControlTLSKey, "TRAP_LLM_URL": &value.LLMURL,
 		"TRAP_REVIEW_URL": &value.ReviewURL, "TRAP_REVIEW_MODEL": &value.ReviewModel,
+		"TRAP_REVIEW_ALIAS": &value.ReviewAlias, "TRAP_REVIEW_KEY": &value.ReviewKey,
 		"TRAP_SENSOR_TLS_CERT": &value.SensorTLSCert, "TRAP_SENSOR_TLS_KEY": &value.SensorTLSKey,
 		"TRAP_SENSOR_TLS_CA":  &value.SensorTLSCA,
 		"TRAP_TRIAL_TLS_CERT": &value.TrialTLSCert, "TRAP_TRIAL_TLS_KEY": &value.TrialTLSKey,
@@ -340,6 +345,13 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 			*target = parsed
 		}
 	}
+	if raw, ok := environment["TRAP_REVIEW_TIMEOUT"]; ok {
+		seconds, err := strconv.ParseFloat(raw, 64)
+		if err != nil || !(seconds >= 0.001 && seconds <= 30) {
+			return errors.New("TRAP_REVIEW_TIMEOUT must be between 0.001 and 30 seconds")
+		}
+		value.ReviewTimeout = time.Duration(seconds * float64(time.Second))
+	}
 	if raw, ok := environment["TRAP_LLM_TIMEOUT"]; ok {
 		seconds, err := strconv.ParseFloat(raw, 64)
 		if err != nil || !(seconds >= 0.001 && seconds <= 20) {
@@ -383,7 +395,67 @@ func loadEnvFile(directory string, environment map[string]string) error {
 	return scanner.Err()
 }
 
+var (
+	reviewAliasPattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$")
+	reviewModelPattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*(:[A-Za-z0-9][A-Za-z0-9_.-]*)?$")
+	reviewTokenPattern = regexp.MustCompile("^[A-Za-z0-9._~+/-]+=*$")
+)
+
+// ValidateReviewEndpoint is shared by config loading and standalone advice.
+// Never return a parser error that could include userinfo or query values.
+func ValidateReviewEndpoint(raw string) error {
+	invalid := errors.New("TRAP_REVIEW_URL requires a literal loopback HTTP(S) address, port and path")
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil ||
+		u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") || u.RawPath != "" ||
+		!strings.HasPrefix(u.Path, "/") || u.EscapedPath() != u.Path {
+		return invalid
+	}
+	port, err := strconv.ParseUint(u.Port(), 10, 16)
+	if err != nil || port == 0 {
+		return invalid
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	if err != nil || ip.Zone() != "" || !ip.IsLoopback() {
+		return invalid
+	}
+	return nil
+}
+
+// ValidateReview requires a complete gateway configuration. A zero timeout
+// inherits the caller's deadline. Gateway IDs are never used as audit aliases
+// unless they already satisfy the restricted alias contract.
+func (value Config) ValidateReview() error {
+	if err := ValidateReviewEndpoint(value.ReviewURL); err != nil {
+		return err
+	}
+	if len(value.ReviewModel) > 256 || !reviewModelPattern.MatchString(value.ReviewModel) {
+		return errors.New("invalid or missing TRAP_REVIEW_MODEL")
+	}
+	if value.ReviewAlias != "" && !reviewAliasPattern.MatchString(value.ReviewAlias) {
+		return errors.New("invalid TRAP_REVIEW_ALIAS")
+	}
+	if key := value.ReviewKey; key != "" && (len(key) > 4096 || !reviewTokenPattern.MatchString(key) ||
+		key == value.ReviewAlias || key == value.ReviewModel) {
+		return errors.New("invalid TRAP_REVIEW_KEY")
+	}
+	if d := value.ReviewTimeout; d != 0 && (d < time.Millisecond || d > 30*time.Second) {
+		return errors.New("invalid TRAP_REVIEW_TIMEOUT")
+	}
+	return nil
+}
+
+// ReviewRequested distinguishes missing settings from a partial configuration.
+func (value Config) ReviewRequested() bool {
+	return value.ReviewURL != "" || value.ReviewModel != "" || value.ReviewAlias != "" || value.ReviewKey != "" || value.ReviewTimeout != 0
+}
+
 func (value Config) Validate() error {
+	if value.ReviewRequested() {
+		if err := value.ValidateReview(); err != nil {
+			return err
+		}
+	}
 	if root := value.WorldRuntimeRoot; root != "" && (!filepath.IsAbs(root) || filepath.Clean(root) != root || strings.HasPrefix(root, "//") || strings.HasPrefix(root, `\\`)) {
 		return errors.New("TRAP_WORLD_RUNTIME_ROOT requires a local absolute runtime directory")
 	}

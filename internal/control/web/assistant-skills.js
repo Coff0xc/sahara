@@ -115,6 +115,9 @@ const assistantSkills = (() => {
     const a=sessionTriage.review(summary,protocol);
     context.session={id,protocol};
     const info=summary.assessment?.evidence_status;
+    const counts=skill.id==="source-correlation"?
+      {related:(summary.related_sessions||[]).length,sensors:new Set((summary.related_sessions||[]).map(i=>i.sensor_id)).size,references:(summary.source_refs||[]).length}:
+      {events:a.events.length,incomplete:Number(a.partial),handoffs:Number(a.handoff),chains:a.chain.length,indicators:a.framework.length,denied:Number(a.denied),tasks:(summary.workflow_tasks||[]).length};
     const lines=[t("会话 ","Session ")+id, t("留存 ","Retained ")+(info?info.retained_events+" / "+info.recorded_steps:"—")+"  ·  "+protocol.toUpperCase()];
     const actions=[{kind:"session",id,tab:"sessions",label:t("核对会话","Open session")}];
     if(/摘要|总结|summari[sz]e|summary/i.test(q)){
@@ -130,7 +133,7 @@ const assistantSkills = (() => {
       }
       if(!tasks.length)lines.push(t("缺少任务证据，交接和影响未知。","No task evidence. Handoffs and impact unknown."));
       else lines.push(t("最多六个任务，每项展示最后三条事件及前三条验证关系。","Up to six tasks, last three events and first three verified links per task."));
-      return {text:lines.join("\n"),actions};
+      return {text:lines.join("\n"),actions,counts};
     }
     for(const task of summary.workflow_tasks||[]){
       const ids=new Set(task.events.map(e=>e.event_id));
@@ -168,7 +171,7 @@ const assistantSkills = (() => {
       lines.push(t("脚本或人工也能产生这些行为。时间与信号不能证明 0day、1day 或攻击成功。","Scripts or people can produce similar activity. Timing and signals cannot confirm a zero-day, one-day or successful attack."));
       actions.push({kind:"ask",requires:"source-correlation",label:t("继续溯源","Trace origin"),query:"/source-correlation "+id});
     }
-    return {text:lines.join("\n"),actions};
+    return {text:lines.join("\n"),actions,counts};
   }
   async function swarm(skill,q,context,read){
     const site=await read("/swarm");
@@ -193,6 +196,7 @@ const assistantSkills = (() => {
       lines.push(t("含撤下目标，新鲜回执 ","Fresh receipts including withdrawals ")+all.filter(current).length+" / "+all.length);
       for(const c of all)lines.push(c.node+" · "+(current(c)?t("已回执","Acknowledged"):t("待核对","Pending review")));
       actions.push({kind:"live",tab:"swarm",label:t("查看动态拓扑","Open live topology")});
+      return {text:lines.join("\n"),actions,counts:{nodes:plan.cards.length,services:sum(plan.cards),targets:all.length,fresh:all.filter(current).length}};
     }else if(skill.id==="swarm-rollback"){
       if(!previous)return fail(t("尚无上一版可载入。","No previous revision is available."));
       lines.push("v"+plan.revision+" → v"+previous.revision+t(" 的配置。将重新发布为新版本。"," configuration. Restoring it creates a new revision."));
@@ -224,16 +228,22 @@ const assistantSkills = (() => {
       }
     }else{
       const last=follow?context.plan:null;
-      const base=Number(count.nodes??last?.nodes??Math.min(3,eligible.length||3));
+      const slotsFor=id=>Math.min(site.max_services,site.service_limits?.[id]??24);
+      const targets=eligible.filter(node=>slotsFor(node.id)>0);
+      const base=Number(count.nodes??last?.nodes??Math.min(3,site.max_nodes,targets.length||3));
       const add=last&&/再加|多加|增加|\badd\b/.test(q);
       const n=base+(add&&count.nodes?last.nodes:0);
       const total=Number(count.total??last?.total??Math.min(catalog.length,n*6))+(add&&count.total?last.total:0);
       const per=/每台|每个节点|per (?:node|sensor)/.test(q);
       const amount=per&&count.total?n*Number(count.total):total;
-      if(n<1||n>20||amount<n||amount>Math.min(n*site.max_services,catalog.length))return fail(t("请指定 1–20 台节点，每台 1–24 项服务。自动规划不重复选用目录项，最多 480 项。","Choose 1–20 nodes with 1–24 services each. Auto-planning selects up to 480 unique resources."));
+      if(n<1||n>site.max_nodes)return fail(t("本站节点数范围为 1–","Site node range is 1–")+site.max_nodes);
+      const slots=Array.from({length:n},(_,i)=>slotsFor(targets[i]?.id));
+      const capacity=Math.min(catalog.length,slots.reduce((sum,value)=>sum+value,0));
+      if(amount<n||amount>capacity||per&&count.total&&slots.some(value=>value<Number(count.total)))
+        return fail(t("每台至少 1 项，不能超过各节点上限。可分配的不重复服务最多 ","Use at least one service per node within its limit. Maximum unique services: ")+capacity);
       const prompt=((last?.prompt||"")+" "+q).trim().slice(-600);
       const lang=language(q)||last?.lang||"auto";
-      const result=swarmPlanner.plan(prompt,catalog,eligible,n,amount,site.groups);
+      const result=swarmPlanner.plan(prompt,catalog,targets,n,amount,site.groups,plan.cards,false,Infinity,slotsFor);
       const cards=result.cards.map(c=>({...c,language:lang}));
       context.plan={revision:plan.revision,prompt,lang,nodes:n,total:amount,cards};
       const find=id=>catalog.find(s=>s.id===id);
@@ -242,10 +252,10 @@ const assistantSkills = (() => {
         const names=c.services.slice(0,3).map(id=>t(find(id).zh,find(id).en));
         lines.push((c.node||t("待绑定","Unbound"))+"   "+names.join(" / ")+(c.services.length>3?"  +"+(c.services.length-3):""));
       }
-      if(eligible.length<n)lines.push(t("可绑定设备不足。未绑定的节点无法发布。","More registrations required. Unbound nodes cannot be deployed."));
+      if(targets.length<n)lines.push(t("可绑定设备不足。未绑定的节点无法发布。","More registrations required. Unbound nodes cannot be deployed."));
       lines.push(t("载入会替换画布草稿，可撤销。发布后会替换全站资源配置。","Loading replaces the editable draft and can be undone. Publishing replaces the site-wide plan."));
       draft(cards,false,t("放入编排画布","Load into builder"));
-      if(eligible.length>=n)draft(cards,true,t("核对并部署","Review deployment"));
+      if(targets.length>=n)draft(cards,true,t("核对并部署","Review deployment"));
     }
     return {text:lines.join("\n"),actions};
   }
@@ -277,6 +287,7 @@ const assistantSkills = (() => {
   }
   async function operations(skill,q,context,read,at){
     const lines=[],actions=[];
+    let counts={};
     const open=()=>actions.push(go(skill.tab,t("打开原页面","Open workspace")));
     switch(skill.id){
       case "event-search":{
@@ -286,6 +297,7 @@ const assistantSkills = (() => {
         if(!filters)return {...fail(t("请指定单一协议和风险等级，时间限 1 小时至 90 天。","Use one protocol, one risk level and a 1 hour to 90 day window.")),stop:true};
         if(at)filters.until=new Date(at).toISOString();
         const page=await read("/event-search",filters,more?context.search.cursor:"");
+        counts={scanned:page.scanned,matches:page.items.length,high:page.items.filter(e=>e.risk==="high").length,missing:page.unavailable_sequences,more:Number(!!page.next_cursor)};
         context.search={filters,cursor:page.next_cursor,rows:page.items.slice(0,3).map(e=>({id:e.session_id,protocol:e.protocol}))};
         context.session=undefined;
         const target=page.items.find(e=>e.session_id);
@@ -328,6 +340,7 @@ const assistantSkills = (() => {
       case "site-health":{
         const h=await read("/health");
         const r=h.readings;
+        counts={ready:typeof h.storage?.ready==="boolean"?Number(h.storage.ready):undefined,events:r?.ordinary?.retained,capacity:r?.ordinary?.capacity,offline:r?.offline_nodes,paused:r?.paused_nodes};
         lines.push(h.storage?.ready?t("存储就绪","Storage ready"):t("存储待核对","Check storage"));
         if(r){
           for(const [key,caption] of [["ordinary",t("普通事件","Events")],["ssh_lifecycle",t("SSH 连接","SSH connections")],["agent",t("内部 Agent 动作","Agent actions")]]){
@@ -345,6 +358,7 @@ const assistantSkills = (() => {
         const r=(await read("/health")).readings;
         if(!r)return fail(t("本次未取得队列读数。","Queue readings unavailable."));
         const x=r.queues;
+        counts={dead:r.dead_letters,failed:r.retraction_failed,fresh:x.fresh,stale:x.stale,unknown:x.unknown,pending:x.fresh?x.pending:undefined};
         lines.push(t("通知死信 ","Dead letters ")+r.dead_letters+t(" 条，撤回失败 "," · Failed retractions ")+r.retraction_failed);
         lines.push(t("队列报告有效 ","Fresh queue reports ")+x.fresh+t("，过期 "," · Stale ")+x.stale+t("，未报 "," · Missing ")+x.unknown);
         lines.push(x.fresh?t("有效报告中待发 ","Pending in fresh reports ")+x.pending:t("没有新鲜报告，积压未知。","No fresh reports. Backlog unknown."));
@@ -352,6 +366,7 @@ const assistantSkills = (() => {
       }
       case "node-status":{
         const {items,limit}=await read("/nodes");
+        counts={nodes:items.length,online:items.filter(n=>!n.revoked&&n.online).length,revoked:items.filter(n=>n.revoked).length};
         lines.push(t("已登记 ","Registered ")+items.length+" / "+limit);
         for(const n of items)lines.push(n.id+"  ·  "+(n.revoked?t("已撤销","Revoked"):n.online?t("在线","Online"):t("心跳不全","Incomplete heartbeat")));
         open();break;
@@ -378,6 +393,7 @@ const assistantSkills = (() => {
       case "alert-review":{
         const {items}=await read("/alerts?limit=20&offset=0&status=open&source_filter=exclude");
         const high=items.filter(x=>(x.permission_risk?.level||x.severity)==="high");
+        counts={sample:items.length,high:high.length};
         lines.push(t("最近 20 条可见待查告警中，实际返回 ","Open alerts returned (latest 20 visible) ")+items.length+t(" 条，高优先级 "," · High priority ")+high.length);
         for(const i of high.concat(items.filter(x=>!high.includes(x))).slice(0,4)){
           lines.push(i.sensor_id+" · "+(i.permission_risk?.level||i.severity)+" · "+fmtTime(i.updated));
@@ -387,6 +403,7 @@ const assistantSkills = (() => {
       }
       case "audit-review":{
         const audit=await read("/audit?limit=5");
+        counts={verified:typeof audit.valid==="boolean"?Number(audit.valid):undefined,sample:audit.items.length};
         lines.push(audit.valid?t("审计链校验通过","Audit chain verified"):t("审计链校验未通过","Audit verification failed"));
         for(const entry of audit.items)lines.push("#"+entry.id+" · "+entry.action+" · "+fmtTime(entry.created));
         open();break;
@@ -394,6 +411,7 @@ const assistantSkills = (() => {
       case "case-queue":{
         const all=await read("/case-queue?status=open&limit=1");
         const unassigned=await read("/case-queue?status=open&scope=unassigned&limit=1");
+        counts={open:all.total,unassigned:unassigned.total};
         lines.push(t("未结案件 ","Open cases ")+all.total+t(" 件，未分配 "," · Unassigned ")+unassigned.total);
         open();break;
       }
@@ -401,9 +419,11 @@ const assistantSkills = (() => {
         const days=Number(q.match(/(\d+)\s*(天|days?)/)?.[1]||(/日报/.test(q)?1:/月报/.test(q)?30:7));
         if(days<1||days>90)return fail(t("报告范围为 1–90 天。","Choose 1–90 days."));
         const r=await read("/reports/operations?timezone=UTC&days="+days);
+        counts={days,active:r.days_with_events};
         lines.push(t("UTC 滚动窗口 ","UTC rolling window ")+days+t(" 天，以下分别为本期与上期。"," days · current / previous"));
         for(const [key,label] of [["events",t("交互","Interactions")],["sessions",t("会话","Sessions")],["risk_high",t("高风险","High risk")],["alerts_new",t("新增告警","New alerts")]]){
           const field=r.sections.flatMap(s=>s.rows).find(row=>row.id===key);
+          if(field){counts[key]=field.count;counts["previous_"+key]=field.previous;}
           if(field)lines.push(label+"   "+num(field.count)+" / "+num(field.previous));
         }
         lines.push(t("有留存事件的日期 ","Days with retained events ")+r.days_with_events+" / "+r.window.days);
@@ -411,7 +431,7 @@ const assistantSkills = (() => {
         break;
       }
     }
-    return {text:lines.join("\n"),actions,stop:skill.id==="event-search"&&!context.session};
+    return {text:lines.join("\n"),actions,counts,stop:skill.id==="event-search"&&!context.session};
   }
   async function answer(input,context,run,planned,at){
     const q=normalize(input);

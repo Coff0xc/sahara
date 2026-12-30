@@ -9,6 +9,7 @@ const workspaceResults = $("workspace-results");
 const deck = $("pages");
 const regions = Array.from(deck.querySelectorAll(".nav-region"));
 const pageIcons = {
+  "model-access": "M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3M6 6h12v12H6zM10 10h4v4h-4z",
   enterprise: "M3 21V7l9-4 9 4v14H3ZM8 10h1m6 0h1M8 14h1m6 0h1M10 21v-4h4v4",
   assistant: "M20 12v5a2 2 0 0 1-2 2H9l-5 3v-3H3V5h9M7 10h3m-3 4h7M17 2l1.5 3.5L22 7l-3.5 1.5L17 12l-1.5-3.5L12 7l3.5-1.5z",
   automation: "M4 7h16M4 12h9M4 17h7M15 16l2 2 4-5M6 4v5m5 1v4m-4 1v4",
@@ -69,7 +70,7 @@ const shortcuts = regions.map(region => {
   button.setAttribute("aria-label", name);
   button.setAttribute("aria-controls", region.id);
   addPageIcon(button, region.id === "nav-overview" ? "overview" : pages[0].dataset.tab);
-  button.append(node("span", ({"运维助手":"助手", "防御验证":"防御", "AI 试验":"AI", "运营管理":"运营"})[name] || name));
+  button.append(node("span", ({"AI 研判":"AI", "防御验证":"防御", "AI 试验":"评测", "运营管理":"运营"})[name] || name));
   button.onclick = () => {
     const page = region.querySelector(".active:not([hidden]):enabled") ||
       region.querySelector(".nav-button:not([hidden]):enabled");
@@ -82,7 +83,13 @@ const shortcuts = regions.map(region => {
 function revealPage() {
   const link = deck.querySelector(".active:not([hidden])");
   if (!link || !deck.clientWidth) return;
-  const bounds = link.getBoundingClientRect(), viewport = deck.getBoundingClientRect();
+  const viewport = deck.getBoundingClientRect();
+  let bounds = link.getBoundingClientRect();
+  // Keep adjacent AI tasks visible together on the horizontal page strip.
+  if (link.closest("#nav-assistant") && $("workspace-groups").clientWidth) {
+    const group = $("nav-assistant").getBoundingClientRect();
+    if (group.width + 24 <= viewport.width) bounds = group;
+  }
   if (bounds.left < viewport.left || bounds.right > viewport.right) {
     deck.scrollLeft += bounds.left - viewport.left - 12;
   }
@@ -118,7 +125,7 @@ function syncWorkspaceNavigation() {
 }
 new ResizeObserver(revealPage).observe(deck);
 $("home").onclick = () => {
-  const first = deck.querySelector(".nav-button:not([hidden]):enabled:not([data-tab=assistant])");
+  const first = deck.querySelector(".nav-button:not([hidden]):enabled:not([data-tab=assistant],[data-tab=model-access])");
   if (first) { first.click(); window.scrollTo(0, 0); }
 };
 $("collapse").onclick = () => {
@@ -170,9 +177,10 @@ const workspaceTerms = {
   scenarios: "仿真引擎 运行状态 同步 版本 分配 部署 simulation engine status",
   swarm: "画布 编排 拓扑 资源 规划 蜜罐群 canvas plan",
   "ops-report": "周报 月报 日报 报表 趋势 统计 数据分析 运营报告 dashboard trends reports",
-  assistant: "问答 运维助手 工具 技能 harness skill mcp help chat",
-  automation: "后台规则 定时 智能研判 模型分析 自动化 review rules",
-  "ai-trials": "智能体接入 智能体试验 大模型 评测 模型用量 agent llm evaluation",
+  "model-access": "模型接入 模型配置 接入配置 AI 状态 大模型 模型调用审计 模型用量 预算 本机模型 llm setup model calls audit usage",
+  assistant: "日常研判 AI 助手 问答 运维助手 工具 手动技能 只读查询 harness skill mcp help chat",
+  automation: "日常研判 后台规则 定时 智能研判 模型分析 自动化 review rules",
+  "ai-trials": "智能体接入 智能体试验 合成任务 评测试验 评测 回执 agent llm evaluation benchmark",
   "queue-review": "投递失败 重试 死信 重新发送 delivery retry"
 };
 document.addEventListener("sahara:clear-workflow",() => {

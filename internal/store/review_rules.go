@@ -319,7 +319,7 @@ AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.call_id') END=?)`, 
 			var linked, slotLinked, current int
 			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(json_extract(detail,'$.review_slot')=? AND json_extract(detail,'$.rule_call_budget')>0),0)
 FROM audit WHERE action='model_call_reserved' AND json_valid(detail) AND json_extract(detail,'$.function') IN
-('review_rank','indicator_screen','pattern_screen','publisher_screen') AND json_extract(detail,'$.budget_day')=?`, slot, day).Scan(&linked, &slotLinked); err != nil {
+('review_rank','indicator_screen','pattern_screen','publisher_screen','assistant_plan','assistant_synthesize') AND json_extract(detail,'$.budget_day')=?`, slot, day).Scan(&linked, &slotLinked); err != nil {
 				return err
 			}
 			if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT calls FROM review_usage WHERE id=1 AND day=?),0)`, day).Scan(&current); err != nil {
@@ -463,10 +463,12 @@ type ReviewBatch struct {
 	Skipped       []ReviewOmission
 	Gaps          []ReviewStreamGap
 	Claim         *ReviewClaim
+	Pending       *ReviewPending
 }
 
 func (s *Store) CommitReviewBatch(ctx context.Context, b ReviewBatch) error {
-	if b.End <= b.Cursor {
+	if b.End < b.Cursor || b.End == b.Cursor && b.Pending == nil ||
+		b.Pending != nil && (b.Claim == nil || !b.Claim.Assist || b.Pending.Sequence != b.End+1) {
 		return ErrReviewVersion
 	}
 	seen := map[int64]bool{}
@@ -499,6 +501,29 @@ func (s *Store) CommitReviewBatch(ctx context.Context, b ReviewBatch) error {
 		}
 		if err := s.requireReviewClaimTx(ctx, tx, b); err != nil {
 			return err
+		}
+		if b.Pending != nil {
+			if b.Pending.Sequence > head {
+				return ErrReviewVersion
+			}
+			var retained, mismatch bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE id=?),
+ EXISTS(SELECT 1 FROM siem_offsets WHERE sequence=? AND (kind<>'interaction' OR source_id<>?))`,
+				b.Pending.Event, b.Pending.Sequence, b.Pending.Event).Scan(&retained, &mismatch); err != nil {
+				return err
+			}
+			if mismatch {
+				return ErrReviewVersion
+			}
+			if !retained {
+				b.End = b.Pending.Sequence
+				if err := s.recordReviewTaskUnavailable(ctx, tx, b, b.Pending.Sequence, b.Pending.Event, "event_removed_before_commit", "selected", ""); err != nil {
+					return err
+				}
+				b.Pending = nil
+			} else if err := s.recordReviewPending(ctx, tx, b); err != nil {
+				return err
+			}
 		}
 		res, err := tx.ExecContext(ctx, `UPDATE review_rules SET cursor=? WHERE id=? AND version=? AND cursor=?`, b.End, b.Slot, b.Version, b.Cursor)
 		if err != nil {
@@ -568,7 +593,7 @@ func (s *Store) CommitReviewBatch(ctx context.Context, b ReviewBatch) error {
 			}
 		}
 		if b.Claim != nil {
-			return s.releaseReadOnlyReviewClaimTx(ctx, tx, *b.Claim, b.End)
+			return s.releaseReviewClaimTx(ctx, tx, *b.Claim, b.End, b.Pending != nil)
 		}
 		return nil
 	})

@@ -303,6 +303,7 @@ async function renderTab(tab, {workflowSession = "", overview, deliveryStatus = 
   syncWorkspaceNavigation();
   $("page-description").textContent = workspaceDescriptions[tab];
   document.title = `撒哈拉 · ${title}`;
+  if (tab === "model-access") return modelAccess.load();
   if (tab === "assistant") return saharaAssistant.open();
   if (tab === "enterprise") return enterprisePolicy.open();
   if (tab === "automation") return automationDesk.open();
@@ -867,6 +868,7 @@ async function refresh() {
   if (state.tab === "enterprise") return enterprisePolicy.open();
   state.refreshing = view.signal;
   try {
+    if (state.tab === "model-access") return await modelAccess.load();
     if (state.tab === "ai-trials") return await aiTrials.load();
     if (state.tab === "external-observations") return await externalObservations.load();
     if (state.tab === "defense") return await defense.load();

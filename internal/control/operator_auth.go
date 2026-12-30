@@ -20,6 +20,8 @@ func permits(role, method, pattern string) bool {
 		return false
 	}
 	switch pattern {
+	case assistantModelRoute, assistantReasonRoute:
+		return role == operator.Administrator || role == operator.Analyst || role == operator.Auditor || role == operator.Evidence
 	case activityClassificationRoute:
 		return role == operator.Analyst
 	case "GET /api/v1/enterprise/events/{event_id}":

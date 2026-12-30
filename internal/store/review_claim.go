@@ -287,7 +287,11 @@ func (s *Store) requireReviewClaimTx(ctx context.Context, tx *sql.Tx, batch Revi
 }
 
 func (s *Store) releaseReadOnlyReviewClaimTx(ctx context.Context, tx *sql.Tx, claim ReadOnlyReviewClaim, through int64) error {
-	if through <= claim.Cursor {
+	return s.releaseReviewClaimTx(ctx, tx, claim, through, false)
+}
+
+func (s *Store) releaseReviewClaimTx(ctx context.Context, tx *sql.Tx, claim ReviewClaim, through int64, pending bool) error {
+	if through < claim.Cursor || through == claim.Cursor && !pending {
 		return ErrReviewClaimStale
 	}
 	var version int
@@ -309,5 +313,9 @@ func (s *Store) releaseReadOnlyReviewClaimTx(ctx context.Context, tx *sql.Tx, cl
 		}
 		return ErrReviewClaimStale
 	}
-	return s.Audit(ctx, tx, "review_claim_released", map[string]any{"slot": claim.Slot, "version": claim.Version, "from_cursor": claim.Cursor, "through_cursor": through, "generation": claim.Generation, "owner_ref": owner, "result": "committed"})
+	result := "committed"
+	if pending {
+		result = "pending"
+	}
+	return s.Audit(ctx, tx, "review_claim_released", map[string]any{"slot": claim.Slot, "version": claim.Version, "from_cursor": claim.Cursor, "through_cursor": through, "generation": claim.Generation, "owner_ref": owner, "result": result})
 }

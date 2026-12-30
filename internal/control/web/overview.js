@@ -392,10 +392,94 @@ function renderWatch({watch,capacity_trend:trend}){
   }
 }
 
+// Review and response generation have distinct endpoints, counters and
+// budgets. Keep this strip on the overview snapshot, with no per-slot reads.
+const dutyAI = (() => {
+  const strip = node("section",undefined,"duty-ai");
+  strip.id = "duty-ai";
+  strip.hidden = true;
+  strip.setAttribute("translate","no");
+  $("duty-watch").before(strip);
+  function line(note, action) {
+    const row = node("div"), title = node("strong"), status = node("span","", "badge");
+    const head = node("div"), button = node("button",undefined,"text-button");
+    button.type = "button";
+    button.onclick = action;
+    head.append(title,status);
+    note.hidden = false;
+    row.append(head,note,button);
+    strip.append(row);
+    return {row,title,status,note,button};
+  }
+  const review = line($("model-state"), () => {
+    if (state.tab === "overview" && operatorTabAllowed("automation")) {
+      automationDesk.openSlot(dutySnapshot?.review_ai?.first_pending_slot);
+    }
+  });
+  const narrative = line($("model-budget"), () => {
+    if (state.tab !== "overview") return;
+    if (canOpenModelAccess()) openTab("model-access");
+    else if (operatorTabAllowed("audit")) openTab("audit");
+  });
+  function canOpenModelAccess() {
+    return !!workspaceTitles["model-access"] && operatorTabAllowed("model-access");
+  }
+  function clear() {
+    strip.hidden = true;
+    for (const item of [review,narrative]) item.note.textContent = item.status.textContent = "";
+  }
+  function render({review_ai:ai, model, llm_calls_today:today}) {
+    const t = consoleText;
+    if (!state.token || !siteAdministrator() || !operatorTabAllowed("overview")) return clear();
+    const count = n => Number.isSafeInteger(n) && n >= 0 ? num(n) : "—";
+    const usage = (n,limit) => t("今日预留（UTC）","Reserved today (UTC) ")+count(n)+" / "+count(limit);
+    review.row.hidden = !operatorTabAllowed("automation");
+    narrative.row.hidden = !model;
+    strip.hidden = review.row.hidden && narrative.row.hidden;
+    if (!review.row.hidden) {
+      review.title.textContent = t("AI 自动研判","AI review");
+      const exhausted = ai?.daily_limit > 0 && ai.used_today >= ai.daily_limit;
+      const waiting = !!ai?.pending_rules, failed = ai?.failed === true;
+      const configured = ai?.configured === true;
+      const status = ai?.configured == null ? t("状态未知","Unknown") :
+        !configured ? t("接入配置待检查","Check setup") :
+        failed ? t("执行失败","Run failed") :
+        ai.busy ? t("正在执行","Processing") :
+        exhausted ? t("已达日限额","Daily limit reached") :
+        waiting ? t("待处理","Pending") :
+        ai.enabled_rules ? t("已配置","Configured") : t("无启用规则","No active rules");
+      updateReading(review.status,status,failed ? "danger" : !configured || waiting || exhausted ? "warn" : ai.busy ? "good" : "");
+      const facts = [t("启用规则 ","Active rules ")+count(ai?.enabled_rules),t("待处理规则 ","Pending rules ")+count(ai?.pending_rules)];
+      if (ai?.busy && failed) facts.push(t("正在执行","Processing"));
+      if (ai?.daily_limit != null) facts.push(t("共享额度 · ","Shared budget · ")+usage(ai.used_today,ai.daily_limit));
+      review.note.textContent = facts.join(" · ");
+      review.button.textContent = waiting ? t("处理待办","Review pending") : t("查看研判","Open reviews");
+    }
+    if (model) {
+      narrative.title.textContent = t("AI 仿真应答","AI responses");
+      const configured = model.configured ?? model.enabled;
+      const status = configured == null ? t("状态未知","Unknown") :
+        !configured ? t("模型未配置","Unconfigured") :
+        model.daily_limit > 0 && today >= model.daily_limit ? t("已达日限额","Daily limit reached") :
+        t("已配置","Configured");
+      updateReading(narrative.status,status,!configured || model.failures || model.daily_limit > 0 && today >= model.daily_limit ? "warn" : "");
+      narrative.note.textContent = t("本次启动以来成功 / 失败 / 跳过 ","Since startup · Success / failed / skipped ")+
+        [model.successes,model.failures,model.skipped].map(count).join(" / ")+" · "+usage(today,model.daily_limit);
+      narrative.button.hidden = !canOpenModelAccess() && !operatorTabAllowed("audit");
+      narrative.button.textContent = canOpenModelAccess() ? t("模型接入","Model setup") : t("核对审计","Audit log");
+    }
+  }
+  new MutationObserver(() => {
+    if ($("notice").dataset.overviewError) strip.hidden = true;
+  }).observe($("notice"),{attributes:true,attributeFilter:["data-overview-error"]});
+  return {render,clear};
+})();
+
 let dutySnapshot;
 function renderOverview(data) {
   const {counters, sensors, policy, runtime_status, server_time, coverage, watch, capacity_trend} = data;
-  dutySnapshot = {counters, sensors, policy, runtime_status, server_time, coverage, watch, capacity_trend, recent:{length:data.recent?.length}};
+  dutySnapshot = {counters, sensors, policy, runtime_status, server_time, coverage, watch, capacity_trend, recent:{length:data.recent?.length},
+    model:data.model,review_ai:data.review_ai,llm_calls_today:data.llm_calls_today};
   renderWatch(data);
   renderWalkthrough(data);
   renderSessionShortcuts(data.counters);
@@ -418,7 +502,7 @@ function renderOverview(data) {
   if (!$("recent-rows").contains(document.activeElement)) renderRecent(data.recent || []);
   $("current-mode").textContent = `中心默认：${labels[data.policy.mode]}`;
   $("mode-description").textContent = data.policy.expires_at ? `有效至 ${fmtTime(data.policy.expires_at)}，到期回到观察` : "未设置到期时间";
-  $("model-state").hidden = true; $("model-budget").hidden = true;
+  dutyAI.render(data);
   renderRuntimeStatus(data.runtime_status);
   const sensorList = $("sensors"); sensorList.replaceChildren();
   if (!data.sensors.length) sensorList.append(node("p", "等待探针心跳。启动 sensor 服务后会自动注册。", "muted"));
@@ -533,12 +617,14 @@ window.addEventListener("sahara:language",()=>{
   drawActivity();
   if ($("notice").dataset.overviewError) return;
   renderOperationalSummary(dutySnapshot);
+  dutyAI.render(dutySnapshot);
   renderSessionShortcuts(dutySnapshot.counters);
   renderWatch(dutySnapshot);
 });
 new MutationObserver(()=>{
   if (!$("workspace").hidden) return;
   dutySnapshot=undefined;
+  dutyAI.clear();
   activityHours=[];
   selectedStage=pickedHour=null;
   $("duty-watch").replaceChildren();

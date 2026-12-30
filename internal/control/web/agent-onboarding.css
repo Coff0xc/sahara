@@ -1,4 +1,37 @@
 /* Trial onboarding and the separate event summaries share console surfaces. */
+@media (min-width: 1000px) {
+  #workspace:not(.compact) #nav-assistant h2 { display: flex; }
+}
+#main-content:has(#model-access-panel:not([hidden])) #export { display: none; }
+#main-content:has(#model-access-panel:not([hidden])) .view-head { flex-direction: row; align-items: center; }
+#main-content:has(#model-access-panel:not([hidden])) .view-actions { flex: none; }
+#model-access-panel { overflow-wrap: anywhere; }
+#model-access-panel .section-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+#model-access-status { font-variant-numeric: tabular-nums; }
+#model-access-status strong { font-size: 16px; }
+#model-access-status p, #model-access-tasks p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+#model-access-setup { padding-top: 12px; border-top: 1px solid var(--line); }
+#model-access-setup summary { color: var(--link); cursor: pointer; }
+#model-access-setup ol { padding-inline-start: 22px; margin: 8px 0 0; line-height: 1.7; }
+#model-access-setup li + li { margin-top: 4px; }
+#model-access-setup code { white-space: normal; }
+#model-access-tasks > div {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 10px 24px;
+  align-items: center;
+}
+#model-access-tasks > div + div { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+#model-access-tasks button { min-width: 108px; }
+#model-audit-title { scroll-margin-top: 72px; }
+#model-access-audit > * + * { margin-top: 12px; }
+@media (max-width: 560px) {
+  #model-access-tasks > div { grid-template-columns: minmax(0,1fr) auto; gap: 4px 8px; }
+  #model-access-tasks > div > div { display: contents; }
+  #model-access-tasks p { grid-column: 1 / -1; margin: 0; }
+  #model-access-tasks button { min-width: 0; min-height: 40px; grid-area: 1 / 2; }
+}
+
 #ai-trials-panel .trial-guide {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

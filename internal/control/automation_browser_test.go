@@ -172,7 +172,8 @@ with sync_playwright() as p:
  pg.select_option('#auto-preset','framework')
  assert pg.is_checked('#auto-framework') and not pg.is_checked('#auto-agent')
  pg.check('#auto-enabled')
- pg.check('#auto-assist')
+ expect(pg.locator('#auto-assist')).to_be_checked()
+ pg.uncheck('#auto-assist')
  pg.click('#auto-feed-count')
  day=(datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=1)).strftime('%Y-%m-%dT%H:%M:%SZ')
  rows=[dict(id='CVE-2000-0000000',issuer='Example',product='Demo',protocol='http',published=day,signals=['sensitive_path','sql_probe'])]
@@ -247,6 +248,7 @@ with sync_playwright() as p:
  expect(pg.locator('#auto-manual-cancel')).to_be_hidden()
  pg.unroute('**/review',discard_completed)
  pg.click('#ask-sahara')
+ pg.select_option('#ask-mode','manual')
  pg.fill('#ask-input','找最近 24 小时的 ARTEX 事件')
  pg.press('#ask-input','Enter')
  expect(pg.locator('.ask-reply').last).to_contain_text('ARTEX')

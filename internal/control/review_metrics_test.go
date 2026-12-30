@@ -42,8 +42,12 @@ func TestReviewMergeAndPairedAccounting(t *testing.T) {
 		if calls.Add(1) <= 2 {
 			usage["cost"], usage["currency"] = 0.25, "USD"
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{
-			"message": map[string]string{"content": string(ranked)}, "finish_reason": "stop"}}, "usage": usage})
+		var window struct{ Sequence []struct{ Refs []string } }
+		if json.Unmarshal([]byte(request.Messages[1].Content), &window) != nil || len(window.Sequence) != 1 || len(window.Sequence[0].Refs) == 0 {
+			t.Error("invalid sample")
+			return
+		}
+		writeReviewAnalysis(w, string(ranked), window.Sequence[0].Refs[0], usage)
 	}))
 	defer provider.Close()
 	f := newControlFixtureWithConfig(t, func(c *config.Config) {

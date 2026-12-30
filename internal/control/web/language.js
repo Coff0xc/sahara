@@ -126,7 +126,7 @@ const uiLanguage = (() => {
       }
     }
     // Compact navigation keeps full localized names as accessible labels.
-    const shortNames={overview:"Home",assistant:"Help",triage:"Triage",investigation:"Cases",scenarios:"Build",defense:"Test","ai-trials":"AI",operations:"Ops"};
+    const shortNames={overview:"Home",assistant:"AI",triage:"Triage",investigation:"Cases",scenarios:"Build",defense:"Test","ai-trials":"Trials",operations:"Ops"};
     for(const button of document.querySelectorAll("#workspace-groups button")){
       const caption=button.querySelector("span");
       caption.setAttribute("translate","no");

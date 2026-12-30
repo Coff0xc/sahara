@@ -75,6 +75,8 @@ const workspaceEntry = (() => {
     if (state.token && identity === state.token && grant === state.enterprise) {
       if (grant?.overview) entry("总部值班","HQ duty","enterprise");
       else if (!grant) entry("总部值班","HQ duty","overview","ops-report");
+      entry("日常研判","Daily review","assistant","automation");
+      entry("模型接入","Model setup","model-access");
       entry("区域调查","Regional investigation","event-search","case-queue","workflow");
       if (grant?.inventory || grant?.placement_review || grant?.placement_publish)
         entry("站点交付","Site delivery","enterprise");

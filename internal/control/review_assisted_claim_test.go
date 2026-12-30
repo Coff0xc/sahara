@@ -1,6 +1,7 @@
 package control
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,12 @@ import (
 	"github.com/google/uuid"
 )
 
+func writeReviewAnalysis(w http.ResponseWriter, order, ref string, usage any) {
+	content := `{"order":` + order + `,"idea":"unclear","path":["` + ref + `"],"alternative":"routine","contrast":["` + ref + `"],"limit":"intent","next":"compare_sessions","at":"` + ref + `"}`
+	_ = json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{
+		"message": map[string]string{"content": content}, "finish_reason": "stop"}}, "usage": usage})
+}
+
 func TestAssistedReviewParallelSlots(t *testing.T) {
 	started, release := make(chan struct{}, 3), make(chan struct{})
 	var calls atomic.Int32
@@ -25,7 +32,7 @@ func TestAssistedReviewParallelSlots(t *testing.T) {
 		started <- struct{}{}
 		select {
 		case <-release:
-			w.WriteHeader(http.StatusServiceUnavailable)
+			writeReviewAnalysis(w, "[0,1]", "0:other", nil)
 		case <-r.Context().Done():
 		}
 	}))
@@ -66,6 +73,46 @@ func TestAssistedReviewParallelSlots(t *testing.T) {
 	}
 }
 
+func TestAssistedReviewRequiredDefaultAndFixedTask(t *testing.T) {
+	var calls atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		writeReviewAnalysis(w, "[0,1]", "0:other", nil)
+	}))
+	defer provider.Close()
+	f := newControlFixture(t)
+	automationRequest(t, f, "PUT", automationURL, f.admin, map[string]any{"confirm": true, "config": map[string]any{
+		"enabled": true, "task": "check_event_gap", "triggers": []string{"visit"},
+	}}, 200)
+	event := normalReviewEvidence(t, f, 0)
+	before := automationTick(t, f)
+	if !before.Rule.Config.Assist || len(before.Runs) != 0 || before.Pending == nil || before.Pending.Reason != "model_unconfigured" || before.Pending.Reserved || before.Pending.Sequence <= before.Rule.Cursor {
+		t.Fatal("unconfigured review was silently completed", before)
+	}
+	var overview struct {
+		AI struct {
+			Blocked int `json:"pending_rules"`
+			First   int `json:"first_pending_slot"`
+		} `json:"review_ai"`
+	}
+	if err := json.Unmarshal(automationRequest(t, f, "GET", "/api/v1/overview", f.admin, nil, 200), &overview); err != nil || overview.AI.Blocked != 1 || overview.AI.First != 1 {
+		t.Fatal("missing pending overview", overview, err)
+	}
+	f.server.Config.ReviewURL, f.server.Config.ReviewModel = provider.URL+"/rank", "local-review"
+	got := automationTick(t, f)
+	if calls.Load() != 1 || got.Pending != nil || len(got.Runs) != 1 || got.Runs[0].Event != event || got.Runs[0].Result.Focus != "check_event_gap" || got.Runs[0].Result.Analysis == nil || !got.Runs[0].Result.Reserved {
+		t.Fatal("fixed task did not use model on recovery", got, calls.Load())
+	}
+	setReviewLaneRule(t, f, 2, false)
+	automationRequest(t, f, "PUT", automationURL+"?slot=2", f.admin, map[string]any{"confirm": true, "expected": 1, "config": map[string]any{
+		"enabled": true, "task": "check_event_gap", "triggers": []string{"visit"},
+	}}, 200)
+	states, err := f.server.reviewStates(t.Context())
+	if err != nil || reviewAt(states, 2).Config.Assist {
+		t.Fatal("legacy edit enabled model calls on a local rule", err)
+	}
+}
+
 func TestAssistedReviewProcessTakeover(t *testing.T) {
 	if dir := os.Getenv("SAHARA_TEST_REVIEW_WORKER_DIR"); dir != "" {
 		cfg := config.Defaults()
@@ -84,15 +131,19 @@ func TestAssistedReviewProcessTakeover(t *testing.T) {
 			t.Fatal("worker did not reach batch commit", err)
 		}
 		b := pending.Batch
-		if b.Claim == nil || !b.Claim.Assist || len(b.Completed) != 1 {
+		if b.Claim == nil || !b.Claim.Assist || b.Pending == nil || len(b.Completed) != 0 {
 			t.Fatal("missing assisted batch")
 		}
-		ctx := store.WithReviewExecution(t.Context(), *b.Claim, b.Scope, b.Completed[0].Sequence, b.Completed[0].Event)
+		var event string
+		if err := worker.Store.DB.QueryRow("SELECT source_id FROM siem_offsets WHERE sequence=?", b.Pending.Sequence).Scan(&event); err != nil {
+			t.Fatal(err)
+		}
+		ctx := store.WithReviewExecution(t.Context(), *b.Claim, b.Scope, b.Pending.Sequence, event)
 		if ok, err := worker.Store.ReserveReviewModelCallBudget(ctx, 1, 2, reviewLimit, uuid.NewString(), cfg.ReviewModel, "review_rank"); ok || !errors.Is(err, store.ErrReviewClaimStale) {
 			t.Fatal("live owner could reserve a second call for the same event", err)
 		}
 		b.Claim = nil
-		if err := worker.Store.CommitReviewBatch(t.Context(), b); !errors.Is(err, store.ErrReviewClaimStale) {
+		if err := worker.Store.CommitReviewBatch(t.Context(), b); !errors.Is(err, store.ErrReviewVersion) {
 			t.Fatal("assisted batch committed without its claim", err)
 		}
 		return
@@ -108,7 +159,7 @@ func TestAssistedReviewProcessTakeover(t *testing.T) {
 	})
 	rule := reviewRule{Enabled: true, Assist: true, Triggers: []string{"visit"}, DailyCap: 2}
 	automationRequest(t, f, "PUT", automationURL, f.admin, map[string]any{"confirm": true, "config": rule}, 200)
-	event := normalReviewEvidence(t, f, 1)
+	normalReviewEvidence(t, f, 1)
 	db := f.server.Store.DB
 	// Simulate loss of the outcome after actual HTTP dispatch.
 	if _, err := db.Exec(`CREATE TRIGGER lose_outcome BEFORE INSERT ON audit WHEN NEW.action='model_call'
@@ -137,13 +188,14 @@ func TestAssistedReviewProcessTakeover(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := automationTick(t, f)
-	if len(got.Runs) != 1 || got.Rule.Cursor != sequence || got.Runs[0].Event != event || calls.Load() != 1 {
+	if len(got.Runs) != 0 || got.Rule.Cursor != sequence-1 || got.Pending == nil || got.Pending.Sequence != sequence || calls.Load() != 1 {
 		t.Fatal("takeover replayed or lost reserved work", got, calls.Load())
 	}
-	r := got.Runs[0].Result
-	if !r.Reserved || r.CallID != id || r.Source != "deterministic" || r.Reason != "prior_result_unavailable" {
+	r := got.Pending
+	if !r.Reserved || r.CallID != id || r.Retryable || r.Reason != "prior_result_unavailable" {
 		t.Fatal("uncertain reservation was misrepresented", r)
 	}
+	automationRequest(t, f, "PUT", automationURL, f.admin, map[string]any{"expected": 1, "confirm": true, "retry_sequence": sequence, "retry_call_id": id}, 409)
 	var global, local, outcomes, generation int
 	if err := db.QueryRow(`SELECT u.calls,b.calls,(SELECT COUNT(*) FROM audit WHERE action='model_call'),c.generation
  FROM review_usage u,review_budget b,review_readonly_claims c WHERE b.slot=1 AND c.slot=1`).Scan(&global, &local, &outcomes, &generation); err != nil || global != 1 || local != 1 || outcomes != 0 || generation != 2 {

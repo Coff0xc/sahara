@@ -140,7 +140,7 @@ var errReviewVersion = store.ErrReviewVersion
 var errReviewMissing = errors.New("no retained event for this session")
 
 func newReviewState(slot int) reviewState {
-	return reviewState{Slot: slot, Config: reviewRule{Triggers: []string{"anomaly", "agent", "workflow"}, Cooldown: 60}}
+	return reviewState{Slot: slot, Config: reviewRule{Assist: true, Triggers: []string{"anomaly", "agent", "workflow"}, Cooldown: 60}}
 }
 
 func (s *Server) reviewStates(ctx context.Context) ([]reviewState, error) {
@@ -256,8 +256,13 @@ func (s *Server) reviewStatus(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	pending, err := s.pendingReview(ctx, st)
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
 	readOnly, assisted := s.reviewer.readOnly.status(), s.reviewer.assisted.status()
-	api.JSON(w, 200, map[string]any{"citation": citation, "rules": states, "stats": stats, "learning": learning, "library": s.libraryStatus(), "rule": st, "runs": runs, "advisories": len(st.Feed), "scope_current": active, "model_configured": s.Config.ReviewURL != "" && s.Config.ReviewModel != "", "last_check": max(readOnly.Last, assisted.Last), "failed": readOnly.Enabled && readOnly.Failed || assisted.Enabled && assisted.Failed, "busy": readOnly.Busy || assisted.Busy, "lanes": map[string]reviewLaneStatus{"read_only": readOnly, "assisted": assisted}, "daily_limit": reviewLimit})
+	api.JSON(w, 200, map[string]any{"pending": pending, "citation": citation, "rules": states, "stats": stats, "learning": learning, "library": s.libraryStatus(), "rule": st, "runs": runs, "advisories": len(st.Feed), "scope_current": active, "model_configured": llm.ReviewConfigured(s.Config), "last_check": max(readOnly.Last, assisted.Last), "failed": readOnly.Enabled && readOnly.Failed || assisted.Enabled && assisted.Failed, "busy": readOnly.Busy || assisted.Busy, "lanes": map[string]reviewLaneStatus{"read_only": readOnly, "assisted": assisted}, "daily_limit": reviewLimit})
 }
 func (s *Server) saveReviewRule(w http.ResponseWriter, r *http.Request) {
 	slot, ok := reviewSlot(w, r)
@@ -265,30 +270,63 @@ func (s *Server) saveReviewRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Expected       int                   `json:"expected"`
-		Confirm        bool                  `json:"confirm"`
-		Preview        bool                  `json:"preview"`
-		Config         reviewRule            `json:"config"`
+		Expected int  `json:"expected"`
+		Confirm  bool `json:"confirm"`
+		Preview  bool `json:"preview"`
+		Config   *struct {
+			reviewRule
+			Assist *bool `json:"assist"`
+		} `json:"config"`
 		Advisories     *[]llm.ReviewAdvisory `json:"advisories,omitempty"`
 		BacklogMode    string                `json:"backlog_mode,omitempty"`
 		BacklogReason  string                `json:"backlog_reason,omitempty"`
 		BacklogThrough *int64                `json:"backlog_through,omitempty"`
+		RetrySequence  int64                 `json:"retry_sequence,omitempty"`
+		RetryCallID    string                `json:"retry_call_id,omitempty"`
 	}
 	if !api.DecodeJSON(w, r, &input, 270<<10) {
 		return
 	}
-	if input.Confirm == input.Preview || input.Expected < 0 || !validReviewRule(input.Config) || input.Advisories != nil && llm.ValidateAdvisories(*input.Advisories, time.Now()) != nil {
+	if input.RetrySequence != 0 || input.RetryCallID != "" {
+		if !input.Confirm || input.Preview || input.Expected < 1 || input.RetrySequence < 1 || !validUUID(input.RetryCallID) || input.Advisories != nil || input.BacklogMode != "" || input.BacklogReason != "" || input.BacklogThrough != nil || input.Config != nil {
+			api.Error(w, 422, "invalid_review_retry")
+			return
+		}
+		err := s.Store.RetryReview(r.Context(), slot, input.Expected, input.RetrySequence, input.RetryCallID)
+		if errors.Is(err, errReviewVersion) {
+			api.Error(w, 409, "review_conflict")
+		} else if err != nil {
+			s.storageError(w, err)
+		} else {
+			api.JSON(w, 200, map[string]int{"version": input.Expected})
+		}
+		return
+	}
+	if input.Confirm == input.Preview || input.Expected < 0 || input.Config == nil || !validReviewRule(input.Config.reviewRule) || input.Advisories != nil && llm.ValidateAdvisories(*input.Advisories, time.Now()) != nil {
 		api.Error(w, 422, "invalid_review_rule")
 		return
 	}
+	cfg := input.Config.reviewRule
+	if input.Config.Assist != nil {
+		cfg.Assist = *input.Config.Assist
+	} else {
+		// Only a new rule defaults to AI. A partial legacy edit must not
+		// turn on paid work for an existing local rule.
+		states, err := s.reviewStates(r.Context())
+		if err != nil {
+			s.storageError(w, err)
+			return
+		}
+		cfg.Assist = reviewAt(states, slot).Config.Assist
+	}
 	if input.Preview {
-		s.previewReviewRule(w, r, slot, input.Config, input.Advisories)
+		s.previewReviewRule(w, r, slot, cfg, input.Advisories)
 		return
 	}
 	s.reviewer.write.Lock()
 	defer s.reviewer.write.Unlock()
 	ctx := r.Context()
-	options, err := json.Marshal(input.Config)
+	options, err := json.Marshal(cfg)
 	change := store.RuleChange{Slot: slot, Expected: input.Expected, Options: options,
 		BacklogMode: input.BacklogMode, BacklogReason: input.BacklogReason, BacklogThrough: input.BacklogThrough}
 	if err == nil && input.Advisories != nil {
@@ -321,15 +359,16 @@ func (s *Server) reviewModelConfig(slot, dailyCap int, timeout time.Duration) ll
 	if slot > 0 && slot <= len(s.reviewer.slotModel) {
 		gate = &s.reviewer.slotModel[slot-1]
 	}
-	return llm.AdviceConfig{Endpoint: s.Config.ReviewURL, Model: s.Config.ReviewModel, Timeout: timeout,
-		Managed: &llm.ManagedReviewBudget{Ledger: s.managementStore(), Gate: gate, Slot: slot, RuleCap: dailyCap, Limit: reviewLimit}}
+	cfg := llm.NewAdviceConfig(s.Config, timeout, &llm.ManagedReviewBudget{Ledger: s.managementStore(), Gate: gate, Slot: slot, RuleCap: dailyCap, Limit: reviewLimit})
+	cfg.RequireAnalysis = slot > 0
+	return cfg
 }
 
 // No model endpoint, raw input, prompt, source address or arbitrary action
 // is accepted from the browser. Usage is reserved before leaving the DB.
 func (s *Server) reviewAdvice(ctx context.Context, events []llm.ReviewEvent, protocol string, feed []llm.ReviewAdvisory, assist bool, slot, dailyCap int) (llm.ActivityReview, error) {
 	var cfg llm.AdviceConfig
-	if assist && s.Config.ReviewURL != "" && s.Config.ReviewModel != "" {
+	if assist && llm.ReviewConfigured(s.Config) {
 		cfg = s.reviewModelConfig(slot, dailyCap, 3*time.Second)
 	}
 	start := time.Now()
@@ -364,21 +403,38 @@ func (s *Server) reviewSessionWithStart(ctx context.Context, id string, through 
 		}
 	}
 	traceFirst := result.Continuity != "unknown" || len(result.TaskGaps) > 0
-	// A forced task has no ranking decision for a model to improve.
-	assist = assist && !traceFirst && (task == "" || task == "auto")
+	// Scheduled analysis is independent of the operator's chosen focus.
+	// Preserve manual/local trace behavior and the bounded task allowlist.
+	if slot == 0 {
+		assist = assist && !traceFirst && (task == "" || task == "auto")
+	} else if assist && len(result.Handoffs) > 0 {
+		// Use only edges verified at the trigger's cutoff. No task ID or
+		// neighboring session material is added to the model sample.
+		for i := range events {
+			for _, edge := range result.Handoffs {
+				if events[i].ID != "" && (events[i].ID == edge.Origin || events[i].ID == edge.Destination) {
+					events[i].Signals = append(events[i].Signals, "verified_handoff")
+					break
+				}
+			}
+		}
+	}
 	result.ActivityReview, err = s.reviewAdvice(ctx, events, result.Protocol, feed, assist, slot, dailyCap)
 	if err != nil {
 		return result, err
 	}
 	// The selected task can only run a bounded read or an aggregation on
 	// the retained sample. A ranking never becomes a command or URL.
-	if traceFirst {
+	if traceFirst && (slot == 0 || !assist) {
 		result.Baseline = "trace_task"
 		result.Tasks = append([]string{"trace_task"}, result.Tasks...)
 	}
 	result.Focus = task
 	if task == "" || task == "auto" {
 		result.Focus = result.Tasks[0]
+		if traceFirst {
+			result.Focus = "trace_task"
+		}
 	}
 	switch result.Focus {
 	case "trace_task":
@@ -823,6 +879,15 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 	if head <= st.Cursor {
 		return nil
 	}
+	pending, err := s.pendingReview(ctx, st)
+	if err != nil {
+		return err
+	}
+	configured := llm.ReviewConfigured(s.Config)
+	if pending != nil && (pending.Reserved || (pending.Reason == "model_unconfigured" || pending.Reason == "invalid_config") && !configured || pending.RetryAfter > time.Now().Unix()) {
+		return nil
+	}
+	pending = nil
 	owner, err := uuid.NewRandom()
 	if err != nil {
 		return err
@@ -939,7 +1004,18 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 			}
 			itemCtx = store.WithReviewExecution(ctx, claim, st.Config.Scope, item.sequence, item.id)
 		}
-		result, err := s.reviewSession(itemCtx, item.session, item.step, st.Feed, st.Config.Assist && prior == "", st.Config.Task, st.Slot, st.Config.DailyCap)
+		if st.Config.Assist && (prior != "" || !configured) {
+			pending = &store.ReviewPending{Sequence: item.sequence, Event: item.id, Reason: "model_unconfigured"}
+			if s.Config.ReviewURL != "" && s.Config.ReviewModel != "" {
+				pending.Reason = "invalid_config"
+			}
+			if prior != "" {
+				pending.Reason, pending.Reserved, pending.CallID = store.ReviewPriorResultUnavailable, true, prior
+			}
+			end = item.sequence - 1
+			break
+		}
+		result, err := s.reviewSession(itemCtx, item.session, item.step, st.Feed, st.Config.Assist, st.Config.Task, st.Slot, st.Config.DailyCap)
 		if errors.Is(err, errReviewMissing) {
 			item.reason = store.ReviewEvidenceUnavailable
 			skipped = append(skipped, item)
@@ -948,10 +1024,13 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 		if err != nil {
 			return err
 		}
-		if prior != "" {
-			// The original provider outcome may be unknown. Recover locally
-			// without replaying the call or inventing a provider settlement.
-			result.Reserved, result.CallID, result.Reason = true, prior, store.ReviewPriorResultUnavailable
+		if st.Config.Assist && (result.Source != "model" || result.Analysis == nil || !result.Reserved || result.CallID == "") {
+			if result.Source == "model" {
+				result.Reason = "invalid_response"
+			}
+			pending = &store.ReviewPending{Sequence: item.sequence, Event: item.id, Reason: result.Reason, Reserved: result.Reserved, CallID: result.CallID}
+			end = item.sequence - 1
+			break
 		}
 		completed = append(completed, reviewRun{item.sequence, st.Version, item.id, item.trigger, now, st.Config.Scope, result})
 		if len(completed) == 4 {
@@ -959,7 +1038,7 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 			break
 		}
 	}
-	batch := store.ReviewBatch{Slot: st.Slot, Version: st.Version, Cursor: st.Cursor, End: end, Scope: st.Config.Scope, Claim: &claim}
+	batch := store.ReviewBatch{Slot: st.Slot, Version: st.Version, Cursor: st.Cursor, End: end, Scope: st.Config.Scope, Claim: &claim, Pending: pending}
 	last := st.Cursor
 	for _, item := range samples {
 		if item.Sequence > end {
