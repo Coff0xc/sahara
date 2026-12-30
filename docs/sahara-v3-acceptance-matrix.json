@@ -1,7 +1,7 @@
 {
   "format": "sahara-v3-acceptance-matrix-v1",
   "historical_baseline_commit": "5ced416cde45cd9c378cd00bbd1584e4b6147217",
-  "candidate_state": "round5_existing_product_local_integration_verified_v3_incomplete",
+  "candidate_state": "round6_existing_product_development_and_independent_verification_in_progress",
   "v3_sources": [
     "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
     "dist/sahara-v2-deep-review.zh-CN.md",
@@ -172,7 +172,8 @@
         "round5-analyst-complete-pair-balance",
         "round5-narrative-durable-settlement",
         "round5-provider-exchange-settlement",
-        "round5-paired-review-cost-evidence"
+        "round5-paired-review-cost-evidence",
+        "round6-ai-fact-report-authority"
       ]
     },
     {
@@ -632,7 +633,9 @@
       "current_evidence": [
         "round3-domain-backup-restore",
         "round3-enterprise-online-retention",
-        "round5-case-advisory-audit"
+        "round5-case-advisory-audit",
+        "round6-investigation-signed-history",
+        "round6-investigation-scope-retirement"
       ]
     },
     {
@@ -1835,7 +1838,9 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "local-task-graph",
-        "round5-e20-independent-pages-and-writes"
+        "round5-e20-independent-pages-and-writes",
+        "round6-investigation-batch-projection",
+        "round6-e20-write-experiments"
       ]
     },
     {
@@ -1855,7 +1860,11 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "local-layout-compatibility",
-        "round5-pair-stream-guards"
+        "round5-pair-stream-guards",
+        "round6-investigation-scope-regression",
+        "round6-regional-history-cli",
+        "round6-regional-review-anchor",
+        "round6-regional-postgres-eight-contracts"
       ]
     },
     {
@@ -1873,7 +1882,9 @@
       "historical_status": "lab_verified",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round3-enterprise-writer-gate"
+        "round3-enterprise-writer-gate",
+        "round6-regional-review-anchor",
+        "round6-regional-postgres-eight-contracts"
       ]
     },
     {
@@ -1891,7 +1902,10 @@
       "historical_status": "lab_verified",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round5-pair-stream-guards"
+        "round5-pair-stream-guards",
+        "round6-regional-history-cli",
+        "round6-regional-review-anchor",
+        "round6-regional-postgres-eight-contracts"
       ]
     },
     {
@@ -2110,7 +2124,10 @@
       "historical_status": "in_progress",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "local-task-graph"
+        "local-task-graph",
+        "round6-investigation-signed-history",
+        "round6-investigation-batch-projection",
+        "round6-investigation-scope-retirement"
       ]
     },
     {
@@ -2147,7 +2164,8 @@
       "current_evidence": [
         "round3-domain-backup-restore",
         "round3-enterprise-online-retention",
-        "round5-case-advisory-audit"
+        "round5-case-advisory-audit",
+        "round6-investigation-scope-retirement"
       ]
     },
     {
@@ -2163,8 +2181,14 @@
       "deliverable": "按规则版本保存游标、预算和未完成队列",
       "original_acceptance": "8 条规则各 30 个合格任务/分钟持续 20 分钟，随后 2 分钟双倍。每条稳态排队 P95 ≤30 秒，恢复后 10 分钟消化突发。重启、改版、超时、预算耗尽下静默漏审和重复计费为 0。集群规格另依赖 E22 的执行代次测试。",
       "historical_status": "in_progress",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-review-backlog",
+        "round6-review-lanes",
+        "round6-review-unavailable",
+        "round6-review-local-completion-receipts",
+        "round6-review-real-short-reconciliation"
+      ]
     },
     {
       "id": "E37",
@@ -2525,7 +2549,10 @@
         "round5-e06-named-node-rename",
         "round5-e09-authorized-durable-activity",
         "round5-e16-signed-operations-residency",
-        "round5-retention-clock-ci-regression"
+        "round5-retention-clock-ci-regression",
+        "round6-investigation-signed-history",
+        "round6-investigation-scope-retirement",
+        "round6-investigation-scope-regression"
       ]
     },
     {
@@ -2538,7 +2565,11 @@
       "current_evidence": [
         "local-task-graph",
         "round5-analytics-source-index",
-        "round5-siem-index"
+        "round5-siem-index",
+        "round6-investigation-signed-history",
+        "round6-investigation-batch-projection",
+        "round6-investigation-scope-retirement",
+        "round6-investigation-scope-regression"
       ]
     },
     {
@@ -2554,7 +2585,10 @@
         "round5-shadow-denominator",
         "round5-analyst-complete-pair-balance",
         "round5-signed-normal-task-strata",
-        "round5-paired-review-cost-evidence"
+        "round5-paired-review-cost-evidence",
+        "round6-investigation-signed-history",
+        "round6-investigation-batch-projection",
+        "round6-investigation-scope-retirement"
       ]
     },
     {
@@ -2595,7 +2629,10 @@
         "round5-e20-independent-pages-and-writes",
         "round5-e06-named-node-rename",
         "round5-e09-authorized-durable-activity",
-        "round5-delivery-integration"
+        "round5-delivery-integration",
+        "round6-regional-history-cli",
+        "round6-regional-review-anchor",
+        "round6-regional-postgres-eight-contracts"
       ]
     },
     {
@@ -2613,7 +2650,12 @@
         "round3-enterprise-online-retention",
         "round4-local-resource-coordinator",
         "round4-notification-leases",
-        "round4-frozen-source-integration"
+        "round4-frozen-source-integration",
+        "round6-review-backlog",
+        "round6-review-lanes",
+        "round6-review-unavailable",
+        "round6-review-local-completion-receipts",
+        "round6-review-real-short-reconciliation"
       ]
     },
     {
@@ -2635,7 +2677,8 @@
         "round5-narrative-durable-settlement",
         "round5-unsealed-trial-denominator",
         "round5-provider-exchange-settlement",
-        "round5-paired-review-cost-evidence"
+        "round5-paired-review-cost-evidence",
+        "round6-ai-fact-report-authority"
       ]
     },
     {
@@ -2719,9 +2762,9 @@
     "go": "1.27.5",
     "python": "3.12",
     "scope": "local synthetic fixtures and local-only clients",
-    "candidate": "unfrozen working tree; outcomes are limited to the commands listed",
+    "candidate": "此前完整归档固定候选记录保留；第六轮证据按各自源码SHA、独立局部测试、实测原始记录及明确限制列示，尚无本轮完整冻结集成。",
     "go_network_configuration": "GOTOOLCHAIN=local, GOPROXY=off, GOSUMDB=off; project-specific private temporary database root",
-    "raw_evidence": "observed command output in the active development session; the frozen candidate and archived raw logs remain pending"
+    "raw_evidence": "各提交条目记录实际本地原始资料和SHA-256，真实远端验收记录包含运行、任务、产物和摘要；尚未汇总为完整第六轮集成归档。"
   },
   "evidence_index": [
     {
@@ -4171,6 +4214,316 @@
       "local_artifact": "dist/_sahara-v3-existing-round5-20261230/INTEGRATION.json",
       "result": "完整97包零失败，1884顶层通过，后续纯测试修复30轮通过；源归档全部2357成员逐文件核验，两次独立 Windows 构建摘要一致，11步真实自检、13项实际Chrome、Node22/24各8项与3个实际Chrome流程通过；六目标主程序交叉构建及四个配套Linux工具构建、静态检查、许可及文档检查通过。",
       "limitations": "仅现有产品开发候选，六项原始实验室验收，其余128项仍未达到独立实验室验收，正式发行未签发，完整原始V3尚未实现或验收。"
+    },
+    {
+      "id": "round6-investigation-signed-history",
+      "source_commit": "9c10f1ad0bd06d381f336cb2c71f0ceee0bb4acc",
+      "files": {
+        "internal/store/workflow_investigation.go": "e7aa91c1045204eef6bbe2af06902bf1ce7c2077377cb25e1ea22417f5643767",
+        "internal/store/workflow_investigation_authority.go": "d881240e3f41bfb86d746820f843ba7fe57e36ff59418d8f67e2d822cec096b4",
+        "internal/control/swarm_investigations.go": "e27229e97a6d05b30036249336b879ad31aa114d8c6792cccd7b682459eb6f27",
+        "internal/control/swarm_investigations_test.go": "3bf64c83f0cb443e9d35f1d135de4262881b925703a3174af4c4a2ec9303af70",
+        "internal/control/swarm_browser_test.go": "50939d56ada8e94c67be2b0d6b3878587b7a7880cbf87885fea7aeac8e3773c9"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "result": "复现真实签名审计改写、缺失前驱及缺失后继使原历史错误显示；真实事务中签名回执与修订一致性、失败回滚均核验，既有调查历史 API 409 拒绝不完整权威。新增有效时间/知识水位只读生产入口，28组独立晚到时点与真实Chrome流程通过。",
+      "limitations": "有效时间为已记录本地结论时间，未获得独立外部物理时间证明；原 V3 时态长时规模验收仍待完成。",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/workflow-history",
+      "raw_artifacts": {
+        "red.log": "4d992eafd44d492f38a18dd0f237c26a759bcfffe8febb0acba45387bc26754e",
+        "green.log": "689d788c2c6518c601ef5d21bc9347387cc739f4009d1acb2238e9b3c3c5a6aa",
+        "effective-time.log": "0c479a52d6b9c6bc5fdfaa894877505fdf22e92588d9cda77cc7a1d27e08f89b"
+      },
+      "commands": [
+        "Go 定向 store/control 历史负例及实际 Chrome 调查时点选择"
+      ]
+    },
+    {
+      "id": "round6-investigation-batch-projection",
+      "source_commit": "62e44e23167f57b08e0f07ee27fa5a5f5d076afb",
+      "files": {
+        "internal/store/workflow_investigation_authority.go": "04ba71bc0803906579f7a4c1989913f00d9b7f6cce46bf10e85a761871728873",
+        "internal/store/workflow.go": "49ccdbe80ca455ec8e9c1b68d9decfdc7632e87b0b1c23932732738fb0afc057",
+        "internal/store/directory_graphs.go": "1a1833575868552ea7e9d35d83642ea4ebb14577a77b15802f237a42523a417e",
+        "internal/store/workflow_investigation_projection_test.go": "a0ad7e958645b31edd938a8dd68782a49985aae67b160ac111e92aa948cb069d",
+        "internal/control/workflow_timeline.go": "1c99e122247909c43d626a7055181924626a10d31a30b05e12b26d684e32ad78"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "result": "独立同源覆盖1k与10k关系、最多8000组17331保留修订；首批新候选3次SQL，旧错误合并最多5334条，新结果0错合。真实撤回只重投影2项，历史时点保留且全量重算相符。",
+      "limitations": "同机描述性运行；后续独立全失组边界测试另发现旧兼容歧义并修复。原写入P95及长时门槛未因此达标。",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/graph-independent",
+      "raw_artifacts": {
+        "graph-independent.zh-CN.md": "29058bbae897ddd15bc823337065e6c386e181cfa9b50eb43655de1d71452033",
+        "graph-independent.sha256": "63d0c27573ebfcadaa825597f80b3642240ecca0ac2fc5b954aa0398b693da89",
+        "before-scale.log": "ca7c0ec9b79267cc4bc5fdd3c5783d9019eb580662ab762aeb1bff8df5104809",
+        "after-scale.log": "d9f683b69890156eb056d73a0880329bf1f3b5d9bdb7cc6df8f5c94952f8c1fc",
+        "before-e20-read.log": "28ccc489e49d704510a31ebc2b2f5b74debaf925d7e8783889050c0b0ee82f35",
+        "after-e20-read.log": "76327e3383c775c883f38b8a2b832642973e74401eb6bfcf64cb6a428275ff41",
+        "overlay-sha256.json": "06071a2c016590da0be615bbcfc0a4a5937c85aec19fd70fbb8350f0495339d7"
+      }
+    },
+    {
+      "id": "round6-investigation-scope-retirement",
+      "source_commit": "5ab73ff8b67f71c0a9a5323168d7d9ce39c9486c",
+      "files": {
+        "internal/store/workflow_investigation_authority.go": "86ec6b79179788b1909663144c0450f3ce6d4c72555dc55f61a2c6e370126660",
+        "internal/store/workflow_investigation_retention.go": "9abbab46a7bae4e323fd5b93b58f7b1a8e3b1f9a4e97934f9306e2ac0a2a67c5",
+        "internal/store/workflow_investigation_scope_test.go": "3f2e19bc8869f34ce342b9de8c05737715942d1de661a3886a88699d681ec8c9",
+        "internal/store/retention.go": "b6143d926de4e6aff3fe7570b84157f17a3c074a1b4f1f45e2a460336bdac697",
+        "internal/store/retention_online.go": "df7657d5ebfd6cef140c2b987948fed6cce246823ab5de000afb4f169afbdf00",
+        "eval/recovery/enterprise_snapshot.py": "67a352f6acea9baed14cf7789ec26f13eeabc53f3586b74667929e2e9f2125da",
+        "internal/control/web/swarm.js": "67e4e40143c28989cb039345e9a75e7a70446664cd0a2396f2e097ff9ab63caa"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "result": "独立验证新私有HMAC scope、整组及另一代次缺失、未知/合法退休、旧签名真实持久库迁移、旧物化不得复活。自动/在线保留各三次；停站真正加密归档两轮、正式恢复与摘要核对通过。10k/8000组由原错合2降为0；固定4次SQL。独立EXPLAIN证明退休查询原SCAN、修改后SEARCH，签名夹具setup31.135→5.219秒。",
+      "limitations": "真实合成历史与本机读写。完全丢失的旧无scope记录仍不可反推。归档夹具首轮预检失败完整保留；真实长期负载及E20写延迟未验收。",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/graph-scope-independent",
+      "raw_artifacts": {
+        "scope-independent.zh-CN.md": "1e463a7c861ff5162c8ec098741b5356e715c9147f6a4e47f63f1e5670928ca9",
+        "scope-independent.sha256": "b19c62ae63fbd345300c6721fd2e87aa047d2da5f41bf4165ece063d693f5ad3",
+        "before-scale-all.log": "a344e01f404abae5580a3691ce0f29f1dee9779b3e0a07d2c27b670077304d96",
+        "after-scale-all.log": "246f5fbf6367d32174c14161f705cef1a72b5a10970c6eb9d4e63f1784e29077",
+        "after-scope-validation.log": "34217bb0686e95af8ae6b0b1f8c6652d036c9f3c1977e79e2a382b0912969a31",
+        "archive-cli-01.log": "d9ce5f75902e68611aeb14fa921a661a9f10b5b59c2808ad45cb1a435e2cff36",
+        "archive-cli-01.tool-result.json": "4c952c18e57cc5e00e8892b464253bae2dbb3f07e59556f24b75364d7fb61240",
+        "archive-cli-02.log": "82709119ec837bce0d205376b4453c9e5057a96e0400cb1fa3510313a82b7084",
+        "patched-archive-cli.log": "f9302b1a1b1b969b09314370079cb1d97da63b16d772c99309bee78199488f26",
+        "patched-scale-validation.log": "fee0866c34bb4e8fabc7afc4a77db46a165141bd9501ae0845639cc24bdc6454",
+        "only-index-predicate.diff": "d0d725fc9055b6b0786e8a276cefb6a0fd4237c1367a7bbae6c871e2877b3342"
+      }
+    },
+    {
+      "id": "round6-investigation-scope-regression",
+      "source_commit": "85eea94ef2dd4a086c20ceda210108f4adfd398b",
+      "files": {
+        "internal/store/workflow_investigation_scope_test.go": "3f2e19bc8869f34ce342b9de8c05737715942d1de661a3886a88699d681ec8c9",
+        "internal/store/workflow_investigation_projection_test.go": "de12da100acdfd8928810922c96079ca6d9083dd09e28eb19f85fbf2970ad79a",
+        "internal/store/control_upgrade.go": "a4be5ce4e88da2fc1cc2082277c7a1db49178207db15209cc762e782949ecb31",
+        "eval/recovery/enterprise_snapshot_test.py": "4935e87f4cfd8c9872e7a2401488dfe3b5b0b86b80ffb8bf4928eef6219eca29",
+        "internal/control/web/swarm.js": "67e4e40143c28989cb039345e9a75e7a70446664cd0a2396f2e097ff9ab63caa"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "result": "本机真实历史、保留、配对还原、站点/控制升级通过，2048关系3/4/4次SQL；独立Python 12项通过，固定5个精确核心布局及调查可选表，真实Chrome33.11秒通过。旧版夹具及可选组首轮失败均保留；最终独立旧/新布局对照通过。",
+      "limitations": "旧预览二进制和本机PG子项显式跳过；真实PG运行另见远端固定证据。",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/workflow-history",
+      "raw_artifacts": {
+        "scope-retention-2.log": "17aaebadd58d329f5c6dbbc223482eda1b55905b73f91504fc8d6a4ba5a0fa8f",
+        "scope-upgrade-final.log": "3e71ea39b0399145a9e08e2e529035821306c153870670778413e7d6b9cff485",
+        "scope-snapshot-python.log": "9dcfd6f9a444f92245087700eba30042a7de1884b84a1d3f9a31f9a5125ee156",
+        "scope-snapshot-python-2.log": "3cde3bde34e2e1b4a457a09ebab5df7849f298124aaef052ff5d1cc1208b6774",
+        "scope-browser.log": "b4c0fb3d84c43c3467a31852794e81346320b12b272811c11a79572220111741"
+      }
+    },
+    {
+      "id": "round6-e20-write-experiments",
+      "source_commit": "8b1ad01b1ba51a7ded5afae1463f2bb649b3dc00",
+      "files": {
+        "internal/store/store.go": "591661fa7a859ca0f29ce524b0dcf5458780687d92c68003d61fb963443125bf",
+        "internal/store/workflow.go": "087d51b156de8a6303de636b570e44987a9fe02ba7f5a61aa5ece6b4b9000831"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "result": "32轮按原负载每轮1000普通写、100页，合计32000真实确认、3200页。两候选保持WAL/FULL。缓存候选稳态A+147.89%、变化B+11.58%失败；被动检查点候选稳态D+12.00%失败。其余逐轮差值、原始时钟和未筛除干扰均保全。",
+      "limitations": "两个试验改动均未合入。没有实现稳定相对P95≤10%原门槛，E20继续in_progress。",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/e20-write-performance",
+      "raw_artifacts": {
+        "e20-final-experiment.zh-CN.md": "3f79453df3230add5df2d831ee19c138a184025f3f381af5db9fc1cea7d32155",
+        "e20-artifacts.sha256": "593bf718fbf6b4236139ac6c2109e632144953bb460597f64253e25d72569dfc",
+        "phase-one-results.json": "906d231dfde8d83cb77a5629ab33335cb8033b9442b603159e96b85e06658f48",
+        "phase-two-results.json": "f729dec1113bdd2f51db2328765c3f71cb92feb3a71491b11677613a8d6bbb6b",
+        "checkpoint-historical.log": "68cf7508d757a7ac35d739717d7996b8206ef817a9ea696e8a676ddb0a59ecf6",
+        "historical-acceptance.log": "c73c24a10b261e51bf4118c311946bf463c77e6c3dc137a5b8af9ee7e6469d84"
+      }
+    },
+    {
+      "id": "round6-review-backlog",
+      "source_commit": "2307b1220186e913bb0e190e5584a14c18ffc8a8",
+      "files": {
+        "internal/store/review_backlog.go": "42d928e5a222eed47dc8de031e9100fca80eedb4b16f1910eb063ab422701606",
+        "internal/store/review_rules.go": "1ac9fa5ecd15ae8027f8d414e5134c36869e4f1343108927942edaf1ed3bfbd7",
+        "internal/control/automation.go": "e53e5d9e9540a3533354419dcdf6505a6555f66bbe1810f5b851ccb02c6d1103",
+        "internal/control/review_backlog_test.go": "6748a50cb57160786e715838dd72d6c49fd1a6538fe37920db867cc03a200010"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "result": "原规则改动真实HTTP 200静默推进2项未审工作；修复返回409直至明确经过授权的暂停、恢复或跳过，并绑定旧版本/水位及签名审计。定向16项各3轮通过。",
+      "limitations": "人工作业安全处置与单机事务；完整多资源公平、集群执行代次仍待。",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/review-backlog",
+      "raw_artifacts": {
+        "before.log": "ef121e6a010b68e009b890ad0d477617317ddbfe71f785a76555dd8dd3a8e961",
+        "backlog-regression.log": "cebdd6b4af1cd616d2234c7c895569a348404696a240c11d6f6316414102fe29",
+        "backlog-vet.log": "2095d5302e465922147e220c0389f7a923ea0c1509a23097f04b3c220798aef8"
+      }
+    },
+    {
+      "id": "round6-review-lanes",
+      "source_commit": "c91e5c10a0b84a45809cac18690053ea99256e6d",
+      "files": {
+        "internal/control/automation.go": "67d0ebba1a297781ae18c91c2c5313826e0ff85fcb6b8e730404d688030eabbf",
+        "internal/control/review_lane_test.go": "e8f78729450a140654569a6e4c7bfe3a822a4d959d6240001c02e4514a0d9e25"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "result": "独立正常只读通道与延迟模型辅助阻塞隔离，8规则4/8/12份真实提交、重启恢复及限时故障注入通过。真实短时 paced 336/336，P95约4.25–5.25秒，实际入站与模型请求0，真实Chrome通过。",
+      "limitations": "短时普通负载，不是原32分钟完整规格；无多资源、真实模型规模或集群证据。",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/review-lanes",
+      "raw_artifacts": {
+        "lane-before.log": "58665bc8c8e41a0e06766a2a19e7ad0f4736efa671a193d96dbd70deb75b4c3d",
+        "lane-regression.log": "4b23ad9cd0be391b1fe1fa574c82c57257a802cca0d151d702954edf3e9d78e8",
+        "lane-paced.log": "1e0bd088bc634420bb24cd83e469dc83751627e111b37a01033b144265081447",
+        "lane-browser.log": "481986198beece34d8e17085061db35b4b1691e0c57054cf40d4909a738eefff"
+      }
+    },
+    {
+      "id": "round6-review-unavailable",
+      "source_commit": "baaf8e6819b74aa15344ea441c7cd0e2db15802e",
+      "files": {
+        "internal/store/review_unavailable.go": "72bb5165d5b7083b02c2bf832e46625fbf410a2143e7e496304f312abc7e2e3e",
+        "internal/store/review_rules.go": "b069d346c72c0894706af72e92be44016ea51721404bc1017e5492e01dd1d06c",
+        "internal/control/review_unavailable_test.go": "93cfb317828dbaeec17cd60ac871b285513345c86eb0ef2906e70936673d76f1",
+        "internal/control/web/automation.js": "7fc1c1dcfa272dfa8a61166b5940b652c431ee8c42cd38283f8f75d5c91b58ca"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "result": "真实丢源位置、材料缺失、提交前删除分类型签名，未假设未知位置为任务完成，恢复重启无重复调用。63项定向实测与3项真实Chrome通过。",
+      "limitations": "正常内部合成验证，未代表所有多租户分区与预算条件。",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/review-unavailable",
+      "raw_artifacts": {
+        "unavailable-before.log": "5e6eefeb6053fa5384bfbb57bdc24ba9edf2d008b11e11f55e50fdd90630124a",
+        "unavailable-regression.log": "8396e4f1435e13fbf5515ce3499cc63b3628d3f208a973e19b4b6c11246db68b",
+        "unavailable-browser.log": "e31f31f2f17398db3b31561ab41d6feaa0e702619b49c829174e44e9235a49f3",
+        "unavailable-vet.log": "2095d5302e465922147e220c0389f7a923ea0c1509a23097f04b3c220798aef8"
+      }
+    },
+    {
+      "id": "round6-review-local-completion-receipts",
+      "source_commit": "bd097751dadbd43227b854bc6943e6ebc3aecc81",
+      "files": {
+        "internal/store/review_run_evidence.go": "fadcafa70f7e2cf4d1bb901f00d10f76d005edce78a395116e6e5b2bddf7d893",
+        "internal/control/review_local_receipt_test.go": "efd28bbdf7beb6df3f2f2c66282147635370b99bfb88df6132cfcbb96bbbd6d7"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "result": "所有已提交本地结果在正常事务内签名slot/version/sequence/实际source/预留/结果SHA256，保留真实模型降级费用状态，永久审计不含原始事件与会话ID。签名故障实际回滚游标，重试及重启不重复，定向4项通过。",
+      "limitations": "已有结果展示500行上限仍保留；原长时负载和独立场地仍待。",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/review-lanes",
+      "raw_artifacts": {
+        "local-completion-receipts.log": "8bed8b4bc7e6222724fbe9ae5c34d3a365509bbe7bf7d4dfcfada63014e2f489"
+      }
+    },
+    {
+      "id": "round6-review-real-short-reconciliation",
+      "source_commit": "fc3a90c5792f6f1e5fd11bc02c92bc983cfaa2e2",
+      "files": {
+        "internal/control/review_lane_test.go": "b665547074ee2984715b4d9cac611bd3f25556b06b67cff3134b82d3398fc175",
+        "eval/enterprise/local_review_pacing_audit.py": "a51fb1b1e98a0cad4acfb8abd27abbde8752babdaad77cfcfbc0569fa0e3bf89",
+        "eval/enterprise/test_local_review_pacing_audit.py": "a7825398c0e80ca06c320789754ad22d7328813b0cf52e8c6efcf4ae173b90ae"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "result": "正常HTTP接纳42个独立事件、8规则336次实际完成且336个签名摘要逐个匹配，真实75.52秒，独立轨迹P95约4.248–5.246秒，最大计划到入库51.455毫秒、突发排空3.251秒、漏审/模型调用0。首轮测试审计SQL列名失败已保留并修正。",
+      "limitations": "短时验收仅证明正常只读通道；原32分钟完整真实固定源码正在运行，结果另行补充。",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/review-lanes",
+      "raw_artifacts": {
+        "normal-receipts-short.log": "b4e70687a26a7dc22d6df9771fc2b6fd85fb06ddd6c7b7f423e878aa54724b46",
+        "normal-receipts-short-2.log": "9bca00506098356ce7d0e162253e4ab9e79142c2ebaef75a4b508906169c3f31",
+        "normal-receipts-short-2.json": "7868e71e4e63d14a41f1db0fb3ebd94d38daf3bcc66cddbac422c2291e5b9332",
+        "normal-receipts-short-2-independent.json": "c039b10debea1dcd4aabb5abef18c499816237a61bb4ff7084aa8a953f4603cf"
+      }
+    },
+    {
+      "id": "round6-regional-history-cli",
+      "source_commit": "580efbd85ee48b11af471e54061ddb5ebff19319",
+      "files": {
+        "internal/app/regional_history.go": "f90d5d0a75f17825f66e59876812f0e6a1dab2c1c8ab1e67666dd59e7224b17c",
+        "internal/app/regional_history_test.go": "5c04ae7772fa6578450b31756dca69ab79a9fca8c39d57f3608b30b0ca3e1d89",
+        "internal/regional/history.go": "72ee175362c713f190e9c9f2177f5674e6637da2caa7f8770ae9b01fd8dba331"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "result": "实际CLI提供独立pin与原回复witness的授权隔离历史导入与只读核验，SQLite真实60/86表54/87行核对，错误witness事务回滚，源码不改变。",
+      "limitations": "仅离线历史适配，区域主控制的正常业务事件事务权威尚未完全切换。",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/regional-history",
+      "raw_artifacts": {
+        "sahara-regional-history-8b1ad01-validation.log": "e3fac43c6e3960cb4e936c0ca6ba6a28bdf81e985453dc4e96fae88394d57ab2"
+      }
+    },
+    {
+      "id": "round6-regional-review-anchor",
+      "source_commit": "2c5e49dbbc4a8251eed1cd9f5a62d565bff87848",
+      "files": {
+        "internal/control/regional_review.go": "69d5df58ae2a554a386a091fe5caa39876be36b4ec288c8623a7015c3681b463",
+        "internal/control/regional_review_anchor.go": "1e310dede1c45a1fe51ac9ee68158573b0dbb20e0d70a62e43677d54abca69c0",
+        "internal/control/regional_review_test.go": "3d8b9126a559c2bc0b45bb742f1a02fc586e4b863df6cdb38177898e95af3494",
+        "internal/regional/review_authority.go": "25746cf0425484c2465ae7e6a2b62f391747c5d902eebdb60a91368ebc747936",
+        "internal/store/regional_review_anchor.go": "cb4aa28f5bb9168ce78593165db53e2ebf9d02528811c14b312a7cfbb57cce1c",
+        "internal/store/regional_review_anchor_test.go": "1e5b64418888207588e342ccf4734ba3a004411d023b0bc5e85958cabb50ba3a"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "result": "正常control.New下独立审核角色与区域SQLite/PG存储。实际区域提交后本地签收失败返回503；GET补确认及原PUT重投幂等，旧合法副本拒绝读写与启动，配对恢复确认水位及CAS通过。真实PG专用CI在同一提交也无skip成功。",
+      "limitations": "范围为恢复证据审核及独立确认，未把全正常事件接纳、区域就地事务或生产异地HA视为已交付。",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/regional-anchor",
+      "raw_artifacts": {
+        "fixed-validation.log": "811462a2d432cf3a2c53e1897fac2dfe7dfa0d7dd06973b177614d61027d7ac3",
+        "sahara-regional-review-anchor-final.log": "32de996536d5e9c3188af8f16fcfa3245247b96dc0c85966aa3c8c92cbf71ebe"
+      },
+      "remote_runs": [
+        {
+          "run_id": 52704712212,
+          "job_ids": [
+            163112270510,
+            163112270859,
+            163112270928
+          ],
+          "artifact_ids": [
+            18222125849,
+            18221531658,
+            18220823909
+          ],
+          "url": "https://github.com/Coff0xc/sahara/actions/runs/52704712212"
+        }
+      ]
+    },
+    {
+      "id": "round6-regional-postgres-eight-contracts",
+      "source_commit": "3336ece24ad67aa782614af6e403a878618821c6",
+      "files": {
+        ".github/workflows/verify.yaml": "70f692d1c453f854c45554f54b13a71da0fe03386b76e33f2ca7d0c973583507",
+        "scripts/test_regional_postgres.py": "97fd9fdb10a406c4704caceaa6048d0e6ab996da1dd1be858459a80f83beffe4",
+        "scripts/test_regional_ha.py": "b60536539fe0d44d0d692ba518d0927d882993971d09265242cc0c57b199dd9e",
+        "scripts/test_regional_ha_test.py": "15a68a02d4675c2130fe2c2f6f164d896e47a1c2cb6abc0de411696f7046bca4"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "result": "真实CI PostgreSQL16.16八组全部success、0 skip。历史60/86表；两独立API48次提交→2真实提交46重放；多进程、三地区六站隔离、单站交接其他五站继续；三轮实际物理主备接管892/538/403ms，回迁1001/403/506ms，独立6见证点、3归档、签收水位与120秒核对通过。",
+      "limitations": "同一受控CI宿主的真实临时物理库、影子区域合同；field_verified=false。生产全部区域事务迁移、独立故障域和持续现场验收仍待。",
+      "remote_runs": [
+        {
+          "run_id": 52705843755,
+          "url": "https://github.com/Coff0xc/sahara/actions/runs/52705843755",
+          "physical_ha_job_id": 163115955929,
+          "physical_ha_artifact_id": 18221718002,
+          "physical_ha_ndjson_sha256": "5bbb347ef9578806a8adbe2a73d28876237fa8d22758594681f561f984c74596",
+          "additional_artifact_ids": [
+            18220993785,
+            18221488543,
+            18222326207,
+            18221692215
+          ]
+        }
+      ]
+    },
+    {
+      "id": "round6-ai-fact-report-authority",
+      "source_commit": "64082881327cd4bd48bdb20d145fa6cc214bc698",
+      "files": {
+        "internal/control/fact_review.go": "c8063a681f1895aa3c3876cfa1bebcfe8a8fe3cb87fac39e7226e2c7acc0da35",
+        "internal/control/fact_review_authority.go": "65ee205f3e4a0b64008bfba6e4fecad106d6d81c04c6485dbf7bb4f17ce2e36c",
+        "internal/control/fact_review_authority_test.go": "8cea51af483150da0f97ce87138bbc28e8416e425a1c15ede405f5e8a317b528",
+        "internal/control/web/fact-review.js": "0ec5200f4778a538931908003f2c8a5467af18bb460b742f02d91c1461f51647"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "result": "真实本机登记→签名报告封存→事实批注原错误授权摘要返回200；修复后409，正确独立复算第2/3次计划及签名材料成员接受，篡改/重复拒绝，事件摘要与制品声明/外部未知分离，签名引用摘要数组独立对照。33 native通过，两项相关真实Chrome通过。",
+      "limitations": "本机登记承诺与材料来源可核对；没有获得真人现场授权、独立物理事实或新增真实模型协作评测。",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/fact-review",
+      "raw_artifacts": {
+        "before.log": "ead279539277feeb5197796c54ae8f6d87b3fb75d7514ac023de178a28c1ef58",
+        "regression.log": "68c47c3213b7572d4131671c289bbabfa763f55cdf5f7584c8f76d9c3161095f",
+        "vet.log": "2095d5302e465922147e220c0389f7a923ea0c1509a23097f04b3c220798aef8",
+        "browser.log": "b7cc82b4ac35a61dfcebd9881c30093acb8a3e3895ce10b5990d29df157c377a"
+      }
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
