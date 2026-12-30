@@ -140,7 +140,7 @@ curl --noproxy '*' --cacert "$HOME/Sahara-Site/sensor/sensor-ca.pem" https://127
 
 ## 三、停机预检
 
-`doctor` 只检查已停机的本地站点。它会短暂绑定三个回环端口，不接受客户端连接，结束后释放端口。它不写入数据库、不执行迁移、不修改权限。整个检查期间不要启动其他写入进程或执行备份。已有服务正在运行时请使用上面的在线健康检查。
+`doctor` 只检查已停机的本地站点。检查期间持有站点监督与维护的两个独占租约，并短暂绑定三个回环端口，不接受客户端连接，结束后释放。即使端口空闲，其他受管进程正在启动或维护时也会报告 `site.ownership` 失败。它不写入数据库、不执行迁移、不修改权限。已有服务正在运行时请使用上面的在线健康检查。
 
 ```powershell
 .\sahara.exe doctor --site "$env:LOCALAPPDATA\Sahara-Site"

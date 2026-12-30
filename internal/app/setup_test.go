@@ -141,6 +141,50 @@ func TestSetupAndDoctorReadOnly(t *testing.T) {
 	}
 }
 
+func TestDoctorRequiresExclusiveStoppedSiteLease(t *testing.T) {
+	root, site := testLocalSite(t)
+	path := filepath.Join(root, "control", "control.db")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fixture := range []struct {
+		name string
+		hold func() (func(), error)
+	}{
+		{"supervisor between role startups", func() (func(), error) { return lockSupervisor(root, true) }},
+		{"maintenance writer without listeners", func() (func(), error) { return lockSiteManifest(root, false) }},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			lease, err := fixture.hold()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lease()
+			// All real role ports are free while the legitimate owner holds
+			// the site. Port availability alone cannot authorize an immutable
+			// read of a database that a maintenance process may still write.
+			ports, err := reserveSite(site)
+			if err != nil {
+				t.Fatal("fixture ports should be available", err)
+			}
+			ports()
+			report := testDoctor(t, root, false)
+			if !hasDoctorCheck(report, "site.ownership", "fail") || hasDoctorCheck(report, "database.audit", "pass") || report.DatabaseSchema != 0 {
+				t.Fatal("offline diagnostic certified a site held by another legitimate owner")
+			}
+		})
+	}
+	recovered := testDoctor(t, root, true)
+	if !hasDoctorCheck(recovered, "site.ownership", "pass") || !hasDoctorCheck(recovered, "database.audit", "pass") {
+		t.Fatal("offline diagnostic failed to recover after releasing ownership")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) || !cleanLocalDatabase(path) {
+		t.Fatal("diagnostic changed the authoritative database or its sidecars")
+	}
+}
+
 func hasDoctorCheck(report doctorReport, name, status string) bool {
 	for _, check := range report.Checks {
 		if check.Name == name && check.Status == status {

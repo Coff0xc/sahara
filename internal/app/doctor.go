@@ -64,22 +64,54 @@ func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	if err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	report := doctorReport{Version: control.Version, ControlSchema: store.SchemaVersion, Passed: true}
-	report.inspect(ctx, root)
+	report.inspectStopped(ctx, root)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if *asJSON {
 		if err := json.NewEncoder(stdout).Encode(report); err != nil {
 			return err
 		}
 	} else {
-		fmt.Fprintf(stdout, "Sahara %s (control schema %d), stopped local site preflight\n", report.Version, report.ControlSchema)
+		if _, err := fmt.Fprintf(stdout, "Sahara %s (control schema %d), stopped local site preflight\n", report.Version, report.ControlSchema); err != nil {
+			return err
+		}
 		for _, check := range report.Checks {
-			fmt.Fprintf(stdout, "[%s] %s: %s\n", check.Status, check.Name, check.Detail)
+			if _, err := fmt.Fprintf(stdout, "[%s] %s: %s\n", check.Status, check.Name, check.Detail); err != nil {
+				return err
+			}
 		}
 	}
 	if !report.Passed {
 		return errors.New("local site preflight failed; review the reported checks before starting")
 	}
 	return nil
+}
+
+// A standalone stopped-site diagnostic must exclude all managed writers and
+// the supervisor even when its role listeners have not bound yet. Internal
+// callers of inspect already own their corresponding maintenance leases.
+func (r *doctorReport) inspectStopped(ctx context.Context, root string) {
+	if _, err := readLocalSite(root); err != nil {
+		r.add("site", "fail", err.Error())
+		return
+	}
+	if err := requireSiteActive(root); err != nil {
+		r.add("site.retirement", "fail", err.Error())
+		return
+	}
+	release, err := holdAccessLease(root)
+	if err != nil {
+		r.add("site.ownership", "fail", "Cannot obtain exclusive stopped-site ownership. Stop managed roles and wait for maintenance before checking the offline database.")
+		return
+	}
+	defer release()
+	r.add("site.ownership", "pass", "Exclusive supervisor and site maintenance leases held during inspection.")
+	r.inspect(ctx, root)
 }
 
 // Only bounded messages leave the preflight. Never format database, TLS or
