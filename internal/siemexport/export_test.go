@@ -164,6 +164,97 @@ func TestRecoverPendingBeforeAndAfterLink(t *testing.T) {
 	}
 }
 
+func TestExportStatusReconcilesIdentityIndex(t *testing.T) {
+	for _, format := range []string{"ecs", "elastic", "splunk"} {
+		t.Run(format, func(t *testing.T) {
+			ctx := t.Context()
+			dir := filepath.Join(t.TempDir(), "ledger")
+			l, err := openLedger(ctx, dir, digest([]byte("center")), format, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer l.db.Close()
+			first := syntheticPage()
+			second := syntheticPage()
+			second.StreamID = first.StreamID
+			second.Events[0].Event.Sequence = 2
+			second.NextCursor, second.HighWatermark = 2, 2
+			if err := l.stage(ctx, 0, 0, first, format, 1<<20); err != nil {
+				t.Fatal(err)
+			}
+			if err := l.publish(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := l.stage(ctx, 1, 1, second, format, 1<<20); err != nil {
+				t.Fatal(err)
+			}
+			status, err := Status(ctx, dir)
+			if err != nil || !status.Pending || status.Events != 1 {
+				t.Fatalf("valid staged publication: %+v %v", status, err)
+			}
+			id, replacement := second.Events[0].Event.ID, uuid.NewString()
+			if _, err := l.db.ExecContext(ctx, "UPDATE seen SET event_id=? WHERE event_id=?", replacement, id); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Status(ctx, dir); !errors.Is(err, errLocal) {
+				t.Fatalf("pending identity substitution was reported valid: %v", err)
+			}
+			if _, err := l.db.ExecContext(ctx, "UPDATE seen SET event_id=? WHERE event_id=?", id, replacement); err != nil {
+				t.Fatal(err)
+			}
+			if err := l.publish(ctx); err != nil {
+				t.Fatal(err)
+			}
+			id = first.Events[0].Event.ID
+			if _, err := l.db.ExecContext(ctx, "UPDATE seen SET event_id=? WHERE event_id=?", replacement, id); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Status(ctx, dir); !errors.Is(err, errLocal) {
+				t.Fatalf("published identity substitution was reported valid: %v", err)
+			}
+			if _, err := l.db.ExecContext(ctx, "UPDATE seen SET event_id=? WHERE event_id=?", id, replacement); err != nil {
+				t.Fatal(err)
+			}
+			status, err = Status(ctx, dir)
+			if err != nil || status.Pending || status.Events != 2 || status.Pages != 2 {
+				t.Fatalf("restored export did not reconcile: %+v %v", status, err)
+			}
+			// Each page alone names an indexed ID and the overall count still
+			// matches. Only reconciling the identity multiset detects a repeat
+			// across pages and a different, now unrepresented indexed ID.
+			path := filepath.Join(dir, segmentName(2))
+			original, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			duplicate := second.Events[0]
+			duplicate.Event.ID = first.Events[0].Event.ID
+			var payload bytes.Buffer
+			if err := encode(json.NewEncoder(&payload), format, duplicate); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, payload.Bytes(), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := l.db.ExecContext(ctx, "UPDATE pages SET size=?,digest=? WHERE id=2", payload.Len(), digest(payload.Bytes())); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Status(ctx, dir); !errors.Is(err, errLocal) {
+				t.Fatalf("cross-page repeated identity was reported valid: %v", err)
+			}
+			if err := os.WriteFile(path, original, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := l.db.ExecContext(ctx, "UPDATE pages SET size=?,digest=? WHERE id=2", len(original), digest(original)); err != nil {
+				t.Fatal(err)
+			}
+			if status, err := Status(ctx, dir); err != nil || status.Events != 2 {
+				t.Fatalf("restored segments did not reconcile: %+v %v", status, err)
+			}
+		})
+	}
+}
+
 func TestReadOnlyTransport(t *testing.T) {
 	for _, raw := range []string{"http://localhost", "http://192.0.2.1", "https://u:p@example.test", "https://example.test/path", "https://example.test?key=private", "https://example.test#fragment", "https://example.test:0", "https://example.test:99999", "http://127.0.0.1:90/%2F"} {
 		if _, err := origin(raw); !errors.Is(err, errURL) {

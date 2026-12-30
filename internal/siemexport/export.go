@@ -2,8 +2,12 @@ package siemexport
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"math/bits"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,6 +65,61 @@ func (r *Report) advance(stream string, cursor, watermark int64) {
 	r.Pages++
 }
 
+// Add the SHA-256 of each identity modulo 2^256. Besides matching the exact
+// indexed membership of each page, compare the complete multisets. This
+// detects an identity repeated in different pages even when the total and
+// the members checked in each page look correct. Memory is independent of
+// the number of events and no additional identity index is persisted.
+type identitySum [4]uint64
+
+func (s *identitySum) add(id string) {
+	hash := sha256.Sum256([]byte(id))
+	var carry uint64
+	for i := range s {
+		s[i], carry = bits.Add64(s[i], binary.LittleEndian.Uint64(hash[i*8:]), carry)
+	}
+}
+
+func (s *identitySum) verifyPage(ctx context.Context, tx *sql.Tx, format string, page, added int64, raw []byte) error {
+	jobs, err := decodeSegment(format, page, int(added), raw)
+	if err != nil {
+		return errLocal
+	}
+	ids := make([]any, len(jobs))
+	for i, job := range jobs {
+		ids[i] = job.id
+		s.add(job.id)
+	}
+	var indexed int
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	if err := tx.QueryRowContext(ctx, "SELECT count(DISTINCT event_id) FROM seen WHERE event_id IN ("+placeholders+")", ids...).Scan(&indexed); err != nil || indexed != len(ids) {
+		return errLocal
+	}
+	return nil
+}
+
+func (s identitySum) verifyIndex(ctx context.Context, tx *sql.Tx, total int64) error {
+	rows, err := tx.QueryContext(ctx, "SELECT event_id FROM seen WHERE length(event_id) BETWEEN 1 AND 128")
+	if err != nil {
+		return errLocal
+	}
+	defer rows.Close()
+	var count int64
+	var indexed identitySum
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return errLocal
+		}
+		indexed.add(id)
+		count++
+	}
+	if rows.Err() != nil || count != total || indexed != s {
+		return errLocal
+	}
+	return nil
+}
+
 // Verify all published segments and cursor transitions before continuing.
 // Status also works offline and never finalizes a pending write.
 func (l *ledger) inspect(ctx context.Context, verify bool, r *Report) error {
@@ -85,6 +144,7 @@ func (l *ledger) inspect(ctx context.Context, verify bool, r *Report) error {
 	defer rows.Close()
 	var pendingFile string
 	var seen int64
+	var identities identitySum
 	for rows.Next() {
 		var n, watermark, added, duplicates, size int64
 		var gap Gap
@@ -102,6 +162,13 @@ func (l *ledger) inspect(ctx context.Context, verify bool, r *Report) error {
 		}
 		seen += added
 		if pending {
+			if verify {
+				var payload []byte
+				if size <= 0 || tx.QueryRowContext(ctx, "SELECT pending FROM pages WHERE id=? AND length(pending)=?", n, size).Scan(&payload) != nil || digest(payload) != checksum ||
+					identities.verifyPage(ctx, tx, r.Format, n, added, payload) != nil {
+					return errLocal
+				}
+			}
 			r.Pending = true
 			pendingFile = segmentName(n)
 			continue
@@ -109,7 +176,7 @@ func (l *ledger) inspect(ctx context.Context, verify bool, r *Report) error {
 		if size > 0 {
 			if verify {
 				raw, err := readPrivate(filepath.Join(l.dir, segmentName(n)), size)
-				if err != nil || digest(raw) != checksum {
+				if err != nil || int64(len(raw)) != size || digest(raw) != checksum || identities.verifyPage(ctx, tx, r.Format, n, added, raw) != nil {
 					return errLocal
 				}
 			}
@@ -131,6 +198,9 @@ func (l *ledger) inspect(ctx context.Context, verify bool, r *Report) error {
 		return errLocal
 	}
 	if verify {
+		if rows.Close() != nil || identities.verifyIndex(ctx, tx, total) != nil {
+			return errLocal
+		}
 		files, err := os.ReadDir(l.dir)
 		if err != nil {
 			return errLocal

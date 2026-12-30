@@ -129,7 +129,14 @@ func readSegment(ctx context.Context, tx *sql.Tx, dir, format string, page int64
 		return nil, errLocal
 	}
 	raw, err := readPrivate(filepath.Join(dir, segmentName(page)), size)
-	if err != nil || int64(len(raw)) != size || digest(raw) != checksum || raw[len(raw)-1] != '\n' {
+	if err != nil || int64(len(raw)) != size || digest(raw) != checksum {
+		return nil, errLocal
+	}
+	return decodeSegment(format, page, added, raw)
+}
+
+func decodeSegment(format string, page int64, added int, raw []byte) ([]job, error) {
+	if !validFormat(format) || added < 1 || added > 500 || len(raw) == 0 || len(raw) > maxSegmentBytes || raw[len(raw)-1] != '\n' {
 		return nil, errLocal
 	}
 	lines := bytes.Split(raw[:len(raw)-1], []byte("\n"))
