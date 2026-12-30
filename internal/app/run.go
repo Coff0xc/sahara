@@ -897,6 +897,10 @@ func serveTerminal(ctx context.Context, cfg config.Config, address string) error
 		_ = runtime.Close()
 		return err
 	}
+	if cfg.SSHRequirePlanted && len(planted) == 0 {
+		_ = runtime.Close()
+		return errors.New("TRAP_SSH_REQUIRE_PLANTED requires a scenario with credentials for the selected SSH role")
+	}
 	server, err := terminal.NewServer(runtime)
 	if err != nil {
 		cancel()

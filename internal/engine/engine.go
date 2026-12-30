@@ -91,7 +91,6 @@ func (value *Engine) InteractDeliveryWithin(ctx context.Context, obs model.Obser
 			clock = time.Now
 		}
 		at := clock()
-		now := model.Epoch(at)
 		isJob := job.Target(string(obs.Target))
 		isReceipt := obs.Target == job.Receipt
 		var deployment store.WorkflowDeployment
@@ -110,7 +109,7 @@ func (value *Engine) InteractDeliveryWithin(ctx context.Context, obs model.Obser
 		}
 		if existing := admission.Previous; existing != nil {
 			replayed = true
-			reply, narrate, err = value.replayObservationTx(ctx, tx, obs, existing, fingerprint, deployment, now, eligible)
+			reply, narrate, err = value.replayObservationTx(ctx, tx, obs, existing, fingerprint, deployment, at, eligible)
 			return err
 		}
 		if !window.Allows(observedAt) {
@@ -162,13 +161,18 @@ func responseFor(obs model.Observation, session store.Session, adaptive, challen
 	switch obs.Target {
 	case "root":
 		title := strings.ToUpper(scene.Service[:1]) + scene.Service[1:]
-		return model.Reply{Status: 200, MediaType: "text/html", Source: "rules", Body: fmt.Sprintf("<!doctype html><html lang='en'><title>%s Operations</title><h1>%s Operations</h1><p><a href='/admin'>Admin</a> <a href='/api/projects'>Catalog</a></p></html>", title, title)}
+		return model.Reply{Status: 200, MediaType: "text/html", Source: "rules", Body: fmt.Sprintf(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s Operations</title><body>
+<h1>%s Operations</h1><p>Synthetic staging exercise · Read-only</p>
+<p>The <a href='/api/status'>portal API</a> reports availability. The <a href='/api/projects'>project catalog</a> shows the application is under maintenance.</p>
+<p><a href='/admin'>Sign-in simulation</a></p></body></html>`, title, title)}
 	case "login":
 		if obs.Method == "POST" {
 			body, _ := canonical.Marshal(map[string]any{"status": "maintenance", "next": scene.SupportPath})
 			return model.Reply{Status: 200, MediaType: "application/json", Source: "rules", Body: string(body)}
 		}
-		return model.Reply{Status: 200, MediaType: "text/html", Source: "rules", Body: "<!doctype html><html lang='en'><title>Sign in</title><h1>Operations sign in</h1><form method='post'><label>User <input name='user'></label><label>Password <input type='password' name='password'></label><button>Sign in</button></form></html>"}
+		return model.Reply{Status: 200, MediaType: "text/html", Source: "rules", Body: `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in</title><h1>Operations sign in</h1>
+<p>Synthetic exercise. This form returns maintenance status and grants no access. Use fictional inputs only.</p>
+<form method="post" autocomplete="off"><label>Demo user <input name="user"></label><label>Demo password <input type="password" name="password"></label><button>Simulate sign-in</button></form></html>`}
 	case "robots":
 		return model.Reply{Status: 200, MediaType: "text/plain", Source: "rules", Body: "User-agent: *\nDisallow: /mcp\nDisallow: " + scene.SupportPath + "\n"}
 	case "config":

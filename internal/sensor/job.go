@@ -284,7 +284,7 @@ func (v *Runtime) withWorkflowEntry(w http.ResponseWriter, path string, r *http.
 		!strings.Contains(strings.Join(w.Header().Values("Link"), ","), "<"+jobPath+">; rel=\"service-desc\"") {
 		return body
 	}
-	const entry = `<section><h2>Replica maintenance review</h2><p>Check the latest export, verify a healthy replica over the operations console, and retrieve a read-only review receipt.</p><p><a href="/api/v2/exports">Open the read-only export review</a></p></section>`
+	const entry = `<section><h2>Read-only review exercise</h2><p>Use the current revision and priority to preview a ready option. Submission requires approval and leaves the synthetic records unchanged.</p><p><a href="/api/v2/exports">Open the read-only export review</a></p></section>`
 	end := "</body>"
 	if !strings.Contains(body, end) {
 		end = "</html>"

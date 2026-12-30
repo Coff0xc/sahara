@@ -446,6 +446,10 @@ func (value *Server) sshConfig(state *connectionState) *ssh.ServerConfig {
 				return nil, errors.New("authentication rejected")
 			}
 			match := matchPlantedPassword(value.Credentials, password, time.Now().UTC())
+			if value.Runtime.Config.SSHRequirePlanted && match.Kind != authPlanted {
+				value.Runtime.Increment("rejected")
+				return nil, errors.New("authentication rejected")
+			}
 			state.authKind, state.credentialID, state.placementID = match.Kind, match.CredentialID, match.PlacementID
 			return &ssh.Permissions{Extensions: map[string]string{
 				"username": metadata.User(), "auth_kind": match.Kind,

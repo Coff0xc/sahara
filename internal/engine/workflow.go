@@ -27,6 +27,24 @@ func (value *Engine) workflowResponseTx(ctx context.Context, tx *sql.Tx, obs mod
 		}
 		reply = workflowError(code)
 	}
+	if reply.Status == 0 && isReceipt && contains(session.Signals, job.MCPJoined) {
+		prior, err := value.readReceiptTx(ctx, tx, obs, policy, session.ID, deployment, at)
+		if err != nil {
+			return reply, nil, "", nil, err
+		}
+		if prior.Status == 200 {
+			// A read is an observation, not another link or completion.
+			return prior, []string{"handoff_receipt_reread"}, "", nil, nil
+		}
+		reason, err := store.HandoffFailureTx(ctx, tx, obs.HandoffProof, value.NodeID, "mcp", store.HandoffScope(policy, deployment), now)
+		if err != nil {
+			return reply, nil, "", nil, err
+		}
+		if reason != "" {
+			incoming = append(incoming, reason)
+		}
+		reply = handoffError()
+	}
 	if reply.Status == 0 && (isReceipt || obs.HandoffProof != "") {
 		redeemed, fromHTTP, failure, err := value.redeemHandoff(ctx, tx, obs, policy, *session, at, deployment)
 		if err != nil {

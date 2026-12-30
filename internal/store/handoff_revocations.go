@@ -101,7 +101,8 @@ func HandoffFailureTx(ctx context.Context, tx *sql.Tx, proof, node, destination,
 	var reason string
 	err := tx.QueryRowContext(ctx, `SELECT CASE
 		  WHEN r.revoked_at IS NOT NULL THEN 'handoff_revoked'
-		  WHEN h.redeemed_event='' AND h.expires_at<=? THEN 'handoff_expired'
+		  WHEN h.expires_at<=? THEN 'handoff_expired'
+		  WHEN h.redeemed_event<>'' THEN 'handoff_already_redeemed'
 		  ELSE '' END
 		  FROM workflow_handoffs h LEFT JOIN workflow_handoff_revocations r USING(origin_event)
 		  WHERE h.proof=? AND h.node_id=? AND h.destination=? AND h.policy_scope=?`, now, proof, node, destination, scope).Scan(&reason)

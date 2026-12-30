@@ -78,7 +78,7 @@ func ReviewHTML(s scenario.ReviewStatus) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, `<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title><style>%s</style></head><body><main>`, s.Language, title, reviewCSS)
-	fmt.Fprintf(&b, `<header><strong>%s</strong><a href="%s">%s</a></header><h1>%s</h1><section><strong>%s</strong><div class="meta"><span>%s</span>`, text("业务状态", "Service status"), ReviewPage, text("刷新状态", "Refresh"), title, labels[s.Current.Status], details(s.Current))
+	fmt.Fprintf(&b, `<header><strong>%s</strong><a href="%s">%s</a></header><h1>%s</h1><section><strong>%s</strong><div class="meta"><span>%s</span>`, text("模拟业务复核 · 只读", "Synthetic review · Read-only"), ReviewPage, text("刷新状态", "Refresh"), title, labels[s.Current.Status], details(s.Current))
 	if s.Current.Effective != nil {
 		b.WriteString(stamp(*s.Current.Effective))
 	}

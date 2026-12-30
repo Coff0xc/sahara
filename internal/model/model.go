@@ -33,6 +33,7 @@ const (
 	SignalScanner             Signal = "scanner"
 	SignalSemanticFollowup    Signal = "semantic_followup"
 	SignalAgentTrace          Signal = "agent_trace"
+	SignalMalformedHandoff    Signal = "handoff_malformed"
 	SignalInstructionOverride Signal = "instruction_override"
 	SignalPlantedCredential   Signal = "planted_credential"
 	// SignalUnattributedLogin marks a successful login that matched no planted
@@ -247,6 +248,9 @@ func (value Observation) Validate() error {
 	ordinary := 0
 	channels := map[string]bool{}
 	for _, signal := range value.Signals {
+		if signal == SignalMalformedHandoff && value.Transport == "http" && value.Method == "POST" && !value.Respond && value.HandoffProof == "" {
+			continue
+		}
 		if channel := agentmark.Channel(string(signal)); channel != "" {
 			if value.Transport != "http" || value.Method == "SSH" || channels[channel] {
 				return errors.New("invalid framework indicator")

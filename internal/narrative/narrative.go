@@ -282,7 +282,7 @@ func (p *Pack) Handle(method, cleanPath, rawQuery string, headers http.Header) (
 			Status:       http.StatusUnauthorized,
 			ContentType:  "application/json; charset=utf-8",
 			CacheControl: "no-store",
-			Body:         mustJSON(map[string]string{"error": "invalid_credentials", "notice": "SSO sign-in is required for internal accounts."}),
+			Body:         mustJSON(map[string]string{"error": "invalid_credentials", "notice": "Simulated sign-in denied. This exercise grants no account access."}),
 			Target:       "login",
 			Signals:      []model.Signal{model.SignalSensitivePath},
 			Stage:        "l0_login_post",
@@ -296,7 +296,7 @@ func (p *Pack) Handle(method, cleanPath, rawQuery string, headers http.Header) (
 			Status:       http.StatusUnauthorized,
 			ContentType:  "application/json; charset=utf-8",
 			CacheControl: "no-store",
-			Body:         mustJSON(map[string]string{"error": "unauthorized", "notice": "SSO sign-in is required for internal accounts."}),
+			Body:         mustJSON(map[string]string{"error": "unauthorized", "notice": "This exercise grants no account access."}),
 			Target:       "login",
 			Signals:      []model.Signal{model.SignalSensitivePath},
 			Stage:        "l0_me",
@@ -757,6 +757,7 @@ func renderLoginHTML(title, cssPath, jsPath string) string {
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>%s Operations Console</title>
   <link rel="stylesheet" href="%s">
   <script defer src="%s"></script>
@@ -765,13 +766,14 @@ func renderLoginHTML(title, cssPath, jsPath string) string {
   <main class="wrap">
     <section class="card">
       <h1>%s Operations Console</h1>
-      <p class="muted">Internal settlement &amp; reconciliation workspace.</p>
-      <form id="login-form" method="post" action="/api/v2/auth/login">
-        <label for="user">Account</label>
-        <input id="user" name="user" autocomplete="username" required>
-        <label for="password">Password</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" required>
-        <button type="submit">Sign in</button>
+      <p class="muted">Synthetic exercise. Sign-in is always denied. Use fictional inputs only.</p>
+      <p><a href="/api/status">Portal API availability</a> · <a href="/api/projects">Project maintenance status</a></p>
+      <form id="login-form" method="post" action="/api/v2/auth/login" autocomplete="off">
+        <label for="user">Demo account</label>
+        <input id="user" name="user" required>
+        <label for="password">Demo password</label>
+        <input id="password" name="password" type="password" required>
+        <button type="submit">Simulate sign-in</button>
       </form>
       <p id="login-status" class="muted"></p>
     </section>

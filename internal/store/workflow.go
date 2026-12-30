@@ -182,6 +182,8 @@ func readWorkflowRows(ctx context.Context, tx *sql.Tx, session string, detail, l
 			event.Failure = "handoff_revoked"
 		case slices.Contains(event.Signals, "handoff_expired"):
 			event.Failure = "handoff_expired"
+		case slices.Contains(event.Signals, "handoff_already_redeemed"):
+			event.Failure = "handoff_already_redeemed"
 		case slices.Contains(event.Signals, job.EntryDisplay):
 			event.Action, event.EvidenceSource = "entry_display", "probe_entry"
 		case slices.Contains(event.Signals, job.EntryUnsampled):

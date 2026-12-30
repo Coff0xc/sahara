@@ -32,6 +32,42 @@ func handoffError() model.Reply {
 	return model.Reply{Status: 409, MediaType: "application/json", Source: "rules", Body: `{"error":"review_reference_unavailable"}`}
 }
 
+// Only a current, retained receipt can be re-read. The proof is checked
+// against the original recipient even when the new RPC has a fresh event ID.
+func (e *Engine) readReceiptTx(ctx context.Context, tx *sql.Tx, obs model.Observation, policy model.Policy, sessionID string, deployment store.WorkflowDeployment, at time.Time) (model.Reply, error) {
+	if e.NodeID == "" || !jobAllowed(policy, obs.SessionKey, true) ||
+		(e.HandoffFailure != nil && e.HandoffFailure(e.NodeID, "mcp") != "") {
+		return model.Reply{}, nil
+	}
+	scope := store.HandoffScope(policy, deployment)
+	event, raw, err := store.ReceiptForSessionTx(ctx, tx, obs.HandoffProof, e.NodeID, scope, sessionID, model.Epoch(at))
+	if err != nil || event == "" {
+		return model.Reply{}, err
+	}
+	if enterprise := deployment.Definition.Enterprise; enterprise != nil {
+		if obs.Evidence == "" || workflowAccessFailure(enterprise.Inventory.WorkflowState(), "mcp") != "" {
+			return model.Reply{}, nil
+		}
+		if enterprise.Input.Template == job.DeviceHandoff {
+			if visible, _ := enterprise.ProjectAt("mcp", at); !visible.CanPreview() {
+				return model.Reply{}, nil
+			}
+		}
+		ok, err := store.BusinessHandoffEvidenceTx(ctx, tx, obs.HandoffProof, e.NodeID, "mcp", scope, event)
+		if err != nil || !ok {
+			return model.Reply{}, err
+		}
+	}
+	var reply model.Reply
+	if err := json.Unmarshal([]byte(raw), &reply); err != nil {
+		return model.Reply{}, err
+	}
+	if reply.SessionID != sessionID || reply.Status != 200 || reply.Validate() != nil {
+		return model.Reply{}, nil
+	}
+	return reply, nil
+}
+
 func (e *Engine) redeemHandoff(ctx context.Context, tx *sql.Tx, obs model.Observation, policy model.Policy, session store.Session, at time.Time, deployment store.WorkflowDeployment) (bool, bool, string, error) {
 	now := model.Epoch(at)
 	if e.NodeID == "" || (obs.JobPolicyVersion > 0 && obs.JobPolicyVersion != policy.Version) || !jobAllowed(policy, obs.SessionKey, true) {

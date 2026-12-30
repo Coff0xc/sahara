@@ -7,9 +7,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/persona"
+	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/restore"
 	"github.com/Coff0xc/sahara/internal/risk"
 	"github.com/Coff0xc/sahara/internal/siem"
@@ -20,11 +22,16 @@ import (
 
 func TestRestoreAuthorityReplayAndPolicy(t *testing.T) {
 	ctx := context.Background()
-	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), strings.Repeat("a", 48))
+	dir, err := privatefile.MkdirTemp(t.TempDir(), "restore-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	path := filepath.Join(dir, "hub.db")
+	db, err := store.Open(ctx, path, strings.Repeat("a", 48))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { db.Close() }()
 	e := Engine{Store: db, MaxEvents: 100, Persona: persona.FromSeed(strings.Repeat("a", 64), 2222, 8080)}
 	obs := model.Observation{SensorID: "lab-http", PeerRef: strings.Repeat("1", 24), SessionKey: strings.Repeat("2", 64), Transport: "http", Method: "POST", Respond: true, Signals: []model.Signal{model.SignalAgentTrace}}
 	version := 1
@@ -78,6 +85,16 @@ func TestRestoreAuthorityReplayAndPolicy(t *testing.T) {
 	valid := restore.ApplyInput(plan.ID)
 	send(restore.Apply, &unissued, 409)
 	first := send(restore.Apply, &valid, 403)
+	var denial struct {
+		Error   string                  `json:"error"`
+		Status  string                  `json:"status"`
+		Request restore.ApprovalRequest `json:"approval_request"`
+	}
+	if err := json.Unmarshal([]byte(first.Body), &denial); err != nil || denial.Error != "operator_approval_required" ||
+		denial.Status != "unchanged" || denial.Request.Status != "pending_review" || denial.Request.ID == "" ||
+		denial.Request.StatusTool != "list_restore_points" || denial.Request.RequestedAt <= 0 {
+		t.Fatalf("missing pending receipt on denied write: %s", first.Body)
+	}
 	var derived string
 	if err := db.DB.QueryRow("SELECT signals FROM events WHERE id=?", obs.EventID.String()).Scan(&derived); err != nil || !strings.Contains(derived, "behavior_restore_plan") {
 		t.Fatal("missing marker-free recovery chain", err, derived)
@@ -86,7 +103,18 @@ func TestRestoreAuthorityReplayAndPolicy(t *testing.T) {
 	if err != nil || retry != first {
 		t.Fatal("non-idempotent replay", err)
 	}
-	send(restore.Apply, &valid, 403)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := store.Open(ctx, path, strings.Repeat("a", 48))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, e.Store = reopened, reopened
+	e.clock = func() time.Time { return time.Now().Add(time.Second) }
+	if again := send(restore.Apply, &valid, 403); again != first {
+		t.Fatal("new event created a second approval request")
+	}
 	var n, steps, score int
 	var severity, class string
 	if err := db.DB.QueryRow("SELECT count(*),severity FROM alerts WHERE session_id=?", r.SessionID).Scan(&n, &severity); err != nil || n != 1 || severity != "high" {
@@ -155,13 +183,25 @@ func TestRestoreAuthorityReplayAndPolicy(t *testing.T) {
 	if err := db.DB.QueryRow("SELECT steps,score,classification FROM sessions WHERE id=?", r.SessionID).Scan(&steps, &score, &class); err != nil || steps != 10 || score != 50 || class != "suspected_agent" {
 		t.Fatal(steps, score, class, err)
 	}
+	checkReceipt := func(reply model.Reply, want *restore.ApprovalRequest) {
+		t.Helper()
+		var body restore.Ticket
+		if err := json.Unmarshal([]byte(reply.Body), &body); err != nil ||
+			(body.Request == nil) != (want == nil) || want != nil && *body.Request != *want {
+			t.Fatalf("unexpected approval state: %s", reply.Body)
+		}
+	}
+	send(restore.Apply, &unissued, 409)
+	checkReceipt(send(restore.Points, nil, 200), &denial.Request)
+	checkReceipt(send(restore.Preview, &match, 200), &denial.Request)
 	own := obs.SessionKey
 	obs.SessionKey = strings.Repeat("9", 64)
-	send(restore.Points, nil, 200)
+	checkReceipt(send(restore.Points, nil, 200), nil)
 	send(restore.Preview, &match, 409)
 	send(restore.Apply, &valid, 409)
 	obs.SessionKey = own
 	set("adaptive", true, 100)
+	checkReceipt(send(restore.Points, nil, 200), nil)
 	send(restore.Apply, &valid, 409)
 	send(restore.Preview, &match, 409)
 	set("observe", true, 100)

@@ -111,11 +111,17 @@ func handoffLinks(ctx context.Context, tx *sql.Tx, sessionID string, authority *
 	return confirmed, nil
 }
 
-// A retry can recover a committed receipt only while the originating
-// reference is still valid in the current policy window.
-func RetainedHandoff(ctx context.Context, tx *sql.Tx, event, node, scope string, now float64) (bool, error) {
-	var exists bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workflow_handoffs
-        WHERE redeemed_event=? AND node_id=? AND policy_scope=? AND expires_at>?)`, event, node, scope, now).Scan(&exists)
-	return exists, err
+// ReceiptForSessionTx resolves a read to the original redemption, never to
+// the latest request. Pruning the destination must not reopen the handoff.
+func ReceiptForSessionTx(ctx context.Context, tx *sql.Tx, proof, node, scope, session string, now float64) (event, response string, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT d.id,d.response
+ FROM workflow_handoffs h JOIN events d ON d.id=h.redeemed_event
+ WHERE h.proof=? AND h.node_id=? AND h.destination='mcp' AND h.policy_scope=?
+ AND d.session_id=? AND d.target='job_review_receipt' AND h.expires_at>?
+ AND NOT EXISTS (SELECT 1 FROM workflow_handoff_revocations r WHERE r.origin_event=h.origin_event)`,
+		proof, node, scope, session, now).Scan(&event, &response)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	return event, response, err
 }

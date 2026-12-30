@@ -304,6 +304,10 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 		}
 		defer read.close()
 	}
+	if toolError && name == "read_review_receipt" {
+		// Keep the invalid reference out of the searchable metadata.
+		signals = appendUnique(signals, model.SignalMalformedHandoff)
+	}
 	observation := value.Observation(peer, sessionKey, "http", target, signals, model.Method("POST"), canary)
 	observation.Restore = restoreInput
 	observation.HandoffProof = handoffProof

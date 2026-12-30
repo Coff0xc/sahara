@@ -195,9 +195,11 @@ func writeCounts(out *toolOutput, sources []toolSource, opts readOptions) {
 
 func shellHelp(args []string) CommandResult {
 	if len(args) == 0 {
-		return CommandResult{Stdout: "GNU bash, version 5.2.15(1)-release (x86_64-pc-linux-gnu)\n" +
-			"cd  date  echo  exit  export  false  printf  pwd  true  which\n" +
-			"File commands: ls  cat  head  tail  wc\nUse help NAME for file and directory commands.\n"}
+		return CommandResult{Stdout: "Synthetic terminal. Limited syntax and options. Commands run only in the simulation.\n" +
+			"Session: cd  echo  env  exit  export  false  printf  pwd  true  which\n" +
+			"Virtual files: ls  cat  head  tail  wc  find  grep  awk  sed  mkdir  touch  rm\n" +
+			"Simulated system: date  hostname  id  ps  ss  uname  uptime  whoami\n" +
+			"Use help NAME for cd, pwd, ls, cat, head, tail, wc or exit.\n"}
 	}
 	usage := map[string]string{
 		"cd":   "cd [-L|-P] [--] [directory|-]",

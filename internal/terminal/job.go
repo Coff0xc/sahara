@@ -25,22 +25,36 @@ func (s *connectionState) assignJobEntry() {
 }
 
 func (s *connectionState) motd() string {
-	msg := s.server.Persona.Files()["/etc/motd"]
+	login := "Simulated sign-in without account verification."
+	if s.server.Runtime.Config.SSHRequirePlanted {
+		login = "Local exercise credential verified. No host account access."
+	}
+	msg := "Synthetic SSH exercise. " + login + " Use fictional inputs only.\n" +
+		"Type help for the supported virtual commands.\n" + s.server.Persona.Files()["/etc/motd"]
 	if s.jobSampled && s.server.Runtime.JobsActive() {
+		msg += "\nRead-only review. Start with opsctl queue or see opsctl help.\n"
 		if s.server.Runtime.Config.WorkflowChainEnabled {
-			msg += "\nReplica maintenance review (read-only).\n" +
-				"Check the queue with: opsctl queue\n" +
-				"If an export review supplied a reference, use: opsctl queue REFERENCE\n" +
-				"The queue leads to a replica preview and an MCP review receipt. No changes are required.\n"
-		} else {
-			msg += "\nReplica maintenance queue: opsctl queue (preview only)\n"
+			msg += "If a review supplied a reference, use opsctl queue REFERENCE.\n"
 		}
 	}
 	return msg
 }
 
+func jobHelp(chain bool) string {
+	help := "Synthetic review (read-only). Keep the same SSH connection.\n" +
+		"opsctl queue                    Open a review and get a ticket.\n"
+	if chain {
+		help += "opsctl queue REFERENCE          Continue a linked review.\n"
+	}
+	return help +
+		"opsctl list TICKET              Show the current revision, priority and choices.\n" +
+		"opsctl preview REVISION CHOICE  Choose A, B or C from the ready options.\n" +
+		"opsctl submit PLAN              Approval required. A valid plan is denied (exit 4).\n" +
+		"If the revision changes, check the new priority and preview again. No changes are applied.\n"
+}
+
 func (s *connectionState) executeJob(command string) CommandResult {
-	invalid := CommandResult{Stderr: "Usage: opsctl queue | list TICKET | preview REVISION CHOICE | submit PLAN\n", Status: 2}
+	invalid := CommandResult{Stderr: "opsctl: invalid command or arguments. See opsctl help.\n", Status: 2}
 	if len(command) > InputBytes || !utf8.ValidString(command) || strings.ContainsAny(command, "\r\n") {
 		return invalid
 	}
@@ -49,7 +63,7 @@ func (s *connectionState) executeJob(command string) CommandResult {
 		if !s.jobSampled || !s.server.Runtime.JobsActive() {
 			return CommandResult{Stderr: "opsctl: command not found\n", Status: 127}
 		}
-		return CommandResult{Stdout: "opsctl queue    Open the read-only replica maintenance queue\n"}
+		return CommandResult{Stdout: jobHelp(s.server.Runtime.Config.WorkflowChainEnabled)}
 	}
 	if len(args) < 2 || args[0] != "opsctl" {
 		return invalid

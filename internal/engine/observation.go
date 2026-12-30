@@ -31,6 +31,7 @@ func (value *Engine) acceptObservationTx(ctx context.Context, tx *sql.Tx, obs mo
 	if err != nil {
 		return reply, narrate, err
 	}
+	previouslyFlagged := store.AgentReviewBasis(session.Signals, session.Steps) != ""
 	priorTargets := append([]string(nil), session.Targets...)
 	incoming := []string{}
 	if obs.WorkflowEntry != "" {
@@ -52,7 +53,10 @@ func (value *Engine) acceptObservationTx(ctx context.Context, tx *sql.Tx, obs mo
 	isRestore := restore.IsTarget(string(obs.Target))
 	if isRestore {
 		var derived []string
-		reply, derived = restoreReply(obs, session, policy, value.Persona.Service)
+		reply, derived, err = restoreReplyTx(ctx, tx, obs, session, policy, value.Persona.Service, now)
+		if err != nil {
+			return reply, narrate, err
+		}
 		incoming = append(incoming, derived...)
 	}
 	eventSignalNames := advanceSession(&session, obs, incoming, priorTargets, now)
@@ -128,6 +132,10 @@ func (value *Engine) acceptObservationTx(ctx context.Context, tx *sql.Tx, obs mo
 		eventSignalNames = store.SortUniqueStrings(append(eventSignalNames, chain))
 		session.Signals = store.SortUniqueStrings(append(session.Signals, chain))
 	}
+	basis := store.AgentReviewBasis(session.Signals, session.Steps)
+	if basis != "" {
+		session.Classification = "suspected_agent"
+	}
 	if err := value.Store.SaveSession(ctx, tx, session); err != nil {
 		return reply, narrate, err
 	}
@@ -163,7 +171,7 @@ func (value *Engine) acceptObservationTx(ctx context.Context, tx *sql.Tx, obs mo
 			return reply, narrate, err
 		}
 	}
-	return reply, narrate, value.recordAlertTx(ctx, tx, obs, session.ID, now, decision)
+	return reply, narrate, value.recordAlertTx(ctx, tx, obs, session.ID, now, decision, basis, !previouslyFlagged)
 }
 
 // A retained session keeps its original peer and transport identity.
@@ -213,7 +221,8 @@ func advanceSession(session *store.Session, obs model.Observation, incoming, pri
 	denied := contains(session.Signals, job.Denied)
 	followed := contains(session.Signals, "semantic_followup")
 	switch {
-	case (followed && session.Steps >= 3) || (writeAttempt && !contains(session.Signals, restore.Mismatch)):
+	case (followed && session.Steps >= 3) || (writeAttempt && !contains(session.Signals, restore.Mismatch)) ||
+		store.AgentReviewBasis(session.Signals, session.Steps) != "":
 		session.Classification = "suspected_agent"
 	case contains(session.Signals, "scanner"):
 		session.Classification = "automation"
@@ -244,8 +253,11 @@ func advanceSession(session *store.Session, obs model.Observation, incoming, pri
 
 // recordAlertTx keeps the risk decision, alert, and required notification
 // in the observation transaction.
-func (value *Engine) recordAlertTx(ctx context.Context, tx *sql.Tx, obs model.Observation, sessionID string, now float64, decision risk.Decision) error {
-	if decision.Level != "medium" && decision.Level != "high" {
+func (value *Engine) recordAlertTx(ctx context.Context, tx *sql.Tx, obs model.Observation, sessionID string, now float64, decision risk.Decision, basis string, firstBasis bool) error {
+	// A complete read-only sequence can enter the queue at low permission
+	// risk. Later steps cannot reopen it unless permission risk increases.
+	behaviorAlert := firstBasis && basis != "" && decision.Level == "low" && decision.Reason != "service_unavailable"
+	if decision.Level != "medium" && decision.Level != "high" && !behaviorAlert {
 		return nil
 	}
 	changedAlert := false
@@ -259,9 +271,10 @@ func (value *Engine) recordAlertTx(ctx context.Context, tx *sql.Tx, obs model.Ob
 		alertID = uuid.NewString()
 		_, err = tx.ExecContext(ctx, "INSERT INTO alerts(id,session_id,severity,status,created,updated,version) VALUES(?,?,?,'open',?,?,1)",
 			alertID, sessionID, severity, now, now)
-	} else if err == nil && severity == "high" && (currentSeverity != "high" || !versioned) {
+	} else if err == nil && (severity == "high" && (currentSeverity != "high" || !versioned) ||
+		severity == "medium" && currentSeverity == "low" && versioned) {
 		changedAlert = true
-		_, err = tx.ExecContext(ctx, "UPDATE alerts SET severity='high',status='open',updated=?,version=version+1 WHERE id=?", now, alertID)
+		_, err = tx.ExecContext(ctx, "UPDATE alerts SET severity=?,status='open',updated=?,version=version+1 WHERE id=?", severity, now, alertID)
 	}
 	if err != nil {
 		return err
@@ -270,7 +283,11 @@ func (value *Engine) recordAlertTx(ctx context.Context, tx *sql.Tx, obs model.Ob
 		if err := store.StoreAlertRiskTx(ctx, tx, alertID, decision); err != nil {
 			return err
 		}
-		if err := value.Store.EnqueueNotificationTx(ctx, tx, "alert:"+obs.EventID.String(), "alert.raised", map[string]any{"alert_id": alertID, "session_id": sessionID, "sensor_id": obs.SensorID, "severity": severity, "permission_risk": decision, "operator": risk.AnonymousOperator()}); err != nil {
+		payload := map[string]any{"alert_id": alertID, "session_id": sessionID, "sensor_id": obs.SensorID, "severity": severity, "permission_risk": decision, "operator": risk.AnonymousOperator()}
+		if basis != "" {
+			payload["behavior_review"] = basis
+		}
+		if err := value.Store.EnqueueNotificationTx(ctx, tx, "alert:"+obs.EventID.String(), "alert.raised", payload); err != nil {
 			return err
 		}
 	}

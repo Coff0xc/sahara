@@ -177,6 +177,14 @@ func testWorkflowHandoffAuthority(t *testing.T, sample int) {
 	if send(receipt, 200).Body != final.Body {
 		t.Fatal("receipt retry")
 	}
+	again := receipt
+	again.EventID = uuid.New()
+	if send(again, 200) != final || send(again, 200) != final {
+		t.Fatal("a new RPC or its delivery retry changed the original receipt")
+	}
+	other := again
+	other.EventID, other.HandoffProof = uuid.New(), httpProof
+	send(other, 409)
 	used := receipt
 	used.EventID, used.SessionKey = uuid.Nil, strings.Repeat("5", 64)
 	send(used, 409)
@@ -219,6 +227,11 @@ func testWorkflowHandoffAuthority(t *testing.T, sample int) {
 	}
 
 	_, expired := issueHTTP("6")
+	if _, err := db.DB.Exec("UPDATE workflow_handoffs SET expires_at=0 WHERE proof=?", receipt.HandoffProof); err != nil {
+		t.Fatal(err)
+	}
+	again.EventID = uuid.New()
+	send(again, 409)
 	if _, err := db.DB.Exec("UPDATE workflow_handoffs SET expires_at=0 WHERE proof=?", expired); err != nil {
 		t.Fatal(err)
 	}

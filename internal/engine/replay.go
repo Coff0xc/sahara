@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/model"
@@ -14,7 +15,7 @@ import (
 
 // Replaying a retained event validates its original identity, then rechecks
 // the current policy and release before returning any recoverable response.
-func (value *Engine) replayObservationTx(ctx context.Context, tx *sql.Tx, obs model.Observation, existing *store.Existing, fingerprint string, deployment store.WorkflowDeployment, now float64, eligible bool) (reply model.Reply, narrate bool, err error) {
+func (value *Engine) replayObservationTx(ctx context.Context, tx *sql.Tx, obs model.Observation, existing *store.Existing, fingerprint string, deployment store.WorkflowDeployment, at time.Time, eligible bool) (reply model.Reply, narrate bool, err error) {
 	isJob := job.Target(string(obs.Target))
 	isReceipt := obs.Target == job.Receipt
 	if existing.SensorID != obs.SensorID || existing.SessionKey != obs.SessionKey {
@@ -51,7 +52,7 @@ func (value *Engine) replayObservationTx(ctx context.Context, tx *sql.Tx, obs mo
 			if err != nil {
 				return reply, narrate, err
 			}
-			if object, found := job.ReadObject(reply.Body); found && object.Expires <= now {
+			if object, found := job.ReadObject(reply.Body); found && object.Expires <= model.Epoch(at) {
 				id := reply.SessionID
 				reply = workflowError("window_expired")
 				reply.SessionID = id
@@ -68,15 +69,15 @@ func (value *Engine) replayObservationTx(ctx context.Context, tx *sql.Tx, obs mo
 			return reply, narrate, nil
 		}
 		if isReceipt {
-			scope := store.HandoffScope(policy, deployment)
-			valid, err := store.RetainedHandoff(ctx, tx, obs.EventID.String(), value.NodeID, scope, now)
-			if err == nil && valid && reply.Status == 200 && deployment.Definition.Enterprise != nil {
-				valid, err = store.BusinessHandoffEvidenceTx(ctx, tx, obs.HandoffProof, value.NodeID, "mcp", scope, obs.EventID.String())
+			valid := true
+			if reply.Status == 200 {
+				prior, err := value.readReceiptTx(ctx, tx, obs, policy, reply.SessionID, deployment, at)
+				if err != nil {
+					return reply, narrate, err
+				}
+				valid = prior == reply
 			}
-			if err != nil {
-				return reply, narrate, err
-			}
-			if (reply.Status == 200 && !valid) || !jobAllowed(policy, obs.SessionKey, true) {
+			if !valid || !jobAllowed(policy, obs.SessionKey, true) {
 				id := reply.SessionID
 				reply = restoreUnavailable()
 				reply.SessionID = id

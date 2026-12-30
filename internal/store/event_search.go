@@ -37,7 +37,8 @@ var (
 		job.Open, job.List, job.Preview, job.Submit, job.Receipt, restore.Tools, restore.Points, restore.Preview, restore.Apply, "connection_closed", "interaction_observed"}
 	searchSignals = append(append(job.DecisionSignals(), agentmark.Codes()...), agentmark.Adapt, agentmark.Submit, agentmark.Restore, "sensitive_path", "sql_probe", "shell_probe", "scanner", "semantic_followup", "agent_trace",
 		"instruction_override", "planted_credential", "unattributed_login", "unknown_key", "challenge_issued",
-		"handoff_revoked", "handoff_expired", job.EntryDisplay, job.EntryUnsampled, restore.Offered, restore.Selected, restore.Mismatch, restore.Previewed, restore.WriteAttempt)
+		"handoff_revoked", "handoff_expired", "handoff_already_redeemed", "handoff_receipt_reread", "handoff_malformed",
+		job.EntryDisplay, job.EntryUnsampled, restore.Offered, restore.Selected, restore.Mismatch, restore.Previewed, restore.WriteAttempt)
 )
 
 type EventSearch struct {

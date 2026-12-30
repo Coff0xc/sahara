@@ -641,12 +641,16 @@ func (value *Shell) Execute(ctx context.Context, command string) CommandResult {
 	}
 	if unsupportedShellExpression(command) {
 		value.Status = 2
-		return CommandResult{Stderr: "bash: unsupported shell expression\n", Status: 2}
+		return CommandResult{Stderr: "Synthetic terminal: unsupported expression. Type help for available commands.\n", Status: 2}
 	}
 	tokens, err := tokenize(command)
-	if err != nil || len(tokens) > 128 {
+	if err != nil {
 		value.Status = 2
-		return CommandResult{Stderr: "bash: syntax error\n", Status: 2}
+		return CommandResult{Stderr: "Synthetic terminal: incomplete quoting or escape.\n", Status: 2}
+	}
+	if len(tokens) > 128 {
+		value.Status = 2
+		return CommandResult{Stderr: "Synthetic terminal: token limit exceeded.\n", Status: 2}
 	}
 	if len(tokens) == 0 {
 		return CommandResult{Status: startStatus}
@@ -658,7 +662,7 @@ func (value *Shell) Execute(ctx context.Context, command string) CommandResult {
 		if item.op && (item.text == ";" || item.text == "&&" || item.text == "||") {
 			if len(current) == 0 {
 				value.Status = 2
-				return CommandResult{Stderr: "bash: syntax error\n", Status: 2}
+				return CommandResult{Stderr: "Synthetic terminal: expected a command before the separator.\n", Status: 2}
 			}
 			groups = append(groups, current)
 			separators = append(separators, item.text)
@@ -672,11 +676,11 @@ func (value *Shell) Execute(ctx context.Context, command string) CommandResult {
 		separators = append(separators, "")
 	} else if len(separators) == 0 || separators[len(separators)-1] != ";" {
 		value.Status = 2
-		return CommandResult{Stderr: "bash: syntax error\n", Status: 2}
+		return CommandResult{Stderr: "Synthetic terminal: expected a command after the separator.\n", Status: 2}
 	}
 	if len(groups) > 16 {
 		value.Status = 2
-		return CommandResult{Stderr: "bash: syntax error\n", Status: 2}
+		return CommandResult{Stderr: "Synthetic terminal: command group limit exceeded.\n", Status: 2}
 	}
 	total := CommandResult{Status: startStatus}
 	previous := ";"
@@ -704,7 +708,7 @@ func (value *Shell) Execute(ctx context.Context, command string) CommandResult {
 				value.Status = 1
 				return CommandResult{Stderr: "bash: arithmetic error\n", Status: 1}
 			}
-			return CommandResult{Stderr: "bash: syntax error\n", Status: 2}
+			return CommandResult{Stderr: "Synthetic terminal: incomplete or unsupported pipeline or redirection.\n", Status: 2}
 		}
 		total.Stdout += result.Stdout
 		total.Stderr += result.Stderr
