@@ -3,6 +3,7 @@ package control
 import (
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/llm"
@@ -49,10 +50,13 @@ func (s *Server) assistantModel(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	configured := llm.ReviewConfigured(s.Config)
 	model := ""
+	var service *llm.ReviewServiceStatus
 	if configured {
 		model = s.reviewModelConfig(0, 0, s.Config.ReviewCallTimeout()).Model
+		status := s.reviewer.service.Status()
+		service = &status
 	}
-	api.JSON(w, 200, map[string]any{"configured": configured, "model": model, "skills": assistantAllowed(r)})
+	api.JSON(w, 200, map[string]any{"configured": configured, "model": model, "skills": assistantAllowed(r), "service": service})
 }
 
 func (s *Server) assistantReason(w http.ResponseWriter, r *http.Request) {
@@ -82,8 +86,13 @@ func (s *Server) assistantReason(w http.ResponseWriter, r *http.Request) {
 		api.JSON(w, 200, result)
 	case "invalid_input":
 		api.Error(w, 422, reason)
-	case "invalid_response":
+	case "invalid_response", "provider_rejected":
 		api.Error(w, 502, reason)
+	case "circuit_open":
+		if seconds := s.reviewer.service.Status().RetryAfter; seconds > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		}
+		api.Error(w, 503, reason)
 	case "timeout":
 		api.Error(w, 504, reason)
 	case "daily_limit", "budget_exceeded", "busy":

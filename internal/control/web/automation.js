@@ -25,6 +25,7 @@ const automationDesk=(()=>{
   const taskLabel=key=>tasks[key]?t(...tasks[key]):key;
   const describe=s=>s?.scenario?s.scenario+" · r"+s.revision+" / "+s.node+" · v"+s.version:t("全站","Site-wide");
   const modelReason=reason=>{
+    if(reason==="circuit_open")return t("模型暂时熔断，未发起调用。请在 AI 接入页核对恢复状态。","Circuit open. No model call sent. Check recovery in Model setup.");
     if(reason==="model_unconfigured")return t("未配置研判模型","Review model unconfigured");
     if(reason==="prior_result_unavailable")return t("原调用结果不可用","Original outcome unavailable");
     const why={disabled:["未启用模型","Model disabled"],timeout:["模型超时","Timeout"],busy:["模型忙","Model busy"],unavailable:["模型不可用","Unavailable"],invalid_response:["模型输出未通过校验","Invalid model output"],budget_exceeded:["超出模型预算","Model budget exceeded"],single_candidate:["仅一项可选","Single option"],invalid_config:["配置无效","Invalid configuration"],daily_limit:["已达日限额","Daily limit reached"],canceled:["模型调用取消","Model call canceled"],budget_unavailable:["模型预算不可用","Model budget unavailable"],audit_failed:["模型回执写入失败","Model receipt write failed"]};

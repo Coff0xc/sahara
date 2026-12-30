@@ -682,6 +682,27 @@ workspaceTitles["model-access"] = "模型接入";
 workspaceDescriptions["model-access"] = "查看本机模型配置、只读技能和实际调用记录。";
 for (const role of [operatorRoles.administrator,operatorRoles.auditor]) role.tabs.push("model-access");
 
+// Shared by the assistant and model setup. Reading status never sends a probe.
+function modelServiceText(service) {
+  const t=consoleText;
+  const faults={
+    timeout:t("调用超时","Timed out"),provider_rejected:t("上游拒绝","Provider rejected"),
+    invalid_response:t("响应校验失败","Invalid response"),unavailable:t("服务不可用","Unavailable"),
+    budget_exceeded:t("超出用量上限","Usage limit exceeded"),audit_failed:t("回执未确认","Unconfirmed receipt"),
+    canceled:t("调用已取消","Canceled")
+  };
+  const fault=Object.hasOwn(faults,service?.last_reason)?faults[service.last_reason]:"";
+  if(service?.state==="open"){
+    const wait=Number.isInteger(service.retry_after)?service.retry_after+" "+t("秒","s"):"";
+    return [fault,t("已熔断","Circuit open"),wait,t("冷却后重查状态","Recheck after cooldown")].filter(Boolean).join(" · ");
+  }
+  if(service?.state==="probing")return t("恢复探测中，请稍候","Recovery probe running");
+  if(service?.state==="half_open")return t("冷却结束，下次调用将单次探测并计入预算","Cooldown ended. Next call is one budgeted probe");
+  if(service?.state==="closed"&&service.last_reason==="accepted"&&service.recent_success===true)
+    return t("近 5 分钟调用成功","Successful call in last 5 min");
+  return fault||t("近期可用性未知","Recent availability unknown");
+}
+
 const modelAccess = (() => {
   const status = $("model-access-status"), tasks = $("model-access-tasks");
   const audit = $("model-access-audit"), setup = $("model-access-setup");
@@ -769,7 +790,8 @@ const modelAccess = (() => {
       const heading = alias ? t("已配置 · ","Configured · ")+alias :
         config?.configured === false ? t("尚未配置","Not configured") : t("配置状态未知","Setup unknown");
       status.replaceChildren(node("strong",heading));
-      if (alias) status.append(node("p",latest ? latest() : t("调用状态未知","Call status unknown")));
+      if (alias) status.append(node("p",t("本站服务 · ","Site service · ")+modelServiceText(config.service)),
+        node("p",latest ? latest() : t("调用状态未知","Call status unknown")));
       if (data?.audit_valid && data.review_budget_consistent && data.model_call_reconciliation?.valid) {
         const used = data.review_calls_today, limit = data.review_daily_call_budget;
         status.append(node("p",t("今日共享预留（UTC）","Shared reservations today (UTC) ")+used+" / "+limit+

@@ -55,6 +55,13 @@ func TestAssistantModelBrowser(t *testing.T) {
 			steps = []string{"event-search", "session-review", "source-correlation"}
 		}
 		result := map[string]any{"steps": steps}
+		if strings.HasPrefix(req.Question, "Only site") {
+			if req.Phase == "synthesize" {
+				http.Error(w, "private gateway reply", 429)
+				return
+			}
+			result["steps"] = []string{"site-health"}
+		}
 		if req.Phase == "synthesize" {
 			answer := "请人工复核本轮读数。"
 			if req.Language == "en" {
@@ -120,7 +127,9 @@ with sync_playwright() as p:
  pg.goto(url)
  login(admin)
  expect(pg.locator('#ask-model-status')).to_contain_text('11 项只读技能')
+ expect(pg.locator('#ask-model-status')).to_contain_text('近期可用性未知')
  ask('检查本站和节点','请人工复核本轮读数')
+ expect(pg.locator('#ask-model-status')).to_contain_text('近 5 分钟调用成功')
  assert [r['phase'] for r in requests]==['plan','synthesize']
  assert 'facts' not in requests[0] and requests[1]['skills']==['site-health','node-status']
  facts=requests[1]['facts']
@@ -178,6 +187,18 @@ with sync_playwright() as p:
  ask('Review again','No AI assessment')
  assert not pg.locator('.ask-reply').last.locator('.ask-provenance').count()
  pg.unroute('**/api/v1/assistant/reason',invalid_source)
+ n=len(requests)
+ ask('Only site','Provider rejected')
+ assert len(requests)==n+2
+ last=pg.locator('.ask-reply').last
+ expect(last.locator('.ask-fact[open]')).to_have_count(1)
+ expect(last.locator('.ask-fact small')).to_contain_text('ready=')
+ expect(last.locator('.ask-provenance')).to_have_count(0)
+ expect(last).not_to_contain_text('private gateway reply')
+ expect(pg.locator('#ask-model-status')).to_contain_text('Provider rejected')
+ ask('Review the latest readings','Review the readings manually.')
+ assert 'Previous site-health ready=' in requests[-2]['question']
+ assert 'Previous node-status' not in requests[-2]['question']
  pg.set_viewport_size(dict(width=1400,height=960))
  pg.click('#console-language')
  pg.click('#logout')

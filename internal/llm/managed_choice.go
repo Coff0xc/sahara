@@ -21,6 +21,7 @@ type ReviewModelLedger interface {
 type ManagedReviewBudget struct {
 	Ledger               ReviewModelLedger
 	Gate                 *atomic.Bool
+	Service              *ReviewService
 	Slot, RuleCap, Limit int
 }
 
@@ -63,6 +64,8 @@ func managedChoice(ctx context.Context, endpoint string, cfg AdviceConfig, funct
 	started := time.Now()
 	result := "failure"
 	var exchange structuredExchange
+	var generation uint64
+	var admitted bool
 	acquired := false
 	defer func() {
 		if acquired {
@@ -97,6 +100,13 @@ func managedChoice(ctx context.Context, endpoint string, cfg AdviceConfig, funct
 		defer cancel()
 		if err := b.Ledger.RecordReviewModelCall(settle, detail); err != nil {
 			receipt.reason = "audit_failed"
+			reason = receipt.reason
+		}
+		if admitted {
+			if exchange.status != 0 && exchange.status != 200 && reason != "timeout" && reason != "audit_failed" {
+				reason = "provider_rejected"
+			}
+			b.Service.finish(generation, exchange.inputSHA != "", reason)
 		}
 	}()
 	if ctx.Err() != nil {
@@ -108,6 +118,13 @@ func managedChoice(ctx context.Context, endpoint string, cfg AdviceConfig, funct
 		return receipt
 	}
 	acquired = true
+	if b.Service != nil {
+		generation, admitted = b.Service.begin()
+		if !admitted {
+			result, receipt.reason = "skipped", "circuit_open"
+			return receipt
+		}
+	}
 	allowed, err := b.Ledger.ReserveReviewModelCallBudget(ctx, b.Slot, b.RuleCap, b.Limit, receipt.callID, cfg.Model, function)
 	if errors.Is(err, store.ErrSwarmPlanDuplicate) {
 		result, receipt.reason = "skipped", "duplicate_request"
@@ -127,6 +144,12 @@ func managedChoice(ctx context.Context, endpoint string, cfg AdviceConfig, funct
 		return receipt
 	}
 	data, usage, reason := structuredChoiceRequest(ctx, endpoint, cfg, instruction, facts, &exchange)
+	// Preserve existing automated review settlement codes. Interactive
+	// callers can distinguish upstream refusal from a local quota.
+	if exchange.status != 0 && exchange.status != 200 && reason != "timeout" &&
+		(function == "assistant_plan" || function == "assistant_synthesize" || function == "swarm_plan") {
+		reason = "provider_rejected"
+	}
 	receipt.usage, receipt.reason = usage, reason
 	if reason == "" {
 		if validate(data) {

@@ -15,6 +15,56 @@ import (
 	"github.com/Coff0xc/sahara/internal/operator"
 )
 
+func TestAssistantServiceCooldown(t *testing.T) {
+	var calls atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			_, _ = io.WriteString(w, "{}")
+		case 2:
+			w.WriteHeader(504)
+		case 3:
+			w.WriteHeader(429)
+		default:
+			w.WriteHeader(403)
+		}
+	}))
+	defer provider.Close()
+	f := newControlFixtureWithConfig(t, func(c *config.Config) {
+		c.ReviewURL, c.ReviewModel = provider.URL+"/chat", "assistant-local"
+	})
+	status := func() llm.ReviewServiceStatus {
+		var reply struct {
+			Configured bool
+			Service    llm.ReviewServiceStatus
+		}
+		raw := automationRequest(t, f, "GET", "/api/v1/assistant/model", f.admin, nil, 200)
+		if json.Unmarshal(raw, &reply) != nil || !reply.Configured || reply.Service.RecentSuccess || strings.Contains(string(raw), provider.URL) {
+			t.Fatal("invalid service state", string(raw))
+		}
+		return reply.Service
+	}
+	if got := status(); got.State != "closed" || got.LastReason != "" || calls.Load() != 0 {
+		t.Fatal(got)
+	}
+	req := llm.AssistantRequest{Phase: "plan", Language: "en", Question: "Read site", Skills: []string{"site-health"}}
+	for _, tc := range []struct {
+		code   int
+		reason string
+	}{
+		{502, "invalid_response"}, {504, "timeout"}, {502, "provider_rejected"}, {502, "provider_rejected"}, {503, "circuit_open"},
+	} {
+		raw := automationRequest(t, f, "POST", "/api/v1/assistant/reason", f.admin, req, tc.code)
+		if !strings.Contains(string(raw), `"code":"`+tc.reason+`"`) {
+			t.Fatalf("want %s, got %s", tc.reason, raw)
+		}
+	}
+	if got := status(); got.State != "open" || got.LastReason != "provider_rejected" || got.RetryAfter < 1 || got.RetryAfter > 30 || calls.Load() != 4 {
+		t.Fatal(got, calls.Load())
+	}
+	assertStructuredModelAudit(t, f, 4, 5, 1, "assistant_plan", "skipped", "circuit_open")
+}
+
 func TestAssistantModelReasoning(t *testing.T) {
 	var calls atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

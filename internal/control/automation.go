@@ -103,6 +103,7 @@ type reviewWorker struct {
 	write     sync.Mutex
 	enabled   atomic.Bool
 	inModel   atomic.Bool
+	service   llm.ReviewService
 	slotModel [8]atomic.Bool
 	readOnly  reviewLane
 	assisted  reviewLane
@@ -359,7 +360,7 @@ func (s *Server) reviewModelConfig(slot, dailyCap int, timeout time.Duration) ll
 	if slot > 0 && slot <= len(s.reviewer.slotModel) {
 		gate = &s.reviewer.slotModel[slot-1]
 	}
-	cfg := llm.NewAdviceConfig(s.Config, timeout, &llm.ManagedReviewBudget{Ledger: s.managementStore(), Gate: gate, Slot: slot, RuleCap: dailyCap, Limit: reviewLimit})
+	cfg := llm.NewAdviceConfig(s.Config, timeout, &llm.ManagedReviewBudget{Ledger: s.managementStore(), Gate: gate, Service: &s.reviewer.service, Slot: slot, RuleCap: dailyCap, Limit: reviewLimit})
 	cfg.RequireAnalysis = slot > 0
 	return cfg
 }

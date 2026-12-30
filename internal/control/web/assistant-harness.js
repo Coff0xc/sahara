@@ -44,6 +44,18 @@ const assistantHarness=(()=>{
     skills.available().filter(s=>modelIDs.has(s.id)&&config.skills.includes(s.id)):[];
   const validQuestion=q=>Array.from(q).length<=300&&!/(?:https?:|www\.|[\w.+-]+@|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[\da-f]{8}-[\da-f-]{27}\b|[\w-]{32,}|\b(?:token|secret|cookie|credential|authorization|passphrase|password|bearer|api[_ -]?key)\b|密码|密钥|口令|令牌|身份证|手机号|\d{7,})/i.test(q);
   function reasonError(err){
+    const messages={
+      provider_rejected:t("上游拒绝请求，请核对网关和上游配额。","Provider rejected the request. Check the gateway and provider quota."),
+      circuit_open:t("模型暂时熔断。请查看服务状态，冷却后再手动发起。","Circuit open. Check service status and submit manually after cooldown."),
+      unavailable:t("模型连接失败，请检查网关。","Model connection failed. Check the gateway."),
+      daily_limit:t("今日共享额度已用完。","Daily shared budget exhausted."),
+      budget_exceeded:t("模型返回的用量超过限制。","Reported usage exceeds the model limit."),
+      busy:t("已有模型调用在执行，请稍后再试。","A model call is in progress. Try later."),
+      audit_failed:t("调用回执未确认。请先核对审计，避免重复计费。","Receipt unconfirmed. Check the audit before another paid call."),
+      timeout:t("模型调用超时，未自动重试。请先核对调用审计。","Model timed out. No automatic retry. Check the call audit first."),
+      invalid_response:t("模型输出格式或内容未通过校验。","Model response failed format or content validation.")
+    };
+    if(Object.hasOwn(messages,err.code))return messages[err.code];
     return ({
       403:t("当前角色不能使用此模型或技能。","This role cannot access the model or skill."),
       422:t("问题或摘要不合规。请移除敏感内容并缩短问题。","Question or summary rejected. Remove sensitive data and shorten the question."),
@@ -66,7 +78,10 @@ const assistantHarness=(()=>{
       });
       if(!scope.current()||signal.aborted)throw Error("stopped");
       if(response.status===401&&state.operator)$("logout").click();
-      if(!response.ok)throw Object.assign(Error("reason"),{status:response.status});
+      if(!response.ok){
+        const body=await response.json().catch(()=>null);
+        throw Object.assign(Error("reason"),{status:response.status,code:body?.detail?.code});
+      }
       return await response.json();
     }catch(err){
       if(controller.signal.aborted)throw Object.assign(Error("timeout"),{status:504});
@@ -110,7 +125,8 @@ const assistantHarness=(()=>{
       check();
       const response=await reason({phase,question:phase==="plan"?question:input,language,...params},scope,signal);
       check();
-      if(!response||!response.model||response.model!==config.model||typeof response.call_id!=="string"||!response.call_id)throw invalid();
+      if(!response||!response.model||response.model!==config.model||
+        typeof response.call_id!=="string"||!response.call_id.trim()||calls.some(c=>c.id===response.call_id))throw invalid();
       calls.push({phase,model:response.model,id:response.call_id});
       return response;
     }
@@ -153,7 +169,16 @@ const assistantHarness=(()=>{
       return {ai:true,text:output.answer.trim(),citations:output.citations,calls,results};
     }catch(err){
       const label=phase==="plan"?t("规划失败","Planning failed"):phase==="read"?t("查询中止","Read stopped"):t("综合研判失败","Synthesis failed");
-      return fail(label+" · "+(phase==="read"?diagnose(err):reasonError(err)));
+      const message=label+" · "+(phase==="read"?diagnose(err):reasonError(err));
+      if(err.status===401||err.status===403||!run.alive()||signal.aborted)
+        return {text:message,failed:true};
+      if(phase==="synthesize"){
+        // Keep the completed reads as this turn's context, never the
+        // rejected synthesis or facts from an earlier successful turn.
+        context.facts=facts;
+        return {...fail(message),readOnly:true};
+      }
+      return fail(message);
     }
   }
   async function execute(query,context,alive,confirmed,selected,model){
@@ -184,7 +209,7 @@ const assistantHarness=(()=>{
       const pending={...context};
       const result=model?await modelRun(query,pending,run,scope,model):await skills.answer(query,pending,run,confirmed);
       if(!current())throw Error("stopped");
-      if(!result.failed)Object.assign(context,pending);
+      if(!result.failed||result.readOnly)Object.assign(context,pending);
       return {...result,sources};
     }catch(err){
       return {text:diagnose(err),failed:true,sources};

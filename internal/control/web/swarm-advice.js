@@ -38,6 +38,8 @@ function swarmAdviceDialog({tr,modal,part,button,select,line,describe,manual,rev
     daily_limit:tr("今日研判额度已用完。","Daily review quota exhausted."),
     budget_exceeded:tr("模型用量超额，无法生成预览。","Model usage limit exceeded."),
     busy:tr("本机模型正在处理其他请求。","Local model is busy."),
+    circuit_open:tr("模型暂时熔断，未发起调用。请在 AI 接入页核对恢复状态。","Circuit open. No model call sent. Check recovery in Model setup."),
+    provider_rejected:tr("上游拒绝请求，请核对网关和上游配额。","Provider rejected the request. Check the gateway and provider quota."),
     timeout:tr("模型请求超时，未生成预览。","Model request timed out. No preview generated."),
     duplicate_request:tr("该请求已计入额度，已阻止重复调用。","Already reserved. Duplicate call blocked."),
     audit_failed:tr("模型调用未能写入审计，已阻止预览。","Model audit failed. Preview blocked."),

@@ -33,16 +33,16 @@ const saharaAssistant=(()=>{
   modelBar.append(mode,modelLabel,retry);
   $("ask-form").prepend(modelBar);
   mode.onchange=()=>{view="chat";draw();input.focus();};
-  async function loadModel(){
+  async function loadModel(background=false){
     if(!visible()||busy)return;
-    const ticket=++configRequest;
-    checking=true;controls();
+    const ticket=++configRequest, scope=workspaceEntry.read();
+    checking=background!==true;controls();
     let result;
     try{
       result=await json("/api/v1/assistant/model",{redirect:"error"});
       if(typeof result?.configured!=="boolean"||result.configured&&(!Array.isArray(result.skills)||typeof result.model!=="string"||!result.model.trim()))throw Error("model");
     }catch(err){result={error:err.status||true};}
-    if(ticket!==configRequest||!visible())return;
+    if(ticket!==configRequest||!scope.current()||!visible())return;
     config=result;checking=false;
     if(!busy&&ai()&&view==="chat"&&!current.messages.length)draw();else controls();
   }
@@ -52,7 +52,7 @@ const saharaAssistant=(()=>{
     if(config.error)return t("无法读取模型配置","Model settings unavailable");
     if(!config.configured)return t("未配置本机模型","Local model not configured");
     if(!harness.settings().tools)return t("本地工具已关闭","Local tools disabled");
-    return config.model+" · "+harness.candidates(config).length+t(" 项只读技能"," read-only skills");
+    return config.model+" · "+harness.candidates(config).length+t(" 项只读技能"," read-only skills")+" · "+modelServiceText(config.service);
   }
   function controls(){
     const button=$("ask-sahara");
@@ -303,8 +303,11 @@ const saharaAssistant=(()=>{
         node("small",t("调用编号仅用于核对调用记录。","Call IDs identify model requests only.")));
       item.append(audit);
     }
+    if(m.failed&&m.results?.length)item.append(node("p",t("仅保留本轮已完成的只读查询，未自动重试。","Only completed reads from this turn are shown. No automatic retry.")));
     for(const result of m.results||[]){
+      if(!skills.enabled(skills.lookup(result.skill)))continue;
       const source=node("details",undefined,"ask-help ask-fact");
+      source.open=!!m.failed;
       source.dataset.skillId=result.skill;
       const label=m.citations?.includes(result.skill)?t("引用 · 本轮页面汇总","Cited · Page summary"):t("站内查询","Site read");
       source.append(node("summary",label+" · "+skills.lookup(result.skill).title()+" · "+result.skill),
@@ -353,8 +356,8 @@ const saharaAssistant=(()=>{
       view="skills";draw();return;
     }
     view="chat";
-    const seq=++sequence;
-    const alive=()=>seq===sequence&&visible();
+    const seq=++sequence, scope=workspaceEntry.read(), thread=current;
+    const alive=()=>seq===sequence&&scope.current()&&thread===current&&visible();
     const ctx={...current.context};
     if(!model)delete ctx.facts;
     if(follow)ctx.session={id:follow.id,protocol:follow.protocol};
@@ -363,10 +366,11 @@ const saharaAssistant=(()=>{
     try{
       let result;
       if(model){
+        ++configRequest;
         controller=new AbortController();
         if(!config.configured||!harness.candidates(config).length)
           result={failed:true,text:modelStatus()+t("。请核对模型接入和技能开关，或选择手动技能。",". Check model setup and enabled skills, or select manual skills.")};
-        else result=await harness.execute(text,ctx,alive,false,current.selected,{config,progress:status,signal:controller.signal});
+        else result=await harness.execute(text,ctx,alive,false,current.selected,{config,progress:message=>{if(alive())status(message);},signal:controller.signal});
         result.modelAttempt=true;
       }else if(tool){
         const response=await harness.rpc({jsonrpc:"2.0",id:seq,method:"tools/call",params:tool},alive,ctx);
@@ -375,16 +379,19 @@ const saharaAssistant=(()=>{
           {text:t("工具不可用，请检查运行设置和参数。","Tool unavailable. Check settings and arguments.")+" · "+response.error.code};
       }else result=await harness.execute(text,ctx,alive,confirmed,current.selected);
       if(alive()){
-        if(!result.failed){
+        if(!result.failed||result.readOnly){
           current.context=ctx;
           if(current.selected!==ctx.session?.id)current.selected=undefined;
-        }
+        }else if(model)delete current.context.facts;
         add(result);
       }
     }catch(err){
       if(alive())add({modelAttempt:model,text:err.status===403?t("当前账号没有相应权限。","Not authorized for this operation."):t("未取得可用数据。请核对目标、连接和权限。","No verified result. Check the target, connection and permissions.")});
     }finally{
-      if(alive()){controller=undefined;busy=false;controls();input.focus();bottom();}
+      if(alive()){
+        controller=undefined;busy=false;controls();input.focus();bottom();
+        if(model&&config.configured)loadModel(true);
+      }
     }
   }
   async function navigate(a){
