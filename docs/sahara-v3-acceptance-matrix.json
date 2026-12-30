@@ -1059,7 +1059,8 @@
         "round3-managed-ai-choices",
         "round5-operator-authority-integrity",
         "round5-named-administrator-lifecycle",
-        "round5-signed-disclosure-approval"
+        "round5-signed-disclosure-approval",
+        "round5-e06-named-node-rename"
       ]
     },
     {
@@ -1559,7 +1560,8 @@
       "historical_status": "in_progress",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round5-independent-e06-directory"
+        "round5-independent-e06-directory",
+        "round5-e06-named-node-rename"
       ]
     },
     {
@@ -1579,7 +1581,10 @@
         "round5-operator-authority-integrity",
         "round5-named-administrator-lifecycle",
         "round5-signed-disclosure-approval",
-        "round5-signed-retention-holds"
+        "round5-signed-retention-holds",
+        "round5-e06-named-node-rename",
+        "round5-e09-authorized-durable-activity",
+        "round5-e16-signed-operations-residency"
       ]
     },
     {
@@ -1615,7 +1620,8 @@
       "current_evidence": [
         "round5-analytics-source-index",
         "round5-siem-index",
-        "round5-independent-e09-ingress"
+        "round5-independent-e09-ingress",
+        "round5-e09-authorized-durable-activity"
       ]
     },
     {
@@ -1738,8 +1744,10 @@
       "deliverable": "分级字段清单、汇总窗口和合法更正记录",
       "original_acceptance": "站点恢复改号仍只计一次。重复导入合计不变，冲突版本进入复核。过期、来源不明和未授权字段均被拒。总部数据库、传输样本、日志和导出中禁止出区字段为 0。地区内不同保留期不可互相覆盖。",
       "historical_status": "in_progress",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-e16-signed-operations-residency"
+      ]
     },
     {
       "id": "E17",
@@ -2505,7 +2513,10 @@
         "round5-signed-disclosure-approval",
         "round5-signed-retention-holds",
         "round5-provider-exchange-settlement",
-        "round5-independent-e09-ingress"
+        "round5-independent-e09-ingress",
+        "round5-e06-named-node-rename",
+        "round5-e09-authorized-durable-activity",
+        "round5-e16-signed-operations-residency"
       ]
     },
     {
@@ -2572,7 +2583,9 @@
         "round5-independent-e06-directory",
         "round5-independent-e09-ingress",
         "round5-siem-backup-error-compatibility",
-        "round5-e20-independent-pages-and-writes"
+        "round5-e20-independent-pages-and-writes",
+        "round5-e06-named-node-rename",
+        "round5-e09-authorized-durable-activity"
       ]
     },
     {
@@ -3939,17 +3952,26 @@
         "e20-A-candidate-steady.log": "4e743a7e7d36189ae05daf23132d9a4371e7bee343fec7d29f13c0d7df371434",
         "e20-B-before-steady.log": "e5567245627e166077be7fc2260635642f5bb8acd0a3ebcb57afc6b9639936d2",
         "e20-B-candidate-steady.log": "d76e62bd4a4c8880e73ee196f11c7c09622df236ab455bbdd0f6653b22d5c0a9",
+        "e20-C-before-steady.log": "5754e1dc69f83d335ee2b788e846aba392a9bb1e8428ed239f626a0a887d28ca",
+        "e20-C-candidate-steady.log": "097fe2b012322ca1b3036746f3f5ccdf1e2bba375a00c22a68cb1346ccbb6c52",
+        "e20-cpu-top.log": "5a6279df57a56fc40308a12dc77aea476632e175b8758c2357123000cdbc4899",
+        "e20-current.cpu": "b28db39657c94a55cbc48bf2f1430deed856b10d5303a2edaa2ad548f734fbcf",
+        "e20-current.mutex": "3ee008b661becad4aa81df7d440dab659adbb53af7eedea73f6ab97cef67a567",
+        "e20-D-before-steady.log": "da2f04777dfd9bad964f096c6c2f26fd54d233db416629f0e5aa9bea0d6c5163",
+        "e20-D-candidate-steady.log": "f5ef022caee421cd258ecc776ccaf6f50d54189f1f0b292576e8da8b6ac37b8c",
         "e20-fullscan.log": "20f4d642abd8157a6319b18523eb7ce2742a9d618786818763303e1f6e435cd5",
         "e20-generation.log": "8dfbce724d4aa566ff3b78841300e1bf6437f87956d2d3871a0ddcd09dfb5b90",
-        "e20-pages.log": "5940430582da74a1e1c9fa78dca76d0d328b3a0550816cc27b1b90dd4fee9f2d"
+        "e20-mutex-top.log": "6fd4f6d7d3c6bbe2b36b63e4510830b65577d32baf99945624f692bd7de0eeb4",
+        "e20-pages.log": "5940430582da74a1e1c9fa78dca76d0d328b3a0550816cc27b1b90dd4fee9f2d",
+        "e20-profile.log": "1a0d0e7f7930c33e64b90ad3dc302d9747b95cb4263cfb8aa7597e1a376f1ae1"
       },
       "baseline_artifact_sha256": "4374fe7bd8baf459305f20bd4a01e7383c625176aa87032f9f9002b8fba382ef",
       "candidate_benchmark_sha256": "32d2ecae55f1d418089451069e3f78b0d31c7b4965e1dda0b367e193a0889bd5",
       "commands": [
-        "BenchmarkWorkflowPages 3档各100次交替/100次重复；TestWorkflowFullScanFixedGeneration；BenchmarkWorkflowPageGeneration tracked/external各100变化；既有经摘要验证旧基线与新候选BenchmarkWorkflowPageFixed/steady A/B两组交错，每组1000次普通写/100次真实回环HTTP翻页。"
+        "既有经摘要验证历史基线与新候选BenchmarkWorkflowPageFixed/steady A/B/C/D四组交错，每组1000次普通写/100次真实回环HTTP翻页；另实际CPU及mutex剖析。"
       ],
       "result": "10000会话下100、1000、10000任务均通过，万任务交替中位0.1699ms、P95 0.229ms、热页中位0.1513ms；真实代次变化tracked中位1.025ms/P95 1.716ms，external强制重建22.102/32.159ms。固定代次10000条证据逐条对照，游标及offset各500页，无重漏，失效与撤回验证通过。",
-      "limitations": "定速写确认P95原10%门槛尚不能验收。A轮旧3.545ms、候选7.223ms（+103.75%）；B轮旧8.042ms、候选6.097ms（-24.19%）。两轮方向相反，保留全部原始值。当前工作站存在其他研发活动，需固定隔离负载复测，不能择优宣布达标。"
+      "limitations": "定速写确认P95原10%门槛未验收。A旧3.545ms/候选7.223ms，B旧8.042/候选6.097ms，C旧3.615/候选13.887ms，D旧3.598/候选6.523ms；三轮超阈值、一轮下降，保留全部原始值。另真实剖析轮候选P95 3.649ms，累计CPU显示SQLite FULL事务提交/WAL约占51%，未观察到足以解释该波动的Go mutex等待。当前工作站存在其他研发活动，应独立硬件与固定负载复测；不得放宽持久化或择优宣布通过。"
     },
     {
       "id": "round5-candidate-de257ca-integration-observation",
@@ -3972,9 +3994,11 @@
         "node22-unit.log": "9828d0af1395e021755ed950c0026f840c52468e98e42714ee8b6000f75f2eda",
         "node24-unit.log": "402b34cb6f91568fb096e403d7805c70fcb7066ed25cf59e5f96ca04744a00e9",
         "workflow-ui-22.json": "f41fb237840fef42eea53e4799a21feba10dc4c522593f570c5f5c9155041eb5",
-        "workflow-ui-24.json": "6f4cbc469dcaee84908410bdf0cd47e448bf494994427e827af777164e83b45a"
+        "workflow-ui-24.json": "6f4cbc469dcaee84908410bdf0cd47e448bf494994427e827af777164e83b45a",
+        "release-package-tests.log": "b0600c9e832214d7a8cd9ccb97c65d9326ddfde60960dfb54417f7e64645827f",
+        "accept-development-tests.log": "68d2d28269a0d79eb02872d9ced5c677388bd079eea632993cdaa0ad5d2a14ce"
       },
-      "result": "固定公开源码包2350个成员全部摘要验证和解包，实际Windows程序自检11项通过，实际浏览器12项通过、Node22/24各8项及真实工作流通过，完整checkout264指南2933链接和发布预览对应指南通过。解包后全目录91包：84通过、5无测试、2失败；1875顶层通过、75跳过、2失败。",
+      "result": "固定公开源码包2350个成员全部摘要验证和解包，实际Windows程序自检11项通过，实际浏览器12项通过、Node22/24各8项及真实工作流通过，完整checkout264指南2933链接和发布预览对应指南通过。解包后全目录91包：84通过、5无测试、2失败；1875顶层通过、75跳过、2失败。 独立冻结完整checkout发布归档测试25项及验收器完整性测试5项通过，包括错误摘要、缺失路径/结果、候选报告重算。",
       "limitations": "一次暂停连接超时在同固定源码独立重复3轮通过；备份nil SIEM stream错误分类兼容性随后已修复5606d78并通过独立9项回归。当前候选尚未完成最终全目录复验。"
     },
     {
@@ -4000,6 +4024,89 @@
       ],
       "result": "同基准两实际并发批准200/409，只推进一次；30秒未经改动回执自然过期后409，错代次与试用本机监听停止拒绝推广，审批摘要与画像/策略变化及撤销拒绝。实际中心重开原DB后试用重放仍revision3，回退重放仍revision4，4组持久发布与审计回执，未选节点配置字节差异0，正常业务对照通过。",
       "limitations": "仅该原实验室门槛，本机隔离双节点。完整E12实际39.753秒、正常业务对照0.560秒，浏览器专项该次缺环境跳过；真实现场和跨主机故障以及E09正式前置项仍需独立验收。"
+    },
+    {
+      "id": "round5-e06-named-node-rename",
+      "source_commit": "42d71e873e7fd3083b73c2919008cee31091db3d",
+      "files": {
+        "internal/store/node_label.go": "cf0a0865829f6b2aa36a23eb7583a96a41dc3581048175bc388d36cd69da66d1",
+        "internal/control/node_label.go": "2426b87f37c59eb122d59c7e5defc4bb86f39953bceeacda3f9fb24b3bb57047",
+        "internal/control/node_label_test.go": "fed37cc530d8a3b5326e3867ad27eeb5d98866802569f1285c5d87dc87ea294e",
+        "internal/control/testdata/node_label.py": "26eff9fbf7fec917a119b31bb582cd1a8a8fe1e534d225baf7b1be4d10681f6c",
+        "internal/control/web/directory.js": "24aa4ffb87a84fff45b5aa81a0a44572d5a149c38ee2ac300d6691e62d550659",
+        "internal/control/web/app.js": "d7422b1e79043e9e24172af754ae39d655efabbd2c693e5f6e70c456fead0939",
+        "docs/enterprise-lab/README.md": "a7fb9ed3f6dcf3fe730507bb84d3fc1597e7db87e00bc63e07f379f6341da3dc",
+        "docs/management-api.md": "72157928d206f71feb8cf45208406ae21831e6c6e7c3afb174c88d63663f65c3",
+        "internal/control/enterprise_policy.go": "2e3bfc1c271bb1762a419feac7489eb7ef06a1015ca78126275954dae26cb733",
+        "internal/control/operator_management.go": "0b0604559bce825e5d68cfad32122d461ff916030ba75e256d86b782593baffc",
+        "internal/control/server.go": "7a8b91420e0a2b6c187b61ffaee8d3484851f319956fbd8fa3c821317e35d6bc"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round5-20261230/gates/E06/rename",
+      "raw_artifacts": {
+        "node-regression.exit": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354",
+        "node-topology-tests.log": "d249f6c6789816068a46c4b0a663ef25c7de46372c37794ce4b698e3a30cd6b4",
+        "nodes-tests.log": "bda3dedf13f77161732f226c47aa01b6eb29d3929035b8d812daae037f1532c8",
+        "targeted-tests-2.log": "289f291ca87a08cd8e4b88dac3d0d8247e4c0d38ea6ea086937e00efcc8e1b86",
+        "targeted-tests.log": "f42c5250907bb7ac1a0436c0469e27c6cab84c8f232eb78b9fe226153edf8c29",
+        "test-2.exit": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354",
+        "test.exit": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04"
+      },
+      "commands": [
+        "真实单站及两个企业同节点短名；具名管理员权限、审计写入故障、并发修订及真实Chrome两入口；三个现有包广域回归44项和vet。"
+      ],
+      "result": "正式节点更名更新标签并持久签名历史，登记代次、节点标识/凭据、历史目录、服务关联保持。原数据库改名夹具缺入口已补齐，真实两次更名、取消无提交、不符重放/旧版本拒绝、并发一成功、作用域和撤销负例通过。44顶层测试PASS、6项真实浏览器及vet。",
+      "limitations": "当前单站或已经确认的独立企业站点；仍缺跨区域/站点/驻留归属迁移审批生产路径和完整中央多租户现场联测。"
+    },
+    {
+      "id": "round5-e09-authorized-durable-activity",
+      "source_commit": "42d71e873e7fd3083b73c2919008cee31091db3d",
+      "files": {
+        "docs/enterprise-lab/event-envelope.zh-CN.md": "bad499d19fde9b43ef7f7490bfed200a5d1c236f8278a684f88a3f540c7ab003",
+        "internal/control/enterprise_activity_ingress.go": "db56d82af95fa23739de12a9cf087de6800a7e453b08c5983721cc863a1671f0",
+        "internal/control/enterprise_activity_ingress_test.go": "990d7da279db5a8938634c46ee3b8d7b0cd3e3870835fb75b80829c3f971402b",
+        "internal/store/enterprise_activity_ingress.go": "b2e5b701f6cd563f28ae7015b97bd2e9cab87848f046ccaa9aab383c9e1f16ef",
+        "internal/store/enterprise_events.go": "e532bd5c062dd37457a072dcb76190e015ac8991fc109c4ba92ab13fa7d53bcf",
+        "internal/store/observation_statements.go": "5f840426287486fd758d5565ba8388378f855aee2938da26a0ce6812259e831d",
+        "internal/store/ssh_lifecycle.go": "10347d9ac30cea9f0a3065b697fe05baa748f927b795dbbe201ba1983242110e",
+        "internal/engine/engine.go": "019453023aaaa67512ea5db713e2585caba7bfcc1dbb90a74394af17ee8ff5fd",
+        "internal/control/enterprise_policy.go": "2e3bfc1c271bb1762a419feac7489eb7ef06a1015ca78126275954dae26cb733",
+        "internal/control/operator_management.go": "0b0604559bce825e5d68cfad32122d461ff916030ba75e256d86b782593baffc",
+        "internal/control/server.go": "7a8b91420e0a2b6c187b61ffaee8d3484851f319956fbd8fa3c821317e35d6bc"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round5-20261230/gates/E09/production-ingress",
+      "raw_artifacts": {
+        "final-regression.log": "eaa5d255265ea59b83a63409dd5c0a9943ec02595b9009f063f0a6bd99e4ddc8",
+        "final-vet.log": "2095d5302e465922147e220c0389f7a923ea0c1509a23097f04b3c220798aef8",
+        "regression.log": "054118993b82eb1cca8a633ed3075e637334ac6a8de5555d04dc8a3289b6b5e9",
+        "vet.log": "2095d5302e465922147e220c0389f7a923ea0c1509a23097f04b3c220798aef8"
+      },
+      "commands": [
+        "真实本机HTTPS+独立SQLite、具名组织OIDC与审批、五种合法非访客来源、同号事务冲突/重启/撤销/过期、原E09与SSH回归。"
+      ],
+      "result": "新专用内部活动生产身份、当前代次、明确站点及一次性授权真实落盘于签名审计，五类活动实际持久接纳且访客/会话/告警新增均0。三轮5包21顶层测试共63通过，重放冲突去重，v1/v2并发仅一成功，真实组织策略/签发会话撤销或重启使未消费授权失效。原六站回放三轮每轮24首次/40重放/32隔离/30跨站拒绝。",
+      "limitations": "仅已授权内部状态活动专用入口；通用原生v2访客采集与物理真实性、多站实际生产采集和企业审计规模性能仍未验收。"
+    },
+    {
+      "id": "round5-e16-signed-operations-residency",
+      "source_commit": "90b9d78d4cff5ca054926d4a06d5a3421ae14da5",
+      "files": {
+        "internal/analytics/federation.go": "86d8b1121ea4570152153beb8ec8600d0c677620c5edbf1dae043242838d8d68",
+        "internal/control/telemetry_signed_test.go": "e9bedb9c36caba9ce96a3c4d0ebd22f0780bbd1aff0b5c46cb78a84a8ffe2bed",
+        "internal/app/analytics_sites_test.go": "6e669d13f875a5bf8d256b36e04d576e024207613633aefc48970d52f3905eb8"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round5-20261230/gates/E16",
+      "raw_artifacts": {
+        "fixed-source-negative.log": "477259c43a2f48fb9b330a3165701d7274f7c8536796e8b038ff0ef2317ef8a3",
+        "fixed-source-repaired.log": "32d74d7532d4ab8fc2d7ee8fc8040cf67bdee0e2d638fdb80e6a150f0fe172d9"
+      },
+      "commands": [
+        "固定旧版真实签名、带独立可信密钥的总部HTTP及SQL导出；仅叠加三个修复文件重新验收相同反例；完整analytics/federation及vet。"
+      ],
+      "result": "旧合法签名可携带任意运维状态键，真实总部200并回显合成区内标识，SQL导出包含该标识编码。现严格既有词表/计数界限，六种未知键和负数真实拒绝、无回显或非法SQL生成；旧合法签名逐字节保持，纠正输入后真实SQL导出两条合法INSERT与摘要一致。",
+      "limitations": "已闭合本次出区泄漏边界；旧版恢复改号同谱系和重复快照仍拒绝整组而未去重，新区域格式生产签发、实际持久化和总部真实PostgreSQL落库未完成。"
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
