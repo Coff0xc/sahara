@@ -35,6 +35,8 @@ type Ledger struct {
 	now      func() time.Time
 	postgres bool
 	health   ledgerHealthCache
+	cache    journalCache
+	scope    ledgerScopeCache
 }
 
 // ValidLedgerCode checks syntax only. Check verifies the workspace itself.
@@ -137,6 +139,7 @@ type ledgerSnapshot struct {
 	Sequence int
 	Receipts []ledgerReceipt
 	Business businessWorkspace `json:",omitzero"`
+	Journal  journalHead       `json:",omitzero"`
 }
 
 type ledgerReceipt struct {
@@ -145,7 +148,11 @@ type ledgerReceipt struct {
 }
 
 func encodeLedger(s *session) ([]byte, error) {
-	snapshot := ledgerSnapshot{Orders: s.orders, History: s.history, Sequence: s.sequence, Business: s.business}
+	return encodeSnapshot(s, s.business, journalHead{})
+}
+
+func encodeSnapshot(s *session, business businessWorkspace, head journalHead) ([]byte, error) {
+	snapshot := ledgerSnapshot{Orders: s.orders, History: s.history, Sequence: s.sequence, Business: business, Journal: head}
 	for _, v := range s.receipts {
 		snapshot.Receipts = append(snapshot.Receipts, ledgerReceipt{v.cmd, v.result})
 	}
@@ -156,12 +163,13 @@ func decodeLedger(data []byte) (*session, error) {
 	var snapshot ledgerSnapshot
 	// Each order can also retain one successful terminal receipt even when
 	// all general-purpose request slots have been consumed.
-	if len(data) > maxLedgerSnapshot || json.Unmarshal(data, &snapshot) != nil || !snapshot.Business.Valid() || len(snapshot.Orders) > maxOrders ||
+	if len(data) > maxLedgerSnapshot || json.Unmarshal(data, &snapshot) != nil || !snapshot.Business.Restore() || len(snapshot.Orders) > maxOrders ||
 		len(snapshot.History) != min(snapshot.Sequence, maxHistory) || len(snapshot.Receipts) > maxReceipts+len(snapshot.Orders) {
 		return nil, ErrLedgerUnavailable
 	}
 	s := &session{orders: snapshot.Orders, history: snapshot.History, sequence: snapshot.Sequence, receipts: make(map[string]receipt)}
 	s.business = snapshot.Business
+	s.journal = snapshot.Journal
 	for _, v := range snapshot.Receipts {
 		id := v.Command.RequestID
 		if _, exists := s.receipts[id]; exists || len(id) != 64 || !v.Command.valid() {

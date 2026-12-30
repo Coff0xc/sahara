@@ -148,6 +148,7 @@ type session struct {
 	sequence int
 	receipts map[string]receipt
 	business businessWorkspace
+	journal  journalHead
 }
 
 type receipt struct {

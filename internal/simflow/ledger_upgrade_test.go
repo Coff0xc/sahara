@@ -1,6 +1,7 @@
 package simflow
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"testing"
@@ -24,11 +25,25 @@ func TestLedgerSQLiteUpgrade(t *testing.T) {
 	if err != nil || r.Status != 200 {
 		t.Fatal("failed to seed legacy batch")
 	}
+	// Reproduce the original v1 inline-only storage, not a v3 head
+	// pointing to a journal table the legacy server never had.
+	s, _, err := old.load(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := encodeLedger(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	if _, err := old.db.Exec("UPDATE workspaces SET snapshot=?,checksum=?", data, sum[:]); err != nil {
+		t.Fatal(err)
+	}
 	var version, expires int64
 	if err := old.db.QueryRow("SELECT version,expires FROM workspaces").Scan(&version, &expires); err != nil {
 		t.Fatal(err)
 	}
-	for _, stmt := range []string{"ALTER TABLE workspaces RENAME TO tmp_v2", ledgerSchemaV1,
+	for _, stmt := range []string{"DROP TABLE business_confirmations_v1", "DROP TABLE business_journal_v1", "ALTER TABLE workspaces RENAME TO tmp_v2", ledgerSchemaV1,
 		"INSERT INTO workspaces SELECT * FROM tmp_v2", "DROP TABLE tmp_v2", "PRAGMA user_version=1"} {
 		if _, err := old.db.Exec(stmt); err != nil {
 			t.Fatal(err)

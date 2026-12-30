@@ -27,6 +27,21 @@ const ledgerSchemaV1 = `CREATE TABLE workspaces (
 
 var ledgerSchema = strings.Replace(ledgerSchemaV1, "<=262144", "<=5242880", 1)
 
+const sqliteJournalSchema = `CREATE TABLE business_journal_v1 (
+    digest BLOB NOT NULL CHECK(length(digest)=32),
+    seq INTEGER NOT NULL CHECK(seq BETWEEN 1 AND 4096),
+    entries BLOB NOT NULL CHECK(length(entries) BETWEEN 1 AND 5242880),
+    PRIMARY KEY(digest,seq)
+) STRICT, WITHOUT ROWID`
+
+const sqliteConfirmSchema = `CREATE TABLE business_confirmations_v1 (
+    owner BLOB NOT NULL CHECK(length(owner)=32),
+    generation INTEGER NOT NULL CHECK(generation>0),
+    event TEXT NOT NULL CHECK(length(event)=36),
+    created_ns INTEGER NOT NULL,
+    PRIMARY KEY(owner,generation,event)
+) STRICT, WITHOUT ROWID`
+
 // OpenLedger is for a dedicated, local SQLite file in an existing private
 // directory. The caller supplies a stable unambiguous site/generation tuple.
 // Neither value may come from a protocol request.
@@ -86,13 +101,13 @@ func (l *Ledger) initialize() error {
 		if _, err := tx.Exec(ledgerSchema); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("PRAGMA application_id=0x53464c31; PRAGMA user_version=2"); err != nil {
+		if _, err := tx.Exec("PRAGMA application_id=0x53464c31"); err != nil {
 			return err
 		}
-	case app == 0x53464c31 && (version == 1 || version == 2) && objects == 1:
+	case app == 0x53464c31 && ((version == 1 || version == 2) && objects == 1 || version == 3 && (objects == 3 || objects == 4)):
 		var schema string
 		if tx.QueryRow("SELECT sql FROM sqlite_schema WHERE type='table' AND name='workspaces'").Scan(&schema) != nil ||
-			(version == 1 && schema != ledgerSchemaV1) || (version == 2 && schema != ledgerSchema) {
+			(version == 1 && schema != ledgerSchemaV1) || (version >= 2 && schema != ledgerSchema) {
 			return ErrLedgerUnavailable
 		}
 		if version == 1 {
@@ -101,7 +116,7 @@ func (l *Ledger) initialize() error {
 			for _, statement := range []string{
 				"ALTER TABLE workspaces RENAME TO workspaces_v1", ledgerSchema,
 				"INSERT INTO workspaces SELECT digest,expires,version,snapshot,checksum FROM workspaces_v1",
-				"DROP TABLE workspaces_v1", "PRAGMA user_version=2",
+				"DROP TABLE workspaces_v1",
 			} {
 				if _, err := tx.Exec(statement); err != nil {
 					return err
@@ -111,10 +126,45 @@ func (l *Ledger) initialize() error {
 	default:
 		return ErrLedgerUnavailable
 	}
-	if _, err := tx.Exec("DELETE FROM workspaces WHERE expires<=?", l.now().UnixMilli()); err != nil {
+	if version < 3 {
+		for _, stmt := range []string{sqliteJournalSchema, sqliteConfirmSchema, "PRAGMA user_version=3"} {
+			if _, err := tx.Exec(stmt); err != nil {
+				return err
+			}
+		}
+	} else {
+		for name, want := range map[string]string{"business_journal_v1": sqliteJournalSchema, "business_confirmations_v1": sqliteConfirmSchema} {
+			var schema string
+			if tx.QueryRow("SELECT sql FROM sqlite_schema WHERE type='table' AND name=?", name).Scan(&schema) != nil || schema != want {
+				return ErrLedgerUnavailable
+			}
+		}
+	}
+	if objects < 4 {
+		if _, err := tx.Exec(confirmationIndex); err != nil {
+			return err
+		}
+	} else {
+		var schema string
+		if tx.QueryRow("SELECT sql FROM sqlite_schema WHERE type='index' AND name='business_pending_v1'").Scan(&schema) != nil || schema != confirmationIndex {
+			return ErrLedgerUnavailable
+		}
+	}
+	if _, err := tx.Exec("DELETE FROM business_confirmations_v1 WHERE created_ns<=?", l.now().Add(-time.Hour).UnixNano()); err != nil {
+		return err
+	}
+	if err := pruneSQLite(tx, l.now().UnixMilli()); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+func pruneSQLite(tx *sql.Tx, now int64) error {
+	if _, err := tx.Exec("DELETE FROM business_journal_v1 WHERE digest IN (SELECT digest FROM workspaces WHERE expires<=?)", now); err != nil {
+		return err
+	}
+	_, err := tx.Exec("DELETE FROM workspaces WHERE expires<=?", now)
+	return err
 }
 
 func (l *Ledger) checkCapacity() error {
@@ -151,7 +201,7 @@ func (l *Ledger) insert(key [32]byte) error {
 	}
 	defer tx.Rollback()
 	now := l.now()
-	if _, err := tx.Exec("DELETE FROM workspaces WHERE expires<=?", now.UnixMilli()); err != nil {
+	if err := pruneSQLite(tx, now.UnixMilli()); err != nil {
 		return ErrLedgerUnavailable
 	}
 	res, err := tx.Exec(`INSERT INTO workspaces(digest,expires,version,snapshot,checksum)
@@ -174,6 +224,10 @@ func (l *Ledger) insert(key [32]byte) error {
 }
 
 func (l *Ledger) load(code string) (*session, int64, error) {
+	return l.loadWorkspace(code, false)
+}
+
+func (l *Ledger) loadWorkspace(code string, cached bool) (*session, int64, error) {
 	if !ValidLedgerCode(code) {
 		return nil, 0, ErrLedgerInvalid
 	}
@@ -190,31 +244,40 @@ func (l *Ledger) load(code string) (*session, int64, error) {
 		err = l.db.QueryRow("SELECT version,expires,snapshot,checksum FROM workspaces WHERE digest=?", key[:]).Scan(&version, &expires, &data, &checksum)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
+		l.cache.invalidate(key)
 		return nil, 0, ErrLedgerInvalid
 	}
 	if err != nil {
 		return nil, 0, ErrLedgerUnavailable
 	}
 	if !l.postgres && expires <= l.now().UnixMilli() {
+		l.cache.invalidate(key)
 		return nil, 0, ErrLedgerInvalid
 	}
 	sum := sha256.Sum256(data)
 	if !bytes.Equal(sum[:], checksum) {
+		l.cache.invalidate(key)
 		return nil, 0, ErrLedgerUnavailable
 	}
 	s, err := decodeLedger(data)
-	return s, version, err
+	if err != nil || s.journal.Bytes > maxLedgerSnapshot-len(data) {
+		l.cache.invalidate(key)
+		return nil, 0, ErrLedgerUnavailable
+	}
+	if s.journal != (journalHead{}) {
+		if err := l.restoreJournal(key, version, sum, s, cached); err != nil {
+			l.cache.invalidate(key)
+			return nil, 0, err
+		}
+	}
+	return s, version, nil
 }
 
 func (l *Ledger) save(key [32]byte, version int64, s *session) error {
-	data, err := encodeLedger(s)
-	if err != nil {
-		return ErrLedgerUnavailable
-	}
-	sum := sha256.Sum256(data)
-	if l.postgres {
-		return l.savePostgres(key, version, data, sum)
-	}
+	return l.saveWorkspace(key, version, s, nil, false)
+}
+
+func (l *Ledger) saveSQLite(key [32]byte, version int64, write journalWrite) error {
 	// Take the write lock before sampling expiry, after external delivery.
 	tx, err := l.db.Begin()
 	if err != nil {
@@ -222,7 +285,7 @@ func (l *Ledger) save(key [32]byte, version int64, s *session) error {
 	}
 	defer tx.Rollback()
 	res, err := tx.Exec(`UPDATE workspaces SET version=version+1, snapshot=?, checksum=?
-		WHERE digest=? AND version=? AND expires>?`, data, sum[:], key[:], version, l.now().UnixMilli())
+		WHERE digest=? AND version=? AND expires>?`, write.data, write.sum[:], key[:], version, l.now().UnixMilli())
 	if err != nil {
 		return ErrLedgerUnavailable
 	}
@@ -232,6 +295,9 @@ func (l *Ledger) save(key [32]byte, version int64, s *session) error {
 	}
 	if n == 0 {
 		return ErrLedgerConflict
+	}
+	if err := l.appendJournal(context.Background(), tx, key, write); err != nil {
+		return err
 	}
 	if tx.Commit() != nil {
 		return ErrLedgerUnavailable

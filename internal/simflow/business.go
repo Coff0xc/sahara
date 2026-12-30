@@ -63,7 +63,14 @@ func (l *Ledger) ApplyBusinessChecked(code string, scene bizsim.Scene, cmd bizsi
 // No DB locks span evidence delivery. A failed CAS never retries the callback.
 // Reads persist only a newly observed clock watermark, never generated rows.
 func (l *Ledger) ApplyBusinessAtChecked(code string, scene bizsim.Scene, now time.Time, cmd bizsim.Command, check func(bizsim.Result) error) (bizsim.Result, error) {
-	s, version, err := l.load(code)
+	return l.ApplyBusinessAtConfirmed(code, scene, now, cmd, check, nil)
+}
+
+// ApplyBusinessAtConfirmed binds an admitted event to the exact successful
+// ledger commit. A supplied confirmation callback must return a reference
+// for new mutations. Neither callback runs in a DB transaction or on a retry.
+func (l *Ledger) ApplyBusinessAtConfirmed(code string, scene bizsim.Scene, now time.Time, cmd bizsim.Command, check func(bizsim.Result) error, confirmation func() *BusinessConfirmation) (bizsim.Result, error) {
+	s, version, err := l.loadWorkspace(code, true)
 	if err != nil {
 		return bizsim.Result{}, err
 	}
@@ -78,19 +85,28 @@ func (l *Ledger) ApplyBusinessAtChecked(code string, scene bizsim.Scene, now tim
 	if len(before.Receipts) == len(s.business.Receipts) && slices.Equal(before.Clocks, s.business.Clocks) {
 		return r, nil
 	}
+	var pending *BusinessConfirmation
+	if confirmation != nil && r.Status == 200 && r.Record != nil && !r.Replayed {
+		ref := confirmation()
+		if ref == nil {
+			return bizsim.Result{}, ErrLedgerUnavailable
+		}
+		frozen := *ref
+		pending = &frozen
+	}
 	// Only a successful update of an existing document can be rebased.
 	// Re-evaluate from the latest full journal, including cross-resource
 	// derivations and quotas. Never merge individual maps or reuse an ID.
 	for attempt := 0; ; attempt++ {
-		err = l.save(l.key(code), version, s)
+		err = l.saveWorkspace(l.key(code), version, s, pending, true)
 		if err == nil {
 			return r, nil
 		}
-		if !errors.Is(err, ErrLedgerConflict) || attempt >= 2 || r.Status != 200 ||
+		if !errors.Is(err, ErrLedgerConflict) || attempt >= 5 || r.Status != 200 ||
 			r.Record == nil || r.Replayed || cmd.Action == "create" {
 			return bizsim.Result{}, err
 		}
-		s, version, err = l.load(code)
+		s, version, err = l.loadWorkspace(code, true)
 		if errors.Is(err, ErrLedgerInvalid) {
 			return bizsim.Result{}, ErrLedgerConflict
 		}

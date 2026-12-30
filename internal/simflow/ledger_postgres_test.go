@@ -139,6 +139,8 @@ func TestLedgerPostgresIsolated(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, stmt := range []string{
+		"DROP TABLE business_confirmations_v1",
+		"DROP TABLE business_journal_v1",
 		`ALTER TABLE workspaces_v1 DROP CONSTRAINT workspaces_v1_snapshot_check,
 		 ADD CHECK (octet_length(snapshot)<=262144)`,
 		"COMMENT ON TABLE workspaces_v1 IS 'sahara.simflow.v1'",
@@ -195,6 +197,7 @@ func TestLedgerPostgresIsolated(t *testing.T) {
 		t.Fatal("unredacted workspace or invalid snapshot")
 	}
 	testIndependentDocuments(t, a, b, code)
+	testLedgerConfirmation(t, b, code, open)
 
 	// Fill all but one slot. Both previews must succeed before the race.
 	if _, err := a.db.Exec(`INSERT INTO workspaces_v1 SELECT sha256(int4send(i)),expires,version,snapshot,checksum
