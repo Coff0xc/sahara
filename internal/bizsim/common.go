@@ -66,7 +66,7 @@ var aliases = make(map[string]string)
 
 // Register and RegisterSeed are for package init functions only.
 func Register(resource string, fn Reducer) {
-	if resource == "" || fn == nil || Registered(resource) || aliases[resource] != "" {
+	if resource == "" || fn == nil || reducers[resource] != nil || aliases[resource] != "" {
 		panic("bizsim: invalid or duplicate reducer")
 	}
 	reducers[resource] = fn
@@ -100,8 +100,12 @@ func Canonical(resource string) string {
 	return resource
 }
 
-func Registered(resource string) bool { return reducers[Canonical(resource)] != nil }
+func Registered(resource string) bool {
+	loadRecipes()
+	return reducers[Canonical(resource)] != nil
+}
 func Resources() []string {
+	loadRecipes()
 	names := slices.AppendSeq(slices.Collect(maps.Keys(reducers)), maps.Keys(aliases))
 	slices.Sort(names)
 	return names

@@ -13,10 +13,12 @@ import (
 	"unicode/utf8"
 )
 
-// Leave space for all legacy order receipts, history and reservations in
-// the same 256 KiB workspace. Each successful receipt is also one event and
-// its record supersedes any earlier version. No unbounded secondary index.
+// Both the retained workspace and the slice returned by any one workflow
+// are bounded. A successful receipt is also an event and its record
+// supersedes any earlier version.
 const (
+	maxWorkspaceReceipts  = 4096
+	maxWorkspaceRecords   = 1024
 	maxBusinessReceipts   = 96
 	maxBusinessRecords    = 32
 	maxBusinessSeeds      = 16
@@ -31,13 +33,21 @@ var (
 )
 
 type businessReceipt struct {
-	Key    string  `json:"k"`
-	Digest string  `json:"d"`
-	Action string  `json:"a,omitempty"`
-	Status int     `json:"s"`
-	Code   string  `json:"c"`
-	Tick   int64   `json:"t"`
-	Record *Record `json:"r,omitempty"`
+	Key              string  `json:"k"`
+	Digest           string  `json:"d"`
+	Action           string  `json:"a,omitempty"`
+	Status           int     `json:"s"`
+	Code             string  `json:"c"`
+	Tick             int64   `json:"t"`
+	Record           *Record `json:"r,omitempty"`
+	RejectedResource string  `json:"f,omitempty"`
+}
+
+func (r businessReceipt) resource() string {
+	if r.Record != nil {
+		return r.Record.Resource
+	}
+	return r.RejectedResource
 }
 
 type businessClock struct {
@@ -107,7 +117,8 @@ func (r Record) valid() bool {
 // Valid checks the bounded journal on restore. A workspace must never reuse
 // a key or accept a discontinuous version chain after a restart.
 func (w Workspace) Valid() bool {
-	if len(w.Receipts) > maxBusinessReceipts || len(w.Clocks) > maxBusinessClocks {
+	loadRecipes()
+	if len(w.Receipts) > maxWorkspaceReceipts || len(w.Clocks) > maxBusinessClocks {
 		return false
 	}
 	clocks := make(map[int]bool)
@@ -119,7 +130,15 @@ func (w Workspace) Valid() bool {
 	}
 	keys := make(map[string]bool)
 	versions := make(map[[2]string]int)
+	receipts, counts := make(map[string]int), make(map[string]int)
 	for _, receipt := range w.Receipts {
+		// Older rejected commands did not store a resource. Their identities
+		// still count toward the global replay budget.
+		resource := receipt.resource()
+		receipts[resource]++
+		if receipts[resource] > maxBusinessReceipts || (resource != "" && reducers[resource] == nil) {
+			return false
+		}
 		for _, encoded := range []string{receipt.Key, receipt.Digest} {
 			raw, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
 			if err != nil || len(raw) != sha256.Size || len(encoded) != 43 {
@@ -137,13 +156,19 @@ func (w Workspace) Valid() bool {
 			}
 			continue
 		}
-		if receipt.Status != 200 || receipt.Code != "ok" || receipt.Tick != r.Tick ||
+		if receipt.RejectedResource != "" || receipt.Status != 200 || receipt.Code != "ok" || receipt.Tick != r.Tick ||
 			!businessAction.MatchString(receipt.Action) || receipt.Action == "list" || receipt.Action == "history" ||
 			reducers[r.Resource] == nil || !r.valid() {
 			return false
 		}
 		key := [2]string{r.Resource, r.ID}
 		previous := versions[key]
+		if previous == 0 {
+			counts[resource]++
+			if counts[resource] > maxBusinessRecords {
+				return false
+			}
+		}
 		if receipt.Action == "create" {
 			if previous != 0 || r.ID != businessID(len(versions)+1) || r.Revision != 1 {
 				return false
@@ -157,7 +182,7 @@ func (w Workspace) Valid() bool {
 		}
 		versions[key] = r.Revision
 	}
-	return len(versions) <= maxBusinessRecords
+	return len(versions) <= maxWorkspaceRecords
 }
 
 func businessID(n int) string { return fmt.Sprintf("BIZ-%04d", n) }
@@ -196,7 +221,8 @@ func (w Workspace) records(ctx *Context) (int, bool) {
 			ctx.Records = append(ctx.Records, r)
 		}
 	}
-	if seed := seeders[ctx.Resource]; seed != nil && ctx.Scene.Version > 0 {
+	_, hasProfile := profiles[ctx.Resource]
+	if seed := seeders[ctx.Resource]; seed != nil && (ctx.Scene.Version > 0 || hasProfile) {
 		rows := seed(*ctx)
 		if len(rows) > maxBusinessSeeds {
 			return 0, false
@@ -210,6 +236,19 @@ func (w Workspace) records(ctx *Context) (int, bool) {
 				r.Revision = 1
 			}
 			if !r.valid() {
+				return 0, false
+			}
+			index[r.ID] = len(ctx.Records)
+			ctx.Records = append(ctx.Records, r.clone())
+		}
+	}
+	if hasProfile && deriveRecords != nil && len(w.Receipts) != 0 && (len(deriveTargets) == 0 || deriveTargets[ctx.Resource]) {
+		rows, ok := w.linkedRecords(*ctx)
+		if !ok {
+			return 0, false
+		}
+		for _, r := range rows {
+			if _, exists := index[r.ID]; exists {
 				return 0, false
 			}
 			index[r.ID] = len(ctx.Records)
@@ -271,7 +310,7 @@ func (w Workspace) history(resource string) []Event {
 }
 
 func (w *Workspace) Apply(scene Scene, now time.Time, cmd Command) Result {
-	result := Result{Simulated: true, ReceiptsRemaining: maxBusinessReceipts - len(w.Receipts), Status: 200, Code: "ok"}
+	result := Result{Simulated: true, Status: 200, Code: "ok"}
 	fail := func(status int, code string) Result {
 		result.Status, result.Code = status, code
 		return result
@@ -289,6 +328,13 @@ func (w *Workspace) Apply(scene Scene, now time.Time, cmd Command) Result {
 	tick, clocks := w.clock(scene.Version, scene.Tick(now))
 	result.Tick = tick
 	var receipt businessReceipt
+	localReceipts := 0
+	for _, old := range w.Receipts {
+		if old.resource() == cmd.Resource {
+			localReceipts++
+		}
+	}
+	result.ReceiptsRemaining = min(maxBusinessReceipts-localReceipts, maxWorkspaceReceipts-len(w.Receipts))
 	if cmd.RequestID != "" {
 		receipt.Key = businessDigest([]byte(cmd.RequestID))
 		data, _ := json.Marshal(cmd)
@@ -301,7 +347,13 @@ func (w *Workspace) Apply(scene Scene, now time.Time, cmd Command) Result {
 				return fail(409, "request_conflict")
 			}
 			result.Status, result.Code, result.Tick = old.Status, old.Code, old.Tick
-			result.Replayed, result.ReceiptsRemaining, result.Record = true, maxBusinessReceipts-i-1, old.Record
+			remaining := maxBusinessReceipts
+			for _, prior := range w.Receipts[:i+1] {
+				if prior.resource() == cmd.Resource || old.resource() == "" {
+					remaining--
+				}
+			}
+			result.Replayed, result.ReceiptsRemaining, result.Record = true, max(0, min(remaining, maxWorkspaceReceipts-i-1)), old.Record
 			return result.Clone()
 		}
 		if result.ReceiptsRemaining == 0 {
@@ -325,6 +377,9 @@ func (w *Workspace) Apply(scene Scene, now time.Time, cmd Command) Result {
 	}
 	remember := func(status int, code string) Result {
 		receipt.Status, receipt.Code, receipt.Tick = status, code, tick
+		if receipt.Record == nil {
+			receipt.RejectedResource = cmd.Resource
+		}
 		w.Receipts = append(slices.Clip(w.Receipts), receipt)
 		w.Clocks = clocks
 		result.ReceiptsRemaining--
@@ -348,9 +403,13 @@ func (w *Workspace) Apply(scene Scene, now time.Time, cmd Command) Result {
 		}
 		id, current = row.ID, &row
 	}
-	if count >= maxBusinessRecords && !slices.ContainsFunc(w.Receipts, func(entry businessReceipt) bool {
-		return entry.Record != nil && entry.Record.Resource == cmd.Resource && entry.Record.ID == id
-	}) {
+	local := make(map[string]bool)
+	for _, entry := range w.Receipts {
+		if r := entry.Record; r != nil && r.Resource == cmd.Resource {
+			local[r.ID] = true
+		}
+	}
+	if !local[id] && (count >= maxWorkspaceRecords || len(local) >= maxBusinessRecords) {
 		return fail(429, "record_limit")
 	}
 	cmd.Fields = maps.Clone(cmd.Fields)
