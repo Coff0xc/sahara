@@ -207,12 +207,17 @@ class Pair:
         reverse_ms = round((time.monotonic() - started) * 1000)
         require(self.stopped(a) and self.stopped(b), "obsolete process found")
         self.stop(back)
+        history = dict(self.history["Report"])
+        claim = self.history["Claim"]
+        claim_table = self.history["Manifest"]["tables"]["review_readonly_claims"]
+        history["claim_history"] = dict(rows=claim_table["rows"], sha256=claim_table["sha256"],
+                                        generation=claim["Generation"], active=claim["Active"] == 1)
         return dict(round=index, primary_fault="immediate", replica_restart=True, control_exit=43,
                     gap="WAL receiver stopped; stale cut excluded", source_stopped=True,
                     rebuild="fresh physical standby; WAL delta replayed", takeover_ms=elapsed, return_ms=reverse_ms,
                     takeover_witness=witness, return_witness=return_witness,
                     replayed_lsn=[initial, replica, applied, returned_lsn],
-                    history=self.history["Report"], cuts=[seed, outage, restored, taken, frozen, returned], passed=True)
+                    history=history, cuts=[seed, outage, restored, taken, frozen, returned], passed=True)
 
     def close(self, passed, diagnostics_dir=None):
         require(os.path.samestat(self.identity, local_directory(self.root).stat()), "lab directory changed")

@@ -208,6 +208,14 @@ func (s *Store) regionalActivityFence(ctx context.Context, tx *sql.Tx) (*Regiona
 	if err := tx.QueryRowContext(ctx, `SELECT hash FROM audit WHERE id=?`, activationID-1).Scan(&sourceHead); err != nil || sourceHead != f.Activation.Migration.SourceHead {
 		return nil, ErrRegionalActivity
 	}
+	binding := f.Activation.Checkpoint.Scope.Binding
+	if err := requireEnterpriseHome(ctx, tx, binding, false); err != nil {
+		return nil, ErrRegionalActivity
+	}
+	scope, err := enterpriseEventScopeTx(ctx, tx, binding)
+	if err != nil || scope != f.Activation.Checkpoint.Scope {
+		return nil, ErrRegionalActivity
+	}
 	var invalid bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audit WHERE id>? AND action IN ('enterprise_activity_authorized','enterprise_activity_accepted','enterprise_activity_quarantined')) OR
  EXISTS(SELECT 1 FROM audit a WHERE (a.action='enterprise_activity_accepted' OR (a.action='regional_activity_reserved' AND json_extract(a.detail,'$.kind')='accepted')) AND

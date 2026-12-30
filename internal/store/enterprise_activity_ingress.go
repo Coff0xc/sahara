@@ -296,6 +296,12 @@ func (s *Store) hasEnterpriseActivityTx(ctx context.Context, tx *sql.Tx, id stri
 	if err := s.verifyActivityAudit(ctx, tx); err != nil {
 		return false, err
 	}
+	return activityIDOwnedTx(ctx, tx, id)
+}
+
+// Callers holding a verified local activity audit snapshot can reuse the
+// same ID ownership predicate without walking the audit chain again.
+func activityIDOwnedTx(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
 	var found bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audit WHERE json_extract(detail,'$.event_id')=? AND
  (action='enterprise_activity_accepted' OR (action='regional_activity_reserved' AND json_extract(detail,'$.kind')='accepted')))`, id).Scan(&found)

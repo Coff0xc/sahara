@@ -215,7 +215,7 @@ func (s *Store) RegionalActivityOwner(ctx context.Context, b enterprise.Binding,
 			return ErrRegionalActivity
 		}
 		checkpoint = f.Confirmed
-		owned, err = s.hasEnterpriseActivityTx(ctx, tx, id)
+		owned, err = activityIDOwnedTx(ctx, tx, id)
 		if err != nil {
 			return err
 		}

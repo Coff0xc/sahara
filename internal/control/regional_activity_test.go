@@ -105,7 +105,6 @@ func testRegionalActivityControl(t *testing.T, backend regional.Backend, pg, old
 	manager := organizationLogin(t, f, idp)
 	home := configureNodeLabelDirectory(t, f, idp, manager, "regional-activity/east/store/resident-east")
 	analystKey := provisionTestOperator(t, f, operator.Analyst)
-	analyst := loginTestOperator(t, f, analystKey)
 	f.config.EnterprisePolicyFile = filepath.Join(f.config.StateDir, "regional-activity-policy.json")
 	f.server.Config.EnterprisePolicyFile = f.config.EnterprisePolicyFile
 	policy := enterprise.SitePolicy{Format: enterprise.PolicyFormat, Binding: home, Revision: 1, From: time.Now().Add(-time.Minute), Until: time.Now().Add(time.Hour), Grants: []enterprise.SiteGrant{
@@ -264,7 +263,7 @@ func testRegionalActivityControl(t *testing.T, backend regional.Backend, pg, old
 	}
 	open()
 	manager = organizationLogin(t, f, idp)
-	analyst = loginTestOperator(t, f, analystKey)
+	analyst := loginTestOperator(t, f, analystKey)
 	oldReplay := readReceipt(request("POST", inputPath, f.node, old), 200, "replayed")
 	if !reflect.DeepEqual(oldReceipt.Event, oldReplay.Event) {
 		t.Fatal("migration changed historical event receipt")
@@ -360,7 +359,6 @@ func testRegionalActivityControl(t *testing.T, backend regional.Backend, pg, old
 		t.Fatal(err)
 	}
 	open()
-	analyst = loginTestOperator(t, f, analystKey)
 	continued := readReceipt(request("POST", inputPath, f.node, failedAck), 200, "replayed")
 	if !reflect.DeepEqual(continued.Event, pending.Pending.Change.Accepted.Receipt.Event) {
 		t.Fatal("restart changed actual durable receipt")
@@ -423,5 +421,21 @@ func testRegionalActivityControl(t *testing.T, backend regional.Backend, pg, old
 	}
 	requireActivityStatus(t, request("POST", inputPath, f.node, beforeRegion), 401)
 	requireActivityStatus(t, request("POST", inputPath, rotated["sensor_token"].(string), beforeRegion), 403)
+	// Model a partial restore of only the first inventory fingerprint in this
+	// disposable control database. The unchanged signed audit and region alone
+	// cannot establish that its restored site lineage still matches.
+	if result, err := f.server.Store.DB.ExecContext(ctx, `UPDATE enterprise_inventory SET digest=? WHERE revision=1`, strings.Repeat("b", 64)); err != nil {
+		t.Fatal(err)
+	} else if changed, err := result.RowsAffected(); err != nil || changed != 1 {
+		t.Fatal("partial local restore fixture", changed, err)
+	}
+	server.Close()
+	if err := f.server.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if unexpectedlyReady, err := New(ctx, f.config); err == nil {
+		unexpectedlyReady.Close()
+		t.Fatal("normal startup accepted a partially restored local lineage")
+	}
 	t.Logf("actual %s regional authority migrated five old changes, shared event-ID race %d/%d, pre-region and post-region local failure recovery, exact receipts and independent prefix %d, old and absent authority refused", backend, x.status, y.status, final.Confirmed.Sequence)
 }

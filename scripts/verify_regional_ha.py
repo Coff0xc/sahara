@@ -54,13 +54,15 @@ def digest(value):
     return type(value) is str and HEX.fullmatch(value) and value != "0" * 64
 
 
-def verify(rounds, *, require_receipt_head=False):
+def verify(rounds, *, require_receipt_head=False, require_claim_history=False):
     check(type(rounds) is list and len(rounds) == 3, "missing round")
     witnesses, archives, edit_heads = set(), set(), set()
+    claims = set()
     # Deterministic input creates identical event chains. Random edit IDs
     # and history fixtures produce independent control chains and archives.
     reference = {}
     receipt_profile = None
+    claim_profile = None
     for number, item in enumerate(rounds, 1):
         fields(item, ROUND_KEYS)
         numbers(item, ("round", "control_exit", "return_ms", "takeover_ms"))
@@ -99,16 +101,27 @@ def verify(rounds, *, require_receipt_head=False):
             "WAL position not advancing",
         )
         history = item["history"]
-        fields(history, {"manifest_sha256", "rechecked", "tables", "rows", "replies"})
+        if claim_profile is None:
+            claim_profile = type(history) is dict and "claim_history" in history
+            check(claim_profile or not require_claim_history, "missing current claim history")
+        fields(history, {"manifest_sha256", "rechecked", "tables", "rows", "replies"} | ({"claim_history"} if claim_profile else set()))
         numbers(history, ("tables", "rows", "replies"))
         sha = history["manifest_sha256"]
+        expected_history = (87, 92, 2) if claim_profile else (86, 87, 2)
         check(
             digest(sha)
             and sha not in archives
             and history["rechecked"] is True
-            and (history["tables"], history["rows"], history["replies"]) == (86, 87, 2),
+            and (history["tables"], history["rows"], history["replies"]) == expected_history,
             "invalid history",
         )
+        if claim_profile:
+            claim = history["claim_history"]
+            fields(claim, {"rows", "sha256", "generation", "active"})
+            numbers(claim, ("rows", "generation"))
+            check(claim["rows"] == 1 and claim["generation"] == 1 and claim["active"] is True and digest(claim["sha256"]) and claim["sha256"] not in claims,
+                  "invalid review claim history")
+            claims.add(claim["sha256"])
         archives.add(sha)
         cuts = item["cuts"]
         check(type(cuts) is list and len(cuts) == 6, "missing cut")
@@ -211,7 +224,7 @@ def read(path):
     return read_report(path)[0]
 
 
-def verify_report(path, expected_sha256=None, *, require_receipt_head=False):
+def verify_report(path, expected_sha256=None, *, require_receipt_head=False, require_claim_history=False):
     """Bind all bytes, including random edit heads, WAL positions and timing.
 
     The expected value belongs to a separately retained lab record. A locally
@@ -219,7 +232,7 @@ def verify_report(path, expected_sha256=None, *, require_receipt_head=False):
     """
     rounds, actual = read_report(path, expected_sha256)
     return dict(
-        verify(rounds, require_receipt_head=require_receipt_head),
+        verify(rounds, require_receipt_head=require_receipt_head, require_claim_history=require_claim_history),
         report_sha256=actual,
         digest_checked=expected_sha256 is not None,
     )
@@ -234,10 +247,12 @@ def main(argv=None):
         action="store_true",
         help="reject historical logs without per-checkpoint receipt digests",
     )
+    parser.add_argument("--require-claim-history", action="store_true",
+                        help="require the current independently verified persistent review claim history")
     args = parser.parse_args(argv)
     try:
         result = verify_report(
-            args.report, args.sha256, require_receipt_head=args.require_receipt_head
+            args.report, args.sha256, require_receipt_head=args.require_receipt_head, require_claim_history=args.require_claim_history
         )
     except (ValueError, TypeError, OSError, KeyError, AttributeError, RecursionError, IndexError):
         print("invalid or incomplete synthetic rehearsal", file=sys.stderr)

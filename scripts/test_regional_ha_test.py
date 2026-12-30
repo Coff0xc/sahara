@@ -67,6 +67,32 @@ class EvidenceTest(unittest.TestCase):
             ):
                 verify(records)
 
+    def test_current_claim_history_contract(self):
+        # Format tests only; the actual current profile is produced by the
+        # isolated PostgreSQL rehearsal with a real signed claim.
+        original = read(ARCHIVE)
+        with self.assertRaisesRegex(ValueError, "missing current claim history"):
+            verify(original, require_claim_history=True)
+        for row in original:
+            proof = hashlib.sha256(f"test-claim-{row['round']}".encode()).hexdigest()
+            row["history"].update(tables=87, rows=92,
+                                  claim_history=dict(rows=1, sha256=proof, generation=1, active=True))
+        self.assertEqual(verify(original, require_claim_history=True)["witnesses"], 6)
+        for mutation in (
+            lambda r: r[1]["history"].pop("claim_history"),
+            lambda r: r[0]["history"].update(tables=86),
+            lambda r: r[0]["history"].update(rows=87),
+            lambda r: r[0]["history"]["claim_history"].update(rows=0),
+            lambda r: r[0]["history"]["claim_history"].update(generation=2),
+            lambda r: r[0]["history"]["claim_history"].update(active=False),
+            lambda r: r[0]["history"]["claim_history"].update(sha256="0" * 64),
+            lambda r: r[1]["history"]["claim_history"].update(sha256=r[0]["history"]["claim_history"]["sha256"]),
+        ):
+            records = json.loads(json.dumps(original))
+            mutation(records)
+            with self.assertRaises(ValueError):
+                verify(records, require_claim_history=True)
+
     def test_old_and_new_receipt_profiles(self):
         # Model the shape of a new report without claiming a physical rehearsal.
         records = read(ARCHIVE)

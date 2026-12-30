@@ -82,6 +82,32 @@ class RegionalEvidence(unittest.TestCase):
             with self.assertRaises(KeyError):
                 chain.audit(folder, "c" * 64, "other")
 
+    def test_current_history_requires_nonempty_claim_and_cli_contract(self):
+        # Parser-only fixtures, never physical or live PostgreSQL evidence.
+        lines = ["Loopback SCRAM login and SELECT 1 passed.", "=== RUN   TestRegionalHistory"]
+        for backend in ("SQLite", "PostgreSQL"):
+            lines.append("=== RUN   TestRegionalHistory/" + backend)
+            for tables, rows, audit, replies in ((60, 54, 0, 0), (86, 87, 2, 2), (87, 92, 4, 2)):
+                lines.append(f"history_test.go:217: v23 tables={tables} rows={rows} signed_audit={audit} replies={replies} first_ms=1.25")
+        lines += ["--- PASS: TestRegionalHistory (1.00s)", "--- PASS: TestRegionalHistory/SQLite (0.50s)",
+                  "--- PASS: TestRegionalHistory/PostgreSQL (0.50s)", "PASS",
+                  "ok github.com/Coff0xc/sahara/internal/regional 1.000s",
+                  "=== RUN   TestRegionalHistoryCLI", "=== RUN   TestRegionalHistoryCLI/SQLite",
+                  "=== RUN   TestRegionalHistoryCLI/PostgreSQL", "--- PASS: TestRegionalHistoryCLI (0.40s)",
+                  "--- PASS: TestRegionalHistoryCLI/SQLite (0.20s)", "--- PASS: TestRegionalHistoryCLI/PostgreSQL (0.20s)",
+                  "PASS", "ok github.com/Coff0xc/sahara/internal/app 0.400s",
+                  "Stopped the local cluster and removed its private directory."]
+        raw = ("\n".join(lines) + "\n").encode()
+        chain.check_dual("history", "TestRegionalHistory", raw, chain.CLAIM_HISTORY)
+        for invalid in (
+            raw.replace(b"tables=87 rows=92", b"tables=86 rows=87"),
+            raw.replace(b"signed_audit=4", b"signed_audit=2"),
+            raw.replace(b"--- PASS: TestRegionalHistoryCLI/PostgreSQL", b"--- SKIP: TestRegionalHistoryCLI/PostgreSQL"),
+            raw.replace(b"history_test.go:217: v23 tables=87 rows=92 signed_audit=4 replies=2 first_ms=1.25\n", b""),
+        ):
+            with self.assertRaises((ValueError, IndexError)):
+                chain.check_dual("history", "TestRegionalHistory", invalid, chain.CLAIM_HISTORY)
+
     def test_invalid_source_never_runs(self):
         with tempfile.TemporaryDirectory() as work, patch.object(chain.subprocess, "run") as spawn:
             folder = Path(work).resolve()

@@ -28,6 +28,7 @@ STEPS = (
 )
 PROFILE = "sahara-regional-lab-chain-v1"
 PARTITIONED = "sahara-regional-lab-chain-v2"
+CLAIM_HISTORY = "sahara-regional-lab-chain-v3"
 PROFILES = {
     PROFILE: STEPS,
     PARTITIONED: (
@@ -36,6 +37,7 @@ PROFILES = {
         STEPS[-1],
     ),
 }
+PROFILES[CLAIM_HISTORY] = PROFILES[PARTITIONED]
 RULES = {
     "partitions": (
         r"regions=3 sites=6 attempts_per_site=24 handles=2 trials=6 "
@@ -104,16 +106,20 @@ def check_envelope(lines):
     )
 
 
-def check_dual(key, case, data):
+def check_dual(key, case, data, profile=PROFILE):
     lines = data.decode("utf-8-sig").splitlines()
     check_envelope(lines)
     lines = [line.strip() for line in lines[1:-1]]
     require(lines.pop(0) == "=== RUN   " + case, "wrong contract")
     commits = []
     names = [case + "/" + engine for engine in ("SQLite", "PostgreSQL")]
+    patterns = RULES[key]
+    current_history = key == "history" and profile == CLAIM_HISTORY
+    if current_history:
+        patterns += (r"v23 tables=87 rows=92 signed_audit=4 replies=2 first_ms=[0-9]+\.[0-9]+",)
     for name in names:
         require(lines.pop(0) == "=== RUN   " + name, "missing backend")
-        for pattern in RULES[key]:
+        for pattern in patterns:
             match = re.fullmatch(r"[a-z_]+_test\.go:\d+: " + pattern, lines.pop(0))
             require(match is not None, "unexpected or missing result in " + name)
             if match.groups():
@@ -124,11 +130,20 @@ def check_dual(key, case, data):
             "not a complete pass for " + name,
         )
     require(
-        len(lines) == 2
-        and lines[0] == "PASS"
-        and re.fullmatch(r"ok\s+github.com/Coff0xc/sahara/internal/regional\s+\d+\.\d+s", lines[1]),
+        len(lines) >= 2
+        and lines.pop(0) == "PASS"
+        and re.fullmatch(r"ok\s+github.com/Coff0xc/sahara/internal/regional\s+\d+\.\d+s", lines.pop(0)),
         "unexpected test trailer",
     )
+    if current_history:
+        cli = "TestRegionalHistoryCLI"
+        cli_names = [cli, cli + "/SQLite", cli + "/PostgreSQL"]
+        for name in cli_names:
+            require(lines.pop(0) == "=== RUN   " + name, "missing actual history CLI contract")
+        for name in cli_names:
+            require(re.fullmatch(r"--- PASS: " + re.escape(name) + r" \(\d+\.\d+s\)", lines.pop(0)), "history CLI did not pass")
+        require(lines.pop(0) == "PASS" and re.fullmatch(r"ok\s+github.com/Coff0xc/sahara/internal/app\s+\d+\.\d+s", lines.pop(0)), "history CLI trailer")
+    require(not lines, "unexpected test trailer")
     if key == "contract":
         require(
             len(commits) == 2 and commits[0] == commits[1] and commits[0] != "0" * 64,
@@ -159,12 +174,12 @@ def audit(folder, source, profile=PROFILE):
         pin = sha(data)
         report["logs"][key] = pin
         if case:
-            head = check_dual(key, case, data)
+            head = check_dual(key, case, data, profile)
             if head:
                 report["contract_head"] = head
         else:
             check_envelope(data.decode("utf-8-sig").splitlines())
-            result = verify_report(path, pin, require_receipt_head=True)
+            result = verify_report(path, pin, require_receipt_head=True, require_claim_history=profile == CLAIM_HISTORY)
             require(result["rounds"] == 3 and result["within_120s"], "takeover scope")
             report["recovery"] = result
     return report
@@ -221,7 +236,8 @@ def run(stage, source, pg_bin, folder):
     # Select by the verified inventory, never by a user switch that could
     # downgrade a new run to the original six-step protocol.
     partition_case = root / "internal/regional/partitions_test.go"
-    profile = PARTITIONED if partition_case.is_file() else PROFILE
+    claim_case = root / "internal/store/review_claim.go"
+    profile = CLAIM_HISTORY if claim_case.is_file() else PARTITIONED if partition_case.is_file() else PROFILE
     for key, case, flags in PROFILES[profile]:
         launcher = "test_regional_postgres.py" if case else "test_regional_ha.py"
         cmd = [

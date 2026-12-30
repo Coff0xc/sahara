@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/enterprise"
@@ -121,6 +122,14 @@ func migrateRegionalActivity(ctx context.Context, state, configPath string, targ
 	if err != nil || cfg.RequireSecrets("control") != nil || len(cfg.AuditKey) < 32 || cfg.RecoveryReplica != "" || cfg.EnterprisePolicyFile == "" || apply && filepath.Clean(cfg.RegionalActivityConfig) != filepath.Clean(configPath) {
 		return report, store.ErrRegionalActivity
 	}
+	var targetFile retentionInput
+	if configPath != "" {
+		targetFile, err = readRetentionInput(ctx, configPath, 1<<20)
+		current, configErr := regional.LoadActivityConfig(configPath)
+		if err != nil || configErr != nil || !reflect.DeepEqual(target, current) || !targetFile.unchanged(ctx) {
+			return report, regional.ErrActivityAuthority
+		}
+	}
 	b, err := enterprise.ParseBinding(cfg.EnterpriseSite)
 	if err != nil || configPath != "" && b != target.Scope.Binding {
 		return report, store.ErrRegionalActivity
@@ -154,22 +163,26 @@ func migrateRegionalActivity(ctx context.Context, state, configPath string, targ
 	}
 	if fence != nil {
 		if configPath == "" {
-			target, err = regional.LoadActivityConfig(cfg.RegionalActivityConfig)
+			targetFile, err = readRetentionInput(ctx, cfg.RegionalActivityConfig, 1<<20)
 			if err != nil {
-				return report, err
+				return report, regional.ErrActivityAuthority
+			}
+			target, err = regional.LoadActivityConfig(cfg.RegionalActivityConfig)
+			if err != nil || !targetFile.unchanged(ctx) {
+				return report, regional.ErrActivityAuthority
 			}
 		}
 		if fence.Pending != nil || fence.Confirmed.ActivityAuthorityIdentity != target.ActivityIdentity || apply && expected != fence.Activation.Migration.SourceHead {
 			return report, store.ErrRegionalActivity
 		}
 		status, err := regional.VerifyConfiguredActivityAuthority(ctx, target, []byte(cfg.AuditKey), fence.Activation.Checkpoint, fence.Confirmed)
-		if err != nil || status.Checkpoint != fence.Confirmed || status.Migration == nil || *status.Migration != fence.Activation.Migration {
+		if err != nil || status.Checkpoint != fence.Confirmed || status.Migration == nil || *status.Migration != fence.Activation.Migration || !targetFile.unchanged(ctx) {
 			return report, regional.ErrActivityAuthority
 		}
 		return regionalActivityReport{Scope: target.Scope, Migration: *status.Migration, Grants: status.Grants, Accepted: status.Accepted, Conflicts: status.Conflicts, Activated: true, Checkpoint: &status.Checkpoint}, nil
 	}
 	source, err := center.RegionalActivitySource(ctx, b)
-	if err != nil || configPath != "" && source.Scope != target.Scope || apply && source.Migration.SourceHead != expected || !sourceFile.unchanged(ctx) || !profile.unchanged(ctx) || !standaloneQuiet(path) {
+	if err != nil || configPath != "" && (source.Scope != target.Scope || !targetFile.unchanged(ctx)) || apply && source.Migration.SourceHead != expected || !sourceFile.unchanged(ctx) || !profile.unchanged(ctx) || !standaloneQuiet(path) {
 		return report, store.ErrRegionalActivity
 	}
 	report.Scope, report.Migration = source.Scope, source.Migration
@@ -202,7 +215,7 @@ func migrateRegionalActivity(ctx context.Context, state, configPath string, targ
 	if err != nil || verified.Checkpoint != imported.Checkpoint || verified.Migration == nil || *verified.Migration != source.Migration || verified.Grants != report.Grants || verified.Accepted != report.Accepted || verified.Conflicts != report.Conflicts {
 		return report, regional.ErrActivityAuthority
 	}
-	if !sourceFile.unchanged(ctx) || !profile.unchanged(ctx) || !standaloneQuiet(path) {
+	if !sourceFile.unchanged(ctx) || !profile.unchanged(ctx) || !targetFile.unchanged(ctx) || !standaloneQuiet(path) {
 		return report, store.ErrRegionalActivity
 	}
 	writer, err := store.OpenWriter(ctx, path, cfg.AuditKey, "")
@@ -210,12 +223,15 @@ func migrateRegionalActivity(ctx context.Context, state, configPath string, targ
 		return report, err
 	}
 	defer writer.Close()
+	if !profile.unchanged(ctx) || !targetFile.unchanged(ctx) {
+		return report, regional.ErrActivityAuthority
+	}
 	activation := store.RegionalActivityActivation{Checkpoint: verified.Checkpoint, Migration: source.Migration}
 	if err := writer.ActivateRegionalActivity(ctx, b, activation); err != nil {
 		return report, err
 	}
 	confirmed, err := writer.RegionalActivityFence(ctx)
-	if err != nil || confirmed == nil || confirmed.Activation != activation || confirmed.Confirmed != verified.Checkpoint || confirmed.Pending != nil {
+	if err != nil || confirmed == nil || confirmed.Activation != activation || confirmed.Confirmed != verified.Checkpoint || confirmed.Pending != nil || !targetFile.unchanged(ctx) || !profile.unchanged(ctx) {
 		return report, store.ErrRegionalActivity
 	}
 	report.Activated, report.Checkpoint = true, &confirmed.Confirmed

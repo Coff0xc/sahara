@@ -25,6 +25,7 @@ func TestRegionalSwitch(t *testing.T) {
 		Manifest HistoryManifest
 		Probes   []Commit
 		Report   HistoryReport
+		Claim    *historicalReviewClaim
 	}
 	var req struct {
 		History historyWitness
@@ -55,13 +56,13 @@ func TestRegionalSwitch(t *testing.T) {
 	key := strings.Repeat("s", 48)
 	audit := &store.Store{AuditKey: []byte(key)}
 	if step == "seed" {
-		f := historySource(t, true, key)
+		f := historySource(t, true, true, key)
 		rep, err := ImportHistory(ctx, f.src, archive, Postgres, s, f.pin, audit, f.probes)
-		if err != nil || rep.Rechecked || rep.Tables != 86 || rep.Replies != 2 {
+		if err != nil || rep.Rechecked || rep.Tables != 87 || rep.Rows != 92 || rep.Replies != 2 || f.claim == nil || verifyHistoricalReviewClaim(ctx, archive, *f.claim) != nil {
 			t.Fatal("seed history", err)
 		}
 		rep.Rechecked = true
-		req.History = historyWitness{f.pin, f.probes, rep}
+		req.History = historyWitness{Manifest: f.pin, Probes: f.probes, Report: rep, Claim: f.claim}
 		payload, err := json.Marshal(req.History)
 		if err != nil {
 			t.Fatal(err)
@@ -76,7 +77,8 @@ func TestRegionalSwitch(t *testing.T) {
 	// Check the independently pinned archive before any action, including
 	// activation and the standby's promotion preflight.
 	rep, err := VerifyHistory(ctx, archive, Postgres, s, req.History.Manifest, audit, req.History.Probes)
-	if err != nil || rep != req.History.Report || rep.Tables != 86 || rep.Replies != 2 {
+	claimTable, hasClaim := req.History.Manifest.Tables["review_readonly_claims"]
+	if err != nil || rep != req.History.Report || rep.Tables != 87 || rep.Rows != 92 || rep.Replies != 2 || !hasClaim || claimTable.Rows != 1 || req.History.Claim == nil || verifyHistoricalReviewClaim(ctx, archive, *req.History.Claim) != nil {
 		t.Fatal("replicated history", err)
 	}
 

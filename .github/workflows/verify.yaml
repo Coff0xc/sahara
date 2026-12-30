@@ -78,7 +78,7 @@ jobs:
             if [[ "$status" -eq 0 ]]; then
               report_sha="$(sha256sum "$logs/contract.log" | cut -d ' ' -f 1)"
               python3 -B scripts/verify_regional_ha.py "$logs/contract.log" \
-                --sha256 "$report_sha" --require-receipt-head \
+                --sha256 "$report_sha" --require-receipt-head --require-claim-history \
                 2>&1 | tee "$logs/physical-verification.json" || status=$?
             fi
           else

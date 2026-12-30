@@ -156,6 +156,32 @@ func testRegionalActivityAuthorityCLI(t *testing.T, backend regional.Backend, pg
 	if json.Unmarshal(run(true, "verify", "--config", configPath, "--expect-head", initial.Checkpoint.Head), &unchanged) != nil || unchanged.Checkpoint != initial.Checkpoint {
 		t.Fatal("wrong source mutated target")
 	}
+	if backend == regional.SQLite {
+		// Both targets are legitimate initialized isolated databases, but the
+		// current private on-disk configuration names only the first. A crash
+		// or replacement between configuration observation and activation must
+		// not bind the source to a different identity.
+		alternate := target
+		alternate.ID = uuid.NewString()
+		alternate.SQLitePath = filepath.Join(targetRoot, "other-region.db")
+		a, err := regional.OpenConfiguredActivityAuthority(ctx, alternate, key, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		alternateInitial, err := a.Checkpoint(ctx)
+		if err != nil || a.Close() != nil {
+			t.Fatal(err)
+		}
+		if _, err := migrateRegionalActivity(ctx, root, configPath, alternate, source.Migration.SourceHead, true); err == nil {
+			t.Fatal("activation accepted a target different from the installed private configuration")
+		}
+		if !bytes.Equal(oldBytes, updateRead(t, path)) {
+			t.Fatal("configuration replacement modified source")
+		}
+		if actual, err := regional.VerifyConfiguredActivityAuthority(ctx, alternate, key, alternateInitial); err != nil || actual.Checkpoint != alternateInitial {
+			t.Fatal("configuration replacement changed unintended target", err)
+		}
+	}
 	var first, replay regionalActivityReport
 	if json.Unmarshal(run(true, append(migrateArgs, source.Migration.SourceHead)...), &first) != nil || !first.Activated || first.Checkpoint == nil || first.Checkpoint.Sequence != 3 || first.Migration != source.Migration {
 		t.Fatal("CLI activation failed", first)

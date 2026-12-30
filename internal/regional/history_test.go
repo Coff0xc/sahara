@@ -2,8 +2,10 @@ package regional
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +34,55 @@ type historyFixture struct {
 	probes []Commit
 	path   string
 	before [32]byte
+	claim  *historicalReviewClaim
+}
+
+type historicalReviewClaim struct {
+	Slot, Version         int64
+	Generation, Cursor    int64
+	ScopeSHA256, OwnerRef string
+	ExpiresMS, Active     int64
+}
+
+func readHistoricalReviewClaim(ctx context.Context, db *sql.DB) (historicalReviewClaim, error) {
+	var row historicalReviewClaim
+	err := db.QueryRowContext(ctx, `SELECT slot,version,generation,cursor,scope_sha256,owner_ref,expires_ms,active FROM review_readonly_claims WHERE slot=1`).Scan(
+		&row.Slot, &row.Version, &row.Generation, &row.Cursor, &row.ScopeSHA256, &row.OwnerRef, &row.ExpiresMS, &row.Active)
+	return row, err
+}
+
+// Verify the exact production claim and its signed acquisition carried by a
+// historical archive. PostgreSQL stores this local review metadata for
+// reconciliation only, without granting a new worker or executing a review.
+func verifyHistoricalReviewClaim(ctx context.Context, db *sql.DB, expected historicalReviewClaim) error {
+	row, err := readHistoricalReviewClaim(ctx, db)
+	if err != nil || row != expected || row.Slot != 1 || row.Version != 1 || row.Generation != 1 || row.Cursor != 0 || row.Active != 1 || row.ExpiresMS <= 0 || !validSHA(row.ScopeSHA256) || !validSHA(row.OwnerRef) {
+		return ErrIntegrity
+	}
+	var count int
+	if db.QueryRowContext(ctx, `SELECT COUNT(*) FROM review_readonly_claims`).Scan(&count) != nil || count != 1 {
+		return ErrIntegrity
+	}
+	var raw string
+	if db.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(MIN(detail),'') FROM audit WHERE action='review_claim_acquired'`).Scan(&count, &raw) != nil || count != 1 {
+		return ErrIntegrity
+	}
+	var signed struct {
+		Slot               int64  `json:"slot"`
+		Version            int64  `json:"version"`
+		Generation         int64  `json:"generation"`
+		PreviousGeneration int64  `json:"previous_generation"`
+		Cursor             int64  `json:"cursor"`
+		ScopeSHA256        string `json:"scope_sha256"`
+		OwnerRef           string `json:"owner_ref"`
+		ExpiresMS          int64  `json:"expires_ms"`
+		Cause              string `json:"cause"`
+	}
+	if json.Unmarshal([]byte(raw), &signed) != nil || signed.Slot != row.Slot || signed.Version != row.Version || signed.Generation != row.Generation || signed.PreviousGeneration != 0 ||
+		signed.Cursor != row.Cursor || signed.ScopeSHA256 != row.ScopeSHA256 || signed.OwnerRef != row.OwnerRef || signed.ExpiresMS != row.ExpiresMS || signed.Cause != "initial" {
+		return ErrIntegrity
+	}
+	return nil
 }
 
 func historyPython(t *testing.T, program string, args ...string) []byte {
@@ -70,7 +121,7 @@ func snapshotFileHash(t *testing.T, path string) [32]byte {
 	return sha256.Sum256(data)
 }
 
-func historySource(t *testing.T, full bool, key string) historyFixture {
+func historySource(t *testing.T, full, claimHistory bool, key string) historyFixture {
 	t.Helper()
 	ctx := t.Context()
 	dir := filepath.Join(t.TempDir(), "private")
@@ -85,12 +136,19 @@ func historySource(t *testing.T, full bool, key string) historyFixture {
 	defer db.Close()
 	if full {
 		ddl := historyPython(t, `import enterprise_snapshot_test as f
-import sys; sys.stdout.buffer.write(";\n".join(f.optional_ddl()).encode("utf-8"))`)
+import sys
+selected = [ddl for ddl in f.optional_ddl() if sys.argv[1] == "true" or "review_readonly_claims" not in ddl]
+sys.stdout.buffer.write(";\n".join(selected).encode("utf-8"))`, fmt.Sprint(claimHistory))
 		if _, err = db.DB.ExecContext(ctx, string(ddl)); err != nil {
 			t.Fatal("fixture optional layout", err)
 		}
 		if _, err = db.DB.ExecContext(ctx, `INSERT INTO nodes VALUES('node-01','synthetic','lab','seed',1,1,0,'')`); err != nil {
 			t.Fatal(err)
+		}
+		if claimHistory {
+			if err := db.SaveReviewRule(ctx, store.RuleChange{Slot: 1, Options: []byte(`{"enabled":true,"assist":false,"task":"check_event_gap","triggers":["visit"],"cooldown":0}`)}); err != nil {
+				t.Fatal("production read-only review rule", err)
+			}
 		}
 		production := engine.Engine{Store: db, NodeID: "node-01", Persona: persona.FromSeed(strings.Repeat("c", 64), 2222, 8080), MaxEvents: 32}
 		_, c := syntheticCommit()
@@ -151,6 +209,20 @@ import sys; sys.stdout.buffer.write(";\n".join(f.optional_ddl()).encode("utf-8")
 		if err != nil {
 			t.Fatal("history", err)
 		}
+		if claimHistory {
+			owner := uuid.NewString()
+			claim, won, err := db.ClaimReadOnlyReview(ctx, store.ReviewClaimRequest{Slot: 1, Version: 1, Owner: owner})
+			if err != nil || !won || claim.Generation != 1 {
+				t.Fatal("actual review claim acquisition", won, err)
+			}
+			row, err := readHistoricalReviewClaim(ctx, db.DB)
+			mac := hmac.New(sha256.New, []byte(key))
+			mac.Write([]byte("sahara/read-only-review-claim-owner/v1/" + owner))
+			if err != nil || row.ScopeSHA256 != claim.ScopeSHA256 || row.OwnerRef != hex.EncodeToString(mac.Sum(nil)) || row.ExpiresMS != claim.ExpiresMS || verifyHistoricalReviewClaim(ctx, db.DB, row) != nil {
+				t.Fatal("source claim and signed acquisition differ", err)
+			}
+			f.claim = &row
+		}
 	}
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
@@ -162,7 +234,8 @@ print(json.dumps(s.pin_closed(Path(sys.argv[1]))))`, f.path)
 	if err = json.Unmarshal(raw, &f.pin); err != nil {
 		t.Fatal(err)
 	}
-	if !full && len(f.pin.Tables) != 60 || full && len(f.pin.Tables) != 86 {
+	claimTable, found := f.pin.Tables["review_readonly_claims"]
+	if !full && len(f.pin.Tables) != 60 || full && !claimHistory && len(f.pin.Tables) != 86 || claimHistory && (len(f.pin.Tables) != 87 || !found || claimTable.Rows != 1 || !validSHA(claimTable.SHA256)) || !claimHistory && found {
 		t.Fatal("tables", len(f.pin.Tables))
 	}
 	dsn, err := sqliteutil.DSN(f.path, url.Values{"mode": {"ro"}, "immutable": {"1"}, "_pragma": {"query_only(ON)", "trusted_schema(OFF)"}})
@@ -198,8 +271,13 @@ func TestRegionalHistory(t *testing.T) {
 	key := strings.Repeat("s", 48)
 	audit := &store.Store{AuditKey: []byte(key)}
 	scope, _ := syntheticCommit()
-	fixtures := []historyFixture{historySource(t, false, key), historySource(t, true, key)}
-	var reference [2]HistoryReport
+	fixtures := []historyFixture{historySource(t, false, false, key), historySource(t, true, false, key), historySource(t, true, true, key)}
+	for name := range fixtures[1].pin.Tables {
+		if _, exists := fixtures[2].pin.Tables[name]; !exists {
+			t.Fatal("prior layout lost a historical table", name)
+		}
+	}
+	var reference [3]HistoryReport
 	for _, b := range []Backend{SQLite, Postgres} {
 		label := "SQLite"
 		if b == Postgres {
@@ -208,7 +286,7 @@ func TestRegionalHistory(t *testing.T) {
 		t.Run(label, func(t *testing.T) {
 			for i, f := range fixtures {
 				dst := historyTarget(t, b)
-				if i == 1 {
+				if i > 0 {
 					bad := &store.Store{AuditKey: []byte(strings.Repeat("x", 48))}
 					if _, err := ImportHistory(ctx, f.src, dst, b, scope, f.pin, bad, nil); !errors.Is(err, ErrIntegrity) {
 						t.Fatal("audit", err)
@@ -236,6 +314,9 @@ func TestRegionalHistory(t *testing.T) {
 				result, err := ImportHistory(ctx, f.src, dst, b, scope, f.pin, audit, f.probes)
 				if err != nil || result.Rechecked || result.Replies != len(f.probes) {
 					t.Fatal("first", result, err)
+				}
+				if f.claim != nil && (result.Tables != 87 || result.Rows != 92 || f.pin.Tables["audit"].Rows != 4 || verifyHistoricalReviewClaim(ctx, dst, *f.claim) != nil) {
+					t.Fatal("current history claim not preserved", result)
 				}
 				t.Logf("v23 tables=%d rows=%d signed_audit=%d replies=%d first_ms=%.3f", result.Tables, result.Rows, f.pin.Tables["audit"].Rows, result.Replies, float64(time.Since(start).Microseconds())/1000)
 				if b == SQLite {
@@ -280,7 +361,7 @@ func TestRegionalHistory(t *testing.T) {
 				if _, err := ImportHistory(ctx, f.src, dst, b, other, f.pin, audit, nil); !errors.Is(err, ErrLayout) {
 					t.Fatal("wrong binding", err)
 				}
-				if i == 1 {
+				if i > 0 {
 					shadow, err := Open(ctx, historyTarget(t, b), b)
 					if err != nil {
 						t.Fatal(err)
@@ -298,7 +379,11 @@ func TestRegionalHistory(t *testing.T) {
 					if _, err := shadow.Accept(ctx, scope, changed); !errors.Is(err, ErrConflict) {
 						t.Fatal("changed input", err)
 					}
-					if _, err = dst.ExecContext(ctx, "UPDATE investigation_case_reviews SET receipt='{}' WHERE revision=3"); err != nil {
+					mutation := "UPDATE investigation_case_reviews SET receipt='{}' WHERE revision=3"
+					if f.claim != nil {
+						mutation = "UPDATE review_readonly_claims SET generation=generation+1 WHERE slot=1"
+					}
+					if _, err = dst.ExecContext(ctx, mutation); err != nil {
 						t.Fatal(err)
 					}
 					if _, err = ImportHistory(ctx, f.src, dst, b, scope, f.pin, audit, f.probes); !errors.Is(err, ErrIntegrity) {
