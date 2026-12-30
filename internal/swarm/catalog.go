@@ -5,6 +5,7 @@ package swarm
 import (
 	"encoding/hex"
 	"slices"
+	"sync"
 
 	"github.com/Coff0xc/sahara/internal/bizsim"
 )
@@ -23,6 +24,8 @@ type Service struct {
 	Body  string `json:"-"`
 }
 
+// Catalog is extended during package initialization. Treat it as read-only
+// afterwards, like the localized snapshots built from the same services.
 var Catalog = []Service{
 	{"directory", "identity", "企业目录", "Company directory", "/directory/v1/units", `{"units":[{"id":"e12","name":"Platform","seats":38},{"id":"e20","name":"Finance","seats":16}],"revision":8}`},
 	{"sso", "identity", "单点登录元数据", "SSO metadata", "/.well-known/openid-configuration", `{"issuer":"https://identity.example.invalid","scopes_supported":["openid","profile"],"response_types_supported":["code"],"subject_types_supported":["public"]}`},
@@ -182,7 +185,17 @@ type Capability struct {
 	SceneGroup       string `json:"scene_group,omitempty"`
 }
 
+// Build lazily so resources.go has appended every industry before the first
+// external call. Only static declarations belong here, never node grants.
+var catalogCapabilities = sync.OnceValue(buildCapabilities)
+
+// Capabilities returns a caller-owned slice. Capability and its embedded
+// Service contain only strings, so a shallow copy isolates all fields.
 func Capabilities() []Capability {
+	return slices.Clone(catalogCapabilities())
+}
+
+func buildCapabilities() []Capability {
 	items := make([]Capability, len(Catalog))
 	for i, service := range Catalog {
 		entry := Capability{Service: service, Mode: "snapshot", SceneGroup: SceneGroup(service)}
