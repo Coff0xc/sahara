@@ -62,7 +62,7 @@ func TestSwarmReadNegotiation(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok", "swarm": p})
 	}))
 	defer hub.Close()
-	v := &Runtime{Config: config.Config{NodeID: "edge", SensorID: "edge-http", ControlURL: hub.URL}, Client: hub.Client()}
+	v := &Runtime{Config: config.Config{NodeID: "edge", SensorID: "edge-http", ControlURL: hub.URL, SwarmSlots: 1}, Client: hub.Client()}
 	for _, want := range []int32{1, 2, 3, 5, 6} {
 		v.swarm.completeRead(1, swarm.ReadOutcome{Revision: 1, Service: "crm", Method: "GET", State: "write_succeeded", Reason: "receipt_unknown", EventID: uuid.NewString()})
 		if err := v.sendHeartbeat(t.Context(), heartbeatInput{SensorID: "edge-http"}); err != nil || calls.Load() != want {
