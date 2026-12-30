@@ -199,7 +199,11 @@ func shellHelp(args []string) CommandResult {
 			"Session: cd  echo  env  exit  export  false  printf  pwd  true  which\n" +
 			"Virtual files: ls  cat  head  tail  wc  find  grep  awk  sed  mkdir  touch  rm\n" +
 			"Simulated system: date  hostname  id  ps  ss  uname  uptime  whoami\n" +
+			"Orders: orderctl list  (see orderctl help for reservations and history)\n" +
 			"Use help NAME for cd, pwd, ls, cat, head, tail, wc or exit.\n"}
+	}
+	if len(args) == 1 && args[0] == "orderctl" {
+		return CommandResult{Stdout: orderHelp}
 	}
 	usage := map[string]string{
 		"cd":   "cd [-L|-P] [--] [directory|-]",

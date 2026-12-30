@@ -206,6 +206,12 @@ func newPTYClient(t *testing.T) (*ssh.Client, context.CancelFunc) {
 
 func newPTYClientWithControl(t *testing.T, control http.Handler) (*ssh.Client, context.CancelFunc, string) {
 	t.Helper()
+	dial, cancel, key := newPTYDialer(t, control)
+	return dial(), cancel, key
+}
+
+func newPTYDialer(t *testing.T, control http.Handler) (func() *ssh.Client, context.CancelFunc, string) {
+	t.Helper()
 	hub := httptest.NewServer(control)
 	t.Cleanup(hub.Close)
 	cfg := config.Defaults()
@@ -249,12 +255,15 @@ func newPTYClientWithControl(t *testing.T, control http.Handler) (*ssh.Client, c
 			t.Error("server shutdown timed out")
 		}
 	})
-	client, err := ssh.Dial("tcp", addr.String(), &ssh.ClientConfig{User: "root", Auth: []ssh.AuthMethod{ssh.Password("synthetic-pty-test")}, HostKeyCallback: ssh.FixedHostKey(server.signers[0].PublicKey()), Timeout: 3 * time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = client.Close() })
-	return client, cancel, cfg.EvidenceKey
+	return func() *ssh.Client {
+		t.Helper()
+		client, err := ssh.Dial("tcp", addr.String(), &ssh.ClientConfig{User: "root", Auth: []ssh.AuthMethod{ssh.Password("synthetic-pty-test")}, HostKeyCallback: ssh.FixedHostKey(server.signers[0].PublicKey()), Timeout: 3 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = client.Close() })
+		return client
+	}, cancel, cfg.EvidenceKey
 }
 
 func waitSession(t *testing.T, session *ssh.Session) error {

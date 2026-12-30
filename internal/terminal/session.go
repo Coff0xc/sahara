@@ -23,6 +23,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/persona"
 	"github.com/Coff0xc/sahara/internal/privacy"
 	"github.com/Coff0xc/sahara/internal/sensor"
+	"github.com/Coff0xc/sahara/internal/simflow"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -58,6 +59,7 @@ type connectionState struct {
 	reason            string
 
 	commandMu sync.Mutex
+	orders    *simflow.Book // shared by this connection's channels only, under commandMu
 	closeOnce sync.Once
 }
 
@@ -171,9 +173,13 @@ func (state *connectionState) execute(ctx context.Context, shell *Shell, command
 	fields := strings.Fields(command)
 	workflow := state.server.Runtime.Config.SSHJobEnabled
 	jobCommand := workflow && len(fields) > 0 && fields[0] == "opsctl"
+	orderCommand := len(fields) > 0 && fields[0] == "orderctl"
+	orderHandled := false
 	action := "command"
 	summaryRaw := command
-	if jobCommand {
+	if orderCommand {
+		summaryRaw = "orderctl"
+	} else if jobCommand {
 		target, signals = privacy.SSHIntent("opsctl")
 		summaryRaw = "opsctl"
 		if len(fields) > 1 {
@@ -203,7 +209,10 @@ func (state *connectionState) execute(ctx context.Context, shell *Shell, command
 		result = CommandResult{Stderr: "Command rate limit reached.\n", Status: 1, Close: true}
 	default:
 		state.commandMu.Lock()
-		if jobCommand {
+		if orderCommand {
+			result, orderHandled = state.executeOrder(shell, command, fields, before, signals)
+			shell.Status = result.Status
+		} else if jobCommand {
 			result = state.executeJob(command)
 			shell.Status = result.Status
 		} else {
@@ -218,6 +227,10 @@ func (state *connectionState) execute(ctx context.Context, shell *Shell, command
 	state.commands.Add(1)
 	state.server.Runtime.Increment("commands")
 	state.touch()
+	if orderHandled {
+		// ApplyChecked already recorded this attempt before committing it.
+		return result
+	}
 
 	inputRejected := len([]byte(command)) > InputBytes || !utf8.ValidString(command)
 	var recording *model.TerminalCapture
@@ -245,7 +258,7 @@ func (state *connectionState) execute(ctx context.Context, shell *Shell, command
 			recording.EntryShown = result.Status == 0 && (action == "directory" || action == "help") && strings.Contains(result.Stdout, "opsctl queue")
 			recording.Continued = action == "queue" || action == "list" || action == "preview" || action == "submit"
 		}
-		if jobCommand || !state.server.Runtime.Config.SSHRecording {
+		if jobCommand || orderCommand || !state.server.Runtime.Config.SSHRecording {
 			recording.CWD, recording.Stdin, recording.Stdout, recording.Stderr = "", "", "", ""
 			recording.MetadataOnly = true
 		}
