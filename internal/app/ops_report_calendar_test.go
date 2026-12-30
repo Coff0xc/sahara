@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"database/sql"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -625,4 +627,62 @@ func TestOpsReportCalendarFollowRestartAcrossDSTAndStreamRenewal(t *testing.T) {
 	if err := c.runCalendar(t.Context(), &output, clock); !errors.Is(err, errPeriodSource) || output.Len() != 0 || !maps.Equal(saved, storageFiles(t, parent)) {
 		t.Fatal("a restarted schedule accepted another source stream", err)
 	}
+}
+
+func TestOpsReportCalendarFollowProcessInterruption(t *testing.T) {
+	const childArgs = "SAHARA_OPS_REPORT_TEST_CHILD_ARGS"
+	if raw := os.Getenv(childArgs); raw != "" {
+		var args []string
+		if err := json.Unmarshal([]byte(raw), &args); err != nil {
+			t.Fatal(err)
+		}
+		if err := Run(t.Context(), args, os.Stdout, os.Stderr); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	site, _ := testLocalSite(t)
+	parent := siteSnapshotFolder(t)
+	args, err := json.Marshal([]string{"report", "--site", site, "--directory", parent, "--timezone", "UTC", "--period", "day", "--follow"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	publication := func() calendarStatus {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestOpsReportCalendarFollowProcessInterruption$")
+		child.Env = append(os.Environ(), childArgs+"="+string(args))
+		output, err := child.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		child.Stderr = io.Discard
+		if err := child.Start(); err != nil {
+			t.Fatal(err)
+		}
+		// The child remains in its real minute-aligned follow loop. Stop only
+		// the spawned test process after it publishes the signed receipt.
+		line, readErr := bufio.NewReader(output).ReadBytes('\n')
+		killErr := child.Process.Kill()
+		waitErr := child.Wait()
+		if readErr != nil || killErr != nil || waitErr == nil {
+			t.Fatal("foreground child did not publish and survive until explicit interruption", readErr, killErr, waitErr)
+		}
+		var report calendarStatus
+		if err := json.Unmarshal(line, &report); err != nil || report.Status != "verified" || report.Reused == nil {
+			t.Fatal("child did not emit a verified receipt", err)
+		}
+		return report
+	}
+	first := publication()
+	if *first.Reused {
+		t.Fatal("first independent process reused an unexpected publication")
+	}
+	saved := storageFiles(t, parent)
+	second := publication()
+	if !*second.Reused || first.Directory != second.Directory || !first.Generated.Equal(second.Generated) || !maps.Equal(saved, storageFiles(t, parent)) {
+		t.Fatal("interrupted foreground process rewrote or duplicated an authenticated period")
+	}
+	calendarCLI(t, nil, "verify", "--site", site, "--directory", first.Directory)
 }
