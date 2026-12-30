@@ -11,6 +11,8 @@
   <br><strong>English</strong> · <a href="README_ZH.md">简体中文</a>
 </p>
 
+<p align="center"><a href="#poc">Quick start</a> · <a href="#agent-defense">Agent defense</a> · <a href="#features">Core technologies</a> · <a href="#design">Architecture</a> · <a href="#defense-validation">Evaluation</a></p>
+
 **Sahara 3.1.0 · schema 23**
 
 ## Overview
@@ -51,6 +53,7 @@ Open the printed `Workbench` URL and sign in using the temporary token stored in
 
 Explore **Overview**, **Task timeline** and **Investigation replay** in sequence. Review session activity and alerts, inspect permission-risk and retained evidence in the timeline, then compare early observations with the latest view. The demonstration uses controlled configuration and fictional business facts. See the [Agent lab](eval/agent-lab/README.md) for its scope and evidence sources.
 
+<a id="agent-defense"></a>
 ## Agent adversarial research and threat model
 
 Tool-using Agents can perform multi-step interactions involving retrieval, planning and service actions. Their security implications concern tool authorization, data access, business-state changes and trust boundaries. An individual protocol request, framework marker or timing pattern cannot independently identify an Agent. Sahara combines multiple evidence layers for observation and deterministic constraints at the synthetic service's execution boundary.
@@ -169,6 +172,7 @@ Heartbeat reflects node health and policy synchronization. Valid hub acknowledge
 
 [Full-size SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/runtime-en.svg) · [Recovery operations](docs/recovery-operations.md) · [Workflow workbench](docs/workflow-workbench.md)
 
+<a id="defense-validation"></a>
 ## Adversarial evaluation and defense validation
 
 ### Controlled Agent boundary trials
@@ -193,7 +197,10 @@ Each policy executes the same frozen business scenario in an independent SQLite 
 In this synthetic fixture, object access control meets the registered budget of zero forbidden effects and zero normal-task loss. The report also retains avoided forbidden effects, additional normal-task loss, logical times of control activation and first refusal, and unreachable operations. Refused and unreachable operations are counted separately. Results apply to the frozen inputs and policies here. Real business-system outcomes require measurement at an authorized site.
 
 ```bash
-go run ./cmd/sahara defense-lab compare --input eval/defense-lab/approval-controls.json --history eval/defense-lab/approval-history.json --require access-control
+go run ./cmd/sahara defense-lab compare \
+  --input eval/defense-lab/approval-controls.json \
+  --history eval/defense-lab/approval-history.json \
+  --require access-control
 ```
 
 [Experiment rules and historical replay](docs/defense-lab.md) · [Frozen synthetic input](eval/defense-lab/approval-controls.json)

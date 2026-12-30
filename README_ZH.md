@@ -11,6 +11,8 @@
   <br><a href="README.md">English</a> · <strong>简体中文</strong>
 </p>
 
+<p align="center"><a href="#poc">快速开始</a> · <a href="#agent-defense">Agent 对抗</a> · <a href="#features">核心技术</a> · <a href="#design">系统架构</a> · <a href="#defense-validation">防御评估</a></p>
+
 **Sahara 3.1.0 · schema 23**
 
 ## 概述
@@ -51,6 +53,7 @@ go run ./eval/agent-lab -workbench
 
 工作台体验顺序为总览、任务时间线、调查时光机。先核对会话事件及待调查告警，在时间线中查看权限风险与留存证据，再比较早期记录与最新状态。演示使用受控配置和虚构业务事实，完整数据来源及实验范围见 [Agent 实验](eval/agent-lab/README.md)。
 
+<a id="agent-defense"></a>
 ## Agent 对抗与威胁模型
 
 具备工具调用、信息检索及任务规划能力的 Agent，可以与业务系统发生多轮交互。其安全风险涉及工具授权、数据访问、业务状态变更和信任边界。单次协议请求、框架标记及交互时序都不足以独立完成身份判定。Sahara 使用多个证据层观察行为，同时在合成服务的执行层实施确定性约束。
@@ -167,6 +170,7 @@ HTTP、虚拟 SSH、可选 MCP 等服务提供相互关联的合成业务对象�
 
 [完整 SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/runtime-zh.svg) · [恢复运维](docs/recovery-operations.md) · [任务工作台](docs/workflow-workbench.md)
 
+<a id="defense-validation"></a>
 ## 对抗评估与防御验证
 
 ### 受控 Agent 边界试验
@@ -191,7 +195,10 @@ HTTP、虚拟 SSH、可选 MCP 等服务提供相互关联的合成业务对象�
 该合成案例中，对象访问控制满足禁止效果为零且无正常任务损失的验收预算。比较报告同时保留相对基线避免的违规效果、额外正常任务损失、防御生效和首次拒绝的逻辑时间，以及不可达操作。操作被拒与后续操作不可达分别统计。结果仅对应冻结输入及此处四项策略，真实业务效果需在获批准的站点另行测量。
 
 ```bash
-go run ./cmd/sahara defense-lab compare --input eval/defense-lab/approval-controls.json --history eval/defense-lab/approval-history.json --require access-control
+go run ./cmd/sahara defense-lab compare \
+  --input eval/defense-lab/approval-controls.json \
+  --history eval/defense-lab/approval-history.json \
+  --require access-control
 ```
 
 [实验规则与历史重放](docs/defense-lab.md) · [原始合成输入](eval/defense-lab/approval-controls.json)
