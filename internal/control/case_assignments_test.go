@@ -178,6 +178,126 @@ func TestCaseQueueLifecycleAndRoleChecks(t *testing.T) {
 	}
 }
 
+func TestCaseQueueTwoAnalystsSuspensionAndReopenedHandoff(t *testing.T) {
+	f := newControlFixture(t)
+	record := queueCase(t, f)
+	firstKey := provisionTestOperator(t, f, operator.Analyst)
+	parent := filepath.Join(t.TempDir(), "second-operator")
+	if err := privatefile.Mkdir(parent); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(parent, "test.token")
+	if _, err := f.server.operatorRegistry().Apply(t.Context(), operator.Mutation{
+		ID: "another-analyst", Role: operator.Analyst, Action: "create", Lifetime: time.Hour,
+		Output: output, Password: []byte(testOperatorPass),
+	}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	rawKey, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]string{"test-analyst": firstKey, "another-analyst": strings.TrimSpace(string(rawKey))}
+	tokens := make(map[string]string, len(keys))
+	for name, key := range keys {
+		tokens[name] = loginTestOperator(t, f, key)
+	}
+	casePath := "/api/v1/cases/" + record.ID
+	assignments := casePath + "/assignments"
+	var session string
+	if err := f.server.Store.DB.QueryRow("SELECT session_id FROM events WHERE id=?", record.Anchor).Scan(&session); err != nil {
+		t.Fatal(err)
+	}
+	evidencePath := "/api/v1/sessions/" + session + "/evidence"
+	assertStatus := func(method, path, token string, input any, expected int) *httptest.ResponseRecorder {
+		t.Helper()
+		response := f.request(t, method, path, token, input)
+		if response.Code != expected {
+			t.Fatalf("%s %s returned %d, expected %d", method, path, response.Code, expected)
+		}
+		return response
+	}
+	for _, token := range tokens {
+		assertStatus("GET", casePath, token, nil, 200)
+		assertStatus("POST", evidencePath, token, nil, 403)
+	}
+	before := assertStatus("GET", casePath, f.admin, nil, 200).Body.String()
+	start := make(chan struct{})
+	type outcome struct {
+		name     string
+		response *httptest.ResponseRecorder
+	}
+	results := make(chan outcome, 2)
+	for name, token := range tokens {
+		name, token := name, token
+		go func() {
+			<-start
+			claim := store.AssignmentInput{Operation: uuid.NewString(), Expected: new(0), Action: "claim"}
+			results <- outcome{name, f.request(t, "POST", assignments, token, claim)}
+		}()
+	}
+	close(start)
+	var winner, other string
+	for range 2 {
+		result := <-results
+		switch result.response.Code {
+		case 200:
+			var claim store.AssignmentChange
+			if winner != "" || json.Unmarshal(result.response.Body.Bytes(), &claim) != nil || claim.Owner != result.name || claim.Version != 1 || claim.Actor != "operator:"+result.name {
+				t.Fatal("invalid or duplicate claim receipt")
+			}
+			winner = result.name
+		case 409:
+			other = result.name
+		default:
+			t.Fatal("unexpected concurrent claim status", result.response.Code)
+		}
+	}
+	if winner == "" || other == "" || winner == other {
+		t.Fatal("two named analysts did not produce exactly one winner")
+	}
+	for _, token := range tokens {
+		assertStatus("GET", casePath, token, nil, 200)
+		assertStatus("POST", evidencePath, token, nil, 403)
+	}
+	if _, err := f.server.operatorRegistry().Apply(t.Context(), operator.Mutation{ID: winner, Action: "suspend", Revision: 1}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("GET", assignments, tokens[winner], nil, 401)
+	assertStatus("GET", casePath, tokens[other], nil, 200)
+	apply := func(token, action, owner string, version int) {
+		t.Helper()
+		assertStatus("POST", assignments, token, store.AssignmentInput{Operation: uuid.NewString(), Expected: new(version), Action: action, Assignee: owner}, 200)
+	}
+	apply(f.admin, "assign", other, 1)
+	organizationRestart(t, f, f.config)
+	active := loginTestOperator(t, f, keys[other])
+	var history store.AssignmentHistory
+	response := assertStatus("GET", assignments, active, nil, 200)
+	if json.Unmarshal(response.Body.Bytes(), &history) != nil || history.Current.Version != 2 || history.Current.Owner != other || len(history.Items) != 2 {
+		t.Fatal("handoff was not restored after restart")
+	}
+	apply(active, "close", "", 2)
+	apply(active, "reopen", "", 3)
+	apply(active, "claim", "", 4)
+	assertStatus("POST", evidencePath, active, nil, 403)
+	response = assertStatus("GET", assignments, active, nil, 200)
+	if json.Unmarshal(response.Body.Bytes(), &history) != nil || history.Current.Version != 5 || history.Current.Owner != other || history.Current.Status != "open" || len(history.Items) != 5 {
+		t.Fatal("reopened case did not retain its full handoff history")
+	}
+	if after := assertStatus("GET", casePath, f.admin, nil, 200).Body.String(); before != after {
+		t.Fatal("assignment lifecycle changed the investigation evidence")
+	}
+	var disclosures int
+	if err := f.server.Store.DB.QueryRow("SELECT count(*) FROM audit WHERE action='evidence_accessed'").Scan(&disclosures); err != nil || disclosures != 0 {
+		t.Fatal("assignment granted access to private evidence", disclosures, err)
+	}
+	if ok, err := f.server.Store.VerifyAudit(t.Context()); err != nil || !ok {
+		t.Fatal("assignment audit chain", err)
+	}
+	t.Log("two independent operator sessions competed, one received the claim, suspended ownership handed off and restored; no evidence permission changed")
+}
+
 func TestCaseQueueBrowser(t *testing.T) {
 	python := os.Getenv("SAHARA_UI_PYTHON")
 	if python == "" {
