@@ -120,10 +120,11 @@ func (s *Server) sourceState(ctx context.Context, c casework.Case, d store.Sourc
 func (s *Server) caseSources(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	id := r.PathValue("id")
-	q, ok := externalQuery(r, "offset", "limit")
+	q, ok := externalQuery(r, "offset", "limit", "watermark")
 	limit, e1 := queryInt(q.Get("limit"), 20, 1, 50)
 	offset, e2 := queryInt(q.Get("offset"), 0, 0, 2*casework.MaxSources)
-	if !ok || e1 != nil || e2 != nil || !casework.ValidID(id) || (r.Method == "POST" && len(q) > 0) {
+	watermark := q.Get("watermark")
+	if !ok || e1 != nil || e2 != nil || !casework.ValidID(id) || q.Has("watermark") && !trialprotocol.ValidSHA256(watermark) || (r.Method == "POST" && len(q) > 0) {
 		api.Error(w, 422, "validation_failed")
 		return
 	}
@@ -172,13 +173,17 @@ func (s *Server) caseSources(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	record, history, err := s.Store.CaseSources(ctx, id, change)
+	record, history, currentWatermark, err := s.Store.CaseSources(ctx, id, change, watermark)
 	if change != nil && errors.Is(err, store.ErrStateConflict) {
 		conflict("operation_conflict")
 		return
 	}
 	if errors.Is(err, store.ErrCaseSourceIntegrity) {
 		api.Error(w, 409, "audit_integrity_failed")
+		return
+	}
+	if errors.Is(err, store.ErrCaseSourceWatermark) {
+		api.Error(w, 409, "case_source_watermark_mismatch")
 		return
 	}
 	if err != nil {
@@ -198,5 +203,10 @@ func (s *Server) caseSources(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, item)
 	}
-	api.JSON(w, 200, map[string]any{"case_id": id, "revision": record.Revision, "items": items, "total": total, "offset": offset, "limit": limit, "scope": "review_references", "audit_valid": true})
+	consistency := "current_unpinned"
+	if watermark != "" {
+		consistency = "watermark_matched"
+	}
+	api.JSON(w, 200, map[string]any{"case_id": id, "revision": record.Revision, "items": items, "total": total, "offset": offset, "limit": limit,
+		"watermark": currentWatermark, "page_consistency": consistency, "scope": "review_references", "audit_valid": true})
 }

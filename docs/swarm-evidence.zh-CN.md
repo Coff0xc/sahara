@@ -29,7 +29,7 @@ go run ./eval/study benchmark-attempts --catalog "$PRIVATE/normal/catalog.json" 
 
 ## A06 案件来源
 
-`GET /api/v1/cases/{id}/sources?limit=20&offset=0` 返回最近的复核操作、当前案件修订、操作员、时间、审计摘要和来源状态。分页上限 50。案件级上限为 256 次关联及其撤回。读取和写入在核对完整审计链后进行。每次读取会重新核对本页仍有效的来源。此入口保留人工引用，已验证交接和原始签名案卷仍独立保存。
+`GET /api/v1/cases/{id}/sources?limit=20&offset=0` 返回最近的复核操作、当前案件修订、操作员、时间、审计摘要和来源状态。分页上限 50。案件级上限为 256 次关联及其撤回。读取和写入在核对完整审计链后进行。每次读取会重新核对本页仍有效的来源。响应 `watermark` 绑定当前案件修订、留存事实编号、签名引用历史和本次许可的登录身份；向后续或前面的分页请求附加该 `watermark` 进行核查。返回 `page_consistency=watermark_matched` 表示固定引用历史一致。关联、撤回、案件修订或留存事实变化时旧水位返回 409，应刷新第一页。原无水位请求保留兼容且显式返回 `current_unpinned`，不能用于跨页一致性声明。独立源的实际可用性仍逐页重查，水位并不固定跨存储状态。此入口保留人工引用，已验证交接和原始签名案卷仍独立保存。
 
 具名分析员和具名管理员用同一路径 POST，提供当前 `revision`、新的 UUID `operation_id`、`action=associate`、本案留存的 `event_id` 和下表字段。撤回提供当前修订、新操作编号、`action=withdraw` 与原操作编号 `withdraws`。同一活动关联重复提交、来源摘要不符、事件与案件不符及过时修订会被拒绝。
 

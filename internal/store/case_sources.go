@@ -2,12 +2,16 @@ package store
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"slices"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/canonical"
 	"github.com/Coff0xc/sahara/internal/casework"
 )
 
@@ -35,11 +39,38 @@ type SourceReceipt struct {
 }
 
 var ErrCaseSourceIntegrity = errors.New("case source audit unavailable")
+var ErrCaseSourceWatermark = errors.New("case source snapshot changed")
+
+// The watermark commits only to the authorized case's retained fact IDs and
+// signed source decisions. Independent source availability remains current on
+// every page and is never asserted to be an immutable cross-store snapshot.
+func (s *Store) caseSourceWatermark(ctx context.Context, record casework.Case, retained map[string]bool, items []SourceReceipt) (string, error) {
+	actor, _ := ctx.Value(actorKey{}).(auditActor)
+	facts := make([]string, 0, len(retained))
+	for id := range retained {
+		facts = append(facts, id)
+	}
+	slices.Sort(facts)
+	history := make([]string, 0, len(items))
+	for _, item := range items {
+		history = append(history, item.Hash)
+	}
+	material, err := canonical.Marshal(map[string]any{"case_id": record.ID, "revision": record.Revision,
+		"retained": facts, "history": history, "actor": actor.ID, "role": actor.Role, "reference": actor.Reference})
+	if err != nil {
+		return "", err
+	}
+	mac := hmac.New(sha256.New, s.AuditKey)
+	mac.Write([]byte("sahara/case-source-watermark/v1\x00"))
+	mac.Write(material)
+	return hex.EncodeToString(mac.Sum(nil)), nil
+}
 
 // CaseSources reconstructs a bounded case-specific history from the same
 // transaction as audit verification and the current retained case facts.
-func (s *Store) CaseSources(ctx context.Context, id string, change *SourceDecision) (casework.Case, []SourceReceipt, error) {
+func (s *Store) CaseSources(ctx context.Context, id string, change *SourceDecision, expectedWatermark string) (casework.Case, []SourceReceipt, string, error) {
 	var record casework.Case
+	var watermark string
 	items := []SourceReceipt{}
 	err := s.Write(ctx, func(tx *sql.Tx) error {
 		snapshot, err := caseSnapshot(ctx, tx, id)
@@ -101,7 +132,15 @@ func (s *Store) CaseSources(ctx context.Context, id string, change *SourceDecisi
 			return err
 		}
 		if change == nil {
-			return s.Audit(ctx, tx, "case_sources_read", map[string]any{"case_id": id, "revision": record.Revision})
+			watermark, err = s.caseSourceWatermark(ctx, record, retained, items)
+			if err != nil {
+				return err
+			}
+			if expectedWatermark != "" && !hmac.Equal([]byte(watermark), []byte(expectedWatermark)) {
+				return ErrCaseSourceWatermark
+			}
+			return s.Audit(ctx, tx, "case_sources_read", map[string]any{"case_id": id, "revision": record.Revision,
+				"decisions": len(items), "watermark_checked": expectedWatermark != ""})
 		}
 		actor, ok := ctx.Value(actorKey{}).(auditActor)
 		if !ok || actor.ID == "" || change.Revision != record.Revision {
@@ -136,5 +175,8 @@ func (s *Store) CaseSources(ctx context.Context, id string, change *SourceDecisi
 		}
 		return s.Audit(ctx, tx, "case_source_decision", map[string]any{"case_id": id, "decision": change, "at_unix_ms": time.Now().UnixMilli()})
 	})
-	return record, items, err
+	if err != nil {
+		return casework.Case{}, nil, "", err
+	}
+	return record, items, watermark, nil
 }

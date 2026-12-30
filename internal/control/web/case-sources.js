@@ -20,7 +20,7 @@ function caseSourcesPanel(data) {
     regression_unavailable:"回归不可查",trial_unavailable:"试验不可查",external_unavailable:"外部来源不可查"
   };
   const canEdit = ["analyst","administrator"].includes(state.operator?.role);
-  let request = 0, pending, busy = false;
+  let request = 0, pending, busy = false, watermark = "";
   status.setAttribute("role","status");
   panel.append(title,node("p",t("摘要只核对引用材料。业务关系由复核人判断，样本保管需单独核验。",
     "Digests verify material only. Review relationships and custody separately.")),status,history);
@@ -38,14 +38,19 @@ function caseSourcesPanel(data) {
       if (current()) status.textContent = err.status === 409 ? t("请核对案卷版本、来源和摘要后重试。","Check the revision, source and digest.") : err.message;
     } finally { busy=false; }
   }
-  async function load(offset) {
+  async function load(offset, continueSnapshot=false) {
     const seq = ++request;
+    if (!continueSnapshot) watermark="";
+    const query = new URLSearchParams({offset:String(offset),limit:"10"});
+    if (continueSnapshot && watermark) query.set("watermark",watermark);
     status.textContent = t("正在核查来源…","Checking sources…");
     try {
-      const result = await json(path+"?offset="+offset+"&limit=10");
+      const result = await json(path+"?"+query);
       if (!current() || seq !== request) return;
       if (result.revision !== data.case.revision) throw new Error(caseText("conflict"));
-      status.textContent = t("引用与撤回记录 ","Decisions: ") + result.total;
+      if (!/^[a-f0-9]{64}$/.test(result.watermark || "") || (continueSnapshot && result.page_consistency !== "watermark_matched")) throw new Error(t("来源快照无法核对。","Source snapshot could not be verified."));
+      watermark=result.watermark;
+      status.textContent = t("引用与撤回记录 ","Decisions: ") + result.total + t(" · 已固定本站引用水位，源可用性实时核查"," · Case reference watermark fixed; source availability rechecked");
       history.replaceChildren();
       for (const item of result.items) {
         const row = node("details");
@@ -61,9 +66,15 @@ function caseSourcesPanel(data) {
         }
         history.append(row);
       }
-      if (offset) history.append(actionButton(t("上一页","Previous"),()=>load(offset-10)));
-      if (offset+10 < result.total) history.append(actionButton(t("下一页","Next"),()=>load(offset+10)));
-    } catch (err) { if (current() && seq === request) status.textContent=err.message; }
+      if (offset) history.append(actionButton(t("上一页","Previous"),()=>load(offset-10,true)));
+      if (offset+10 < result.total) history.append(actionButton(t("下一页","Next"),()=>load(offset+10,true)));
+    } catch (err) {
+      if (current() && seq === request) {
+        watermark="";
+        history.replaceChildren(actionButton(t("刷新来源","Refresh sources"),()=>load(0)));
+        status.textContent=err.status===409 ? t("来源历史或案件材料已更新，请从第一页重新核查。","Source history or case material changed. Refresh from the first page.") : err.message;
+      }
+    }
   }
   panel.ontoggle = () => { if (panel.open) load(0); else request++; };
   if (!canEdit || !data.facts.length) {
