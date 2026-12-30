@@ -27,18 +27,20 @@ type manualReceiptCapture struct {
 	Session             string
 	Version             int
 	Raw, Material, Feed []byte
+	ReadEvidence        store.ManualReviewEvidenceReader
 	BeforeCommit        func() error
 }
 
-func (m *manualReceiptCapture) CommitManualReview(ctx context.Context, id string, version int, raw, source, feed []byte, admission func(context.Context) error) (store.ManualReviewReceipt, error) {
+func (m *manualReceiptCapture) CommitManualReview(ctx context.Context, id string, version int, raw, source, feed []byte, readEvidence store.ManualReviewEvidenceReader, admission func(context.Context) error) (store.ManualReviewReceipt, error) {
 	m.Session, m.Version = id, version
 	m.Raw, m.Material, m.Feed = bytes.Clone(raw), bytes.Clone(source), bytes.Clone(feed)
+	m.ReadEvidence = readEvidence
 	if m.BeforeCommit != nil {
 		if err := m.BeforeCommit(); err != nil {
 			return store.ManualReviewReceipt{}, err
 		}
 	}
-	return m.managementRepository.CommitManualReview(ctx, id, version, raw, source, feed, admission)
+	return m.managementRepository.CommitManualReview(ctx, id, version, raw, source, feed, readEvidence, admission)
 }
 
 func manualTestDigest(raw []byte) string {
@@ -153,7 +155,7 @@ func TestManualReviewReceiptBindsMaterialAndModelOutcome(t *testing.T) {
 	if err := f.server.Store.DB.QueryRow(`SELECT detail FROM audit WHERE id=?`, receipt.AuditID).Scan(&detail); err != nil || strings.Contains(detail, event) {
 		t.Fatal("manual private source material persisted in audit", err)
 	}
-	if _, err := base.CommitManualReview(t.Context(), capture.Session, capture.Version, capture.Raw, capture.Material, capture.Feed, nil); !errors.Is(err, store.ErrManualReviewIntegrity) {
+	if _, err := base.CommitManualReview(t.Context(), capture.Session, capture.Version, capture.Raw, capture.Material, capture.Feed, capture.ReadEvidence, nil); !errors.Is(err, store.ErrManualReviewIntegrity) {
 		t.Fatal("same model receipt was rebound", err)
 	}
 	result, receipt = verifyManualReceipt(t, f, automationRequest(t, f, "POST", path, f.admin, manual, 200), capture)

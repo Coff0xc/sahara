@@ -39,9 +39,22 @@ func automationIndicator(signals []string) bool {
 }
 
 func (s *Server) reviewEvidence(ctx context.Context, r *reviewResult, through int) ([]llm.ReviewEvent, error) {
-	r.ReviewEvidence = ReviewEvidence{Continuity: "unknown", Automation: "unknown", Permission: "unknown", Sync: "unknown", Landmarks: map[string]int{}}
 	var events []llm.ReviewEvent
 	err := s.Store.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		events, err = s.reviewEvidenceTx(ctx, tx, r, through, 0)
+		return err
+	})
+	return events, err
+}
+
+// Evaluate from one coherent database transaction. A manual receipt recheck
+// retains the original session step boundary while reading current derived
+// evidence; automatic review keeps its existing global stream cutoff.
+func (s *Server) reviewEvidenceTx(ctx context.Context, tx *sql.Tx, r *reviewResult, through, manualThrough int) ([]llm.ReviewEvent, error) {
+	r.ReviewEvidence = ReviewEvidence{Continuity: "unknown", Automation: "unknown", Permission: "unknown", Sync: "unknown", Landmarks: map[string]int{}}
+	var events []llm.ReviewEvent
+	err := func() error {
 		err := tx.QueryRowContext(ctx, `SELECT s.transport,s.steps,coalesce(q.pending,0),coalesce(q.last_seen,0)
  FROM sessions s LEFT JOIN sensors q ON q.id=s.sensor_id WHERE s.id=?`, r.Session).Scan(&r.Protocol, &r.Steps, &r.Pending, &r.SyncAt)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -49,6 +62,12 @@ func (s *Server) reviewEvidence(ctx context.Context, r *reviewResult, through in
 		}
 		if err != nil {
 			return err
+		}
+		if manualThrough > 0 {
+			if r.Steps < manualThrough {
+				return errReviewMissing
+			}
+			r.Steps = manualThrough
 		}
 		switch {
 		case r.SyncAt == 0:
@@ -135,7 +154,7 @@ func (s *Server) reviewEvidence(ctx context.Context, r *reviewResult, through in
  JOIN events e ON e.id=json_extract(a.receipt,'$.event_id')
  WHERE c.anchor_session=? AND json_extract(a.receipt,'$.action')='associate'
  AND NOT EXISTS (SELECT 1 FROM investigation_case_reviews w WHERE w.case_id=c.id AND json_extract(w.receipt,'$.withdraws')=a.operation_id)`, r.Session).Scan(&r.Manual)
-	})
+	}()
 	return events, err
 }
 

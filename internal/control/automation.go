@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -67,6 +68,26 @@ type manualReviewMaterial struct {
 	Evidence ReviewEvidence    `json:"evidence"`
 	Events   []llm.ReviewEvent `json:"events"`
 }
+
+func marshalManualReviewMaterial(r reviewResult, events []llm.ReviewEvent) ([]byte, error) {
+	return canonical.Marshal(manualReviewMaterial{Session: r.Session, Protocol: r.Protocol, Steps: r.Steps, Sample: r.Sample, Retained: r.Retained, Related: r.Related, Evidence: r.ReviewEvidence, Events: events})
+}
+
+func (s *Server) readManualReviewMaterial(ctx context.Context, tx *sql.Tx, session string, through int) ([]byte, error) {
+	current := reviewResult{Session: session}
+	events, err := s.reviewEvidenceTx(ctx, tx, &current, 0, through)
+	if errors.Is(err, errReviewMissing) {
+		return nil, store.ErrManualReviewIntegrity
+	}
+	if err != nil {
+		return nil, err
+	}
+	if current.Retained < current.Steps {
+		events = append(events, llm.ReviewEvent{})
+	}
+	return marshalManualReviewMaterial(current, events)
+}
+
 type reviewRun struct {
 	Sequence int64        `json:"sequence"`
 	Version  int          `json:"version"`
@@ -317,7 +338,7 @@ func (s *Server) reviewSession(ctx context.Context, id string, through int, feed
 		events = append(events, llm.ReviewEvent{})
 	}
 	if slot == 0 {
-		result.manualMaterial, err = canonical.Marshal(manualReviewMaterial{Session: id, Protocol: result.Protocol, Steps: result.Steps, Sample: result.Sample, Retained: result.Retained, Related: result.Related, Evidence: result.ReviewEvidence, Events: events})
+		result.manualMaterial, err = marshalManualReviewMaterial(result, events)
 		if err != nil {
 			return result, err
 		}
@@ -411,7 +432,10 @@ func (s *Server) manualReview(w http.ResponseWriter, r *http.Request) {
 		s.storageError(w, err)
 		return
 	}
-	receipt, err := s.managementStore().CommitManualReview(ctx, id, st.Version, raw, result.manualMaterial, feed, s.manualReviewAdmission(r))
+	readEvidence := func(ctx context.Context, tx *sql.Tx) ([]byte, error) {
+		return s.readManualReviewMaterial(ctx, tx, id, result.Steps)
+	}
+	receipt, err := s.managementStore().CommitManualReview(ctx, id, st.Version, raw, result.manualMaterial, feed, readEvidence, s.manualReviewAdmission(r))
 	if errors.Is(err, errReviewVersion) {
 		api.Error(w, 409, "review_conflict")
 		return

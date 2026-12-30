@@ -297,16 +297,20 @@ func (s *Store) linkManualProvider(ctx context.Context, tx *sql.Tx, result manua
 	return nil
 }
 
+// ManualReviewEvidenceReader recomputes the original read-only material on the
+// same writer transaction, after scope admission and before any signed result.
+type ManualReviewEvidenceReader func(context.Context, *sql.Tx) ([]byte, error)
+
 // CommitManualReview signs the exact returned report and the read-only
 // material used to construct it. Material bytes are validated and discarded,
 // and only their commitments and actual linked call evidence enter audit.
-func (s *Store) CommitManualReview(ctx context.Context, id string, version int, raw, source, feed []byte, admission func(context.Context) error) (ManualReviewReceipt, error) {
+func (s *Store) CommitManualReview(ctx context.Context, id string, version int, raw, source, feed []byte, readEvidence ManualReviewEvidenceReader, admission func(context.Context) error) (ManualReviewReceipt, error) {
 	var receipt ManualReviewReceipt
 	var result manualReviewResult
 	var material manualReviewSource
 	var resultFields map[string]json.RawMessage
 	var advisories []json.RawMessage
-	if !validModelCallID(id) || version < 0 || !canonicalManualJSON(raw) || !canonicalManualJSON(source) || !canonicalManualJSON(feed) ||
+	if readEvidence == nil || !validModelCallID(id) || version < 0 || !canonicalManualJSON(raw) || !canonicalManualJSON(source) || !canonicalManualJSON(feed) ||
 		json.Unmarshal(raw, &result) != nil || json.Unmarshal(raw, &resultFields) != nil || json.Unmarshal(source, &material) != nil || json.Unmarshal(feed, &advisories) != nil ||
 		result.Session != id || material.Session != id || result.Protocol != material.Protocol || result.Steps != material.Steps || result.Sample != material.Sample || result.Retained != material.Retained || result.Related != material.Related ||
 		result.Sample < 1 || result.Sample > 64 || result.Retained < result.Sample || result.Steps < result.Retained || result.Source != "model" && result.Source != "deterministic" || !modelAlias.MatchString(result.Reason) {
@@ -339,6 +343,13 @@ func (s *Store) CommitManualReview(ctx context.Context, id string, version int, 
 		}
 		if err := manualSourceStillRetained(ctx, tx, material); err != nil {
 			return err
+		}
+		actual, err := readEvidence(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(actual, source) {
+			return ErrManualReviewIntegrity
 		}
 		valid, err := s.VerifyAuditTransaction(ctx, tx)
 		if err != nil {
