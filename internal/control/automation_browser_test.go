@@ -73,7 +73,9 @@ with sync_playwright() as p:
  with pg.expect_response(lambda r:r.url.endswith("/automation/compare")) as pair:
   panel.locator("button").first.click()
  report=pair.value.json()
- assert report["pairs"]==2 and report["model_first"]==1 and report["cost_per_minute_saved"] is None,report
+ assert pair.value.status==200 and report["pairs"]==2 and report["model_first"]==1 and report["cost_per_minute_saved"] is None,report
+ assert report["cost_source"]=="provider_exchange_receipt" and report["priced"]==0,report
+ expect(panel).to_contain_text("有签名提供方报价 0")
  assert min(report["elapsed_ms"])>0
  assert not errors,errors
  b.close()

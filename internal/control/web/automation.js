@@ -72,11 +72,11 @@ const automationDesk=(()=>{
           try{
             const x=await json("/api/v1/automation/compare",{method:"POST",body:JSON.stringify({slot:slotID,pairs})});
             if(!active()||epoch!==page||!dialog.open)return;
-            work.replaceChildren(node("p",t("配对数 ","Pairs ")+x.pairs+t(" · 有费用记录 "," · Priced ")+x.priced));
+            work.replaceChildren(node("p",t("配对数 ","Pairs ")+x.pairs+t(" · 有签名提供方报价 "," · Provider-priced receipts ")+x.priced));
             for(const [i,k] of [t("规则","Rules"),t("模型","Model")].entries())work.append(node("p",k+" · "+x.elapsed_ms[i]+" ms · "+t("更正 ","Corrections ")+x.corrected[i]+t(" · 未知 "," · Unknown ")+x.unknown[i]));
             work.append(node("p",t("每节省一分钟的模型费用 ","Model cost per minute saved ")+(x.cost_per_minute_saved==null?"—":Object.keys(x.cost)[0]+" "+Number(x.cost_per_minute_saved.toFixed(6)))),
-              node("small",t("仅计本轮人工阅读。费用不全、混币、无节时、有未知或更正数上升时不估算。","Review time only. Requires complete single-currency pricing, positive savings, no unknowns and no increase in corrections.")));
-          }catch(e){work.textContent=e.message;}
+              node("small",t("仅计本轮人工阅读，费用采用签名提供方报价。费用不全、混币、无节时、有未知或更正数上升时不估算。","Review time only, using signed provider pricing. Requires complete single-currency pricing, positive savings, no unknowns and no increase in corrections.")));
+          }catch(e){work.textContent=e.status===409?t("配对记录或签名模型回执无法核验。请重新选择已签收的模型排序。","The paired records or signed model receipts cannot be verified. Select rankings with verified receipts."):e.message;}
         }));
       }
     }
@@ -338,9 +338,9 @@ const automationDesk=(()=>{
     for(const [k,x] of groups){
       const rates=x.votes?Math.round(100*x.accepted/x.votes)+"%":"—";
       panel.append(node("strong",k+" × "+x.n),node("p",t("首选变化 ","Changed rank ")+x.changed+" · "+x.ms+" ms · "+t("采纳 ","Adopted ")+x.accepted+"/"+x.votes+" ("+rates+") · "+t("更正 ","Corrected ")+x.corrected+" · "+x.seconds+"s"),
-        node("small",t("已知费用 / 模型预算预留 ","Priced / model reservations ")+x.priced+"/"+x.calls+" · "+(Object.entries(x.costs).map(([k,v])=>k+" "+Number(v.toFixed(6))).join(" · ")||t("费用未知","Cost unknown"))));
+        node("small",t("人工记录费用 / 模型预算预留 ","Reviewer-reported costs / model reservations ")+x.priced+"/"+x.calls+" · "+(Object.entries(x.costs).map(([k,v])=>k+" "+Number(v.toFixed(6))).join(" · ")||t("费用未知","Cost unknown"))));
     }
-    const eligible=runs.filter(({result:x})=>x.source==="model"&&x.reserved&&x.baseline);
+    const eligible=runs.filter(({result:x})=>x.source==="model"&&x.reserved&&x.baseline&&x.model_call_id);
     if(eligible.length%2)eligible.pop();
     if(eligible.length>=2)panel.append(btn(t("配对复核 · ","Paired review · ")+eligible.length,()=>compareTasks(eligible)));
     else panel.append(node("small",t("同一规则至少需两份有效模型排序才能配对。","Paired review requires two valid model rankings from this slot.")));

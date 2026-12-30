@@ -415,14 +415,24 @@ func (s *Store) CommitReviewBatch(ctx context.Context, b ReviewBatch) error {
 		if n != 1 {
 			return ErrReviewVersion
 		}
+		auditVerified := false
 		for _, run := range b.Completed {
 			if !json.Valid(run.Raw) || run.Sequence <= b.Cursor || run.Sequence > b.End {
 				return errors.New("invalid review result")
 			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO review_runs(slot,seq,session,trigger,event,version,created,record)
+			res, err := tx.ExecContext(ctx, `INSERT INTO review_runs(slot,seq,session,trigger,event,version,created,record)
  SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM events WHERE id=?)`, b.Slot, run.Sequence, run.Session, run.Trigger, run.Event, b.Version, run.Created, run.Raw, run.Event)
 			if err != nil {
 				return err
+			}
+			inserted, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if inserted == 1 {
+				if err := s.recordReviewRunEvidence(ctx, tx, b, run, &auditVerified); err != nil {
+					return err
+				}
 			}
 		}
 		for _, item := range b.Skipped {

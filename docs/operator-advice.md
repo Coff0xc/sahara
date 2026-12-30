@@ -21,6 +21,8 @@ The first command returns the input order, which the operator supplies as the de
 
 控制中心中的正常审核、自动审核以及资料和聚合模式筛选使用同一持久预约及回执机制。控制中心在出站前提交审核额度，返回结果时按对应排序或筛选的类型契约校验，并核对结束回执。取消保留已经预约的额度，回执写入失败则使用确定性审核或保留原筛选版本。管理员和审计员在模型审计页面查看独立的叙述及审核预算、每规则额度、实际报告用量和调用身份。CLI 仍需部署者配置本机模型并管理其配额。详见 [Managed AI trials](managed-ai-trials.md)。
 
+自动审核的模型排序与对应提供方成功回执，通过同事务的签名 `review_run_committed` 绑定到具体规则槽、规则版本、事件序号和排序记录摘要。人工配对复核在当前审计快照中核对原始排序和成功回执。费用采用提供方明示且已签名记录的单币种报价，人工录入的反馈费用仍可查看。历史未绑定回执的排序及回执不一致的排序不能纳入费用比较；缺报价、混币、无节时、未知结论或更正数上升时，单位节省时间费用保持未知。阅读时间和判断为本轮人工记录，独立评估仍需已登记的实际参与者。
+
 ## Input contract / 数据契约
 
 Store the local approved references in a JSON file. This example shows a verified permission decision with a missing handoff.

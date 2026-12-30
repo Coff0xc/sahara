@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/api"
@@ -33,6 +35,7 @@ type timingComparison struct {
 	Elapsed    [2]int64           `json:"elapsed_ms"`
 	Priced     int                `json:"priced"`
 	Cost       map[string]float64 `json:"cost"`
+	CostSource string             `json:"cost_source"`
 	PerMinute  *float64           `json:"cost_per_minute_saved"`
 }
 
@@ -51,8 +54,15 @@ func (s *Server) compareReviewTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	out := timingComparison{Pairs: len(in.Pairs), Cost: map[string]float64{}}
+	out := timingComparison{Pairs: len(in.Pairs), Cost: map[string]float64{}, CostSource: "provider_exchange_receipt"}
 	err := s.Store.Write(ctx, func(tx *sql.Tx) error {
+		valid, err := s.Store.VerifyAuditTransaction(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !valid {
+			return errReviewVersion
+		}
 		seen := map[int64]bool{}
 		for _, p := range in.Pairs {
 			if p.Sequence < 1 || seen[p.Sequence] {
@@ -60,9 +70,7 @@ func (s *Server) compareReviewTasks(w http.ResponseWriter, r *http.Request) {
 			}
 			seen[p.Sequence] = true
 			var raw []byte
-			var cur string
-			var cost sql.NullFloat64
-			err := tx.QueryRowContext(ctx, `SELECT r.record,coalesce(f.currency,''),f.cost FROM review_runs r LEFT JOIN review_feedback f USING(slot,seq) WHERE r.slot=? AND r.seq=? AND r.version=?`, in.Slot, p.Sequence, p.Version).Scan(&raw, &cur, &cost)
+			err := tx.QueryRowContext(ctx, `SELECT record FROM review_runs WHERE slot=? AND seq=? AND version=?`, in.Slot, p.Sequence, p.Version).Scan(&raw)
 			if err != nil {
 				return err
 			}
@@ -72,6 +80,13 @@ func (s *Server) compareReviewTasks(w http.ResponseWriter, r *http.Request) {
 			}
 			x := run.Result
 			if x.Source != "model" || !x.Reserved || x.Baseline == "" || len(x.Tasks) == 0 || p.Rules.Task != x.Baseline || p.Model.Task != x.Tasks[0] {
+				return errReviewVersion
+			}
+			price, verified, err := s.Store.ReviewRunExchange(ctx, tx, in.Slot, p.Sequence, p.Version, raw)
+			if err != nil {
+				return err
+			}
+			if !verified {
 				return errReviewVersion
 			}
 			if p.ModelFirst {
@@ -89,9 +104,14 @@ func (s *Server) compareReviewTasks(w http.ResponseWriter, r *http.Request) {
 					out.Unknown[i]++
 				}
 			}
-			if cost.Valid {
+			if price != "" {
+				value, currency, ok := strings.Cut(price, " ")
+				amount, err := strconv.ParseFloat(value, 64)
+				if !ok || err != nil {
+					return errReviewVersion
+				}
 				out.Priced++
-				out.Cost[cur] += cost.Float64
+				out.Cost[currency] += amount
 			}
 		}
 		if out.ModelFirst*2 != out.Pairs {

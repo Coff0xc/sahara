@@ -2,10 +2,14 @@ package control
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/Coff0xc/sahara/internal/siemimport"
 	"github.com/Coff0xc/sahara/internal/store"
@@ -13,8 +17,39 @@ import (
 )
 
 func TestReviewMergeAndPairedAccounting(t *testing.T) {
-	f := newControlFixture(t)
-	cfg := reviewRule{Task: "auto", Enabled: true, Triggers: []string{"visit"}}
+	var calls atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		var choices struct {
+			Options []json.RawMessage `json:"options"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Messages) != 2 ||
+			json.Unmarshal([]byte(request.Messages[1].Content), &choices) != nil || len(choices.Options) == 0 {
+			t.Error("invalid normal review fixture request")
+			w.WriteHeader(400)
+			return
+		}
+		order := make([]int, len(choices.Options))
+		for i := range order {
+			order[i] = len(order) - 1 - i
+		}
+		ranked, _ := json.Marshal(order)
+		usage := map[string]any{"prompt_tokens": 2, "completion_tokens": 1, "total_tokens": 3}
+		if calls.Add(1) <= 2 {
+			usage["cost"], usage["currency"] = 0.25, "USD"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{
+			"message": map[string]string{"content": string(ranked)}, "finish_reason": "stop"}}, "usage": usage})
+	}))
+	defer provider.Close()
+	f := newControlFixtureWithConfig(t, func(c *config.Config) {
+		c.ReviewURL, c.ReviewModel = provider.URL+"/rank", "review-synthetic"
+	})
+	cfg := reviewRule{Task: "auto", Enabled: true, Assist: true, Triggers: []string{"visit"}}
 	for _, path := range []string{automationURL, automationURL + "?slot=2"} {
 		cfg.Merge = path != automationURL
 		automationRequest(t, f, "PUT", path, f.admin, map[string]any{"config": cfg, "confirm": true}, 200)
@@ -35,19 +70,25 @@ func TestReviewMergeAndPairedAccounting(t *testing.T) {
 	if err := json.Unmarshal(automationRequest(t, f, "GET", automationURL+"?slot=2", f.admin, nil, 200), &second); err != nil || len(runs) != 2 || len(second.Runs) != 0 || len(second.Stats.Skips) != 2 || second.Stats.Skips[0].Reason != "merged #1 v1" {
 		t.Fatal(second, err)
 	}
-	// Simulate two retained rankings, without sending anything to a provider.
-	pairs := []taskPair{}
-	for i, run := range runs {
-		run.Result.Source = "model"
-		run.Result.Reserved = true
-		raw, _ := json.Marshal(run)
-		if _, err := f.server.Store.DB.Exec("UPDATE review_runs SET record=? WHERE slot=1 AND seq=?", raw, run.Sequence); err != nil {
-			t.Fatal(err)
-		}
-		cost := 0.25
-		automationRequest(t, f, "POST", automationURL+"/feedback", f.admin, reviewVote{Slot: 1, Sequence: run.Sequence, Outcome: "adopted", Currency: "USD", Cost: &cost}, 200)
-		pairs = append(pairs, taskPair{run.Sequence, run.Version, i == 0, taskRating{run.Result.Baseline, "accepted", 40000}, taskRating{run.Result.Tasks[0], "accepted", 10000}})
+	if calls.Load() != 2 {
+		t.Fatalf("expected two actual local provider requests, got %d", calls.Load())
 	}
+	makePairs := func(rows []reviewRun) []taskPair {
+		t.Helper()
+		pairs := []taskPair{}
+		for i, run := range rows {
+			if run.Result.Source != "model" || !run.Result.Reserved || run.Result.CallID == "" {
+				t.Fatalf("run lacks actual managed model result: %+v", run.Result)
+			}
+			// Feedback pricing remains a human observation. Deliberately
+			// different values must never replace the signed provider cost.
+			cost := 99.0
+			automationRequest(t, f, "POST", automationURL+"/feedback", f.admin, reviewVote{Slot: 1, Sequence: run.Sequence, Outcome: "adopted", Currency: "EUR", Cost: &cost}, 200)
+			pairs = append(pairs, taskPair{run.Sequence, run.Version, i == 0, taskRating{run.Result.Baseline, "accepted", 40000}, taskRating{run.Result.Tasks[0], "accepted", 10000}})
+		}
+		return pairs
+	}
+	pairs := makePairs(runs)
 	submit := func(code int) timingComparison {
 		t.Helper()
 		res := automationRequest(t, f, "POST", automationURL+"/compare", f.admin, map[string]any{"slot": 1, "pairs": pairs}, code)
@@ -59,9 +100,50 @@ func TestReviewMergeAndPairedAccounting(t *testing.T) {
 		}
 		return got
 	}
-	if got := submit(200); got.PerMinute == nil || *got.PerMinute != 0.5 {
+	if got := submit(200); got.PerMinute == nil || *got.PerMinute != 0.5 || got.CostSource != "provider_exchange_receipt" ||
+		got.Priced != 2 || len(got.Cost) != 1 || got.Cost["USD"] != 0.5 {
 		t.Fatal(got)
 	}
+	var original []byte
+	if err := f.server.Store.DB.QueryRow("SELECT record FROM review_runs WHERE slot=1 AND seq=?", runs[0].Sequence).Scan(&original); err != nil {
+		t.Fatal(err)
+	}
+	mutate := func(run reviewRun) {
+		t.Helper()
+		raw, err := json.Marshal(run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.server.Store.DB.Exec("UPDATE review_runs SET record=? WHERE slot=1 AND seq=?", raw, runs[0].Sequence); err != nil {
+			t.Fatal(err)
+		}
+	}
+	damaged := runs[0]
+	damaged.Result.Focus = "review_alternative"
+	if damaged.Result.Focus == runs[0].Result.Focus {
+		damaged.Result.Focus = "trace_origin"
+	}
+	mutate(damaged)
+	submit(409)
+	damaged = runs[0]
+	damaged.Result.CallID = runs[1].Result.CallID
+	mutate(damaged)
+	submit(409)
+	// A historical-format materialized success without a bound call remains
+	// readable in the original review list. It establishes no cost benefit.
+	damaged.Result.CallID = ""
+	mutate(damaged)
+	submit(409)
+	var retained struct {
+		Runs []reviewRun `json:"runs"`
+	}
+	if err := json.Unmarshal(automationRequest(t, f, "GET", automationURL, f.admin, nil, 200), &retained); err != nil || len(retained.Runs) != 2 {
+		t.Fatalf("historical review became unreadable: %v", err)
+	}
+	if _, err := f.server.Store.DB.Exec("UPDATE review_runs SET record=? WHERE slot=1 AND seq=?", original, runs[0].Sequence); err != nil {
+		t.Fatal(err)
+	}
+	submit(200)
 	pairs[1].Model.Decision = "corrected"
 	if submit(200).PerMinute != nil {
 		t.Fatal("cost credit with more corrections")
@@ -69,6 +151,39 @@ func TestReviewMergeAndPairedAccounting(t *testing.T) {
 	pairs[1] = pairs[0]
 	pairs[1].ModelFirst = false
 	submit(409)
+	for _, key := range []string{"c", "d"} {
+		insertSyntheticSearchEvent(t, f, strings.Repeat(key, 64))
+	}
+	newRuns := automationTick(t, f).Runs
+	if len(newRuns) != 4 || calls.Load() != 4 {
+		t.Fatalf("normal unpriced provider runs: %d requests %d results", calls.Load(), len(newRuns))
+	}
+	pairs = makePairs(newRuns[:2])
+	if got := submit(200); got.PerMinute != nil || got.Priced != 0 || len(got.Cost) != 0 {
+		t.Fatalf("manual feedback turned unknown provider costs into savings: %+v", got)
+	}
+	beforeFailure := automationStatus(t, f)
+	insertSyntheticSearchEvent(t, f, strings.Repeat("f", 64))
+	if _, err := f.server.Store.DB.Exec(`CREATE TRIGGER reject_review_material_receipt BEFORE INSERT ON audit
+ WHEN NEW.action='review_run_committed' BEGIN SELECT RAISE(ABORT,'fixture receipt failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.server.runReviewRule(t.Context(), beforeFailure.Rule); err == nil {
+		t.Fatal("review material committed without its authoritative receipt")
+	}
+	failed := automationStatus(t, f)
+	if failed.Rule.Cursor != beforeFailure.Rule.Cursor || len(failed.Runs) != len(beforeFailure.Runs) || calls.Load() != 5 {
+		t.Fatalf("failed receipt changed review cursor or materialized result: %+v calls=%d", failed.Rule, calls.Load())
+	}
+	audit, err := f.server.Store.AuditPage(t.Context(), store.AuditQuery{Action: "review_run_committed", Limit: 10, ReconcileModelCalls: true})
+	if err != nil || !audit.Valid || len(audit.Items) != 4 || audit.ModelCalls.ClosedCalls != 5 {
+		t.Fatalf("provider completion and review-material settlement were conflated: %+v %v", audit, err)
+	}
+	if _, err := f.server.Store.DB.Exec("DROP TRIGGER reject_review_material_receipt"); err != nil {
+		t.Fatal(err)
+	}
+	t.Log("actual loopback model: two signed priced results and two signed unknown-priced results; missing and changed materialized proof rejected")
+	t.Log("provider receipt survived failed review-material transaction; no fifth review result or cursor advance was committed")
 }
 
 func TestReviewSlotsMigrationAndFeedback(t *testing.T) {
