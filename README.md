@@ -68,6 +68,14 @@ Tool-using Agents can perform multi-step interactions involving retrieval, plann
 | Low-confidence automation indicators | Versioned indicators, behavior sequences, independent evidence and analyst review | Input signals, rule versions, review basis |
 | Sensor or hub outages | Durable local queues, validated policy, acknowledgement and recovery verification | Pending records, event IDs, hub confirmation |
 
+### Agent defense architecture
+
+[![Detailed Agent defense architecture](docs/showcase/agent-defense-en.svg)](docs/showcase/agent-defense-en.svg)
+
+The figure traces protocol interaction and durable evidence through site admission, behavior and permission-risk review, signed cases, independent trial and defense evaluation, and the authorized policy-review loop. Independent trial and regression results enter the decision process as evidence; only approved site changes advance to versioned rollout and application verification.
+
+[Full-size Agent defense SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/agent-defense-en.svg) · [Independent defense review](docs/defense-review.md)
+
 ### Defensive workflow
 
 1. **Define the boundary.** Register normal business tasks, object grants, Agent tool scope and operations requiring approval.

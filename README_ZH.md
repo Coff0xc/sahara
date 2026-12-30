@@ -68,6 +68,14 @@ go run ./eval/agent-lab -workbench
 | 低可信自动化线索 | 版本化指标、行为链、独立证据和人工复核 | 原始信号、规则版本及分析依据 |
 | 采集端或中心失联 | 本地持久队列、经校验策略、回执确认及恢复核验 | 待发状态、事件编号、中心确认记录 |
 
+### Agent 对抗与防御技术架构
+
+[![Agent 对抗与防御技术架构详图](docs/showcase/agent-defense-zh.svg)](docs/showcase/agent-defense-zh.svg)
+
+图中完整展示协议交互与持久证据流，经中心接纳、行为研判和权限风险投影、签名案件、独立试验及防御对照，进入授权策略审批闭环。独立试验与回归结果作为决策证据，已批准的站点变更才进入版本化发布及节点应用核验。
+
+[完整 Agent 防御架构 SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/agent-defense-zh.svg) · [独立防御复核](docs/defense-review.md)
+
 ### 防御闭环
 
 1. **定义安全边界** — 登记允许的正常业务、对象权限、Agent 工具范围及需要审批的操作。

@@ -146,7 +146,7 @@ CONSOLE_FILES = {
 SHOWCASE_FILES = {
     "docs/showcase/sahara-tour.mp4", "docs/showcase/sahara-tour.gif",
     *(f"docs/showcase/{view}-{lang}.png" for view in ("overview", "swarm", "replay") for lang in ("en", "zh")),
-    *(f"docs/showcase/{view}-{lang}.svg" for view in ("architecture", "runtime") for lang in ("en", "zh")),
+    *(f"docs/showcase/{view}-{lang}.svg" for view in ("architecture", "runtime", "agent-defense") for lang in ("en", "zh")),
     *(f"docs/showcase/investigation-{lang}.gif" for lang in ("en", "zh")),
 }
 REVIEWED_MEDIA = SHOWCASE_FILES | {

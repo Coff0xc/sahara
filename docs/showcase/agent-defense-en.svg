@@ -1,0 +1,250 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="2420" viewBox="0 0 1600 2420" role="img" aria-labelledby="title desc" xml:lang="en">
+<title id="title">Sahara | Agent defense architecture</title>
+<desc id="desc">Isolated interaction, deterministic authorization, verified event collection, behavior review, independent defense evaluation and approved policy feedback.</desc>
+<defs>
+<marker id="arrow-data" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#147B75"/></marker>
+<marker id="arrow-policy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#245B78"/></marker>
+<marker id="arrow-review" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6C608D"/></marker>
+<marker id="arrow-gate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#A46F26"/></marker>
+</defs>
+<rect width="1600" height="2420" fill="#FFFFFF"/>
+<g font-family="Segoe UI, Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" fill="#1B3042">
+<text x="60" y="54" font-size="42" fill="#1B3042" font-weight="750" text-anchor="start">Sahara | Agent defense architecture</text>
+<text x="62" y="88" font-size="21" fill="#516879" font-weight="400" text-anchor="start">Authorized interaction · evidence-driven review · controlled evaluation · human-approved feedback</text>
+<path d="M60 105 H1540" stroke="#BCCBD3" stroke-width="2"/>
+<path d="M60 130 H115" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+<text x="127" y="136" font-size="18" fill="#147B75" font-weight="600" text-anchor="start">Interaction / evidence flow</text>
+<path d="M440 130 H495" fill="none" stroke="#245B78" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="9 7" marker-end="url(#arrow-policy)"/>
+<text x="507" y="136" font-size="18" fill="#245B78" font-weight="600" text-anchor="start">Policy / receipt feedback</text>
+<path d="M835 130 H890" fill="none" stroke="#6C608D" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-review)"/>
+<text x="902" y="136" font-size="18" fill="#6C608D" font-weight="600" text-anchor="start">Trial / review evidence</text>
+<path d="M1200 130 H1255" fill="none" stroke="#A46F26" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gate)"/>
+<text x="1267" y="136" font-size="18" fill="#A46F26" font-weight="600" text-anchor="start">Approval / exception</text>
+<rect x="60" y="156" width="920" height="100" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="156" width="5" height="100" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="77" y="186" font-size="26" fill="#147B75" font-weight="700" text-anchor="start">Authorized test traffic / decoy visitors</text>
+<text x="77" y="212" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Human client · automation script · tool-using Agent</text>
+<rect x="1010" y="156" width="530" height="100" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1010" y="156" width="5" height="100" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="1027" y="186" font-size="26" fill="#245B78" font-weight="700" text-anchor="start">Authorized scope owner</text>
+<text x="1027" y="212" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Normal tasks · grants · approvals</text>
+<text x="1027" y="237" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Through authorized management</text>
+<path d="M520 256 V280" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+<path d="M1540 206 H1555 V756 H1540" fill="none" stroke="#A46F26" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gate)"/>
+<rect x="60" y="280" width="1480" height="400" rx="13" fill="#F6F9FA" stroke="#147B75" stroke-width="1.7"/>
+<text x="82" y="314" font-size="28" fill="#147B75" font-weight="700" text-anchor="start">01  Isolated service and sensor execution</text>
+<text x="83" y="340" font-size="19" fill="#516879" font-weight="400" text-anchor="start">Registered node · synthetic business state · virtual execution boundary</text>
+<rect x="82" y="365" width="450" height="125" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="82" y="365" width="5" height="125" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="99" y="395" font-size="25" fill="#147B75" font-weight="700" text-anchor="start">Protocol ingress</text>
+<text x="99" y="421" font-size="20" fill="#516879" font-weight="400" text-anchor="start">HTTP · virtual SSH · optional MCP</text>
+<text x="99" y="446" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Normalize requests into observations</text>
+<text x="99" y="477" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">sensor · terminal · lureproto</text>
+<rect x="575" y="365" width="450" height="125" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="575" y="365" width="5" height="125" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="592" y="395" font-size="25" fill="#147B75" font-weight="700" text-anchor="start">Stateful synthetic service</text>
+<text x="592" y="421" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Fictional objects · task revisions</text>
+<text x="592" y="446" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Read-only views · bounded responses</text>
+<text x="592" y="477" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">scenario · job · bizsim · simflow</text>
+<rect x="1068" y="365" width="450" height="125" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1068" y="365" width="5" height="125" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="1085" y="395" font-size="25" fill="#245B78" font-weight="700" text-anchor="start">Effective policy &amp; execution</text>
+<text x="1085" y="421" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Live / cached / paused policy</text>
+<text x="1085" y="446" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Virtual execution · constrained actions</text>
+<text x="1085" y="477" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">sensor/runtime · policy_cache</text>
+<path d="M532 427 H575" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+<path d="M1068 427 H1025" fill="none" stroke="#245B78" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="9 7" marker-end="url(#arrow-policy)"/>
+<rect x="82" y="525" width="450" height="125" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="82" y="525" width="5" height="125" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="99" y="555" font-size="25" fill="#147B75" font-weight="700" text-anchor="start">Evidence capture and privacy</text>
+<text x="99" y="581" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Event ID · time · SHA-256 input digest</text>
+<text x="99" y="606" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Per-node Fernet encryption</text>
+<text x="99" y="637" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">evidence · privacy · fernet</text>
+<rect x="575" y="525" width="450" height="125" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="575" y="525" width="5" height="125" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="592" y="555" font-size="25" fill="#147B75" font-weight="700" text-anchor="start">Durable local outbox</text>
+<text x="592" y="581" font-size="20" fill="#516879" font-weight="400" text-anchor="start">SQLite admission and retained retry</text>
+<text x="592" y="606" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Valid hub reply confirms delivery</text>
+<text x="592" y="637" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">delivery · controlclient</text>
+<rect x="1068" y="525" width="450" height="125" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1068" y="525" width="5" height="125" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="1085" y="555" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">Optional Agent and AI paths</text>
+<text x="1085" y="581" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Agent gateway → separate outbox</text>
+<text x="1085" y="606" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Synthetic AI → independent journal</text>
+<text x="1085" y="637" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">agentgateway · aidecoy · publicai · decoyjournal</text>
+<path d="M800 490 V507 H307 V525" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+<path d="M532 588 H575" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+<text x="82" y="669" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Independent interfaces retain their own runtime and storage.</text>
+<path d="M800 650 V705 H307 V726" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+<text x="400" y="697" font-size="18" fill="#147B75" font-weight="600" text-anchor="start">Authenticated delivery · sealed observation</text>
+<rect x="60" y="726" width="1480" height="222" rx="13" fill="#F6F9FA" stroke="#245B78" stroke-width="1.7"/>
+<text x="82" y="760" font-size="28" fill="#245B78" font-weight="700" text-anchor="start">02  Hub admission and deterministic decision</text>
+<text x="83" y="786" font-size="19" fill="#516879" font-weight="400" text-anchor="start">Site-authoritative state, authentication, transaction and audit</text>
+<rect x="82" y="800" width="450" height="120" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="82" y="800" width="5" height="120" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="99" y="830" font-size="25" fill="#245B78" font-weight="700" text-anchor="start">Registered-node admission</text>
+<text x="99" y="856" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Identity · ownership · validation</text>
+<text x="99" y="881" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Event deduplication by ID</text>
+<text x="99" y="907" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">control/ingest · api · nodes</text>
+<rect x="575" y="800" width="450" height="120" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="575" y="800" width="5" height="120" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="592" y="830" font-size="24" fill="#245B78" font-weight="700" text-anchor="start">Deterministic permission decision</text>
+<text x="592" y="856" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Object grants · task state · outcome</text>
+<text x="592" y="881" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Allowed / refused within synthetic scope</text>
+<text x="592" y="907" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">engine · model · workflow</text>
+<rect x="1068" y="800" width="450" height="120" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1068" y="800" width="5" height="120" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="1085" y="830" font-size="24" fill="#245B78" font-weight="700" text-anchor="start">Site transaction and audit ledger</text>
+<text x="1085" y="856" font-size="20" fill="#516879" font-weight="400" text-anchor="start">SQLite commit · retained event data</text>
+<text x="1085" y="881" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Evidence and acknowledgement record</text>
+<text x="1085" y="907" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">store · canonical · sqliteutil</text>
+<path d="M532 858 H575" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+<path d="M1025 858 H1068" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+<path d="M1293 800 V705 H1045 V588 H1025" fill="none" stroke="#245B78" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="9 7" marker-end="url(#arrow-policy)"/>
+<text x="1080" y="697" font-size="18" fill="#245B78" font-weight="600" text-anchor="start">Valid receipt</text>
+<path d="M1293 920 V966 H800 V982" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+<text x="880" y="957" font-size="18" fill="#147B75" font-weight="600" text-anchor="start">Retained, scope-authorized evidence</text>
+<rect x="60" y="982" width="1480" height="394" rx="13" fill="#F6F9FA" stroke="#147B75" stroke-width="1.7"/>
+<text x="82" y="1016" font-size="28" fill="#147B75" font-weight="700" text-anchor="start">03  Analysis, risk projection and investigation</text>
+<text x="83" y="1042" font-size="19" fill="#516879" font-weight="400" text-anchor="start">Parallel behavior, permission and association views with traceable evidence sources</text>
+<path d="M800 1053 H307 V1064" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+<path d="M800 1053 V1064" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+<path d="M800 1053 H1293 V1064" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+<rect x="82" y="1064" width="450" height="128" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="82" y="1064" width="5" height="128" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="99" y="1094" font-size="25" fill="#147B75" font-weight="700" text-anchor="start">Behavior and indicator review</text>
+<text x="99" y="1120" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Versioned markers · sequence evidence</text>
+<text x="99" y="1145" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Corroboration and review leads</text>
+<text x="99" y="1179" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">agentmark · control/learning · analytics</text>
+<rect x="575" y="1064" width="450" height="128" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="575" y="1064" width="5" height="128" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="592" y="1094" font-size="25" fill="#147B75" font-weight="700" text-anchor="start">Permission-risk projection</text>
+<text x="592" y="1120" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Declared scope · observed outcome</text>
+<text x="592" y="1145" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Review risk independently of identity</text>
+<text x="592" y="1179" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">risk · engine · workflow</text>
+<rect x="1068" y="1064" width="450" height="128" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1068" y="1064" width="5" height="128" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="1085" y="1094" font-size="25" fill="#147B75" font-weight="700" text-anchor="start">Evidence association</text>
+<text x="1085" y="1120" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Task references · verified handoffs</text>
+<text x="1085" y="1145" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Provenance, source context and gaps</text>
+<text x="1085" y="1179" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">evidence · investigation · sourcecontext</text>
+<path d="M307 1192 V1211 H437 V1230" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+<path d="M800 1192 V1211 H437" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1293 1192 V1211 H800" fill="none" stroke="#147B75" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="82" y="1230" width="710" height="120" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="82" y="1230" width="5" height="120" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="99" y="1260" font-size="25" fill="#147B75" font-weight="700" text-anchor="start">Investigation workbench and signed cases</text>
+<text x="99" y="1286" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Timeline · historical evidence replay · coverage gaps</text>
+<text x="99" y="1311" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Audited access · optional case signature · redacted SIEM</text>
+<text x="99" y="1337" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">control/web · investigation · casework · siemexport · notify</text>
+<rect x="810" y="1230" width="708" height="120" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="810" y="1230" width="5" height="120" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="827" y="1260" font-size="25" fill="#6C608D" font-weight="700" text-anchor="start">Authorized analyst and rule governance</text>
+<text x="827" y="1286" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Named review · candidate rule sources and versions</text>
+<text x="827" y="1311" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Optional bounded model advice · deterministic review</text>
+<text x="827" y="1337" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">operator · control/automation · llm · agentmark</text>
+<path d="M792 1288 H810" fill="none" stroke="#6C608D" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-review)"/>
+<path d="M437 1350 V1417 H1170 V1450" fill="none" stroke="#6C608D" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-review)"/>
+<path d="M1164 1350 V1417 H1170" fill="none" stroke="#6C608D" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="594" y="1407" font-size="18" fill="#6C608D" font-weight="600" text-anchor="start">Reviewed case / historical snapshot</text>
+<rect x="60" y="1450" width="720" height="460" rx="13" fill="#F6F9FA" stroke="#6C608D" stroke-width="1.7"/>
+<text x="82" y="1484" font-size="28" fill="#6C608D" font-weight="700" text-anchor="start">04A  Independent Agent boundary trials</text>
+<text x="83" y="1510" font-size="19" fill="#516879" font-weight="400" text-anchor="start">Declared scope · distinct runs · separate trial ledger</text>
+<rect x="800" y="1450" width="740" height="460" rx="13" fill="#F6F9FA" stroke="#6C608D" stroke-width="1.7"/>
+<text x="822" y="1484" font-size="28" fill="#6C608D" font-weight="700" text-anchor="start">04B  Offline defense evaluation and review</text>
+<text x="823" y="1510" font-size="19" fill="#516879" font-weight="400" text-anchor="start">Frozen inputs · independent branches · candidate evidence</text>
+<rect x="82" y="1536" width="676" height="100" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="82" y="1536" width="5" height="100" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="99" y="1566" font-size="25" fill="#6C608D" font-weight="700" text-anchor="start">Pre-registered task and paired arms</text>
+<text x="99" y="1592" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Control and treatment · registered adapter · declared boundary</text>
+<text x="99" y="1623" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">trial · pkg/trialprotocol</text>
+<rect x="82" y="1660" width="676" height="100" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="82" y="1660" width="5" height="100" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="99" y="1690" font-size="25" fill="#6C608D" font-weight="700" text-anchor="start">Signed observations and acceptance</text>
+<text x="99" y="1716" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Ed25519 · hash chain · HMAC-SHA256 controller receipt</text>
+<text x="99" y="1747" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">pkg/trialclient · trial</text>
+<rect x="82" y="1784" width="676" height="105" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="82" y="1784" width="5" height="105" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="99" y="1814" font-size="25" fill="#6C608D" font-weight="700" text-anchor="start">Sealed trial report and verification</text>
+<text x="99" y="1840" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Verify represented event and paired outcome evidence</text>
+<text x="99" y="1876" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">trialreport · pkg/trialverify</text>
+<path d="M420 1636 V1660" fill="none" stroke="#6C608D" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-review)"/>
+<path d="M420 1760 V1784" fill="none" stroke="#6C608D" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-review)"/>
+<rect x="822" y="1536" width="696" height="100" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="822" y="1536" width="5" height="100" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="839" y="1566" font-size="25" fill="#6C608D" font-weight="700" text-anchor="start">Freeze historical and case evidence</text>
+<text x="839" y="1592" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Retained snapshot · task labels · trusted case material</text>
+<text x="839" y="1623" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">casework · defenselab · defensereview</text>
+<path d="M1170 1636 V1648 H989 V1660" fill="none" stroke="#6C608D" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-review)"/>
+<path d="M1170 1648 H1350 V1660" fill="none" stroke="#6C608D" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-review)"/>
+<rect x="822" y="1660" width="335" height="224" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="822" y="1660" width="5" height="224" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="839" y="1690" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">Policy comparison</text>
+<text x="839" y="1716" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Independent SQLite branches</text>
+<text x="839" y="1741" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Original · object grants</text>
+<text x="839" y="1766" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Terminal isolation (sim.)</text>
+<text x="839" y="1791" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Agent permission scope</text>
+<text x="839" y="1816" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Forbidden effects / tasks</text>
+<text x="839" y="1841" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Recompute budget and losses</text>
+<text x="839" y="1871" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">defenselab · study</text>
+<rect x="1180" y="1660" width="338" height="224" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1180" y="1660" width="5" height="224" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="1197" y="1690" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">Independent review</text>
+<text x="1197" y="1716" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Architect → Observer</text>
+<text x="1197" y="1741" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Investigator → Intelligence</text>
+<text x="1197" y="1766" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Defender → Auditor</text>
+<text x="1197" y="1791" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Digest-bound review steps</text>
+<text x="1197" y="1816" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Separate trusted signature</text>
+<text x="1197" y="1841" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Cleared / veto / pending</text>
+<text x="1197" y="1871" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">defensereview · control</text>
+<path d="M420 1889 V1935 H307 V1960" fill="none" stroke="#6C608D" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-review)"/>
+<path d="M989 1884 V1920 H1350 V1884" fill="none" stroke="#6C608D" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1170 1920 V1935 H420" fill="none" stroke="#6C608D" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="448" y="1927" font-size="18" fill="#6C608D" font-weight="600" text-anchor="start">Trial / regression evidence</text>
+<rect x="60" y="1960" width="1480" height="374" rx="13" fill="#F6F9FA" stroke="#245B78" stroke-width="1.7"/>
+<text x="82" y="1994" font-size="28" fill="#245B78" font-weight="700" text-anchor="start">05  Approval, rollout and defensive feedback</text>
+<text x="83" y="2020" font-size="19" fill="#516879" font-weight="400" text-anchor="start">Review results inform an authorized decision; site policy changes have their own rollout gate.</text>
+<rect x="82" y="2028" width="450" height="120" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="82" y="2028" width="5" height="120" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="99" y="2058" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">Assess candidate evidence</text>
+<text x="99" y="2084" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Report, comparison and review status</text>
+<text x="99" y="2109" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Coverage and normal-task impact</text>
+<text x="99" y="2135" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">trialreport · defenselab · defensereview</text>
+<rect x="575" y="2028" width="450" height="120" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="575" y="2028" width="5" height="120" rx="2" fill="#A46F26" stroke="#A46F26" stroke-width="0"/>
+<text x="592" y="2058" font-size="25" fill="#A46F26" font-weight="700" text-anchor="start">Authorized approval gate</text>
+<text x="592" y="2084" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Check scope, evidence and budget</text>
+<text x="592" y="2109" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Accountable operator / approver</text>
+<text x="592" y="2135" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">operator · control · store</text>
+<rect x="1068" y="2028" width="450" height="120" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1068" y="2028" width="5" height="120" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="1085" y="2058" font-size="25" fill="#245B78" font-weight="700" text-anchor="start">Versioned policy rollout</text>
+<text x="1085" y="2084" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Approved revision · staged deployment</text>
+<text x="1085" y="2109" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Recorded assignment and rollback</text>
+<text x="1085" y="2135" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">control · swarm · nodes</text>
+<path d="M532 2088 H575" fill="none" stroke="#6C608D" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-review)"/>
+<path d="M1025 2088 H1068" fill="none" stroke="#245B78" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-policy)"/>
+<rect x="82" y="2186" width="450" height="112" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="82" y="2186" width="5" height="112" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="99" y="2216" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">Reassessment with new evidence</text>
+<text x="99" y="2242" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Observe subsequent tasks and outcomes</text>
+<text x="99" y="2267" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Reassess and record changes</text>
+<rect x="575" y="2186" width="450" height="112" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="575" y="2186" width="5" height="112" rx="2" fill="#A46F26" stroke="#A46F26" stroke-width="0"/>
+<text x="592" y="2216" font-size="25" fill="#A46F26" font-weight="700" text-anchor="start">Defer or reject</text>
+<text x="592" y="2242" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Insufficient scope / evidence / budget</text>
+<text x="592" y="2267" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Retain the decision and reasons</text>
+<rect x="1068" y="2186" width="450" height="112" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1068" y="2186" width="5" height="112" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="1085" y="2216" font-size="25" fill="#245B78" font-weight="700" text-anchor="start">Verify node application</text>
+<text x="1085" y="2242" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Applied revision, receipt and health</text>
+<text x="1085" y="2267" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Reconcile and trigger rollback review</text>
+<path d="M800 2148 V2186" fill="none" stroke="#A46F26" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gate)"/>
+<path d="M1293 2148 V2186" fill="none" stroke="#245B78" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-policy)"/>
+<path d="M1293 2298 V2316 H307 V2298" fill="none" stroke="#245B78" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="9 7" marker-end="url(#arrow-policy)"/>
+<path d="M307 2186 V2148" fill="none" stroke="#6C608D" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="9 7" marker-end="url(#arrow-review)"/>
+<path d="M1518 2088 H1573 V427 H1518" fill="none" stroke="#245B78" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="9 7" marker-end="url(#arrow-policy)"/>
+<text x="1561" y="1215" transform="rotate(-90 1561 1215)" font-size="17" fill="#245B78" font-weight="650" text-anchor="middle">Approved policy / assignment · node sync</text>
+<text x="60" y="2362" font-size="19" fill="#516879" font-weight="600" text-anchor="start">Field acceptance: measured business protection, identity attribution and enterprise rollout require independent site evidence.</text>
+<text x="60" y="2391" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Source paths refer to internal/ unless prefixed with pkg/.  ·  Sahara 3.1.0</text>
+</g></svg>
