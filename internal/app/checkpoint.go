@@ -21,6 +21,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/sqliteutil"
+	"github.com/Coff0xc/sahara/internal/storage"
 	"github.com/Coff0xc/sahara/internal/store"
 )
 
@@ -144,14 +145,9 @@ func runCheckpoint(ctx context.Context, args []string, stdout, stderr io.Writer)
 		return encoder.Encode(checkpointReport{Name: filepath.Base(*verify), VerifiedAt: time.Now().UTC(), Recovery: report})
 	}
 	for {
-		report, err := createCheckpoint(ctx, cfg, *dir, *keep)
+		report, err := createCheckpoint(ctx, cfg, *dir, *keep, *record)
 		if err != nil {
 			return err
-		}
-		if *record {
-			if err := backup.RecordRehearsal(cfg.StateDir, cfg.AuditKey, report.VerifiedAt); err != nil {
-				return fmt.Errorf("checkpoint published but rehearsal status was not recorded: %w", err)
-			}
 		}
 		if err := encoder.Encode(report); err != nil {
 			return err
@@ -284,8 +280,63 @@ func validCheckpoint(ctx context.Context, path, key string) bool {
 	return err == nil && hmac.Equal([]byte(name), []byte(expected))
 }
 
-func createCheckpoint(ctx context.Context, cfg config.Config, dir string, keep int) (checkpointReport, error) {
+const checkpointLockName = ".checkpoint.lock"
+
+var errCheckpointBusy = errors.New("checkpoint directory is busy or its private lease has changed; retry without concurrent maintenance")
+
+// Use an independent, permanent lock file in the output directory. The
+// pathname must continue to name the locked file throughout publication and
+// rotation; removing the marker on release could let a second writer open
+// a different file and take an unrelated lock.
+func lockCheckpointDirectory(dir string, directory os.FileInfo) (func() bool, func(), error) {
+	path := filepath.Join(dir, checkpointLockName)
+	if _, err := privatefile.StatRegular(path); errors.Is(err, os.ErrNotExist) {
+		file, err := privatefile.CreateExclusive(path)
+		if err != nil && !errors.Is(err, os.ErrExist) {
+			return nil, nil, errCheckpointBusy
+		}
+		if file != nil && file.Close() != nil {
+			return nil, nil, errCheckpointBusy
+		}
+	} else if err != nil {
+		return nil, nil, errCheckpointBusy
+	}
+	file, err := storage.OpenPrivate(path)
+	if err != nil {
+		return nil, nil, errCheckpointBusy
+	}
+	if err := lockSiteFile(file, true); err != nil {
+		_ = file.Close()
+		return nil, nil, errCheckpointBusy
+	}
+	release := func() { unlockSiteFile(file); _ = file.Close() }
+	owned, err := file.Stat()
+	if err != nil {
+		release()
+		return nil, nil, errCheckpointBusy
+	}
+	guard := func() bool {
+		current, err := privatefile.StatRegular(path)
+		currentDir, dirErr := os.Stat(dir)
+		return err == nil && os.SameFile(current, owned) && dirErr == nil && os.SameFile(currentDir, directory) && privatefile.CheckDirectory(dir) == nil
+	}
+	if !guard() {
+		release()
+		return nil, nil, errCheckpointBusy
+	}
+	return guard, release, nil
+}
+
+func checkpointFileUnchanged(path string, expected os.FileInfo) bool {
+	current, err := privatefile.StatRegular(path)
+	return err == nil && os.SameFile(current, expected) && current.Size() == expected.Size() && current.ModTime().Equal(expected.ModTime())
+}
+
+func createCheckpoint(ctx context.Context, cfg config.Config, dir string, keep int, record bool) (checkpointReport, error) {
 	var result checkpointReport
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
 	if err := privatefile.MkdirAll(dir); err != nil {
 		return result, err
 	}
@@ -300,6 +351,11 @@ func createCheckpoint(ctx context.Context, cfg config.Config, dir string, keep i
 	if err != nil || os.SameFile(stateInfo, dirInfo) {
 		return result, errors.New("use a dedicated directory outside control state")
 	}
+	guard, release, err := lockCheckpointDirectory(dir, dirInfo)
+	if err != nil {
+		return result, err
+	}
+	defer release()
 	stage, err := privatefile.MkdirTemp(dir, ".checkpoint-")
 	if err != nil {
 		return result, err
@@ -319,44 +375,78 @@ func createCheckpoint(ctx context.Context, cfg config.Config, dir string, keep i
 	if err != nil {
 		return result, err
 	}
-	if err := privatefile.Publish(snapshot, filepath.Join(dir, result.Name)); err != nil {
+	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if keep == 0 {
-		return result, nil
+	if !guard() {
+		return result, errCheckpointBusy
 	}
-	entries, err := os.ReadDir(dir)
+	verified, err := privatefile.StatRegular(snapshot)
 	if err != nil {
 		return result, err
 	}
-	// ReadDir sorts oldest first. Never rotate a newer file or one without
-	// a matching MAC, including files from a different key generation.
-	retained := 1
-	for i := len(entries) - 1; i >= 0; i-- {
-		if err := ctx.Err(); err != nil {
+	published := filepath.Join(dir, result.Name)
+	if err := privatefile.Publish(snapshot, published); err != nil {
+		return result, err
+	}
+	// Remove only our staging link. The newly published checkpoint must be
+	// independently readable before any previous verified copy is rotated.
+	if err := os.Remove(snapshot); err != nil {
+		return result, fmt.Errorf("checkpoint published but staging cleanup failed: %w", err)
+	}
+	if !guard() || !checkpointFileUnchanged(published, verified) {
+		return result, errCheckpointBusy
+	}
+	if keep > 0 {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
 			return result, err
 		}
-		entry := entries[i]
-		name := entry.Name()
-		if name >= result.Name || !strings.HasPrefix(name, "control-") || !strings.HasSuffix(name, ".db") || !entry.Type().IsRegular() {
-			continue
-		}
-		path := filepath.Join(dir, name)
-		if !validCheckpoint(ctx, path, cfg.AuditKey) {
+		// ReadDir sorts oldest first. Never rotate a newer file or one without
+		// a matching MAC, including files from a different key generation.
+		retained := 1
+		for i := len(entries) - 1; i >= 0; i-- {
 			if err := ctx.Err(); err != nil {
 				return result, err
 			}
-			result.Unverified++
-			continue
+			entry := entries[i]
+			name := entry.Name()
+			if name >= result.Name || !strings.HasPrefix(name, "control-") || !strings.HasSuffix(name, ".db") || !entry.Type().IsRegular() {
+				continue
+			}
+			path := filepath.Join(dir, name)
+			original, statErr := privatefile.StatRegular(path)
+			if statErr != nil || !validCheckpoint(ctx, path, cfg.AuditKey) || !checkpointFileUnchanged(path, original) {
+				if err := ctx.Err(); err != nil {
+					return result, err
+				}
+				result.Unverified++
+				continue
+			}
+			if retained < keep {
+				retained++
+				continue
+			}
+			if !guard() {
+				return result, errCheckpointBusy
+			}
+			if !checkpointFileUnchanged(path, original) {
+				result.Unverified++
+				continue
+			}
+			if err := os.Remove(path); err != nil {
+				return result, fmt.Errorf("checkpoint published but rotation failed: %w", err)
+			}
+			result.Pruned++
 		}
-		if retained < keep {
-			retained++
-			continue
+	}
+	if !guard() {
+		return result, errCheckpointBusy
+	}
+	if record {
+		if err := backup.RecordRehearsal(cfg.StateDir, cfg.AuditKey, result.VerifiedAt); err != nil {
+			return result, fmt.Errorf("checkpoint published but rehearsal status was not recorded: %w", err)
 		}
-		if err := os.Remove(path); err != nil {
-			return result, fmt.Errorf("checkpoint published but rotation failed: %w", err)
-		}
-		result.Pruned++
 	}
 	return result, nil
 }

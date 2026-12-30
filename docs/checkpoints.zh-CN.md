@@ -12,7 +12,7 @@ sahara checkpoint --site sahara-local --directory control-backups --keep 7 --rec
 
 每次成功时输出一行 JSON。保存其中的 `name`、`verified_at`、`recovery`、`pruned` 和 `unverified_retained` 作为运行记录。恢复核对中的 0 条表示没有对应留存数据可验。不要将报告内的文件名改成自定义名称，文件名包含与时间和文件内容绑定的认证码。请单独保管原审计密钥。
 
-以下命令立即执行一次，此后每轮结束 24 小时后再执行。进程需保持运行。按 Ctrl+C 可以结束等待。失败会以非零状态退出，使用进程管理器时应配置失败告警和重试。也可用系统调度器运行上方的单次命令，避免多个任务同时操作同一目录。
+以下命令立即执行一次，此后每轮结束 24 小时后再执行。进程需保持运行。按 Ctrl+C 可以结束等待。失败会以非零状态退出，使用进程管理器时应配置失败告警和重试。也可用系统调度器运行上方的单次命令。同一备份目录通过私有文件 `.checkpoint.lock` 加排他锁，覆盖快照生成、试恢复、发布、轮换及可选的回执更新。已有任务持锁时，新任务报忙并退出，运维稍后重试。这个私有标记始终保留，任务退出后操作系统自动释放锁。
 
 ```text
 sahara checkpoint --site sahara-local --directory control-backups --interval 24h --keep 7 --record-status
