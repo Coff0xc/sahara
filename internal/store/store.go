@@ -544,7 +544,7 @@ func (value *Store) writeLocked(ctx context.Context, class *atomic.Uint64, wait 
 }
 func (value *Store) Audit(ctx context.Context, tx *sql.Tx, action string, detail map[string]any) error {
 	detail = attributedDetails(ctx, detail)
-	if err := bindEvidenceApproval(ctx, tx, action, detail); err != nil {
+	if err := value.bindEvidenceApproval(ctx, tx, action, detail); err != nil {
 		return err
 	}
 	body, err := canonical.Marshal(detail)
@@ -568,9 +568,19 @@ func (value *Store) Audit(ctx context.Context, tx *sql.Tx, action string, detail
 	mac := hmac.New(sha256.New, value.AuditKey)
 	mac.Write(message)
 	signature := hex.EncodeToString(mac.Sum(nil))
-	_, err = tx.ExecContext(ctx, "INSERT INTO audit(id,created,action,detail,previous,hash) VALUES(?,?,?,?,?,?)",
+	result, err := tx.ExecContext(ctx, "INSERT INTO audit(id,created,action,detail,previous,hash) VALUES(?,?,?,?,?,?)",
 		sequence, created, action, string(body), previous, signature)
-	return err
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return errors.New("audit append did not write exactly one row")
+	}
+	return nil
 }
 
 func (value *Store) readPolicyTx(ctx context.Context, tx *sql.Tx, nodeID string) (model.Policy, bool, error) {
