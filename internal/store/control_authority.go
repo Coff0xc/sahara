@@ -13,6 +13,7 @@ import (
 )
 
 var ErrControlAuthority = errors.New("current control database is missing or has invalid authoritative state; verify and restore from an independently approved backup")
+var ErrControlStreamAuthority = fmt.Errorf("%w: invalid SIEM stream continuity", ErrControlAuthority)
 
 // These durable authorities were already initialized by the original
 // schema 23 release. Later additive and derived tables, including legacy
@@ -115,10 +116,12 @@ func VerifyControlAuthority(ctx context.Context, db *sql.DB) error {
 		}
 		return ErrControlAuthority
 	}
-	if tables != len(controlAuthorityTables) || policies != 1 || !raw.Valid || streams != 1 || !authorityUUID(streamID) ||
-		sequences > 1 || highWater < 0 || largestOffset < 0 || highWater < largestOffset || pairs > 1 ||
+	if tables != len(controlAuthorityTables) || policies != 1 || !raw.Valid || pairs > 1 ||
 		pairs == 1 && (!authorityUUID(pairCommit) || !writing.Valid || writing.Int64 != 0) {
 		return ErrControlAuthority
+	}
+	if streams != 1 || !authorityUUID(streamID) || sequences > 1 || highWater < 0 || largestOffset < 0 || highWater < largestOffset {
+		return ErrControlStreamAuthority
 	}
 	var policy model.Policy
 	if json.Unmarshal([]byte(raw.String), &policy) != nil || policy.Version < 1 || policy.SamplePercent < 0 || policy.SamplePercent > 100 ||

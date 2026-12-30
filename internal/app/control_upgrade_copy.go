@@ -51,6 +51,9 @@ func inspectStandaloneControl(ctx context.Context, path, key string, version int
 		}
 	}
 	v.coverage, err = verifyControlVersion(ctx, db, key, version)
+	if errors.Is(err, store.ErrControlStreamAuthority) {
+		return v, errControlUpgradeReconcile
+	}
 	if err != nil || !v.coverage.AuditKeyExercised {
 		return v, errRetentionEvidence
 	}
