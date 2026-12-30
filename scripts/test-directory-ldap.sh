@@ -168,7 +168,7 @@ export LDAPTLS_CACERT="$root/ca.pem" LDAPTLS_REQCERT=demand
 ready=0
 for _ in $(seq 1 25); do
   kill -0 "$pid" 2>/dev/null || break
-  if /usr/bin/ldapsearch -LLL -o nettimeout=2 -z 1 -l 2 -H "$endpoint" -D "$service_dn" -y "$root/service.secret" \
+  if /usr/bin/ldapsearch -x -LLL -o nettimeout=2 -z 1 -l 2 -H "$endpoint" -D "$service_dn" -y "$root/service.secret" \
       -b "uid=active,ou=people,$base" -s base '(objectClass=*)' entryUUID employeeType > "$root/readiness.ldif" 2> "$root/readiness.err"; then
     if grep -qx 'employeeType: active' "$root/readiness.ldif"; then
       ready=1
@@ -187,7 +187,7 @@ fi
 # or unspecific filter is used.
 read_uuid() {
   local dn=$1 target=$2
-  /usr/bin/ldapsearch -LLL -o nettimeout=2 -z 1 -l 2 -H "$endpoint" -D "$admin_dn" -y "$root/admin.secret" \
+  /usr/bin/ldapsearch -x -LLL -o nettimeout=2 -z 1 -l 2 -H "$endpoint" -D "$admin_dn" -y "$root/admin.secret" \
     -b "$dn" -s base '(objectClass=*)' entryUUID > "$root/$target.ldif" 2> "$root/$target.err"
   awk '/^entryUUID: /{print $2; n++} END{if (n!=1) exit 1}' "$root/$target.ldif" > "$root/$target.uuid"
 }
