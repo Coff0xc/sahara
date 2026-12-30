@@ -1475,7 +1475,8 @@
         "round5-doctor-ownership",
         "round5-command-guide-and-browser",
         "round5-public-release-inventory",
-        "round5-release-source-rehearsal"
+        "round5-release-source-rehearsal",
+        "round5-individual-e05"
       ]
     },
     {
@@ -1529,12 +1530,13 @@
       "deliverable": "领域存储接口、事务契约测试与迁移入口",
       "original_acceptance": "首批迁移的发布及规则持久化路径中直接 SQL 和临时建表均为 0。空库、版本 23 快照、失败回滚测试通过。相同输入的 API、审计及提交结果无未批准差异。",
       "historical_status": "lab_verified",
-      "current_acceptance": "in_progress",
+      "current_acceptance": "lab_verified",
       "current_evidence": [
         "round2-ingress-admission",
         "round3-enterprise-writer-gate",
         "round3-enterprise-online-retention",
-        "round5-core-authority-no-regeneration"
+        "round5-core-authority-no-regeneration",
+        "round5-individual-e05"
       ]
     },
     {
@@ -2552,7 +2554,8 @@
         "round5-core-authority-no-regeneration",
         "round5-signed-disclosure-approval",
         "round5-pair-stream-guards",
-        "round5-signed-retention-holds"
+        "round5-signed-retention-holds",
+        "round5-individual-e05"
       ]
     },
     {
@@ -3799,6 +3802,28 @@
       ],
       "result": "四个真实排序物化记录绑定签名预约/结算、槽位、序号和摘要；两项已知成本各0.25 USD，另两项未知不计价，合成配对费用0.5 USD/分钟。第五次签名故障拒绝推进游标，历史记录可读。",
       "limitations": "本机受控provider和合成配对输入，未完成现场真人、真实模型或独立效用评估。"
+    },
+    {
+      "id": "round5-individual-e05",
+      "source_commit": "1ed478ded9b7d46537bb1d66f261936cd0df7f7e",
+      "files": {
+        "internal/control/management.go": "74a0e388d702c85f0eacd4a501bec9c761435b27e2852b1e1a5b5eb98bd666ff",
+        "internal/control/review_metrics.go": "28bd66d36bc20307db9d5f418d56713725626f3927f35242dd890a46fa471a8c",
+        "internal/store/review_rules.go": "d6367ab2f69e0627aa432648597fff3598688ff29b09588266c6a6db7d74d9e0"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round5-20261230/gates/E05",
+      "raw_artifacts": {
+        "candidate-confirmed.log": "7f80e17388fde650504209aa9df0ba11ec33e5173379140b00885cb889d2648a",
+        "formal301-confirmed.log": "c8d9a6d7516e511e5bd5213fcd8050929532a24e896d181da1afde7ff04ba80c",
+        "independent_e05_contract_test.go": "fb0befcf32871bca8d1fb1106cb07122d3266f2773736806fd3781bbb21cb0ad",
+        "repository-confirmed.log": "4fd81f843981a0c34ee0aab1ee1d1b1da5b77c0637cc18924b7298103ad19159"
+      },
+      "commands": [
+        "首批发布及规则保存、游标查询及提交路径人工核对零直接SQL/DDL；实际空库、旧schema23、失败回滚、并发及双库恢复；独立正式v3.0.1与候选十次批准API事务对照及go vet。"
+      ],
+      "result": "最后一处跨规则已完成事件查询迁入既有仓储接口，首批迁移范围无直接SQL/DDL。同输入10次真实PUT、2次发布、5条审计和待发确认等合同SHA256在正式版与候选均为b685a6d2269048e06d8d97d137a536d260cd337741cb5f2a0b02c85d5df9032b。控制与存储兼容、失败回滚及实际配对恢复通过。",
+      "limitations": "当前首批批准发布与规则持久化实验室范围；独立合同在冻结源码工作区和独立旧版导出运行，其他报告/反馈/展示查询不属迁移范围。E01正式冻结与发行准入仍需完成。"
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
