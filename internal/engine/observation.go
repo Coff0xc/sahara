@@ -120,7 +120,12 @@ func (value *Engine) acceptObservationTx(ctx context.Context, tx *sql.Tx, obs mo
 	if err != nil {
 		return reply, narrate, err
 	}
-	replyJSON, err := json.Marshal(reply)
+	// Keep the sensor's closed simulation result in the retained event only.
+	// The response sent to the node and the inputs to risk assessment stay unchanged.
+	replyJSON, err := json.Marshal(struct {
+		model.Reply
+		SimFlow *model.SimFlow `json:"simflow,omitempty"`
+	}{reply, obs.SimFlow})
 	if err != nil {
 		return reply, narrate, err
 	}

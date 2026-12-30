@@ -108,13 +108,14 @@ func (value *Server) interact(writer http.ResponseWriter, request *http.Request)
 			value.storageError(writer, err)
 			return
 		}
-		if err != nil || opened.EventID != observation.EventID || opened.SensorID != observation.SensorID || opened.Protocol != observation.Transport {
+		if err != nil || opened.EventID != observation.EventID || opened.SensorID != observation.SensorID || opened.Protocol != observation.Transport ||
+			(observation.SimFlow != nil && !observation.SimFlow.MatchesEvidence(opened)) {
 			api.Error(writer, http.StatusBadRequest, "invalid_evidence")
 			return
 		}
 		sourceRef = privacy.Digest(value.Config.PrivacyKey, "source-v1:"+opened.PeerIP, 32)
 		observedAt = opened.ObservedAt
-		if observation.Transport == "ssh" && observation.Lifecycle == nil && (opened.Terminal != nil || opened.Summary == "SSH command") {
+		if observation.Transport == "ssh" && observation.Lifecycle == nil && observation.SimFlow == nil && (opened.Terminal != nil || opened.Summary == "SSH command") {
 			observation.CommandRef = privacy.Digest(value.Config.PrivacyKey, "ssh-command-v1:"+opened.InputSHA256, 32)
 		}
 		if observation.Lifecycle != nil {

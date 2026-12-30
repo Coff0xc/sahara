@@ -541,10 +541,51 @@ async function loadSessions(scroll = false) {
     $("session-search").scrollIntoView({block:"nearest"});
   }
 }
+// Only the retained, evidence-checked result is available here. A replay is
+// the original receipt, not the current state of an order.
+function renderSimFlowEvent(entry, event) {
+  const flow = event.response.simflow;
+  const t = consoleText;
+  const kind = flow.kind === "maintenance" ? t("模拟维护预约", "Simulated maintenance booking")
+    : flow.kind === "stock" ? t("模拟库存预留", "Simulated stock reservation") : t("模拟订单", "Simulated order");
+  const action = {
+    list: t("查看可用资源和订单", "List resources and orders"),
+    create: t("创建草稿", "Create draft"),
+    update: t("调整预留量", "Adjust reservation"),
+    confirm: t("确认订单", "Confirm order"),
+    cancel: t("取消订单", "Cancel order"),
+    history: t("查询历史", "View history"),
+    invalid: t("无效操作", "Invalid action")
+  }[flow.action];
+  const result = flow.code === "ok" ? ({
+    create: t("草稿已预留", "Draft reserved"),
+    update: t("草稿预留量已更新", "Draft reservation updated"),
+    confirm: t("已确认", "Confirmed"),
+    cancel: t("已取消并释放预留", "Cancelled and released")
+  }[flow.action] || t("查询成功", "Read successful")) : {
+    invalid_scope: t("会话无效", "Invalid session"),
+    invalid_command: t("参数无效", "Invalid request"),
+    order_not_found: t("未找到订单", "Order not found"),
+    insufficient_stock: t("可用量不足", "Insufficient availability"),
+    revision_conflict: t("版本冲突", "Revision conflict"),
+    state_conflict: t("订单状态冲突", "Order state conflict"),
+    request_conflict: t("重复请求的内容不同", "Request ID reused with different input"),
+    session_limit: t("会话数已达上限", "Session limit reached"),
+    order_limit: t("订单数已达上限", "Order limit reached"),
+    receipt_limit: t("回执数已达上限", "Receipt limit reached")
+  }[flow.code];
+  const replay = flow.replayed ? t("重复提交，沿用原回执，未再次执行", "Duplicate submission, original receipt returned without reapplying") : "";
+  entry.append(
+    node("h3", `${t(`第 ${event.seq} 次`, `Step ${event.seq}`)} · ${kind} · ${action}`),
+    node("p", [replay, result, flow.status].filter(Boolean).join(" · "), flow.status === 409 ? "badge warn" : "badge"),
+    node("p", `${fmtTime(event.created)} · ${flow.entry.toUpperCase()} · ${t("仅限当前模拟会话", "Simulation session only")}`, "event-meta")
+  );
+}
 async function loadDetail(id, append = false, readIdentity = true, page = sessionEvents.index + 1) {
   if (!append) {
     sessionEvents.starts=[0];
     sessionEvents.index=page=0;
+    $("event-list").replaceChildren();
     $("contain-source").disabled = true;
     $("release-source").disabled = true;
     $("session-search-back").hidden=true;
@@ -584,19 +625,25 @@ async function loadDetail(id, append = false, readIdentity = true, page = sessio
   $("event-list").replaceChildren();
   for (const event of data.events) {
     const entry = node("article", undefined, "event"); entry.dataset.seq = event.seq;
-    const source = { rules: "规则场景响应", fallback: "保底响应", model: "模型辅助响应", llm: "模型辅助响应" }[event.response.source] || event.response.source;
-    entry.append(node("h3", `第 ${event.seq} 次 · ${event.method} ${targets[event.target] || event.target}`), node("p", `${fmtTime(event.created)} · ${labels[event.state]} · ${source}`, "event-meta"));
-    const details = node("details");
-    details.append(node("summary", "展开当时返回的内容"));
-    details.ontoggle=()=>{
-      if(details.open && !details.querySelector("pre"))details.append(node("pre",event.response.body));
-    };
+    let details;
+    if (event.target === "simflow" && event.response.simflow) {
+      renderSimFlowEvent(entry, event);
+    } else {
+      const source = { rules: "规则场景响应", fallback: "保底响应", model: "模型辅助响应", llm: "模型辅助响应" }[event.response.source] || event.response.source;
+      entry.append(node("h3", `第 ${event.seq} 次 · ${event.method} ${targets[event.target] || event.target}`), node("p", `${fmtTime(event.created)} · ${labels[event.state]} · ${source}`, "event-meta"));
+      details = node("details");
+      details.append(node("summary", "展开当时返回的内容"));
+      details.ontoggle=()=>{
+        if(details.open && !details.querySelector("pre"))details.append(node("pre",event.response.body));
+      };
+    }
     if(validCaseID(event.id) && operatorTabAllowed("event-search")) {
       const trace=actionButton(consoleText("核对事件","Trace event"),()=>openTab("event-search",{eventID:event.id}));
       trace.className="text-button";
       entry.append(trace,node("small",event.id,"mono"));
     }
-    entry.append(details); $("event-list").append(entry);
+    if (details) entry.append(details);
+    $("event-list").append(entry);
   }
   $("earlier-events").hidden=!page;
   $("more-events").hidden=sessionEvents.starts.length<=page+1;

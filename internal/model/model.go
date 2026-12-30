@@ -50,7 +50,7 @@ var validSignals = map[Signal]bool{
 }
 
 var validTargets = map[Target]bool{
-	"root": true, "login": true, "config": true, "robots": true, "status": true,
+	"root": true, "login": true, "config": true, "robots": true, "status": true, "simflow": true,
 	"managed_decoy": true, "projects": true, "debug": true, "canary": true, "unknown": true,
 	"ssh_login": true, "pwd": true, "ls": true, "cat_config": true,
 	"cat_passwd": true, "cd_app": true, "cd_root": true, "id": true,
@@ -95,6 +95,7 @@ type Disclosure struct {
 }
 
 type Observation struct {
+	SimFlow          *SimFlow       `json:"simflow,omitempty"`
 	Disclosures      []Disclosure   `json:"disclosures,omitempty"`
 	WorkflowEntry    string         `json:"workflow_entry,omitempty"`
 	HandoffProof     string         `json:"handoff_proof,omitempty"`
@@ -148,6 +149,9 @@ func FallbackReply() Reply {
 }
 
 func (value Observation) Validate() error {
+	if (value.Target == "simflow") != (value.SimFlow != nil) || (value.SimFlow != nil && !value.SimFlow.validFor(value)) {
+		return errors.New("invalid simulated business observation")
+	}
 	if value.Passive && (value.Transport != "http" || value.Respond) {
 		return errors.New("passive observations require HTTP without an active response")
 	}
