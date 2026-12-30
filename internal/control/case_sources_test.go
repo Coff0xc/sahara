@@ -1,17 +1,110 @@
 package control
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/casework"
+	"github.com/Coff0xc/sahara/internal/defensereview"
 	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/Coff0xc/sahara/internal/siemimport"
 	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/google/uuid"
 )
+
+func TestCaseSourceRegressionRequiresVerifiedArchivedCase(t *testing.T) {
+	f := newControlFixture(t)
+	_, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.server.caseSigningKey = key
+	c, _ := retainedRegressionCase(t, f)
+	analyst := loginTestOperator(t, f, provisionTestOperator(t, f, operator.Analyst))
+	approver := loginTestOperator(t, f, provisionTestOperator(t, f, operator.Approver))
+	auditor := loginTestOperator(t, f, provisionTestOperator(t, f, operator.Auditor))
+	request := func(method, path, token string, input any, want int) []byte {
+		t.Helper()
+		response := f.request(t, method, path, token, input)
+		if response.Code != want {
+			t.Fatalf("%s %s returned %d, expected %d", method, path, response.Code, want)
+		}
+		return response.Body.Bytes()
+	}
+	const regressionPath = "/api/v1/defense-regressions"
+	var report defensereview.Regression
+	if err := json.Unmarshal(request("POST", regressionPath, analyst, map[string]string{"case_id": c.ID, "candidate": "access-control"}, 200), &report); err != nil || report.Status != "pending" {
+		t.Fatal("actual retained regression creation", err, report.Status)
+	}
+	for _, decision := range []struct{ token, action string }{{approver, "approve"}, {analyst, "run"}, {auditor, "verify"}, {approver, "signoff"}} {
+		raw := request("POST", regressionPath+"/"+report.ID, decision.token, map[string]any{"action": decision.action, "revision": report.Revision}, 200)
+		if err := json.Unmarshal(raw, &report); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if report.Status != "signed" || report.Verdict != "pass" {
+		t.Fatal("normal signing sequence did not complete", report.Status, report.Verdict)
+	}
+	path := "/api/v1/cases/" + c.ID + "/sources"
+	decision := store.SourceDecision{Operation: uuid.NewString(), Revision: c.Revision, Action: "associate", Event: report.Selected, Kind: "regression", Record: report.ID, Digest: report.InputSHA}
+	request("POST", path, analyst, decision, 201)
+	request("GET", path, auditor, nil, 403)
+	check := func(wants ...string) {
+		t.Helper()
+		var history struct {
+			Items []store.SourceReceipt `json:"items"`
+		}
+		if err := json.Unmarshal(request("GET", path, analyst, nil, 200), &history); err != nil || len(history.Items) != len(wants) {
+			t.Fatal("invalid source history", err)
+		}
+		for i, state := range wants {
+			if history.Items[i].State != state {
+				t.Fatal("incorrect source authenticity state", history.Items[i].State, state)
+			}
+		}
+	}
+	check("signed_input_verified")
+	// Isolate a damaged stored archive in this synthetic local test. The
+	// signed report and its original commitment have not changed; only the
+	// archived normalized case content has been damaged.
+	var original string
+	if err := f.server.Store.DB.QueryRow("SELECT record FROM defense_regressions WHERE id=?", report.ID).Scan(&original); err != nil {
+		t.Fatal(err)
+	}
+	var archive regressionArchive
+	if err := json.Unmarshal([]byte(original), &archive); err != nil || len(archive.Case.Snapshot.Facts) == 0 {
+		t.Fatal("original archive unavailable", err)
+	}
+	archive.Case.Snapshot.Facts[0].Received++
+	changed, err := json.Marshal(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.server.Store.DB.Exec("UPDATE defense_regressions SET record=? WHERE id=?", string(changed), report.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("regression_unavailable")
+	bad := decision
+	bad.Operation = uuid.NewString()
+	if raw := request("POST", path, analyst, bad, 409); !strings.Contains(string(raw), "source_not_verified") {
+		t.Fatal("unverified archived case did not stop the source assertion")
+	}
+	// A reviewer can withdraw the reference even if its archive is no
+	// longer verifiable. Restoring the authentic source cannot revive it.
+	withdraw := store.SourceDecision{Operation: uuid.NewString(), Revision: c.Revision, Action: "withdraw", Withdraws: decision.Operation}
+	request("POST", path, analyst, withdraw, 201)
+	check("withdrawal", "withdrawn")
+	if _, err := f.server.Store.DB.Exec("UPDATE defense_regressions SET record=? WHERE id=?", original, report.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("withdrawal", "withdrawn")
+	if valid, err := f.server.Store.VerifyAudit(t.Context()); err != nil || !valid {
+		t.Fatal("source audit invalid", err)
+	}
+}
 
 func TestCaseSourcesRetainedConflictPrunedAndWithdrawn(t *testing.T) {
 	f := newControlFixture(t)

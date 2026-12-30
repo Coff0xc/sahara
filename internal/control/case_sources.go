@@ -1,9 +1,11 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -90,6 +92,15 @@ func (s *Server) sourceState(ctx context.Context, c casework.Case, d store.Sourc
 		var a regressionArchive
 		err := s.Store.DB.QueryRowContext(ctx, "SELECT revision,record FROM defense_regressions WHERE id=? AND case_id=?", d.Record, c.ID).Scan(&revision, &raw)
 		if err != nil || s.decodeArchive(raw, d.Record, c.ID, revision, &a) != nil {
+			return "regression_unavailable"
+		}
+		// The signed report commits to the original case digest, but that
+		// commitment alone cannot authenticate the retained case snapshot.
+		frozen, err := json.Marshal(a.Case)
+		if err != nil {
+			return "regression_unavailable"
+		}
+		if _, err := casework.Verify(bytes.NewReader(frozen), s.caseSigningKey.Public().(ed25519.PublicKey)); err != nil {
 			return "regression_unavailable"
 		}
 		if a.Report.InputSHA != d.Digest || a.Report.Selected != d.Event {
