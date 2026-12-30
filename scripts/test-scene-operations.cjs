@@ -16,7 +16,8 @@ function plan(version) {
     events:[{group:"commerce",kind:"surge",tick:0,duration:8,percent:40},
       {group:"logistics",kind:"surge",tick:2,duration:8,percent:25,parent:1},
       {group:"support",kind:"surge",tick:5,duration:6,percent:15,parent:2}]};
-  return {scene,model:"SIM-LOCAL",call_id:"SIM-CALL-"+version,generated_at:now-360,automatic:false,based_on_version:version-1};
+  return {scene,model:"SIM-LOCAL",call_id:"SIM-CALL-"+version,generated_at:now-360,automatic:false,based_on_version:version-1,
+    observed_hour:{manufacturing:[4,2,0],logistics:[5,3,1]}};
 }
 const history = [plan(3)];
 const data = {revision:4,active:history[0].scene,configured:true,distribution_revision:4,history,refresh_minutes:0,
@@ -101,6 +102,8 @@ for (let i=0;i<2;i++) {
     assert.equal(writes[0][0],"POST");
     assert.match(writes[0][1].request_id,/^[a-f0-9-]{36}$/);
     assert.deepEqual(Object.keys(writes[0][1]).sort(),["request_id","revision"]);
+    await dialog.getByText("21–100 / 2–5 / 0",{exact:true}).waitFor();
+    await dialog.getByText("101+ / 6–20 / 1",{exact:true}).waitFor();
     await shot("compare");
     await dialog.locator("input").fill("59");
     await click("核对激活 v4");

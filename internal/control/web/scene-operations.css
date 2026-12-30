@@ -12,7 +12,7 @@
 #scene-operations dl div+div { border-left:1px solid var(--line); padding-left:16px; }
 #scene-operations dt { font-size:13px; color:var(--muted); }
 #scene-operations dd { font-size:21px; font-weight:600; }
-#scene-operations nav { border-bottom:1px solid var(--line); padding:0 var(--scene-pad); gap:18px; }
+#scene-operations > nav[aria-label] { border-bottom:1px solid var(--line); padding:0 var(--scene-pad); gap:22px; }
 #scene-operations nav button {
   border:0; border-radius:0; border-bottom:2px solid transparent; font-weight:550;
   padding:13px 1px; color:var(--muted); background:none; box-shadow:none;
@@ -41,7 +41,7 @@
   #scene-operations dl div:nth-child(3) { border:none; padding:0; }
   #scene-operations dd { font-size:17px; }
   #scene-operations :is(small,dt) { font-size:12px; }
-  #scene-operations nav { gap:6px; justify-content:space-between; }
+  #scene-operations > nav[aria-label] { gap:6px; justify-content:space-between; }
   #scene-operations nav button { font-size:13px; padding:10px 0; }
   #scene-operations .table-scroll table { display:block; min-width:0; }
   #scene-operations thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
@@ -51,7 +51,7 @@
   #scene-operations td:first-child { grid-column:1/-1; }
   #scene-operations td::before { display:block; content:attr(data-label); font-size:12px; font-weight:400; color:var(--muted); }
   #scene-operations td:first-child::before { display:inline; margin-right:8px; }
-  #scene-operations td:nth-child(2):nth-last-child(5), #scene-operations td:last-child:nth-child(5) { grid-column:1/-1; }
+  #scene-operations td:nth-child(2):nth-last-child(5), #scene-operations td:last-child:is(:nth-child(5),:nth-child(6)) { grid-column:1/-1; }
 }
 @media(max-height:610px) {
   #scene-operations[open] { display:block; overflow:auto; }

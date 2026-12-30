@@ -1,0 +1,43 @@
+#session-evidence {
+  margin-block: 16px;
+  padding: clamp(12px, 1.5vw, 18px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#session-evidence .se-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+#session-evidence .se-label strong { color: var(--ink); font-size: 13px; }
+#session-evidence .se-coverage { justify-content: space-between; margin-top: 12px; }
+#session-evidence .se-bar { display: flex; gap: 4px; margin-block: 6px; }
+#session-evidence .se-bar i { flex: 1; height: 5px; border-radius: 3px; background: var(--line); }
+#session-evidence .se-bar .se-observed { background: var(--green); }
+#session-evidence .se-bar .se-claimed { background: var(--amber); }
+#session-evidence details { border-top: 1px solid var(--line); }
+#session-evidence p + details { margin-top: 12px; }
+#session-evidence summary { padding-block: 10px; margin: 0; font-size: 13px; }
+#session-evidence summary span { display: inline-block; }
+#session-evidence .se-caption { color: var(--muted); }
+#session-evidence .se-warning { color: var(--amber); }
+#session-evidence details[open] { padding-bottom: 10px; }
+#session-evidence .se-item {
+  margin-top: 6px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  background: var(--quiet);
+}
+#session-evidence .se-item p { margin-top: 3px; }
+#session-evidence small { display: block; margin-top: 8px; }
+#session-evidence .source-actions { margin-block: 10px 6px; }
+#session-evidence [role="status"] { color: var(--ink); }
+@media (max-width: 540px) {
+  #session-evidence summary span { display: block; margin: 4px 0 0 16px; }
+}

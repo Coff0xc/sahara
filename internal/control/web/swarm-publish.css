@@ -1,0 +1,42 @@
+#sw-auto-publish:not(:empty) {
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(110deg, #fff7ef, var(--paper) 74%);
+}
+#sw-auto-publish .sap-row, #sw-auto-publish .sap-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#sw-auto-publish .sap-info { flex: 1 1 295px; }
+#sw-auto-publish .sap-info h2 { display: inline; vertical-align: middle; }
+#sw-auto-publish .sap-info p { margin-top: 3px; font-size: 13px; }
+#sw-auto-publish .sap-result { display: block; color: var(--green); font-size: 13px; }
+#sw-auto-publish .sap-error { color: var(--red); }
+#sw-auto-publish .sap-actions .primary { min-height: 40px; padding-inline: 18px; font-size: 14px; }
+#sw-auto-publish details { display: inline-block; margin: 7px 18px 0 0; max-width: 100%; font-size: 13px; }
+#sw-auto-publish details[open] { display: block; margin-right: 0; }
+#sw-auto-publish summary { width: fit-content; max-width: 100%; font-weight: 600; color: var(--link); }
+#sw-auto-publish .sap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(178px,100%),1fr));
+  margin: 8px 0;
+  gap: 8px;
+}
+#sw-auto-publish .sap-grid > div {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 12px;
+  max-height: 208px;
+  overflow: auto;
+}
+#sw-auto-publish .sap-grid strong { color: var(--green); }
+#sw-auto-publish .sap-grid span, #sw-auto-publish .sap-links span { display: block; margin-top: 4px; }
+#sw-auto-publish .sap-links { max-height: 140px; overflow: auto; }
+@media (max-width: 640px) {
+  #sw-auto-publish:not(:empty) { padding: 12px; }
+  #sw-auto-publish .sap-actions { width: 100%; }
+  #sw-auto-publish .sap-actions .primary { width: 100%; }
+}

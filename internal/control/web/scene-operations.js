@@ -15,6 +15,13 @@ const sceneOperations = (() => {
   const stamp = at => at ? fmtTime(at) : "—";
   const unknown = () => t("未知","Unknown");
   const source = row => row.automatic ? t("自动生成","Scheduled") : t("手动生成","Manual");
+  function observedBands(entry, key) {
+    const sample = entry.observed_hour?.[key];
+    const labels = ["0","1","2–5","6–20","21–100","101+"];
+    if (!Array.isArray(sample) || sample.length!==3 ||
+        !sample.every(n=>Number.isInteger(n) && n>=0 && n<labels.length)) return "—";
+    return sample.map(n=>labels[n]).join(" / ");
+  }
   function button(label, run, cls) {
     const b = node("button",label,cls);
     b.type = "button";
@@ -95,6 +102,7 @@ const sceneOperations = (() => {
     const current = () => dialog.open && view.current() && siteAdministrator() && operatorTabAllowed("swarm");
     const info = node("small"), status = node("div",undefined,"scene-note");
     const stats = node("dl"), nav = node("nav"), body = node("section");
+    nav.setAttribute("aria-label",t("业务场景视图","Business scene views"));
     const refresh = button(t("刷新","Refresh"),()=>load());
     const generate = button(t("生成新预览","Generate preview"),()=>review("generate"),"primary");
     headline.append(node("h2",t("AI 业务场景","AI business scenes")),info);
@@ -233,12 +241,16 @@ const sceneOperations = (() => {
       const before = active ? version(active.version) : t("原快照","Snapshot");
       const load = item => item ? item.demand+" / "+item.capacity : "—";
       body.append(table([t("行业","Industry"),t("发布实例","Published"),before+t(" · 需求 / 产能"," · Demand / cap."),
-        version(next.version)+t(" · 需求 / 产能"," · Demand / cap."),t("基础负载","Base load")],
+        version(next.version)+t(" · 需求 / 产能"," · Demand / cap."),t("基础负载","Base load"),
+        t("读取 / 变更 / 拒绝","Reads / Changes / Rejected")],
         next.industries.map(item=>{
           const old = active?.industries.find(a=>a.group===item.group);
           return [group(item.group),data.deployed?.[item.group],load(old),load(item),
-            node("strong",Math.round(item.demand*100/item.capacity)+"%",item.demand>item.capacity?"scene-warn":"")];
+            node("strong",Math.round(item.demand*100/item.capacity)+"%",item.demand>item.capacity?"scene-warn":""),
+            observedBands(entry,item.group)];
         })));
+      body.append(node("p",t("末列为生成前一小时的预检频次档位。读取含轮询，变更只计预检通过，最终提交请查业务历史。— 表示缺少观测。",
+        "Last column shows preflight bands for the hour before generation. Reads include polling. Check business history for committed changes. — indicates missing observations.")));
       body.append(node("p",t("时间片（秒） ","Seconds per tick ")+(active?.tick_seconds??"—")+" → "+next.tick_seconds+
         t(" · 事件数 "," · Events ")+(active?.events.length??"—")+" → "+next.events.length+
         t(" · 基础负载超过 100% 时，正常需求已高于产能。"," · Above 100% means base demand exceeds capacity.")));
@@ -301,7 +313,7 @@ const sceneOperations = (() => {
       const isNew = action==="generate", result = receipts(data,site);
       const title = isNew ? t("生成未激活预览","Generate inactive preview") :
         action==="stop" ? t("停用场景并停止自动更新","Deactivate and disable updates") : t("确认版本和调度","Confirm version and schedule");
-      const copy = isNew ? t("将占用共享调用额度。仅生成预览，不改变当前分发版本和调度。","Uses shared call budget. The preview leaves distribution and scheduling unchanged.") :
+      const copy = isNew ? t("将占用共享调用额度。生成依据包括发布数量、上一版模拟负载和近一小时预检频次档位。仅生成预览，不改变当前分发版本和调度。","Uses shared quota and aggregated deployment, simulation and preflight counts. The preview leaves distribution and scheduling unchanged.") :
         version(data.active?.version)+" → "+version(target)+" · "+schedule(data.refresh_minutes)+" → "+schedule(minutes)+
         t(" · 当前发布实例 "," · Currently published ")+(result?.total??unknown())+"。 "+
         (target===0?t("节点同步后恢复原快照。","Nodes return to snapshots after sync."):
@@ -315,11 +327,12 @@ const sceneOperations = (() => {
     }
     function failure(error) {
       const hints = {
-        403:t("权限不足，请核对管理员身份。","Administrator access required."),
+        403:t("当前身份或站点策略未授权此操作。","This account or site policy does not permit this operation."),
         409:t("修订有变化或请求已受理，请核对最新版本。","Revision changed or request already handled. Check versions."),
         429:t("额度不足或正在生成，请检查调用状态。","Check the quota or a running generation."),
         502:t("模型调用或输出校验失败，请检查调用记录。","Model or validation failed. Inspect the call."),
-        503:t("请核对模型配置和服务状态。","Check model setup and availability.")
+        503:t("请核对模型配置和服务状态。","Check model setup and availability."),
+        504:t("模型调用超时，请核对最近尝试和预算预留。","Model timed out. Check the latest attempt and reservation.")
       };
       return hints[error.status] || t("未能确认结果，请刷新核对后再操作。","Result unconfirmed. Refresh before another change.");
     }
@@ -379,6 +392,13 @@ const sceneOperations = (() => {
       } catch (error) {
         if (!current() || reviewMode || writing || previous!==data) return;
         stale = true;
+        if (error.status===403) {
+          data = site = null;
+          stats.replaceChildren();
+          body.replaceChildren();
+          info.textContent = "";
+          clearInterval(timer);
+        }
         if (data) {site=null;render();}
         notice((problem || failure(error))+t(" 数据待核实，暂不可提交。"," Data unverified. Changes disabled."),true);
       } finally {

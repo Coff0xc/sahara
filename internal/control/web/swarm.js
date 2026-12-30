@@ -195,7 +195,7 @@ const swarmConsole = (() => {
     const metrics=part("div","sw-metrics",undefined,"metrics");
     const info=part("p","notice",undefined,"feedback");info.hidden=true;info.setAttribute("role","status");
     const stage=part("div","sw-stage "+mode);
-    panel.append(bar,metrics,info,part("div","sw-controls sw-trial",undefined,"trial"),part("div","sw-controls sw-trial",undefined,"batch-progress"),stage);
+    panel.append(part("section","",undefined,"auto-publish"),bar,metrics,info,part("div","sw-controls sw-trial",undefined,"trial"),part("div","sw-controls sw-trial",undefined,"batch-progress"),stage);
     root.append(panel);
     if(mode==="edit"){
       const shelf=part("aside","sw-shelf");
@@ -226,7 +226,7 @@ const swarmConsole = (() => {
     };
     panel.append(part("div","sw-inspector",undefined,"inspector"));
     const footer=part("div","sw-footer");
-    footer.append(node("small",tr("服务共用节点 HTTP 监听器，仅提供合成数据的 GET / HEAD 读取。连线表示中心管理关系。","Read-only synthetic GET / HEAD services share the node’s HTTP listener. Lines represent management links.")));
+    footer.append(node("small",tr("服务共用节点 HTTP 监听器。部分行业支持隔离工作区内的模拟操作。连线表示中心管理关系。","Services share a node HTTP listener. Selected industries support simulated actions in isolated workspaces. Lines represent management links.")));
     if(mode==="edit")footer.append(button(tr("重新载入已发布版本","Restore published plan"),()=>{change(()=>{cards=copy(data.plan.cards);base=data.plan.revision;selected=cards.length?0:-1;dirty=false;});},"text-button","restore"));
     panel.append(footer);
     paint();
@@ -320,6 +320,7 @@ const swarmConsole = (() => {
     status.append(node("span","v"+data.plan.revision+"  "+tr("部署回执 ","Acknowledged ")+done+" / "+n),
       node("small"," · "+tr("就绪节点 ","Ready nodes ")+readyCards.length+" / "+data.plan.cards.length+tr(" · 就绪实例 "," · Ready instances ")+readyCount));
     batchProgress();
+    window.renderSwarmPublish?.({data,dirty,busy:submitting||!!rollout,epoch});
     const trial=$("sw-trial");
     trial.hidden=!data.trial;
     if(data.trial){
@@ -703,7 +704,7 @@ const swarmConsole = (() => {
     const run=button(tr("核对第一批","Review first batch"),null,"primary","batch-review");run.type="submit";
     const scope=[group?describe(group):tr("全部领域","All industries"),search.trim()].filter(Boolean).join(" · ");
     form.append(node("p","v"+revision+" · "+scope+" · "+ids.length+" / "+data.catalog.length+tr(" 项目录服务"," catalog services")),
-      node("small",tr("按画布目录筛选追加只读 HTTP 服务。副本分布在不同节点，共用已有监听器。保留原有服务、语言和业务绑定。","Append filtered read-only HTTP services on separate nodes using existing listeners. Existing services, languages and workflow bindings stay in place.")),
+      node("small",tr("按画布目录筛选追加模拟 HTTP 服务。副本分布在不同节点，共用已有监听器。保留原有服务、语言和业务绑定。","Append simulated HTTP services on separate nodes using existing listeners. Existing services, languages and workflow bindings stay in place.")),
       targets,fields,status,diff,node("small",tr("每批需明确批准。上一批就绪后才能继续。停止或退出不会回退已发布批次。","Approve each batch after the previous batch is ready. Stopping or signing out leaves published batches in place.")),run);
     function preview(){
       run.disabled=true;
@@ -1290,6 +1291,7 @@ const swarmConsole = (() => {
   }
   let lastLive="",wantLive=false;
   function leave(){
+    window.renderSwarmPublish?.(null);
     ++epoch;++request;clearInterval(timer);resizeCanvas.disconnect();drag=null;loading=false;
     root.querySelector("dialog[open]")?.close();root.replaceChildren();
   }

@@ -38,9 +38,12 @@
   <script src="/assets/ai-trials.js" defer></script>
   <script src="/assets/receiver-reconcile.js" defer></script>
   <script src="/assets/triage.js" defer></script>
+  <script src="/assets/session-evidence.js" defer></script>
+  <script src="/assets/session-path.js" defer></script>
   <script src="/assets/swarm-planner.js" defer></script>
   <script src="/assets/swarm-advice.js" defer></script>
   <script src="/assets/scene-operations.js" defer></script>
+  <script src="/assets/swarm-publish.js" defer></script>
   <script src="/assets/swarm.js" defer></script>
   <script src="/assets/automation.js" defer></script>
   <script src="/assets/workspace.js" defer></script>
@@ -59,10 +62,13 @@
   <link rel="stylesheet" href="/assets/fact-benchmark.css">
   <link rel="stylesheet" href="/assets/feedback.css">
   <link rel="stylesheet" href="/assets/swarm.css">
+  <link rel="stylesheet" href="/assets/swarm-publish.css">
   <link rel="stylesheet" href="/assets/scene-operations.css">
   <link rel="stylesheet" href="/assets/language.css">
   <link rel="stylesheet" href="/assets/assistant.css">
   <link rel="stylesheet" href="/assets/triage.css">
+  <link rel="stylesheet" href="/assets/session-evidence.css">
+  <link rel="stylesheet" href="/assets/session-path.css">
   <link rel="stylesheet" href="/assets/automation.css">
   <link rel="stylesheet" href="/assets/timeline-view.css">
   <link rel="stylesheet" href="/assets/ops-visuals.css">
@@ -746,7 +752,7 @@
           <form class="session-query" id="session-search" translate="no"><input id="session-query" type="search" autocomplete="off" maxlength="100"><button class="primary" type="submit" id="session-submit"></button><button type="button" id="session-reset"></button></form>
           <div class="session-options" translate="no"><small id="session-query-count" role="status"></small><label><span id="session-size-label"></span><select id="session-size"><option>20</option><option>50</option><option>100</option></select></label></div>
           <p id="session-query-empty" translate="no" hidden></p><div class="table-scroll"><table><thead><tr><th>匿名来源 / 探针</th><th>协议</th><th>阶段</th><th>交互</th><th>分类</th></tr></thead><tbody id="session-rows"></tbody></table></div><div id="session-empty" class="empty" hidden><h3>暂时没有匹配的会话</h3><p>可以切换节点或分类。若尚未接入流量，请到部署节点检查探针心跳。</p></div><div class="pagination"><button type="button" id="session-first" translate="no"></button><button id="previous-page">上一页</button><span id="page-number" translate="no">第 1 页</span><button id="next-page">下一页</button></div></section>
-          <section class="panel detail-panel" aria-live="polite"><section id="session-preview" translate="no" hidden></section><div id="detail-empty" class="empty"><div class="evidence-icon">≋</div><h3>请选择会话</h3><p>展示行为链、蜜饵是否被使用，以及可执行的处置。</p></div><div id="detail" hidden><div class="section-heading"><h2 id="investigation-title" tabindex="-1">会话详情</h2><button type="button" id="session-search-back" translate="no" hidden></button><button type="button" class="text-button" id="back-to-sessions">返回会话列表</button><span id="detail-class" class="badge"></span></div><p id="detail-id" class="mono muted"></p><div id="detail-signals" class="signals"></div><p id="detail-meta" class="muted"></p><section id="learned-session" translate="no" hidden></section><section class="source-card" aria-labelledby="source-title">
+          <section class="panel detail-panel" aria-live="polite"><section id="session-preview" translate="no" hidden></section><div id="detail-empty" class="empty"><div class="evidence-icon">≋</div><h3>请选择会话</h3><p>展示行为链、蜜饵是否被使用，以及可执行的处置。</p></div><div id="detail" hidden><div class="section-heading"><h2 id="investigation-title" tabindex="-1">会话详情</h2><button type="button" id="session-search-back" translate="no" hidden></button><button type="button" class="text-button" id="back-to-sessions">返回会话列表</button><span id="detail-class" class="badge"></span></div><p id="detail-id" class="mono muted"></p><div id="detail-signals" class="signals"></div><p id="detail-meta" class="muted"></p><section id="session-path" translate="no" hidden></section><section id="learned-session" translate="no" hidden></section><section class="source-card" aria-labelledby="source-title">
   <h3 id="source-title">来源与处置</h3>
   <div id="source-address" class="source-address" aria-live="polite">正在读取来源地址…</div>
   <p id="source-address-note">来源地址可能是代理或共享出口，不能直接确定人员身份。</p>

@@ -635,6 +635,7 @@ function renderSimFlowEvent(entry, event) {
 }
 async function loadDetail(id, append = false, readIdentity = true, page = sessionEvents.index + 1) {
   if (!append) {
+    window.sessionPath?.clear();
     sessionEvents.starts=[0];
     sessionEvents.index=page=0;
     $("event-list").replaceChildren();
@@ -667,6 +668,7 @@ async function loadDetail(id, append = false, readIdentity = true, page = sessio
   sessionEvents.starts.length=page+1;
   if (data.next_seq>after && data.next_seq<data.steps) sessionEvents.starts.push(data.next_seq);
   sessionTriage.track(id, data.transport);
+  if (!append) window.sessionPath?.load(id);
   automationDesk.sessionHits(data.learned);
   $("detail").hidden = false; $("detail-empty").hidden = true;
   document.querySelectorAll(".session-row").forEach((row) => row.classList.toggle("selected", row.dataset.sessionId === id));
@@ -1561,6 +1563,7 @@ $("source-rules-previous").addEventListener("click", () => { state.sourceRuleOff
 $("source-rules-next").addEventListener("click", () => { state.sourceRuleOffset += 50; loadSourceRules().catch((error) => notify(error.message, true)); });
 
 function clearEvidence() {
+  window.sessionProvenance?.hide();
   clearAgentEvidence(); state.detailRequest++; state.evidenceGeneration++; state.identityRequest++; state.sourceIdentities = [];
   $("source-address").replaceChildren(node("span", "来源地址已隐藏"));
   $("source-address-note").textContent = state.requireEvidenceApproval && !state.operator ? "站点要求由证据员申请读取，管理员仅查看匿名关联。" : state.operator && state.operator.role !== "evidence" ? "当前角色仅查看匿名关联结果。" : "读取会记录审计。来源地址可能是代理或共享出口，不能直接确定人员身份。";
