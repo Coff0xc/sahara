@@ -63,3 +63,5 @@
 ## 本机验收
 
 运行 `go test ./internal/store ./internal/control -run TestEventSearch -count=1`。如已安装 Playwright，设置 `SAHARA_UI_PYTHON` 指向对应 Python，并按需设置 `SAHARA_UI_CHROMIUM`，即可运行桌面和 390 像素宽度的真实浏览器回归。测试使用临时控制库和合成事件，覆盖权限、关键词隔离、审计失败、稀疏扫描、留存和换流、会话跳转、文字视图和图形关系。已验证箭头的绘制另用独立合成图例测试。
+
+设置 `SAHARA_EVENT_SEARCH_RECONCILE=1` 后运行 `go test ./internal/control -run TestEventSearchReconcilesLargeNormalLocalHistory -count=1 -v`，在两个本机合成节点上真实接纳 8,192 次普通状态及首页观察。该验收以独立记录的事件编号核对冻结分页水位、实际清理的 128 个序号缺口、追加事件、权限拒绝和脱敏字段隔离，并记录实际页面时延。它只衡量本机许可字段的查询路径。

@@ -88,3 +88,5 @@ TRAP_SOURCE_INDICATORS_SHA256=DIGEST
 - `unknown` 表示代表事件的采证时间不可用或晚于当前中心时间。先核对时钟。
 
 判断只关联当前授权会话的代表事件，不能外推到同一来源的全部历史。名单更新、共享出口、分配变化都可能影响解释。应结合其他独立证据复核，遵循 [RFC 9424 关于指标生命周期与误报的讨论](https://www.rfc-editor.org/rfc/rfc9424.html)。特殊用途地址筛选可对照 [IANA IPv4 登记](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml) 与 [IANA IPv6 登记](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml)。程序使用内置的保守范围，不会联网动态同步。
+
+运行本机 `go test ./internal/control -run TestOfflineSourceIndicatorPublicationReplacement -count=1 -v`，用同一留存普通合成观察及四份独立固定摘要的私有名单重启控制中心。分别核对有效标注、到期且已撤回记录、冲突重复地址和无匹配记录，确认旧版本分类不会穿越重启、合法查询保留审计、事件计数保持一致。
