@@ -619,14 +619,24 @@ func caseLinks(ctx context.Context, tx *sql.Tx, session string) ([]caseSessionLi
 }
 
 func (value *Store) ShadowCases(ctx context.Context, samples []casework.ShadowSample) (casework.ShadowResult, error) {
-	result := casework.ShadowResult{Version: casework.RuleVersion, Observations: []casework.ShadowObservation{}}
+	result := casework.ShadowResult{Version: casework.RuleVersion, LabelSource: casework.ShadowLabelSource,
+		Observations: []casework.ShadowObservation{}}
+	if !casework.ValidShadowSamples(samples) {
+		return result, errors.New("invalid case shadow samples")
+	}
 	err := value.Read(ctx, func(tx *sql.Tx) error {
 		for _, sample := range samples {
 			snapshot, err := caseSnapshot(ctx, tx, sample.CaseID)
+			if errors.Is(err, ErrOperationMissing) {
+				result.RecordMissing(sample)
+				continue
+			}
 			if err != nil {
 				return err
 			}
-			result.Record(sample, snapshot)
+			if err := result.Record(sample, snapshot); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

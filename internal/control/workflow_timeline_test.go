@@ -351,6 +351,7 @@ func testCaseDelivery(t *testing.T, f *controlFixture, nodeID, anchor, denied, b
 	if shadow.TruePositive != 1 || shadow.TrueNegative != 1 || shadow.FalsePositive != 0 || shadow.FalseNegative != 0 || shadow.Insufficient != 0 {
 		t.Fatalf("shadow accounting changed: %+v", shadow)
 	}
+	assertShadowSampleAccounting(t, f, opened, benign, false, false)
 
 	inventory := casework.AdvisoryInput{CatalogVersion: "exercise-1", Fact: casework.InventoryFact{
 		Product: "synthetic/catalog", Version: "1.0", Behavior: "read_only"},
@@ -475,6 +476,10 @@ func testCaseDelivery(t *testing.T, f *controlFixture, nodeID, anchor, denied, b
 			!slices.ContainsFunc(signed.Snapshot.Gaps, func(gap casework.Gap) bool { return gap.Code == "handoff_origin_missing" }) {
 			t.Fatalf("signed retention gaps cannot support independent replay: %+v %v", signed, err)
 		}
+		assertShadowSampleAccounting(t, f, opened, benign, false, true)
+		// The same enrolled identities are unavailable on another empty local
+		// instance. Both must remain in the evaluation denominator.
+		assertShadowSampleAccounting(t, newControlFixture(t), opened, benign, true, true)
 		checkRedaction(pruned)
 		if directory := os.Getenv("SAHARA_TEST_CASE_CAPTURE_DIR"); directory != "" {
 			t.Cleanup(func() {

@@ -2,13 +2,15 @@ package casework
 
 import (
 	"errors"
-	"github.com/Coff0xc/sahara/internal/canonical"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/Coff0xc/sahara/internal/canonical"
 )
 
 const MaxShadowSamples = 32
+const ShadowLabelSource = "operator_supplied"
 
 type ShadowSample struct {
 	CaseID   string `json:"case_id"`
@@ -16,20 +18,29 @@ type ShadowSample struct {
 }
 
 type ShadowObservation struct {
-	CaseID   string  `json:"case_id"`
-	Revision int     `json:"revision"`
-	Expected string  `json:"expected"`
-	Finding  Finding `json:"finding"`
+	CaseID      string  `json:"case_id"`
+	Revision    int     `json:"revision"`
+	Expected    string  `json:"expected"`
+	Finding     Finding `json:"finding"`
+	State       string  `json:"evidence_state"`
+	SnapshotSHA string  `json:"snapshot_sha256,omitempty"`
 }
 
 type ShadowResult struct {
-	Version       string              `json:"version"`
-	Observations  []ShadowObservation `json:"observations"`
-	TruePositive  int                 `json:"true_positive"`
-	TrueNegative  int                 `json:"true_negative"`
-	FalsePositive int                 `json:"false_positive"`
-	FalseNegative int                 `json:"false_negative"`
-	Insufficient  int                 `json:"insufficient_evidence"`
+	Version          string              `json:"version"`
+	LabelSource      string              `json:"label_source"`
+	Observations     []ShadowObservation `json:"observations"`
+	Samples          int                 `json:"samples"`
+	DeclaredPositive int                 `json:"declared_positive"`
+	DeclaredBenign   int                 `json:"declared_benign"`
+	TruePositive     int                 `json:"true_positive"`
+	TrueNegative     int                 `json:"true_negative"`
+	FalsePositive    int                 `json:"false_positive"`
+	FalseNegative    int                 `json:"false_negative"`
+	Insufficient     int                 `json:"insufficient_evidence"`
+	UnknownPositive  int                 `json:"unknown_positive"`
+	UnknownBenign    int                 `json:"unknown_benign"`
+	MissedPositive   int                 `json:"missed_positive"`
 }
 
 func ValidShadowSamples(samples []ShadowSample) bool {
@@ -47,21 +58,60 @@ func ValidShadowSamples(samples []ShadowSample) bool {
 	return true
 }
 
-func (result *ShadowResult) Record(sample ShadowSample, snapshot Snapshot) {
+func (result *ShadowResult) Record(sample ShadowSample, snapshot Snapshot) error {
+	if snapshot.Case.ID != sample.CaseID || snapshot.Case.Revision < 1 || len(snapshot.Findings) != 1 {
+		return errors.New("invalid case shadow snapshot")
+	}
 	finding := snapshot.Findings[0]
-	result.Observations = append(result.Observations, ShadowObservation{CaseID: sample.CaseID,
-		Revision: snapshot.Case.Revision, Expected: sample.Expected, Finding: finding})
+	if finding.Version != result.Version || !slices.Contains([]string{"matched", "not_matched", "insufficient_evidence"}, finding.Result) {
+		return errors.New("invalid case shadow finding")
+	}
+	raw, err := canonical.Marshal(snapshot)
+	if err != nil {
+		return err
+	}
+	state := "available"
+	if finding.Result == "insufficient_evidence" {
+		state = "insufficient_evidence"
+	}
+	result.record(ShadowObservation{CaseID: sample.CaseID, Revision: snapshot.Case.Revision,
+		Expected: sample.Expected, Finding: finding, State: state, SnapshotSHA: digest(raw)})
+	return nil
+}
+
+func (result *ShadowResult) RecordMissing(sample ShadowSample) {
+	finding := Finding{Rule: "verified-handoff-write-denied", Version: result.Version, Result: "insufficient_evidence",
+		Support: []string{}, Counter: []string{}}
+	result.record(ShadowObservation{CaseID: sample.CaseID, Expected: sample.Expected, Finding: finding, State: "case_missing"})
+}
+
+func (result *ShadowResult) record(observation ShadowObservation) {
+	result.Observations = append(result.Observations, observation)
+	result.Samples++
+	positive := observation.Expected == "positive"
+	if positive {
+		result.DeclaredPositive++
+	} else {
+		result.DeclaredBenign++
+	}
 	switch {
-	case finding.Result == "insufficient_evidence":
+	case observation.Finding.Result == "insufficient_evidence":
 		result.Insufficient++
-	case finding.Result == "matched" && sample.Expected == "positive":
+		if positive {
+			result.UnknownPositive++
+			result.MissedPositive++
+		} else {
+			result.UnknownBenign++
+		}
+	case observation.Finding.Result == "matched" && positive:
 		result.TruePositive++
-	case finding.Result == "matched":
+	case observation.Finding.Result == "matched":
 		result.FalsePositive++
-	case sample.Expected == "benign":
+	case !positive:
 		result.TrueNegative++
 	default:
 		result.FalseNegative++
+		result.MissedPositive++
 	}
 }
 
