@@ -376,7 +376,8 @@
       "roadmap": "P1-07、P1-06、P0-04",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round6-local-user-queue-recovery"
+        "round6-local-user-queue-recovery",
+        "round6-webhook-real-lost-response"
       ]
     },
     {
@@ -829,10 +830,11 @@
       "historical_tests": "`TestSignedPersistentRetryIdempotencyAndRetraction`、`TestApprovalDeadLetterReplayRevokeAndNoRedirect`",
       "original_gap_and_acceptance": "成功响应不能证明下游处理完成。用获准的模拟端复核验签、响应丢失后的去重及撤回更正。",
       "roadmap": "P1-07",
-      "current_acceptance": "in_progress",
+      "current_acceptance": "lab_verified",
       "current_evidence": [
         "round6-local-user-queue-recovery",
-        "round6-existing-quarantine-notification-contracts"
+        "round6-existing-quarantine-notification-contracts",
+        "round6-webhook-real-lost-response"
       ]
     },
     {
@@ -951,7 +953,9 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "round6-local-user-queue-recovery",
-        "round6-ticket-mock-idempotent-correction"
+        "round6-ticket-mock-idempotent-correction",
+        "round6-signed-downstream-status-authority",
+        "round6-downstream-status-console"
       ]
     },
     {
@@ -968,7 +972,9 @@
       "current_acceptance": "lab_verified",
       "current_evidence": [
         "round6-local-user-queue-recovery",
-        "round6-ticket-mock-idempotent-correction"
+        "round6-ticket-mock-idempotent-correction",
+        "round6-signed-downstream-status-authority",
+        "round6-downstream-status-console"
       ]
     },
     {
@@ -982,8 +988,11 @@
       "historical_tests": "`TestConnectorAndReplayRequireIndependentApproval`、`TestContainmentSynchronizesSiblingSensors`",
       "original_gap_and_acceptance": "未形成逐条处置双人审批和节点执行回执。中心保存或通知签收不等于执行，应分别验收拒批、过期、未确认和撤销后的现场状态。",
       "roadmap": "P1-07、P0-05",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round6-signed-downstream-status-authority",
+        "round6-downstream-status-console"
+      ]
     },
     {
       "id": "CAP-56",
@@ -1067,7 +1076,8 @@
       "roadmap": "P0-05",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round6-signed-directory-export-review"
+        "round6-signed-directory-export-review",
+        "round6-ldap-direct-preconnection-authority"
       ]
     },
     {
@@ -1084,7 +1094,8 @@
       "current_acceptance": "lab_verified",
       "current_evidence": [
         "round6-shared-tenant-control",
-        "round6-tenant-private-fixture-portability"
+        "round6-tenant-private-fixture-portability",
+        "round6-tenant-macos-real-ci"
       ]
     },
     {
@@ -1437,7 +1448,8 @@
       "roadmap": "P2-01、P1-06",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round6-scenario-catalog-signed-immutability"
+        "round6-scenario-catalog-signed-immutability",
+        "round6-scenario-catalog-static-regression"
       ]
     },
     {
@@ -1467,7 +1479,8 @@
       "roadmap": "P1-06、P2-02",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round6-scenario-generation-unknown"
+        "round6-scenario-generation-unknown",
+        "round6-scenario-generation-ui-regression-fix"
       ]
     },
     {
@@ -1539,7 +1552,8 @@
         "round5-candidate-de257ca-integration-observation",
         "round5-complete-checkout-go-regression",
         "round5-retention-clock-ci-regression",
-        "round5-delivery-integration"
+        "round5-delivery-integration",
+        "round6-main-first-verified-fast-forward"
       ]
     },
     {
@@ -1680,7 +1694,8 @@
         "round5-independent-e09-ingress",
         "round5-e09-authorized-durable-activity",
         "round6-regional-approved-activity-main",
-        "round6-regional-current-history-confirmation"
+        "round6-regional-current-history-confirmation",
+        "round6-paired-regional-activity-authority"
       ]
     },
     {
@@ -2245,7 +2260,8 @@
         "round6-review-full-production-read-only-paced",
         "round6-durable-local-review-claim",
         "round6-human-review-exact-signed-material",
-        "round6-regional-current-history-confirmation"
+        "round6-regional-current-history-confirmation",
+        "round6-manual-review-durable-confirmed-request"
       ]
     },
     {
@@ -2696,7 +2712,8 @@
         "round6-regional-postgres-eight-contracts",
         "round6-shared-tenant-control",
         "round6-regional-approved-activity-main",
-        "round6-regional-current-history-confirmation"
+        "round6-regional-current-history-confirmation",
+        "round6-paired-regional-activity-authority"
       ]
     },
     {
@@ -2722,7 +2739,8 @@
         "round6-review-real-short-reconciliation",
         "round6-review-full-production-read-only-paced",
         "round6-durable-local-review-claim",
-        "round6-regional-current-history-confirmation"
+        "round6-regional-current-history-confirmation",
+        "round6-manual-review-durable-confirmed-request"
       ]
     },
     {
@@ -2748,7 +2766,9 @@
         "round6-ai-fact-report-authority",
         "round6-human-review-exact-signed-material",
         "round6-human-review-derived-state-consistency",
-        "round6-anonymous-independent-truth-commitment"
+        "round6-anonymous-independent-truth-commitment",
+        "round6-manual-review-durable-confirmed-request",
+        "round6-manual-review-request-success"
       ]
     },
     {
@@ -2781,7 +2801,8 @@
         "round3-live-resource-catalog-oracles",
         "round4-notification-leases",
         "round6-regional-release-licenses",
-        "round6-release-helper-identity"
+        "round6-release-helper-identity",
+        "round6-main-first-verified-fast-forward"
       ]
     },
     {
@@ -5182,6 +5203,251 @@
       },
       "result": "真实正常已发布目录先通过授权读取和重复登记；旧版四个独立损坏反例（定义、摘要漂移、整行丢失、签认链）均错误放行，丢失后还出现第二签收。修复在同事务核对已有签名权威及历史定义；四反例真实拒绝、恢复有效签名原件后原登记仍唯一，正常目录、双人管理、真实Chrome、已有模板离线CLI编译与历史包核验通过。",
       "limitations": "仅既有目录管理和签名历史不可覆盖，未建设新资源；自定义模板完整入库/查询/下架及现场原门槛尚未完成。"
+    },
+    {
+      "id": "round6-main-first-verified-fast-forward",
+      "source_commit": "3d2f6ff11b5bcdef446e7d8dbfc75329fa284241",
+      "files": {
+        ".github/workflows/verify.yaml": "70f692d1c453f854c45554f54b13a71da0fe03386b76e33f2ca7d0c973583507",
+        "docs/sahara-v3-acceptance-matrix.json": "7c8ee437c818c381ce661e9f501aa7ba6a9ad70499af4e0443acfa4ce9177d7a",
+        "internal/app/update.go": "58dc2cff29799016f16e5f9f395b0417e31e52efb83a514e5a134b915aa4dc5a"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/main-fast-forward",
+      "raw_artifacts": {
+        "verify-3d2f6ff.json": "258044fe316231088d953a4effafba1a02858a7ddce80df95316bafbc1fd45c7",
+        "remote-refs-after-first-merge.txt": "41c6cd28af6cdec2885f45475bba26733c9b6e7bd5d534a61022f750fb6e488b",
+        "verify-main-candidates-current.json": "56d3da5773d6a1a36d7a092bc26da5f8b322f0bad751cb9d559de4bda044f975"
+      },
+      "result": "真实远端Verify Sahara 52712868569全部17作业success（Go、竞态、两原生平台、浏览器、部署、发布及8组实际PostgreSQL）。用户授权安全快进62提交，从5ced416c至3d2f6ff，远端main实际读回相同SHA。",
+      "limitations": "仅对应固定源码开发合并，不是现场、完整134验收或正式发行。",
+      "remote_runs": [
+        {
+          "run_id": 52712868569,
+          "url": "https://github.com/Coff0xc/sahara/actions/runs/52712868569"
+        }
+      ]
+    },
+    {
+      "id": "round6-webhook-real-lost-response",
+      "source_commit": "c344134de9978e1dedf6efde87af5c1885d6e866",
+      "files": {
+        "internal/notify/webhook_receipt_loss_test.go": "e0bcc3b0b9a52e40c7db09cc374b5883d8303a9603f8e7d738926df640b0c229",
+        "internal/notify/notify.go": "cde90e657559b59f022a7299c039bd40110188dc45f273f537596169970ed6b5",
+        "internal/notify/lease_dispatch_test.go": "ece8c052bb56995075f43a727e9e821df95a7453fd5fd543bcf045fae05993be"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/webhook-receipt-loss",
+      "raw_artifacts": {
+        "fixed-overlay.json": "9cd36cd1c388ac38572dc8c2c7b5f4bb511e99f38ff49bb4908748bb9784d555",
+        "actual-loopback-receipt-loss.log": "8eb222d66102c71b7402666df241f592b6b4f3ccdef5ca95ff27f1432886ade3"
+      },
+      "result": "实际TLS收件提交作用后中止回复，控制端持久待重试。真关库重开后同键同正文重发2次只1个报告作用，更正原件另1个作用；另一真实未确认时直接撤销，共2请求/2独立各作用。独立HMAC和签名审计通过，原配对中断回归成功。",
+      "limitations": "原CAP45授权本地模拟收件门槛；现场接收者实际办结仍待。"
+    },
+    {
+      "id": "round6-signed-downstream-status-authority",
+      "source_commit": "a53a6e551e16e4a3ae278b523fba2a32314e8747",
+      "files": {
+        "internal/notify/handoff_status.go": "7ecd2ab26e2ae487f0dc4facbe96c991e263f10347b6e64936eb65240628a4f3",
+        "internal/control/operations.go": "844c1940ce496e5003e700d15433ed2c2eda899f782fcf82494c96eb594ec058",
+        "internal/control/operator_management.go": "ccf72d24e80d36f8042d61aa18feac89deef49ada99c8212878af5157e9ac9ae",
+        "internal/control/handoff_status_test.go": "086a2533f27fcd368b4e434b2896b9c627e46c3d263ed17f0635ba0ebd4095b2",
+        "docs/notification-handoff.zh-CN.md": "04d7e62115d21c21c1daa43bd87407a022c2412a183b1cfef0db83548a751bbf"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/handoff-status",
+      "raw_artifacts": {
+        "actual-signed-downstream-status.log": "ee6a10954e1093c58c384361b749881ed5568a8ecf9b0c5b837e39aaf07b0ecb",
+        "actual-downstream-final.log": "0cbbb3431f1a5855f911dd82a0e46736b80207db7a09477dd25d62a69d18ea39",
+        "connector-projection-before.log": "a91d8a4c9d32df22582347ea4a9b778c1c20912905b38360da4244f93f29d91f",
+        "connector-projection-fixed.log": "287640131b1bcb1a97dcda308ea49ae67aa534499270fa0377e3cb1ef30ac989",
+        "fixed-overlay-signed-authority.json": "facf2ae67fbc8761f3b92c41826858ab4cf5ce1489d69209e8877ba9a29c5942"
+      },
+      "result": "真实已批准TLS交接、独立本机持久下游账本，工单打开/处理/完成/关闭，SOAR等待批准/批准/完成或失败/关闭。签名绑定原接收摘要，错签、错对象、跳序、编号漂移与重复均核对；真实重启，撤权后仅历史。旧投影恢复覆盖签名撤权实际反例修复；篡改审计拒绝。各账本只有一次原网络请求，状态导入没有新增对外作用。",
+      "limitations": "接收方签名声明与原权威；实际厂商、持续自动同步、独立真实人员/节点执行确认仍待。"
+    },
+    {
+      "id": "round6-downstream-status-console",
+      "source_commit": "9b7a4e0faaa8f65f1715f2a9b8618752b693db20",
+      "files": {
+        "internal/control/web/index.html": "bfaaabdbf69b955eeef299c9d44bebbd18b46dd6cf573945ff4e8e65649e0b0c",
+        "internal/control/web/notification-policy.js": "2523f12347a1407773bf15d9cbc48a456ed3eefa7157f8213a7673fdff0afcba",
+        "internal/control/web/app.js": "54e35800367414cc90f8e416ea835e277145a8a22ae7503b7c92b242c04a8fb0",
+        "internal/control/web/operations.css": "0829071c2b582ce97baf275ade14adbc84427221200df048e832a2dc34708b2e",
+        "internal/control/handoff_status_test.go": "21d756600b6283e1fd8419773b8c15af181b00e713479b75a6d02621a67112d1"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/handoff-status",
+      "raw_artifacts": {
+        "ui-overlay.json": "648642e93348369e8bdd44f3fd54e20a657e2656e1da5e4cae6bb5cc3b7eb795",
+        "real-handoff-status-chrome.log": "6d2ee707d780b955417a5c457a45e1b9d62955da379cc664d07e4dd2f088243c"
+      },
+      "result": "真实Chrome移动宽度390，正常通知管理页选择独立签名文件、提交、读取持久下游状态，关闭清除外部编号及文件，退出无浏览器持久存储。实际独立工单及两种SOAR状态完整回归、真实通知/死信Chrome均通过。",
+      "limitations": "人工接收状态治理生产路径；厂商真实同步和实际执行尚未验收。"
+    },
+    {
+      "id": "round6-paired-regional-activity-authority",
+      "source_commit": "bf4a9504b781bd74a5a6d84ea993c0f330d41248",
+      "files": {
+        "internal/store/replica.go": "5f804a255a18080c191ee7b6d7191ceeab1ab0db2454ebc65b78860feecf2d18",
+        "internal/store/regional_activity_pair.go": "9743b36af626f45427d744cd74569c8195c3b9e7ed470b6e3808d37d16999145",
+        "internal/store/regional_activity_authority.go": "0cc89063788d4f90393eb9d4aa1caa9a7c60d9be84a60983246325e465be7463",
+        "internal/store/regional_activity_migration.go": "024c35de173e959974249692635def929b2798dfd84d06063adb72f3f7bb1daa",
+        "internal/app/regional_activity.go": "7f3c0f2008726bad95508379a4c7ce8152afc36e36a1f5a13594859c3471abe7",
+        "internal/app/regional_activity_test.go": "0b6d2b229d14733bcd6de312b163adbc6dd97f9f43f660d24b4903c8a58a4d33"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/regional-activity-paired",
+      "raw_artifacts": {
+        "paired-activity-app-final.log": "bfde1d8829d20e8c76432af305d640ae88b9f0325d07893a35bcf88ab3dd515e",
+        "paired-activity-compatibility.log": "73d5a36251dd6db8acae1f00f838eb9db93f60d2cfb9d562fc6d5166310bdcc2",
+        "paired-activity-first.log": "b2e890ac62a02d10aab88a1ef634a44b17e8706c7944e49ef65eca0cb3aed39b",
+        "paired-activity-guides.log": "21fee0d5f9c31391aa8906e7b9ed0ccc57709528d12cf14ec339a5de99ba1368",
+        "paired-activity-vet.log": "1a090efc5d4caecb84c18512c4cda97462a4fb27da7bdc7dccd2f4d558f0de8f",
+        "ci-contract.log": "256c073e3f0cd1667df2206ccded43b32538d5d4895948156b629b26fee8ec50",
+        "ci-contract-status.txt": "19eaf43821a7660ec323a87c8457bf74823beb296c39f5e01aa8a683aa50f061",
+        "ci-SHA256SUMS": "d70f305ae263ab830f67ec2dc24ef6e9a0e96170de1b43b359df5c9b57b595d7"
+      },
+      "result": "正常获准内部活动停机迁移支持已配对源。真实区已提交后本地镜像激活故障保留原两库字节和签名pair；错行/WAL/额外对象拒绝。真实镜像60→61表，计数水位保持，精确重试不推进pair，真实MaterializeReplica恢复确认。远端SQLite/PG standalone、paired四组合以及正常TLS/区域合同通过无skip。",
+      "limitations": "现有非访客内部状态业务，临时同址CI；跨物理区域和其他业务权威仍未满足。",
+      "remote_runs": [
+        {
+          "run_id": 52723245688,
+          "url": "https://github.com/Coff0xc/sahara/actions/runs/52723245688/job/163174041240",
+          "job_id": 163174041240,
+          "artifact_id": 18228368263
+        }
+      ]
+    },
+    {
+      "id": "round6-manual-review-durable-confirmed-request",
+      "source_commit": "1c3c2700670cd270cbd46f9e939a291d9a70eb66",
+      "files": {
+        "internal/store/manual_review_request.go": "6fa6c3882c6934e706c67ace750a2ecaf7befd2093e7ee11d8d2f87e83bbd85c",
+        "internal/store/manual_review.go": "ec823c173264ff37ef57356c52182ada20b5bf08283fc996bb4416e924fbf1e7",
+        "internal/store/model_budget.go": "f7f56903e8938c0ccbf3f1f942eb2199db00ec36bc82018b17da0f95acb06c31",
+        "internal/store/review_rules.go": "94aec606652799c19f067f8ad70384056e087aa5e0319fd8ac80ce2566dbe014",
+        "internal/control/manual_review_request_test.go": "8f76f984b9ed51d1f0f78dc6e175fea32dfac36b954950dfd33fc1d67a6c7e5f",
+        "internal/control/automation.go": "0bb8c1cd521797a28f9916c7a92f99d6c4e1b2f75f2a00ed5c9c35e84193d040",
+        "internal/control/automation_browser_test.go": "e4e1cdb0d2ad04b6b8fc8e9c1c00aa24eaec038592dd0127384f36fe77ba03fa",
+        "internal/control/web/automation.js": "0b1a41f124a01f8d6a29f276d1e8261deda16a026dff8494e5df0f0fc69095ab"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/manual-request",
+      "raw_artifacts": {
+        "before-fix.log": "3ce8599120a33c203bdb24629b3e3d2e9c67084b5a7f843ccd005908b67da576",
+        "candidate-final.log": "4411673fdf9f25823d178d4f9b8758c18ec21054bc3fed4e3bffcba197cf6e74",
+        "candidate-full.log": "05ce5944e13842e488cdbd0e7e9adaac7c90cf5c8413befaecf0f621c86fcc18",
+        "candidate-sha256.json": "9c5a6e15fbffa034103e24368cf7ac26f438714ab7ce65fc9897a2d04c153879",
+        "candidate-vet.log": "1a090efc5d4caecb84c18512c4cda97462a4fb27da7bdc7dccd2f4d558f0de8f",
+        "final-exact-reconciliation.log": "22008151fabab5c9f10d8b78ee40409e50488628ed0e9708cad4a09b07665503",
+        "final-vet.log": "1a090efc5d4caecb84c18512c4cda97462a4fb27da7bdc7dccd2f4d558f0de8f",
+        "legacy-regression-first.log": "f2426964f0ae2691e54a8f13fbf003468df21624b9c4b77ad15f4b1cef1709e2"
+      },
+      "result": "旧具名确认丢回复重试实际2调用/2预留/2签名。新持久确认ID同请求并发仅1实际调用/预留/签名，另一具名账号拒绝；撤权或取消在预留前0调用，已有预留真实结算保留而无报告。规则改版拒绝；真实32秒控制器中断/过期、真实配对镜像恢复同签状态与费用。Chrome丢真实成功返回后同ID只读状态。独立SQL复算签名与费用，原材料清理后签名状态可恢复。",
+      "limitations": "本地授权人工复核、既有模型协议，真实模型效果与跨物理区域完整调度未验收。"
+    },
+    {
+      "id": "round6-manual-review-request-success",
+      "source_commit": "dfcd2de92d217bc608fc591e09065ed6b1eb6dd8",
+      "files": {
+        "internal/control/manual_review_request_test.go": "9146e39c89c4bf4cb3a007596bf6d8dd0aae5adc27abadc67740e5ef13c39c21",
+        "internal/store/manual_review_request.go": "6fa6c3882c6934e706c67ace750a2ecaf7befd2093e7ee11d8d2f87e83bbd85c",
+        "internal/store/model_budget.go": "f7f56903e8938c0ccbf3f1f942eb2199db00ec36bc82018b17da0f95acb06c31"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/manual-request",
+      "raw_artifacts": {
+        "successful-local-provider.log": "775bbaaab4fc57231b5e9ce064f49320d79f43a5692357968d91306a244a6428",
+        "success-vet.log": "1a090efc5d4caecb84c18512c4cda97462a4fb27da7bdc7dccd2f4d558f0de8f"
+      },
+      "result": "带显式确认ID真实正常本机提供方契约成功，1调用、1签预留、1实际成功结算、1签名报告，usage 50+5=55，独立SQL原签名outcome摘要一致，状态重读无额外调用。",
+      "limitations": "实际本机回环协议契约，不构成真实外部模型效果验收。"
+    },
+    {
+      "id": "round6-tenant-macos-real-ci",
+      "source_commit": "d1e254b5d2b70fa82454308ce5670c2b0ff499c0",
+      "files": {
+        "internal/app/tenant_control_test.go": "05571338ff2963c354b5029897f96254f4c59514e569fd10b0e83293df967e18"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/regional-activity",
+      "raw_artifacts": {
+        "macos-decoded-job.log": "6b2b2c1e7662606554bff60c8fa34e46d3c1fcf7c7f00da0141340d405842c31"
+      },
+      "result": "真实原macOS夹具私有目录失败，显式私有子目录修复后run52720921616 macOS真实成功，原生产保护保持。",
+      "limitations": "跨平台夹具及合成租户局部门槛，完整企业联合区域仍待。",
+      "remote_runs": [
+        {
+          "run_id": 52720921616,
+          "url": "https://github.com/Coff0xc/sahara/actions/runs/52720921616/job/163166202436",
+          "job_id": 163166202436
+        }
+      ]
+    },
+    {
+      "id": "round6-scenario-generation-ui-regression-fix",
+      "source_commit": "da5873591f1d3567e87ba38b2513c159e986a406",
+      "files": {
+        "tests/test_ui.py": "311941f680b8529d8a7488e7cd3ff887e1bafdd5a285aeaca6e086d298df5477",
+        "internal/control/web/scenario-management.js": "08c120231a63f7223cc27d40c8464135cc486e43344d5e27388f012edfb99cb0"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/scenario-version",
+      "raw_artifacts": {
+        "cap84-real-browser-fixture.log": "0cc88a72a8e19c311d272c17a2c67189c64edbe55296a16d53d86f85c9efefd3"
+      },
+      "result": "原远端旧展示夹具缺实际必有登记代次，明确首次和已轮换代次；原不匹配/等待/信息不完整保持，新增已轮换无代次unknown。实际本地Chrome及远端deployment、browser-ui对应作业成功。",
+      "limitations": "管理状态归属；实际设备独立文件与任务证据仍缺。",
+      "remote_runs": [
+        {
+          "run_id": 52723538592,
+          "url": "https://github.com/Coff0xc/sahara/actions/runs/52723538592/job/163175025960",
+          "job_id": 163175025960
+        },
+        {
+          "run_id": 52723538592,
+          "url": "https://github.com/Coff0xc/sahara/actions/runs/52723538592/job/163175025876",
+          "job_id": 163175025876
+        }
+      ]
+    },
+    {
+      "id": "round6-scenario-catalog-static-regression",
+      "source_commit": "32bcaf40f3221e0a879ee4736ef5bc79e73deb1c",
+      "files": {
+        "internal/control/scenario_catalog_integrity_test.go": "eac2105bff909fb974c3ef853bc6f5b5e71479d2c01d8bf3137a47b396113377"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/scenario-version",
+      "raw_artifacts": {
+        "cap82-staticcheck-regression.log": "61b715827c5b36eb7e987f6c34349872d3416ead798b471b22f759fad785e5a8",
+        "cap82-staticcheck-regression-vet.log": "2c8eda495dbd387c8a627b28419fe047f1b3011accfb5f3803bf2cc2ad956b28"
+      },
+      "result": "实际静态检查SA4000，分开两次有副作用的首登/重复提交并各自断言，四原损坏反例不变。固定Go两组及后续远端静态检查真实成功。",
+      "limitations": "仅已有目录治理契约；完整新增模板审批、版本库和下架未完成。"
+    },
+    {
+      "id": "round6-ldap-direct-preconnection-authority",
+      "source_commit": "d5d72e8278c61b5f2cff51a43bd413cfb4f0d4db",
+      "files": {
+        "internal/directoryreview/ldap_plan.go": "1d767c296425d67cceba989bc3c5f6a285495973ea29c10482f49a959bfdfb0f",
+        "internal/directoryreview/ldap_review.go": "9a90185e3c51424723ffb25ede05d8675d7903c39b4e32f0b23bae83d344f0cd",
+        "internal/app/directory_review.go": "974311795af7da728a3c0a055113f9e0c08f1779de794837aa25b9ff09039017",
+        "internal/app/directory_ldap_test.go": "ba5dcd09d1371c777db8bea69287e08ce7509faecdcb771511f11c8fefb99f99",
+        "scripts/test-directory-ldap.sh": "52ef6467697ae06eaec96ea73dc39b4fc5108d296feb90b65f26caa389d4e6cf",
+        "go.mod": "6af0174b238718c085199ba3255981777d269413d1698546d7b0c66e92cd705f"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/directory-live",
+      "raw_artifacts": {
+        "ldap-local-authority.log": "e548aaaa6f643becb3d4190b92cf71d4193e5f2950fd2fdc6ce84ae88031aa02",
+        "ldap-final-build-vet.log": "53210dad51b19fc7d43a19522c407263a3e68b86684425394450678bdb1ce072",
+        "ldap-final-tripwire.log": "a40b9f1e64dafc5d9c439455e264078dfd366c8ce6617f66d9e49232efaa7666"
+      },
+      "result": "官方Go LDAP v3.4.15实际链接及三许可证验证，生产单主体固定签名LDAPS复核入口。实际TCP tripwire错误签收/过期/错主体/角色/站点/CA/修订及独立停用共0连接；既有离线真实CLI、组织授权回归通过。",
+      "limitations": "真实独立OpenLDAP远端作业仍待，未宣称实际目录已通过；实际AD、用户独立LDAP直登、组织全量及现场还缺。"
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
