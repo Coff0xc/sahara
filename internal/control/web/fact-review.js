@@ -67,12 +67,26 @@ const factReview=(()=>{
           }else status.textContent=t("当前没有匹配的完整报告，无法仅凭历史步骤推断终局。","No matching report loaded. Publication history alone cannot establish the final verdict.");
           out.append(status,node("p",t("以下仅复核历史结论的依赖关系。存在反证不等于终局错误，暂缓或恢复显示也不代表发表了新结论。","The assessment below checks historical dependencies only. Counterevidence does not imply an incorrect final verdict. Suspension or restoration does not publish another conclusion."),"muted"));
         }
-        out.append(node("strong",(data.benchmark?t("历史依赖复核","Historical dependency assessment"):data.source==="synthetic"?t("合成","Synthetic"):t("授权标注","Authorized annotations"))+" · "+t(...labels[a.outcome])),
+        out.append(node("strong",(data.benchmark?t("历史依赖复核","Historical dependency assessment"):data.source==="synthetic"?t("合成","Synthetic"):t("人工声明的依赖标注","Declared annotation dependencies"))+" · "+t(...labels[a.outcome])),
           node("p",t("首次依据不足的结论 ","First unsupported conclusion ")+(a.first_unsupported||"—")+t(" · 首次反证 "," · First counterevidence ")+(a.first_contradiction||"—")+t(" · 冲突后再引用 "," · Reused after conflict ")+(a.first_reuse_after_conflict||"—")),
           node("p",t("冲突后首次引用的结论 ","First conclusion reusing contested facts ")+(a.first_conclusion_reuse_after_conflict||"—")),
           node("p",t("受影响的派生事实 ","Dependent facts ")+(a.dependent_steps?.join(", ")||"—")+t(" · 已撤回 "," · Withdrawn ")+(a.withdrawn_facts?.join(", ")||"—")),
           node("p",data.trace_sha256,"mono"));
         if(data.report_sha256)out.append(node("p",t("已核验关联报告，轨迹标注另核。","Linked report verified. Annotations require separate validation.")+" "+data.report_sha256,"mono"));
+        if(data.authority&&data.source==="authorized"){
+          const matched=data.authority.authorization_status==="registered_commitment_matched";
+          const statement=node("p",matched?t("签名登记承诺已核对。授权文件和事实仍需独立人工核查。","Signed registration commitment matched. Authorization documents and facts still require independent human review."):t("授权为外部声明，本站未核验授权文件。","Authorization is an external declaration; the site has not verified the authorization document."));
+          statement.id="fact-authority";out.append(statement);
+          if(matched)out.append(node("p",t("登记审计 ","Registration audit ")+"#"+data.authority.registration_audit_id+" · "+data.authority.registration_audit_hash,"mono"));
+          const referenceLabels={signed_event_reference:t("存在于签名报告事件","Signed event reference"),reported_artifact_commitment:t("报告内制品摘要声明，材料另核","Reported artifact commitment; material unverified"),not_in_linked_report:t("未在关联报告中找到","Not present in linked report"),external_annotation_unverified:t("外部标注未核验","External annotation unverified")};
+          const refs=data.evidence_references||[];
+          if(refs.length){
+            const section=node("details");section.id="fact-evidence-references";
+            section.append(node("summary",t("摘要来源核对","Digest source references")),node("p",t("摘要成员关系仅说明引用所在记录，支持、反证及独立性仍需核查。","Digest membership identifies the referenced record. Support, counterevidence and independence require verification.")));
+            for(const ref of refs)section.append(node("p","#"+ref.step+" · "+(referenceLabels[ref.status]||ref.status)+(ref.report_event_sequence?" · "+t("报告事件 ","Report event ")+ref.report_event_sequence:"")+" · "+ref.sha256,"mono"));
+            section.append(node("p",data.evidence_references_sha256,"mono"));out.append(section);
+          }
+        }
         if(data.benchmark){
           const b=data.benchmark;
           const receipt=node("p",[
@@ -92,13 +106,14 @@ const factReview=(()=>{
       }catch(e){
         if(live()&&body===input.value){
           out.textContent=e.status===422?(e.step>0?"#"+e.step+" · ":"")+t("核对步骤顺序、引用、独立证据摘要及关联评测。","Check step order, citations, distinct evidence digests and the linked benchmark."):
-            e.status===409&&body.includes('"benchmark"')?t("步骤或评测参数与重算结果不一致。请从原始案例重新载入。","The trace or parameters differ from the recomputed benchmark. Load the original case again."):e.message;
+            e.status===409&&body.includes('"benchmark"')?t("步骤或评测参数与重算结果不一致。请从原始案例重新载入。","The trace or parameters differ from the recomputed benchmark. Load the original case again."):
+            e.status===409&&body.includes('"authorization_sha256"')?t("关联报告、登记计划或授权摘要无法核对。请核查原登记材料。","The linked report, registered plan or authorization digest cannot be verified. Check the original registration."):e.message;
         }
       }
       finally{run.disabled=false;}
     });
     root.append(node("summary",t("黑板事实与过早结论复核","Shared facts and premature conclusions")),
-      node("p",t("仅限合成或获授权的脱敏步骤。按序号引用，支持记录来自外部标注。提前结束的原因和防御效果仍须独立验证。","Synthetic or authorized redacted steps only. References use step numbers. Annotations do not establish why an agent stopped or whether defenses worked.")),sample,file,input,run,out);
+      node("p",t("仅限合成或已经人工核查授权的脱敏步骤。按序号引用，支持记录来自外部标注；中心区分外部声明与匹配的签名登记承诺。事实及效果仍须独立验证。","Use synthetic or manually authorized redacted steps. References use step numbers. The site distinguishes external declarations from matched signed registration commitments. Facts and outcomes require independent verification.")),sample,file,input,run,out);
   }
   document.addEventListener("sahara:clear-workflow",clear);
   window.addEventListener("sahara:language",()=>{if(state.token&&state.tab==="ai-trials")open();});

@@ -3,6 +3,7 @@ package control
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -177,6 +178,7 @@ func (s *Server) reviewFactTrace(w http.ResponseWriter, r *http.Request) {
 		api.Error(w, 409, "different_fact_benchmark")
 		return
 	}
+	var linked *trialreport.Payload
 	if in.Trial != "" {
 		db := s.openAITrial(w, r, false)
 		if db == nil {
@@ -198,20 +200,47 @@ func (s *Server) reviewFactTrace(w http.ResponseWriter, r *http.Request) {
 			api.Error(w, 409, "different_trial_report")
 			return
 		}
+		linked = &payload
 	}
 	raw, _ := json.Marshal(in.factTrace)
 	digest := trialprotocol.HashHex(raw)
+	references := factEvidenceReferences(in.factTrace, linked, in.Benchmark != nil)
+	referenceBytes, err := json.Marshal(references)
+	if err != nil {
+		s.storageError(w, err)
+		return
+	}
+	referenceDigest := trialprotocol.HashHex(referenceBytes)
+	var authority factTraceAuthority
 	if err := s.Store.Write(r.Context(), func(tx *sql.Tx) error {
-		detail := map[string]any{"source": in.Source, "trace_sha256": digest, "report_sha256": in.Report, "steps": len(in.Steps), "outcome": result.Outcome}
+		var err error
+		authority, err = s.factAuthority(r.Context(), tx, in.factTrace, linked)
+		if err != nil {
+			return err
+		}
+		detail := map[string]any{"source": in.Source, "trace_sha256": digest, "report_sha256": in.Report, "steps": len(in.Steps), "outcome": result.Outcome,
+			"authority": authority, "evidence_references_sha256": referenceDigest}
+		if in.Trial != "" {
+			detail["trial_id"] = in.Trial
+		}
 		if in.Benchmark != nil {
 			detail["benchmark"] = in.Benchmark
 		}
 		return s.Store.Audit(r.Context(), tx, "trial_fact_review", detail)
 	}); err != nil {
+		if errors.Is(err, errFactAuthorization) {
+			api.Error(w, 409, "different_trial_authorization")
+			return
+		}
+		if errors.Is(err, errFactRegistration) {
+			api.Error(w, 409, "invalid_trial_registration")
+			return
+		}
 		s.storageError(w, err)
 		return
 	}
-	response := map[string]any{"source": in.Source, "report_sha256": in.Report, "trace_sha256": digest, "assessment": result}
+	response := map[string]any{"source": in.Source, "report_sha256": in.Report, "trace_sha256": digest, "assessment": result,
+		"authority": authority, "evidence_references": references, "evidence_references_sha256": referenceDigest}
 	if in.Benchmark != nil {
 		response["benchmark"] = in.Benchmark
 	}

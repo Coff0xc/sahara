@@ -41,7 +41,11 @@ sahara defense-review check --manifest sahara-regression-plan.json --manifest-sh
 }
 ```
 
-练习使用合成摘要。第 3 步当时依据不足，后来出现的第 4 步反证只影响复核列。第 5 步是反证后首次继续引用该事实的结论。即使重复转述，来源也不增加。真实文件使用 `source=authorized`，并提供授权材料的 `authorization_sha256`。可选的 `trial_id` 和 `report_sha256` 必须成对提交，程序会对照中心封存报告及签名。报告通过核验只证明报告关联，轨迹标注本身仍由复核人核查。
+练习使用合成摘要。第 3 步当时依据不足，后来出现的第 4 步反证只影响复核列。第 5 步是反证后首次继续引用该事实的结论。即使重复转述，来源也不增加。真实文件使用 `source=authorized`，并提供已由人工核查的授权材料摘要 `authorization_sha256`。可选的 `trial_id` 和 `report_sha256` 必须成对提交，程序会核对中心真实封存报告、签名及试验归属。
+
+`authority.assessment_scope` 为 `annotation_dependencies_only`，结论只表达所提交标注的依赖关系。对于有中心签名应用注册的当前正常任务报告，服务端独立核对试验、任务、次序、应用范围、授权摘要和原计划，重算合法的计划重复次数，并校验签名报告内的计划/版本声明。授权摘要不符、登记链不可验证、登记缺失、重复或计划不符均为 409。符合时 `authority.authorization_status=registered_commitment_matched`，表示原登记承诺匹配，授权文件和事实仍须由真人独立核验。外部无试验标注或缺乏已匹配应用注册的历史报告仍可作描述性复核，状态为 `external_declaration`，其中签名报告关联单列 `report_status=sealed_report_verified`。
+
+`evidence_references` 逐项返回所引用摘要与已核验报告的成员关系：`signed_event_reference` 匹配实际签名事件摘要，`reported_artifact_commitment` 匹配该报告内记录的制品摘要声明，`not_in_linked_report` 表示报告中无匹配记录；外部标注与合成练习各有明确来源状态。摘要存在不能证明原制品内容、支持或反证的语义，也不能证明两个引用来自独立来源。中心签名 `trial_fact_review` 审计绑定轨迹摘要、授权状态及摘要、试验号、原登记审计号和哈希、报告摘要以及 `evidence_references_sha256`。后者可由返回的引用数组独立计算；无需提交原件或凭证。
 
 - `fact` 可在 `uses` 中引用前面的事实，`conclusion` 至少引用一项。每步最多直接引用 16 项。
 - `support`、`counter`、`withdraw` 分别表示支持、反证和撤回。`target` 指前面的事实编号，`evidence_sha256` 为该标注对应证据的独立摘要。同一摘要不能重复计入。
