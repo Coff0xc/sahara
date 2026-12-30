@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+
+	"github.com/Coff0xc/sahara/internal/scenario"
 )
 
 // Release metadata is separate from node assignment history. Never include
@@ -40,20 +42,32 @@ func (s *Store) WorkflowCatalog(ctx context.Context, scenarioID string, revision
 		if err := tx.QueryRowContext(ctx, "SELECT count(*)"+query, args...).Scan(&page.Total); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT scenario_id,revision,bundle_sha256,workflow_sha256"+query+
-			" ORDER BY scenario_id,revision DESC LIMIT ? OFFSET ?", append(args, limit, offset)...)
+		if err := s.verifyWorkflowReleaseHistoryTx(ctx, tx, scenarioID, revision, page.Total); err != nil {
+			return err
+		}
+		rowArgs := append([]any{scenario.MaxSpecBytes}, args...)
+		rows, err := tx.QueryContext(ctx, "SELECT scenario_id,revision,bundle_sha256,workflow_sha256,"+
+			" CASE WHEN length(CAST(definition AS BLOB))<=? THEN definition ELSE '' END"+query+
+			" ORDER BY scenario_id,revision DESC LIMIT ? OFFSET ?", append(rowArgs, limit, offset)...)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var item WorkflowVersion
-			if err := rows.Scan(&item.ScenarioID, &item.Revision, &item.BundleSHA256, &item.WorkflowSHA256); err != nil {
+			var raw string
+			if err := rows.Scan(&item.ScenarioID, &item.Revision, &item.BundleSHA256, &item.WorkflowSHA256, &raw); err != nil {
+				return err
+			}
+			if err := verifyWorkflowReleaseDefinition(item.BundleSHA256, item.WorkflowSHA256, raw); err != nil {
 				return err
 			}
 			page.Items = append(page.Items, item)
 		}
 		return rows.Err()
 	})
+	if err != nil {
+		return WorkflowCatalog{Items: []WorkflowVersion{}, Offset: offset, Limit: limit}, err
+	}
 	return page, err
 }

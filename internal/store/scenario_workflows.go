@@ -42,18 +42,30 @@ func (value *Store) PublishWorkflow(ctx context.Context, spec scenario.Spec, dig
 		return WorkflowRelease{}, err
 	}
 	err = value.Write(ctx, func(tx *sql.Tx) error {
-		var current, currentWorkflow string
-		err := tx.QueryRowContext(ctx, `SELECT bundle_sha256,workflow_sha256
+		var current, currentWorkflow, currentDefinition string
+		err := tx.QueryRowContext(ctx, `SELECT bundle_sha256,workflow_sha256,
+		  CASE WHEN length(CAST(definition AS BLOB))<=? THEN definition ELSE '' END
 		  FROM scenario_workflow_releases WHERE scenario_id=? AND revision=?`,
-			release.ScenarioID, release.Revision).Scan(&current, &currentWorkflow)
-		if err == nil {
+			scenario.MaxSpecBytes, release.ScenarioID, release.Revision).Scan(&current, &currentWorkflow, &currentDefinition)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		existing := err == nil
+		count := 0
+		if existing {
+			count = 1
+		}
+		if err = value.verifyWorkflowReleaseHistoryTx(ctx, tx, release.ScenarioID, release.Revision, count); err != nil {
+			return err
+		}
+		if existing {
+			if err = verifyWorkflowReleaseDefinition(current, currentWorkflow, currentDefinition); err != nil {
+				return err
+			}
 			if current == digest && currentWorkflow == release.WorkflowSHA256 {
 				return nil
 			}
 			return ErrScenarioAssignmentConflict
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
 		}
 		var assigned bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM scenario_assignments
