@@ -34,6 +34,19 @@
 #scene-operations td:first-child { font-weight:600; }
 #scene-operations td:not(:first-child) { overflow-wrap:anywhere; }
 #scene-operations td .text-button { min-height:24px; padding:0; }
+#scene-operations .scene-probe {
+  display:grid; grid-template-columns:auto auto minmax(0,1fr) 115px auto;
+  align-items:end; gap:12px; padding:14px; border-radius:8px; background:var(--quiet);
+}
+#scene-operations .scene-probe label { margin:0; min-width:0; display:grid; gap:6px; font-size:13px; }
+#scene-operations .scene-probe :is(select,input) { width:100%; min-width:0; margin:0; }
+#scene-operations .scene-output { display:grid; gap:8px; overflow-wrap:anywhere; }
+#scene-operations .scene-output table { table-layout:fixed; }
+#scene-operations .scene-change { color:var(--link); }
+@media(max-width:880px) {
+  #scene-operations .scene-probe { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  #scene-operations .scene-probe label:nth-child(3) { grid-column:1/-1; }
+}
 @media(max-width:720px) {
   #scene-operations { max-width:98vw; max-height:96dvh; }
   #scene-operations header { padding-block:12px; }
@@ -41,7 +54,7 @@
   #scene-operations dl div:nth-child(3) { border:none; padding:0; }
   #scene-operations dd { font-size:17px; }
   #scene-operations :is(small,dt) { font-size:12px; }
-  #scene-operations > nav[aria-label] { gap:8px; justify-content:space-between; flex-wrap:nowrap; overflow-x:auto; }
+  #scene-operations > nav[aria-label] { display:grid; grid-template-columns:repeat(3,1fr); gap:0 8px; }
   #scene-operations > nav button { flex:none; }
   #scene-operations nav button { font-size:13px; padding:10px 0; }
   #scene-operations .table-scroll table { display:block; min-width:0; }
@@ -53,6 +66,9 @@
   #scene-operations td::before { display:block; content:attr(data-label); font-size:12px; font-weight:400; color:var(--muted); }
   #scene-operations td:first-child::before { display:inline; margin-right:8px; }
   #scene-operations td:nth-child(2):nth-last-child(5), #scene-operations td:last-child:is(:nth-child(5),:nth-child(6)) { grid-column:1/-1; }
+  #scene-operations .scene-output tr { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #scene-operations td:nth-child(6):nth-last-child(2) { grid-column:span 2; }
+  #scene-operations td:nth-child(7) { grid-column:1/-1; }
 }
 @media(max-height:610px) {
   #scene-operations[open] { display:block; overflow:auto; }

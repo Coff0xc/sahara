@@ -45,6 +45,12 @@
 #sw-auto-publish .sap-capacity { display:flex; flex-wrap:wrap; gap:6px 16px; color:var(--muted); font-size:13px; }
 #sw-auto-publish .sap-capacity strong { color:var(--ink); }
 #sw-auto-publish .sap-short span:last-child strong { color:var(--red); }
+#sw-auto-publish .sap-minimum { flex-basis:100%; display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; font-size:13px; }
+#sw-auto-publish .sap-diff { overflow-wrap:anywhere; }
+#sw-auto-publish .sap-changes { max-height:210px; overflow:auto; border-block:1px solid var(--line); }
+#sw-auto-publish .sap-changes > div { display:grid; grid-template-columns:minmax(100px,1fr) minmax(148px,1fr) 3fr; align-items:baseline; gap:4px 12px; padding-block:8px; }
+#sw-auto-publish .sap-changes > div+div { border-top:1px solid var(--line); }
+#sw-auto-publish .sap-changes small { font-variant-numeric:tabular-nums; }
 #sw-auto-publish .sap-targets { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr)); gap:8px; margin:10px 0; max-height:240px; overflow:auto; }
 #sw-auto-publish .sap-targets > div { display:grid; grid-template-columns:1fr auto; gap:3px 6px; background:var(--paper); padding:10px 12px; border:1px solid var(--line); border-radius:8px; }
 #sw-auto-publish .sap-targets small { grid-column:1/-1; }
@@ -56,4 +62,6 @@
   #sw-auto-publish .sap-options { gap:8px; }
   #sw-auto-publish .sap-options label { display:grid; gap:4px; flex:1 1 100px; }
   #sw-auto-publish .sap-options button { align-self:end; }
+  #sw-auto-publish .sap-changes > div { grid-template-columns:1fr auto; }
+  #sw-auto-publish .sap-changes span { grid-column:1/-1; }
 }

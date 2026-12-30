@@ -31,6 +31,7 @@ const swarmConsole = (() => {
   let history=[], mode="edit", base=0, dirty=false, drag=null, lastCounts={}, group="", search="", layoutHint="";
   let reasons=new Map();
   let capabilityFilter="", scopeTimer, scopeObserved=0;
+  let activeIDs=new Set();
   const industries={
     manufacturing:["制造","Manufacturing"],logistics:["物流","Logistics"],hospitality:["酒店","Hospitality"],
     support:["服务支持","Support"],commerce:["商贸","Commerce"],operations:["运营","Operations"]
@@ -52,23 +53,42 @@ const swarmConsole = (() => {
     return s.scene_group?tr("只读视图 · 支持场景","Read-only · Scene supported"):
       s.mode==="snapshot"?tr("静态快照","Static snapshot"):tr("未核实","Unverified");
   }
+  const scopeReasons = {
+    one_way:["仅单向回执 · 同域待确认","One-way receipt · Sharing unconfirmed"],
+    awaiting_peer:["等待对端回执","Awaiting peer receipt"],
+    generation_mismatch:["节点代次不匹配","Registration generation mismatch"],
+    no_heartbeat:["等待节点心跳","Awaiting heartbeat"],
+    disabled:["节点服务禁用","Service disabled"],
+    paused:["策略暂停","Policy paused"],
+    not_ready:["监听未就绪","Listener not ready"],
+    policy_mismatch:["策略未同步","Policy mismatch"]
+  };
   // Never infer a shared ledger from similar policies, names or a deployment.
   // Advance from server time and discard both sides on any missing heartbeat.
   function scopeInfo(id){
     const scope=data.ledger_scopes?.[id];
     const elapsed=Math.max(performance.now()-observedAt,Date.now()-scopeObserved,0);
     const now=data.now+elapsed/1000;
-    const valid=(key,entry)=>entry?.state==="shared" && entry.at>0 && entry.at<=now &&
-      entry.expires_at>now && data.nodes.some(n=>n.id===key&&n.registration==="active");
-    const peers=valid(id,scope)?(scope.peers||[]).filter(peer=>{
+    const valid=(key,entry)=>entry?.state==="shared" && entry.at>0 && entry.at<=now && activeIDs.has(key);
+    const peers=[];
+    let expiry=Infinity;
+    if(valid(id,scope))for(const peer of scope.peers||[]){
       const other=data.ledger_scopes[peer];
-      return peer!==id && valid(peer,other) && other.peers?.includes(id);
-    }):[];
-    const stale=scope?.state==="stale"||scope?.expires_at>0&&scope.expires_at<=now;
+      if(peer===id || !valid(peer,other) || !other.peers?.includes(id))continue;
+      // expires_at on older controllers is the earliest deadline across all peers.
+      const until=Math.min(scope.peer_expires_at?.[peer]??scope.expires_at,
+        other.peer_expires_at?.[id]??other.expires_at);
+      if(!Number.isFinite(until)||until<=now)continue;
+      expiry=Math.min(expiry,until);
+      peers.push(peer);
+    }
+    if(!peers.length)expiry=scope?.expires_at;
+    const stale=scope?.state==="stale"||expiry>0&&expiry<=now;
     const label=peers.length?tr("同域确认","Shared ledger confirmed"):stale?tr("确认已过期","Expired"):
+      Object.hasOwn(scopeReasons,scope?.reason)?tr(...scopeReasons[scope.reason]):
       scope?.state==="alone"?tr("未发现同域节点","No matching peer"):
       scope?.state==="unavailable"?tr("跨节点续办不可用","Cross-node resume unavailable"):tr("共享未确认","Sharing unconfirmed");
-    return {label,peers,at:scope?.at,remaining:scope?.expires_at-now};
+    return {label,peers,at:scope?.at,remaining:expiry-now};
   }
   function scopeLine(id){
     const el=node("small",undefined,"sw-scope");
@@ -1468,6 +1488,7 @@ const swarmConsole = (() => {
         Object.assign(groupNames,result.groups);
       }
       data={...data,...result,ledger_scopes:result.ledger_scopes||{}};
+      activeIDs=new Set(eligible().map(n=>n.id));
       syncScopes();
       if(!cards||(!dirty&&base!==data.plan.revision))resetDraft(data.plan);
       if(first||rebuild||!$("sw-map"))build();
@@ -1506,6 +1527,7 @@ const swarmConsole = (() => {
     rollout=null;
     reasons=new Map();
     leave();cards=data=services=null;history=[];lastCounts={};base=0;mode="edit";dirty=false;
+    activeIDs.clear();
     selected=-1;group=search=capabilityFilter=layoutHint=lastLive="";wantLive=false;
   }
   async function open(){

@@ -891,7 +891,51 @@ onTask($("policy-form"), "submit", async (event) => {
   catch (error) { if (current()) notify(error.message, true); }
   finally { if (mutation === state.policyMutation) { state.policySaving = false; updatePolicyControls(); } }
 });
-let auditGeneration = 0, auditPages = [0], auditNext = 0, auditApplied = "";
+let auditGeneration = 0, auditPages = [0], auditNext = 0, auditApplied = "", auditSnapshot = "";
+const auditResults = {success:"成功", failure:"失败", denied:"拒绝", skipped:"跳过", pending:"申请或预留", recorded:"仅记录事实"};
+const auditActions = {scene_generated:"生成场景", scene_state:"场景变更", scene_commits_confirmed:"确认业务提交", swarm_reads_recorded:"读取回执", swarm_published:"方案发布", swarm_validation_recorded:"发布验证", model_call:"模型调用", model_call_reserved:"预留模型额度"};
+function auditDetails(entry) {
+  const details = node("details");
+  details.append(node("summary", "查看 #" + entry.id));
+  function locate(label, field, value) {
+    if (!value) return;
+    const button = actionButton(label + " " + value, async () => {
+      $("audit-filter").reset();
+      $("audit-" + field).value = String(value);
+      await loadAudit();
+    });
+    button.className = "text-button";
+    const line = node("div");
+    line.append(button);
+    details.append(line);
+  }
+  const note = text => details.append(node("p", text, "muted"));
+  if (entry.incomplete) note("部分字段缺失或格式不兼容。");
+  if (entry.result === "failure" || entry.result === "skipped") {
+    const reason = {capacity:"容量不足", busy:"当前繁忙", circuit_open:"暂时熔断", budget:"额度不足", budget_unavailable:"无法核实额度", daily_limit:"达到当日限额", model_unconfigured:"未配置模型", invalid_config:"配置不符合要求", invalid_input:"输入校验失败", duplicate_request:"重复请求", canceled:"已取消", timeout:"超时", transport:"通信失败", provider_status:"服务返回异常状态", provider_rejected:"服务拒绝请求", response_read:"读取响应失败", invalid_response:"响应校验失败", audit_failed:"审计写入失败", internal_error:"内部错误"}[entry.reason];
+    note(reason ? "记录原因 · " + reason : "无可展示的原因代码。");
+  }
+  if (entry.change) note({preview:"生成预览，尚未发布", refresh:"自动刷新并激活", operator:"人工调整生效配置", generation_failed:"生成未成功，无法据此认定已切换版本"}[entry.change]);
+  if (entry.action === "scene_generated") {
+    const counts = (title, values) => note(title + (values ? values.join(" / ") : "未记录"));
+    counts("生成前一小时已确认的创建 / 变更 / 取消 · ", entry.committed_hour);
+    counts("复核通过 / 隔离 / 已纠正 · ", entry.review_hour);
+    note("按有记录的业务组汇总。两种口径单列，不能相加。");
+  }
+  if (entry.nodes != null) note("发布方案节点数 · " + entry.nodes);
+  if (entry.added != null) note("本批新增确认记录 · " + entry.added);
+  if (entry.action === "swarm_reads_recorded") note(entry.revisions?.length ? "版本按本批新增回执列出，不能据此推断响应已送达。" : "旧回执未记录发布版本。");
+  if (entry.result === "pending") note("仅表示申请或预留发生时的状态。请核查后续记录。");
+  note("下列定位操作会清除其他条件，按当前记录中的编号重新查询。");
+  locate("定位序号", "id", entry.id);
+  locate("同一节点", "node_id", entry.node_id);
+  locate("同次模型调用", "call_id", entry.call_id);
+  locate("场景版本", "scene_version", entry.scene_version);
+  locate("依据版本", "scene_version", entry.based_on_version);
+  for (const revision of entry.revisions || []) locate("发布版本", "release", revision);
+  details.append(node("small","本条摘要"),node("pre",entry.hash),node("small","前一条摘要"),node("pre",entry.previous));
+  return details;
+}
 function auditCell(text, field, value) {
   const cell = node("td");
   if (!value) { cell.textContent = text; return cell; }
@@ -900,10 +944,11 @@ function auditCell(text, field, value) {
   cell.append(button);
   return cell;
 }
-async function loadAudit(pages = [0]) {
+async function loadAudit(pages) {
   const generation = ++auditGeneration;
-  const query = new URLSearchParams({limit: "50"});
-  for (const field of ["actor", "action", "node_id"]) {
+  const token = state.token;
+  const query = new URLSearchParams({limit:"50", view:"review"});
+  for (const field of ["actor", "action", "node_id", "result", "id", "release", "scene_version", "call_id"]) {
     const value = $("audit-" + field).value.trim();
     if (value) query.set(field, value);
   }
@@ -912,7 +957,8 @@ async function loadAudit(pages = [0]) {
     if (value) query.set(field, String(Math.floor(new Date(value).getTime() / 1000)));
   }
   const applied = query.toString();
-  if (applied !== auditApplied) pages = [0];
+  if (!pages || applied !== auditApplied) pages = [0];
+  else if (auditSnapshot) query.set("snapshot", auditSnapshot);
   if (pages.at(-1)) query.set("before", String(pages.at(-1)));
   $("audit-prev").disabled = $("audit-next").disabled = true;
   $("audit-state").textContent = "正在核验";
@@ -922,35 +968,43 @@ async function loadAudit(pages = [0]) {
   let data;
   try { data = await json("/api/v1/audit?" + query); }
   catch (error) {
-    if (generation === auditGeneration) $("audit-state").textContent = "未完成校验";
-    if (error.status === 422) throw new Error("请核对操作者前缀、操作代码和时间范围。");
+    if (generation !== auditGeneration || state.token !== token || state.tab !== "audit") return;
+    $("audit-state").textContent = "未完成校验";
+    if (error.status === 409) throw new Error("原审计检查点已不可用，请重新筛选。");
+    if (error.status === 422) throw new Error("请核对操作者前缀、操作代码、时间范围与编号。");
     throw error;
   }
-  if (generation !== auditGeneration || state.tab !== "audit") return;
+  if (generation !== auditGeneration || state.tab !== "audit" || token !== state.token) return;
+  auditSnapshot = data.snapshot || "";
   auditPages = pages; auditNext = data.next_before || 0; auditApplied = applied;
   $("audit-state").textContent = data.valid ? "审计链校验通过" : "审计链校验失败";
   $("audit-state").className = "badge " + (data.valid ? "good" : "warn");
   $("audit-head").textContent = data.valid && data.head_hash ? "#" + data.head_id + " · " + data.head_hash : "无可用检查点";
-  $("audit-page").textContent = "第 " + pages.length + " 页 · " + data.items.length + " 条";
+  if (!data.valid) {
+    $("audit-page").textContent = "审计链不完整，已停止展示记录。";
+    return;
+  }
+  const ceiling = auditSnapshot.split(".")[0];
+  $("audit-page").textContent = "第 " + pages.length + " 页 · " + data.items.length + " 条" + (ceiling ? " · 固定至 #" + ceiling : "") + (data.head_id > Number(ceiling) ? " · 有新增，请刷新" : "");
   $("audit-prev").disabled = pages.length === 1;
   $("audit-next").disabled = !auditNext;
   $("notice").hidden = true;
   for (const entry of data.items) {
-    const row = node("tr"), cell = node("td"), details = node("details");
-    let meta;
-    try { meta = JSON.parse(entry.detail); } catch { meta = null; }
-    const actor = auditCell(meta?.actor || "系统或历史记录", "audit-actor", meta?.actor);
-    if (meta?.actor_role) actor.append(node("small", operatorRoles[meta.actor_role]?.title || meta.actor_role));
-    const action = auditCell(labels[entry.action] || entry.action, "audit-action", entry.action);
-    if (labels[entry.action]) action.append(node("small", entry.action));
-    details.append(node("summary", "查看"), node("pre", meta ? JSON.stringify(meta,null,2) : entry.detail));
-    cell.append(details);
-    row.append(node("td", entry.id), node("td", fmtTime(entry.created)), actor, action, cell);
+    const row = node("tr"), cell = node("td");
+    const actor = auditCell(entry.actor || "未记录操作者", "audit-actor", entry.actor);
+    if (entry.actor_role) actor.append(node("small", operatorRoles[entry.actor_role]?.title || entry.actor_role));
+    const label = auditActions[entry.action] || labels[entry.action];
+    const action = auditCell(label || entry.action || "未分类操作", "audit-action", entry.action);
+    if (label) action.append(node("small", entry.action));
+    const outcome = auditCell(auditResults[entry.result], "audit-result", entry.result);
+    if (["failure","denied"].includes(entry.result)) outcome.className = "warn";
+    cell.append(auditDetails(entry));
+    row.append(node("td", entry.id), node("td", fmtTime(entry.created)), actor, action, outcome, cell);
     $("audit-rows").append(row);
   }
   if (!data.items.length) {
     const row = node("tr"), cell = node("td", "没有匹配的操作记录。");
-    cell.colSpan = 5; row.append(cell); $("audit-rows").append(row);
+    cell.colSpan = 6; row.append(cell); $("audit-rows").append(row);
   }
 }
 function queryAudit(pages) { loadAudit(pages).catch(error => notify(error.message, true)); }
@@ -959,8 +1013,10 @@ $("audit-reset").addEventListener("click", () => { $("audit-filter").reset(); qu
 $("audit-prev").addEventListener("click", () => { if (auditPages.length > 1) queryAudit(auditPages.slice(0,-1)); });
 $("audit-next").addEventListener("click", () => { if (auditNext) queryAudit([...auditPages, auditNext]); });
 $("logout").addEventListener("click", () => {
-  auditGeneration++; auditPages = [0]; auditNext = 0; auditApplied = "";
+  auditGeneration++; auditPages = [0]; auditNext = 0; auditApplied = ""; auditSnapshot = "";
   $("audit-filter").reset(); $("audit-head").textContent = "";
+  $("audit-rows").replaceChildren();
+  $("audit-page").textContent = $("audit-state").textContent = "";
 });
 async function refresh() {
   if (!state.token) return;

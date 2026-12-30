@@ -15,7 +15,7 @@ window.renderSwarmPublish = (() => {
     chain_capacity:["业务链需要同一节点或已确认同域的节点。请核对分配、单机容量和共享回执。","Check placements, capacity and ledger receipts. The chain needs a single node or confirmed peers."],
     no_nodes:["请登记本站 HTTP 节点，等待监听就绪和策略匹配。","Register a site HTTP node and wait for listener readiness and a matching policy."],
     no_capacity:["没有可用的空闲节点。请检查心跳、策略和服务容量。","No free nodes available. Check heartbeats, policies and service limits."],
-    insufficient_capacity:["空闲容量不足以覆盖四层服务。请核对节点容量。","Free capacity cannot cover all four layers. Check node limits."],
+    insufficient_capacity:["本次容量不足，请核对新增上限与节点槽位。","Check the new instance limit and available node slots."],
     already_assigned:["节点已有分配，原配置保持不变。","Nodes already assigned. Existing configuration retained."],
     trial_active:["请先完成或回退当前试用。","Complete or roll back the active canary first."],
     approval_required:["本站要求审批，请前往区域治理完成分批发布。","Approval required. Use staged delivery in regional governance."],
@@ -25,7 +25,8 @@ window.renderSwarmPublish = (() => {
     available:["可用","Available"],assigned:["已有分配","Assigned"],revoked:["登记撤销","Revoked"],
     paused:["策略暂停","Paused"],no_heartbeat:["尚无心跳","No heartbeat"],stale:["心跳过期","Stale heartbeat"],
     policy_mismatch:["策略未同步","Policy mismatch"],not_ready:["未就绪","Not ready"],
-    disabled:["服务禁用","Disabled"],site_limit:["站点上限","Site limit"],generation_mismatch:["代次不符","Generation mismatch"]
+    disabled:["服务禁用","Disabled"],site_limit:["站点上限","Site limit"],generation_mismatch:["代次不符","Generation mismatch"],
+    receipt_missing:["缺少本版成功回执","Missing acknowledgement"]
   };
   const linkKinds = {
     business_handoff:["业务衔接","Business handoff"],shipment_handoff:["出库转托运","Shipment handoff"],
@@ -109,7 +110,7 @@ window.renderSwarmPublish = (() => {
   function selection(v, plan) {
     const fields = node("div",undefined,"sap-options");
     const choices = v.templates || [];
-    const busy = v.writing || v.confirm;
+    const busy = !!(v.writing || v.confirm);
     function choose(label,id,options,key) {
       const field = node("label",label), select = node("select");
       select.id = id;
@@ -156,6 +157,25 @@ window.renderSwarmPublish = (() => {
       }
       if (cap.shortfall>0) status.classList.add("sap-short");
       fields.append(status);
+      const limit = cap.minimum??cap.required;
+      if (cap.shortfall>0 && limit>0) {
+        const minimum = node("div",undefined,"sap-minimum");
+        minimum.append(node("strong",t("最小方案需新增 ","Minimum addition ")+limit+t(" 个实例"," instances")));
+        if (cap.available<limit) {
+          minimum.append(node("span",t("解除上限后仍缺 ","Still short by ")+(limit-cap.available)+
+            t(" 个槽位，请核对可用节点与业务链。"," slots without the limit. Check available nodes and chains.")));
+        } else if (limit<=64 && v.options.service_limit!==limit) {
+          const retry = button(t("按最小上限预检","Recheck at minimum"),()=>{
+            if (view!==v || plan!==v.preview || v.writing || v.confirm || v.reading) return;
+            v.options.service_limit = limit;
+            check(v,"sap-limit");
+          });
+          retry.disabled = busy;
+          minimum.append(retry,node("small",t("仅预检最小范围，仍需核对节点回执与共享范围。","Checks the smallest scope. Verify receipts and ledger scope.")));
+        }
+        fields.append(minimum);
+      }
+      if (plan.diff?.remaining>0) fields.append(node("strong",t("本次未纳入的业务链 ","Chains outside this proposal ")+plan.diff.remaining,"sap-error"));
     }
     return fields;
   }
@@ -164,7 +184,7 @@ window.renderSwarmPublish = (() => {
     detail.append(node("summary",t("业务链与节点容量","Chain and capacity")));
     const key = v.options.industry || plan.industry || plan.suggested_industry;
     const tpl = v.templates.find(x=>x.industry===key);
-    if (tpl) {
+    if (tpl && (!plan.diff || plan.diff.mode==="initial")) {
       const names = new Map(v.ctx.data.catalog.map(s=>[s.id,t(s.zh,s.en)]));
       detail.append(node("strong",industry(key)+t(" · 模板最少实例 "," · Template minimum ")+tpl.minimum));
       if (tpl.chain?.length) detail.append(node("p",tpl.chain.map(id=>names.get(id)||id).join(" → ")));
@@ -184,12 +204,24 @@ window.renderSwarmPublish = (() => {
   }
 
   function chainStatus(v,p) {
-    const chain = v.templates?.find(x=>x.industry===p.industry)?.chain;
-    if (!chain?.length) return "";
-    const nodes = chain.map(s=>p.cards.find(c=>c.services.includes(s))?.node);
-    if (nodes.some(id=>!id)) return "unknown";
-    if (nodes.every(id=>id===nodes[0])) return "local";
-    return nodes.slice(1).every((id,i)=>id===nodes[i] || v.ctx.scopeInfo?.(nodes[i])?.peers.includes(id)) ? "shared" : "unknown";
+    const expand = p.diff?.mode==="expand";
+    const chains = expand ? p.diff.chains : [v.templates?.find(x=>x.industry===p.industry)?.chain];
+    if (!chains?.[0]?.length) return expand?"unknown":"";
+    const placements = new Map();
+    for (const c of p.cards) for (const id of c.services)
+      placements.set(id,placements.has(id)?null:c.node);
+    let shared = false;
+    for (const chain of chains) {
+      const nodes = chain.map(id=>placements.get(id));
+      if (nodes.length<2 || nodes.some(id=>!id)) return "unknown";
+      const unique = [...new Set(nodes)];
+      for (let i=1;i<unique.length;i++) {
+        const peers = v.ctx.scopeInfo?.(unique[i])?.peers;
+        if (!unique.slice(0,i).every(id=>peers?.includes(id))) return "unknown";
+        shared = true;
+      }
+    }
+    return shared?"shared":"local";
   }
 
   function block({data,dirty,busy}) {
@@ -224,7 +256,10 @@ window.renderSwarmPublish = (() => {
     } else if (p?.ok) {
       const coverage=chainStatus(v,p);
       title.append(" · "+industry(p.industry));
-      status.textContent = "v"+version+t(" 预检通过 · 新增 "," checked · Add ")+p.added+t(" 个节点 / "," nodes / ")+p.added_services+
+      const retained = (p.changed_nodes??p.added)-p.added;
+      status.textContent = "v"+version+t(" 预检通过 · "," checked · ")+
+        (retained?t("补齐已有节点 ","Extend existing nodes ")+retained+" · ":"")+
+        t("新增 ","Add ")+p.added+t(" 个节点 / "," nodes / ")+p.added_services+
         t(" 个服务实例，保留已有分配。"," service instances. Keep existing assignments.");
       extra.append(topology(p,t("查看发布计划","Review plan"),site));
       if (coverage) info.append(node("small",coverage==="local"?t("业务链同节点办理","Business chain on one node"):
@@ -240,7 +275,9 @@ window.renderSwarmPublish = (() => {
       tune.disabled = !!lock;
       actions.append(publish,tune);
     } else if (p) {
-      status.textContent = "v"+version+" · "+t(...(Object.hasOwn(reasons,p.reason)?reasons[p.reason]:reasons.preflight_failed));
+      status.textContent = "v"+version+" · "+(p.diff?.mode==="complete" && p.reason==="already_assigned" ?
+        t("所选行业的业务链已齐备，无需补齐。","Selected chains are complete. No additions needed.") :
+        t(...(Object.hasOwn(reasons,p.reason)?reasons[p.reason]:reasons.preflight_failed)));
       if (p.reason==="approval_required") actions.append(button(t("区域治理","Regional governance"),()=>openTab("enterprise")));
       if (["no_nodes","no_capacity","insufficient_capacity","chain_capacity","preflight_failed"].includes(p.reason))
         actions.append(button(t("管理节点","Manage nodes"),()=>openTab("nodes"),"primary"));
@@ -250,14 +287,15 @@ window.renderSwarmPublish = (() => {
     if (lock && p?.reason!=="trial_active") info.append(node("small",lock));
     if (p?.rollback_available && digest(p.rollback_sha256) && p.reason!=="approval_required" && !lock && !v.writing) {
       if (v.confirm) {
-        info.append(node("p",t("将撤销本次新增分配，并发布回退版本。","Withdraw the additions and publish a rollback revision.")));
+        info.append(node("p",t("将撤销上次发布新增的分配，保留原有服务，并发布回退版本。","Undo the last release's additions, keep original services and publish a rollback revision.")));
         actions.replaceChildren(button(t("确认回退","Confirm rollback"),()=>submit(v,p,true),"primary"),
           button(t("取消","Cancel"),()=>{v.confirm=false;draw(v);}));
       } else actions.append(button(t("回退本次发布","Roll back release"),()=>{v.confirm=true;draw(v);}));
     }
     if (!v.writing && !v.reading && !v.confirm) actions.append(button(t("重新预检","Recheck"),()=>check(v),"text-button"));
-    if (v.templates?.length) {
-      if (p) extra.prepend(allocation(v,p));
+    if (p?.diff) extra.prepend(swarmDiff.render(v,p,targetStates));
+    if (v.templates?.length && !v.confirm) {
+      if (p) extra.append(allocation(v,p));
       root.replaceChildren(row,selection(v,p),extra);
     } else root.replaceChildren(row,extra);
   }
@@ -276,7 +314,7 @@ window.renderSwarmPublish = (() => {
       const p = await json(path+"?"+new URLSearchParams({view:"auto",...options}));
       if (view!==v || seq!==v.seq) return;
       if (p.revision!==v.ctx.data.plan.revision || typeof p.ok!=="boolean" ||
-          (p.ok && (!digest(p.plan_sha256) || !Array.isArray(p.cards) || !p.cards.length || !Array.isArray(p.layers) || !p.layers.length || !(p.added>0 && p.added_services>0))))
+          (p.ok && (!digest(p.plan_sha256) || !Array.isArray(p.cards) || !p.cards.length || !Array.isArray(p.layers) || !p.layers.length || !swarmDiff.valid(p,v.ctx.data.plan.cards))))
         throw new Error();
       if (p.ok && (options.industry && p.industry!==options.industry ||
           options.service_limit && p.added_services>options.service_limit)) throw new Error();
@@ -336,7 +374,9 @@ window.renderSwarmPublish = (() => {
     const key = JSON.stringify([data.plan.revision,!!data.trial,data.service_limits,data.nodes.map(n=>{
       const h = n.services.find(s=>s.name==="http");
       const scope=ctx.scopeInfo?.(n.id);
-      return [n.id,n.registration,n.registration_version,n.desired_policy.mode,h?.state,h?.policy_status,scope?.label,scope?.peers];
+      const r = data.reports?.[n.id];
+      return [n.id,n.registration,n.registration_version,n.desired_policy.mode,h?.state,h?.policy_status,scope?.label,scope?.peers,
+        !!data.ready?.[n.id],r?.generation,r?.revision,r?.checks];
     })]);
     if (!view || view.ctx.epoch!==ctx.epoch) view = {seq:0,ctx,options:{}};
     const v = view, changed = v.key!==key;

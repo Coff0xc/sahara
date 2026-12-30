@@ -65,14 +65,15 @@ const sceneOperations = (() => {
     wrap.append(el);
     return wrap;
   }
-  function receipts(data, site) {
+  function receipts(data, site, details=false) {
     if (!site) return null;
     const rows = [];
     let acknowledged = 0, total = 0;
+    const nodes = new Map(site.nodes.map(n=>[n.id,n]));
     for (const c of site.plan.cards || []) {
       const services = c.services.filter(id=>site.eligible.has(id));
       if (!services.length) continue;
-      const n = site.nodes.find(n=>n.id===c.node), r = site.reports?.[c.node], s = r?.scene;
+      const n = nodes.get(c.node), r = site.reports?.[c.node], s = r?.scene;
       const reason = n?.registration!=="active" || n.registration_version!==c.generation ? t("登记变更","Registration changed") :
         !r || r.generation!==c.generation || r.revision!==site.plan.revision ? t("等待部署回执","Awaiting rollout") :
         !(site.now-r.at>=0 && site.now-r.at<30) ? t("回执过期","Stale receipt") :
@@ -80,7 +81,7 @@ const sceneOperations = (() => {
         s.revision!==data.distribution_revision || s.version!==(data.active?.version||0) ? t("版本未同步","Version mismatch") : "";
       total += services.length;
       if (!reason) acknowledged += services.length;
-      rows.push([n?.label ? n.label+" · "+c.node : c.node, services.join(" · "),
+      if (details) rows.push([n?.label ? n.label+" · "+c.node : c.node, services.join(" · "),
         s ? "r"+s.revision+" / "+version(s.version) : "—", s?.tick, stamp(r?.at),
         node("strong",reason || t("节点已确认","Acknowledged"),reason ? "scene-warn" : "scene-ok")]);
     }
@@ -95,9 +96,10 @@ const sceneOperations = (() => {
     ];
     if (active) {
       lines.push(t("时间片 ","Tick ")+data.current_tick+" · "+t("完成 / 积压","Completed / Backlog"));
-      for (const {group:key} of active.industries) {
+      for (const item of active.industries) {
+        const key = item.group;
         const p = data.pulses?.[key];
-        if (p) lines.push(group(key)+" "+p.completed+" / "+p.backlog);
+        if (p) lines.push(group(key)+" "+p.completed+" / "+p.backlog+" · "+sceneImpact.policy(item));
       }
     }
     if (attempt?.at) lines.push(stamp(attempt.at)+" · "+attempt.reason);
@@ -105,6 +107,10 @@ const sceneOperations = (() => {
     if (data.committed_hour) {
       lines.push(t("近一小时确认提交 · 创建 / 后续变更 / 取消","Confirmed in the last hour · Created / Changed / Canceled"));
       for (const key of Object.keys(groups)) lines.push(group(key)+" "+committedBands(data,key));
+    }
+    if (data.review_hour) {
+      lines.push(t("近一小时复核回执分档 · 通过 / 隔离 / 已纠正","Review bands in the last hour · Passed / Held / Corrected"));
+      for (const key of Object.keys(groups)) lines.push(group(key)+" "+bands(data.review_hour[key]));
     }
     lines.push(t("仅查询控制端。请在 AI 业务场景中核对实例回执。","Control data only. Check receipts in AI scenes."));
     return lines.join("\n");
@@ -129,8 +135,9 @@ const sceneOperations = (() => {
     status.setAttribute("role","status");
     let data, site, selected, timer, reviewMode = false, writing = false, reading = false, stale = false;
     let tab = "live";
+    const memory = {};
     const panels = [
-      ["live",t("实时活动","Activity")],["feedback",t("生成依据","Inputs")],["compare",t("版本与启停","Versions")],
+      ["live",t("实时活动","Activity")],["feedback",t("生成依据","Inputs")],["impact",t("办理试算","Intake")],["compare",t("版本与启停","Versions")],
       ["instances",t("实例确认","Receipts")],["calls",t("调用与费用","Usage")]
     ];
     for (const [id,title] of panels) nav.append(button(title,()=>show(id)));
@@ -177,9 +184,9 @@ const sceneOperations = (() => {
       item.append(node("dt",title),node("dd",value,cls),node("small",detail));
       stats.append(item);
     }
-    function render() {
+    function render(previous) {
       controls();
-      const active = data.active, result = receipts(data,site), last = data.last_attempt;
+      const active = data.active, result = receipts(data,site,tab==="instances"), last = data.last_attempt;
       const failed = last?.reason && last.reason!=="accepted";
       stats.replaceChildren();
       metric(t("控制端激活","Active at control"),version(active?.version),t("分发修订 ","Distribution ")+"r"+data.distribution_revision,active?"scene-ok":"");
@@ -190,6 +197,12 @@ const sceneOperations = (() => {
         data.busy ? t("生成中","Generating") : t("最新版本 ","Latest ")+(data.history?.length ? version(data.history[0].scene.version) : "—"));
       metric(t("今日共享调用 · UTC","Shared calls · UTC"),data.daily_used+" / "+data.daily_limit,
         !data.configured ? t("未配置模型","No model") : failed ? t("最近调用失败","Last call failed") : t("受管模型","Managed model"),(!data.configured||failed)?"scene-warn":"");
+      // Keep focused tables and scroll positions across unchanged heartbeats.
+      if (previous && (tab==="live" || tab==="feedback")) {
+        const signature = x => JSON.stringify([x.revision,x.configured,x.busy,x.busy_since,x.last_attempt,x.using_previous,
+          x.daily_used>=x.daily_limit,tab==="live"?[x.current_tick,x.pulses,x.deployed]:[x.committed_hour,x.review_hour]]);
+        if (signature(data)===signature(previous)) return;
+      }
       body.replaceChildren();
       if (tab!=="calls" && (failed || !data.configured || data.using_previous || data.daily_used>=data.daily_limit)) {
         const warning = !data.configured ? t("请先配置受管模型。","Configure a managed model.") :
@@ -201,6 +214,7 @@ const sceneOperations = (() => {
       if (data.busy) body.append(node("strong",timing(data)));
       if (tab==="live") activity(active);
       if (tab==="feedback") feedback();
+      if (tab==="impact") impact();
       if (tab==="compare") compare();
       if (tab==="instances") instances(result);
       if (tab==="calls") calls(last);
@@ -220,7 +234,8 @@ const sceneOperations = (() => {
           p?.capacity ? Math.round(100*p.completed/p.capacity)+"%" : "—"];
       });
       body.append(row(node("h3",t("当前时间片 ","Current tick ")+data.current_tick+" · "+active.tick_seconds+t(" 秒 / 片"," s/tick")),
-        node("small",t("起点 ","Start ")+stamp(active.start_unix))),
+        node("small",t("起点 ","Start ")+stamp(active.start_unix)),
+        button(t("试算当前版本","Simulate active"),()=>{selected=active.version;show("impact");},"text-button")),
         table([t("行业","Industry"),t("发布实例","Published"),t("事件","Event"),t("需求","Demand"),t("产能","Capacity"),
           t("完成","Done"),t("片末积压","Backlog"),t("产能利用率","Utilization")],rows),
         node("p",t("利用率按本片完成量与产能计算。积压可跨片消化，数据按模拟时钟推进。","Utilization is completed work divided by capacity. Backlog can carry over between simulated ticks.")));
@@ -250,6 +265,22 @@ const sceneOperations = (() => {
       };
       return picker;
     }
+    function impact() {
+      const history = [...(data.history||[])];
+      // A long-running active plan may already have left the preview history.
+      if (data.active && !history.some(h=>h.scene.version===data.active.version))
+        history.push({scene:data.active,activeOnly:true});
+      const entry = history.find(h=>h.scene.version===selected) || history[0];
+      if (!entry) {
+        body.append(node("p",t("请先生成预览，再试算受控进件。","Generate a preview to simulate intake.")));
+        return;
+      }
+      selected = entry.scene.version;
+      body.append(row(node("h3",t("进件试算 · 只读","Intake simulation · Read only")),versionPicker(history,"impact"),
+        entry.activeOnly?button(t("核对回执","Check receipts"),()=>show("instances"),"text-button"):
+          button(t("核对启停","Review activation"),()=>show("compare"),"text-button")));
+      sceneImpact.panel({body,data:{...data,history},site,entry,group,table,version,memory,current});
+    }
     function feedback() {
       const history = data.history || [];
       const entry = history.find(h=>h.scene.version===selected) || history[0];
@@ -271,6 +302,7 @@ const sceneOperations = (() => {
         table(columns,rows),
         node("p",t("每列取对应时点之前一小时。— 表示没有可用观测，心跳可能尚未送达。","Each window covers the preceding hour. — means unavailable. The heartbeat may still be pending.")));
       if (!entry) return;
+      sceneImpact.evidence({body,data,entry,group,table,bands});
       const next = entry.scene, base = entry.based_on_version;
       const old = history.find(h=>h.scene.version===base)?.scene || (data.active?.version===base?data.active:null);
       body.append(row(node("h3",t("参考计划与生成结果","Reference and result")+" · "+(base?version(base):"—")+" → "+version(selected)),
@@ -299,19 +331,20 @@ const sceneOperations = (() => {
       }
       const entry = history.find(h=>h.scene.version===selected) || history[0], next = entry.scene;
       selected = next.version;
-      body.append(row(node("h3",t("对比版本","Compare versions")),button(t("查看生成依据","Review inputs"),()=>show("feedback"),"text-button"),versionPicker(history,"compare")),
+      body.append(row(node("h3",t("对比版本","Compare versions")),button(t("查看生成依据","Review inputs"),()=>show("feedback"),"text-button"),
+        button(t("试算进件变化","Compare intake"),()=>show("impact")),versionPicker(history,"compare")),
         node("p",[entry.model,source(entry),t("参考版本 ","Based on ")+(entry.based_on_version?version(entry.based_on_version):"—"),
           t("种子 ","Seed ")+next.seed,t("起点 ","Start ")+stamp(next.start_unix),t("调用 ","Call ")+entry.call_id].join(" · ")));
       const before = active ? version(active.version) : t("原快照","Snapshot");
       const load = item => item ? item.demand+" / "+item.capacity : "—";
       body.append(table([t("行业","Industry"),t("发布实例","Published"),before+t(" · 需求 / 产能"," · Demand / cap."),
-        version(next.version)+t(" · 需求 / 产能"," · Demand / cap."),t("基础负载","Base load"),
+        version(next.version)+t(" · 需求 / 产能"," · Demand / cap."),t("基础负载","Base load"),t("偏好与抽检比例","Lane / sample rate"),
         t("读取 / 变更 / 拒绝","Reads / Changes / Rejected")],
         next.industries.map(item=>{
           const old = active?.industries.find(a=>a.group===item.group);
           return [group(item.group),data.deployed?.[item.group],load(old),load(item),
             node("strong",Math.round(item.demand*100/item.capacity)+"%",item.demand>item.capacity?"scene-warn":""),
-            observedBands(entry,item.group)];
+            [sceneImpact.policy(old),sceneImpact.policy(item)].join(" → "),observedBands(entry,item.group)];
         })));
       body.append(node("p",t("末列为生成前一小时的预检频次档位。读取含轮询，变更只计预检通过，最终提交请查业务历史。— 表示缺少观测。",
         "Last column shows preflight bands for the hour before generation. Reads include polling. Check business history for committed changes. — indicates missing observations.")));
@@ -417,18 +450,20 @@ const sceneOperations = (() => {
     }
     async function readSite() {
       try {
-        const eligible = site?.eligible;
-        const swarm = await json("/api/v1/swarm"+(eligible?"?light=1":""));
-        swarm.eligible = eligible || new Set(swarm.catalog.filter(s=>s.group!=="fulfillment").map(s=>s.id));
+        const cached = site;
+        const swarm = await json("/api/v1/swarm"+(cached?"?light=1":""));
+        swarm.catalog ??= cached?.catalog;
+        swarm.business_profiles ??= cached?.business_profiles;
+        swarm.eligible = cached?.eligible || new Set(swarm.catalog.filter(s=>s.group!=="fulfillment").map(s=>s.id));
         return swarm;
       } catch { return null; }
     }
-    function update(next, swarm) {
+    function update(next, swarm, previous) {
       data = next;
       site = swarm;
       stale = false;
       info.textContent = t("隔离仿真 · 合成数据 · 读取于 ","Isolated simulation · Synthetic · Read ")+new Date().toLocaleTimeString(document.documentElement.lang);
-      render();
+      render(previous);
     }
     async function save(action, target, minutes) {
       if (!current() || !reviewMode || writing) return;
@@ -458,6 +493,10 @@ const sceneOperations = (() => {
         if (!current()) return;
         tab = isNew?"compare":"instances";
         selected = isNew?next.history[0].scene.version:target;
+        if (!isNew && target && target!==data.active?.version) {
+          memory.version = target;
+          memory.base = data.active?.version||0;
+        }
         reviewMode = writing = false;
         update(next,swarm);
         notice(isNew?t("预览已生成，尚未激活。","Preview generated. Inactive."):t("控制端已更新，请核对实例确认。","Control updated. Check receipts."));
@@ -479,7 +518,7 @@ const sceneOperations = (() => {
       try {
         const [next,swarm] = await Promise.all([json(path),readSite()]);
         if (!current() || reviewMode || writing || previous!==data) return;
-        update(next,swarm);
+        update(next,swarm,stale?null:previous);
         notice(problem,!!problem);
       } catch (error) {
         if (!current() || reviewMode || writing || previous!==data) return;
@@ -501,7 +540,7 @@ const sceneOperations = (() => {
     load();
     timer = setInterval(()=>{
       if (current() && !document.hidden && (tab==="live" || tab==="instances" || tab==="feedback" || data?.busy) &&
-          !body.contains(document.activeElement) && tab!=="compare") load();
+          !body.contains(document.activeElement) && tab!=="compare" && tab!=="impact") load();
     },12000);
   }
   return {open,summary};

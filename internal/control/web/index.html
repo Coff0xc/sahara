@@ -42,7 +42,9 @@
   <script src="/assets/session-path.js" defer></script>
   <script src="/assets/swarm-planner.js" defer></script>
   <script src="/assets/swarm-advice.js" defer></script>
+  <script src="/assets/scene-impact.js" defer></script>
   <script src="/assets/scene-operations.js" defer></script>
+  <script src="/assets/swarm-diff.js" defer></script>
   <script src="/assets/swarm-publish.js" defer></script>
   <script src="/assets/swarm.js" defer></script>
   <script src="/assets/automation.js" defer></script>
@@ -1163,16 +1165,33 @@
       </section>
       <section id="audit-panel" class="tab-panel" hidden>
         <section class="panel">
-          <div class="section-heading"><div><h2>管理操作审计</h2><p>按操作者、操作代码和本地时间筛选。点击记录中的名称可直接筛选。</p></div><span id="audit-state" class="badge"></span></div>
+          <div class="section-heading"><div><h2>管理操作审计</h2><p>按本地时间筛选。点击操作者或操作可继续缩小范围，展开详情可按编号查阅关联记录。</p></div><span id="audit-state" class="badge" role="status"></span></div>
           <form id="audit-filter" class="audit-filter">
             <label class="filter-label">节点<input id="audit-node_id" placeholder="全部节点" maxlength="100" autocomplete="off"></label>
             <label class="filter-label">操作者<input id="audit-actor" placeholder="operator:alice" maxlength="48" autocomplete="off"></label>
-            <label class="filter-label">操作代码<input id="audit-action" placeholder="operator_login" maxlength="80" autocomplete="off"></label>
+            <label class="filter-label">操作代码<input id="audit-action" list="audit-actions" placeholder="operator_login" maxlength="80" autocomplete="off"></label>
+            <datalist id="audit-actions">
+              <option value="operator_login">操作员登录</option><option value="operator_denied">权限拒绝</option>
+              <option value="model_call">模型调用</option><option value="scene_generated">生成场景</option>
+              <option value="scene_state">场景变更</option><option value="scene_commits_confirmed">业务提交确认</option>
+              <option value="swarm_published">方案发布</option><option value="swarm_reads_recorded">读取回执</option>
+              <option value="swarm_validation_recorded">发布验证</option><option value="policy_changed">策略变更</option>
+            </datalist>
+            <label class="filter-label">记录结果<select id="audit-result">
+              <option value="">全部结果</option><option value="failure">失败</option><option value="denied">拒绝</option>
+              <option value="success">成功</option><option value="skipped">跳过</option><option value="pending">申请或预留</option>
+              <option value="recorded">仅记录事实</option>
+            </select></label>
             <label class="filter-label">起始时间<input id="audit-from" type="datetime-local"></label>
             <label class="filter-label">截止时间（不含）<input id="audit-until" type="datetime-local"></label>
+            <label class="filter-label">审计序号<input id="audit-id" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="19" autocomplete="off"></label>
+            <label class="filter-label">场景版本<input id="audit-scene_version" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="19" autocomplete="off"></label>
+            <label class="filter-label">发布版本<input id="audit-release" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="19" autocomplete="off"></label>
+            <label class="filter-label">模型调用编号<input id="audit-call_id" placeholder="调用 UUID" maxlength="36" autocomplete="off"></label>
             <button type="submit" class="primary">筛选</button><button type="button" id="audit-reset">重置</button>
           </form>
-          <div class="table-scroll"><table><thead><tr><th>序号</th><th>时间</th><th>操作者</th><th>操作</th><th>详情</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
+          <p class="muted">结果仅描述当条记录。申请、预留和读取回执不能证明后续完成。未写入审计链的请求（含部分登录失败）无法在此查询。</p>
+          <div class="table-scroll"><table><thead><tr><th>序号</th><th>时间</th><th>操作者</th><th>操作</th><th>结果</th><th>详情</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
           <div class="pagination"><button id="audit-prev" disabled>上一页</button><span id="audit-page"></span><button id="audit-next" disabled>下一页</button></div>
           <details class="workflow-provenance"><summary>审计链检查点</summary><p id="audit-head"></p><p>全链校验与当前页读取使用同一个数据库快照。若要识别尾部截断，请在站点外独立保留并定期比对检查点。</p></details>
         </section>

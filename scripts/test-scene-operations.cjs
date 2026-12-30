@@ -16,20 +16,25 @@ function plan(version) {
     events:[{group:"commerce",kind:"surge",tick:0,duration:8,percent:40},
       {group:"logistics",kind:"surge",tick:2,duration:8,percent:25,parent:1},
       {group:"support",kind:"surge",tick:5,duration:6,percent:15,parent:2}]};
+  if (version===4) for (const item of scene.industries) Object.assign(item,{variant:2,review_percent:30});
   return {scene,model:"SIM-LOCAL",call_id:"SIM-CALL-"+version,generated_at:now-360,automatic:false,based_on_version:version-1,
+    review_hour:version===4?{logistics:[1,3,2]}:null,committed_hour:{logistics:[1,4,0]},
     observed_hour:{manufacturing:[4,2,0],logistics:[5,3,1]}};
 }
 const history = [plan(3)];
 const data = {revision:4,active:history[0].scene,configured:true,distribution_revision:4,history,refresh_minutes:0,
   current_tick:6,daily_limit:200,daily_used:8,deployed:{manufacturing:1,logistics:1,hospitality:1,support:1,commerce:0,operations:0},
+  committed_hour:{logistics:[2,4,0]},review_hour:{logistics:[3,1,0]},
   pulses:Object.fromEntries(history[0].scene.industries.map(({group,capacity,demand},i)=>{
     const load = [57,63,30,40,98,40][i];
     return [group,{demand:load,capacity,completed:Math.min(load,capacity),backlog:[0,15,0,0,91,0][i],kind:load===demand?"steady":"surge"}];
   })),
   last_attempt:{at:now-360,reason:"accepted",call_id:"SIM-CALL-3",model:"SIM-LOCAL",reserved:true,usage_state:"complete",usage:{total_tokens:853},price:"0.003 USD"}};
-const ids = ["factory-production-output","logistics-shipment-batches","hospitality-room-inventory","gov-service-requests","separate"];
+const ids = ["factory-production-output","coldchain-crossdock","hospitality-room-inventory","gov-service-requests","separate"];
 const swarm = {now,plan:{revision:8,cards:[]},nodes:[],reports:{},ready:{},groups:{},max_services:24,max_nodes:20,
   catalog:ids.map((id,i)=>({id,group:i===4?"fulfillment":"business",zh:id,en:id,path:"/"+id,mode:"snapshot"}))};
+Object.assign(swarm.catalog[1],{zh:"冷链越库",scene_group:"logistics",business_resource:ids[1]});
+swarm.business_profiles = {[ids[1]]:{object:"越库单",capacity:80,unit:"件",steps:["受理","复核"]}};
 for (let i=0;i<2;i++) {
   const id = "sim-"+(i+1);
   swarm.nodes.push({id,label:"SIM "+(i+1),registration:"active",registration_version:2,services:[],desired_policy:{mode:"normal"}});
@@ -38,7 +43,7 @@ for (let i=0;i<2;i++) {
 }
 (async()=>{
   const browser = await chromium.launch({channel:"msedge",headless:true});
-  const errors = [], writes = [];
+  const errors = [], writes = [], impacts = [];
   let conflict = false;
   try {
     const page = await browser.newPage({viewport:{width:1440,height:900},locale:"zh-CN",reducedMotion:"reduce"});
@@ -49,7 +54,20 @@ for (let i=0;i<2;i++) {
       if (url.origin!=="https://console.invalid") return route.abort();
       if (p==="/") return route.fulfill({path:path.join(root,"index.html")});
       if (p.startsWith("/assets/")) return route.fulfill({path:path.join(root,p.slice(8))});
-      if (p==="/api/v1/swarm") return route.fulfill({json:swarm});
+      if (p==="/api/v1/swarm") return route.fulfill({json:url.searchParams.has("light")?
+        {...swarm,catalog:undefined,business_profiles:undefined}:swarm});
+      if (p==="/api/v1/scenes" && url.searchParams.get("view")==="impact") {
+        assert.equal(req.method(),"GET");
+        const query = Object.fromEntries(url.searchParams);
+        impacts.push(query);
+        const tick = Number(query.tick);
+        const sample = version=>({version,variant:version===4?2:0,review_percent:version===4?30:0,
+          quantity:8,review:version===4,state:version===4?"待复核":"已受理",
+          preferences:[{label:"模拟温区（℃）",value:version===4?"2至8":"15至25"}]});
+        if (tick===7) return route.fulfill({status:422,json:{error:"sample_unavailable"}});
+        return route.fulfill({json:{resource:query.resource,tick,group:"logistics",
+          base:sample(Number(query.base)),candidate:sample(Number(query.version))}});
+      }
       if (p==="/api/v1/scenes" || p==="/api/v1/scenes/generate") {
         if (req.method()!=="GET") {
           const payload = req.postDataJSON();
@@ -105,6 +123,33 @@ for (let i=0;i<2;i++) {
     await dialog.getByText("21–100 / 2–5 / 0",{exact:true}).waitFor();
     await dialog.getByText("101+ / 6–20 / 1",{exact:true}).waitFor();
     await shot("compare");
+    await click("查看生成依据");
+    await dialog.getByText("隔离档较高 · 下限 25%").waitFor();
+    assert.equal(await dialog.getByText("无复核依据",{exact:true}).count(),5);
+    await dialog.getByText("1 / 6–20 / 2–5",{exact:true}).waitFor();
+    await dialog.getByText("隔离档较高 · 下限 25%").scrollIntoViewIfNeeded();
+    await shot("review-evidence");
+    await click("办理试算");
+    await dialog.getByText("先复核数量").waitFor();
+    assert.deepEqual(impacts[0],{view:"impact",version:"4",base:"3",tick:"6",resource:ids[1]});
+    await dialog.getByText("15至25",{exact:true}).waitFor();
+    await dialog.getByText("2至8",{exact:true}).waitFor();
+    await shot("impact");
+    await page.setViewportSize({width:375,height:812});
+    assert(await dialog.evaluate(el=>[el,...el.querySelectorAll("section,nav,form,.table-scroll")].every(x=>x.scrollWidth<=x.clientWidth+1)));
+    await shot("impact-mobile");
+    await dialog.getByText("2至8",{exact:true}).scrollIntoViewIfNeeded();
+    await shot("impact-result-mobile");
+    await dialog.getByLabel("时间片",{exact:true}).fill("7");
+    await click("同条件试算");
+    await dialog.getByText(/该入口无法试算/).waitFor();
+    assert.equal(await dialog.getByText("先复核数量").count(),0);
+    await dialog.getByLabel("时间片",{exact:true}).fill("8");
+    await dialog.getByLabel("对照版本",{exact:true}).selectOption("0");
+    await dialog.getByText(/默认合成进件规则/).waitFor();
+    assert.equal(writes.length,1);
+    await page.setViewportSize({width:1440,height:900});
+    await click("核对启停");
     await dialog.locator("input").fill("59");
     await click("核对激活 v4");
     assert.equal(writes.length,1);
@@ -113,6 +158,9 @@ for (let i=0;i<2;i++) {
     await click("确认变更");
     await dialog.getByText("版本未同步").first().waitFor();
     assert.deepEqual(writes[1],["PUT",{revision:5,version:4,refresh_minutes:120}]);
+    await click("办理试算");
+    await dialog.getByText("先复核数量").waitFor();
+    assert.deepEqual(impacts.at(-1),{...impacts[0],tick:"8"});
     await click("调用与费用");
     await dialog.getByText("0.003 USD").waitFor();
     await shot("cost");
