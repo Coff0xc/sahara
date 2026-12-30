@@ -6,23 +6,26 @@
 
 ## 部署单元
 
-```mermaid
-flowchart LR
-    visitor[来访流量] --> gateway[HTTP / SSH 探针]
-    gateway -->|HTTPS 独立节点凭据 / 枚举 / 加密证据| control[控制端 / 状态机]
-    gateway --> spool[独立持久化待发送队列]
-    control --> db[(SQLite WAL)]
-    control -->|受预算限制的合成场景| model[可选模型供应商]
-    admin[HTTPS 管理入口 / SSH 隧道 / 内网管理员] -->|Bearer| ui[管理台与 API]
-    ui --> control
-    ui --> export[脱敏 JSONL / 签名调查包 / Prometheus]
-```
+[![Sahara 当前分层架构](showcase/architecture-zh.svg)](showcase/architecture-zh.svg)
+
+图中按部署与主数据流、独立边界、源码包及关键包内部子模块分层展示。各层职责对应当前 Go 产品实现。
+
+| 层级 | 入口及主要源码 |
+| --- | --- |
+| 进程与角色入口 | [cmd/sahara/main.go](../cmd/sahara/main.go)、[app/run.go](../internal/app/run.go) |
+| 节点协议与生命周期 | [sensor/runtime.go](../internal/sensor/runtime.go)、[HTTP](../internal/sensor/http.go)、[terminal](../internal/terminal) |
+| 站点控制与摄入 | [control/server.go](../internal/control/server.go)、[control/ingest.go](../internal/control/ingest.go)、[engine](../internal/engine) |
+| 场景与业务仿真 | [scenario](../internal/scenario)、[swarm](../internal/swarm)、[bizsim](../internal/bizsim)、[simflow](../internal/simflow) |
+| 调查与区域复核 | [investigation](../internal/investigation)、[casework](../internal/casework)、[enterprise](../internal/enterprise)、[regional](../internal/regional)、[federation](../internal/federation) |
+| 存储与恢复 | [store](../internal/store)、[delivery](../internal/delivery)、[backup](../internal/backup)、[restore](../internal/restore) |
+
+[运行时状态图](showcase/runtime-zh.svg)区分策略新鲜度、观测持久状态和中心恢复过程。
 
 控制端与探针不共享磁盘；节点没有管理员令牌、审计密钥或模型凭证。分布式 Compose 通过 TLS 入口向中心单向上报，并拉取本节点策略与处置。TLS 入口只转发五个 internal 端点，不开放管理 API。中心管理端口绑定回环，使用 SSH 隧道访问。
 
 单机部署可追加独立的 [HTTPS 管理入口](../deploy/admin-https.md)：Caddy 在 443 管理可信证书，经回环 NGINX 按来源限流，交给回环 9082 的访问门禁验证账号密码会话后，才连接中心 9000。外层未登录时不能获取后台 HTML、脚本或 API；原管理员 Token 继续在内层校验。门禁只保存 bcrypt 密码哈希及内存中的会话散列，不持有内层 Token 或中心数据库，故障时不会绕过认证。该入口不转发节点/Agent 内部接口。原有探针端口、数据卷、认证令牌与出站隔离保持不变。
 
-一个中心管理最多 20 个节点，每节点 HTTP/SSH 两个探针和可选内部 Agent 网关。节点独立令牌仅在创建及轮换时提供，中心保存令牌摘要；证据密钥由中心审计密钥派生的包装密钥保护。吊销和轮换带版本检查。迁移用共享令牌不能冒充注册节点；分布式 Compose 禁用共享令牌。
+一个中心默认管理 20 个节点，配置上限为 64 个，每节点 HTTP/SSH 两个探针和可选内部 Agent 网关。节点独立令牌仅在创建及轮换时提供，中心保存令牌摘要；证据密钥由中心审计密钥派生的包装密钥保护。吊销和轮换带版本检查。迁移用共享令牌不能冒充注册节点；分布式 Compose 禁用共享令牌。
 
 SSH 传输采用 Go `golang.org/x/crypto/ssh`，自有 `Shell` / `VirtualTree` 处理合成命令与数据。没有 Cowrie 事件适配器、Twisted 服务或 pickle 文件系统。每个连接独立内存树，同连接的多个通道共享虚拟文件、各自维护 cwd/环境；连接结束即丢弃写入。共享场景文件只读，HTTP/MCP 与 SSH 的合成配置来自同一个 Persona。虚拟 curl 只允许当前节点内部 HTTP 场景，通过原中心状态机返回内容，不建立目标网络连接。
 

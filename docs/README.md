@@ -72,17 +72,16 @@ Trial reports attest to the signed observations and controller receipts represen
 | Area | Documents |
 | --- | --- |
 | Historical v2.5 assessment | [Assessment](research-v2.5/assessment.md), [function coverage](research-v2.5/function-coverage.md), [vendor landscape](research-v2.5/vendor-landscape.md), [fingerprint review](research-v2.5/fingerprint-review.md) |
-| Design references | [Research-to-module mapping](reference-integration.md), [research overview](research.md), [dated research](research-2026-11-25.md) |
+| Design references | [Research-to-module mapping](reference-integration.md), [dated research](research-2026-11-25.md) |
 | Offline evaluation | [Evaluator usage and limits](../eval/README.md#offline-scorer), [labeled corpus v1](../eval/corpus/README.md) |
 | Upgrades and rollback | [Current pilot and schema 23](recovery-operations.md) · [Managed site migration](site-upgrade.zh-CN.md) · [Historical schema 11 to 12 transition](upgrade-2.10.1.md) |
 | Planned delivery | [Next iterations](next-iterations.md) |
 | Earlier reliability and verification | [Reliability v2.4](reliability-v2.4.md), [deploy acceptance history](deploy-acceptance.md), [verification record](verification.md) |
-| v2.4 records | [Release](release-v2.4.md), [acceptance](acceptance-v2.4.md), [AI quality](quality-ai-v2.4-review.md), [production review](production-review-v2.4.md) |
+| v2.4 records | [Release](release-v2.4.md), [production review](production-review-v2.4.md) |
 | v2.4.1 records | [Quality](quality-v2.4.1.md), [acceptance](acceptance-v2.4.1.md) |
 | v2.5 records | [Release](release-v2.5.md), [acceptance](acceptance-v2.5.md), [key lifecycle](research-v2.5/evidence-key-lifecycle.md), [HTTP review](research-v2.5/review-http.md), [keyring review](research-v2.5/review-keyring.md), [terminal review](research-v2.5/review-terminal-status.md) |
 | Earlier implementation reviews | [Go migration](refactor.md), [targeted review](review-2026-11-25.md), [implementation review](implementation-review-2026-11-25.md) |
-| Capture and comparison snapshots | [Capture diagnosis](capture-diagnosis-2026-11-25.md), [decoy comparison](decoy-comparison-2026-11-25.md), [external compatibility lessons](true-referees.md) |
-| Unexecuted collection plan | [Public capture window](public-window-plan.md) |
+| Capture and comparison snapshots | [Capture diagnosis](capture-diagnosis-2026-11-25.md), [decoy comparison](decoy-comparison-2026-11-25.md) |
 
 Historical acceptance records describe the execution and artifacts available at the time. They are not proof that another machine, build, release, or present-day deployment has passed the same checks.
 

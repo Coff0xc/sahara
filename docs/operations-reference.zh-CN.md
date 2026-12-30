@@ -33,7 +33,7 @@ go build -o dist/sahara ./cmd/sahara
 ./dist/sahara version --json
 ```
 
-预期输出为 `{"version":"3.0.1","control_schema":23}`。[正式发布包](https://github.com/Coff0xc/sahara/releases)可能对应更早的版本。
+预期输出为 `{"version":"3.1.0","control_schema":23}`。[正式发布包](https://github.com/Coff0xc/sahara/releases)可能对应更早的版本。
 
 ### 打开临时工作台
 

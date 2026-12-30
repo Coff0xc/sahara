@@ -83,17 +83,16 @@ Agent 边界试验使用独立可选服务与账本，不属于管理 API。其�
 | 范围 | 文档 |
 | --- | --- |
 | v2.5 历史评估 | [综合评估](research-v2.5/assessment.md)、[功能覆盖](research-v2.5/function-coverage.md)、[厂商与项目对照](research-v2.5/vendor-landscape.md)、[蜜罐指纹审查](research-v2.5/fingerprint-review.md) |
-| 设计参考 | [研究与模块对应](reference-integration.md)、[早期研究](research.md)、[日期化研究记录](research-2026-11-25.md) |
+| 设计参考 | [研究与模块对应](reference-integration.md)、[日期化研究记录](research-2026-11-25.md) |
 | 离线行为评测 | [评测器用法与边界](../eval/README.md#offline-scorer)、[行为对照集 v1](../eval/corpus/README.md) |
 | 升级与回退 | [当前试点与 schema 23](recovery-operations.md) · [本机站点升级](site-upgrade.zh-CN.md) · [历史构建从 schema 11 到 12](upgrade-2.10.1.md) |
 | 后续计划 | [下一轮迭代](next-iterations.md) |
 | 可靠性与归档 | [节点 outbox 加密归档](outbox-archive.md)、[早期可靠性 v2.4](reliability-v2.4.md)、[部署验收记录](deploy-acceptance.md)、[验证记录](verification.md) |
-| v2.4 记录 | [发布](release-v2.4.md)、[验收](acceptance-v2.4.md)、[AI 质量](quality-ai-v2.4-review.md)、[生产复核](production-review-v2.4.md) |
+| v2.4 记录 | [发布](release-v2.4.md)、[生产复核](production-review-v2.4.md) |
 | v2.4.1 记录 | [质量](quality-v2.4.1.md)、[验收](acceptance-v2.4.1.md) |
 | v2.5 记录 | [发布](release-v2.5.md)、[验收](acceptance-v2.5.md)、[密钥生命周期](research-v2.5/evidence-key-lifecycle.md)、[HTTP 复审](research-v2.5/review-http.md)、[keyring 复审](research-v2.5/review-keyring.md)、[终端复审](research-v2.5/review-terminal-status.md) |
 | 更早实现复核 | [Go 迁移](refactor.md)、[定向复核](review-2026-11-25.md)、[实现复核](implementation-review-2026-11-25.md) |
-| 采集与对照快照 | [采集诊断](capture-diagnosis-2026-11-25.md)、[诱饵对照](decoy-comparison-2026-11-25.md)、[外部兼容性教训](true-referees.md) |
-| 未执行采集计划 | [公网采集窗口](public-window-plan.md) |
+| 采集与对照快照 | [采集诊断](capture-diagnosis-2026-11-25.md)、[诱饵对照](decoy-comparison-2026-11-25.md) |
 
 历史验收材料描述的是当时实际执行的环境与制品，不能证明另一台主机、另一个构建、后续版本或当前部署通过了相同检查。
 

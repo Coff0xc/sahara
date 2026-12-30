@@ -32,6 +32,7 @@ sahara version --json
 | `private-dir` | [检查或创建私有目录](private-dir.zh-CN.md) |
 | `local` | [首次安装、启动、查询或向本机提交示例](setup-wizard.zh-CN.md) |
 | `wizard` | [用浏览器安装已核验的程序或配置新站点](setup-wizard.zh-CN.md) |
+| `setup-auto` | [新建本机演练站点和分层发布草案](setup-auto.zh-CN.md) |
 | `setup` | [创建本机三角色站点，暂不启动](setup.zh-CN.md) |
 | `init` | [为独立部署新建私有配置文件](configuration.md) |
 | `capacity-plan` | [估算容量、离线积压及磁盘预算](capacity-plan.zh-CN.md) |

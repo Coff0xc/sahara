@@ -38,7 +38,7 @@ TRACKED = {
     "deploy/compose.standalone.yaml": "13891cf4ef863df7d7953763148f1524b2f50a2f21985c57ac7bb97c9c7f6540",
     "CONTRIBUTING.md": "15b33a0e880fbb4c37b8a34fead0f5657416b267ae2644b889629c2e9ef32b88",
     "eval/README.md": "19553f724e5037b4d08be60fd11be9c0275846631df3d330cc2382df90087db7",
-    "eval/agent-lab/README.md": "ad7f9c424dd9d835024f02cd5d091c9ed463bc798a9617476a812efc28a3d009",
+    "eval/agent-lab/README.md": "be012af61576928f1479280fc20949ce2ccbdcd32ae5013b4aa36dea1273d7f5",
     "eval/corpus/README.md": "fee9280cc24c1fbff1244f5b8e8603896d4a14e20ad5affd7a4b6e4c5e187899",
     "eval/issue-33/README.md": "6de5ab06d88e0579091b28ef600fffff7e34559d3fd330ab941b9160cdb864f6",
     "eval/protocol-chain/README.md": (

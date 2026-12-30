@@ -387,7 +387,9 @@ func (l *lab) check(protocol, kind string, out *json.Encoder) error {
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(f.Signals, want) || (kind == "denied") != (f.Severity == "high") || f.Classification == "suspected_agent" {
+	// A denied submission is a behavior-review lead under the current rules.
+	// The label is deliberately independent of the known synthetic actor.
+	if !slices.Contains(f.Signals, want) || (kind == "denied") != (f.Severity == "high") || (kind == "denied") != (f.Classification == "suspected_agent") {
 		return fmt.Errorf("unexpected %s %s facts %+v", protocol, kind, f)
 	}
 	return out.Encode(map[string]any{"protocol": protocol, "script": kind, "outcome": f})

@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 
 ROOT_FILES = (
     "Dockerfile", ".dockerignore", "compose.yaml", "go.mod", "go.sum", "README.md", "README_ZH.md",
-    "LICENSE", "NOTICE", "LEGAL.md", "SECURITY.md", "CHANGELOG.md", "CONTRIBUTING.md",
+    "LICENSE", "NOTICE", "LEGAL.md", "SECURITY.md", "CHANGELOG.md", "CONTRIBUTING.md", "CITATION.cff",
 )
 REQUIRED_ROOT_FILES = set(ROOT_FILES) | {"pkg/trialprotocol/protocol.go", "pkg/trialclient/client.go"}
 SOURCE_DIRS = ("cmd", "internal", "pkg", "third_party", "deploy", "scripts", "docs", ".github")

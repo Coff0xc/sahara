@@ -1,136 +1,406 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="1080" viewBox="0 0 1120 1080" role="img" aria-labelledby="title desc" xml:lang="en">
-  <title id="title">Sahara site architecture</title>
-  <desc id="desc">Visitors reach the published services. Operators use a separate private interface. Registered nodes fetch plans and policies and send encrypted evidence from local queues. The hub verifies nodes, links sessions and stores records in SQLite for investigation, export and cross-site review.</desc>
-  <defs>
-    <marker id="arrow-gold" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="14" refX="10" refY="7" orient="auto"><path fill="#B67A1D" d="M0 1L11 7L0 13 2.5 7Z"/></marker>
-    <marker id="arrow-teal" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="14" refX="10" refY="7" orient="auto"><path fill="#087668" d="M0 1L11 7L0 13 2.5 7Z"/></marker>
-    <marker id="arrow-gray" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="14" refX="10" refY="7" orient="auto"><path fill="#476364" d="M0 1L11 7L0 13 2.5 7Z"/></marker>
-  </defs>
-  <rect width="1120" height="1080" fill="#fff"/>
-  <g font-family="Segoe UI, Arial, Microsoft YaHei, Noto Sans CJK SC, Noto Sans SC, sans-serif" fill="#172F33">
-
-    <g id="heading">
-      <circle cx="50" cy="37" r="12" fill="#DDA343"/>
-      <path d="M22 59Q44 38 76 54Q92 62 104 48" fill="none" stroke="#087668" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M38 68Q57 53 76 62Q92 69 107 57" fill="none" stroke="#087668" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M65 44Q83 34 99 40" fill="none" stroke="#B67A1D" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="126" y="58" font-size="32" font-weight="700" text-anchor="start" fill="#172F33">Sahara site architecture</text>
-      <path d="M748 48h35" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <text x="795" y="54" font-size="18" font-weight="600" text-anchor="start" fill="#087668">Evidence</text>
-      <path d="M951 48h-35" fill="none" stroke="#B67A1D" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gold)"/>
-      <text x="963" y="54" font-size="18" font-weight="600" text-anchor="start" fill="#956211">Control</text>
-      <path d="M24 91H1096" fill="none" stroke="#CCDAD8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </g>
-
-    <g id="access">
-      <path transform="translate(65 108) scale(1.000)" d="M22 15a6 6 0 1 1-12 0a6 6 0 1 1 12 0M5 34v-3q0-6 11-6t11 6v3M26 7q8 0 8 7t-7 7M30 25q6 1 6 6v3" fill="none" stroke="#476364" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="120" y="124" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">Visitors</text>
-      <text x="120" y="151" font-size="18" font-weight="400" text-anchor="start" fill="#486264">Published services only</text>
-      <path transform="translate(708 108) scale(1.000)" d="M6 7h28a2 2 0 0 1 2 2v17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2M15 34h10M20 29v5M11 15l4 3-4 3M20 21h6" fill="none" stroke="#476364" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="763" y="124" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">Site operators</text>
-      <text x="763" y="151" font-size="18" font-weight="400" text-anchor="start" fill="#486264">Private console · CLI · /api/v1</text>
-      <path d="M24 176H208M265 176H457M663 176H853M910 176H1096" fill="none" stroke="#A4BAB7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 7"/>
-      <text x="560" y="182" font-size="17" font-weight="600" text-anchor="middle" fill="#486264">Site boundary</text>
-      <path d="M240 164V194" fill="none" stroke="#476364" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
-      <path d="M880 164V194" fill="none" stroke="#476364" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
-    </g>
-
-    <g id="registered-nodes">
-      <rect x="24" y="202" width="432" height="322" rx="17" fill="#FFFFFF" stroke="#E8D4AF" stroke-width="1.8"/>
-      <path d="M25 264V219q0-16 16-16h398q16 0 16 16v45Z" fill="#FEF6E6" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-      <path transform="translate(43 214) scale(0.925)" d="M10 10H4v10h12V10ZM30 10h6v10H24V10ZM13 27h14v9H13ZM10 20v3h20v-3M20 23v4" fill="none" stroke="#956211" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="97" y="242" font-size="24" font-weight="700" text-anchor="start" fill="#172F33">Registered nodes</text>
-      <path transform="translate(45 277) scale(0.825)" d="M35 20a15 15 0 1 1-30 0a15 15 0 1 1 30 0M5 20h30M20 5c-9 5-9 25 0 30M20 5c9 5 9 25 0 30M9 10q11 7 22 0M9 30q11-7 22 0" fill="none" stroke="#956211" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="97" y="302" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">HTTP · SSH · optional MCP</text>
-      <text x="97" y="334" font-size="19" font-weight="400" text-anchor="start" fill="#385255">Synthetic tasks and virtual shell</text>
-      <text x="97" y="362" font-size="19" font-weight="400" text-anchor="start" fill="#385255">Redis, MySQL, FTP, SMTP logins</text>
-      <path d="M61 321V392" fill="none" stroke="#476364" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
-      <path d="M97 385H433" fill="none" stroke="#E8D4AF" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-      <path transform="translate(45 401) scale(0.825)" d="M5 7h22M5 13h17M5 19h15M4 25h10l3 5h6l3-5h10v9H4ZM30 6v14m-5-5 5 5 5-5" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="97" y="426" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">Durable outbox</text>
-      <text x="97" y="458" font-size="19" font-weight="400" text-anchor="start" fill="#385255">Redact and seal with a node key</text>
-      <text x="97" y="486" font-size="19" font-weight="400" text-anchor="start" fill="#385255">Retry with the original event ID</text>
-    </g>
-
-    <g id="private-control-hub">
-      <rect x="664" y="202" width="432" height="478" rx="17" fill="#FFFFFF" stroke="#C7E5DE" stroke-width="1.8"/>
-      <path d="M665 264V219q0-16 16-16h398q16 0 16 16v45Z" fill="#EDF8F5" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-      <path transform="translate(683 214) scale(0.925)" d="M6 5h28a2 2 0 0 1 2 2v10H4V7a2 2 0 0 1 2-2ZM4 23h32v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2ZM10 11h2M10 29h2M21 11h9M21 29h9" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="737" y="242" font-size="24" font-weight="700" text-anchor="start" fill="#172F33">Private control hub</text>
-      <path transform="translate(685 277) scale(0.825)" d="M5 9h7m8 0h15M5 20h17m8 0h5M5 31h6m8 0h16M12 9a4 4 0 1 0 8 0a4 4 0 1 0-8 0M22 20a4 4 0 1 0 8 0a4 4 0 1 0-8 0M11 31a4 4 0 1 0 8 0a4 4 0 1 0-8 0" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="737" y="302" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">Plans and policies</text>
-      <text x="737" y="334" font-size="19" font-weight="400" text-anchor="start" fill="#385255">Roles, approvals and audit logs</text>
-      <text x="737" y="362" font-size="19" font-weight="400" text-anchor="start" fill="#385255">Register nodes and plan rollouts</text>
-      <path d="M737 385H1072" fill="none" stroke="#C7E5DE" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-      <path transform="translate(685 401) scale(0.825)" d="M20 4C16 8 10 9 6 9v10q0 11 14 17 14-6 14-17V9c-4 0-10-1-14-5ZM13 20l5 5 10-11" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="737" y="426" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">Node API  ·  /internal/v1</text>
-      <text x="737" y="458" font-size="19" font-weight="400" text-anchor="start" fill="#385255">Verify nodes and deduplicate</text>
-      <text x="737" y="486" font-size="19" font-weight="400" text-anchor="start" fill="#385255">Link sessions and task receipts</text>
-      <path d="M701 450V542" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <path d="M737 526H1072" fill="none" stroke="#C7E5DE" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-      <path transform="translate(685 551) scale(0.825)" d="M5 10a15 6 0 1 1 30 0a15 6 0 1 1-30 0M5 10v20a15 6 0 0 0 30 0V10M5 20a15 6 0 0 0 30 0" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="737" y="576" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">SQLite evidence store</text>
-      <text x="737" y="608" font-size="19" font-weight="400" text-anchor="start" fill="#385255">One writer · WAL mode</text>
-      <text x="737" y="636" font-size="19" font-weight="400" text-anchor="start" fill="#385255">Optional synchronous replica</text>
-    </g>
-
-    <g id="transport">
-      <text x="560" y="298" font-size="18" font-weight="700" text-anchor="middle" fill="#956211">Approved plan</text>
-      <path d="M656 316H464" fill="none" stroke="#B67A1D" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gold)"/>
-      <text x="560" y="345" font-size="17" font-weight="400" text-anchor="middle" fill="#486264">Pulled on heartbeat</text>
-      <text x="560" y="427" font-size="18" font-weight="700" text-anchor="middle" fill="#087668">Events + receipts</text>
-      <path d="M464 445H656" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <text x="560" y="474" font-size="17" font-weight="400" text-anchor="middle" fill="#486264">Per-node credentials</text>
-      <text x="560" y="558" font-size="18" font-weight="700" text-anchor="middle" fill="#172F33">Compose · one host</text>
-      <text x="560" y="583" font-size="17" font-weight="400" text-anchor="middle" fill="#486264">Private bridge</text>
-      <path d="M499 603H621" fill="none" stroke="#CCDAD8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="560" y="631" font-size="18" font-weight="700" text-anchor="middle" fill="#172F33">Split deployment</text>
-      <text x="560" y="656" font-size="17" font-weight="400" text-anchor="middle" fill="#486264">HTTPS ingress</text>
-    </g>
-
-    <g id="local-fixtures">
-      <rect x="24" y="550" width="432" height="130" rx="15" fill="#F6F8F8" stroke="#CCDAD8" stroke-width="1.4"/>
-      <path transform="translate(45 561) scale(0.825)" d="M13 5h14M16 5v11L6 31q-2 4 3 4h22q5 0 3-4L24 16V5M12 23q5-3 9 0t8 0" fill="none" stroke="#486264" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="97" y="586" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">Loopback fixtures</text>
-      <text x="97" y="618" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">DNS · PostgreSQL · Modbus · MQTT</text>
-      <text x="97" y="646" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">For local protocol tests only</text>
-    </g>
-
-    <g id="review-paths">
-      <path d="M880 681V720H196" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M880 720H924" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M196 720V750" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <path d="M560 720V750" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <path d="M924 720V750" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <circle cx="560" cy="720" r="4" fill="#087668"/>
-      <rect x="24" y="755" width="344" height="132" rx="13" fill="#F4FAF8" stroke="#C7E5DE" stroke-width="1.5"/>
-      <path transform="translate(42 773) scale(0.825)" d="M19 6H7a2 2 0 0 0-2 2v24a2 2 0 0 0 2 2h11M19 6l8 8v2M19 6v8h8M10 20h6M10 26h5M31 26a6 6 0 1 1-12 0a6 6 0 1 1 12 0M30 31l6 6" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="88" y="797" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">Investigation</text>
-      <text x="46" y="834" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Replay the task timeline</text>
-      <text x="46" y="861" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Inspect handoffs and gaps</text>
-      <rect x="388" y="755" width="344" height="132" rx="13" fill="#F4FAF8" stroke="#C7E5DE" stroke-width="1.5"/>
-      <path transform="translate(406 773) scale(0.825)" d="M19 5H7v30h25V22M20 20 35 5M24 5h11v11M13 27h12" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="452" y="797" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">Evidence export</text>
-      <text x="410" y="834" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Signed cases for offline checks</text>
-      <text x="410" y="861" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Redacted ECS events for SIEM</text>
-      <rect x="752" y="755" width="344" height="132" rx="13" fill="#F4FAF8" stroke="#C7E5DE" stroke-width="1.5"/>
-      <path transform="translate(770 773) scale(0.825)" d="M14 7h12v9H14ZM4 26h12v9H4ZM24 26h12v9H24ZM20 16v5M10 26v-5h20v5" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="816" y="797" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">Cross-site review</text>
-      <text x="774" y="834" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Verify signed site summaries</text>
-      <text x="774" y="861" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">Apply site access policies</text>
-    </g>
-
-    <g id="optional-components">
-      <path d="M24 913H1096" fill="none" stroke="#CCDAD8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <path transform="translate(29 930) scale(0.725)" d="M8 17h24v18H8ZM13 17V11a7 7 0 0 1 14 0v6M20 24v5" fill="none" stroke="#486264" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="73" y="952" font-size="18.5" font-weight="700" text-anchor="start" fill="#172F33">Private agent gateway</text>
-      <text x="315" y="952" font-size="18" font-weight="400" text-anchor="start" fill="#385255">Loopback by default, with a dedicated outbox and a dead-letter queue.</text>
-      <path transform="translate(29 975) scale(0.725)" d="M5 9h7m8 0h15M5 20h17m8 0h5M5 31h6m8 0h16M12 9a4 4 0 1 0 8 0a4 4 0 1 0-8 0M22 20a4 4 0 1 0 8 0a4 4 0 1 0-8 0M11 31a4 4 0 1 0 8 0a4 4 0 1 0-8 0" fill="none" stroke="#486264" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="73" y="997" font-size="18.5" font-weight="700" text-anchor="start" fill="#172F33">Optional model review</text>
-      <text x="315" y="997" font-size="18" font-weight="400" text-anchor="start" fill="#385255">Selected fields help rank review tasks. Local rules work without a model.</text>
-      <path transform="translate(29 1020) scale(0.725)" d="M5 10a15 6 0 1 1 30 0a15 6 0 1 1-30 0M5 10v20a15 6 0 0 0 30 0V10M5 20a15 6 0 0 0 30 0" fill="none" stroke="#486264" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="73" y="1042" font-size="18.5" font-weight="700" text-anchor="start" fill="#172F33">AI decoy and trials</text>
-      <text x="315" y="1042" font-size="18" font-weight="400" text-anchor="start" fill="#385255">The decoy journal and the agent trial ledger are separate from the site database.</text>
-    </g>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="2420" viewBox="0 0 1600 2420" role="img" aria-labelledby="title desc" xml:lang="en"><title id="title">Sahara system architecture</title><desc id="desc">Deployment boundaries, runtime flow and source module decomposition.</desc><defs>
+<marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#147B75"/></marker>
+<marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#245B78"/></marker>
+<marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#A46F26"/></marker>
+<marker id="arrow-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#516879"/></marker>
+<marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6C608D"/></marker>
+</defs><rect width="1600" height="2420" fill="#FFFFFF"/><g font-family="Segoe UI, Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" fill="#1B3042">
+<text x="60" y="57" font-size="43" fill="#1B3042" font-weight="750" text-anchor="start">Sahara | system architecture</text>
+<text x="62" y="94" font-size="22" fill="#516879" font-weight="400" text-anchor="start">Deployment and data flow · Go package map · 3.1.0 / schema 23</text>
+<path d="M60 114 H1540" stroke="#BCCBD3" stroke-width="2"/>
+<text x="60" y="150" font-size="27" fill="#1B3042" font-weight="700" text-anchor="start">01  Deployment and principal data flow</text>
+<rect x="60" y="172" width="450" height="98" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="172" width="6" height="98" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="79" y="204" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">Synthetic-service visitors</text>
+<text x="79" y="233" font-size="20" fill="#516879" font-weight="400" text-anchor="start">HTTP · virtual SSH · optional MCP</text>
+<rect x="570" y="172" width="450" height="98" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="570" y="172" width="6" height="98" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="589" y="204" font-size="25" fill="#245B78" font-weight="650" text-anchor="start">Authorized operators</text>
+<text x="589" y="233" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Web console / CLI / management API</text>
+<rect x="1080" y="172" width="460" height="98" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1080" y="172" width="6" height="98" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="1099" y="204" font-size="25" fill="#6C608D" font-weight="650" text-anchor="start">Integration and reviewers</text>
+<text x="1099" y="233" font-size="20" fill="#516879" font-weight="400" text-anchor="start">SIEM · notification · offline verification</text>
+<rect x="60" y="312" width="650" height="445" rx="14" fill="#F6F9FA" stroke="#147B75" stroke-width="1.8"/>
+<text x="83" y="350" font-size="29" fill="#147B75" font-weight="700" text-anchor="start">Registered node</text>
+<text x="83" y="377" font-size="19" fill="#516879" font-weight="400" text-anchor="start">Independent identity, configuration and local storage</text>
+<rect x="870" y="312" width="670" height="445" rx="14" fill="#F6F9FA" stroke="#245B78" stroke-width="1.8"/>
+<text x="893" y="350" font-size="29" fill="#245B78" font-weight="700" text-anchor="start">Control hub · site authority</text>
+<text x="893" y="377" font-size="19" fill="#516879" font-weight="400" text-anchor="start">Authenticated internal ingestion and private management</text>
+<rect x="85" y="397" width="600" height="92" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="85" y="397" width="6" height="92" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="104" y="429" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">Protocol listeners and virtual execution</text>
+<text x="104" y="458" font-size="20" fill="#516879" font-weight="400" text-anchor="start">sensor / terminal / lureproto / localproto</text>
+<rect x="85" y="504" width="285" height="100" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="85" y="504" width="6" height="100" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="104" y="536" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">Simulation</text>
+<text x="104" y="565" font-size="20" fill="#516879" font-weight="400" text-anchor="start">scenario / persona</text>
+<text x="104" y="592" font-size="20" fill="#516879" font-weight="400" text-anchor="start">bizsim / job / simflow</text>
+<rect x="390" y="504" width="295" height="100" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="390" y="504" width="6" height="100" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="409" y="536" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">Capture and sealing</text>
+<text x="409" y="565" font-size="20" fill="#516879" font-weight="400" text-anchor="start">evidence / privacy</text>
+<text x="409" y="592" font-size="20" fill="#516879" font-weight="400" text-anchor="start">fernet / agentmark</text>
+<rect x="85" y="619" width="285" height="107" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="85" y="619" width="6" height="107" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="104" y="651" font-size="25" fill="#245B78" font-weight="650" text-anchor="start">Policy cache</text>
+<text x="104" y="680" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Signed local policy</text>
+<text x="104" y="707" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Apply receipts and health</text>
+<rect x="390" y="619" width="295" height="107" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="390" y="619" width="6" height="107" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="409" y="651" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">Durable outbox</text>
+<text x="409" y="680" font-size="20" fill="#516879" font-weight="400" text-anchor="start">delivery / controlclient</text>
+<text x="409" y="707" font-size="20" fill="#516879" font-weight="400" text-anchor="start">SQLite · separate lanes</text>
+<rect x="895" y="397" width="620" height="92" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="895" y="397" width="6" height="92" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="914" y="429" font-size="25" fill="#245B78" font-weight="650" text-anchor="start">Authentication, policy and event admission</text>
+<text x="914" y="458" font-size="20" fill="#516879" font-weight="400" text-anchor="start">control / api / nodes / operator / swarm</text>
+<rect x="895" y="504" width="300" height="100" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="895" y="504" width="6" height="100" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="914" y="536" font-size="25" fill="#245B78" font-weight="650" text-anchor="start">State &amp; association</text>
+<text x="914" y="565" font-size="20" fill="#516879" font-weight="400" text-anchor="start">engine / model / workflow</text>
+<text x="914" y="592" font-size="20" fill="#516879" font-weight="400" text-anchor="start">enterprise / regional</text>
+<rect x="1215" y="504" width="300" height="100" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1215" y="504" width="6" height="100" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="1234" y="536" font-size="25" fill="#245B78" font-weight="650" text-anchor="start">Investigation</text>
+<text x="1234" y="565" font-size="20" fill="#516879" font-weight="400" text-anchor="start">investigation / casework</text>
+<text x="1234" y="592" font-size="20" fill="#516879" font-weight="400" text-anchor="start">analytics / quarantine</text>
+<rect x="895" y="619" width="300" height="107" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="895" y="619" width="6" height="107" rx="2" fill="#A46F26" stroke="#A46F26" stroke-width="0"/>
+<text x="914" y="651" font-size="25" fill="#A46F26" font-weight="650" text-anchor="start">Site ledger · SQLite</text>
+<text x="914" y="680" font-size="20" fill="#516879" font-weight="400" text-anchor="start">store / sqliteutil</text>
+<text x="914" y="707" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Events · audit · assignments</text>
+<rect x="1215" y="619" width="300" height="107" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1215" y="619" width="6" height="107" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="1234" y="651" font-size="25" fill="#6C608D" font-weight="650" text-anchor="start">Read &amp; delivery</text>
+<text x="1234" y="680" font-size="20" fill="#516879" font-weight="400" text-anchor="start">notify / siemexport</text>
+<text x="1234" y="707" font-size="20" fill="#516879" font-weight="400" text-anchor="start">federation / opsreport</text>
+<path d="M285 270 V294 H385 V312" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<path d="M795 270 V287 H1205 V312" fill="none" stroke="#245B78" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-blue)"/>
+<path d="M1310 270 V293 H1435 V312" marker-start="url(#arrow-purple)" fill="none" stroke="#6C608D" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-purple)"/>
+<path d="M385 489 V497 H227 V504" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<path d="M385 489 V497 H537 V504" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<path d="M537 604 V619" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<path d="M1205 489 V497 H1045 V504" fill="none" stroke="#245B78" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-blue)"/>
+<path d="M1205 489 V497 H1365 V504" fill="none" stroke="#245B78" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-blue)"/>
+<path d="M1045 604 V619" fill="none" stroke="#245B78" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-blue)"/>
+<path d="M1365 604 V619" fill="none" stroke="#6C608D" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-purple)"/>
+<path d="M895 440 H685" fill="none" stroke="#245B78" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="10 8" marker-end="url(#arrow-blue)"/>
+<text x="790" y="435" font-size="17" fill="#245B78" font-weight="600" text-anchor="middle">policy</text>
+<path d="M685 675 H846 V470 H895" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<text x="798" y="649" font-size="18" fill="#147B75" font-weight="600" text-anchor="middle">events</text>
+<text x="60" y="800" font-size="27" fill="#1B3042" font-weight="700" text-anchor="start">02  Optional and independent boundaries</text>
+<rect x="60" y="824" width="355" height="118" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="824" width="6" height="118" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="79" y="856" font-size="25" fill="#6C608D" font-weight="650" text-anchor="start">Managed AI</text>
+<text x="79" y="885" font-size="20" fill="#516879" font-weight="400" text-anchor="start">llm / aisynthetic</text>
+<text x="79" y="912" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Bounded synthetic responses</text>
+<rect x="435" y="824" width="355" height="118" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="435" y="824" width="6" height="118" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="454" y="856" font-size="25" fill="#6C608D" font-weight="650" text-anchor="start">Independent AI interfaces</text>
+<text x="454" y="885" font-size="20" fill="#516879" font-weight="400" text-anchor="start">aidecoy / publicai</text>
+<text x="454" y="912" font-size="20" fill="#516879" font-weight="400" text-anchor="start">decoyjournal · own journal</text>
+<rect x="810" y="824" width="355" height="118" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="810" y="824" width="6" height="118" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="829" y="856" font-size="25" fill="#6C608D" font-weight="650" text-anchor="start">Trial controller</text>
+<text x="829" y="885" font-size="20" fill="#516879" font-weight="400" text-anchor="start">trial / trialreport</text>
+<text x="829" y="912" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Separate trial ledger</text>
+<rect x="1185" y="824" width="355" height="118" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1185" y="824" width="6" height="118" rx="2" fill="#A46F26" stroke="#A46F26" stroke-width="0"/>
+<text x="1204" y="856" font-size="25" fill="#A46F26" font-weight="650" text-anchor="start">Site recovery / business</text>
+<text x="1204" y="885" font-size="20" fill="#516879" font-weight="400" text-anchor="start">backup / restore / simflow</text>
+<text x="1204" y="912" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Replica · separate ledger</text>
+<text x="60" y="983" font-size="27" fill="#1B3042" font-weight="700" text-anchor="start">03  Source decomposition · internal packages and supporting entrypoints</text>
+<text x="60" y="1017" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Package names are shown as they appear in the repository. The groups represent responsibilities.</text>
+<rect x="60" y="1042" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="1042" width="480" height="6" rx="3" fill="#245B78"/>
+<text x="75" y="1076" font-size="24" fill="#245B78" font-weight="700" text-anchor="start">Entrypoints &amp; lifecycle</text>
+<text x="75" y="1101" font-size="17" fill="#516879" font-weight="400" text-anchor="start">CLI dispatch, process supervision, configuration</text>
+<rect x="75" y="1112" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1127" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">app</text>
+<rect x="301" y="1112" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1127" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">config</text>
+<rect x="75" y="1133" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1148" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">httpserver</text>
+<rect x="301" y="1133" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1148" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">siteprocess</text>
+<rect x="75" y="1154" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1169" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">privatefile</text>
+<rect x="301" y="1154" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1169" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">updates</text>
+<rect x="560" y="1042" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="560" y="1042" width="480" height="6" rx="3" fill="#245B78"/>
+<text x="575" y="1076" font-size="24" fill="#245B78" font-weight="700" text-anchor="start">Identity &amp; management</text>
+<text x="575" y="1101" font-size="17" fill="#516879" font-weight="400" text-anchor="start">Operator, service and node-facing boundaries</text>
+<rect x="575" y="1112" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1127" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">access</text>
+<rect x="801" y="1112" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1127" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">api</text>
+<rect x="575" y="1133" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1148" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">operator</text>
+<rect x="801" y="1133" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1148" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">staffsso</text>
+<rect x="575" y="1154" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1169" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">serviceaccount</text>
+<rect x="801" y="1154" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1169" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">directoryreview</text>
+<rect x="575" y="1175" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1190" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">gateway</text>
+<rect x="801" y="1175" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1190" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">gatewayext</text>
+<rect x="1060" y="1042" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1060" y="1042" width="480" height="6" rx="3" fill="#147B75"/>
+<text x="1075" y="1076" font-size="24" fill="#147B75" font-weight="700" text-anchor="start">Sensor transports</text>
+<text x="1075" y="1101" font-size="17" fill="#516879" font-weight="400" text-anchor="start">Protocol handlers, delivery and telemetry</text>
+<rect x="1075" y="1112" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1127" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">sensor</text>
+<rect x="1301" y="1112" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1127" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">terminal</text>
+<rect x="1075" y="1133" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1148" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">lureproto</text>
+<rect x="1301" y="1133" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1148" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">localproto</text>
+<rect x="1075" y="1154" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1169" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">controlclient</text>
+<rect x="1301" y="1154" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1169" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">delivery</text>
+<rect x="1075" y="1175" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1190" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">traffic</text>
+<rect x="60" y="1222" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="1222" width="480" height="6" rx="3" fill="#147B75"/>
+<text x="75" y="1256" font-size="24" fill="#147B75" font-weight="700" text-anchor="start">Scenario &amp; workflow</text>
+<text x="75" y="1281" font-size="17" fill="#516879" font-weight="400" text-anchor="start">Synthetic response, task and business state</text>
+<rect x="75" y="1292" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1307" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">scenario</text>
+<rect x="301" y="1292" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1307" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">persona</text>
+<rect x="75" y="1313" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1328" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">narrative</text>
+<rect x="301" y="1313" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1328" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">bizsim</text>
+<rect x="75" y="1334" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1349" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">simflow</text>
+<rect x="301" y="1334" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1349" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">job</text>
+<rect x="75" y="1355" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1370" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">workflow</text>
+<rect x="301" y="1355" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1370" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">atomicview</text>
+<rect x="560" y="1222" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="560" y="1222" width="480" height="6" rx="3" fill="#147B75"/>
+<text x="575" y="1256" font-size="24" fill="#147B75" font-weight="700" text-anchor="start">World simulation</text>
+<text x="575" y="1281" font-size="17" fill="#516879" font-weight="400" text-anchor="start">Resource inventory, domain runtime and advice</text>
+<rect x="575" y="1292" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1307" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">world</text>
+<rect x="801" y="1292" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1307" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">worldruntime</text>
+<rect x="1060" y="1222" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1060" y="1222" width="480" height="6" rx="3" fill="#245B78"/>
+<text x="1075" y="1256" font-size="24" fill="#245B78" font-weight="700" text-anchor="start">Control &amp; placement</text>
+<text x="1075" y="1281" font-size="17" fill="#516879" font-weight="400" text-anchor="start">Policy, state transitions, inventory, rollout</text>
+<rect x="1075" y="1292" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1307" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">control</text>
+<rect x="1301" y="1292" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1307" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">engine</text>
+<rect x="1075" y="1313" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1328" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">model</text>
+<rect x="1301" y="1313" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1328" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">nodes</text>
+<rect x="1075" y="1334" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1349" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">fleet</text>
+<rect x="1301" y="1334" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1349" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">swarm</text>
+<rect x="60" y="1402" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="1402" width="480" height="6" rx="3" fill="#147B75"/>
+<text x="75" y="1436" font-size="24" fill="#147B75" font-weight="700" text-anchor="start">Evidence primitives</text>
+<text x="75" y="1461" font-size="17" fill="#516879" font-weight="400" text-anchor="start">Capture, normalization, privacy and labeling</text>
+<rect x="75" y="1472" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1487" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">privacy</text>
+<rect x="301" y="1472" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1487" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">evidence</text>
+<rect x="75" y="1493" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1508" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">fernet</text>
+<rect x="301" y="1493" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1508" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">canonical</text>
+<rect x="75" y="1514" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1529" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">agentmark</text>
+<rect x="301" y="1514" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1529" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">agentstate</text>
+<rect x="75" y="1535" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1550" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">risk</text>
+<rect x="301" y="1535" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1550" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">sourcecontext</text>
+<rect x="560" y="1402" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="560" y="1402" width="480" height="6" rx="3" fill="#245B78"/>
+<text x="575" y="1436" font-size="24" fill="#245B78" font-weight="700" text-anchor="start">Investigation &amp; review</text>
+<text x="575" y="1461" font-size="17" fill="#516879" font-weight="400" text-anchor="start">Cases, history, analysis, quarantine and reports</text>
+<rect x="575" y="1472" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1487" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">investigation</text>
+<rect x="801" y="1472" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1487" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">casework</text>
+<rect x="575" y="1493" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1508" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">analytics</text>
+<rect x="801" y="1493" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1508" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">quarantine</text>
+<rect x="575" y="1514" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1529" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">opsreport</text>
+<rect x="801" y="1514" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1529" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">factbench</text>
+<rect x="1060" y="1402" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1060" y="1402" width="480" height="6" rx="3" fill="#245B78"/>
+<text x="1075" y="1436" font-size="24" fill="#245B78" font-weight="700" text-anchor="start">Enterprise &amp; regional</text>
+<text x="1075" y="1461" font-size="17" fill="#516879" font-weight="400" text-anchor="start">Enterprise views, regional ledgers, federation</text>
+<rect x="1075" y="1472" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1487" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">enterprise</text>
+<rect x="1301" y="1472" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1487" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">regional</text>
+<rect x="1075" y="1493" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1508" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">federation</text>
+<rect x="60" y="1582" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="1582" width="480" height="6" rx="3" fill="#6C608D"/>
+<text x="75" y="1616" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">Managed AI services</text>
+<text x="75" y="1641" font-size="17" fill="#516879" font-weight="400" text-anchor="start">Bounded models, synthetic interfaces, journals</text>
+<rect x="75" y="1652" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1667" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">llm</text>
+<rect x="301" y="1652" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1667" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">aisynthetic</text>
+<rect x="75" y="1673" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1688" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">aidecoy</text>
+<rect x="301" y="1673" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1688" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">decoyjournal</text>
+<rect x="75" y="1694" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1709" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">publicai</text>
+<rect x="301" y="1694" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1709" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">agentgateway</text>
+<rect x="560" y="1582" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="560" y="1582" width="480" height="6" rx="3" fill="#6C608D"/>
+<text x="575" y="1616" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">Integration &amp; delivery</text>
+<text x="575" y="1641" font-size="17" fill="#516879" font-weight="400" text-anchor="start">SIEM contracts, feeds and notifications</text>
+<rect x="575" y="1652" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1667" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">siem</text>
+<rect x="801" y="1652" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1667" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">siemexport</text>
+<rect x="575" y="1673" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1688" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">siemimport</text>
+<rect x="801" y="1673" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1688" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">notify</text>
+<rect x="1060" y="1582" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1060" y="1582" width="480" height="6" rx="3" fill="#8D6B32"/>
+<text x="1075" y="1616" font-size="24" fill="#8D6B32" font-weight="700" text-anchor="start">Storage &amp; recovery</text>
+<text x="1075" y="1641" font-size="17" fill="#516879" font-weight="400" text-anchor="start">Site database, snapshots, archives, verification</text>
+<rect x="1075" y="1652" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1667" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">store</text>
+<rect x="1301" y="1652" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1667" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">sqliteutil</text>
+<rect x="1075" y="1673" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1688" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">storage</text>
+<rect x="1301" y="1673" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1688" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">backup</text>
+<rect x="1075" y="1694" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1709" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">restore</text>
+<rect x="1301" y="1694" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1709" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">archive</text>
+<rect x="60" y="1762" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="1762" width="480" height="6" rx="3" fill="#6C608D"/>
+<text x="75" y="1796" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">Controlled trials</text>
+<text x="75" y="1821" font-size="17" fill="#516879" font-weight="400" text-anchor="start">Isolated controller and public protocol/client</text>
+<rect x="75" y="1832" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1847" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">trial</text>
+<rect x="301" y="1832" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1847" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">trialreport</text>
+<rect x="75" y="1853" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1868" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">pkg/trialclient</text>
+<rect x="301" y="1853" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1868" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">pkg/trialprotocol</text>
+<rect x="75" y="1874" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1889" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">pkg/trialverify</text>
+<rect x="560" y="1762" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="560" y="1762" width="480" height="6" rx="3" fill="#6C608D"/>
+<text x="575" y="1796" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">Research &amp; evaluation</text>
+<text x="575" y="1821" font-size="17" fill="#516879" font-weight="400" text-anchor="start">Synthetic comparison, studies and assessment</text>
+<rect x="575" y="1832" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1847" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">defenselab</text>
+<rect x="801" y="1832" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1847" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">defensereview</text>
+<rect x="575" y="1853" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1868" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">study</text>
+<rect x="801" y="1853" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1868" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">evalcorpus</text>
+<rect x="575" y="1874" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1889" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">evalscore</text>
+<rect x="801" y="1874" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1889" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">insider</text>
+<rect x="575" y="1895" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1910" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">pilot</text>
+<rect x="801" y="1895" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1910" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">testutil</text>
+<rect x="1060" y="1762" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1060" y="1762" width="480" height="6" rx="3" fill="#6C608D"/>
+<text x="1075" y="1796" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">Separate VM / legacy path</text>
+<text x="1075" y="1821" font-size="17" fill="#516879" font-weight="400" text-anchor="start">Experimental guest and Python compatibility</text>
+<rect x="1075" y="1832" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1847" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">hivm</text>
+<rect x="1301" y="1832" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1847" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">cmd/sahara-hivm</text>
+<rect x="1075" y="1853" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1868" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">cmd/sahara-guest</text>
+<rect x="1301" y="1853" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1868" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">src/sahara</text>
+<rect x="1075" y="1874" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1889" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">eval/</text>
+<path d="M685 461 H895" fill="none" stroke="#245B78" stroke-width="3" stroke-dasharray="10 8" marker-end="url(#arrow-blue)"/><text x="790" y="488" font-size="16" fill="#245B78" text-anchor="middle">receipts / health</text>
+<text x="60" y="1973" font-size="27" fill="#1B3042" font-weight="700">04  Major package internals · source index</text>
+<rect x="60" y="1998" width="730" height="174" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="1998" width="730" height="6" rx="3" fill="#245B78"/>
+<text x="76" y="2030" font-size="25" fill="#245B78" font-weight="700">control · hub services and ingress</text>
+<text x="76" y="2057" font-size="18" fill="#516879" font-weight="600">Entry &amp; access</text>
+<text x="235" y="2057" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">server.go · operator_auth.go · management.go</text>
+<text x="76" y="2080" font-size="18" fill="#516879" font-weight="600">Events &amp; telemetry</text>
+<text x="235" y="2080" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">ingest.go · telemetry.go · health.go</text>
+<text x="76" y="2103" font-size="18" fill="#516879" font-weight="600">Investigation</text>
+<text x="235" y="2103" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">workflow_timeline.go · workflow_replay.go · cases.go</text>
+<text x="76" y="2126" font-size="18" fill="#516879" font-weight="600">Enterprise review</text>
+<text x="235" y="2126" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">enterprise_*.go · intelligence.go · regional_review.go</text>
+<text x="76" y="2149" font-size="18" fill="#516879" font-weight="600">Placement &amp; UI</text>
+<text x="235" y="2149" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">swarm*.go · scene*.go · control/web/</text>
+<rect x="810" y="1998" width="730" height="174" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="810" y="1998" width="730" height="6" rx="3" fill="#147B75"/>
+<text x="826" y="2030" font-size="25" fill="#147B75" font-weight="700">sensor · node interaction runtime</text>
+<text x="826" y="2057" font-size="18" fill="#516879" font-weight="600">Policy &amp; replay</text>
+<text x="985" y="2057" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">runtime.go · policy_cache.go</text>
+<text x="826" y="2080" font-size="18" fill="#516879" font-weight="600">Listeners &amp; lifecycle</text>
+<text x="985" y="2080" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">http.go · mcp*.go · ssh_lifecycle.go</text>
+<text x="826" y="2103" font-size="18" fill="#516879" font-weight="600">Tasks &amp; business state</text>
+<text x="985" y="2103" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">job.go · simflow*.go · swarm_business*.go</text>
+<text x="826" y="2126" font-size="18" fill="#516879" font-weight="600">Scene &amp; receipts</text>
+<text x="985" y="2126" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">swarm_scene.go · swarm_read_delivery.go</text>
+<text x="826" y="2149" font-size="18" fill="#516879" font-weight="600">Local health</text>
+<text x="985" y="2149" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">protocol_health.go · traffic.go</text>
+<rect x="60" y="2188" width="730" height="174" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="2188" width="730" height="6" rx="3" fill="#8D6B32"/>
+<text x="76" y="2220" font-size="25" fill="#8D6B32" font-weight="700">store · durable ledger and integrity</text>
+<text x="76" y="2247" font-size="18" fill="#516879" font-weight="600">Admission</text>
+<text x="235" y="2247" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">store.go · ingest.go · evidence_admission.go</text>
+<text x="76" y="2270" font-size="18" fill="#516879" font-weight="600">Case &amp; audit</text>
+<text x="235" y="2270" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">cases.go · audit_query.go · evidence_access.go</text>
+<text x="76" y="2293" font-size="18" fill="#516879" font-weight="600">Regional &amp; enterprise</text>
+<text x="235" y="2293" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">regional_activity_*.go · enterprise_overview.go</text>
+<text x="76" y="2316" font-size="18" fill="#516879" font-weight="600">Replica &amp; retention</text>
+<text x="235" y="2316" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">replica.go · replica_restore.go · retention*.go</text>
+<text x="76" y="2339" font-size="18" fill="#516879" font-weight="600">Policy &amp; scene</text>
+<text x="235" y="2339" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">enterprise_policy.go · scenario_catalog.go · scene.go</text>
+<rect x="810" y="2188" width="730" height="174" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="810" y="2188" width="730" height="6" rx="3" fill="#245B78"/>
+<text x="826" y="2220" font-size="25" fill="#245B78" font-weight="700">app · operations and lifecycle</text>
+<text x="826" y="2247" font-size="18" fill="#516879" font-weight="600">CLI &amp; runtime roles</text>
+<text x="985" y="2247" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">run.go · setup.go · wizard.go</text>
+<text x="826" y="2270" font-size="18" fill="#516879" font-weight="600">Site supervision</text>
+<text x="985" y="2270" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">site_runtime.go · site_autostart*.go · doctor.go</text>
+<text x="826" y="2293" font-size="18" fill="#516879" font-weight="600">Backup &amp; migration</text>
+<text x="985" y="2293" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">control_snapshot.go · control_upgrade.go · site_upgrade.go</text>
+<text x="826" y="2316" font-size="18" fill="#516879" font-weight="600">Fleet &amp; integrations</text>
+<text x="985" y="2316" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">fleet_admin.go · fleet_node.go · siem.go</text>
+<text x="826" y="2339" font-size="18" fill="#516879" font-weight="600">Check &amp; update</text>
+<text x="985" y="2339" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">recovery_verify.go · update_preflight.go · capacity_plan.go</text>
+<text x="60" y="2396" font-size="18" fill="#516879" font-weight="400" text-anchor="start">Entrypoints: cmd/sahara · cmd/sahara-gateway · cmd/sahara-component · cmd/sahara-layout    |    Deployment: deploy/ · Compose</text>
+</g></svg>

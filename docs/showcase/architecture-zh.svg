@@ -1,136 +1,406 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="1080" viewBox="0 0 1120 1080" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
-  <title id="title">撒哈拉站点架构</title>
-  <desc id="desc">访客访问已开放的合成服务，操作员通过私有管理入口管理站点。注册节点拉取控制中心批准的方案与策略，用本地持久队列提交加密证据。中心验证节点、关联会话，使用 SQLite 保存记录，支持调查、签名导出及跨站摘要核验。</desc>
-  <defs>
-    <marker id="arrow-gold" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="14" refX="10" refY="7" orient="auto"><path fill="#B67A1D" d="M0 1L11 7L0 13 2.5 7Z"/></marker>
-    <marker id="arrow-teal" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="14" refX="10" refY="7" orient="auto"><path fill="#087668" d="M0 1L11 7L0 13 2.5 7Z"/></marker>
-    <marker id="arrow-gray" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="14" refX="10" refY="7" orient="auto"><path fill="#476364" d="M0 1L11 7L0 13 2.5 7Z"/></marker>
-  </defs>
-  <rect width="1120" height="1080" fill="#fff"/>
-  <g font-family="Segoe UI, Arial, Microsoft YaHei, Noto Sans CJK SC, Noto Sans SC, sans-serif" fill="#172F33">
-
-    <g id="heading">
-      <circle cx="50" cy="37" r="12" fill="#DDA343"/>
-      <path d="M22 59Q44 38 76 54Q92 62 104 48" fill="none" stroke="#087668" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M38 68Q57 53 76 62Q92 69 107 57" fill="none" stroke="#087668" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M65 44Q83 34 99 40" fill="none" stroke="#B67A1D" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="126" y="58" font-size="32" font-weight="700" text-anchor="start" fill="#172F33">撒哈拉站点架构</text>
-      <path d="M748 48h35" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <text x="795" y="54" font-size="18" font-weight="600" text-anchor="start" fill="#087668">证据</text>
-      <path d="M951 48h-35" fill="none" stroke="#B67A1D" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gold)"/>
-      <text x="963" y="54" font-size="18" font-weight="600" text-anchor="start" fill="#956211">控制</text>
-      <path d="M24 91H1096" fill="none" stroke="#CCDAD8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </g>
-
-    <g id="access">
-      <path transform="translate(65 108) scale(1.000)" d="M22 15a6 6 0 1 1-12 0a6 6 0 1 1 12 0M5 34v-3q0-6 11-6t11 6v3M26 7q8 0 8 7t-7 7M30 25q6 1 6 6v3" fill="none" stroke="#476364" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="120" y="124" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">访客</text>
-      <text x="120" y="151" font-size="18" font-weight="400" text-anchor="start" fill="#486264">仅访问已开放的服务</text>
-      <path transform="translate(708 108) scale(1.000)" d="M6 7h28a2 2 0 0 1 2 2v17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2M15 34h10M20 29v5M11 15l4 3-4 3M20 21h6" fill="none" stroke="#476364" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="763" y="124" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">站点操作员</text>
-      <text x="763" y="151" font-size="18" font-weight="400" text-anchor="start" fill="#486264">私有管理台、命令行和 /api/v1</text>
-      <path d="M24 176H208M265 176H457M663 176H853M910 176H1096" fill="none" stroke="#A4BAB7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 7"/>
-      <text x="560" y="182" font-size="17" font-weight="600" text-anchor="middle" fill="#486264">站点边界</text>
-      <path d="M240 164V194" fill="none" stroke="#476364" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
-      <path d="M880 164V194" fill="none" stroke="#476364" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
-    </g>
-
-    <g id="registered-nodes">
-      <rect x="24" y="202" width="432" height="322" rx="17" fill="#FFFFFF" stroke="#E8D4AF" stroke-width="1.8"/>
-      <path d="M25 264V219q0-16 16-16h398q16 0 16 16v45Z" fill="#FEF6E6" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-      <path transform="translate(43 214) scale(0.925)" d="M10 10H4v10h12V10ZM30 10h6v10H24V10ZM13 27h14v9H13ZM10 20v3h20v-3M20 23v4" fill="none" stroke="#956211" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="97" y="242" font-size="24" font-weight="700" text-anchor="start" fill="#172F33">注册节点</text>
-      <path transform="translate(45 277) scale(0.825)" d="M35 20a15 15 0 1 1-30 0a15 15 0 1 1 30 0M5 20h30M20 5c-9 5-9 25 0 30M20 5c9 5 9 25 0 30M9 10q11 7 22 0M9 30q11-7 22 0" fill="none" stroke="#956211" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="97" y="302" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">HTTP、SSH 与可选的 MCP</text>
-      <text x="97" y="334" font-size="19" font-weight="400" text-anchor="start" fill="#385255">合成业务任务与虚拟终端</text>
-      <text x="97" y="362" font-size="19" font-weight="400" text-anchor="start" fill="#385255">Redis、MySQL、FTP、SMTP 登录信号</text>
-      <path d="M61 321V392" fill="none" stroke="#476364" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
-      <path d="M97 385H433" fill="none" stroke="#E8D4AF" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-      <path transform="translate(45 401) scale(0.825)" d="M5 7h22M5 13h17M5 19h15M4 25h10l3 5h6l3-5h10v9H4ZM30 6v14m-5-5 5 5 5-5" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="97" y="426" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">本地持久队列</text>
-      <text x="97" y="458" font-size="19" font-weight="400" text-anchor="start" fill="#385255">脱敏后用节点密钥加密，保存到磁盘</text>
-      <text x="97" y="486" font-size="19" font-weight="400" text-anchor="start" fill="#385255">重试时沿用原事件 ID</text>
-    </g>
-
-    <g id="private-control-hub">
-      <rect x="664" y="202" width="432" height="478" rx="17" fill="#FFFFFF" stroke="#C7E5DE" stroke-width="1.8"/>
-      <path d="M665 264V219q0-16 16-16h398q16 0 16 16v45Z" fill="#EDF8F5" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-      <path transform="translate(683 214) scale(0.925)" d="M6 5h28a2 2 0 0 1 2 2v10H4V7a2 2 0 0 1 2-2ZM4 23h32v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2ZM10 11h2M10 29h2M21 11h9M21 29h9" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="737" y="242" font-size="24" font-weight="700" text-anchor="start" fill="#172F33">私有控制中心</text>
-      <path transform="translate(685 277) scale(0.825)" d="M5 9h7m8 0h15M5 20h17m8 0h5M5 31h6m8 0h16M12 9a4 4 0 1 0 8 0a4 4 0 1 0-8 0M22 20a4 4 0 1 0 8 0a4 4 0 1 0-8 0M11 31a4 4 0 1 0 8 0a4 4 0 1 0-8 0" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="737" y="302" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">编排与策略</text>
-      <text x="737" y="334" font-size="19" font-weight="400" text-anchor="start" fill="#385255">按角色授权，记录审批和审计日志</text>
-      <text x="737" y="362" font-size="19" font-weight="400" text-anchor="start" fill="#385255">注册节点，编排场景发布方案</text>
-      <path d="M737 385H1072" fill="none" stroke="#C7E5DE" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-      <path transform="translate(685 401) scale(0.825)" d="M20 4C16 8 10 9 6 9v10q0 11 14 17 14-6 14-17V9c-4 0-10-1-14-5ZM13 20l5 5 10-11" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="737" y="426" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">节点接口  ·  /internal/v1</text>
-      <text x="737" y="458" font-size="19" font-weight="400" text-anchor="start" fill="#385255">核验节点身份，按事件 ID 去重</text>
-      <text x="737" y="486" font-size="19" font-weight="400" text-anchor="start" fill="#385255">关联会话、交接记录与任务回执</text>
-      <path d="M701 450V542" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <path d="M737 526H1072" fill="none" stroke="#C7E5DE" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-      <path transform="translate(685 551) scale(0.825)" d="M5 10a15 6 0 1 1 30 0a15 6 0 1 1-30 0M5 10v20a15 6 0 0 0 30 0V10M5 20a15 6 0 0 0 30 0" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="737" y="576" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">SQLite 证据库</text>
-      <text x="737" y="608" font-size="19" font-weight="400" text-anchor="start" fill="#385255">单写入者，使用 WAL 日志</text>
-      <text x="737" y="636" font-size="19" font-weight="400" text-anchor="start" fill="#385255">可选同步恢复副本</text>
-    </g>
-
-    <g id="transport">
-      <text x="560" y="298" font-size="18" font-weight="700" text-anchor="middle" fill="#956211">已批准的方案</text>
-      <path d="M656 316H464" fill="none" stroke="#B67A1D" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gold)"/>
-      <text x="560" y="345" font-size="17" font-weight="400" text-anchor="middle" fill="#486264">节点在心跳时拉取</text>
-      <text x="560" y="427" font-size="18" font-weight="700" text-anchor="middle" fill="#087668">事件与回执</text>
-      <path d="M464 445H656" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <text x="560" y="474" font-size="17" font-weight="400" text-anchor="middle" fill="#486264">使用独立节点凭据</text>
-      <text x="560" y="558" font-size="18" font-weight="700" text-anchor="middle" fill="#172F33">单机 Compose</text>
-      <text x="560" y="583" font-size="17" font-weight="400" text-anchor="middle" fill="#486264">内部网桥</text>
-      <path d="M499 603H621" fill="none" stroke="#CCDAD8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="560" y="631" font-size="18" font-weight="700" text-anchor="middle" fill="#172F33">分布式部署</text>
-      <text x="560" y="656" font-size="17" font-weight="400" text-anchor="middle" fill="#486264">HTTPS 接入</text>
-    </g>
-
-    <g id="local-fixtures">
-      <rect x="24" y="550" width="432" height="130" rx="15" fill="#F6F8F8" stroke="#CCDAD8" stroke-width="1.4"/>
-      <path transform="translate(45 561) scale(0.825)" d="M13 5h14M16 5v11L6 31q-2 4 3 4h22q5 0 3-4L24 16V5M12 23q5-3 9 0t8 0" fill="none" stroke="#486264" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="97" y="586" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">本机回环测试服务</text>
-      <text x="97" y="618" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">DNS、PostgreSQL、Modbus、MQTT</text>
-      <text x="97" y="646" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">仅供本机协议测试</text>
-    </g>
-
-    <g id="review-paths">
-      <path d="M880 681V720H196" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M880 720H924" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M196 720V750" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <path d="M560 720V750" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <path d="M924 720V750" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <circle cx="560" cy="720" r="4" fill="#087668"/>
-      <rect x="24" y="755" width="344" height="132" rx="13" fill="#F4FAF8" stroke="#C7E5DE" stroke-width="1.5"/>
-      <path transform="translate(42 773) scale(0.825)" d="M19 6H7a2 2 0 0 0-2 2v24a2 2 0 0 0 2 2h11M19 6l8 8v2M19 6v8h8M10 20h6M10 26h5M31 26a6 6 0 1 1-12 0a6 6 0 1 1 12 0M30 31l6 6" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="88" y="797" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">调查复核</text>
-      <text x="46" y="834" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">回放任务时间线</text>
-      <text x="46" y="861" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">核查交接和证据缺口</text>
-      <rect x="388" y="755" width="344" height="132" rx="13" fill="#F4FAF8" stroke="#C7E5DE" stroke-width="1.5"/>
-      <path transform="translate(406 773) scale(0.825)" d="M19 5H7v30h25V22M20 20 35 5M24 5h11v11M13 27h12" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="452" y="797" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">证据导出</text>
-      <text x="410" y="834" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">导出签名案件，离线核验</text>
-      <text x="410" y="861" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">向 SIEM 导出脱敏 ECS 事件</text>
-      <rect x="752" y="755" width="344" height="132" rx="13" fill="#F4FAF8" stroke="#C7E5DE" stroke-width="1.5"/>
-      <path transform="translate(770 773) scale(0.825)" d="M14 7h12v9H14ZM4 26h12v9H4ZM24 26h12v9H24ZM20 16v5M10 26v-5h20v5" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="816" y="797" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">跨站复核</text>
-      <text x="774" y="834" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">核验各站点的签名摘要</text>
-      <text x="774" y="861" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">按站点策略限制访问范围</text>
-    </g>
-
-    <g id="optional-components">
-      <path d="M24 913H1096" fill="none" stroke="#CCDAD8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <path transform="translate(29 930) scale(0.725)" d="M8 17h24v18H8ZM13 17V11a7 7 0 0 1 14 0v6M20 24v5" fill="none" stroke="#486264" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="73" y="952" font-size="18.5" font-weight="700" text-anchor="start" fill="#172F33">内部 Agent 网关</text>
-      <text x="281" y="952" font-size="18" font-weight="400" text-anchor="start" fill="#385255">默认仅监听回环地址，使用独立的待发队列和死信表。</text>
-      <path transform="translate(29 975) scale(0.725)" d="M5 9h7m8 0h15M5 20h17m8 0h5M5 31h6m8 0h16M12 9a4 4 0 1 0 8 0a4 4 0 1 0-8 0M22 20a4 4 0 1 0 8 0a4 4 0 1 0-8 0M11 31a4 4 0 1 0 8 0a4 4 0 1 0-8 0" fill="none" stroke="#486264" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="73" y="997" font-size="18.5" font-weight="700" text-anchor="start" fill="#172F33">可选模型研判</text>
-      <text x="281" y="997" font-size="18" font-weight="400" text-anchor="start" fill="#385255">模型仅用选定字段为复核任务排序。没有模型时，仍可用本地规则研判。</text>
-      <path transform="translate(29 1020) scale(0.725)" d="M5 10a15 6 0 1 1 30 0a15 6 0 1 1-30 0M5 10v20a15 6 0 0 0 30 0V10M5 20a15 6 0 0 0 30 0" fill="none" stroke="#486264" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="73" y="1042" font-size="18.5" font-weight="700" text-anchor="start" fill="#172F33">AI 诱饵与试验</text>
-      <text x="281" y="1042" font-size="18" font-weight="400" text-anchor="start" fill="#385255">AI 诱饵日志与受控智能体试验账本分别存储，不与站点证据库共用数据库。</text>
-    </g>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="2420" viewBox="0 0 1600 2420" role="img" aria-labelledby="title desc" xml:lang="zh"><title id="title">Sahara 系统架构</title><desc id="desc">部署边界、运行链路与源码模块分解。</desc><defs>
+<marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#147B75"/></marker>
+<marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#245B78"/></marker>
+<marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#A46F26"/></marker>
+<marker id="arrow-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#516879"/></marker>
+<marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6C608D"/></marker>
+</defs><rect width="1600" height="2420" fill="#FFFFFF"/><g font-family="Segoe UI, Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" fill="#1B3042">
+<text x="60" y="57" font-size="43" fill="#1B3042" font-weight="750" text-anchor="start">Sahara | 系统架构</text>
+<text x="62" y="94" font-size="22" fill="#516879" font-weight="400" text-anchor="start">部署与数据流 · Go 源码包映射 · 3.1.0 / schema 23</text>
+<path d="M60 114 H1540" stroke="#BCCBD3" stroke-width="2"/>
+<text x="60" y="150" font-size="27" fill="#1B3042" font-weight="700" text-anchor="start">01  部署与主数据流</text>
+<rect x="60" y="172" width="450" height="98" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="172" width="6" height="98" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="79" y="204" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">合成服务访问者</text>
+<text x="79" y="233" font-size="20" fill="#516879" font-weight="400" text-anchor="start">HTTP · 虚拟 SSH · 可选 MCP</text>
+<rect x="570" y="172" width="450" height="98" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="570" y="172" width="6" height="98" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="589" y="204" font-size="25" fill="#245B78" font-weight="650" text-anchor="start">获授权的运营人员</text>
+<text x="589" y="233" font-size="20" fill="#516879" font-weight="400" text-anchor="start">Web 控制台 / CLI / 管理接口</text>
+<rect x="1080" y="172" width="460" height="98" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1080" y="172" width="6" height="98" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="1099" y="204" font-size="25" fill="#6C608D" font-weight="650" text-anchor="start">集成与复核方</text>
+<text x="1099" y="233" font-size="20" fill="#516879" font-weight="400" text-anchor="start">SIEM · 通知 · 离线核验</text>
+<rect x="60" y="312" width="650" height="445" rx="14" fill="#F6F9FA" stroke="#147B75" stroke-width="1.8"/>
+<text x="83" y="350" font-size="29" fill="#147B75" font-weight="700" text-anchor="start">注册节点</text>
+<text x="83" y="377" font-size="19" fill="#516879" font-weight="400" text-anchor="start">独立身份、配置与本地持久化</text>
+<rect x="870" y="312" width="670" height="445" rx="14" fill="#F6F9FA" stroke="#245B78" stroke-width="1.8"/>
+<text x="893" y="350" font-size="29" fill="#245B78" font-weight="700" text-anchor="start">控制中心 · 站点权威</text>
+<text x="893" y="377" font-size="19" fill="#516879" font-weight="400" text-anchor="start">内部摄入鉴权与私有管理面</text>
+<rect x="85" y="397" width="600" height="92" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="85" y="397" width="6" height="92" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="104" y="429" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">协议监听与虚拟执行</text>
+<text x="104" y="458" font-size="20" fill="#516879" font-weight="400" text-anchor="start">sensor / terminal / lureproto / localproto</text>
+<rect x="85" y="504" width="285" height="100" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="85" y="504" width="6" height="100" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="104" y="536" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">合成仿真</text>
+<text x="104" y="565" font-size="20" fill="#516879" font-weight="400" text-anchor="start">scenario / persona</text>
+<text x="104" y="592" font-size="20" fill="#516879" font-weight="400" text-anchor="start">bizsim / job / simflow</text>
+<rect x="390" y="504" width="295" height="100" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="390" y="504" width="6" height="100" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="409" y="536" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">采集与封装</text>
+<text x="409" y="565" font-size="20" fill="#516879" font-weight="400" text-anchor="start">evidence / privacy</text>
+<text x="409" y="592" font-size="20" fill="#516879" font-weight="400" text-anchor="start">fernet / agentmark</text>
+<rect x="85" y="619" width="285" height="107" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="85" y="619" width="6" height="107" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="104" y="651" font-size="25" fill="#245B78" font-weight="650" text-anchor="start">策略缓存</text>
+<text x="104" y="680" font-size="20" fill="#516879" font-weight="400" text-anchor="start">本地校验策略</text>
+<text x="104" y="707" font-size="20" fill="#516879" font-weight="400" text-anchor="start">应用回执及健康状态</text>
+<rect x="390" y="619" width="295" height="107" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="390" y="619" width="6" height="107" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="409" y="651" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">持久待发队列</text>
+<text x="409" y="680" font-size="20" fill="#516879" font-weight="400" text-anchor="start">delivery / controlclient</text>
+<text x="409" y="707" font-size="20" fill="#516879" font-weight="400" text-anchor="start">SQLite · 独立队列通道</text>
+<rect x="895" y="397" width="620" height="92" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="895" y="397" width="6" height="92" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="914" y="429" font-size="25" fill="#245B78" font-weight="650" text-anchor="start">身份校验、策略与事件接纳</text>
+<text x="914" y="458" font-size="20" fill="#516879" font-weight="400" text-anchor="start">control / api / nodes / operator / swarm</text>
+<rect x="895" y="504" width="300" height="100" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="895" y="504" width="6" height="100" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="914" y="536" font-size="25" fill="#245B78" font-weight="650" text-anchor="start">状态与关联</text>
+<text x="914" y="565" font-size="20" fill="#516879" font-weight="400" text-anchor="start">engine / model / workflow</text>
+<text x="914" y="592" font-size="20" fill="#516879" font-weight="400" text-anchor="start">enterprise / regional</text>
+<rect x="1215" y="504" width="300" height="100" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1215" y="504" width="6" height="100" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="1234" y="536" font-size="25" fill="#245B78" font-weight="650" text-anchor="start">调查工作台</text>
+<text x="1234" y="565" font-size="20" fill="#516879" font-weight="400" text-anchor="start">investigation / casework</text>
+<text x="1234" y="592" font-size="20" fill="#516879" font-weight="400" text-anchor="start">analytics / quarantine</text>
+<rect x="895" y="619" width="300" height="107" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="895" y="619" width="6" height="107" rx="2" fill="#A46F26" stroke="#A46F26" stroke-width="0"/>
+<text x="914" y="651" font-size="25" fill="#A46F26" font-weight="650" text-anchor="start">站点账本 · SQLite</text>
+<text x="914" y="680" font-size="20" fill="#516879" font-weight="400" text-anchor="start">store / sqliteutil</text>
+<text x="914" y="707" font-size="20" fill="#516879" font-weight="400" text-anchor="start">事件 · 审计 · 分配</text>
+<rect x="1215" y="619" width="300" height="107" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1215" y="619" width="6" height="107" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="1234" y="651" font-size="25" fill="#6C608D" font-weight="650" text-anchor="start">读取与投递</text>
+<text x="1234" y="680" font-size="20" fill="#516879" font-weight="400" text-anchor="start">notify / siemexport</text>
+<text x="1234" y="707" font-size="20" fill="#516879" font-weight="400" text-anchor="start">federation / opsreport</text>
+<path d="M285 270 V294 H385 V312" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<path d="M795 270 V287 H1205 V312" fill="none" stroke="#245B78" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-blue)"/>
+<path d="M1310 270 V293 H1435 V312" marker-start="url(#arrow-purple)" fill="none" stroke="#6C608D" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-purple)"/>
+<path d="M385 489 V497 H227 V504" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<path d="M385 489 V497 H537 V504" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<path d="M537 604 V619" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<path d="M1205 489 V497 H1045 V504" fill="none" stroke="#245B78" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-blue)"/>
+<path d="M1205 489 V497 H1365 V504" fill="none" stroke="#245B78" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-blue)"/>
+<path d="M1045 604 V619" fill="none" stroke="#245B78" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-blue)"/>
+<path d="M1365 604 V619" fill="none" stroke="#6C608D" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-purple)"/>
+<path d="M895 440 H685" fill="none" stroke="#245B78" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="10 8" marker-end="url(#arrow-blue)"/>
+<text x="790" y="435" font-size="17" fill="#245B78" font-weight="600" text-anchor="middle">策略</text>
+<path d="M685 675 H846 V470 H895" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<text x="798" y="649" font-size="18" fill="#147B75" font-weight="600" text-anchor="middle">事件</text>
+<text x="60" y="800" font-size="27" fill="#1B3042" font-weight="700" text-anchor="start">02  可选与独立边界</text>
+<rect x="60" y="824" width="355" height="118" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="824" width="6" height="118" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="79" y="856" font-size="25" fill="#6C608D" font-weight="650" text-anchor="start">受管 AI</text>
+<text x="79" y="885" font-size="20" fill="#516879" font-weight="400" text-anchor="start">llm / aisynthetic</text>
+<text x="79" y="912" font-size="20" fill="#516879" font-weight="400" text-anchor="start">受限合成响应</text>
+<rect x="435" y="824" width="355" height="118" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="435" y="824" width="6" height="118" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="454" y="856" font-size="25" fill="#6C608D" font-weight="650" text-anchor="start">独立 AI 接口</text>
+<text x="454" y="885" font-size="20" fill="#516879" font-weight="400" text-anchor="start">aidecoy / publicai</text>
+<text x="454" y="912" font-size="20" fill="#516879" font-weight="400" text-anchor="start">decoyjournal · 独立日志</text>
+<rect x="810" y="824" width="355" height="118" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="810" y="824" width="6" height="118" rx="2" fill="#6C608D" stroke="#6C608D" stroke-width="0"/>
+<text x="829" y="856" font-size="25" fill="#6C608D" font-weight="650" text-anchor="start">试验控制器</text>
+<text x="829" y="885" font-size="20" fill="#516879" font-weight="400" text-anchor="start">trial / trialreport</text>
+<text x="829" y="912" font-size="20" fill="#516879" font-weight="400" text-anchor="start">独立试验账本</text>
+<rect x="1185" y="824" width="355" height="118" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1185" y="824" width="6" height="118" rx="2" fill="#A46F26" stroke="#A46F26" stroke-width="0"/>
+<text x="1204" y="856" font-size="25" fill="#A46F26" font-weight="650" text-anchor="start">站点恢复／业务账本</text>
+<text x="1204" y="885" font-size="20" fill="#516879" font-weight="400" text-anchor="start">backup / restore / simflow</text>
+<text x="1204" y="912" font-size="20" fill="#516879" font-weight="400" text-anchor="start">副本 · 独立业务账本</text>
+<text x="60" y="983" font-size="27" fill="#1B3042" font-weight="700" text-anchor="start">03  源码分解 · internal 包与支撑入口</text>
+<text x="60" y="1017" font-size="20" fill="#516879" font-weight="400" text-anchor="start">包名与仓库保持一致，分组对应代码职责。</text>
+<rect x="60" y="1042" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="1042" width="480" height="6" rx="3" fill="#245B78"/>
+<text x="75" y="1076" font-size="24" fill="#245B78" font-weight="700" text-anchor="start">入口与生命周期</text>
+<text x="75" y="1101" font-size="17" fill="#516879" font-weight="400" text-anchor="start">命令分派、进程监管、配置</text>
+<rect x="75" y="1112" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1127" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">app</text>
+<rect x="301" y="1112" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1127" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">config</text>
+<rect x="75" y="1133" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1148" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">httpserver</text>
+<rect x="301" y="1133" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1148" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">siteprocess</text>
+<rect x="75" y="1154" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1169" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">privatefile</text>
+<rect x="301" y="1154" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1169" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">updates</text>
+<rect x="560" y="1042" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="560" y="1042" width="480" height="6" rx="3" fill="#245B78"/>
+<text x="575" y="1076" font-size="24" fill="#245B78" font-weight="700" text-anchor="start">身份与管理</text>
+<text x="575" y="1101" font-size="17" fill="#516879" font-weight="400" text-anchor="start">运营人员、服务账号及节点访问边界</text>
+<rect x="575" y="1112" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1127" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">access</text>
+<rect x="801" y="1112" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1127" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">api</text>
+<rect x="575" y="1133" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1148" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">operator</text>
+<rect x="801" y="1133" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1148" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">staffsso</text>
+<rect x="575" y="1154" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1169" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">serviceaccount</text>
+<rect x="801" y="1154" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1169" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">directoryreview</text>
+<rect x="575" y="1175" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1190" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">gateway</text>
+<rect x="801" y="1175" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1190" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">gatewayext</text>
+<rect x="1060" y="1042" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1060" y="1042" width="480" height="6" rx="3" fill="#147B75"/>
+<text x="1075" y="1076" font-size="24" fill="#147B75" font-weight="700" text-anchor="start">探针传输层</text>
+<text x="1075" y="1101" font-size="17" fill="#516879" font-weight="400" text-anchor="start">协议处理、投递及遥测</text>
+<rect x="1075" y="1112" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1127" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">sensor</text>
+<rect x="1301" y="1112" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1127" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">terminal</text>
+<rect x="1075" y="1133" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1148" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">lureproto</text>
+<rect x="1301" y="1133" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1148" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">localproto</text>
+<rect x="1075" y="1154" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1169" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">controlclient</text>
+<rect x="1301" y="1154" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1169" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">delivery</text>
+<rect x="1075" y="1175" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1190" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">traffic</text>
+<rect x="60" y="1222" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="1222" width="480" height="6" rx="3" fill="#147B75"/>
+<text x="75" y="1256" font-size="24" fill="#147B75" font-weight="700" text-anchor="start">场景与任务流</text>
+<text x="75" y="1281" font-size="17" fill="#516879" font-weight="400" text-anchor="start">合成响应、任务及业务状态</text>
+<rect x="75" y="1292" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1307" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">scenario</text>
+<rect x="301" y="1292" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1307" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">persona</text>
+<rect x="75" y="1313" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1328" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">narrative</text>
+<rect x="301" y="1313" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1328" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">bizsim</text>
+<rect x="75" y="1334" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1349" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">simflow</text>
+<rect x="301" y="1334" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1349" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">job</text>
+<rect x="75" y="1355" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1370" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">workflow</text>
+<rect x="301" y="1355" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1370" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">atomicview</text>
+<rect x="560" y="1222" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="560" y="1222" width="480" height="6" rx="3" fill="#147B75"/>
+<text x="575" y="1256" font-size="24" fill="#147B75" font-weight="700" text-anchor="start">业务世界仿真</text>
+<text x="575" y="1281" font-size="17" fill="#516879" font-weight="400" text-anchor="start">资源目录、领域运行时及建议</text>
+<rect x="575" y="1292" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1307" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">world</text>
+<rect x="801" y="1292" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1307" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">worldruntime</text>
+<rect x="1060" y="1222" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1060" y="1222" width="480" height="6" rx="3" fill="#245B78"/>
+<text x="1075" y="1256" font-size="24" fill="#245B78" font-weight="700" text-anchor="start">控制与编排</text>
+<text x="1075" y="1281" font-size="17" fill="#516879" font-weight="400" text-anchor="start">策略、状态迁移、资源目录及发布</text>
+<rect x="1075" y="1292" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1307" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">control</text>
+<rect x="1301" y="1292" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1307" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">engine</text>
+<rect x="1075" y="1313" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1328" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">model</text>
+<rect x="1301" y="1313" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1328" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">nodes</text>
+<rect x="1075" y="1334" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1349" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">fleet</text>
+<rect x="1301" y="1334" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1349" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">swarm</text>
+<rect x="60" y="1402" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="1402" width="480" height="6" rx="3" fill="#147B75"/>
+<text x="75" y="1436" font-size="24" fill="#147B75" font-weight="700" text-anchor="start">证据基础组件</text>
+<text x="75" y="1461" font-size="17" fill="#516879" font-weight="400" text-anchor="start">采集、规范化、隐私及标签</text>
+<rect x="75" y="1472" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1487" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">privacy</text>
+<rect x="301" y="1472" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1487" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">evidence</text>
+<rect x="75" y="1493" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1508" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">fernet</text>
+<rect x="301" y="1493" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1508" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">canonical</text>
+<rect x="75" y="1514" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1529" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">agentmark</text>
+<rect x="301" y="1514" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1529" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">agentstate</text>
+<rect x="75" y="1535" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1550" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">risk</text>
+<rect x="301" y="1535" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1550" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">sourcecontext</text>
+<rect x="560" y="1402" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="560" y="1402" width="480" height="6" rx="3" fill="#245B78"/>
+<text x="575" y="1436" font-size="24" fill="#245B78" font-weight="700" text-anchor="start">调查与复核</text>
+<text x="575" y="1461" font-size="17" fill="#516879" font-weight="400" text-anchor="start">案件、历史、分析、隔离及报告</text>
+<rect x="575" y="1472" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1487" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">investigation</text>
+<rect x="801" y="1472" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1487" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">casework</text>
+<rect x="575" y="1493" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1508" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">analytics</text>
+<rect x="801" y="1493" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1508" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">quarantine</text>
+<rect x="575" y="1514" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1529" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">opsreport</text>
+<rect x="801" y="1514" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1529" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">factbench</text>
+<rect x="1060" y="1402" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1060" y="1402" width="480" height="6" rx="3" fill="#245B78"/>
+<text x="1075" y="1436" font-size="24" fill="#245B78" font-weight="700" text-anchor="start">企业与区域</text>
+<text x="1075" y="1461" font-size="17" fill="#516879" font-weight="400" text-anchor="start">企业视图、区域账本与联合复核</text>
+<rect x="1075" y="1472" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1487" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">enterprise</text>
+<rect x="1301" y="1472" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1487" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">regional</text>
+<rect x="1075" y="1493" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1508" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">federation</text>
+<rect x="60" y="1582" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="1582" width="480" height="6" rx="3" fill="#6C608D"/>
+<text x="75" y="1616" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">受管 AI 服务</text>
+<text x="75" y="1641" font-size="17" fill="#516879" font-weight="400" text-anchor="start">受限模型、合成接口及日志</text>
+<rect x="75" y="1652" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1667" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">llm</text>
+<rect x="301" y="1652" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1667" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">aisynthetic</text>
+<rect x="75" y="1673" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1688" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">aidecoy</text>
+<rect x="301" y="1673" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1688" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">decoyjournal</text>
+<rect x="75" y="1694" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1709" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">publicai</text>
+<rect x="301" y="1694" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1709" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">agentgateway</text>
+<rect x="560" y="1582" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="560" y="1582" width="480" height="6" rx="3" fill="#6C608D"/>
+<text x="575" y="1616" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">集成与投递</text>
+<text x="575" y="1641" font-size="17" fill="#516879" font-weight="400" text-anchor="start">SIEM 契约、事件流及通知</text>
+<rect x="575" y="1652" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1667" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">siem</text>
+<rect x="801" y="1652" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1667" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">siemexport</text>
+<rect x="575" y="1673" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1688" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">siemimport</text>
+<rect x="801" y="1673" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1688" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">notify</text>
+<rect x="1060" y="1582" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1060" y="1582" width="480" height="6" rx="3" fill="#8D6B32"/>
+<text x="1075" y="1616" font-size="24" fill="#8D6B32" font-weight="700" text-anchor="start">存储与恢复</text>
+<text x="1075" y="1641" font-size="17" fill="#516879" font-weight="400" text-anchor="start">站点数据库、快照、归档及核验</text>
+<rect x="1075" y="1652" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1667" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">store</text>
+<rect x="1301" y="1652" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1667" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">sqliteutil</text>
+<rect x="1075" y="1673" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1688" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">storage</text>
+<rect x="1301" y="1673" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1688" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">backup</text>
+<rect x="1075" y="1694" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1709" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">restore</text>
+<rect x="1301" y="1694" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1709" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">archive</text>
+<rect x="60" y="1762" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="1762" width="480" height="6" rx="3" fill="#6C608D"/>
+<text x="75" y="1796" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">受控边界试验</text>
+<text x="75" y="1821" font-size="17" fill="#516879" font-weight="400" text-anchor="start">独立控制器及公共协议／客户端</text>
+<rect x="75" y="1832" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1847" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">trial</text>
+<rect x="301" y="1832" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1847" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">trialreport</text>
+<rect x="75" y="1853" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1868" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">pkg/trialclient</text>
+<rect x="301" y="1853" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="309" y="1868" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">pkg/trialprotocol</text>
+<rect x="75" y="1874" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="83" y="1889" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">pkg/trialverify</text>
+<rect x="560" y="1762" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="560" y="1762" width="480" height="6" rx="3" fill="#6C608D"/>
+<text x="575" y="1796" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">研究与评测</text>
+<text x="575" y="1821" font-size="17" fill="#516879" font-weight="400" text-anchor="start">合成对照、研究及评估</text>
+<rect x="575" y="1832" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1847" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">defenselab</text>
+<rect x="801" y="1832" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1847" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">defensereview</text>
+<rect x="575" y="1853" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1868" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">study</text>
+<rect x="801" y="1853" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1868" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">evalcorpus</text>
+<rect x="575" y="1874" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1889" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">evalscore</text>
+<rect x="801" y="1874" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1889" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">insider</text>
+<rect x="575" y="1895" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="583" y="1910" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">pilot</text>
+<rect x="801" y="1895" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="809" y="1910" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">testutil</text>
+<rect x="1060" y="1762" width="480" height="164" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1060" y="1762" width="480" height="6" rx="3" fill="#6C608D"/>
+<text x="1075" y="1796" font-size="24" fill="#6C608D" font-weight="700" text-anchor="start">独立虚拟机及兼容路径</text>
+<text x="1075" y="1821" font-size="17" fill="#516879" font-weight="400" text-anchor="start">实验性客体及 Python 兼容路径</text>
+<rect x="1075" y="1832" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1847" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">hivm</text>
+<rect x="1301" y="1832" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1847" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">cmd/sahara-hivm</text>
+<rect x="1075" y="1853" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1868" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">cmd/sahara-guest</text>
+<rect x="1301" y="1853" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1309" y="1868" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">src/sahara</text>
+<rect x="1075" y="1874" width="217" height="19" rx="3" fill="#F6F9FA" stroke="none" stroke-width="0"/>
+<text x="1083" y="1889" font-size="16" fill="#1B3042" font-weight="500" text-anchor="start" font-family="Consolas, Menlo, monospace">eval/</text>
+<path d="M685 461 H895" fill="none" stroke="#245B78" stroke-width="3" stroke-dasharray="10 8" marker-end="url(#arrow-blue)"/><text x="790" y="488" font-size="16" fill="#245B78" text-anchor="middle">回执／健康</text>
+<text x="60" y="1973" font-size="27" fill="#1B3042" font-weight="700">04  关键包内部子模块 · 源码索引</text>
+<rect x="60" y="1998" width="730" height="174" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="1998" width="730" height="6" rx="3" fill="#245B78"/>
+<text x="76" y="2030" font-size="25" fill="#245B78" font-weight="700">control · 中心运营与接纳</text>
+<text x="76" y="2057" font-size="18" fill="#516879" font-weight="600">入口与鉴权</text>
+<text x="235" y="2057" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">server.go · operator_auth.go · management.go</text>
+<text x="76" y="2080" font-size="18" fill="#516879" font-weight="600">事件与遥测</text>
+<text x="235" y="2080" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">ingest.go · telemetry.go · health.go</text>
+<text x="76" y="2103" font-size="18" fill="#516879" font-weight="600">调查与回放</text>
+<text x="235" y="2103" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">workflow_timeline.go · workflow_replay.go · cases.go</text>
+<text x="76" y="2126" font-size="18" fill="#516879" font-weight="600">企业与情报</text>
+<text x="235" y="2126" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">enterprise_*.go · intelligence.go · regional_review.go</text>
+<text x="76" y="2149" font-size="18" fill="#516879" font-weight="600">编排与界面</text>
+<text x="235" y="2149" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">swarm*.go · scene*.go · control/web/</text>
+<rect x="810" y="1998" width="730" height="174" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="810" y="1998" width="730" height="6" rx="3" fill="#147B75"/>
+<text x="826" y="2030" font-size="25" fill="#147B75" font-weight="700">sensor · 节点交互运行时</text>
+<text x="826" y="2057" font-size="18" fill="#516879" font-weight="600">策略与补传</text>
+<text x="985" y="2057" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">runtime.go · policy_cache.go</text>
+<text x="826" y="2080" font-size="18" fill="#516879" font-weight="600">协议与生命周期</text>
+<text x="985" y="2080" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">http.go · mcp*.go · ssh_lifecycle.go</text>
+<text x="826" y="2103" font-size="18" fill="#516879" font-weight="600">任务及业务</text>
+<text x="985" y="2103" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">job.go · simflow*.go · swarm_business*.go</text>
+<text x="826" y="2126" font-size="18" fill="#516879" font-weight="600">场景及回执</text>
+<text x="985" y="2126" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">swarm_scene.go · swarm_read_delivery.go</text>
+<text x="826" y="2149" font-size="18" fill="#516879" font-weight="600">本地健康</text>
+<text x="985" y="2149" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">protocol_health.go · traffic.go</text>
+<rect x="60" y="2188" width="730" height="174" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="60" y="2188" width="730" height="6" rx="3" fill="#8D6B32"/>
+<text x="76" y="2220" font-size="25" fill="#8D6B32" font-weight="700">store · 持久化及完整性</text>
+<text x="76" y="2247" font-size="18" fill="#516879" font-weight="600">数据接纳</text>
+<text x="235" y="2247" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">store.go · ingest.go · evidence_admission.go</text>
+<text x="76" y="2270" font-size="18" fill="#516879" font-weight="600">案件与审计</text>
+<text x="235" y="2270" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">cases.go · audit_query.go · evidence_access.go</text>
+<text x="76" y="2293" font-size="18" fill="#516879" font-weight="600">区域及企业</text>
+<text x="235" y="2293" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">regional_activity_*.go · enterprise_overview.go</text>
+<text x="76" y="2316" font-size="18" fill="#516879" font-weight="600">副本及留存</text>
+<text x="235" y="2316" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">replica.go · replica_restore.go · retention*.go</text>
+<text x="76" y="2339" font-size="18" fill="#516879" font-weight="600">策略及场景</text>
+<text x="235" y="2339" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">enterprise_policy.go · scenario_catalog.go · scene.go</text>
+<rect x="810" y="2188" width="730" height="174" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="810" y="2188" width="730" height="6" rx="3" fill="#245B78"/>
+<text x="826" y="2220" font-size="25" fill="#245B78" font-weight="700">app · 运维与生命周期</text>
+<text x="826" y="2247" font-size="18" fill="#516879" font-weight="600">命令与角色</text>
+<text x="985" y="2247" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">run.go · setup.go · wizard.go</text>
+<text x="826" y="2270" font-size="18" fill="#516879" font-weight="600">站点监管</text>
+<text x="985" y="2270" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">site_runtime.go · site_autostart*.go · doctor.go</text>
+<text x="826" y="2293" font-size="18" fill="#516879" font-weight="600">备份迁移</text>
+<text x="985" y="2293" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">control_snapshot.go · control_upgrade.go · site_upgrade.go</text>
+<text x="826" y="2316" font-size="18" fill="#516879" font-weight="600">节点与集成</text>
+<text x="985" y="2316" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">fleet_admin.go · fleet_node.go · siem.go</text>
+<text x="826" y="2339" font-size="18" fill="#516879" font-weight="600">检查与更新</text>
+<text x="985" y="2339" font-family="Consolas, Menlo, monospace" font-size="17" fill="#1B3042">recovery_verify.go · update_preflight.go · capacity_plan.go</text>
+<text x="60" y="2396" font-size="18" fill="#516879" font-weight="400" text-anchor="start">入口：cmd/sahara · cmd/sahara-gateway · cmd/sahara-component · cmd/sahara-layout    |    部署：deploy/ · Compose</text>
+</g></svg>

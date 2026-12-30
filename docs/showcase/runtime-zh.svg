@@ -1,128 +1,183 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="1080" viewBox="0 0 1120 1080" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
-  <title id="title">撒哈拉运行状态与恢复</title>
-  <desc id="desc">节点同步策略后补传积压。观测先写入本地队列，中心校验、去重并提交，节点收到有效回复才移除记录。写入失败、通信中断和副本异常分别处理。主库丢失时停写，在新目录恢复，核验后重新接入。</desc>
-  <defs>
-    <marker id="arrow-gold" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="14" refX="10" refY="7" orient="auto"><path fill="#B67A1D" d="M0 1L11 7L0 13 2.5 7Z"/></marker>
-    <marker id="arrow-teal" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="14" refX="10" refY="7" orient="auto"><path fill="#087668" d="M0 1L11 7L0 13 2.5 7Z"/></marker>
-    <marker id="arrow-gray" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="14" refX="10" refY="7" orient="auto"><path fill="#476364" d="M0 1L11 7L0 13 2.5 7Z"/></marker>
-  </defs>
-  <rect width="1120" height="1080" fill="#fff"/>
-  <g font-family="Segoe UI, Arial, Microsoft YaHei, Noto Sans CJK SC, Noto Sans SC, sans-serif" fill="#172F33">
-
-    <g id="heading">
-      <circle cx="50" cy="37" r="12" fill="#DDA343"/>
-      <path d="M22 59Q44 38 76 54Q92 62 104 48" fill="none" stroke="#087668" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M38 68Q57 53 76 62Q92 69 107 57" fill="none" stroke="#087668" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M65 44Q83 34 99 40" fill="none" stroke="#B67A1D" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="126" y="58" font-size="32" font-weight="700" text-anchor="start" fill="#172F33">撒哈拉运行状态与恢复</text>
-      <path d="M748 48h35" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <text x="795" y="54" font-size="18" font-weight="600" text-anchor="start" fill="#087668">正常交付</text>
-      <path d="M916 48h35" fill="none" stroke="#B67A1D" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gold)"/>
-      <text x="963" y="54" font-size="18" font-weight="600" text-anchor="start" fill="#956211">异常分支</text>
-      <path d="M24 91H1096" fill="none" stroke="#CCDAD8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </g>
-
-    <g id="policy">
-      <text x="26" y="133" font-size="20" font-weight="700" text-anchor="start" fill="#087668" font-family="Consolas, Courier New, monospace">01</text>
-      <path d="M66 113v22" fill="none" stroke="#CCDAD8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="83" y="133" font-size="24" font-weight="700" text-anchor="start" fill="#172F33">节点策略状态</text>
-      <text x="1094" y="132" font-size="17.5" font-weight="500" text-anchor="end" fill="#486264">同步顺序为心跳、策略、处置指令、积压事件</text>
-      <rect x="24" y="159" width="1072" height="143" rx="15" fill="#F7F9F9" stroke="#CCDAD8" stroke-width="1.6"/>
-      <path d="M380 184V277M739 184V277" fill="none" stroke="#CCDAD8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="56" cy="197" r="6" fill="#087668"/>
-      <text x="74" y="204" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">中心策略</text>
-      <text x="345" y="203" font-size="17.5" font-weight="600" text-anchor="end" fill="#087668" font-family="Consolas, Courier New, monospace">live</text>
-      <text x="49" y="240" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">中心策略有效，且最近一次同步</text>
-      <text x="49" y="268" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">距今不超过 30 秒</text>
-      <circle cx="413" cy="197" r="6" fill="#956211"/>
-      <text x="431" y="204" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">缓存降级</text>
-      <text x="702" y="203" font-size="17.5" font-weight="600" text-anchor="end" fill="#956211" font-family="Consolas, Courier New, monospace">cached</text>
-      <text x="406" y="240" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">仅使用 5 分钟内且有效的缓存</text>
-      <text x="406" y="268" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">启用受限策略，健康检查降级</text>
-      <circle cx="772" cy="197" r="6" fill="#486264"/>
-      <text x="790" y="204" font-size="22" font-weight="700" text-anchor="start" fill="#172F33">等待同步</text>
-      <text x="1061" y="203" font-size="17.5" font-weight="600" text-anchor="end" fill="#486264" font-family="Consolas, Courier New, monospace">paused</text>
-      <text x="765" y="240" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">启动时无可用策略，或缓存失效</text>
-      <text x="765" y="268" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">等待中心下发有效策略</text>
-    </g>
-
-    <g id="observation-delivery">
-      <text x="26" y="352" font-size="20" font-weight="700" text-anchor="start" fill="#087668" font-family="Consolas, Courier New, monospace">02</text>
-      <path d="M66 332v22" fill="none" stroke="#CCDAD8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="83" y="352" font-size="24" font-weight="700" text-anchor="start" fill="#172F33">观测事件交付</text>
-      <text x="1094" y="351" font-size="17.5" font-weight="500" text-anchor="end" fill="#486264">HTTP 与 SSH 探针重试时保留原事件 ID</text>
-      <rect x="24" y="378" width="302" height="142" rx="15" fill="#F7F9F9" stroke="#CCDAD8" stroke-width="1.6"/>
-      <path transform="translate(43 395) scale(0.800)" d="M7 5h16l10 10v20H7ZM23 5v10h10M13 22h14M13 28h9" fill="none" stroke="#486264" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="87" y="419" font-size="21.5" font-weight="700" text-anchor="start" fill="#172F33">采集事件</text>
-      <text x="46" y="461" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">分配事件 ID</text>
-      <text x="46" y="490" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">敏感信息脱敏，证据加密</text>
-      <rect x="409" y="378" width="302" height="142" rx="15" fill="#EDF8F5" stroke="#C7E5DE" stroke-width="1.6"/>
-      <path transform="translate(428 395) scale(0.800)" d="M5 7h22M5 13h17M5 19h15M4 25h10l3 5h6l3-5h10v9H4ZM30 6v14m-5-5 5 5 5-5" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="472" y="419" font-size="21.5" font-weight="700" text-anchor="start" fill="#172F33">本地已记录</text>
-      <text x="431" y="461" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">写入节点 SQLite 待发队列</text>
-      <text x="431" y="490" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">确认前保留队列记录</text>
-      <rect x="794" y="378" width="302" height="142" rx="15" fill="#EDF8F5" stroke="#C7E5DE" stroke-width="1.6"/>
-      <path transform="translate(813 395) scale(0.800)" d="M5 10a15 6 0 1 1 30 0a15 6 0 1 1-30 0M5 10v20a15 6 0 0 0 30 0V10M5 20a15 6 0 0 0 30 0" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="857" y="419" font-size="21.5" font-weight="700" text-anchor="start" fill="#172F33">中心已提交</text>
-      <text x="816" y="461" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">核验节点身份与证据</text>
-      <text x="816" y="490" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">按事件 ID 去重后持久化</text>
-      <text x="367.5" y="430" font-size="17" font-weight="600" text-anchor="middle" fill="#087668">落盘</text>
-      <path d="M333 448H402" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <text x="752.5" y="430" font-size="17" font-weight="600" text-anchor="middle" fill="#087668">上报</text>
-      <path d="M718 448H787" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <path d="M175 529V604" fill="none" stroke="#B67A1D" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gold)"/>
-      <text x="192" y="572" font-size="17.5" font-weight="600" text-anchor="start" fill="#956211">写入失败</text>
-      <path d="M464 529V604" fill="none" stroke="#B67A1D" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gold)"/>
-      <text x="479" y="553" font-size="17.5" font-weight="600" text-anchor="start" fill="#956211">未收到有效回复</text>
-      <path d="M656 604V529" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6" marker-end="url(#arrow-teal)"/>
-      <text x="640" y="593" font-size="17.5" font-weight="600" text-anchor="end" fill="#087668">重新上报</text>
-      <path d="M945 529V604" fill="none" stroke="#087668" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-teal)"/>
-      <text x="961" y="572" font-size="17.5" font-weight="600" text-anchor="start" fill="#087668">有效回复</text>
-      <rect x="24" y="612" width="302" height="142" rx="15" fill="#FEF6E6" stroke="#E8D4AF" stroke-width="1.6"/>
-      <path transform="translate(43 629) scale(0.800)" d="M18 6q2-4 4 0l15 26q1 3-3 3H6q-4 0-3-3ZM20 15v8M20 29v.2" fill="none" stroke="#956211" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="87" y="653" font-size="21.5" font-weight="700" text-anchor="start" fill="#172F33">未记录</text>
-      <text x="46" y="695" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">队列已满或磁盘写入异常</text>
-      <text x="46" y="724" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">检查磁盘和队列剩余容量</text>
-      <rect x="409" y="612" width="302" height="142" rx="15" fill="#FEF6E6" stroke="#E8D4AF" stroke-width="1.6"/>
-      <path transform="translate(428 629) scale(0.800)" d="M6 16a14 14 0 0 1 25-5l3 4M34 6v9h-9M34 24A14 14 0 0 1 9 29l-3-4M6 34v-9h9" fill="none" stroke="#956211" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="472" y="653" font-size="21.5" font-weight="700" text-anchor="start" fill="#172F33">保留待重试</text>
-      <text x="431" y="695" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">中心断联或返回 429、503</text>
-      <text x="431" y="724" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">等待恢复，按退避时间重试</text>
-      <rect x="794" y="612" width="302" height="142" rx="15" fill="#EDF8F5" stroke="#C7E5DE" stroke-width="1.6"/>
-      <path transform="translate(813 629) scale(0.800)" d="M35 20a15 15 0 1 1-30 0a15 15 0 1 1 30 0M12 20l5 5 11-11" fill="none" stroke="#087668" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="857" y="653" font-size="21.5" font-weight="700" text-anchor="start" fill="#172F33">交付已确认</text>
-      <text x="816" y="695" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">节点移除对应的待发项</text>
-      <text x="816" y="724" font-size="18.5" font-weight="400" text-anchor="start" fill="#385255">中心记录仍按保留策略保存</text>
-      <circle cx="36" cy="788" r="4.5" fill="#B67A1D"/>
-      <text x="54" y="795" font-size="18" font-weight="400" text-anchor="start" fill="#385255">中心返回 400、409 或 422 时，探针将该条记录延后 60 秒重试，其他符合条件的记录仍可继续投递。</text>
-    </g>
-
-    <g id="recovery">
-      <path d="M24 823H1096" fill="none" stroke="#CCDAD8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="26" y="867" font-size="20" font-weight="700" text-anchor="start" fill="#087668" font-family="Consolas, Courier New, monospace">03</text>
-      <path d="M66 847v22" fill="none" stroke="#CCDAD8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="83" y="867" font-size="24" font-weight="700" text-anchor="start" fill="#172F33">控制中心主库恢复</text>
-      <text x="1094" y="866" font-size="17.5" font-weight="500" text-anchor="end" fill="#486264">适用于主卷丢失且有可用配对恢复副本的站点</text>
-      <rect x="24" y="895" width="232" height="132" rx="13" fill="#FEF6E6" stroke="#E8D4AF" stroke-width="1.6"/>
-      <text x="43" y="931" font-size="21" font-weight="700" text-anchor="start" fill="#172F33">停止写入</text>
-      <text x="43" y="969" font-size="18" font-weight="400" text-anchor="start" fill="#385255">保留探针队列</text>
-      <text x="43" y="996" font-size="18" font-weight="400" text-anchor="start" fill="#385255">封存副本及日志文件</text>
-      <path d="M263 961h33" fill="none" stroke="#476364" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
-      <rect x="304" y="895" width="232" height="132" rx="13" fill="#F5F8F8" stroke="#CCDAD8" stroke-width="1.6"/>
-      <text x="323" y="931" font-size="21" font-weight="700" text-anchor="start" fill="#172F33">恢复数据库</text>
-      <text x="323" y="969" font-size="18" font-weight="400" text-anchor="start" fill="#385255">在全新空目录恢复</text>
-      <text x="323" y="996" font-size="18" font-weight="400" text-anchor="start" fill="#385255">使用匹配的审计密钥</text>
-      <path d="M543 961h33" fill="none" stroke="#476364" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
-      <rect x="584" y="895" width="232" height="132" rx="13" fill="#F5F8F8" stroke="#CCDAD8" stroke-width="1.6"/>
-      <text x="603" y="931" font-size="21" font-weight="700" text-anchor="start" fill="#172F33">核对记录</text>
-      <text x="603" y="969" font-size="18" font-weight="400" text-anchor="start" fill="#385255">核验审计链和证据</text>
-      <text x="603" y="996" font-size="18" font-weight="400" text-anchor="start" fill="#385255">对账已确认的事件</text>
-      <path d="M823 961h33" fill="none" stroke="#476364" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
-      <rect x="864" y="895" width="232" height="132" rx="13" fill="#F5F8F8" stroke="#CCDAD8" stroke-width="1.6"/>
-      <text x="883" y="931" font-size="21" font-weight="700" text-anchor="start" fill="#172F33">恢复接入</text>
-      <text x="883" y="969" font-size="18" font-weight="400" text-anchor="start" fill="#385255">配对全新副本</text>
-      <text x="883" y="996" font-size="18" font-weight="400" text-anchor="start" fill="#385255">确认控制中心就绪</text>
-      <text x="560" y="1061" font-size="17.5" font-weight="500" text-anchor="middle" fill="#486264">已配对的副本不可用时，中心拒绝写入并返回 HTTP 503。确认中心就绪后，再让节点补传积压事件。</text>
-    </g>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="2090" viewBox="0 0 1600 2090" role="img" aria-labelledby="title desc" xml:lang="zh"><title id="title">Sahara 运行时状态迁移</title><desc id="desc">独立的策略、投递及恢复状态。</desc><defs>
+<marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#147B75"/></marker>
+<marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#245B78"/></marker>
+<marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#A46F26"/></marker>
+<marker id="arrow-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#516879"/></marker>
+<marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6C608D"/></marker>
+</defs><rect width="1600" height="2090" fill="#FFFFFF"/><g font-family="Segoe UI, Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" fill="#1B3042">
+<text x="60" y="57" font-size="43" fill="#1B3042" font-weight="750" text-anchor="start">Sahara | 运行时状态迁移</text>
+<text x="62" y="94" font-size="22" fill="#516879" font-weight="400" text-anchor="start">节点策略新鲜度 · 观测持久性 · 中心恢复</text>
+<path d="M60 114 H1540" stroke="#BCCBD3" stroke-width="2"/>
+<rect x="60" y="142" width="1480" height="430" rx="14" fill="#F6F9FA" stroke="#245B78" stroke-width="1.8"/>
+<text x="83" y="180" font-size="29" fill="#245B78" font-weight="700" text-anchor="start">01  策略新鲜度 · 探针运行时</text>
+<text x="83" y="207" font-size="19" fill="#516879" font-weight="400" text-anchor="start">策略来源状态独立于策略模式（observe / adaptive / paused）。</text>
+<rect x="85" y="228" width="322" height="102" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="85" y="228" width="6" height="102" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="104" y="260" font-size="25" fill="#245B78" font-weight="650" text-anchor="start">启动／刷新</text>
+<text x="104" y="289" font-size="20" fill="#516879" font-weight="400" text-anchor="start">加载配置</text>
+<text x="104" y="316" font-size="20" fill="#516879" font-weight="400" text-anchor="start">心跳及策略核验</text>
+<rect x="455" y="228" width="322" height="102" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="455" y="228" width="6" height="102" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="474" y="260" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">LIVE · 实时</text>
+<text x="474" y="289" font-size="20" fill="#516879" font-weight="400" text-anchor="start">中心有效策略</text>
+<text x="474" y="316" font-size="20" fill="#516879" font-weight="400" text-anchor="start">新鲜度窗口 ≤ 30 秒</text>
+<rect x="825" y="228" width="322" height="102" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="825" y="228" width="6" height="102" rx="2" fill="#A46F26" stroke="#A46F26" stroke-width="0"/>
+<text x="844" y="260" font-size="25" fill="#A46F26" font-weight="650" text-anchor="start">CACHED · 缓存</text>
+<text x="844" y="289" font-size="20" fill="#516879" font-weight="400" text-anchor="start">有效本地策略，降级</text>
+<text x="844" y="316" font-size="20" fill="#516879" font-weight="400" text-anchor="start">原始保存时间 ≤ 5 分钟</text>
+<rect x="1195" y="228" width="322" height="102" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1195" y="228" width="6" height="102" rx="2" fill="#516879" stroke="#516879" stroke-width="0"/>
+<text x="1214" y="260" font-size="25" fill="#516879" font-weight="650" text-anchor="start">PAUSED · 暂停</text>
+<text x="1214" y="289" font-size="20" fill="#516879" font-weight="400" text-anchor="start">无可用策略</text>
+<text x="1214" y="316" font-size="20" fill="#516879" font-weight="400" text-anchor="start">等待有效刷新</text>
+<path d="M407 279 H455" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<path d="M777 279 H825" fill="none" stroke="#A46F26" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-gold)"/>
+<path d="M1147 279 H1195" fill="none" stroke="#A46F26" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-gold)"/>
+<text x="800" y="351" font-size="18" fill="#A46F26" font-weight="600" text-anchor="middle">陈旧且缓存有效</text><text x="1170" y="351" font-size="18" fill="#A46F26" font-weight="600" text-anchor="middle">过期或无效</text>
+<path d="M246 330 V390 H986 V330" fill="none" stroke="#A46F26" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="10 8" marker-end="url(#arrow-gold)"/>
+<text x="400" y="380" font-size="18" fill="#A46F26" font-weight="500" text-anchor="middle">启动时缓存有效</text>
+<path d="M1356 330 V429 H616 V330" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<path d="M986 330 V429" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1000" y="452" font-size="19" fill="#147B75" font-weight="600" text-anchor="middle">有效刷新恢复实时状态</text>
+<rect x="85" y="477" width="1430" height="64" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<text x="104" y="503" font-size="21" fill="#1B3042" font-weight="600" text-anchor="start">实时策略也可主动暂停服务；缓存策略采取保守行为，需要新鲜控制的操作继续暂停。</text>
+<text x="104" y="527" font-size="18" fill="#516879" font-weight="400" text-anchor="start">健康状态分别反映当前策略、队列压力及近期中心通信。</text>
+<rect x="60" y="603" width="1480" height="620" rx="14" fill="#F6F9FA" stroke="#147B75" stroke-width="1.8"/>
+<text x="83" y="641" font-size="29" fill="#147B75" font-weight="700" text-anchor="start">02  观测持久性 · 投递状态机</text>
+<text x="83" y="668" font-size="19" fill="#516879" font-weight="400" text-anchor="start">稳定的事件 ID 贯穿本地接纳、中心提交与回执。</text>
+<rect x="85" y="694" width="245" height="112" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="85" y="694" width="6" height="112" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="104" y="726" font-size="25" fill="#245B78" font-weight="650" text-anchor="start">已观测</text>
+<text x="104" y="755" font-size="20" fill="#516879" font-weight="400" text-anchor="start">采集与校验</text>
+<text x="104" y="782" font-size="20" fill="#516879" font-weight="400" text-anchor="start">封装证据</text>
+<rect x="375" y="694" width="245" height="112" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="375" y="694" width="6" height="112" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="394" y="726" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">本地已持久化</text>
+<text x="394" y="755" font-size="20" fill="#516879" font-weight="400" text-anchor="start">SQLite 待发队列</text>
+<text x="394" y="782" font-size="20" fill="#516879" font-weight="400" text-anchor="start">持久接纳</text>
+<rect x="665" y="694" width="245" height="112" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="665" y="694" width="6" height="112" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="684" y="726" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">发送中</text>
+<text x="684" y="755" font-size="20" fill="#516879" font-weight="400" text-anchor="start">符合发送条件</text>
+<text x="684" y="782" font-size="20" fill="#516879" font-weight="400" text-anchor="start">受认证的交换</text>
+<rect x="955" y="694" width="245" height="112" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="955" y="694" width="6" height="112" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="974" y="726" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">中心已提交</text>
+<text x="974" y="755" font-size="20" fill="#516879" font-weight="400" text-anchor="start">校验与去重</text>
+<text x="974" y="782" font-size="20" fill="#516879" font-weight="400" text-anchor="start">站点事务</text>
+<rect x="1245" y="694" width="245" height="112" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1245" y="694" width="6" height="112" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="1264" y="726" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">已确认</text>
+<text x="1264" y="755" font-size="20" fill="#516879" font-weight="400" text-anchor="start">校验中心回执</text>
+<text x="1264" y="782" font-size="20" fill="#516879" font-weight="400" text-anchor="start">移除本地记录</text>
+<path d="M330 750 H375" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<path d="M620 750 H665" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<path d="M910 750 H955" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<path d="M1200 750 H1245" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<rect x="85" y="860" width="245" height="115" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="85" y="860" width="6" height="115" rx="2" fill="#A46F26" stroke="#A46F26" stroke-width="0"/>
+<text x="104" y="892" font-size="25" fill="#A46F26" font-weight="650" text-anchor="start">未持久化</text>
+<text x="104" y="921" font-size="20" fill="#516879" font-weight="400" text-anchor="start">本地接纳失败</text>
+<text x="104" y="948" font-size="20" fill="#516879" font-weight="400" text-anchor="start">报告容量或 I/O</text>
+<rect x="375" y="860" width="360" height="115" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="375" y="860" width="6" height="115" rx="2" fill="#A46F26" stroke="#A46F26" stroke-width="0"/>
+<text x="394" y="892" font-size="25" fill="#A46F26" font-weight="650" text-anchor="start">留存 · 等待补传</text>
+<text x="394" y="921" font-size="20" fill="#516879" font-weight="400" text-anchor="start">临时故障／无有效回执</text>
+<text x="394" y="948" font-size="20" fill="#516879" font-weight="400" text-anchor="start">退避与重试调度</text>
+<rect x="785" y="860" width="360" height="115" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="785" y="860" width="6" height="115" rx="2" fill="#A46F26" stroke="#A46F26" stroke-width="0"/>
+<text x="804" y="892" font-size="25" fill="#A46F26" font-weight="650" text-anchor="start">留存 · 单项延期</text>
+<text x="804" y="921" font-size="20" fill="#516879" font-weight="400" text-anchor="start">载荷校验拒绝</text>
+<text x="804" y="948" font-size="20" fill="#516879" font-weight="400" text-anchor="start">其他合格记录继续处理</text>
+<rect x="1195" y="860" width="320" height="115" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1195" y="860" width="6" height="115" rx="2" fill="#245B78" stroke="#245B78" stroke-width="0"/>
+<text x="1214" y="892" font-size="25" fill="#245B78" font-weight="650" text-anchor="start">提交待确认</text>
+<text x="1214" y="921" font-size="20" fill="#516879" font-weight="400" text-anchor="start">提交成功但回执丢失</text>
+<text x="1214" y="948" font-size="20" fill="#516879" font-weight="400" text-anchor="start">补传使用同一事件 ID</text>
+<path d="M207 806 V860" fill="none" stroke="#A46F26" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-gold)"/>
+<path d="M787 806 V833 H555 V860" fill="none" stroke="#A46F26" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-gold)"/>
+<path d="M787 806 V833 H965 V860" fill="none" stroke="#A46F26" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-gold)"/>
+<path d="M1077 806 V820 H1355 V860" fill="none" stroke="#245B78" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-blue)"/>
+<path d="M555 975 V1023 H350 V750 H375" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="10 8" marker-end="url(#arrow-teal)"/>
+<path d="M965 975 V1023 H555" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="10 8"/>
+<path d="M1355 975 V1023 H965" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="10 8"/>
+<text x="80" y="1090" font-size="21" fill="#1B3042" font-weight="650" text-anchor="start">投递确认独立于心跳。本地写入失败时没有可供重放的队列记录。</text>
+<rect x="85" y="1111" width="1430" height="81" rx="9" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<text x="104" y="1140" font-size="23" fill="#6C608D" font-weight="650" text-anchor="start">独立内部 Agent 日志</text>
+<text x="104" y="1169" font-size="19" fill="#516879" font-weight="400" text-anchor="start">Agent 待发队列 → 接纳或留存重试 → 明确载荷拒绝进入死信复核。</text>
+<rect x="60" y="1254" width="1480" height="305" rx="14" fill="#F6F9FA" stroke="#A46F26" stroke-width="1.8"/>
+<text x="83" y="1292" font-size="29" fill="#A46F26" font-weight="700" text-anchor="start">03  中心持久性与恢复</text>
+<text x="83" y="1319" font-size="19" fill="#516879" font-weight="400" text-anchor="start">存储丢失后的人工恢复流程；配对副本可用性决定写入门槛。</text>
+<rect x="85" y="1335" width="335" height="104" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="85" y="1335" width="6" height="104" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="104" y="1367" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">就绪</text>
+<text x="104" y="1396" font-size="20" fill="#516879" font-weight="400" text-anchor="start">站点可写且已核验</text>
+<rect x="445" y="1335" width="335" height="104" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="445" y="1335" width="6" height="104" rx="2" fill="#A46F26" stroke="#A46F26" stroke-width="0"/>
+<text x="464" y="1367" font-size="25" fill="#A46F26" font-weight="650" text-anchor="start">写入暂停</text>
+<text x="464" y="1396" font-size="20" fill="#516879" font-weight="400" text-anchor="start">保留待发队列</text>
+<rect x="805" y="1335" width="335" height="104" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="805" y="1335" width="6" height="104" rx="2" fill="#A46F26" stroke="#A46F26" stroke-width="0"/>
+<text x="824" y="1367" font-size="25" fill="#A46F26" font-weight="650" text-anchor="start">恢复／核验</text>
+<text x="824" y="1396" font-size="20" fill="#516879" font-weight="400" text-anchor="start">核验备份及密钥</text>
+<rect x="1165" y="1335" width="335" height="104" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<rect x="1165" y="1335" width="6" height="104" rx="2" fill="#147B75" stroke="#147B75" stroke-width="0"/>
+<text x="1184" y="1367" font-size="25" fill="#147B75" font-weight="650" text-anchor="start">对账／恢复运行</text>
+<text x="1184" y="1396" font-size="20" fill="#516879" font-weight="400" text-anchor="start">确认副本与就绪状态</text>
+<path d="M420 1387 H445" fill="none" stroke="#A46F26" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-gold)"/>
+<path d="M780 1387 H805" fill="none" stroke="#A46F26" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-gold)"/>
+<path d="M1140 1387 H1165" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-teal)"/>
+<path d="M1332 1439 V1490 H252 V1439" fill="none" stroke="#147B75" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="10 8" marker-end="url(#arrow-teal)"/>
+<text x="800" y="1520" font-size="20" fill="#147B75" font-weight="600" text-anchor="middle">完成对账后恢复运行，再补传留存记录</text>
+<text x="60" y="2065" font-size="18" fill="#516879" font-weight="400" text-anchor="start">绿色实线：已核验进展  ·  琥珀色：降级／异常  ·  虚线：恢复或重试  ·  蓝色：协调</text>
+<rect x="60" y="1582" width="1480" height="443" rx="14" fill="#F6F9FA" stroke="#6C608D" stroke-width="1.4"/>
+<text x="83" y="1620" font-size="29" fill="#6C608D" font-weight="700" text-anchor="start">04  会话投影、编排与试验生命周期</text>
+<text x="83" y="1649" font-size="19" fill="#516879" font-weight="400" text-anchor="start">不同的投影及账本根据各自已验证的输入更新。</text>
+<text x="86" y="1690" font-size="23" fill="#245B78" font-weight="650" text-anchor="start">会话投影 · 基于累计观测更新</text>
+<rect x="85" y="1708" width="335" height="55" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<text x="100" y="1741" font-size="23" fill="#245B78" font-weight="650" text-anchor="start">observed</text>
+<text x="225" y="1741" font-size="18" fill="#516879" font-weight="400" text-anchor="start">已观测</text>
+<rect x="445" y="1708" width="335" height="55" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<text x="460" y="1741" font-size="23" fill="#245B78" font-weight="650" text-anchor="start">probing</text>
+<text x="585" y="1741" font-size="18" fill="#516879" font-weight="400" text-anchor="start">探测</text>
+<rect x="805" y="1708" width="335" height="55" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<text x="820" y="1741" font-size="23" fill="#245B78" font-weight="650" text-anchor="start">engaged</text>
+<text x="945" y="1741" font-size="18" fill="#516879" font-weight="400" text-anchor="start">交互</text>
+<rect x="1165" y="1708" width="335" height="55" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<text x="1180" y="1741" font-size="23" fill="#245B78" font-weight="650" text-anchor="start">canary</text>
+<text x="1305" y="1741" font-size="18" fill="#516879" font-weight="400" text-anchor="start">特定交互</text>
+<text x="86" y="1787" font-size="19" fill="#516879" font-weight="400" text-anchor="start">投影依据已留存事实重算，状态标签不要求依次经历前序状态。</text>
+<text x="86" y="1822" font-size="23" fill="#147B75" font-weight="650" text-anchor="start">蜜罐群发布 · 目标修订与应用回执</text>
+<rect x="85" y="1837" width="245" height="74" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<text x="97" y="1868" font-size="22" fill="#147B75" font-weight="650" text-anchor="start">草稿</text>
+<text x="97" y="1893" font-size="18" fill="#516879" font-weight="400" text-anchor="start">分配方案</text>
+<path d="M330 1874 H375" fill="none" stroke="#147B75" stroke-width="3" marker-end="url(#arrow-teal)"/>
+<rect x="375" y="1837" width="245" height="74" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<text x="387" y="1868" font-size="22" fill="#147B75" font-weight="650" text-anchor="start">已核对</text>
+<text x="387" y="1893" font-size="18" fill="#516879" font-weight="400" text-anchor="start">容量及审批</text>
+<path d="M620 1874 H665" fill="none" stroke="#147B75" stroke-width="3" marker-end="url(#arrow-teal)"/>
+<rect x="665" y="1837" width="245" height="74" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<text x="677" y="1868" font-size="22" fill="#147B75" font-weight="650" text-anchor="start">目标修订</text>
+<text x="677" y="1893" font-size="18" fill="#516879" font-weight="400" text-anchor="start">已发布分配</text>
+<path d="M910 1874 H955" fill="none" stroke="#147B75" stroke-width="3" marker-end="url(#arrow-teal)"/>
+<rect x="955" y="1837" width="245" height="74" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<text x="967" y="1868" font-size="22" fill="#147B75" font-weight="650" text-anchor="start">应用回执</text>
+<text x="967" y="1893" font-size="18" fill="#516879" font-weight="400" text-anchor="start">节点报告版本</text>
+<path d="M1200 1874 H1245" fill="none" stroke="#147B75" stroke-width="3" marker-end="url(#arrow-teal)"/>
+<rect x="1245" y="1837" width="245" height="74" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<text x="1257" y="1868" font-size="22" fill="#147B75" font-weight="650" text-anchor="start">就绪／降级</text>
+<text x="1257" y="1893" font-size="18" fill="#516879" font-weight="400" text-anchor="start">健康及就绪状态</text>
+<text x="86" y="1940" font-size="23" fill="#6C608D" font-weight="650" text-anchor="start">独立试验账本</text>
+<rect x="85" y="1952" width="445" height="55" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<text x="98" y="1986" font-size="23" fill="#6C608D" font-weight="650" text-anchor="start">open</text>
+<text x="222" y="1986" font-size="18" fill="#516879" font-weight="400" text-anchor="start">接纳受控试验记录</text>
+<rect x="560" y="1952" width="445" height="55" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<text x="573" y="1986" font-size="23" fill="#6C608D" font-weight="650" text-anchor="start">sealed</text>
+<text x="697" y="1986" font-size="18" fill="#516879" font-weight="400" text-anchor="start">封存并离线复核</text>
+<rect x="1035" y="1952" width="445" height="55" rx="10" fill="#FFFFFF" stroke="#BCCBD3" stroke-width="1.4"/>
+<text x="1048" y="1986" font-size="23" fill="#6C608D" font-weight="650" text-anchor="start">aborted</text>
+<text x="1172" y="1986" font-size="18" fill="#516879" font-weight="400" text-anchor="start">记录中止原因</text>
+<path d="M530 1978 H560" fill="none" stroke="#6C608D" stroke-width="3" marker-end="url(#arrow-purple)"/>
+<path d="M530 1963 V1933 H1257 V1952" fill="none" stroke="#6C608D" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#arrow-purple)"/>
+</g></svg>
