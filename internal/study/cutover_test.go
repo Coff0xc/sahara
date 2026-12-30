@@ -1,6 +1,7 @@
 package study
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -79,25 +80,31 @@ func TestCutoverSeparatesLabReadingsFromSiteAcceptance(t *testing.T) {
 		field.Checks[name] = FieldCheck{Status: "verified", ManifestSHA256: new(strings.Repeat(string(rune('a'+i)), 64)), BurstCount: 10500, P99MS: new(500), Queued: 10000, RTOMS: 150000, ActiveMS: 90000}
 	}
 	var rows []AnalystResult
-	for _, locale := range []string{"en", "zh-CN"} {
-		participant := strings.Repeat("d", 32)
-		if locale == "zh-CN" {
-			participant = strings.Repeat("e", 32)
-		}
-		for order := 1; order <= 2; order++ {
-			packet, err := AllocateAnalyst(participant, locale, 1, order)
-			if err != nil {
-				t.Fatal(err)
+	for index, locale := range []string{"en", "zh-CN"} {
+		for slot := 1; slot <= 2; slot++ {
+			participant := fmt.Sprintf("%032x", index*2+slot)
+			for order := 1; order <= 2; order++ {
+				packet, err := AllocateAnalyst(participant, locale, slot, order)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rows = append(rows, AnalystResult{Participant: participant, Locale: locale, CaseID: packet.CaseID,
+					Mode: packet.Mode, Slot: slot, Order: order, Consent: true, Source: "human",
+					Choice: Choice{"unknown", "missing", "unknown"}, ElapsedMS: 1000})
 			}
-			rows = append(rows, AnalystResult{Participant: participant, Locale: locale, CaseID: packet.CaseID,
-				Mode: packet.Mode, Slot: 1, Order: order, Consent: true, Source: "human",
-				Choice: Choice{"unknown", "missing", "unknown"}, ElapsedMS: 1000})
 		}
 	}
 	in := CutoverInputs{Report: &report, Recovery: &recovery, Analysts: rows, Register: register, Field: field}
 	result, err := AssessCutover(plan, policy, in)
 	if err != nil || result.Status != "criteria_met" {
 		t.Fatalf("site criteria: %+v %v", result, err)
+	}
+	unbalanced := in
+	unbalanced.Analysts = rows[2:]
+	if r, e := AssessCutover(plan, policy, unbalanced); e != nil || r.Status != "pilot" ||
+		r.Analysts[0].Status != "unbalanced_pairs" || r.Analysts[0].Pairs != 1 ||
+		r.Analysts[0].Balance.Balanced || r.Analysts[0].Balance.TimelineFirst != 1 {
+		t.Fatalf("unbalanced site criteria: %+v %v", r, e)
 	}
 	unbound := in
 	unbound.Register = nil

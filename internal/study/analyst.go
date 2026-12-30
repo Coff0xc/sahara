@@ -99,17 +99,29 @@ type AnalystGroup struct {
 	OriginErrors  Count    `json:"origin_errors"`
 	LinkageErrors Count    `json:"linkage_errors"`
 	RiskErrors    Count    `json:"risk_errors"`
+	Unknown       int      `json:"unknown"`
+	Checks        int      `json:"evidence_checks"`
 	MedianMS      *float64 `json:"median_ms"`
 	MedianChecks  *float64 `json:"median_evidence_checks"`
 }
 
+// AnalystPairBalance describes only completed pairs. Missing results must not
+// fill seats on either side or conceal an imbalance in presentation order.
+type AnalystPairBalance struct {
+	RawFirst      int            `json:"raw_first"`
+	TimelineFirst int            `json:"timeline_first"`
+	CaseModeDelta map[string]int `json:"case_mode_delta"`
+	Balanced      bool           `json:"balanced_complete_pairs"`
+}
+
 type AnalystReport struct {
-	Version       int                `json:"version"`
-	Groups        []AnalystGroup     `json:"groups"`
-	CompletePairs map[string]int     `json:"paired_participants_by_locale"`
-	Synthetic     int                `json:"synthetic_rows_excluded"`
-	Incomplete    int                `json:"incomplete_participants"`
-	Enrollment    *AnalystEnrollment `json:"enrollment,omitempty"`
+	Version       int                            `json:"version"`
+	Groups        []AnalystGroup                 `json:"groups"`
+	CompletePairs map[string]int                 `json:"paired_participants_by_locale"`
+	Balance       map[string]*AnalystPairBalance `json:"complete_pair_balance"`
+	Synthetic     int                            `json:"synthetic_rows_excluded"`
+	Incomplete    int                            `json:"incomplete_participants"`
+	Enrollment    *AnalystEnrollment             `json:"enrollment,omitempty"`
 }
 
 // ScoreAnalysts supports offline rehearsals without an enrollment register.
@@ -120,6 +132,9 @@ func ScoreAnalysts(rows []AnalystResult) (AnalystReport, error) {
 
 func scoreAnalysts(rows []AnalystResult, register *AnalystRegister) (AnalystReport, error) {
 	result := AnalystReport{Version: 1, Groups: []AnalystGroup{}, CompletePairs: map[string]int{"en": 0, "zh-CN": 0}}
+	result.Balance = map[string]*AnalystPairBalance{
+		"en": {CaseModeDelta: map[string]int{}}, "zh-CN": {CaseModeDelta: map[string]int{}},
+	}
 	byParticipant := map[string][]AnalystResult{}
 	slots := map[string]string{}
 	type groupKey struct{ locale, mode string }
@@ -173,9 +188,28 @@ func scoreAnalysts(rows []AnalystResult, register *AnalystRegister) (AnalystRepo
 		for _, row := range pair {
 			key := groupKey{row.Locale, row.Mode}
 			groups[key] = append(groups[key], row)
+			balance := result.Balance[row.Locale]
+			if row.Mode == "raw" {
+				balance.CaseModeDelta[row.CaseID]++
+				if row.Order == 1 {
+					balance.RawFirst++
+				}
+			} else {
+				balance.CaseModeDelta[row.CaseID]--
+				if row.Order == 1 {
+					balance.TimelineFirst++
+				}
+			}
 		}
 	}
 	for _, locale := range []string{"en", "zh-CN"} {
+		balance := result.Balance[locale]
+		balance.Balanced = result.CompletePairs[locale] > 0 && balance.RawFirst == balance.TimelineFirst
+		for _, delta := range balance.CaseModeDelta {
+			if delta != 0 {
+				balance.Balanced = false
+			}
+		}
 		for _, mode := range []string{"raw", "timeline"} {
 			group := AnalystGroup{Locale: locale, Mode: mode}
 			times, checks := []int{}, []int{}
@@ -187,6 +221,10 @@ func scoreAnalysts(rows []AnalystResult, register *AnalystRegister) (AnalystRepo
 				group.OriginErrors.record(row.Choice.Origin != answer.Origin)
 				group.LinkageErrors.record(row.Choice.Linkage != answer.Linkage)
 				group.RiskErrors.record(row.Choice.Risk != answer.Risk)
+				if row.Choice.Origin == "unknown" || row.Choice.Risk == "unknown" {
+					group.Unknown++
+				}
+				group.Checks += row.Checks
 				times, checks = append(times, row.ElapsedMS), append(checks, row.Checks)
 			}
 			// Each row in a locale/arm comes from one distinct analyst.

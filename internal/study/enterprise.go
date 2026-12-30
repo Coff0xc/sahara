@@ -58,11 +58,9 @@ type LocaleStudy struct {
 
 type ArmStudy struct {
 	AnalystGroup
-	Unknown       int `json:"unknown"`
 	VerifiedWalks int `json:"walkthrough_rows"`
 	Unfinished    int `json:"workbench_unfinished"`
 	Requests      int `json:"help_requests"`
-	Checks        int `json:"evidence_checks"`
 }
 
 // No subject identifier or de-identified roster is exported.
@@ -154,7 +152,6 @@ func (r *EnterpriseStudyReport) review(build string, in CutoverInputs, walks []W
 		byKey[k] = w
 		receipts[w.Receipt] = true
 	}
-	caseBalance := map[string]map[string]int{"en": {}, "zh-CN": {}}
 	for who, pair := range valid {
 		if len(pair) != 2 {
 			continue
@@ -164,17 +161,7 @@ func (r *EnterpriseStudyReport) review(build string, in CutoverInputs, walks []W
 			side := &l.Raw
 			if a.Mode == "timeline" {
 				side = &l.Timeline
-				caseBalance[a.Locale][a.CaseID]--
-			} else {
-				caseBalance[a.Locale][a.CaseID]++
-				if a.Order == 1 {
-					l.RawFirst++
-				}
 			}
-			if a.Choice.Origin == "unknown" || a.Choice.Risk == "unknown" {
-				side.Unknown++
-			}
-			side.Checks += a.Checks
 			if w, ok := byKey[key{who, a.Order}]; ok {
 				side.VerifiedWalks++
 				side.Requests += *w.Help
@@ -187,12 +174,7 @@ func (r *EnterpriseStudyReport) review(build string, in CutoverInputs, walks []W
 	for lang, l := range r.Locales {
 		l.Pairs = paired.CompletePairs[lang]
 		a, b := l.Raw, l.Timeline
-		l.Balanced = l.Pairs > 0 && 2*l.RawFirst == l.Pairs
-		for _, delta := range caseBalance[lang] {
-			if delta != 0 {
-				l.Balanced = false
-			}
-		}
+		l.RawFirst, l.Balanced = paired.Balance[lang].RawFirst, paired.Balance[lang].Balanced
 		if l.Pairs > 0 {
 			reduction := 1 - *b.MedianMS / *a.MedianMS
 			l.Reduction = &reduction
@@ -200,6 +182,8 @@ func (r *EnterpriseStudyReport) review(build string, in CutoverInputs, walks []W
 		switch {
 		case l.Pairs < minimum:
 			l.Status = "below_target"
+		case !l.Balanced:
+			l.Status = "unbalanced_pairs"
 		case b.Misjudgments.Numerator > a.Misjudgments.Numerator:
 			l.Status = "accuracy_drop"
 		case a.VerifiedWalks != l.Pairs || b.VerifiedWalks != l.Pairs:

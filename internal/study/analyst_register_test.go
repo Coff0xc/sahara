@@ -10,11 +10,17 @@ import (
 
 func analystTestRegister(t *testing.T, build string) *AnalystRegister {
 	t.Helper()
-	en := build + ",en,1," + strings.Repeat("d", 32)
-	zh := build + ",zh-CN,1," + strings.Repeat("e", 32)
-	allocation := allocationHeader + "\r\n" + en + ",en/01-1.html,en/01-2.html\r\n" + zh + ",zh-CN/01-1.html,zh-CN/01-2.html\r\n"
-	consent := consentHeader + "\n" + en + ",true,true\n" + zh + ",true,true\n"
-	register, err := ReadAnalystRegister(build, strings.NewReader(allocation), strings.NewReader(consent))
+	var allocation, consent strings.Builder
+	fmt.Fprintln(&allocation, allocationHeader)
+	fmt.Fprintln(&consent, consentHeader)
+	for index, locale := range []string{"en", "zh-CN"} {
+		for slot := 1; slot <= 2; slot++ {
+			seat := fmt.Sprintf("%s,%s,%d,%032x", build, locale, slot, index*2+slot)
+			fmt.Fprintf(&allocation, "%s,%s/%02d-1.html,%s/%02d-2.html\r\n", seat, locale, slot, locale, slot)
+			fmt.Fprintf(&consent, "%s,true,true\n", seat)
+		}
+	}
+	register, err := ReadAnalystRegister(build, strings.NewReader(allocation.String()), strings.NewReader(consent.String()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,9 +73,12 @@ func TestRegisteredAnalystScoringSeparatesCoverageFromOutcomes(t *testing.T) {
 		t.Fatalf("incorrect coverage: %+v %+v", result, result.Enrollment.ByLocale["en"])
 	}
 	for _, group := range result.Groups[:2] {
-		if group.Participants != 1 || group.MedianMS == nil || *group.MedianMS != 600 {
+		if group.Participants != 1 || group.MedianMS == nil || *group.MedianMS != 600 || group.Unknown != 1 || group.Checks != 0 {
 			t.Fatalf("excluded responses affected the result: %+v", group)
 		}
+	}
+	if balance := result.Balance["en"]; balance.Balanced || balance.RawFirst != 0 || balance.TimelineFirst != 1 {
+		t.Fatalf("incomplete and excluded rows affected paired order counts: %+v", balance)
 	}
 	raw, err := json.Marshal(result)
 	if err != nil || bytes.Contains(raw, []byte(rows[0].Participant)) || bytes.Contains(raw, []byte(rows[7].Participant)) {

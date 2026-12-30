@@ -89,10 +89,11 @@ type RecoveryGate struct {
 }
 
 type AnalystGate struct {
-	Locale string `json:"locale"`
-	Pairs  int    `json:"pairs"`
-	Target int    `json:"target"`
-	Status string `json:"status"`
+	Locale  string              `json:"locale"`
+	Pairs   int                 `json:"pairs"`
+	Target  int                 `json:"target"`
+	Status  string              `json:"status"`
+	Balance *AnalystPairBalance `json:"complete_pair_balance,omitempty"`
 }
 
 type CutoverInputs struct {
@@ -194,6 +195,9 @@ func AssessCutover(plan Plan, policy CutoverPolicy, in CutoverInputs) (CutoverRe
 	}
 	for _, locale := range []string{"en", "zh-CN"} {
 		gate := AnalystGate{Locale: locale, Pairs: paired.CompletePairs[locale], Target: policy.AnalystPairs, Status: "below_target"}
+		if in.Register != nil {
+			gate.Balance = paired.Balance[locale]
+		}
 		if in.Register == nil && gate.Pairs > 0 {
 			gate.Status = "unverified_participants"
 			gate.Pairs = 0
@@ -202,7 +206,10 @@ func AssessCutover(plan Plan, policy CutoverPolicy, in CutoverInputs) (CutoverRe
 		} else if !result.AllocationFrozen {
 			gate.Status = "unfrozen_allocation"
 		} else if gate.Pairs >= gate.Target {
-			gate.Status = "passed"
+			gate.Status = "unbalanced_pairs"
+			if gate.Balance.Balanced {
+				gate.Status = "passed"
+			}
 		}
 		result.Analysts = append(result.Analysts, gate)
 		ready = ready && gate.Status == "passed"

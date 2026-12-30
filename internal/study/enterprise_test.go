@@ -122,6 +122,12 @@ func TestEnterpriseStudyTimeAndAccuracy(t *testing.T) {
 	if !en.ClaimThreshold || zh.ClaimThreshold || en.Status != "passed" || zh.Status != "passed" || en.Raw.Requests != 30 || zh.Timeline.Checks != 60 || r.Enrollment.ByLocale["en"].NoResponse != 2 {
 		t.Fatal(en, zh)
 	}
+	for _, gate := range r.Analysts {
+		if gate.Status != "passed" || gate.Balance == nil || !gate.Balance.Balanced ||
+			gate.Balance.RawFirst != 15 || gate.Balance.TimelineFirst != 15 {
+			t.Fatalf("balanced gate: %+v", gate)
+		}
+	}
 	// Same 30 people per locale, but in English a withdrawal and
 	// replacement leave an unbalanced order. No savings claim is permitted.
 	altered := in
@@ -136,8 +142,27 @@ func TestEnterpriseStudyTimeAndAccuracy(t *testing.T) {
 		walks[i].Participant = who
 	}
 	unbalanced, err := AssessEnterpriseStudy(p, c, altered, b, walks)
-	if err != nil || unbalanced.Locales["en"].ClaimThreshold || unbalanced.Locales["en"].Balanced || unbalanced.Locales["en"].RawFirst != 16 {
-		t.Fatal(err)
+	if err != nil || unbalanced.Locales["en"].ClaimThreshold || unbalanced.Locales["en"].Balanced ||
+		unbalanced.Locales["en"].RawFirst != 16 || unbalanced.Locales["en"].Status != "unbalanced_pairs" ||
+		unbalanced.Analysts[0].Status != "unbalanced_pairs" {
+		t.Fatalf("unbalanced registered pairs reached coverage gate: locale=%s gate=%s raw-first=%d (%v)",
+			unbalanced.Locales["en"].Status, unbalanced.Analysts[0].Status, unbalanced.Locales["en"].RawFirst, err)
+	}
+	// Replace the same enrolled slot with another of the same order but
+	// different case assignment. Order totals alone cannot pass this batch.
+	for i := 2; i < 4; i++ {
+		who := fmt.Sprintf("%032x", 32)
+		a := &altered.Analysts[i]
+		packet, _ := AllocateAnalyst(who, a.Locale, 32, a.Order)
+		a.Participant, a.Slot, a.Mode, a.CaseID = who, 32, packet.Mode, packet.CaseID
+		a.Choice = casePool[int(packet.CaseID[len(packet.CaseID)-1]-'1')].answer
+		walks[i].Participant = who
+	}
+	differentCases, err := AssessEnterpriseStudy(p, c, altered, b, walks)
+	if err != nil || differentCases.Analysts[0].Status != "unbalanced_pairs" ||
+		differentCases.Analysts[0].Balance.Balanced || differentCases.Analysts[0].Balance.RawFirst != 15 ||
+		differentCases.Analysts[0].Balance.TimelineFirst != 15 || differentCases.Locales["en"].ClaimThreshold {
+		t.Fatalf("case-mode imbalance passed: %+v %v", differentCases.Analysts, err)
 	}
 	for i, a := range in.Analysts {
 		if a.Locale == "en" && a.Mode == "timeline" && a.Slot <= 16 {
