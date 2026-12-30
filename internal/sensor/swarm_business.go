@@ -62,8 +62,9 @@ type businessReply struct {
 
 type businessHTTPCommand struct {
 	bizsim.Command
-	version string
-	resume  string
+	version                string
+	resume                 string
+	selfLanguage, selfTime string
 }
 
 func (v *Runtime) applyBusiness(r *http.Request, peer string, signals []model.Signal, f *fulfillmentVisit, cmd businessHTTPCommand) (businessReply, error) {
@@ -91,7 +92,7 @@ func (v *Runtime) applyBusiness(r *http.Request, peer string, signals []model.Si
 		if result.Status >= 500 {
 			return simflow.ErrLedgerUnavailable
 		}
-		if err := v.admitHTTPFlow(r, peer, signals, f, model.NewBusinessResult(cmd.Action, result)); err != nil {
+		if err := v.admitHTTPFlow(r, peer, signals, f, businessWithEnvironment(cmd, result)); err != nil {
 			return err
 		}
 		current, _ := v.businessClock()
@@ -129,13 +130,32 @@ func (v *Runtime) writeBusiness(w http.ResponseWriter, r *http.Request, peer str
 	if !api.DecodeJSON(w, r, &fields, 4096) {
 		return
 	}
-	cmd, ok := decodeBusinessCommand(fields, f.resource)
+	cmd, ok := decodeBusinessPost(fields, f.resource)
 	if !ok {
 		api.JSON(w, 400, bizsim.Result{Status: 400, Code: "invalid_command", Resource: f.resource, Simulated: true})
 		return
 	}
 	reply, err := v.applyBusiness(r, peer, signals, f, cmd)
 	sendBusinessReply(w, reply, err)
+}
+
+// Only an explicit browser submission may carry the paired declaration.
+// Keep both values out of the domain command, idempotency key and MCP.
+func decodeBusinessPost(fields map[string]json.RawMessage, resource string) (businessHTTPCommand, bool) {
+	language, hasLanguage := fields["self_language"]
+	clock, hasTime := fields["self_time"]
+	if !hasLanguage && !hasTime {
+		return decodeBusinessCommand(fields, resource)
+	}
+	delete(fields, "self_language")
+	delete(fields, "self_time")
+	cmd, ok := decodeBusinessCommand(fields, resource)
+	if !ok || cmd.RequestID == "" || !hasLanguage || !hasTime ||
+		json.Unmarshal(language, &cmd.selfLanguage) != nil || json.Unmarshal(clock, &cmd.selfTime) != nil ||
+		cmd.selfLanguage == "" || cmd.selfTime == "" || !validEnvironmentInput(cmd.selfLanguage, cmd.selfTime) {
+		return businessHTTPCommand{}, false
+	}
+	return cmd, true
 }
 
 // Decode exact JSON names and reject nulls including nested field values.

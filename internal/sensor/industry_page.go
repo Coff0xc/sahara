@@ -22,7 +22,7 @@ var (
 	industryLicense string
 
 	industryStyle    = industryTablerCSS + "\n" + industryCSS + "\n" + atomicview.CSS
-	industryScript   = "\"use strict\";\n" + atomicview.JS + "\n" + industryJS
+	industryScript   = "\"use strict\";\n" + atomicview.JS + "\n" + industryJS + "\n" + industryEnvironmentJS
 	industryDocument = strings.NewReplacer(
 		"/*CSS*/", industryStyle,
 		"/*JS*/", industryScript,

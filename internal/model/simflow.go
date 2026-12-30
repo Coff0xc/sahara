@@ -17,6 +17,8 @@ type SimFlow struct {
 	Entry        string `json:"entry"`
 	Kind         string `json:"kind,omitempty"`
 	Group        string `json:"group,omitempty"`
+	SelfLanguage string `json:"self_language,omitempty"`
+	SelfTime     string `json:"self_time,omitempty"`
 	ReceiptState string `json:"receipt_state,omitempty"`
 	Action       string `json:"action"`
 	Code         string `json:"code"`
@@ -138,6 +140,9 @@ func simAction(action string) bool {
 }
 
 func (s SimFlow) validResult() bool {
+	if !s.validEnvironment() {
+		return false
+	}
 	if s.Kind == "business" {
 		return s.validBusinessResult()
 	}
@@ -247,7 +252,7 @@ func (s SimFlow) Summary() string {
 	if s.ReceiptState != "" {
 		summary += " " + s.ReceiptState
 	}
-	return summary
+	return summary + s.environmentSuffix()
 }
 
 // MatchesEvidence is called after node, event and transport authentication.

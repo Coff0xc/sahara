@@ -39,6 +39,7 @@ const terms = {
   late:"延迟", on_schedule:"正常", motor:"电机", shaft:"传动轴", board:"电路板", vehicle:"整车"
 };
 const captions = {
+  dispatch_ref:"出库关联号", ship_qty:"本次发货", part:"分单",
   product:"产品", line:"生产线", first_pass:"一次合格", defects:"缺陷数", recovered:"返工合格",
   scrap:"报废", on_hand:"现存", shipped:"已发货", slots:"仓位", free_slots:"剩余仓位", flagged:"预警数量",
   vehicle:"车辆", route:"线路", capacity:"容量", loaded:"装载", signed:"签收", returned:"退回",
@@ -104,7 +105,8 @@ function describe(row) {
   const f = row.fields;
   if (rooms) return [terms[f.room_type], f.room, "¥" + f.quote_cny];
   if (tickets) return [terms[f.priority] + "工单", f.agent || "队列 " + (f.queue_position || "—"), terms[f.sla]];
-  if (freight) return [f.route, f.vehicle, terms[f.reason] || terms[f.eta_status]];
+  if (freight) return [f.route, f.vehicle, terms[f.reason] || terms[f.eta_status],
+    f.dispatch_ref && f.dispatch_ref + " · 分单 " + f.part];
   const progress = {
     needs_rework:"缺陷 " + f.defects, reworked:"返工 " + f.defects,
     stocked:"在库 " + f.on_hand, shipped:"实发 " + f.shipped, scrapped:"报废 " + f.scrap
@@ -229,6 +231,7 @@ function edit(row, action) {
       [["resume","恢复运输"],["return","整单退回"]]);
   }
   const submit = node("button", "确认" + actions[action], "btn btn-primary");
+  const consent = environmentChoice(form);
   form.append(submit);
   form.onsubmit = e => {
     e.preventDefault();
@@ -238,7 +241,7 @@ function edit(row, action) {
       if (key === "quantity") cmd.quantity = input.valueAsNumber;
       else (cmd.fields ??= {})[key] = input.value;
     }
-    write(cmd);
+    write(cmd, consent);
   };
   openPanel(actions[action], form);
 }
@@ -341,21 +344,24 @@ async function refresh(automatic = false) {
     byID("feedback").dataset.refresh = "yes";
   } finally { lock(false); }
 }
-async function write(cmd) {
+async function write(cmd, consent) {
   if (busy || (pending && cmd !== pending)) return;
   panel.close();
   lock(true);
   notice("正在提交…");
   let outcome;
   try {
-    outcome = await api(cmd.action, cmd);
+    // Keep only the business command for retries, never the optional declaration.
+    outcome = await api(cmd.action, consent ? consent(cmd) : cmd);
     pending = null;
     if (outcome.resume_code) {
       openPanel("保存续办码", node("p", "仅本次显示，请妥善保存。SQLite 仅限同机，跨主机需同一 PostgreSQL 账本、租户和演练范围。"),
         node("output", outcome.resume_code));
     }
+    const ref = outcome.record?.fields?.dispatch_ref;
     notice((outcome.replayed ? "已取回原回执 · " : "已完成 · ") + actions[cmd.action] +
-      (outcome.record ? " · " + outcome.record.id + " · " + terms[outcome.record.state] : ""));
+      (outcome.record ? " · " + outcome.record.id + " · " + terms[outcome.record.state] : "") +
+      (cmd.action === "ship" && ref ? "。如已发布物流调度，请在同一空间搜索出库关联号 " + ref + " 继续配车。" : ""));
   } catch (err) {
     pending = cmd.request_id && err.retry !== false ? cmd : null;
     if (pending) notice("未能确认提交结果。请按原请求重试，或刷新后先核对操作记录。", true);

@@ -74,6 +74,9 @@ dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8
 dt { color: var(--tblr-secondary) }
 dd { margin: 0; text-align: right }
 label, label input, label select, output { display: block; width: 100%; margin-block: 8px 16px }
+#body input[type=checkbox] { display: inline-block; width: 18px; min-height: 18px; vertical-align: middle; margin: 0 8px 0 0 }
+#environment { color: var(--tblr-secondary); font-size: 14px; margin-bottom: 24px }
+#environment summary { cursor: pointer }
 #body .actions { margin-bottom: 16px }
 output { background: #e7f3f1; padding: 12px; user-select: all; font-family: monospace }
 ol { padding-left: 22px }
