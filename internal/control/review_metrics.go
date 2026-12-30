@@ -144,23 +144,14 @@ func (s *Server) completedReviews(ctx context.Context, st reviewState, end int64
 		if !sameReview(st, other) {
 			continue
 		}
-		rows, err := s.Store.DB.QueryContext(ctx, `SELECT event FROM review_runs WHERE slot=? AND version=? AND seq>? AND seq<=? AND (?=0 OR json_extract(CAST(record AS TEXT),'$.result.source')='model')`, other.Slot, other.Version, st.Cursor, end, st.Config.Assist)
+		events, err := s.managementStore().CompletedReviewEvents(ctx, other.Slot, other.Version, st.Cursor, end, st.Config.Assist)
 		if err != nil {
 			return nil, err
 		}
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return nil, err
-			}
+		for _, id := range events {
 			if out[id] == "" {
 				out[id] = fmt.Sprintf("merged #%d v%d", other.Slot, other.Version)
 			}
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, err
 		}
 	}
 	return out, nil

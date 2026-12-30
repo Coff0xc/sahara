@@ -23,6 +23,7 @@ type reviewRepository interface {
 	RecordReviewModelCall(context.Context, map[string]any) error
 	AuditReview(context.Context, string, string, int) error
 	ReviewSamples(context.Context, int64) ([]store.ReviewSample, error)
+	CompletedReviewEvents(context.Context, int, int, int64, int64, bool) ([]string, error)
 	RecentReview(context.Context, int, string, int, string, int64) (bool, error)
 	ReviewVersion(context.Context, int) (int, error)
 	CommitReviewBatch(context.Context, store.ReviewBatch) error

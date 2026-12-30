@@ -333,6 +333,26 @@ func (s *Store) AuditReview(ctx context.Context, id, source string, version int)
 	})
 }
 
+// CompletedReviewEvents reads committed results for one rule version within
+// the requesting rule's cursor interval. Model-assisted rules may reuse only
+// a result recorded as model-assisted, never a fallback.
+func (s *Store) CompletedReviewEvents(ctx context.Context, slot, version int, after, through int64, requireModel bool) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT event FROM review_runs WHERE slot=? AND version=? AND seq>? AND seq<=? AND (?=0 OR json_extract(CAST(record AS TEXT),'$.result.source')='model')`, slot, version, after, through, requireModel)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var events []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		events = append(events, id)
+	}
+	return events, rows.Err()
+}
+
 func (s *Store) RecentReview(ctx context.Context, slot int, session string, version int, trigger string, since int64) (bool, error) {
 	var recent bool
 	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM review_runs WHERE slot=? AND session=? AND version=? AND trigger=? AND created>?)`, slot, session, version, trigger, since).Scan(&recent)
