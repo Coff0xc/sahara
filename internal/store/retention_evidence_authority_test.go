@@ -15,7 +15,7 @@ func TestRetentionProtectsSignedEvidenceWhenProjectionMissing(t *testing.T) {
 		for _, state := range []string{"pending", "approved"} {
 			t.Run(mode+"/"+state, func(t *testing.T) {
 				s, _, batch := readRetentionFixture(t)
-				ctx, at := t.Context(), time.Now().UTC()
+				ctx := t.Context()
 				eventID := batch.Outcomes[0].EventID
 				var sessionID string
 				if err := s.DB.QueryRow("SELECT session_id FROM events WHERE id=?", eventID).Scan(&sessionID); err != nil {
@@ -23,16 +23,17 @@ func TestRetentionProtectsSignedEvidenceWhenProjectionMissing(t *testing.T) {
 				}
 				requester := WithActor(ctx, "operator:retention-reader", "evidence", "retention-reader-ref")
 				reviewer := WithActor(ctx, "operator:retention-reviewer", "approver", "retention-review-ref")
-				item, err := s.RequestEvidenceAccess(requester, AccessInput{Resource: "session", Object: sessionID, Reason: "integrity_check"}, at)
+				item, err := s.RequestEvidenceAccess(requester, AccessInput{Resource: "session", Object: sessionID, Reason: "integrity_check"}, time.Now().UTC())
 				if err != nil {
 					t.Fatal(err)
 				}
 				if state == "approved" {
-					item, err = s.DecideEvidence(reviewer, item.ID, "approve", item.Version, at)
+					item, err = s.DecideEvidence(reviewer, item.ID, "approve", item.Version, time.Now().UTC())
 					if err != nil {
 						t.Fatal(err)
 					}
 				}
+				at := time.Now().UTC()
 				if plan, err := RetentionPlan(ctx, s.DB, at, 7); err != nil || plan["events"]+plan["event_evidence"]+plan["swarm_read_results"] != 0 {
 					t.Fatal("ordinary signed hold was not protected", plan, err)
 				}
@@ -86,10 +87,10 @@ func TestRetentionProtectsSignedEvidenceWhenProjectionMissing(t *testing.T) {
 				if state == "approved" {
 					decision = "revoke"
 				}
-				if _, err := s.DecideEvidence(reviewer, item.ID, decision, item.Version, at); err != nil {
+				if _, err := s.DecideEvidence(reviewer, item.ID, decision, item.Version, time.Now().UTC()); err != nil {
 					t.Fatal(err)
 				}
-				if result, err := s.PruneOnline(ctx, at, 7, 64, 16); err != nil || result.RemovedEvents != 1 || !result.Complete {
+				if result, err := s.PruneOnline(ctx, time.Now().UTC(), 7, 64, 16); err != nil || result.RemovedEvents != 1 || !result.Complete {
 					t.Fatal("legitimately released evidence", result, err)
 				}
 				if ok, err := s.VerifyAudit(ctx); err != nil || !ok {
