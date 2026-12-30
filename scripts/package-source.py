@@ -66,6 +66,7 @@ ACCEPTANCE_FILES = {
         "remediation.go", "summary_demo.go",
         "lifecycle.synthetic.json", "offline.synthetic.json", "plan.synthetic.json", "region.synthetic.json",
         "scope.synthetic.json", "test_verify_shadow.py", "fairness_audit.py", "fairness_audit_test.py",
+        "local_review_pacing_audit.py", "test_local_review_pacing_audit.py",
         "value_audit.py", "value_audit_test.py", "verify_shadow.py",
     )),
     *(f"eval/clientcheck/{name}" for name in (

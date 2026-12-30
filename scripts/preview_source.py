@@ -22,6 +22,7 @@ FIXED = {
     "scripts/verify_regional_receipts.py", "scripts/test_verify_regional_receipts.py",
     "scripts/enterprise_guide_pack.py", "scripts/test_enterprise_guide_pack.py",
     "eval/enterprise/fairness_audit.py", "eval/enterprise/fairness_audit_test.py",
+    "eval/enterprise/local_review_pacing_audit.py", "eval/enterprise/test_local_review_pacing_audit.py",
     "docs/enterprise-lab/regional-partitions.zh-CN.md", "docs/enterprise-lab/regional-chain.zh-CN.md",
     "docs/enterprise-lab/wave4-comparison.json",
     # Public lab instructions only. Never include a local database, private approval or raw field log.
