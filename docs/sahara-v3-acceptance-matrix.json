@@ -2187,7 +2187,8 @@
         "round6-review-lanes",
         "round6-review-unavailable",
         "round6-review-local-completion-receipts",
-        "round6-review-real-short-reconciliation"
+        "round6-review-real-short-reconciliation",
+        "round6-review-full-production-read-only-paced"
       ]
     },
     {
@@ -2655,7 +2656,8 @@
         "round6-review-lanes",
         "round6-review-unavailable",
         "round6-review-local-completion-receipts",
-        "round6-review-real-short-reconciliation"
+        "round6-review-real-short-reconciliation",
+        "round6-review-full-production-read-only-paced"
       ]
     },
     {
@@ -2709,7 +2711,8 @@
       "current_evidence": [
         "local-source-package-completeness",
         "round3-live-resource-catalog-oracles",
-        "round4-notification-leases"
+        "round4-notification-leases",
+        "round6-regional-release-licenses"
       ]
     },
     {
@@ -4524,6 +4527,55 @@
         "vet.log": "2095d5302e465922147e220c0389f7a923ea0c1509a23097f04b3c220798aef8",
         "browser.log": "b7cc82b4ac35a61dfcebd9881c30093acb8a3e3895ce10b5990d29df157c377a"
       }
+    },
+    {
+      "id": "round6-review-full-production-read-only-paced",
+      "source_commit": "fc3a90c5792f6f1e5fd11bc02c92bc983cfaa2e2",
+      "source_archive_sha256": "d1197dde1d03328cf82a973b8b1be5433158479dec6e457846aeaf225b648ad9",
+      "files": {
+        "internal/control/review_lane_test.go": "b665547074ee2984715b4d9cac611bd3f25556b06b67cff3134b82d3398fc175",
+        "eval/enterprise/local_review_pacing_audit.py": "a51fb1b1e98a0cad4acfb8abd27abbde8752babdaad77cfcfbc0569fa0e3bf89",
+        "internal/control/automation.go": "ea99982799aaa734d70b9c0ed83bb90c9d1c61233d3a2cb28383563a5b9f73b7",
+        "internal/store/review_run_evidence.go": "fadcafa70f7e2cf4d1bb901f00d10f76d005edce78a395116e6e5b2bddf7d893"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "local_artifact": "dist/_sahara-v3-existing-round6-20261230/review-lanes",
+      "raw_artifacts": {
+        "normal-receipts-full-source.json": "220337574a9876b6cbeb1530e193d123a2e571d40ccf03633da34f74ddbfed82",
+        "normal-receipts-full.log": "cedd98e042bcbfe7e581048c825af952a4f2fffb9bd8e331d530b5783ef89044",
+        "normal-receipts-full.json": "7d8f2e4b9966dc2e502ee1e3b9683346d05cd5336082059cdd0266967f960438",
+        "normal-receipts-full-independent.json": "144291a00b057a248d30e25285aa20808615ce0bef0d0a715a613636aedfc7cc"
+      },
+      "commands": [
+        "SAHARA_E36_PACED=full; 固定独立源码运行正常 control 五秒循环和实际loopback HTTP，测试 -timeout=40m；单调轨迹由local_review_pacing_audit.py独立复算。"
+      ],
+      "result": "实际1920.250680秒；1020个按原20min稳态、2min双倍、10min恢复的HTTP接纳，8规则各1020个完成，8160签名摘要与实测材料逐一一致。每规则600稳态任务P95 4.247–5.247秒，突发85.250217秒清空，最大计划到入库确认29.031ms，超限0、遗漏0、模型预留0。正常源SIEM与完整审计验签、独立复算均退出0。独立原始轨迹SHA 7d8f2e4b9966dc2e502ee1e3b9683346d05cd5336082059cdd0266967f960438。",
+      "limitations": "该固定源码的正常只读单机原长负载达标。多资源/多租户、集群、持久跨实例领取与真实模型预算的全部原E36/V3-10要求尚未满足；后续生产调度变化需对应真实复验。"
+    },
+    {
+      "id": "round6-regional-release-licenses",
+      "source_commit": "1640e4fb9eb286a3cdc896ad6d25a7c844453dcc",
+      "files": {
+        "third_party/README.md": "e8ea729162b74ad391bb962cc507d9c2be44bb4c3876175cc3a677d536258ca8",
+        "third_party/github.com_jackc_pgpassfile@v1.0.0/LICENSE": "adb1663fda031df8f4344aa68f299fd87d80353e31339406742ded21dae65702",
+        "third_party/github.com_jackc_pgservicefile@v0.0.0-20240606120523-5a60cdf6a761/LICENSE": "fc505773403fe869ed64cc2235cdd13988a427bb7e3a7e7004a3f4b27420f8fc",
+        "third_party/github.com_jackc_pgx_v5@v5.14.1/LICENSE": "467f95e074fe23079a5623ed652619682692041b8551da27e3c2ddb9659a1507",
+        "third_party/github.com_jackc_puddle_v2@v2.2.4/LICENSE": "2d50e98a4900b4d6457a38d39c1432fdc156fc2f7b365f2e33ec9344acbb0057",
+        "third_party/golang.org_x_sync@v0.25.0/LICENSE": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+        "third_party/golang.org_x_sync@v0.25.0/PATENTS": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "remote_runs": [
+        {
+          "run_id": 52708074465,
+          "release_job_id": 163123266170,
+          "artifact_id": 18223466674,
+          "url": "https://github.com/Coff0xc/sahara/actions/runs/52708074465/job/163123266170",
+          "before_failed_job_url": "https://github.com/Coff0xc/sahara/actions/runs/52707227020/job/163120486571"
+        }
+      ],
+      "result": "实际远端发布检查原先缺pgx及链接依赖许可、x/sync版本不符失败。补齐对应精确本地模块缓存官方许可文本和PATENTS、库存版本，原规则未放宽。新增提交的真实release-rehearsal成功，6主程序、2隔离辅助制品及linux/amd64镜像实际构建，release-provenance.json通过，产物已上传。",
+      "limitations": "仅实际现有发行构建及许可门槛。辅助制品签发本身的额外执行身份核验正在另开发；独立场地生产准入未验收。"
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
