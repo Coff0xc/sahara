@@ -370,6 +370,11 @@ func (p *virtualPTY) readLine(reader *bufio.Reader, w io.Writer, touch func()) (
 			return "", true, nil
 		}
 		line = append(line, b)
+		// Stop echoing this line before the body of an accidentally pasted
+		// simulation code. The command dispatcher rejects such input.
+		if len(line) >= len(orderCodePrefix) && string(line[len(line)-len(orderCodePrefix):]) == orderCodePrefix {
+			w = io.Discard
+		}
 		if p.modes.echo {
 			if err = p.echoByte(w, b); err != nil {
 				return "", false, err

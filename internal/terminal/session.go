@@ -23,7 +23,6 @@ import (
 	"github.com/Coff0xc/sahara/internal/persona"
 	"github.com/Coff0xc/sahara/internal/privacy"
 	"github.com/Coff0xc/sahara/internal/sensor"
-	"github.com/Coff0xc/sahara/internal/simflow"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -59,7 +58,7 @@ type connectionState struct {
 	reason            string
 
 	commandMu sync.Mutex
-	orders    *simflow.Book // shared by this connection's channels only, under commandMu
+	orders    *sensor.SimFlowSession // only this connection's channels, under commandMu
 	closeOnce sync.Once
 }
 
@@ -164,8 +163,13 @@ func (state *connectionState) observation(target model.Target, signals []model.S
 		"ssh", target, signals, model.Method("SSH"), canary)
 }
 
-func (state *connectionState) execute(ctx context.Context, shell *Shell, command string) CommandResult {
+func (state *connectionState) execute(ctx context.Context, shell *Shell, command, resumeCode string) CommandResult {
 	before := time.Now()
+	// An accidentally pasted code must never enter a request ID, shell
+	// environment, virtual file, command recording or evidence digest.
+	if pastedOrderCode.MatchString(command) {
+		command = "orderctl invalid"
+	}
 	cwd := shell.CWD
 	target, signals := privacy.SSHIntent(command)
 	peerRef := privacy.Digest(state.server.Runtime.Config.PrivacyKey, state.peer, 24)
@@ -210,7 +214,7 @@ func (state *connectionState) execute(ctx context.Context, shell *Shell, command
 	default:
 		state.commandMu.Lock()
 		if orderCommand {
-			result, orderHandled = state.executeOrder(shell, command, fields, before, signals)
+			result, orderHandled = state.executeOrder(shell, command, fields, resumeCode, before, signals)
 			shell.Status = result.Status
 		} else if jobCommand {
 			result = state.executeJob(command)
@@ -399,7 +403,7 @@ func (state *connectionState) handleChannel(channel ssh.Channel, requests <-chan
 						return
 					}
 				}
-				result := state.execute(channelCtx, shell, execRequest.Command)
+				result := state.execute(channelCtx, shell, execRequest.Command, "")
 				_ = writeTerminalResult(channel, pty, result)
 				done <- result
 			}()
@@ -470,6 +474,14 @@ func (state *connectionState) runShell(ctx context.Context, channel ssh.Channel,
 		} else {
 			command, oversized, err = readSSHLine(reader)
 		}
+		var resumeCode string
+		if err == nil && !oversized && state.server.Runtime.SimFlowEnabled() {
+			if cmd, _ := parseOrder(command, strings.Fields(command)); cmd.Action == "workspace_open" {
+				// Read outside commandMu. The normal pause, block, rate and
+				// evidence checks run after input, before any binding changes.
+				resumeCode, oversized, err = state.readOrderCode(reader, channel, pty)
+			}
+		}
 		if oversized {
 			state.server.Runtime.Increment("rejected")
 			result := CommandResult{Stderr: "bash: input limit or encoding rejected\n", Status: 2, Close: true}
@@ -504,7 +516,7 @@ func (state *connectionState) runShell(ctx context.Context, channel ssh.Channel,
 				return CommandResult{Status: 130}
 			}
 		}
-		result := state.execute(ctx, shell, command)
+		result := state.execute(ctx, shell, command, resumeCode)
 		if err := writeTerminalResult(channel, pty, result); err != nil {
 			if ctx.Err() != nil {
 				return CommandResult{Status: 130}

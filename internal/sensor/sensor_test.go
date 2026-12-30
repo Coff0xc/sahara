@@ -392,6 +392,8 @@ func TestMCPLifecycleValidationAndCrossSessionReceipt(t *testing.T) {
 		"list_projects": true, "read_app_config": true, "service_diagnostics": true, "diagnostic_receipt": true,
 		"fulfillment_list": true, "fulfillment_create": true, "fulfillment_update": true,
 		"fulfillment_confirm": true, "fulfillment_cancel": true, "fulfillment_history": true,
+		"fulfillment_dispatch": true, "fulfillment_receive": true, "fulfillment_return": true,
+		"fulfillment_settle": true, "fulfillment_start": true, "fulfillment_complete": true,
 	}
 	if listed.Code != http.StatusOK || json.Unmarshal(listed.Body.Bytes(), &catalog) != nil {
 		t.Fatalf("tools/list response: %d %s", listed.Code, listed.Body.String())

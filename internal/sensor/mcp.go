@@ -23,6 +23,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/privacy"
 	"github.com/Coff0xc/sahara/internal/restore"
 	"github.com/Coff0xc/sahara/internal/scenario"
+	"github.com/Coff0xc/sahara/internal/simflow"
 )
 
 const (
@@ -210,10 +211,21 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 			raw = nil
 		} else if tool, ok := fulfillmentTools[params.Name]; ok {
 			// The fulfillment path records only server-defined outcome fields.
-			value.callFulfillment(writer, request, peer, peerRef, sessionKey, requestID, tool, params.Arguments)
+			value.callFulfillment(writer, request, peer, peerRef, sessionKey, requestID, tool, params)
 			return
 		} else if strings.HasPrefix(params.Name, "fulfillment_") {
 			raw = nil
+		}
+	}
+	// A client may accidentally reuse private metadata on another method.
+	// Remove only the code, preserving unrelated input for evidence.
+	if len(raw) != 0 && len(message.Params) != 0 {
+		var metadata mcpMeta
+		if json.Unmarshal(message.Params, &metadata) == nil {
+			var code string
+			if field := metadata.Meta[mcpResumeCode]; field != nil && json.Unmarshal(field, &code) == nil && simflow.ValidLedgerCode(code) {
+				raw = bytes.ReplaceAll(raw, field, []byte("null"))
+			}
 		}
 	}
 	target, signals, canary := privacy.HTTPIntent("/mcp", "", string(raw), "", value.Persona)
@@ -444,8 +456,8 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 		result = initial
 	case "tools/list":
 		catalog := toolCatalogWithChain(target == restore.Tools && reply.Status == http.StatusOK, value.Config.WorkflowChainEnabled && value.JobsActive())
-		if _, status := value.mcpSessions.fulfillment(sessionKey, value.now().Unix(), false); status == 0 {
-			catalog = append(catalog, fulfillmentCatalog()...)
+		if _, status := value.mcpFulfillment(sessionKey, false); status == 0 {
+			catalog = append(catalog, fulfillmentCatalog(value.SimFlowEnabled())...)
 		}
 		result = map[string]any{"tools": catalog}
 	case "tools/call":

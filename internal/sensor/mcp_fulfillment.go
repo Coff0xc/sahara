@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/Coff0xc/sahara/internal/evidence"
 	"github.com/Coff0xc/sahara/internal/model"
@@ -18,13 +19,30 @@ type fulfillmentTool struct {
 	required            []string
 }
 
+// Only the client supplies or receives this private field. It is never a
+// tool argument, a model-visible result field, or part of a simflow.Command.
+const mcpResumeCode = "sahara.local/resume_code"
+
+func (tool fulfillmentTool) workspace() bool {
+	return strings.HasPrefix(tool.action, "workspace_")
+}
+
 var fulfillmentTools = map[string]fulfillmentTool{
-	"fulfillment_list":    {"list", "List available items, reservations and orders in this session. Use an item id to create a draft.", []string{}},
-	"fulfillment_create":  {"create", "Reserve quantity in a new draft. Use its order id and revision to update, confirm or cancel.", []string{"item", "quantity", "request_id"}},
-	"fulfillment_update":  {"update", "Replace the total quantity reserved by a draft.", []string{"id", "quantity", "request_id"}},
-	"fulfillment_confirm": {"confirm", "Confirm a draft and consume its reservation.", []string{"id", "request_id"}},
-	"fulfillment_cancel":  {"cancel", "Cancel a draft and release its reservation.", []string{"id", "request_id"}},
-	"fulfillment_history": {"history", "List recent order changes in this session.", []string{}},
+	"fulfillment_list":             {"list", "List current inventory and orders. Follow next_actions on the list and each order. receipts_remaining includes receipts_reserved for orders in progress. Refresh after receipt_limit or a replay.", []string{}},
+	"fulfillment_create":           {"create", "Reserve stock or maintenance slots in a draft when fulfillment_list offers create. Use the returned order id and revision for changes.", []string{"item", "quantity", "request_id"}},
+	"fulfillment_update":           {"update", "Replace the total quantity reserved by a draft.", []string{"id", "quantity", "request_id"}},
+	"fulfillment_confirm":          {"confirm", "Confirm a draft and consume its reservation.", []string{"id", "request_id"}},
+	"fulfillment_cancel":           {"cancel", "Cancel a draft and release its reservation.", []string{"id", "request_id"}},
+	"fulfillment_history":          {"history", "List recent order changes and quantities in the current workspace.", []string{}},
+	"fulfillment_dispatch":         {"dispatch", "Dispatch the entire confirmed stock order.", []string{"id", "revision", "request_id"}},
+	"fulfillment_receive":          {"receive", "Receive a batch between receive_min and in_transit inclusive. If equal, receive all remaining units or use fulfillment_return.", []string{"id", "quantity", "revision", "request_id"}},
+	"fulfillment_return":           {"return", "Return all stock still in transit to inventory. Received units are retained.", []string{"id", "revision", "request_id"}},
+	"fulfillment_settle":           {"settle", "Settle a received or returned stock order for received units only, in cents.", []string{"id", "revision", "request_id"}},
+	"fulfillment_start":            {"start", "Start a confirmed maintenance reservation.", []string{"id", "revision", "request_id"}},
+	"fulfillment_complete":         {"complete", "Finish maintenance in progress and release its slots.", []string{"id", "revision", "request_id"}},
+	"fulfillment_workspace_create": {"workspace_create", "Attach an empty simulation workspace. The client receives its reusable code only in this response's result._meta[\"" + mcpResumeCode + "\"]. Keep it out of model context.", []string{}},
+	"fulfillment_workspace_open":   {"workspace_open", "Attach an existing simulation workspace. The client supplies the code privately in params._meta[\"" + mcpResumeCode + "\"]. Never send it in tool arguments.", []string{}},
+	"fulfillment_workspace_leave":  {"workspace_leave", "Detach the simulation workspace and return to this session's private orders. Shared orders are retained.", []string{}},
 }
 
 var (
@@ -35,15 +53,18 @@ var (
 		}
 		return ids
 	}()
-	fulfillmentID      = regexp.MustCompile("^ORD-[0-9]{4}$")
-	fulfillmentRequest = regexp.MustCompile("^[A-Za-z0-9_.-]{1,64}$")
+	fulfillmentID         = regexp.MustCompile("^ORD-[0-9]{4}$")
+	mcpFulfillmentRequest = regexp.MustCompile("^[A-Za-z0-9_.-]{1,64}$")
 )
 
 const maxFulfillmentRevision = 2147483647
 
-func fulfillmentCatalog() []map[string]any {
+func fulfillmentCatalog(enabled bool) []map[string]any {
 	names := make([]string, 0, len(fulfillmentTools))
-	for name := range fulfillmentTools {
+	for name, tool := range fulfillmentTools {
+		if tool.workspace() && !enabled {
+			continue
+		}
 		names = append(names, name)
 	}
 	sort.Strings(names)
@@ -52,7 +73,7 @@ func fulfillmentCatalog() []map[string]any {
 		"id":         map[string]any{"type": "string", "pattern": fulfillmentID.String(), "description": "Order id in this session."},
 		"quantity":   map[string]any{"type": "integer", "minimum": 1, "maximum": 99},
 		"revision":   map[string]any{"type": "integer", "minimum": 1, "maximum": maxFulfillmentRevision, "description": "Expected current order revision."},
-		"request_id": map[string]any{"type": "string", "pattern": fulfillmentRequest.String(), "description": "Unique per operation. Reuse the same key and arguments to retry."},
+		"request_id": map[string]any{"type": "string", "pattern": mcpFulfillmentRequest.String(), "description": "Unique per operation. Retry with the same key and arguments. On receipt_limit, refresh fulfillment_list and follow next_actions."},
 	}
 	result := make([]map[string]any, 0, len(names))
 	for _, name := range names {
@@ -67,7 +88,7 @@ func fulfillmentCatalog() []map[string]any {
 		result = append(result, map[string]any{
 			"name": name, "description": tool.description,
 			"inputSchema": map[string]any{"type": "object", "properties": fields, "required": tool.required, "additionalProperties": false},
-			"annotations": map[string]bool{"readOnlyHint": len(tool.required) == 0, "openWorldHint": false},
+			"annotations": map[string]bool{"readOnlyHint": tool.action == "list" || tool.action == "history", "openWorldHint": false},
 		})
 	}
 	return result
@@ -95,7 +116,7 @@ func (tool fulfillmentTool) command(args map[string]json.RawMessage) simflow.Com
 				return invalid
 			}
 		case "request_id":
-			if json.Unmarshal(raw, &cmd.RequestID) != nil || !fulfillmentRequest.MatchString(cmd.RequestID) {
+			if json.Unmarshal(raw, &cmd.RequestID) != nil || !mcpFulfillmentRequest.MatchString(cmd.RequestID) {
 				return invalid
 			}
 		case "quantity":
@@ -113,31 +134,37 @@ func (tool fulfillmentTool) command(args map[string]json.RawMessage) simflow.Com
 	return cmd
 }
 
-// The signed MCP session owns the book. DELETE and expiry drop the watch
-// and its book together. Never hold the session table lock during delivery.
-func (s *mcpSessions) fulfillment(key string, now int64, allocate bool) (*simflow.Book, int) {
+// DELETE and expiry drop the binding with its watch. Neither affects a
+// persisted workspace. Never hold the session table lock during delivery.
+func (v *Runtime) mcpFulfillment(key string, allocate bool) (*SimFlowSession, int) {
+	s := &v.mcpSessions
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	watch := s.watches[key]
-	if watch == nil || s.expires[key] <= now {
+	if watch == nil || s.expires[key] <= v.now().Unix() {
 		return nil, http.StatusNotFound
 	}
 	if !watch.ready {
 		return nil, http.StatusBadRequest
 	}
 	if allocate && watch.orders == nil {
-		watch.orders = simflow.New()
+		watch.orders = v.NewSimFlowSession()
 	}
 	return watch.orders, 0
 }
 
-func (v *Runtime) callFulfillment(w http.ResponseWriter, r *http.Request, peer, peerRef, key string, id any, tool fulfillmentTool, args map[string]json.RawMessage) {
-	book, status := v.mcpSessions.fulfillment(key, v.now().Unix(), true)
+func (v *Runtime) callFulfillment(w http.ResponseWriter, r *http.Request, peer, peerRef, key string, id any, tool fulfillmentTool, params callParams) {
+	session, status := v.mcpFulfillment(key, true)
 	if status != 0 {
 		w.WriteHeader(status)
 		return
 	}
-	cmd := tool.command(args)
+	cmd := tool.command(params.Arguments)
+	var code string
+	raw, supplied := params.Meta[mcpResumeCode]
+	if supplied != (cmd.Action == "workspace_open") || supplied && (json.Unmarshal(raw, &code) != nil || code == "") {
+		cmd = simflow.Command{Action: "invalid"}
+	}
 	usage := &v.mcpSessions.usage
 	usage.operation("tools/call", cmd.Action == "invalid")
 	// A queued event alone does not authorize a mutation. Check again after
@@ -149,14 +176,14 @@ func (v *Runtime) callFulfillment(w http.ResponseWriter, r *http.Request, peer, 
 			v.BlockedCount.Add(1)
 			status = http.StatusForbidden
 		} else {
-			_, status = v.mcpSessions.fulfillment(key, v.now().Unix(), false)
+			_, status = v.mcpFulfillment(key, false)
 		}
 		if status != 0 {
 			return errors.New("fulfillment session unavailable")
 		}
 		return nil
 	}
-	res, err := book.ApplyChecked("mcp", cmd, func(res simflow.Result) error {
+	accept := func(res simflow.Result) error {
 		if err := check(); err != nil {
 			return err
 		}
@@ -180,7 +207,15 @@ func (v *Runtime) callFulfillment(w http.ResponseWriter, r *http.Request, peer, 
 			return errors.New("fulfillment not admitted")
 		}
 		return check()
-	})
+	}
+	var res simflow.Result
+	var issued string
+	var err error
+	if tool.workspace() && cmd.Action != "invalid" {
+		res, issued, err = session.WorkspaceChecked(cmd.Action, code, accept)
+	} else {
+		res, err = session.ApplyChecked("mcp", cmd, accept)
+	}
 	if err != nil {
 		if status != 0 {
 			w.WriteHeader(status)
@@ -190,8 +225,12 @@ func (v *Runtime) callFulfillment(w http.ResponseWriter, r *http.Request, peer, 
 		return
 	}
 	data, _ := json.Marshal(res)
-	writeRPC(w, http.StatusOK, rpcResult{JSONRPC: "2.0", ID: id, Result: map[string]any{
+	result := map[string]any{
 		"content":           []map[string]string{{"type": "text", "text": string(data)}},
 		"structuredContent": res, "isError": res.Status >= 400,
-	}})
+	}
+	if cmd.Action == "workspace_create" && res.Status == http.StatusOK && issued != "" {
+		result["_meta"] = map[string]string{mcpResumeCode: issued}
+	}
+	writeRPC(w, http.StatusOK, rpcResult{JSONRPC: "2.0", ID: id, Result: result})
 }

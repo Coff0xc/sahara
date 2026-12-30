@@ -30,14 +30,14 @@ func fulfillmentCall(t *testing.T, rt *Runtime, headers map[string]string, actio
 		}
 	}
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &envelope) != nil {
-		t.Fatalf("%s transport %d: %s", action, w.Code, w.Body.String())
+		t.Fatalf("%s transport %d", action, w.Code)
 	}
 	r := envelope.Result.StructuredContent
 	text, _ := json.Marshal(r)
 	content := envelope.Result.Content
 	if r.Status != status || r.Code != code || envelope.Result.IsError != (status >= 400) ||
 		len(content) != 1 || content[0].Type != "text" || content[0].Text != string(text) {
-		t.Fatalf("unexpected %s result: %s", action, w.Body.String())
+		t.Fatalf("unexpected %s result, status %d", action, r.Status)
 	}
 	return r
 }
@@ -133,7 +133,11 @@ func TestMCPFulfillmentAdmission(t *testing.T) {
 	if listed.Code != 200 || strings.Contains(listed.Body.String(), "fulfillment_") || fulfillmentRequestForTest(rt, headers, "create", create).Code != 400 {
 		t.Fatal("tools enabled before initialized notification")
 	}
+	if fulfillmentRequestForTest(rt, headers, "workspace_create", "{}").Code != 400 {
+		t.Fatal("workspace available before initialized notification")
+	}
 	headers = openTestMCP(t, rt)
+	fulfillmentCall(t, rt, headers, "workspace_create", "{}", 403, "workspace_disabled")
 	key := rt.Config.EvidenceKey
 	rt.Config.EvidenceKey = ""
 	if w := fulfillmentRequestForTest(rt, headers, "create", create); w.Code != 503 {
@@ -170,9 +174,8 @@ func TestMCPFulfillmentAdmission(t *testing.T) {
 	}
 }
 
-func TestMCPFulfillmentSchema(t *testing.T) {
-	rt := newSensorFixture(t, true, 100).runtime
-	headers := openTestMCP(t, rt)
+func checkMCPFulfillmentSchema(t *testing.T, rt *Runtime, headers map[string]string, enabled bool) {
+	t.Helper()
 	listed := performRequest(rt, "POST", "/mcp", []byte(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`), mcpTestPeer, headers)
 	var envelope struct {
 		Result struct {
@@ -190,7 +193,19 @@ func TestMCPFulfillmentSchema(t *testing.T) {
 	if listed.Code != 200 || json.Unmarshal(listed.Body.Bytes(), &envelope) != nil {
 		t.Fatal("invalid tools/list")
 	}
-	want := map[string][]string{"list": {}, "history": {}, "create": {"item", "quantity", "request_id"}, "update": {"id", "quantity", "request_id"}, "confirm": {"id", "request_id"}, "cancel": {"id", "request_id"}}
+	want := map[string][]string{
+		"list": {}, "history": {}, "create": {"item", "quantity", "request_id"},
+		"update": {"id", "quantity", "request_id"}, "confirm": {"id", "request_id"}, "cancel": {"id", "request_id"},
+		"receive": {"id", "quantity", "revision", "request_id"},
+	}
+	for _, action := range []string{"dispatch", "return", "settle", "start", "complete"} {
+		want[action] = []string{"id", "revision", "request_id"}
+	}
+	if enabled {
+		for _, action := range []string{"workspace_create", "workspace_open", "workspace_leave"} {
+			want[action] = []string{}
+		}
+	}
 	for _, tool := range envelope.Result.Tools {
 		action, found := strings.CutPrefix(tool.Name, "fulfillment_")
 		if !found {
@@ -198,10 +213,11 @@ func TestMCPFulfillmentSchema(t *testing.T) {
 		}
 		fields, ok := want[action]
 		s := tool.InputSchema
-		if !ok || !slices.Equal(s.Required, fields) || s.AdditionalProperties == nil || *s.AdditionalProperties || tool.Annotations.ReadOnlyHint == nil || *tool.Annotations.ReadOnlyHint != (len(fields) == 0) {
+		readOnly := action == "list" || action == "history"
+		if !ok || !slices.Equal(s.Required, fields) || s.AdditionalProperties == nil || *s.AdditionalProperties || tool.Annotations.ReadOnlyHint == nil || *tool.Annotations.ReadOnlyHint != readOnly {
 			t.Fatalf("incorrect schema or annotations: %s", action)
 		}
-		if slices.Contains(fields, "id") {
+		if slices.Contains(fields, "id") && !slices.Contains(fields, "revision") {
 			fields = append(fields, "revision")
 		}
 		if len(s.Properties) != len(fields) {
@@ -217,6 +233,12 @@ func TestMCPFulfillmentSchema(t *testing.T) {
 	if len(want) != 0 {
 		t.Fatal("missing fulfillment tools")
 	}
+}
+
+func TestMCPFulfillmentSchema(t *testing.T) {
+	rt := newSensorFixture(t, true, 100).runtime
+	headers := openTestMCP(t, rt)
+	checkMCPFulfillmentSchema(t, rt, headers, false)
 	for _, tc := range []struct{ action, args string }{
 		{"list", `{"tenant":"private"}`},
 		{"history", `{"request_id":"x"}`},
@@ -228,7 +250,168 @@ func TestMCPFulfillmentSchema(t *testing.T) {
 		{"update", `{"id":"ORD-0001","quantity":null,"request_id":"bad"}`},
 		{"confirm", `{"id":"ORD-0001","revision":null,"request_id":"bad"}`},
 		{"cancel", `{"id":"ORD-0001","revision":0,"request_id":"bad"}`},
+		{"dispatch", `{"id":"ORD-0001","request_id":"bad"}`},
+		{"receive", `{"id":"ORD-0001","revision":1,"request_id":"bad"}`},
+		{"receive", `{"id":"ORD-0001","revision":1,"request_id":"bad","quantity":0}`},
+		{"return", `{"id":"ORD-0001","revision":1,"request_id":"bad","quantity":1}`},
+		{"settle", `{"id":"ORD-0001","revision":1,"request_id":"bad","settled_cents":12}`},
+		{"start", `{"id":"ORD-0001","revision":1}`},
+		{"complete", `{"id":"ORD-0001","revision":2147483648,"request_id":"bad"}`},
 	} {
 		fulfillmentCall(t, rt, headers, tc.action, tc.args, 400, "invalid_command")
+	}
+}
+
+func TestMCPFulfillmentDeliveryAndMaintenance(t *testing.T) {
+	rt := newSensorFixture(t, true, 100).runtime
+	headers := openTestMCP(t, rt)
+	ok := func(action, args string) simflow.Result {
+		t.Helper()
+		return fulfillmentCall(t, rt, headers, action, args, 200, "ok")
+	}
+	order := ok("create", `{"item":"SKU-1001","quantity":5,"request_id":"draft"}`).Order
+	advance := func(action, state string, qty int) {
+		t.Helper()
+		if order == nil || !slices.Contains(order.NextActions, action) {
+			t.Fatalf("missing next action %s", action)
+		}
+		args := fmt.Sprintf(`{"id":%q,"request_id":"%s-%s-%d","revision":%d`, order.ID, action, order.ID, order.Revision, order.Revision)
+		if qty > 0 {
+			args += fmt.Sprintf(`,"quantity":%d`, qty)
+		}
+		order = ok(action, args+"}").Order
+		if order == nil || order.State != state {
+			t.Fatalf("%s did not produce %s", action, state)
+		}
+	}
+	advance("confirm", "confirmed", 0)
+	advance("dispatch", "dispatched", 0)
+	view := ok("list", "{}")
+	if len(view.Orders) != 1 || view.Orders[0].ReceiveMin != 1 || view.ReceiptsRemaining != 125 || view.ReceiptsReserved != 1 {
+		t.Fatal("missing receipt budget or minimum batch size")
+	}
+	advance("receive", "partially_received", 1)
+	fulfillmentCall(t, rt, headers, "receive", `{"id":"ORD-0001","revision":4,"quantity":5,"request_id":"over"}`, 409, "insufficient_transit")
+	advance("receive", "partially_received", 2)
+	if order.Dispatched != 5 || order.Received != 3 || order.InTransit != 2 {
+		t.Fatal("wrong shipment totals")
+	}
+	advance("return", "returned", 0)
+	advance("settle", "settled", 0)
+	if order.Returned != 2 || order.InTransit != 0 || order.UnitPriceCents != 1299 || order.SettledCents != 3897 {
+		t.Fatal("settlement did not reflect received stock")
+	}
+	order = ok("create", `{"item":"MNT-1001","quantity":2,"request_id":"slot"}`).Order
+	advance("confirm", "confirmed", 0)
+	advance("start", "in_progress", 0)
+	if !slices.ContainsFunc(ok("list", "{}").Items, func(i simflow.Item) bool { return i.ID == "MNT-1001" && i.InProgress == 2 }) {
+		t.Fatal("missing active reservation")
+	}
+	advance("complete", "completed", 0)
+	items := ok("list", "{}").Items
+	if len(items) == 0 || items[0].Available != 21 || !slices.ContainsFunc(items, func(i simflow.Item) bool { return i.ID == "MNT-1001" && i.Available == 4 && i.InProgress == 0 }) {
+		t.Fatal("incorrect returned stock or slot availability")
+	}
+	h := ok("history", "{}").History
+	if len(h) != 11 || h[3].Quantity != 1 || h[4].Quantity != 2 || h[6].Order.SettledCents != 3897 {
+		t.Fatal("incorrect batch history")
+	}
+}
+
+func TestMCPFulfillmentWorkspace(t *testing.T) {
+	cfg := simulationConfig(t)
+	f := newSensorFixture(t, true, 100)
+	rt := f.runtime
+	var err error
+	rt.simFlow, err = openSimFlow(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, other := openTestMCP(t, rt), openTestMCP(t, rt)
+	checkMCPFulfillmentSchema(t, rt, first, true)
+	fulfillmentCall(t, rt, first, "create", `{"item":"MNT-1001","quantity":1,"request_id":"local"}`, 200, "ok")
+	fulfillmentCall(t, rt, first, "workspace_create", `{"path":"other"}`, 400, "invalid_command")
+	fulfillmentCall(t, rt, first, "workspace_open", "{}", 400, "invalid_command")
+	w := fulfillmentRequestForTest(rt, first, "workspace_create", "{}")
+	var envelope struct {
+		Result struct {
+			Meta              map[string]string `json:"_meta"`
+			StructuredContent simflow.Result
+			IsError           bool
+		}
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &envelope) != nil ||
+		envelope.Result.IsError || envelope.Result.StructuredContent.Code != "workspace_created" {
+		t.Fatal("workspace creation failed")
+	}
+	const field = "sahara.local/resume_code"
+	code := envelope.Result.Meta[field]
+	if !simflow.ValidLedgerCode(code) || strings.Count(w.Body.String(), code) != 1 || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("expected one private resume code")
+	}
+	if len(fulfillmentCall(t, rt, first, "list", "{}", 200, "ok").Orders) != 0 {
+		t.Fatal("workspace inherited private orders")
+	}
+	const create = `{"item":"SKU-1001","quantity":3,"request_id":"shared"}`
+	fulfillmentCall(t, rt, first, "create", create, 200, "ok")
+	fulfillmentCall(t, rt, first, "workspace_create", "{}", 409, "workspace_attached")
+	fulfillmentCall(t, rt, other, "workspace_open", fmt.Sprintf(`{"resume_code":%q}`, code), 400, "invalid_command")
+	open := func(input string) *httptest.ResponseRecorder {
+		body := fmt.Sprintf(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"fulfillment_workspace_open","arguments":{},"_meta":{%q:%q}}}`, field, input)
+		return performRequest(rt, "POST", "/mcp", []byte(body), mcpTestPeer, other)
+	}
+	for _, input := range []string{"invalid", "sf1." + strings.Repeat("x", 32)} {
+		if bad := open(input); bad.Code != 200 || !strings.Contains(bad.Body.String(), "workspace_unavailable") {
+			t.Fatal("unknown workspace accepted")
+		}
+	}
+	key := rt.Config.EvidenceKey
+	rt.Config.EvidenceKey = ""
+	denied := open(code)
+	rt.Config.EvidenceKey = key
+	if denied.Code != 503 || len(fulfillmentCall(t, rt, other, "list", "{}", 200, "ok").Orders) != 0 {
+		t.Fatal("workspace attached without evidence")
+	}
+	if w := performRequest(rt, "DELETE", "/mcp", nil, mcpTestPeer, first); w.Code != 204 ||
+		fulfillmentRequestForTest(rt, first, "list", "{}").Code != 404 {
+		t.Fatal("workspace outlived the signed session binding")
+	}
+	opened := open(code)
+	if opened.Code != 200 || !strings.Contains(opened.Body.String(), "workspace_opened") || strings.Contains(opened.Body.String(), code) {
+		t.Fatal("resume failed or echoed the code")
+	}
+	if !fulfillmentCall(t, rt, other, "create", create, 200, "ok").Replayed {
+		t.Fatal("lost shared receipt")
+	}
+	for _, action := range []string{"list", "history"} {
+		view := fulfillmentRequestForTest(rt, other, action, "{}").Body.String()
+		if !strings.Contains(view, "SKU-1001") || strings.Contains(view, code) || strings.Contains(view, "resume_code") {
+			t.Fatal("incorrect or non-private shared view")
+		}
+	}
+	fulfillmentCall(t, rt, other, "workspace_leave", "{}", 200, "workspace_left")
+	if len(fulfillmentCall(t, rt, other, "list", "{}", 200, "ok").Orders) != 0 {
+		t.Fatal("detached session retained shared orders")
+	}
+	rows, err := f.database.DB.Query("SELECT e.response,r.sealed FROM events e JOIN event_evidence r ON r.event_id=e.id WHERE e.target='simflow'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var sawOpen bool
+	for rows.Next() {
+		var response, sealed string
+		if err := rows.Scan(&response, &sealed); err != nil {
+			t.Fatal(err)
+		}
+		record, err := evidence.Open(key, sealed)
+		var event struct{ SimFlow model.SimFlow }
+		if err != nil || json.Unmarshal([]byte(response), &event) != nil || strings.Contains(response, code) || !event.SimFlow.MatchesEvidence(record) {
+			t.Fatal("workspace evidence was not limited to the approved summary")
+		}
+		sawOpen = sawOpen || event.SimFlow.Code == "workspace_opened"
+	}
+	if rows.Err() != nil || !sawOpen {
+		t.Fatal("missing workspace event")
 	}
 }

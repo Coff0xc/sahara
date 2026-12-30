@@ -43,9 +43,12 @@ async def main(mode):
     async with Client(sys.argv[1], mode=mode) as client:
         assert client.protocol_version == "2025-11-25"
         tools = (await client.list_tools()).tools
-        assert len(tools) == 10
+        assert len(tools) == 16
         assert {t.name for t in tools if t.name.startswith("fulfillment_")} == {
-            "fulfillment_" + action for action in ("list", "create", "update", "confirm", "cancel", "history")
+            "fulfillment_" + action for action in (
+                "list", "create", "update", "confirm", "cancel", "history",
+                "dispatch", "receive", "return", "settle", "start", "complete",
+            )
         }
         listing = await client.call_tool("fulfillment_list", {})
         assert not listing.is_error and listing.structured_content["items"]

@@ -1,9 +1,13 @@
 package terminal
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,24 +18,73 @@ import (
 	"github.com/Coff0xc/sahara/internal/simflow"
 )
 
-const orderHelp = `Synthetic orders. Stay on this SSH connection. Run one command per line.
-orderctl list [PAGE]                       Show stock and orders.
-orderctl create ITEM QTY REQUEST           Reserve stock in a draft.
-orderctl update ID QTY REQUEST [REV]       Set the new total reservation.
-orderctl confirm ID REQUEST [REV]          Deduct the reserved stock.
-orderctl cancel ID REQUEST [REV]           Release a draft's reservation.
-orderctl history [PAGE]                    Show recent changes.
-Use a new REQUEST (1-64 ASCII letters, digits, ._-) for each change. Reuse it to
-retry the same request. REV checks the current revision. QTY is 1-99.
-Example (use the ID returned by create):
+const orderHelp = `Synthetic orders. Each SSH connection starts with its own temporary book.
+orderctl list [PAGE]                   Stock, orders and next actions.
+orderctl history [PAGE]                Changes, newest page first.
+orderctl create ITEM QTY REQUEST       Reserve stock or maintenance slots.
+orderctl update ID QTY REQUEST [REV]   Change draft quantity.
+orderctl confirm ID REQUEST [REV]      Confirm the reservation.
+orderctl cancel ID REQUEST [REV]       Release a draft.
+orderctl dispatch ID REQUEST REV       Ship all confirmed units.
+orderctl receive ID QTY REQUEST REV    Accept this many units in transit.
+orderctl return ID REQUEST REV         Return all remaining units to stock.
+orderctl settle ID REQUEST REV         Settle for accepted units only.
+orderctl start ID REQUEST REV          Begin simulated maintenance.
+orderctl complete ID REQUEST REV       Finish and release slots.
+New REQUEST per change (1-64 ASCII letters, digits, ._-). Retry unchanged with
+the same REQUEST. Use the current REV from list. QTY is 1-99.
+If receive_min equals transit, receive all or return the balance.
+Example (use the returned ID and revisions):
   orderctl list
   orderctl create SKU-1001 2 r1
-  orderctl update ORD-0001 3 r2 1
-  orderctl confirm ORD-0001 r3 2
+  orderctl confirm ORD-0001 r2 1
+  orderctl dispatch ORD-0001 r3 2
+  orderctl receive ORD-0001 1 r4 3
+  orderctl return ORD-0001 r5 4
+  orderctl settle ORD-0001 r6 5
   orderctl history
-To release the draft instead of confirming: orderctl cancel ORD-0001 r4 2
-Exit: 0 success, 1 unavailable, 2 usage, 3 conflict, 5 missing order, 6 limit.
+Exit: 0 success, 1 unavailable, 2 usage, 3 conflict, 4 disabled, 5 missing, 6 limit.
 `
+
+const workspaceHelp = `
+Optional handoff for synthetic orders only (all channels on this connection):
+orderctl workspace_create   Start an empty shared book. Save the code shown once.
+orderctl workspace_open     In a shell, enter the code at the hidden prompt only.
+orderctl workspace_leave    Return to the temporary book. Shared orders remain.
+After reconnecting, open again with the code while the shared book is valid.
+Use only a simulation code. Never enter a password or pass a code as an argument.
+`
+
+const orderCodePrefix = "sf1."
+
+var pastedOrderCode = regexp.MustCompile(regexp.QuoteMeta(orderCodePrefix) + "[A-Za-z0-9_-]{32}")
+
+// The second line is data, never an SSH command. Reuse the bounded line
+// discipline (including CRLF, edits and interrupt) but discard every echo.
+func (state *connectionState) readOrderCode(reader *bufio.Reader, channel io.Writer, pty *virtualPTY) (string, bool, error) {
+	if _, err := io.WriteString(channel, "Simulation resume code (hidden): "); err != nil {
+		return "", false, err
+	}
+	var code string
+	var oversized bool
+	var err error
+	if pty != nil {
+		code, oversized, err = pty.readLine(reader, io.Discard, state.touch)
+		if writeErr := pty.write(channel, "\n"); writeErr != nil {
+			return "", false, writeErr
+		}
+	} else {
+		code, oversized, err = readSSHLine(reader)
+		if _, writeErr := io.WriteString(channel, "\n"); writeErr != nil {
+			return "", false, writeErr
+		}
+	}
+	if errors.Is(err, io.EOF) {
+		// A missing second line must not inherit the previous exit status.
+		return "", false, nil
+	}
+	return code, oversized, err
+}
 
 // Only literal fields are accepted. No shell expansion, pipelines or redirects.
 func parseOrder(line string, fields []string) (simflow.Command, int) {
@@ -48,6 +101,11 @@ func parseOrder(line string, fields []string) (simflow.Command, int) {
 			return simflow.Command{Action: "help"}, 0
 		}
 		return invalid, 0
+	case "workspace_create", "workspace_open", "workspace_leave":
+		if len(args) != 0 {
+			return invalid, 0
+		}
+		return cmd, 0
 	case "list", "history":
 		if len(args) == 0 {
 			return cmd, 1
@@ -58,8 +116,8 @@ func parseOrder(line string, fields []string) (simflow.Command, int) {
 			}
 		}
 		return invalid, 0
-	case "create", "update":
-		if len(args) < 3 || (cmd.Action == "create" && len(args) != 3) {
+	case "create", "update", "receive":
+		if len(args) < 3 || (cmd.Action == "create" && len(args) != 3) || (cmd.Action == "receive" && len(args) != 4) {
 			return invalid, 0
 		}
 		qty, err := strconv.ParseUint(args[1], 10, 8)
@@ -73,8 +131,8 @@ func parseOrder(line string, fields []string) (simflow.Command, int) {
 			cmd.ID = args[0]
 		}
 		args = args[2:]
-	case "confirm", "cancel":
-		if len(args) < 2 {
+	case "confirm", "cancel", "dispatch", "return", "settle", "start", "complete":
+		if len(args) < 2 || (cmd.Action != "confirm" && cmd.Action != "cancel" && len(args) != 3) {
 			return invalid, 0
 		}
 		cmd.ID, args = args[0], args[1:]
@@ -97,17 +155,26 @@ func parseOrder(line string, fields []string) (simflow.Command, int) {
 
 // The caller holds commandMu. The bool distinguishes attempts recorded here
 // from static help, which follows the usual SSH command recording path.
-func (state *connectionState) executeOrder(shell *Shell, line string, fields []string, start time.Time, signals []model.Signal) (CommandResult, bool) {
+func (state *connectionState) executeOrder(shell *Shell, line string, fields []string, resumeCode string, start time.Time, signals []model.Signal) (CommandResult, bool) {
 	cmd, page := parseOrder(line, fields)
+	runtime := state.server.Runtime
 	if cmd.Action == "help" {
-		return CommandResult{Stdout: orderHelp}, false
+		help := orderHelp
+		if runtime.SimFlowEnabled() {
+			help += workspaceHelp
+		}
+		return CommandResult{Stdout: help}, false
+	}
+	if cmd.Action == "workspace_open" && shell.channelMode == "exec" {
+		cmd.Action = "invalid"
 	}
 	if state.orders == nil {
-		state.orders = simflow.New()
+		state.orders = runtime.NewSimFlowSession()
 	}
-	result, err := state.orders.ApplyChecked("ssh", cmd, func(r simflow.Result) error {
-		runtime := state.server.Runtime
+	captureFailed := false
+	accept := func(r simflow.Result) error {
 		if runtime.Config.EvidenceKey == "" {
+			captureFailed = true
 			return errors.New("missing evidence key")
 		}
 		obs := state.observation("simflow", signals, "")
@@ -123,19 +190,52 @@ func (state *connectionState) executeOrder(shell *Shell, line string, fields []s
 		recorded, err := runtime.RecordWithStatus(ctx, state.peer, obs, summary, summary, capture)
 		// A durable local record can wait for the center to reconnect.
 		if recorded == sensor.NotRecorded {
+			captureFailed = true
 			if err == nil {
 				return errors.New("missing evidence receipt")
 			}
 			return err
 		}
 		return nil
-	})
+	}
+	var result simflow.Result
+	var issued string
+	var err error
+	switch cmd.Action {
+	case "workspace_create", "workspace_open", "workspace_leave":
+		result, issued, err = state.orders.WorkspaceChecked(cmd.Action, resumeCode, accept)
+	default:
+		result, err = state.orders.ApplyChecked("ssh", cmd, accept)
+	}
 	if err != nil {
-		state.server.Runtime.Increment("errors")
+		runtime.Increment("errors")
+		if !captureFailed {
+			return CommandResult{Stderr: "orderctl: workspace unavailable. Check orderctl list and retry changes with the same REQUEST.\n", Status: 1}, true
+		}
 		state.setReason("capture_failed")
 		return CommandResult{Stderr: "Evidence queue unavailable.\n", Status: 1, Close: true}, true
 	}
-	return renderOrder(result, cmd.Action, page), true
+	// Only the requesting channel receives a newly issued code. Neither the
+	// evidence callback nor the generic SSH recorder sees this output.
+	if result.Status == 200 {
+		switch cmd.Action {
+		case "workspace_create":
+			return CommandResult{Stdout: "workspace_created: empty shared book. Save this simulation code now.\nresume_code=" + issued + "\nNext: orderctl list\n"}, true
+		case "workspace_open":
+			return CommandResult{Stdout: "workspace_opened: shared book. Next: orderctl list\n"}, true
+		case "workspace_leave":
+			return CommandResult{Stdout: "workspace_left: temporary book. Next: orderctl list\n"}, true
+		}
+	}
+	reply := renderOrder(result, cmd.Action, page)
+	if runtime.SimFlowEnabled() && (cmd.Action == "list" || cmd.Action == "history") && result.Status == 200 {
+		book := "temporary"
+		if state.orders.Shared() {
+			book = "shared"
+		}
+		reply.Stdout = "Book: " + book + "\n" + reply.Stdout
+	}
+	return reply, true
 }
 
 func orderExit(status int) int {
@@ -146,6 +246,8 @@ func orderExit(status int) int {
 		return 2
 	case 409:
 		return 3
+	case 403:
+		return 4
 	case 404:
 		return 5
 	case 429:
@@ -158,6 +260,12 @@ func orderExit(status int) int {
 func renderOrder(r simflow.Result, action string, page int) CommandResult {
 	if r.Status != 200 {
 		message := "orderctl: " + r.Code + ". See orderctl help.\n"
+		switch r.Code {
+		case "receipt_limit":
+			message = "orderctl: receipt_limit. Check orderctl list for available actions. Existing requests can still be replayed unchanged.\n"
+		case "workspace_attached", "workspace_unavailable":
+			message = "orderctl: " + r.Code + ". Use orderctl workspace_leave to detach a shared book.\n"
+		}
 		if r.Replayed {
 			message = "Replayed receipt. " + message
 		}
@@ -165,14 +273,27 @@ func renderOrder(r simflow.Result, action string, page int) CommandResult {
 	}
 	var out strings.Builder
 	write := func(o simflow.Order) {
-		fmt.Fprintf(&out, "%s %s qty=%d state=%s rev=%d\n", o.ID, o.Item, o.Quantity, o.State, o.Revision)
+		fmt.Fprintf(&out, "%s %s qty=%d state=%s rev=%d", o.ID, o.Item, o.Quantity, o.State, o.Revision)
+		if o.Dispatched > 0 {
+			fmt.Fprintf(&out, " shipped=%d received=%d returned=%d transit=%d", o.Dispatched, o.Received, o.Returned, o.InTransit)
+		}
+		if action != "history" && !r.Replayed && o.ReceiveMin > 0 {
+			fmt.Fprintf(&out, " receive_min=%d", o.ReceiveMin)
+		}
+		if o.State == "settled" {
+			fmt.Fprintf(&out, " settled_cents=%d", o.SettledCents)
+		}
+		if action == "list" && len(o.NextActions) > 0 {
+			fmt.Fprintf(&out, " next=%s", strings.Join(o.NextActions, ","))
+		}
 	}
 	if r.Order != nil {
 		if r.Replayed {
 			out.WriteString("Replayed receipt. Use orderctl list for current state.\n")
 		}
 		write(*r.Order)
-		if len(r.Order.NextActions) > 0 {
+		out.WriteByte('\n')
+		if !r.Replayed && len(r.Order.NextActions) > 0 {
 			fmt.Fprintf(&out, "Next: %s\n", strings.Join(r.Order.NextActions, ", "))
 		}
 		return CommandResult{Stdout: out.String()}
@@ -183,8 +304,15 @@ func renderOrder(r simflow.Result, action string, page int) CommandResult {
 	title := "History"
 	if action == "list" {
 		title = "Orders"
+		fmt.Fprintf(&out, "Regular receipts: %d left (%d reserved). Next: %s\n", r.ReceiptsRemaining, r.ReceiptsReserved, strings.Join(r.NextActions, ", "))
 		for _, item := range r.Items {
-			fmt.Fprintf(&out, "%s available=%d reserved=%d %s\n", item.ID, item.Available, item.Reserved, item.Name)
+			fmt.Fprintf(&out, "%s available=%d reserved=%d %s", item.ID, item.Available, item.Reserved, item.Name)
+			if item.UnitPriceCents > 0 {
+				fmt.Fprintf(&out, " unit_cents=%d", item.UnitPriceCents)
+			} else {
+				fmt.Fprintf(&out, " in_progress=%d", item.InProgress)
+			}
+			out.WriteByte('\n')
 		}
 		total = len(r.Orders)
 	}
@@ -198,12 +326,17 @@ func renderOrder(r simflow.Result, action string, page int) CommandResult {
 			event := r.History[i]
 			fmt.Fprintf(&out, "#%d %s ", event.Sequence, event.Action)
 			write(event.Order)
+			fmt.Fprintf(&out, " action_qty=%d", event.Quantity)
 		}
+		out.WriteByte('\n')
 	}
 	if begin > 0 {
 		fmt.Fprintf(&out, "Older: orderctl %s %d\n", action, page+1)
 	}
-	if action == "list" && total == 0 {
+	if page > 1 {
+		fmt.Fprintf(&out, "Newer: orderctl %s %d\n", action, page-1)
+	}
+	if action == "list" && total == 0 && slices.Contains(r.NextActions, "create") {
 		out.WriteString("Start a draft: orderctl create ITEM QTY REQUEST (see orderctl help)\n")
 	}
 	return CommandResult{Stdout: out.String()}

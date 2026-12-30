@@ -212,6 +212,11 @@ func newPTYClientWithControl(t *testing.T, control http.Handler) (*ssh.Client, c
 
 func newPTYDialer(t *testing.T, control http.Handler) (func() *ssh.Client, context.CancelFunc, string) {
 	t.Helper()
+	return newConfiguredPTYDialer(t, control, nil)
+}
+
+func newConfiguredPTYDialer(t *testing.T, control http.Handler, configure func(*config.Config)) (func() *ssh.Client, context.CancelFunc, string) {
+	t.Helper()
 	hub := httptest.NewServer(control)
 	t.Cleanup(hub.Close)
 	cfg := config.Defaults()
@@ -220,6 +225,9 @@ func newPTYDialer(t *testing.T, control http.Handler) (func() *ssh.Client, conte
 	cfg.SensorToken = strings.Repeat("s", 40)
 	cfg.PrivacyKey = strings.Repeat("p", 40)
 	cfg.ControlURL = hub.URL
+	if configure != nil {
+		configure(&cfg)
+	}
 	var err error
 	cfg.EvidenceKey, err = fernet.GenerateKey()
 	if err != nil {
@@ -268,12 +276,17 @@ func newPTYDialer(t *testing.T, control http.Handler) (func() *ssh.Client, conte
 
 func waitSession(t *testing.T, session *ssh.Session) error {
 	t.Helper()
+	return waitSessionWithin(t, session, 3*time.Second)
+}
+
+func waitSessionWithin(t *testing.T, session *ssh.Session, limit time.Duration) error {
+	t.Helper()
 	done := make(chan error, 1)
 	go func() { done <- session.Wait() }()
 	select {
 	case err := <-done:
 		return err
-	case <-time.After(3 * time.Second):
+	case <-time.After(limit):
 		_ = session.Close()
 		t.Fatal("session did not finish")
 		return nil
