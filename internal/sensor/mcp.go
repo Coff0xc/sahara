@@ -202,6 +202,20 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 	if message.Method == "resources/subscribe" || message.Method == "resources/unsubscribe" {
 		raw = nil
 	}
+	var params callParams
+	if message.Method == "tools/call" {
+		params.Arguments = map[string]json.RawMessage{}
+		if !decodeParams(message.Params, &params) || params.Arguments == nil {
+			params = callParams{}
+			raw = nil
+		} else if tool, ok := fulfillmentTools[params.Name]; ok {
+			// The fulfillment path records only server-defined outcome fields.
+			value.callFulfillment(writer, request, peer, peerRef, sessionKey, requestID, tool, params.Arguments)
+			return
+		} else if strings.HasPrefix(params.Name, "fulfillment_") {
+			raw = nil
+		}
+	}
 	target, signals, canary := privacy.HTTPIntent("/mcp", "", string(raw), "", value.Persona)
 	name := ""
 	var selection mcpSelection
@@ -229,8 +243,7 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 		selection, name, rpcCode, rpcMessage = value.mcpSelection(message.Params)
 	case "tools/call":
 		signals = appendUnique(signals, model.SignalAgentTrace)
-		params := callParams{Arguments: map[string]json.RawMessage{}}
-		if !decodeParams(message.Params, &params) || params.Name == "" || params.Arguments == nil {
+		if params.Name == "" {
 			rpcCode, rpcMessage = -32602, "Unknown tool"
 			break
 		}
@@ -430,7 +443,11 @@ func (value *Runtime) ServeMCP(writer http.ResponseWriter, request *http.Request
 		}
 		result = initial
 	case "tools/list":
-		result = map[string]any{"tools": toolCatalogWithChain(target == restore.Tools && reply.Status == http.StatusOK, value.Config.WorkflowChainEnabled && value.JobsActive())}
+		catalog := toolCatalogWithChain(target == restore.Tools && reply.Status == http.StatusOK, value.Config.WorkflowChainEnabled && value.JobsActive())
+		if _, status := value.mcpSessions.fulfillment(sessionKey, value.now().Unix(), false); status == 0 {
+			catalog = append(catalog, fulfillmentCatalog()...)
+		}
+		result = map[string]any{"tools": catalog}
 	case "tools/call":
 		text := reply.Body
 		if toolError {

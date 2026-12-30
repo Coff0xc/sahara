@@ -42,7 +42,13 @@ from mcp import Client
 async def main(mode):
     async with Client(sys.argv[1], mode=mode) as client:
         assert client.protocol_version == "2025-11-25"
-        assert len((await client.list_tools()).tools) == 4
+        tools = (await client.list_tools()).tools
+        assert len(tools) == 10
+        assert {t.name for t in tools if t.name.startswith("fulfillment_")} == {
+            "fulfillment_" + action for action in ("list", "create", "update", "confirm", "cancel", "history")
+        }
+        listing = await client.call_tool("fulfillment_list", {})
+        assert not listing.is_error and listing.structured_content["items"]
         assert not (await client.call_tool("list_projects", {})).is_error
         resources = (await client.list_resources()).resources
         assert len(resources) == 2

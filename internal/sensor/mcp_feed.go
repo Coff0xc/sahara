@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/Coff0xc/sahara/internal/simflow"
 )
 
 // GET is a bounded notification channel, never a response channel. There is
@@ -32,6 +34,7 @@ const (
 
 type mcpWatch struct {
 	ready             bool
+	orders            *simflow.Book
 	selected          mcpSelection
 	window            int64
 	current, previous string

@@ -383,8 +383,27 @@ func TestMCPLifecycleValidationAndCrossSessionReceipt(t *testing.T) {
 	}
 	listed := performRequest(runtime, http.MethodPost, "/mcp",
 		[]byte(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`), "203.0.113.40:1234", sessionHeaders)
-	if listed.Code != http.StatusOK || strings.Count(listed.Body.String(), `"name"`) != 4 {
+	var catalog struct {
+		Result struct {
+			Tools []struct{ Name string }
+		}
+	}
+	wantTools := map[string]bool{
+		"list_projects": true, "read_app_config": true, "service_diagnostics": true, "diagnostic_receipt": true,
+		"fulfillment_list": true, "fulfillment_create": true, "fulfillment_update": true,
+		"fulfillment_confirm": true, "fulfillment_cancel": true, "fulfillment_history": true,
+	}
+	if listed.Code != http.StatusOK || json.Unmarshal(listed.Body.Bytes(), &catalog) != nil {
 		t.Fatalf("tools/list response: %d %s", listed.Code, listed.Body.String())
+	}
+	for _, tool := range catalog.Result.Tools {
+		if !wantTools[tool.Name] {
+			t.Fatalf("duplicate or unexpected tool %q", tool.Name)
+		}
+		delete(wantTools, tool.Name)
+	}
+	if len(wantTools) != 0 {
+		t.Fatalf("missing tools: %v", wantTools)
 	}
 	for _, step := range []struct {
 		tool string
