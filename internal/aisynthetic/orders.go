@@ -17,6 +17,9 @@ type OrderQuery struct {
 	desc               bool
 	view               string
 	group, detail      int
+	topic              string
+	projection         map[string]lot
+	notice             label
 }
 
 const (
@@ -39,7 +42,7 @@ func (l label) text(zh bool) string {
 
 var dimensions = [3][]label{
 	region:  {{}, {"East", "华东"}, {"South", "华南"}, {"North", "华北"}},
-	status:  {{}, {"Pending", "待发货"}, {"Shipped", "已发货"}, {"Delivered", "已签收"}},
+	status:  {{}, {"Pending", "待发货"}, {"Shipped", "已发货"}, {"Delivered", "已签收"}, {"Settled", "已结算"}, {"Returned", "已退回"}},
 	product: {{}, {"Lamps", "台灯"}, {"Chairs", "座椅"}, {"Desks", "书桌"}},
 }
 
@@ -124,8 +127,18 @@ func (q *OrderQuery) Add(content any) {
 	}
 }
 
-func (q OrderQuery) rows() []order {
+func (q OrderQuery) snapshot() []order {
 	rows := sampleOrders()
+	for i, row := range rows {
+		if projected, ok := q.projection[row.id]; ok {
+			rows[i].fields[status] = projected.stage
+		}
+	}
+	return rows
+}
+
+func (q OrderQuery) rows() []order {
+	rows := q.snapshot()
 	rows = slices.DeleteFunc(rows, func(o order) bool {
 		for field, value := range q.filters {
 			if value != 0 && o.fields[field] != value {
@@ -173,6 +186,15 @@ func (q OrderQuery) Answer() string {
 	pick := func(en, zh string) string { return label{en, zh}.text(q.zh) }
 	rows := q.rows()
 	var out strings.Builder
+	if len(q.projection) > 0 {
+		out.WriteString(pick("What-if only · No changes applied\n", "仅为推演 · 未执行任何变更\n"))
+	}
+	if q.notice.en != "" {
+		return out.String() + q.notice.text(q.zh)
+	}
+	if q.topic != "" {
+		return out.String() + q.businessAnswer(rows)
+	}
 	out.WriteString(pick("Sample orders", "模拟采购订单"))
 	for field, value := range q.filters {
 		if value != 0 {
@@ -211,6 +233,7 @@ func (q OrderQuery) Answer() string {
 		return out.String()
 	case "list":
 		pages := (len(rows) + pageSize - 1) / pageSize
+		q.page = min(q.page, pages-1)
 		if pages > 1 {
 			fmt.Fprintf(&out, pick(" · Page %d/%d", " · 第 %d/%d 页"), q.page+1, pages)
 		}
@@ -225,8 +248,10 @@ func (q OrderQuery) Answer() string {
 		fmt.Fprintf(&out, " · %d × %s = %s", o.units, money(o.unitCents), money(o.amount()))
 	}
 	if q.view == "list" && q.page == 0 && total.count > pageSize {
-		out.WriteString(pick("\nTry “next page”, “group by status” or “first order details”.",
-			"\n可追问“下一页”“按状态汇总”或“第一笔详情”。"))
+		out.WriteString(pick("\nTry “next page”, “group by status” or “first order shipment”.",
+			"\n可追问“下一页”“按状态汇总”或“第一笔的物流”。"))
+	} else if q.view == "detail" {
+		out.WriteString(pick("\nAsk about stock, shipment or invoice.", "\n可追问库存、物流或账单。"))
 	}
 	return out.String()
 }

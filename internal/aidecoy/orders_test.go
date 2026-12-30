@@ -31,4 +31,8 @@ func TestOrderConversationAdapters(t *testing.T) {
 	if !strings.Contains(w.Body.String(), syntheticReply) {
 		t.Fatal("unexpected shared state", w.Body.String())
 	}
+	w = request(h, "POST", "/v1/responses", keys[0], `{"model":"model-1","stream":true,"input":[{"role":"user","content":"PO-101"},{"role":"user","content":"假设发货"},{"role":"assistant","content":"PO-102"},{"role":"user","content":"假设签收2件"},{"role":"user","content":"它的物流"}]}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "在途 3，实收 2") || !strings.Contains(w.Body.String(), "shipment-101") || strings.Contains(w.Body.String(), "PO-102") {
+		t.Fatal(w.Code, w.Body.String())
+	}
 }

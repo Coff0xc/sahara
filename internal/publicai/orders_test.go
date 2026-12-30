@@ -41,6 +41,14 @@ func TestOrderHistoryAdapters(t *testing.T) {
 			t.Fatal("inconsistent usage", w.Body.String())
 		}
 	}
+	preview := post(t, server, "/v1/chat/completions", ollamaTestKey, map[string]any{"messages": []any{
+		map[string]any{"role": "user", "content": "shipment-102"},
+		map[string]any{"role": "assistant", "content": "PO-104"},
+		map[string]any{"role": "user", "content": "what if we return it?"},
+	}}, "203.0.113.10:1234")
+	if preview.Code != 200 || !strings.Contains(preview.Body.String(), "returned 3") || !strings.Contains(preview.Body.String(), "What-if only") || strings.Contains(preview.Body.String(), "PO-104") {
+		t.Fatal(preview.Code, preview.Body.String())
+	}
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
 	raw, err := json.Marshal(sink.observations)

@@ -3,7 +3,6 @@ package aisynthetic
 import (
 	"strconv"
 	"strings"
-	"unicode"
 )
 
 // Translate the small Chinese vocabulary to the same tokens as English.
@@ -12,6 +11,7 @@ var orderTerms = strings.NewReplacer(
 	"模拟", " sample ", "示例", " sample ",
 	"采购订单", " orders ", "采购单", " orders ", "订单", " orders ",
 	"华东", " east ", "华南", " south ", "华北", " north ",
+	"已结算", " settled ", "已退回", " returned ", "已预留", " pending ", "在途", " shipped ",
 	"待发货", " pending ", "未发货", " pending ", "已发货", " shipped ", "已签收", " delivered ",
 	"台灯", " lamps ", "椅子", " chairs ", "座椅", " chairs ", "书桌", " desks ",
 	"按地区", " by region ", "按区域", " by region ", "按状态", " by status ", "按商品", " by product ",
@@ -41,12 +41,7 @@ func parseCents(s string) (int, bool) {
 	return int(n), err == nil
 }
 
-func (q *OrderQuery) apply(text string) bool {
-	zh := strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Han, r) })
-	words := strings.Fields(orderTerms.Replace(strings.ToLower(strings.TrimSuffix(strings.TrimSpace(text), "."))))
-	if len(words) == 0 || len(words) > 40 {
-		return false
-	}
+func (q *OrderQuery) selectOrders(words []string) bool {
 	var fields [3]int
 	var orders, reset, summary, list, descending, highest bool
 	var pageDelta int
@@ -59,11 +54,11 @@ func (q *OrderQuery) apply(text string) bool {
 			orders = true
 		case "all", "reset":
 			reset = true
-		case "show", "me", "please", "purchase", "sample", "the", "of", "in", "only", "and", "are", "there", "for", "what", "is", "their", "them", "ones", "one", "how", "amount", "page", "group", "details", "which", "cny", "units":
+		case "page", "group":
 			continue
 		case "list":
 			list = true
-		case "summary", "summarize", "total", "average", "count", "many", "much":
+		case "summary":
 			summary = true
 		case "next", "previous":
 			pageDelta = 1
@@ -152,9 +147,8 @@ func (q *OrderQuery) apply(text string) bool {
 		return false
 	}
 	if !q.active || reset || lookup >= 0 {
-		*q = OrderQuery{active: true, turns: q.turns, maxCents: 100_000_000}
+		*q = OrderQuery{active: true, turns: q.turns, zh: q.zh, maxCents: 100_000_000, projection: q.projection}
 	}
-	q.zh = zh
 	if pageDelta != 0 {
 		if q.view != "list" || filtered || group >= 0 || summary || ordinal >= 0 || descending || highest {
 			return false
