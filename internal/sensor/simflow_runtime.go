@@ -19,12 +19,21 @@ func openSimFlow(cfg config.Config) (*simflow.Ledger, error) {
 	if err := cfg.ValidateSimFlow(); err != nil {
 		return nil, err
 	}
+	// Validated operator settings only. No sensor ID, actor, IP or client label.
+	realm := strings.Join([]string{"simflow-v1", cfg.EnterpriseSite, cfg.SimFlowSite, cfg.SimFlowGeneration}, "\x00")
+	if path := cfg.SimFlowPostgresFile; path != "" {
+		if !simFlowLocalDir(filepath.Dir(path)) {
+			return nil, simflow.ErrLedgerUnavailable
+		}
+		if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || !simFlowLocalVolume(path) {
+			return nil, simflow.ErrLedgerUnavailable
+		}
+		return simflow.OpenPostgresLedger(path, realm)
+	}
 	dir := cfg.SimFlowDir
 	if !simFlowLocalDir(dir) || privatefile.CheckDirectory(dir) != nil {
 		return nil, errors.New("TRAP_SIMFLOW_DIR must be an existing private local directory without redirects")
 	}
-	// Validated operator settings only. No sensor ID, actor, IP or client label.
-	realm := strings.Join([]string{"simflow-v1", cfg.EnterpriseSite, cfg.SimFlowSite, cfg.SimFlowGeneration}, "\x00")
 	ledger, err := simflow.OpenLedger(filepath.Join(dir, "simflow.db"), realm)
 	if err != nil {
 		return nil, errors.New("cannot initialize simulation ledger in TRAP_SIMFLOW_DIR")

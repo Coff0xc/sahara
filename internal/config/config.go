@@ -30,6 +30,7 @@ var (
 type Config struct {
 	SimFlowEnabled         bool
 	SimFlowDir             string
+	SimFlowPostgresFile    string
 	SimFlowSite            string
 	SimFlowGeneration      string
 	WorldRuntimeRoot       string
@@ -240,6 +241,7 @@ func LoadDirectory(directory string) (Config, error) {
 func applyEnvironment(value *Config, environment map[string]string) error {
 	stringsMap := map[string]*string{
 		"TRAP_SIMFLOW_DIR":               &value.SimFlowDir,
+		"TRAP_SIMFLOW_POSTGRES_FILE":     &value.SimFlowPostgresFile,
 		"TRAP_SIMFLOW_SITE":              &value.SimFlowSite,
 		"TRAP_SIMFLOW_GENERATION":        &value.SimFlowGeneration,
 		"TRAP_WORLD_RUNTIME_ROOT":        &value.WorldRuntimeRoot,
@@ -477,10 +479,19 @@ func (value Config) ValidateSimFlow() error {
 		return nil
 	}
 	dir := value.SimFlowDir
+	if value.SimFlowPostgresFile != "" {
+		if dir != "" {
+			return errors.New("TRAP_SIMFLOW_POSTGRES_FILE and TRAP_SIMFLOW_DIR are mutually exclusive")
+		}
+		if _, err := enterprise.ParseBinding(value.EnterpriseSite); err != nil {
+			return errors.New("PostgreSQL simulation requires a valid TRAP_ENTERPRISE_SITE")
+		}
+		dir = value.SimFlowPostgresFile
+	}
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || filepath.Dir(dir) == dir ||
 		strings.HasPrefix(dir, "//") || strings.HasPrefix(dir, `\\`) ||
 		strings.ContainsAny(dir[len(filepath.VolumeName(dir)):], ":\x00\r\n") {
-		return errors.New("TRAP_SIMFLOW_DIR requires a dedicated local absolute directory")
+		return errors.New("simulation storage requires a canonical local absolute path")
 	}
 	if !nodePattern.MatchString(value.SimFlowSite) || !nodePattern.MatchString(value.SimFlowGeneration) {
 		return errors.New("TRAP_SIMFLOW_SITE and TRAP_SIMFLOW_GENERATION require 1-32 lowercase letters, digits or hyphens, starting with a letter or digit")

@@ -147,6 +147,7 @@ type session struct {
 	history  []Event
 	sequence int
 	receipts map[string]receipt
+	business businessWorkspace
 }
 
 type receipt struct {
@@ -182,7 +183,7 @@ func (b *Book) release(key [32]byte, s *session, accepted bool) {
 	if accepted {
 		s.expires = b.now().Add(idleTTL)
 	}
-	if s.users == 0 && len(s.orders) == 0 && len(s.receipts) == 0 {
+	if s.users == 0 && len(s.orders) == 0 && len(s.receipts) == 0 && s.business.Empty() {
 		delete(b.sessions, key)
 	}
 }

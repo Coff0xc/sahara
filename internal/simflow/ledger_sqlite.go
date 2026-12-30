@@ -2,6 +2,7 @@ package simflow
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
@@ -100,12 +101,34 @@ func (l *Ledger) initialize() error {
 	return tx.Commit()
 }
 
+func (l *Ledger) checkCapacity() error {
+	var count int
+	var err error
+	if l.postgres {
+		ctx, cancel := context.WithTimeout(context.Background(), pgLedgerTimeout)
+		defer cancel()
+		err = l.db.QueryRowContext(ctx, "SELECT count(*) FROM workspaces_v1 WHERE expires > clock_timestamp()").Scan(&count)
+	} else {
+		err = l.db.QueryRow("SELECT count(*) FROM workspaces WHERE expires > ?", l.now().UnixMilli()).Scan(&count)
+	}
+	if err != nil {
+		return ErrLedgerUnavailable
+	}
+	if count >= maxSessions {
+		return ErrLedgerCapacity
+	}
+	return nil
+}
+
 func (l *Ledger) insert(key [32]byte) error {
 	data, err := encodeLedger(&session{})
 	if err != nil {
 		return ErrLedgerUnavailable
 	}
 	sum := sha256.Sum256(data)
+	if l.postgres {
+		return l.insertPostgres(key, data, sum)
+	}
 	tx, err := l.db.Begin()
 	if err != nil {
 		return ErrLedgerUnavailable
@@ -141,14 +164,22 @@ func (l *Ledger) load(code string) (*session, int64, error) {
 	key := l.key(code)
 	var data, checksum []byte
 	var version, expires int64
-	err := l.db.QueryRow("SELECT version,expires,snapshot,checksum FROM workspaces WHERE digest=?", key[:]).Scan(&version, &expires, &data, &checksum)
+	var err error
+	if l.postgres {
+		ctx, cancel := context.WithTimeout(context.Background(), pgLedgerTimeout)
+		defer cancel()
+		err = l.db.QueryRowContext(ctx, `SELECT version,snapshot,checksum FROM workspaces_v1
+			WHERE digest=$1 AND expires > clock_timestamp()`, key[:]).Scan(&version, &data, &checksum)
+	} else {
+		err = l.db.QueryRow("SELECT version,expires,snapshot,checksum FROM workspaces WHERE digest=?", key[:]).Scan(&version, &expires, &data, &checksum)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, 0, ErrLedgerInvalid
 	}
 	if err != nil {
 		return nil, 0, ErrLedgerUnavailable
 	}
-	if expires <= l.now().UnixMilli() {
+	if !l.postgres && expires <= l.now().UnixMilli() {
 		return nil, 0, ErrLedgerInvalid
 	}
 	sum := sha256.Sum256(data)
@@ -165,6 +196,9 @@ func (l *Ledger) save(key [32]byte, version int64, s *session) error {
 		return ErrLedgerUnavailable
 	}
 	sum := sha256.Sum256(data)
+	if l.postgres {
+		return l.savePostgres(key, version, data, sum)
+	}
 	// Take the write lock before sampling expiry, after external delivery.
 	tx, err := l.db.Begin()
 	if err != nil {

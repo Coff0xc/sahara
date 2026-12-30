@@ -27,9 +27,10 @@ const (
 // Ledger shares synthetic workspaces only within a trusted site and exercise
 // generation. Protocol sessions retain the code, never a database path or ID.
 type Ledger struct {
-	db    *sql.DB
-	realm [32]byte
-	now   func() time.Time
+	db       *sql.DB
+	realm    [32]byte
+	now      func() time.Time
+	postgres bool
 }
 
 // ValidLedgerCode checks syntax only. Check verifies the workspace itself.
@@ -59,12 +60,8 @@ func (l *Ledger) Create() (string, error) {
 // CreateChecked only issues a code after delivery succeeds and the empty
 // workspace commits. Another process may fill the last slot during delivery.
 func (l *Ledger) CreateChecked(check func() error) (string, error) {
-	var count int
-	if err := l.db.QueryRow("SELECT count(*) FROM workspaces WHERE expires > ?", l.now().UnixMilli()).Scan(&count); err != nil {
-		return "", ErrLedgerUnavailable
-	}
-	if count >= maxSessions {
-		return "", ErrLedgerCapacity
+	if err := l.checkCapacity(); err != nil {
+		return "", err
 	}
 	if check != nil {
 		if err := check(); err != nil {
@@ -135,6 +132,7 @@ type ledgerSnapshot struct {
 	History  []Event
 	Sequence int
 	Receipts []ledgerReceipt
+	Business businessWorkspace `json:",omitzero"`
 }
 
 type ledgerReceipt struct {
@@ -143,7 +141,7 @@ type ledgerReceipt struct {
 }
 
 func encodeLedger(s *session) ([]byte, error) {
-	snapshot := ledgerSnapshot{Orders: s.orders, History: s.history, Sequence: s.sequence}
+	snapshot := ledgerSnapshot{Orders: s.orders, History: s.history, Sequence: s.sequence, Business: s.business}
 	for _, v := range s.receipts {
 		snapshot.Receipts = append(snapshot.Receipts, ledgerReceipt{v.cmd, v.result})
 	}
@@ -154,11 +152,12 @@ func decodeLedger(data []byte) (*session, error) {
 	var snapshot ledgerSnapshot
 	// Each order can also retain one successful terminal receipt even when
 	// all general-purpose request slots have been consumed.
-	if json.Unmarshal(data, &snapshot) != nil || len(snapshot.Orders) > maxOrders ||
+	if len(data) > 262144 || json.Unmarshal(data, &snapshot) != nil || !snapshot.Business.Valid() || len(snapshot.Orders) > maxOrders ||
 		len(snapshot.History) != min(snapshot.Sequence, maxHistory) || len(snapshot.Receipts) > maxReceipts+len(snapshot.Orders) {
 		return nil, ErrLedgerUnavailable
 	}
 	s := &session{orders: snapshot.Orders, history: snapshot.History, sequence: snapshot.Sequence, receipts: make(map[string]receipt)}
+	s.business = snapshot.Business
 	for _, v := range snapshot.Receipts {
 		id := v.Command.RequestID
 		if _, exists := s.receipts[id]; exists || len(id) != 64 || !v.Command.valid() {
