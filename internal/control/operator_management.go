@@ -31,7 +31,7 @@ func administratorRoute(pattern string) bool {
 		"GET /api/v1/overview", "POST /api/v1/training", "GET /api/v1/audit", "GET /api/v1/reports/operations",
 		"GET /api/v1/health", "GET /metrics", "GET /api/v1/events/siem", "GET /api/v1/events/export",
 		"GET /api/v1/alerts", "PATCH /api/v1/alerts/{alert_id}", "POST /api/v1/event-search",
-		"GET /api/v1/sessions", "GET /api/v1/sessions/{session_id}", "GET /api/v1/sessions/{session_id}/analysis",
+		"GET /api/v1/sessions", "GET /api/v1/sessions/{session_id}", sessionPathRoute, "GET /api/v1/sessions/{session_id}/analysis",
 		"GET /api/v1/activity-groups", "GET /api/v1/ssh-connections", "GET /api/v1/events/{event_id}/chain",
 		"GET /api/v1/workflow-timeline", workflowReplayRoute, "GET /api/v1/workflow-handoffs/{event_id}",
 		"POST /api/v1/workflow-handoffs/{event_id}/revoke":

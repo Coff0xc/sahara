@@ -98,7 +98,7 @@ func scopedPermission(pattern string) enterprise.Permission {
 		return enterprise.Permission{Action: "assign", Class: "inventory"}
 	case "POST /api/v1/enterprise/plan/preview":
 		return enterprise.Permission{Action: "plan", Class: "inventory"}
-	case activityClassificationRoute, workflowReplayRoute, "GET /api/v1/enterprise/events/{event_id}", "GET /api/v1/sessions", "GET /api/v1/sessions/{session_id}", "GET /api/v1/sessions/{session_id}/analysis", "GET /api/v1/activity-groups", "GET /api/v1/ssh-connections", "GET /api/v1/workflow-timeline", "GET /api/v1/alerts", "POST /api/v1/event-search":
+	case activityClassificationRoute, workflowReplayRoute, "GET /api/v1/enterprise/events/{event_id}", "GET /api/v1/sessions", "GET /api/v1/sessions/{session_id}", sessionPathRoute, "GET /api/v1/sessions/{session_id}/analysis", "GET /api/v1/activity-groups", "GET /api/v1/ssh-connections", "GET /api/v1/workflow-timeline", "GET /api/v1/alerts", "POST /api/v1/event-search":
 		return enterprise.Permission{Action: "investigate", Class: "observations"}
 	case "GET /api/v1/evidence-requests", "POST /api/v1/evidence-requests":
 		return enterprise.Permission{Action: "request", Class: "evidence"}

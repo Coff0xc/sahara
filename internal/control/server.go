@@ -447,6 +447,7 @@ func (value *Server) buildHandler(proxies, requiredProxies api.TrustedProxies) {
 	mux.Handle("GET /api/v1/workflow-timeline", value.admin(http.HandlerFunc(value.workflowTimeline)))
 	mux.Handle("GET /api/v1/sessions", value.admin(http.HandlerFunc(value.sessions)))
 	mux.Handle("GET /api/v1/sessions/{session_id}", value.admin(http.HandlerFunc(value.session)))
+	mux.Handle(sessionPathRoute, value.admin(http.HandlerFunc(value.sessionPath)))
 	mux.Handle("GET /api/v1/events/{event_id}/chain", value.admin(http.HandlerFunc(value.credentialChain)))
 	mux.Handle("GET /api/v1/gateway/rules", value.admin(http.HandlerFunc(value.listGatewayRules)))
 	mux.Handle("POST /api/v1/gateway/rules", value.admin(http.HandlerFunc(value.saveGatewayRule)))

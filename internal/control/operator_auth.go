@@ -73,7 +73,7 @@ func permits(role, method, pattern string) bool {
 		return role == operator.Publisher
 	case "GET /api/v1/nodes":
 		return role == operator.Analyst || role == operator.Evidence || role == operator.Publisher
-	case "GET /api/v1/sessions", "GET /api/v1/sessions/{session_id}",
+	case "GET /api/v1/sessions", "GET /api/v1/sessions/{session_id}", sessionPathRoute,
 		"GET /api/v1/sessions/{session_id}/analysis", "GET /api/v1/activity-groups",
 		"GET /api/v1/ssh-connections", "GET /api/v1/workflow-timeline", workflowReplayRoute:
 		return role == operator.Analyst || role == operator.Evidence
@@ -290,7 +290,7 @@ func (s *Server) namedOperator(next http.Handler) http.Handler {
 		if !s.enterpriseOperatorAllowed(w, r, session) {
 			return
 		}
-		if r.Pattern == "GET /api/v1/sessions/{session_id}" && validUUID(r.PathValue("session_id")) {
+		if (r.Pattern == "GET /api/v1/sessions/{session_id}" || r.Pattern == sessionPathRoute) && validUUID(r.PathValue("session_id")) {
 			if err := s.Store.Write(ctx, func(tx *sql.Tx) error {
 				return s.Store.Audit(ctx, tx, "operator_session_requested", map[string]any{"session_id": r.PathValue("session_id")})
 			}); err != nil {
