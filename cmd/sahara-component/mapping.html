@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; script-src SCRIPT_HASH; style-src STYLE_HASH">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>业务组件校对 · 离线模拟</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header><div><small>撒哈拉　/　离线模拟</small><h1>业务组件校对</h1></div><code id="resource"></code></header>
+<main>
+<section class="mapping">
+  <div class="line"><h2>识别结果</h2><button id="reset">还原建议</button></div>
+  <p>按原结构顺序定位。重复的表格行按一条记录展示。原文已移除，请逐项确认按钮用途。</p>
+  <div id="groups"></div>
+</section>
+<aside>
+  <section class="workspace">
+    <div class="line"><h2>合成数据预览</h2><label>色板 <select id="palette"></select></label></div>
+    <div id="samples"></div>
+    <div class="line"><strong id="step"></strong><button id="back">上一步</button></div>
+    <p>只有当前可用的业务按钮会显示。也可从下方选择演练动作。</p>
+    <div id="actions"></div>
+  </section>
+  <section class="out">
+    <div class="line"><span id="status" role="status"></span><button id="save" disabled>导出组件 JSON</button></div>
+    <details id="package" hidden><summary>检查导出内容</summary><pre id="json"></pre></details>
+    <p>导出后使用 check 校验，再通过 import 安装。关闭页面会丢失未导出的修改。</p>
+  </section>
+</aside>
+</main>
+<template id="atomic-card"></template><template id="atomic-view"></template>
+<script>/*SCRIPT*/</script>
+</body>
+</html>

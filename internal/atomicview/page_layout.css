@@ -1,4 +1,4 @@
-.ap-mounted > .page-header, .ap-mounted > .page-body > .tools { display:none }
+.ap-mounted > .page-header:not(:has(button,h1)), .ap-mounted > .page-body > .tools:not(:has(button,input,ul)) { display:none }
 .ap-grid {
   --ap-ink:#095d62; --ap-wash:#e9f5f2;
   --tblr-primary:var(--ap-ink);
@@ -51,4 +51,39 @@
   .ap-grid { grid-template-columns:minmax(0,1fr); gap:min(var(--ap-gap),14px) }
   .ap-grid .ap-block { grid-column:1; padding:min(var(--ap-gap),12px) }
   .ap-grid [data-area=toolbar] { justify-content:flex-start }
+}
+.ap-nest,.ap-head,.ap-record {
+  display:grid; min-width:0; grid-template-columns:repeat(12,minmax(0,1fr));
+  gap:var(--ap-gap); align-content:start;
+}
+.ap-sidebar { background:var(--ap-wash); padding:10px; border-radius:14px }
+.ap-sidebar .nav { display:grid; gap:4px }
+.ap-sidebar .nav-link { text-align:left; width:100% }
+.ap-grid [data-area=navigation] .nav { list-style:none; margin:0 }
+.ap-grid #flow { overflow-wrap:anywhere }
+.ap-grid .ap-block { min-width:0 }
+.ap-grid .ap-block #flow .row { flex-wrap:wrap }
+.ap-table #board { flex-direction:column }
+.ap-table #board > section { flex:auto; width:100% }
+.ap-table #board .row-cards { grid-template-columns:minmax(0,1fr); gap:0 }
+.ap-record,.ap-head {
+  background:white; border-bottom:1px solid #d6e0e4;
+  padding:12px 14px; gap:12px; align-items:center;
+}
+.ap-record > div,.ap-head > div { min-width:0; overflow-wrap:anywhere }
+.ap-head { background:var(--ap-wash); color:var(--ap-ink); font-weight:600; border-radius:10px 10px 0 0 }
+.ap-record .actions,.ap-record .mt-4 { margin-top:0; border:none; padding-top:0 }
+.ap-record .actions { display:flex; flex-wrap:wrap }
+.ap-record .actions:empty { display:none }
+.ap-record .row { display:flex; flex-wrap:wrap; gap:6px }
+.ap-record .row > * { max-width:100% }
+.ap-record .card-title { font-size:15px }
+@container (max-width:680px) {
+  .ap-table .ap-record { grid-template-columns:minmax(0,1fr); gap:8px; border-radius:10px; margin-bottom:8px }
+  .ap-table .ap-record > div { grid-column:1 }
+  .ap-table .ap-head { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
+}
+@media(max-width:800px) {
+  .ap-grid .ap-nest { grid-column:1; grid-template-columns:minmax(0,1fr); gap:10px }
+  .ap-sidebar .nav { display:flex; flex-wrap:wrap }
 }

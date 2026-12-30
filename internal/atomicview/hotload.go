@@ -1,10 +1,12 @@
 package atomicview
 
 import (
+	"crypto/sha256"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/Coff0xc/sahara/internal/bizsim"
 )
@@ -54,13 +56,32 @@ func readLocalBundle(resource, suffix string) []byte {
 	return data
 }
 
-// Template revalidates each optional bundle on page load. It never consumes
-// HTML at runtime and never holds onto a removed or invalid override.
+type compiledView struct {
+	digest [sha256.Size]byte
+	html   string
+}
+
+// At most one validated fragment per registered ID. Never key a hit on file
+// timestamps, directory names, or sizes: same-size replacements are common.
+var localViews sync.Map
+
+// Template reads the exact file on every request. A missing or invalid file
+// cannot serve an earlier override. Raw local input is never cached.
 func Template(resource string) string {
 	if data := readLocalBundle(resource, ".json"); len(data) > 0 {
+		digest := sha256.Sum256(data)
+		if item, ok := localViews.Load(resource); ok {
+			if cached := item.(compiledView); cached.digest == digest {
+				return cached.html
+			}
+		}
 		if v, err := Compile(data); err == nil && v.Resource() == resource {
+			localViews.Store(resource, compiledView{digest, v.Template()})
 			return v.Template()
 		}
+	}
+	if _, ok := localViews.Load(resource); ok {
+		localViews.Delete(resource)
 	}
 	return templates[resource]
 }

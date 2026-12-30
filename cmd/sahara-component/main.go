@@ -12,7 +12,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/atomicview"
 )
 
-const usage = "usage: sahara-component bindings resource | convert --authorized resource fragment.html new.json | check package.json | preview package.json new.html | import package.json existing-directory"
+const usage = "usage: sahara-component map --authorized resource source.html editor.html | bindings resource | convert --authorized resource fragment.html new.json | check package.json | preview package.json new.html | import package.json existing-directory"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -47,7 +47,8 @@ func run(args []string) error {
 		return nil
 	}
 	convert := len(args) == 5 && args[0] == "convert" && args[1] == "--authorized"
-	if !(convert || len(args) == 2 && args[0] == "check" || len(args) == 3 && (args[0] == "preview" || args[0] == "import")) {
+	mapping := len(args) == 5 && args[0] == "map" && args[1] == "--authorized"
+	if !(mapping || convert || len(args) == 2 && args[0] == "check" || len(args) == 3 && (args[0] == "preview" || args[0] == "import")) {
 		return errors.New(usage)
 	}
 	root, err := os.OpenRoot(".")
@@ -56,24 +57,48 @@ func run(args []string) error {
 	}
 	defer root.Close()
 	src, ext := filepath.FromSlash(args[1]), ".json"
-	if convert {
+	if convert || mapping {
 		src, ext = filepath.FromSlash(args[3]), ".html"
 	}
 	if !local(root, src) || filepath.Ext(src) != ext {
 		return errors.New("expected a local relative " + ext + " path")
 	}
+	limit := int64(atomicview.MaxBytes)
+	if mapping {
+		limit = atomicview.MaxStaticBytes
+	}
 	info, err := root.Lstat(src)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > atomicview.MaxBytes {
-		return errors.New("expected a regular file of at most 16 KiB")
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
+		return fmt.Errorf("expected a regular file of at most %d KiB", limit/1024)
 	}
 	f, err := root.Open(src)
 	if err != nil {
 		return errors.New("unable to open component")
 	}
-	data, err := io.ReadAll(io.LimitReader(f, atomicview.MaxBytes+1))
+	opened, openErr := f.Stat()
+	if openErr != nil || !os.SameFile(info, opened) || !opened.Mode().IsRegular() {
+		f.Close()
+		return errors.New("component changed while opening")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	f.Close()
 	if err != nil {
 		return errors.New("unable to read component")
+	}
+	dest := filepath.FromSlash(args[len(args)-1])
+	if mapping {
+		if filepath.Ext(dest) != ".html" || !local(root, dest) {
+			return errors.New("expected a local new .html editor")
+		}
+		m, err := atomicview.Recognize(args[2], data, true)
+		if err != nil {
+			return err
+		}
+		editor, err := mappingEditor(m)
+		if err != nil {
+			return err
+		}
+		return createOutput(root, dest, editor, m.Resource)
 	}
 	var view atomicview.View
 	if convert {
@@ -88,7 +113,6 @@ func run(args []string) error {
 		fmt.Println("valid synthetic component", view.Resource())
 		return nil
 	}
-	dest := filepath.FromSlash(args[len(args)-1])
 	if convert {
 		if filepath.Ext(dest) != ".json" {
 			return errors.New("conversion requires a new .json file")
@@ -109,6 +133,10 @@ func run(args []string) error {
 			return err
 		}
 	}
+	return createOutput(root, dest, data, view.Resource())
+}
+
+func createOutput(root *os.Root, dest string, data []byte, resource string) error {
 	if !local(root, dest) {
 		return errors.New("expected a local relative output path")
 	}
@@ -121,6 +149,6 @@ func run(args []string) error {
 	if err != nil || closeErr != nil {
 		return errors.New("incomplete output, discard it")
 	}
-	fmt.Println("wrote synthetic component", view.Resource())
+	fmt.Println("wrote synthetic component", resource)
 	return nil
 }

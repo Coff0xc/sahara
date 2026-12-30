@@ -16,7 +16,7 @@ header span{color:#c7dce6;margin-right:auto}button,select{font:inherit;border:1p
 button:disabled{opacity:.38;cursor:default}button:enabled:hover{border-color:#006e69;background:#ecfbf8}
 button:focus-visible,select:focus-visible{outline:3px solid #d18126}
 header button{color:#152d3c}#save{background:#97f1d6;font-weight:700;border:0;padding:8px 18px}
-main{display:grid;grid-template-columns:300px minmax(0,1fr);gap:24px;padding:24px 3%;max-width:1700px;margin:auto}
+main{display:grid;grid-template-columns:348px minmax(0,1fr);gap:24px;padding:24px 3%;max-width:1700px;margin:auto}
 aside{background:white;padding:18px;border-radius:14px;align-self:start}
 aside p,small{color:#496274;font-size:13px}
 .controls{justify-content:space-between;flex-wrap:wrap;margin:15px 0}
@@ -33,32 +33,65 @@ code{font-size:13px;color:#3a5d72;overflow-wrap:anywhere}
 #board section{flex:1}
 #board article{border:1px solid #dae2e8;border-top:3px solid var(--ap-ink);background:white;display:grid;gap:7px;border-radius:9px;padding:14px;margin-top:9px}
 .ap-list article{grid-template-columns:1fr 1fr}
+.line .mapping{width:auto;flex:1}
+.line.group{background:#f0f4f8}
+.branches{padding-left:8px;border-left:2px solid #bfd4e0}
+.line select,.line button{padding-inline:6px}
+.line{gap:4px}
+.line:hover{background:#ecf7f6}
+.ap-highlight{outline:3px solid #c67521;outline-offset:2px}
+.ap-table #board article{display:none}
+.bar button[aria-pressed=true]{background:#14394b;color:white}
+.bar h2{margin-right:auto}
+#comparison{margin:12px 0;background:#fff;padding:12px;border-radius:12px}
+#comparison .ap-block{font-size:13px;border:1px dashed #aabcce;background:#f5f9fc;padding:8px;display:block}
+#comparison .ap-grid{gap:8px;margin-block:10px}
+#comparison .ap-nest{gap:8px}
+#comparison small{display:block}
+#comparison .extra{background:#fdf3e6;border-color:#d9ac66}
+#status{margin:8px 0;color:#386678}
+.narrow{max-width:375px;margin:auto}
+.narrow .ap-grid,.narrow .ap-nest{grid-template-columns:minmax(0,1fr);gap:10px}
+.narrow .ap-block,.narrow .ap-nest{grid-column:1}
+#preview .ap-record{display:grid}
+#preview [data-area=navigation]{color:var(--ap-ink);font-weight:600}
+#preview .ap-sidebar [data-area=navigation] span{display:block;padding:6px}
+#preview #board{container-type:inline-size}
+.ap-table #board{display:block}
+@container (max-width:680px){#preview .ap-record{grid-template-columns:minmax(0,1fr);gap:6px}#preview .ap-record>div{grid-column:1}}
+@media(max-width:410px){aside{padding:8px}.line select{font-size:12px}.line select:not(.mapping){width:65px}header button{font-size:12px}}
 #note{margin-top:10px;color:#075f56}
 @media(max-width:1080px){main{grid-template-columns:1fr}}
 @media(max-width:720px){#board{display:grid}.controls{display:grid;grid-template-columns:1fr 1fr}header span{width:100%}}
 </style>
 </head>
-<body data-layout="{{LAYOUT}}">
+<body data-layout="{{LAYOUT}}" data-signals="{{SIGNALS}}">
 <header><h1>页面布局</h1><span>离线编辑 · 仅使用内置区块</span><button id="reset">还原导入布局</button><button id="save">导出布局文件</button></header>
 <main>
 <aside>
-<h2>外观与排列</h2>
+<h2>外观与区块</h2>
 <div class="controls">
 <label>配色<select id="palette"><option value="teal">湖青</option><option value="cobalt">钴蓝</option><option value="forest">松绿</option><option value="ochre">赭石</option><option value="plum">梅紫</option></select></label>
 <label>间距<select id="gap"><option value="8">8 px</option><option value="16">16 px</option><option value="24">24 px</option></select></label>
-<label>视图<select id="view"><option value="board">看板</option><option value="list">列表</option></select></label>
+<label>视图<select id="view"><option value="board">看板</option><option value="list">列表</option><option value="table">表格</option></select></label>
 </div>
+<label id="table-setting">表格列宽 · 记录 / 状态 / 办理<select id="columns"></select></label>
+<p id="status"></p>
 <div id="rows"></div>
-<p>每行 12 列。剩余空间不足时自动换行，窄屏依次纵排。演练标识与自愿检查入口固定保留。</p>
+<p>选择另一个区块可交换用途。箭头调整组内顺序。每组 12 列，窄屏纵排。演练标识与自愿检查入口固定保留。</p>
 <p id="note" role="status"></p>
 </aside>
 <div>
-<div class="bar"><h2>合成样例预览</h2><code id="filename"></code></div>
+<div class="bar"><h2>合成样例预览</h2><button id="compare" aria-pressed="true">对照导入结构</button><button id="mobile" aria-pressed="false">窄屏预览</button></div>
+<code id="filename"></code>
+<div id="comparison"><strong>导入时的结构</strong><small>仅显示区域类型和列宽。浅橙色表示为保留业务操作而补齐的区块。</small><div id="original"></div></div>
+<div id="surface">
 <div class="mark">隔离模拟 · 虚构业务</div>
 <div id="preview">
 <div data-area="title"><h2>生产交接看板</h2></div>
 <div data-area="toolbar"><span class="sample fill">新建</span><span class="sample">刷新</span></div>
-<div data-area="filters"><b>全部 3</b><span>可办理</span><span>已关注</span><small>搜索编号或状态</small></div>
+<div data-area="navigation"><span>全部 3　</span><span>可办理　</span><span>已关注</span></div>
+<div data-area="filters"><small>搜索编号或状态</small></div>
 <div data-area="summary"><b>当前工作区 · 3 条记录</b><p>生产登记　→　质量复核　→　完成交接</p></div>
 <div data-area="history"><b>操作记录</b><p>最近更新 2 条</p></div>
 <div data-area="board"><div id="board">
@@ -68,6 +101,7 @@ code{font-size:13px;color:#3a5d72;overflow-wrap:anywhere}
 </div></div>
 </div>
 <small>自愿检查 · 可跳过</small>
+</div>
 </div>
 </main>
 <script>/*EDITOR_JS*/</script>

@@ -2,7 +2,33 @@
 
 工具将已获授权、完成去标识的静态 HTML 片段转换成受限的 JSON 组件。也可继续使用已有 JSON 布局树。列表卡片与详情可分别布局，演练按钮打开原业务表单。`--authorized` 代表使用方的授权声明，授权文件应在本地另行留存。只用独立的虚构业务素材，请勿将客户页面、授权文件、凭据或业务原文放入项目或组件包。
 
-## 从 HTML 到本地热载
+## 普通 HTML 的离线校对
+
+已获授权的普通静态业务片段可以直接打开校对工具，无需添加私有标记。[本地样例](examples/ordinary.html) 包含生产批次表、卡片和详情。仅在专用本地目录使用已经去标识的虚构材料。转换命令不连接网站，浏览器只打开工具生成的校对页，不要直接打开原始素材。
+
+```powershell
+New-Item -ItemType Directory -Force dist/build-temp/review/views
+go run ./cmd/sahara-component map --authorized factory-production-output cmd/sahara-component/examples/ordinary.html dist/build-temp/review/editor.html
+```
+
+1. 本地打开 `editor.html`。左侧列出分组及原始位置。候选依据为业务目录标签、注册字段名、常用同义词或结构标识。没有可靠名称时只列位置，必须手工选择或忽略。工具不根据数字大小猜测字段。
+2. 在样例中将第 2 组设为“不导入”，避免和表格重复。第 3 组第 4 个定义项手动选“修复 · fields.recovered”。可修改列数、区域和色板。右侧预览会同步变化。
+3. 点预览中的业务按钮，或选下方演练动作，检查当前版本的数量、状态和下一步。引擎在生成校对页时使用独立内存工作区计算有限的完整分支。只回放实际成功的操作，未覆盖路径不会冒充已完成。离线示例不会提交到运行中的业务页。
+4. 检查导出内容，点击“导出组件 JSON”。将下载的 `factory-production-output.json` 存入 `dist/build-temp/review`，再执行下列命令。浏览器下载权限受限时，可从“检查导出内容”复制标准 JSON。
+
+```powershell
+go run ./cmd/sahara-component check dist/build-temp/review/factory-production-output.json
+go run ./cmd/sahara-component import dist/build-temp/review/factory-production-output.json dist/build-temp/review/views
+$env:SAHARA_COMPONENT_DIR = (Resolve-Path dist/build-temp/review/views).Path
+```
+
+若还需重排整页，使用[页面布局工具](../sahara-layout/README.zh-CN.md)处理同一份普通 HTML，将审核后的 `<资源ID>.page.json` 与组件文件放入同一专用目录。只影响本机已授权的对应资源。运行时逐次读取，每个资源仅缓存一份已验证的渲染结果，按文件内容摘要命中，移除或损坏立即回退。
+
+识别使用标准 HTML 结构，支持常见省略结束标签的表格、纵向表头、定义列表、卡片、键值标签和业务按钮。横向表格按列提取单条记录，跨行合并动作位置，重复列表卡片取首项结构。无需导入实际行数据。嵌套分组会简化，复杂跨行跨列、图标语义、依赖脚本生成的内容和外部样式不会还原。请核对每一处建议，尤其是同名动作。
+
+输入仅限 UTF-8，最大 64 KiB、512 个元素、20 层结构。脚本、表单、输入框、含地址的链接、图片、事件属性、登录类提示和不支持的样式会拒绝导入。文本只在本机内存中与词典匹配，校对文件只包含安全布局、位置编号、注册词汇及仿真结果。原始 HTML 不进入运行时。输出仍受下方 JSON 容量、槽位数与节点数限制。
+
+## 已标注 HTML 到本地热载
 
 在项目根目录执行。第一次可用 [逆向物流双区域示例](examples/return-panel.html) 验证新配方。转换输出只保留布局、样式枚举和绑定。预览确认后再导入只存标准化 JSON 的专用目录。
 
@@ -78,9 +104,9 @@ go build -p 1 -o dist/build-temp/component-demo/sahara.exe ./cmd/sahara
 
 | 场景 | 可用行业字段（省略 `fields.`） | 动作 |
 | --- | --- | --- |
-| 生产 | product line first_pass defects recovered scrap on_hand shipped | inspect rework reinspect stock ship |
+| 生产 | product line first_pass defects recovered scrap on_hand shipped first_stock repaired_stock ship_qty dispatch_ref | inspect rework reinspect stock ship |
 | 运输 | route vehicle capacity loaded signed returned reason | allocate depart handover sign exception resolve |
-| 客房 | room_type room due_tick stay_status capacity available reserved assigned occupied dirty | assign cancel checkin extend checkout clean |
-| 工单 | priority agent team sla due_tick queue_position free_agents | assign escalate resolve followup reopen |
+| 客房 | room_type room previous_room due_tick stay_status capacity available reserved assigned occupied dirty | assign cancel checkin extend checkout clean rework |
+| 工单 | priority agent team sla due_tick queue_position free_agents，民生工单另含 previous_agent | assign escalate resolve followup reopen，民生工单另含 handover，酒店客服另含 depart |
 
 本工具复用明确授权且能由上述节点表达的局部业务结构。没有网站抓取、整站复制、登录、支付或个人资料收集能力。未提供客户源组件时只能对照内置虚构样例，无法验证客户页面的像素一致性。

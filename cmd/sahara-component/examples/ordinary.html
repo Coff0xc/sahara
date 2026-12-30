@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>虚构业务样例</title></head>
+<body>
+<main style="display:grid;gap:16px">
+  <header><h1>生产演练</h1></header>
+  <nav><span>全部</span><span>进行中</span></nav>
+  <div class="toolbar"><button>刷新</button></div>
+  <section class="summary"><h2>批次概览</h2></section>
+  <aside class="history"><h2>历史记录</h2></aside>
+  <section class="board">
+    <table>
+      <thead><tr><th>批次号</th><th>产线</th><th>数量</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody>
+        <tr><td>演练甲</td><td>甲组</td><td>12</td><td>待检</td><td><button>质检</button></td></tr>
+        <tr><td>演练乙</td><td>乙组</td><td>8</td><td>已入库</td><td><button>发货</button></td></tr>
+      </tbody>
+    </table>
+    <article class="card" style="gap:8px;padding:10px">
+      <h3>批次</h3>
+      <p>编号：演练甲</p>
+      <p><span>产品</span><strong>样件</strong></p>
+      <p>状态：待检</p>
+      <button>质检</button>
+    </article>
+  </section>
+  <section class="detail">
+    <h2>明细</h2>
+    <dl style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <dt>在库</dt><dd>0</dd>
+      <dt>已发货</dt><dd>0</dd>
+      <dt>不合格</dt><dd>0</dd>
+      <dt>复核结果</dt><dd>0</dd>
+    </dl>
+    <footer><button>返工</button><button>复检</button><button>入库</button></footer>
+  </section>
+</main>
+</body>
+</html>

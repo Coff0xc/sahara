@@ -1,176 +1,350 @@
 package main
 
 import (
-	"bytes"
-	"encoding/xml"
 	"errors"
-	"io"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/Coff0xc/sahara/internal/atomicview"
 )
 
-const maxSource = 64 << 10
+const maxSource = atomicview.MaxStaticBytes
 
-var invalidSource = errors.New("expected a balanced static layout with six built-in areas and supported attributes only")
+var invalidSource = errors.New("expected a static business layout with recognizable records")
 
-// Read only a constrained, balanced HTML skeleton. No page parser, CSS engine,
-// URLs, external entities, or source strings reach the editor or runtime.
-func importPage(resource string, data []byte) (atomicview.PageLayout, error) {
-	p := atomicview.PageLayout{Version: 1, Authorized: true, Synthetic: true, Resource: resource, Palette: "teal", Gap: 16, View: "board"}
-	if len(data) > maxSource || !utf8.Valid(data) {
-		return p, invalidSource
-	}
-	d := xml.NewDecoder(bytes.NewReader(data))
-	count, depth, slotDepth := 0, 0, 0
-	for {
-		tok, err := d.Token()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return p, invalidSource
-		}
-		switch v := tok.(type) {
-		case xml.CharData:
-			if depth == 0 && len(bytes.TrimSpace(v)) > 0 {
-				return p, invalidSource
-			}
-		case xml.Comment:
-		case xml.EndElement:
-			if depth == slotDepth {
-				slotDepth = 0
-			}
-			depth--
-		case xml.StartElement:
-			count++
-			depth++
-			tag := v.Name.Local
-			if v.Name.Space != "" || count > 256 || depth > 12 || depth == 1 && (count != 1 || tag != "main") {
-				return p, invalidSource
-			}
-			switch tag {
-			case "main":
-				if depth != 1 {
-					return p, invalidSource
-				}
-			case "div", "section", "header", "nav", "aside", "article", "h1", "h2", "h3", "p", "span", "strong", "small", "ul", "ol", "li", "table", "thead", "tbody", "tr", "td", "th":
-			default:
-				return p, invalidSource
-			}
-			attrs := map[string]string{}
-			for _, a := range v.Attr {
-				k := a.Name.Local
-				if a.Name.Space != "" || attrs[k] != "" || a.Value == "" {
-					return p, invalidSource
-				}
-				switch k {
-				case "id", "class", "style":
-				case "data-area", "data-span":
-					if depth == 1 {
-						return p, invalidSource
-					}
-				case "data-palette", "data-gap", "data-view":
-					if depth != 1 {
-						return p, invalidSource
-					}
-				default:
-					return p, invalidSource
-				}
-				attrs[k] = a.Value
-			}
-			if depth == 1 {
-				if !theme(&p, attrs) {
-					return p, invalidSource
-				}
-				continue
-			}
-			if slotDepth > 0 {
-				if attrs["style"] != "" || attrs["data-area"] != "" || attrs["data-span"] != "" {
-					return p, invalidSource
-				}
-				continue
-			}
-			area := attrs["data-area"]
-			if area == "" {
-				for _, hint := range strings.Fields(attrs["id"] + " " + attrs["class"]) {
-					switch hint {
-					case "title", "toolbar", "filters", "summary", "history", "board":
-						area = hint
-					case "page-title":
-						area = "title"
-					case "tools":
-						area = "toolbar"
-					case "list":
-						area = "board"
-					}
-					if area != "" {
-						break
-					}
-				}
-			}
-			if area == "" {
-				area = map[string]string{"h1": "title", "nav": "filters", "aside": "history", "table": "board"}[tag]
-			}
-			if area == "" {
-				if attrs["style"] != "" || attrs["data-span"] != "" {
-					return p, invalidSource
-				}
-				continue
-			}
-			span := width(attrs)
-			if span < 1 {
-				return p, invalidSource
-			}
-			if tag == "table" && attrs["data-area"] == "" && area == "board" {
-				p.View = "list"
-			}
-			p.Blocks = append(p.Blocks, atomicview.PageBlock{Slot: area, Span: span})
-			slotDepth = depth
-		default:
-			return p, invalidSource
-		}
-	}
-	if depth != 0 {
-		return p, invalidSource
-	}
-	return p, p.Validate()
+type element = atomicview.StaticNode
+type block = atomicview.PageBlock
+
+// Only the fixed kind is exported to the editor. The node is transient.
+type signal struct {
+	source *element
+	kind   string
+	rank   int
 }
 
-func theme(p *atomicview.PageLayout, a map[string]string) bool {
+type scan struct {
+	chosen   map[string]signal
+	explicit map[string]bool
+	slots    map[*element]string
+	styles   map[*element]map[string]string
+	table    *element
+}
+
+func importPage(resource string, data []byte) (atomicview.PageLayout, error) {
+	page, _, err := analyze(resource, data)
+	return page, err
+}
+
+func analyze(resource string, data []byte) (atomicview.PageLayout, map[string]string, error) {
+	p := atomicview.PageLayout{Version: 2, Authorized: true, Synthetic: true, Resource: resource, Palette: "teal", Gap: 16, View: "board"}
+	root, err := atomicview.ParseStatic(data)
+	if err != nil {
+		return p, nil, err
+	}
+	s := scan{chosen: map[string]signal{}, explicit: map[string]bool{}, slots: map[*element]string{}, styles: map[*element]map[string]string{}}
+	if !s.inspect(root, false) {
+		return p, nil, invalidSource
+	}
+	if s.table != nil {
+		p.View = "table"
+	} else if s.chosen["board"].kind == "list" {
+		p.View = "list"
+	}
+	if len(root.Children) == 1 && root.Children[0].Tag == "main" {
+		root = root.Children[0]
+	}
+	theme(&p, root.Attr, s.styles[root])
+	if s.chosen["board"].source == nil {
+		return p, nil, invalidSource
+	}
+	evidence := map[string]string{}
+	for key, c := range s.chosen {
+		s.slots[c.source] = key
+		evidence[key] = c.kind
+	}
+	p.Blocks = s.blocks(root, 0)
+	if slot := s.slots[root]; slot != "" {
+		p.Blocks = append([]block{{Slot: slot, Span: 12}}, p.Blocks...)
+	}
+	if p.View == "table" && s.table != nil {
+		p.Columns = tableWidths(s.table)
+	}
+	// Complete absent controls without inventing source nodes or losing operations.
+	var before, after []block
+	for _, slot := range []string{"title", "toolbar", "filters", "summary", "history"} {
+		if evidence[slot] != "" {
+			continue
+		}
+		b := block{Slot: slot, Span: 12}
+		if slot == "history" {
+			after = append(after, b)
+		} else {
+			before = append(before, b)
+		}
+		evidence[slot] = "added"
+	}
+	p.Blocks = append(append(before, p.Blocks...), after...)
+	if len(p.Blocks) == 6 && len(before)+len(after) == 0 && p.View != "table" && len(s.chosen) == 6 {
+		flat := true
+		for _, b := range p.Blocks {
+			flat = flat && len(b.Children) == 0
+		}
+		if flat {
+			p.Version = 1
+		}
+	}
+	return p, evidence, p.Validate()
+}
+
+func (s *scan) inspect(n *element, side bool) bool {
+	a := n.Attr
+	style := map[string]string{}
+	for _, part := range strings.Split(strings.ToLower(a["style"]), ";") {
+		if k, v, ok := strings.Cut(part, ":"); ok {
+			style[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		}
+	}
+	s.styles[n] = style
+	slot, kind, score := "", "", 0
+	offer := func(key, why string, rank int) {
+		if rank > score {
+			slot, kind, score = key, why, rank
+		}
+	}
+	if k, ok := a["data-area"]; ok {
+		switch k {
+		case "title", "toolbar", "filters", "summary", "history", "board", "navigation":
+		default:
+			return false
+		}
+		if s.explicit[k] {
+			return false
+		}
+		s.explicit[k] = true
+		offer(k, "marked", 100)
+	}
+	if a["data-span"] != "" {
+		width, err := strconv.Atoi(a["data-span"])
+		if err != nil || width < 3 || width > 12 {
+			return false
+		}
+	}
+	side = side || n.Tag == "aside"
+	for _, k := range strings.FieldsFunc(strings.ToLower(a["role"]+" "+a["class"]+" "+a["id"]), func(c rune) bool { return c == ' ' || c == '-' || c == '_' }) {
+		switch k {
+		case "toolbar", "tools", "actions":
+			offer("toolbar", "toolbar", 80)
+		case "search", "filters", "filter":
+			offer("filters", "filter", 85)
+		case "history", "timeline", "activity", "log":
+			offer("history", "history", 85)
+		case "summary", "stats", "overview", "kpi", "metrics":
+			offer("summary", "summary", 85)
+		case "title", "heading":
+			offer("title", "heading", 80)
+		case "navigation", "menu", "tabs":
+			offer("navigation", "nav", 75)
+		case "board", "records", "kanban", "list", "table":
+			if !side {
+				offer("board", "records", 55)
+			}
+		}
+	}
+	count := map[string]int{}
+	for _, child := range n.Children {
+		count[child.Tag]++
+	}
+	switch n.Tag {
+	case "h1":
+		offer("title", "heading", 90)
+	case "header":
+		offer("title", "heading", 35)
+	case "h2":
+		if !side {
+			offer("title", "heading", 15)
+		}
+	case "nav":
+		if len(n.Children) == 0 && n.Text == "" {
+			if s.chosen["filters"].kind == "empty-nav" {
+				return false
+			}
+			offer("filters", "empty-nav", 65)
+		} else {
+			offer("navigation", "nav", 85)
+		}
+	case "table":
+		if !side {
+			offer("board", "table", 95)
+			if s.table == nil {
+				s.table = n
+			}
+		}
+	case "ul", "ol":
+		if side {
+			offer("history", "history", 55)
+		} else if count["li"] >= 1 {
+			offer("board", "list", 65)
+		}
+	case "aside":
+		if count["nav"] == 0 {
+			offer("history", "aside", 25)
+		}
+	case "dl":
+		offer("summary", "metrics", 70)
+	case "article":
+		if !side {
+			offer("board", "cards", 30)
+		}
+	}
+	if count["article"] >= 2 {
+		offer("board", "cards", 70)
+	}
+	if count["button"] > 0 && n.Tag != "nav" && n.Tag != "article" && !side {
+		offer("toolbar", "buttons", 60)
+	}
+	if slot != "" && score > s.chosen[slot].rank {
+		s.chosen[slot] = signal{n, kind, score}
+	}
+	// Row content cannot become a page command, navigation item, or summary.
+	if n.Tag == "table" || n.Tag == "nav" || n.Tag == "ul" || n.Tag == "ol" || n.Tag == "dl" || kind == "cards" {
+		return true
+	}
+	for _, child := range n.Children {
+		if !s.inspect(child, side) {
+			return false
+		}
+	}
+	return true
+}
+
+// A source table may contain any number of columns. The application always
+// binds identity, progress and actions. Keep ratios only for matching triples.
+func tableWidths(n *element) []int {
+	if n.Tag == "tr" || n.Tag == "colgroup" {
+		if len(n.Children) != 3 {
+			return nil
+		}
+		tracks := make([]string, 0, 3)
+		for _, cell := range n.Children {
+			for _, decl := range strings.Split(cell.Attr["style"], ";") {
+				if key, value, ok := strings.Cut(decl, ":"); ok && strings.TrimSpace(key) == "width" {
+					tracks = append(tracks, strings.TrimSpace(value))
+					break
+				}
+			}
+		}
+		if len(tracks) == 3 {
+			return columnSpans(strings.Join(tracks, " "))
+		}
+		return nil
+	}
+	for _, child := range n.Children {
+		if cols := tableWidths(child); cols != nil {
+			return cols
+		}
+	}
+	return nil
+}
+
+func (s *scan) blocks(n *element, depth int) []block {
+	var items []block
+	style := s.styles[n]
+	tracks := columnSpans(style["grid-template-columns"])
+	for i, child := range n.Children {
+		if s.styles[child] == nil {
+			continue
+		}
+		inner := s.blocks(child, depth+1)
+		slot := s.slots[child]
+		span := width(child.Attr, s.styles[child])
+		if span < 1 || span > 12 {
+			span = 12
+		}
+		if span == 12 && len(tracks) > 0 {
+			span = tracks[i%len(tracks)]
+		}
+		if span == 12 && style["display"] == "flex" && style["flex-direction"] != "column" && len(n.Children) > 1 {
+			span = max(3, 12/len(n.Children))
+		}
+		if slot != "" {
+			if slot == "board" {
+				span = max(span, 6)
+			}
+			if slot == "filters" {
+				span = max(span, 4)
+			}
+			leaf := block{Slot: slot, Span: max(3, span)}
+			if len(inner) == 0 && (child.Tag != "aside" || len(child.Children) == 0 || depth >= 3) {
+				items = append(items, leaf)
+				continue
+			}
+			leaf.Span = 12
+			inner = append([]block{leaf}, inner...)
+		}
+		if len(inner) == 0 {
+			continue
+		}
+		if depth >= 3 {
+			items = append(items, inner...)
+			continue
+		}
+		if len(inner) == 1 && child.Tag != "aside" {
+			if span < 12 && inner[0].Span == 12 {
+				inner[0].Span = max(span, 3, map[string]int{"board": 6, "filters": 4}[inner[0].Slot])
+			}
+			items = append(items, inner[0])
+			continue
+		}
+		group := "group"
+		if child.Tag == "aside" {
+			group = "sidebar"
+		}
+		items = append(items, block{Slot: group, Span: max(3, span), Children: inner})
+	}
+	return items
+}
+
+// Round cumulative boundaries so a 1fr/2fr or 1fr/1fr/2fr row totals 12.
+func columnSpans(value string) []int {
+	fields := strings.Fields(value)
+	if len(fields) < 2 || len(fields) > 4 {
+		return nil
+	}
+	weights := make([]int, len(fields))
+	sum := 0
+	for i, f := range fields {
+		if !strings.HasSuffix(f, "fr") && !strings.HasSuffix(f, "%") {
+			return nil
+		}
+		v, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSuffix(f, "fr"), "%"))
+		if err != nil || v < 1 || v > 1000 {
+			return nil
+		}
+		weights[i] = v
+		sum += v
+	}
+	total, used := 0, 0
+	for i, w := range weights {
+		total += w
+		end := min(12-3*(len(weights)-i-1), max(used+3, (total*12+sum/2)/sum))
+		weights[i] = end - used
+		used = end
+	}
+	return weights
+}
+
+func theme(p *atomicview.PageLayout, a, style map[string]string) {
 	if a["data-palette"] != "" {
 		p.Palette = a["data-palette"]
-	}
-	if a["data-gap"] != "" {
-		p.Gap, _ = strconv.Atoi(a["data-gap"])
 	}
 	if a["data-view"] != "" {
 		p.View = a["data-view"]
 	}
-	for _, item := range strings.Split(a["style"], ";") {
-		if strings.TrimSpace(item) == "" {
-			continue
-		}
-		name, v, ok := strings.Cut(item, ":")
-		if !ok {
-			return false
-		}
-		v = strings.TrimSpace(v)
-		switch strings.TrimSpace(name) {
-		case "display":
-			if v != "grid" {
-				return false
-			}
-		case "gap":
-			if !strings.HasSuffix(v, "px") {
-				return false
-			}
-			n, err := strconv.Atoi(strings.TrimSuffix(v, "px"))
-			if err != nil || n < 4 || n > 32 {
-				return false
-			}
+	if a["data-gap"] != "" {
+		p.Gap, _ = strconv.Atoi(a["data-gap"])
+	}
+	if gap := style["gap"]; strings.HasSuffix(gap, "px") {
+		if n, err := strconv.Atoi(strings.TrimSuffix(gap, "px")); err == nil && n >= 4 && n <= 32 {
 			p.Gap = 8
 			if n >= 12 {
 				p.Gap = 16
@@ -178,66 +352,54 @@ func theme(p *atomicview.PageLayout, a map[string]string) bool {
 			if n >= 20 {
 				p.Gap = 24
 			}
-		case "color", "--accent":
-			if len(v) != 7 || v[0] != '#' {
-				return false
-			}
-			color, err := strconv.ParseUint(v[1:], 16, 24)
-			if err != nil {
-				return false
-			}
-			best := 1 << 30
-			for _, swatch := range []struct {
-				name    string
-				r, g, b int
-			}{
-				{"teal", 9, 93, 98}, {"cobalt", 36, 75, 149}, {"plum", 113, 53, 118}, {"ochre", 136, 71, 20}, {"forest", 39, 98, 59},
-			} {
-				r, g, b := int(color>>16)-swatch.r, int(color>>8&255)-swatch.g, int(color&255)-swatch.b
-				if d := r*r + g*g + b*b; d < best {
-					best = d
-					p.Palette = swatch.name
-				}
-			}
-		default:
-			return false
 		}
 	}
-	return true
+	for _, key := range []string{"--accent", "color"} {
+		hex := style[key]
+		if len(hex) != 7 || hex[0] != '#' {
+			continue
+		}
+		color, err := strconv.ParseUint(hex[1:], 16, 24)
+		if err != nil {
+			continue
+		}
+		best := 1 << 30
+		for _, swatch := range []struct {
+			name    string
+			r, g, b int
+		}{
+			{"teal", 9, 93, 98}, {"cobalt", 36, 75, 149}, {"plum", 113, 53, 118}, {"ochre", 136, 71, 20}, {"forest", 39, 98, 59},
+		} {
+			r, g, b := int(color>>16)-swatch.r, int(color>>8&255)-swatch.g, int(color&255)-swatch.b
+			if d := r*r + g*g + b*b; d < best {
+				best = d
+				p.Palette = swatch.name
+			}
+		}
+		break
+	}
 }
 
-func width(a map[string]string) int {
-	span := a["data-span"]
-	for _, c := range strings.Fields(a["class"]) {
-		if strings.HasPrefix(c, "col-") && span == "" {
-			span = strings.TrimPrefix(c, "col-")
+func width(a, style map[string]string) int {
+	if span, ok := strings.CutPrefix(style["grid-column"], "span "); ok {
+		n, _ := strconv.Atoi(strings.TrimSpace(span))
+		return n
+	}
+	if fraction, ok := strings.CutSuffix(style["width"], "%"); ok {
+		if v, err := strconv.ParseFloat(fraction, 64); err == nil && v > 0 && v <= 100 {
+			return int(v*0.12 + 0.5)
 		}
 	}
-	if a["style"] != "" {
-		name, v, _ := strings.Cut(strings.TrimSuffix(strings.TrimSpace(a["style"]), ";"), ":")
-		v = strings.TrimSpace(v)
-		switch strings.TrimSpace(name) {
-		case "grid-column":
-			if !strings.HasPrefix(v, "span ") {
-				return 0
+	if a["data-span"] != "" {
+		n, _ := strconv.Atoi(a["data-span"])
+		return n
+	}
+	for _, class := range strings.Fields(a["class"]) {
+		if strings.HasPrefix(class, "col-") {
+			if n, err := strconv.Atoi(class[strings.LastIndexByte(class, '-')+1:]); err == nil {
+				return n
 			}
-			span = strings.TrimSpace(strings.TrimPrefix(v, "span "))
-		case "width":
-			if !strings.HasSuffix(v, "%") {
-				return 0
-			}
-			n, err := strconv.Atoi(strings.TrimSuffix(v, "%"))
-			if err != nil || n < 1 || n > 100 {
-				return 0
-			}
-			return (12*n + 50) / 100
-		default:
-			return 0
 		}
 	}
-	if span == "" {
-		return 12
-	}
-	n, _ := strconv.Atoi(span)
-	return n
+	return 12
 }

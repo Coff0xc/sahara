@@ -101,3 +101,68 @@ func TestLayoutRejectsUnsupportedInput(t *testing.T) {
 		}
 	}
 }
+
+func TestLayoutOrdinaryHTML(t *testing.T) {
+	src, err := os.ReadFile("examples/workbench.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, signals, err := analyze(resource, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Version != 2 || p.View != "table" || !reflect.DeepEqual(p.Columns, []int{6, 3, 3}) || len(p.Blocks) != 2 {
+		t.Fatalf("unexpected table geometry: %+v", p)
+	}
+	columns := p.Blocks[1].Children
+	if len(columns) != 2 || columns[0].Slot != "sidebar" || columns[0].Span != 3 || columns[1].Span != 9 ||
+		signals["navigation"] != "nav" || signals["summary"] != "metrics" || signals["history"] != "history" {
+		t.Fatalf("unexpected page: %+v %v", columns, signals)
+	}
+	data, _ := json.Marshal(p)
+	doc := editorPage(data, signals)
+	for _, forbidden := range []string{"DEMO-A001", "离线演练样本", "本班产量", "按编号查找", "<script src", "{{SIGNALS}}"} {
+		if bytes.Contains(data, []byte(forbidden)) || bytes.Contains(doc, []byte(forbidden)) {
+			t.Fatalf("source data or unresolved editor token %q", forbidden)
+		}
+	}
+	dir := t.TempDir()
+	t.Setenv("SAHARA_COMPONENT_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, resource+".page.json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	view := atomicview.PageTemplate(resource)
+	for _, want := range []string{"ap-table", "ap-sidebar ap-w3", "ap-group ap-w9", `data-widths="6 3 3"`, `data-area="navigation"`} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected %s in %s", want, view)
+		}
+	}
+	for _, change := range [][2]string{
+		{`"version":2`, `"version":1`}, {`"slot":"group"`, `"slot":"html"`},
+		{`"slot":"navigation"`, `"slot":"title"`}, {`"columns":[6,3,3]`, `"columns":[9,2,1]`},
+		{`"columns":[6,3,3]`, `"columns":[3]`}, {`"view":"table"`, `"view":"list"`},
+	} {
+		x := strings.Replace(string(data), change[0], change[1], 1)
+		if _, err := atomicview.ParsePage([]byte(x)); err == nil {
+			t.Fatalf("accepted %s", x)
+		}
+	}
+}
+
+func TestLayoutAutoCompletion(t *testing.T) {
+	for _, sample := range []struct{ html, view string }{
+		{"<main><article>A</article><article>B</article></main>", "board"},
+		{"<section><ul><li>sample</li></ul></section>", "list"},
+		{"<table><tr><td>sample</td></tr></table>", "table"},
+	} {
+		p, signals, err := analyze(resource, []byte(sample.html))
+		if err != nil || p.View != sample.view || signals["history"] != "added" || len(p.Blocks) != 6 {
+			t.Fatalf("%s: %+v %v", sample.html, p, err)
+		}
+	}
+	for _, bad := range []string{"<form/>", "<script/>", "<h1>登录</h1>", `<button onclick="x">text</button>`, `<a href="https://example.invalid">text</a>`} {
+		if _, err := importPage(resource, []byte("<main>"+bad+"<table></table></main>")); err == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+}

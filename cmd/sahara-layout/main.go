@@ -28,12 +28,13 @@ func hash(text string) string {
 	return base64.StdEncoding.EncodeToString(digest[:])
 }
 
-func editorPage(data []byte) []byte {
+func editorPage(data []byte, signals map[string]string) []byte {
+	source, _ := json.Marshal(signals)
 	page := strings.Replace(editor, "/*PAGE_CSS*/", atomicview.PageCSS, 1)
 	_, after, _ := strings.Cut(page, "<style>")
 	css, _, _ := strings.Cut(after, "</style>")
 	return []byte(strings.NewReplacer("{{CSS_HASH}}", hash(css), "{{HASH}}", hash(script),
-		"/*EDITOR_JS*/", script, "{{LAYOUT}}", html.EscapeString(string(data))).Replace(page))
+		"/*EDITOR_JS*/", script, "{{LAYOUT}}", html.EscapeString(string(data)), "{{SIGNALS}}", html.EscapeString(string(source))).Replace(page))
 }
 
 const usage = `sahara-layout edit --authorized RESOURCE source.html new-editor.html
@@ -98,6 +99,7 @@ func run(args []string) error {
 	}
 	defer root.Close()
 	var layout atomicview.PageLayout
+	var signals map[string]string
 	if source {
 		name := filepath.FromSlash(args[3])
 		if filepath.Ext(name) != ".html" {
@@ -107,11 +109,12 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		page, err := importPage(args[2], data)
+		page, evidence, err := analyze(args[2], data)
 		if err != nil {
 			return err
 		}
 		layout = page
+		signals = evidence
 	} else {
 		name := filepath.FromSlash(args[1])
 		if filepath.Ext(name) != ".json" {
@@ -140,7 +143,7 @@ func run(args []string) error {
 		if filepath.Ext(name) != ".html" {
 			return badPath
 		}
-		data = editorPage(data)
+		data = editorPage(data, signals)
 	} else {
 		if !local(root, name) {
 			return badPath

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>合成业务排版样例</title></head>
+<body>
+  <main style="display:grid; gap:16px; color:#244b95">
+    <header style="display:grid; grid-template-columns:2fr 1fr">
+      <h1>离线演练样本</h1>
+      <div><button>登记</button><button>刷新</button></div>
+    </header>
+    <div style="display:grid;grid-template-columns:1fr 3fr">
+      <aside>
+        <nav><ul><li>全部</li><li>待检</li><li>已完成</li></ul></nav>
+        <h2>近期活动</h2>
+        <ol><li>新增批次</li><li>检验完成</li></ol>
+      </aside>
+      <section>
+        <dl><dt>本班产量</dt><dd>36</dd><dt>待检数量</dt><dd>18</dd></dl>
+        <div role="search"><span>按编号查找</span></div>
+        <table>
+          <thead><tr><th style="width:50%">批次号</th><th style="width:25%">状态</th><th style="width:25%">办理</th></tr></thead>
+          <tbody>
+            <tr><td>DEMO-A001</td><td>待检</td><td><button>质检</button></td></tr>
+            <tr><td>DEMO-B002</td><td>已检</td><td><button>入库</button></td></tr>
+          </tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

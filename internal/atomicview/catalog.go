@@ -40,17 +40,26 @@ func lookup(resource string) (catalog, bool) {
 	}
 	switch bizsim.Canonical(resource) {
 	case "factory-production-output", "machining-jobs", "electronics-boards", "automotive-sequence":
-		return catalog{"生产批次", "▥", "product line first_pass defects recovered scrap on_hand shipped",
+		return catalog{"生产批次", "▥", "product line first_pass defects recovered scrap on_hand shipped first_stock repaired_stock ship_qty dispatch_ref",
 			"inspect rework reinspect stock ship", nil, ""}, true
 	case "logistics-shipment-batches", "coldchain-consignment":
 		return catalog{"运输批次", "⇄", "route vehicle capacity loaded signed returned reason",
 			"allocate depart handover sign exception resolve", nil, ""}, true
 	case "hospitality-room-inventory":
-		return catalog{"客房调度", "▦", "room_type room due_tick stay_status capacity available reserved assigned occupied dirty",
-			"assign cancel checkin extend checkout clean", nil, ""}, true
+		return catalog{"客房调度", "▦", "room_type room previous_room due_tick stay_status capacity available reserved assigned occupied dirty",
+			"assign cancel checkin extend checkout clean rework", map[string]string{"rework": "换房", "assign": "分房"}, ""}, true
 	case "gov-service-requests", "hospitality-service-desk":
-		return catalog{"服务工单", "☷", "priority agent team sla due_tick queue_position free_agents",
-			"assign escalate resolve followup reopen", nil, ""}, true
+		desk := catalog{"服务工单", "☷", "priority agent team sla due_tick queue_position free_agents",
+			"assign escalate resolve followup reopen", nil, ""}
+		if resource == "gov-service-requests" {
+			desk.fields += " previous_agent"
+			desk.actions += " handover"
+			desk.names = map[string]string{"handover": "转交坐席"}
+		} else {
+			desk.actions += " depart"
+			desk.names = map[string]string{"depart": "安排到场"}
+		}
+		return desk, true
 	}
 	profile, ok := bizsim.Profile(resource)
 	if !ok {
@@ -84,6 +93,7 @@ func lookup(resource string) (catalog, bool) {
 }
 
 var labels = map[string]string{
+	"previous_agent": "原坐席", "previous_room": "原房间", "first_stock": "一次合格库存", "repaired_stock": "修复库存", "ship_qty": "本次出库", "dispatch_ref": "出库关联号",
 	"id": "编号", "state": "状态", "revision": "版本", "quantity": "数量", "tick": "模拟时刻",
 	"product": "产品", "line": "产线", "first_pass": "一次合格", "defects": "不合格", "recovered": "修复",
 	"scrap": "报废", "on_hand": "在库", "shipped": "已发货",

@@ -94,6 +94,9 @@ func TestSimulate(t *testing.T) {
 			if err != nil || len(frames) < 2 {
 				t.Fatal("no replay", err)
 			}
+			if len(frames[0].Next) == 1 && frames[0].Next["cancel"] != 0 {
+				t.Fatal("sample can only cancel")
+			}
 			for _, f := range frames {
 				if len(f.Next) == 0 && len(f.Record.NextActions) > 0 {
 					t.Errorf("no continuation at %s %s", f.Record.State, f.Record.NextActions)
@@ -120,5 +123,48 @@ func TestSimulate(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOrdinaryMappingEditor(t *testing.T) {
+	input, err := os.ReadFile("examples/ordinary.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("source.html", input, 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"map", "--authorized", "factory-production-output", "source.html", "editor.html"}
+	if run(append([]string{"map"}, args[2:]...)) == nil {
+		t.Fatal("missing authorization")
+	}
+	if err := run(args); err != nil {
+		t.Fatal(err)
+	}
+	if run(args) == nil {
+		t.Fatal("overwrote editor")
+	}
+	data, err := os.ReadFile("editor.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(data)
+	for _, s := range []string{"演练甲", "虚构业务样例", "复核结果", "<table", "fetch(", "innerHTML"} {
+		if strings.Contains(page, s) {
+			t.Fatal("source or unsafe operation copied", s)
+		}
+	}
+	for _, s := range []string{"仅识别位置", "fields.on_hand", "appendAtomicView", "connect-src 'none'", "createObjectURL"} {
+		if !strings.Contains(page, s) {
+			t.Fatal("missing", s)
+		}
+	}
+	for _, tag := range []string{"script", "style"} {
+		_, body, ok := strings.Cut(page, "<"+tag+">")
+		code, _, closed := strings.Cut(body, "</"+tag+">")
+		if !ok || !closed || !strings.Contains(page, tag+"-src "+hash(code)) {
+			t.Fatal("invalid CSP", tag)
+		}
 	}
 }
