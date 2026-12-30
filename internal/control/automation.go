@@ -2,7 +2,9 @@ package control
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -328,6 +330,10 @@ func (s *Server) reviewAdvice(ctx context.Context, events []llm.ReviewEvent, pro
 }
 
 func (s *Server) reviewSession(ctx context.Context, id string, through int, feed []llm.ReviewAdvisory, assist bool, task string, slot, dailyCap int) (reviewResult, error) {
+	return s.reviewSessionWithStart(ctx, id, through, feed, assist, task, slot, dailyCap, nil)
+}
+
+func (s *Server) reviewSessionWithStart(ctx context.Context, id string, through int, feed []llm.ReviewAdvisory, assist bool, task string, slot, dailyCap int, start func(reviewResult) error) (reviewResult, error) {
 	var result reviewResult
 	result.Session = id
 	events, err := s.reviewEvidence(ctx, &result, through)
@@ -340,6 +346,11 @@ func (s *Server) reviewSession(ctx context.Context, id string, through int, feed
 	if slot == 0 {
 		result.manualMaterial, err = marshalManualReviewMaterial(result, events)
 		if err != nil {
+			return result, err
+		}
+	}
+	if start != nil {
+		if err := start(result); err != nil {
 			return result, err
 		}
 	}
@@ -397,16 +408,82 @@ func (s *Server) manualReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Confirm bool `json:"confirm"`
+		Confirm   bool   `json:"confirm"`
+		Cancel    bool   `json:"cancel"`
+		Status    bool   `json:"status"`
+		RequestID string `json:"request_id"`
 	}
 	if !api.DecodeJSON(w, r, &in, 1024) {
 		return
 	}
-	if !in.Confirm {
+	actions := 0
+	for _, action := range []bool{in.Confirm, in.Cancel, in.Status} {
+		if action {
+			actions++
+		}
+	}
+	if actions != 1 || (in.Cancel || in.Status) && in.RequestID == "" {
 		api.Error(w, 422, "review_confirmation")
 		return
 	}
 	ctx := r.Context()
+	admission := s.manualReviewAdmission(r)
+	var request *store.ManualReviewRequest
+	var status store.ManualReviewRequestStatus
+	var started, committed bool
+	if in.RequestID != "" {
+		parsed, err := uuid.Parse(in.RequestID)
+		if err != nil || parsed == uuid.Nil || parsed.String() != in.RequestID {
+			api.Error(w, 422, "review_request_id")
+			return
+		}
+		request, err = s.manualReviewRequest(r, in.RequestID, id)
+		if err != nil {
+			s.manualReviewFailure(w, r, err)
+			return
+		}
+		var found bool
+		if in.Cancel {
+			status, found, err = s.managementStore().EndManualReviewRequest(ctx, *request, "cancelled", admission)
+			if err != nil {
+				s.manualReviewFailure(w, r, err)
+				return
+			}
+			if !found {
+				api.Error(w, 404, "review_request_not_found")
+				return
+			}
+			api.JSON(w, 200, map[string]any{"review_request": status})
+			return
+		}
+		status, found, err = s.managementStore().ReadManualReviewRequest(ctx, *request, admission)
+		if err != nil {
+			s.manualReviewFailure(w, r, err)
+			return
+		}
+		if found {
+			api.JSON(w, 200, map[string]any{"review_request": status})
+			return
+		}
+		if in.Status {
+			api.Error(w, 404, "review_request_not_found")
+			return
+		}
+		defer func() {
+			if !started || committed {
+				return
+			}
+			state := "failed"
+			if ctx.Err() != nil {
+				state = "cancelled"
+			}
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			defer cancel()
+			if _, _, err := s.managementStore().EndManualReviewRequest(cleanup, *request, state, nil); err != nil {
+				slog.Warn("manual_review_request_terminal_unavailable", "component", "control")
+			}
+		}()
+	}
 	states, err := s.reviewStates(ctx)
 	st := reviewAt(states, 1)
 	if err != nil {
@@ -418,13 +495,34 @@ func (s *Server) manualReview(w http.ResponseWriter, r *http.Request) {
 		s.storageError(w, err)
 		return
 	}
-	result, err := s.reviewSession(ctx, id, 0, st.Feed, true, "auto", 0, 0)
-	if errors.Is(err, errReviewMissing) {
-		api.Error(w, 404, "no_retained_events")
+	prepare := func(result reviewResult) error {
+		if request == nil {
+			if admission != nil {
+				return admission(ctx)
+			}
+			return nil
+		}
+		readEvidence := func(ctx context.Context, tx *sql.Tx) ([]byte, error) {
+			return s.readManualReviewMaterial(ctx, tx, id, result.Steps)
+		}
+		var err error
+		status, started, err = s.managementStore().BeginManualReviewRequest(ctx, *request, st.Version, result.manualMaterial, feed, readEvidence, admission)
+		if err == nil && !started {
+			return errManualReviewRequestAlreadyStarted
+		}
+		return err
+	}
+	reviewCtx := ctx
+	if request != nil {
+		reviewCtx = store.WithManualReviewExecution(ctx, *request, admission)
+	}
+	result, err := s.reviewSessionWithStart(reviewCtx, id, 0, st.Feed, true, "auto", 0, 0, prepare)
+	if errors.Is(err, errManualReviewRequestAlreadyStarted) {
+		api.JSON(w, 200, map[string]any{"review_request": status})
 		return
 	}
 	if err != nil {
-		s.storageError(w, err)
+		s.manualReviewFailure(w, r, err)
 		return
 	}
 	raw, err := canonical.Marshal(result)
@@ -435,27 +533,62 @@ func (s *Server) manualReview(w http.ResponseWriter, r *http.Request) {
 	readEvidence := func(ctx context.Context, tx *sql.Tx) ([]byte, error) {
 		return s.readManualReviewMaterial(ctx, tx, id, result.Steps)
 	}
-	receipt, err := s.managementStore().CommitManualReview(ctx, id, st.Version, raw, result.manualMaterial, feed, readEvidence, s.manualReviewAdmission(r))
-	if errors.Is(err, errReviewVersion) {
-		api.Error(w, 409, "review_conflict")
-		return
-	}
-	if errors.Is(err, operator.ErrInvalid) {
-		s.operatorFailure(w, err)
-		return
-	}
-	if errors.Is(err, enterprise.ErrScope) {
-		s.rejectSiteGrant(w, r)
-		return
-	}
+	receipt, err := s.managementStore().CommitManualReview(ctx, id, st.Version, raw, result.manualMaterial, feed, request, readEvidence, admission)
 	if err != nil {
-		s.storageError(w, err)
+		s.manualReviewFailure(w, r, err)
 		return
+	}
+	committed = true
+	var requestStatus *store.ManualReviewRequestStatus
+	if request != nil {
+		status.State, status.ResultSHA256, status.AuditID, status.AuditHash = "completed", receipt.ResultSHA256, receipt.AuditID, receipt.AuditHash
+		requestStatus = &status
 	}
 	api.JSON(w, 200, struct {
 		reviewResult
-		Receipt store.ManualReviewReceipt `json:"review_receipt"`
-	}{result, receipt})
+		Receipt store.ManualReviewReceipt        `json:"review_receipt"`
+		Request *store.ManualReviewRequestStatus `json:"review_request,omitempty"`
+	}{result, receipt, requestStatus})
+}
+
+var errManualReviewRequestAlreadyStarted = errors.New("manual review request already has durable status")
+
+func (s *Server) manualReviewRequest(r *http.Request, id, session string) (*store.ManualReviewRequest, error) {
+	request := &store.ManualReviewRequest{ID: id, Session: session}
+	if actor, ok := r.Context().Value(operatorSessionKey{}).(operator.Session); ok {
+		request.AccountRevision = actor.Account.Revision
+	}
+	policy, _ := r.Context().Value(policyContextKey{}).(policyContext)
+	// Bind the current site and its actual authorized policy commitment. The
+	// digest does not expose the policy or identity in a response.
+	raw, err := canonical.Marshal(struct {
+		Home       enterprise.Binding
+		Permission enterprise.Permission
+		Digest     string
+	}{policy.home, policy.permission, policy.digest})
+	if err != nil {
+		return nil, err
+	}
+	digest := sha256.Sum256(raw)
+	request.ScopeSHA256 = hex.EncodeToString(digest[:])
+	return request, nil
+}
+
+func (s *Server) manualReviewFailure(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, errReviewMissing):
+		api.Error(w, 404, "no_retained_events")
+	case errors.Is(err, errReviewVersion):
+		api.Error(w, 409, "review_conflict")
+	case errors.Is(err, store.ErrManualReviewRequestConflict):
+		api.Error(w, 409, "review_request_conflict")
+	case errors.Is(err, operator.ErrInvalid):
+		s.operatorFailure(w, err)
+	case errors.Is(err, enterprise.ErrScope):
+		s.rejectSiteGrant(w, r)
+	default:
+		s.storageError(w, err)
+	}
 }
 
 func (s *Server) manualReviewAdmission(r *http.Request) func(context.Context) error {

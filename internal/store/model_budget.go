@@ -78,7 +78,7 @@ func decodeReviewProviderEvidence(raw []byte) (reviewProviderEvidence, error) {
 		lower := strings.ToLower(key)
 		switch lower {
 		case "provider_evidence_version", "reason", "input_sha256", "output_sha256", "provider_status", "elapsed_ms", "usage_state", "usage", "price", "price_source",
-			"call_id", "function", "model", "version", "budget_reserved", "result", "review_slot", "daily_call_budget", "rule_call_budget":
+			"call_id", "function", "model", "version", "budget_reserved", "result", "review_slot", "daily_call_budget", "rule_call_budget", "manual_review_request_id":
 			if key != lower {
 				return provider, errors.New("noncanonical review provider evidence field")
 			}
@@ -169,6 +169,9 @@ func (s *Store) RecordReviewModelCall(ctx context.Context, detail map[string]any
 	slot, hasSlot := detail["review_slot"].(int)
 	cap, hasCap := detail["rule_call_budget"].(int)
 	limit, hasLimit := detail["daily_call_budget"].(int)
+	if _, supplied := detail["manual_review_request_id"]; supplied {
+		return errors.New("manual review model outcome requires authenticated request context")
+	}
 	if !validModelCallID(id) || !modelAlias.MatchString(model) || !reviewModelFunction(function) || detail["version"] != 1 || !hasReservation ||
 		!hasSlot || !hasCap || !hasLimit || !(reviewModelBudget{slot, cap, limit}).valid() ||
 		reserved && result != "success" && result != "failure" || !reserved && result != "skipped" && result != "failure" {
@@ -184,12 +187,34 @@ func (s *Store) RecordReviewModelCall(ctx context.Context, detail map[string]any
 	}
 	detail = maps.Clone(detail)
 	detail["provider_evidence_version"] = 1
+	manualRequestID := ""
+	execution, manual := ctx.Value(manualReviewExecutionKey{}).(manualReviewExecution)
+	var owner string
+	if manual {
+		if slot != 0 || function != "review_rank" {
+			return ErrManualReviewRequestConflict
+		}
+		owner, err = s.manualReviewRequestOwner(ctx, execution.Request)
+		if err != nil {
+			return err
+		}
+		manualRequestID = execution.Request.ID
+		detail["manual_review_request_id"] = manualRequestID
+	}
 	return s.Write(ctx, func(tx *sql.Tx) error {
+		if manual {
+			if _, found, err := readManualReviewRequest(ctx, tx, execution.Request, owner); err != nil || !found {
+				if err != nil {
+					return err
+				}
+				return ErrManualReviewRequestConflict
+			}
+		}
 		var reservations, records int
 		if err := tx.QueryRowContext(ctx, `SELECT
 COALESCE(SUM(action='model_call_reserved' AND json_extract(detail,'$.model')=? AND json_extract(detail,'$.function')=? AND json_extract(detail,'$.version')=1
- AND json_extract(detail,'$.review_slot')=? AND json_extract(detail,'$.rule_call_budget')=? AND json_extract(detail,'$.daily_call_budget')=?),0),
-COUNT(*) FROM audit WHERE action IN ('model_call_reserved','model_call') AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.call_id') END=?`, model, function, slot, cap, limit, id).Scan(&reservations, &records); err != nil {
+ AND json_extract(detail,'$.review_slot')=? AND json_extract(detail,'$.rule_call_budget')=? AND json_extract(detail,'$.daily_call_budget')=? AND COALESCE(json_extract(detail,'$.manual_review_request_id'),'')=?),0),
+ COUNT(*) FROM audit WHERE action IN ('model_call_reserved','model_call') AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.call_id') END=?`, model, function, slot, cap, limit, manualRequestID, id).Scan(&reservations, &records); err != nil {
 			return err
 		}
 		if reserved && (reservations != 1 || records != 1) || !reserved && records != 0 {

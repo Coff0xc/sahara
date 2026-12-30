@@ -15,6 +15,7 @@ var ErrManualReviewIntegrity = errors.New("manual review material or provider ou
 
 type ManualReviewReceipt struct {
 	Version                int    `json:"receipt_version"`
+	RequestID              string `json:"request_id,omitempty"`
 	AuditID                int64  `json:"audit_id"`
 	AuditHash              string `json:"audit_hash"`
 	Session                string `json:"session_id"`
@@ -176,18 +177,19 @@ func manualSourceStillRetained(ctx context.Context, tx *sql.Tx, material manualR
 }
 
 type manualProviderRecord struct {
-	CallID   string `json:"call_id"`
-	Function string `json:"function"`
-	Model    string `json:"model"`
-	Version  int    `json:"version"`
-	Slot     *int   `json:"review_slot"`
-	RuleCap  *int   `json:"rule_call_budget"`
-	DailyCap *int   `json:"daily_call_budget"`
-	Reserved *bool  `json:"budget_reserved"`
-	Result   string `json:"result"`
-	Reason   string `json:"reason"`
-	Hash     string `json:"-"`
-	Raw      string `json:"-"`
+	CallID    string `json:"call_id"`
+	RequestID string `json:"manual_review_request_id"`
+	Function  string `json:"function"`
+	Model     string `json:"model"`
+	Version   int    `json:"version"`
+	Slot      *int   `json:"review_slot"`
+	RuleCap   *int   `json:"rule_call_budget"`
+	DailyCap  *int   `json:"daily_call_budget"`
+	Reserved  *bool  `json:"budget_reserved"`
+	Result    string `json:"result"`
+	Reason    string `json:"reason"`
+	Hash      string `json:"-"`
+	Raw       string `json:"-"`
 }
 
 // Link only existing signed outcomes. An unclosed or absent attempt remains
@@ -224,7 +226,7 @@ func (s *Store) linkManualProvider(ctx context.Context, tx *sql.Tx, result manua
 			rows.Close()
 			return err
 		}
-		if json.Unmarshal([]byte(item.Raw), item) != nil || item.CallID != result.CallID || item.Function != "review_rank" || item.Version != 1 || !modelAlias.MatchString(item.Model) || item.Slot == nil || *item.Slot != 0 || item.RuleCap == nil || item.DailyCap == nil || !(reviewModelBudget{0, *item.RuleCap, *item.DailyCap}).valid() || !reviewExchangeDigest.MatchString(item.Hash) {
+		if json.Unmarshal([]byte(item.Raw), item) != nil || item.CallID != result.CallID || item.RequestID != receipt.RequestID || item.Function != "review_rank" || item.Version != 1 || !modelAlias.MatchString(item.Model) || item.Slot == nil || *item.Slot != 0 || item.RuleCap == nil || item.DailyCap == nil || !(reviewModelBudget{0, *item.RuleCap, *item.DailyCap}).valid() || !reviewExchangeDigest.MatchString(item.Hash) {
 			valid = false
 			break
 		}
@@ -256,6 +258,9 @@ func (s *Store) linkManualProvider(ctx context.Context, tx *sql.Tx, result manua
 		if reservation != nil && (reservation.Model != outcome.Model || *reservation.DailyCap != *outcome.DailyCap || *reservation.RuleCap != *outcome.RuleCap) {
 			valid = false
 		}
+	}
+	if !valid && receipt.RequestID != "" {
+		return ErrManualReviewIntegrity
 	}
 	if valid && reservation != nil && result.Reserved {
 		receipt.ReservationAuditSHA256 = reservation.Hash
@@ -304,7 +309,7 @@ type ManualReviewEvidenceReader func(context.Context, *sql.Tx) ([]byte, error)
 // CommitManualReview signs the exact returned report and the read-only
 // material used to construct it. Material bytes are validated and discarded,
 // and only their commitments and actual linked call evidence enter audit.
-func (s *Store) CommitManualReview(ctx context.Context, id string, version int, raw, source, feed []byte, readEvidence ManualReviewEvidenceReader, admission func(context.Context) error) (ManualReviewReceipt, error) {
+func (s *Store) CommitManualReview(ctx context.Context, id string, version int, raw, source, feed []byte, request *ManualReviewRequest, readEvidence ManualReviewEvidenceReader, admission func(context.Context) error) (ManualReviewReceipt, error) {
 	var receipt ManualReviewReceipt
 	var result manualReviewResult
 	var material manualReviewSource
@@ -358,11 +363,22 @@ func (s *Store) CommitManualReview(ctx context.Context, id string, version int, 
 		if !valid {
 			return ErrManualReviewIntegrity
 		}
+		var requestStartHash string
+		if request != nil {
+			requestStartHash, err = s.checkManualReviewRequestTx(ctx, tx, *request, receipt)
+			if err != nil {
+				return err
+			}
+			receipt.RequestID = request.ID
+		}
 		if err := s.linkManualProvider(ctx, tx, result, &receipt); err != nil {
 			return err
 		}
 		detail := map[string]any{"session_id": id, "source": result.Source, "rule": version, "receipt_version": receipt.Version, "result_sha256": receipt.ResultSHA256,
 			"source_material_sha256": receipt.MaterialSHA256, "advisories_sha256": receipt.AdvisoriesSHA256, "model_reserved": receipt.ModelReserved, "model_outcome_status": receipt.ModelOutcome}
+		if request != nil {
+			detail["request_id"], detail["request_version"], detail["request_started_audit_sha256"] = request.ID, 1, requestStartHash
+		}
 		for key, value := range map[string]string{"model_call_id": receipt.ModelCallID, "reservation_audit_sha256": receipt.ReservationAuditSHA256, "outcome_audit_sha256": receipt.OutcomeAuditSHA256, "provider_input_sha256": receipt.ProviderInputSHA256, "provider_output_sha256": receipt.ProviderOutputSHA256, "provider_price": receipt.ProviderPrice} {
 			if value != "" {
 				detail[key] = value

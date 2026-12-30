@@ -169,6 +169,7 @@ const automationDesk=(()=>{
         node("p",t("通告清单摘要 ","Advisory feed digest ")+receipt.advisories_sha256,"mono"),
         node("p",t("审计签名 ","Audit signature ")+receipt.audit_hash,"mono"));
       if(receipt.model_call_id)proof.append(node("p",t("模型调用 ","Model call ")+receipt.model_call_id,"mono"));
+      if(receipt.request_id)proof.append(node("p",t("人工确认编号 ","Confirmation ID ")+receipt.request_id,"mono"));
       if(receipt.outcome_audit_sha256)proof.append(node("p",t("签名结算 ","Signed outcome ")+receipt.outcome_audit_sha256,"mono"));
       if(receipt.provider_price)proof.append(node("p",t("提供方报价 ","Provider-reported price ")+receipt.provider_price));
       box.append(proof);
@@ -181,17 +182,52 @@ const automationDesk=(()=>{
     const area=node("div",undefined,"auto-manual");
     const hint=node("small",t("使用中心的通告清单和最多 64 条留存事件，保留关键决定。仅向已配置的本机模型发送枚举标签。","Uses the site feed and up to 64 retained events. Only fixed labels reach a configured loopback model."));
     const result=node("div");result.setAttribute("role","status");
-    const run=btn(t("运行 AI 辅助复核","Run assisted review"),async()=>{
-      if(!siteAdministrator()||state.selected!==id||state.tab!=="sessions")return;
-      run.disabled=true;run.setAttribute("aria-busy","true");
-      result.textContent=t("正在核对…","Reviewing…");
+    let requestID="",statusOnly=false;
+    const label=t("运行 AI 辅助复核","Run assisted review");
+    const retryLabel=t("核对已确认的复核请求","Check confirmed review request");
+    const reconfirmLabel=t("重新确认此编号","Confirm this request ID again");
+    const states={pending:t("已登记，复核待完成。","Registered, review pending."),completed:t("已完成签名复核。","Signed review completed."),cancelled:t("复核请求已取消。","Review request cancelled."),failed:t("复核请求未完成。","Review request failed."),interrupted:t("复核请求中断，须重新确认。","Review interrupted; fresh confirmation required."),superseded:t("原规则版本已过期，须重新确认。","Prior rule version superseded; fresh confirmation required.")};
+    function show(r,expected){
+      if(!parent.isConnected||state.selected!==id||requestID!==expected)return;
+      const status=r.review_request;
+      if(!status||status.request_id!==expected){result.textContent=t("无法核对确认编号。","Confirmation ID could not be verified.");return;}
+      const proof=node("div");
+      proof.append(node("p",states[status.state]||status.state),node("code",status.request_id),node("small",t("审计签名 ","Audit signature ")+status.audit_hash));
+      if(status.result_sha256)proof.append(node("small",t("报告摘要 ","Report digest ")+status.result_sha256));
+      result.replaceChildren(proof);
+      if(status.state==="completed"&&r.session===id&&r.review_receipt)result.append(reviewBody(r));
+      if(status.state!=="pending"){requestID="";statusOnly=false;cancel.hidden=true;run.textContent=label;}
+    }
+    const cancel=btn(t("取消该确认","Cancel confirmation"),async()=>{
+      if(!requestID||!siteAdministrator()||state.selected!==id||state.tab!=="sessions")return;
+      const expected=requestID;cancel.disabled=true;
       try{
-        const r=await json("/api/v1/sessions/"+encodeURIComponent(id)+"/review",{method:"POST",body:'{"confirm":true}'});
-        if(parent.isConnected&&state.selected===id&&r.session===id)result.replaceChildren(reviewBody(r));
-      }catch(e){result.textContent=e.message;}
+        const r=await json("/api/v1/sessions/"+encodeURIComponent(id)+"/review",{method:"POST",body:JSON.stringify({cancel:true,request_id:expected})});
+        show(r,expected);
+      }catch(e){if(requestID===expected)result.textContent=e.message+" · "+expected;}
+      finally{cancel.disabled=false;}
+    },"text-button","manual-cancel");
+    cancel.hidden=true;
+    const run=btn(label,async()=>{
+      if(!siteAdministrator()||state.selected!==id||state.tab!=="sessions")return;
+      if(!requestID){requestID=crypto.randomUUID();statusOnly=false;}
+      const expected=requestID;
+      const checking=statusOnly;
+      statusOnly=true;
+      run.disabled=true;run.setAttribute("aria-busy","true");
+      run.textContent=retryLabel;cancel.hidden=false;
+      result.textContent=t("正在核对…","Reviewing…")+" · "+expected;
+      try{
+        const action=checking?{status:true,request_id:expected}:{confirm:true,request_id:expected};
+        const r=await json("/api/v1/sessions/"+encodeURIComponent(id)+"/review",{method:"POST",body:JSON.stringify(action)});
+        show(r,expected);
+      }catch(e){if(requestID===expected){
+        result.textContent=e.message+" · "+expected;
+        if(checking&&e.status===404){statusOnly=false;run.textContent=reconfirmLabel;}
+      }}
       finally{run.disabled=false;run.removeAttribute("aria-busy");}
     },"","manual");
-    area.append(run,hint,result);parent.append(area);
+    area.append(run,cancel,hint,result);parent.append(area);
   }
 
   let slot=1;

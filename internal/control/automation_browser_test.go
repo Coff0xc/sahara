@@ -205,14 +205,47 @@ with sync_playwright() as p:
   assert pg.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),width
   if width==375 and str(out)!="-":pg.screenshot(path=out/'automation-mobile.png',animations="disabled",full_page=True)
  pg.click('#auto-list .auto-buttons button')
- pg.click('#auto-manual')
+ with pg.expect_response(lambda r:r.url.endswith('/review')) as manual:
+  pg.click('#auto-manual')
+ first=manual.value.json()
+ confirmation=manual.value.request.post_data_json['request_id']
+ assert first['review_request']['request_id']==confirmation==first['review_receipt']['request_id']
+ assert first['review_request']['state']=='completed'
  expect(pg.locator('.auto-manual .auto-result')).to_contain_text('CVE-2000-0000000')
  expect(pg.locator('.auto-manual .agent-indicators')).to_contain_text('ARTEX')
  expect(pg.locator('.auto-manual .auto-review-receipt')).to_contain_text('Signed review receipt')
  pg.locator('.auto-manual .auto-review-receipt summary').click()
  expect(pg.locator('.auto-manual .auto-review-receipt')).to_contain_text('Source material digest')
  expect(pg.locator('.auto-manual .auto-review-receipt')).to_contain_text('Model not requested')
+ expect(pg.locator('.auto-manual')).to_contain_text('Confirmation ID')
  expect(pg.locator('.agent-marker').first).to_contain_text('ARTEX')
+ # Simulate losing the actual completed HTTP response. The next click must
+ # use the same human confirmation, retrieve signed status and avoid a new run.
+ lost={}
+ def discard_completed(route):
+  if lost:
+   route.continue_()
+   return
+  actual=route.fetch()
+  body=actual.json()
+  assert actual.status==200 and body['review_request']['state']=='completed'
+  lost.update(request=route.request.post_data_json['request_id'],audit=body['review_request']['audit_hash'])
+  route.abort()
+ pg.route('**/review',discard_completed)
+ pg.click('#auto-manual')
+ expect(pg.locator('#auto-manual')).to_be_enabled()
+ expect(pg.locator('#auto-manual')).to_have_text('Check confirmed review request')
+ expect(pg.locator('#auto-manual-cancel')).to_be_visible()
+ with pg.expect_response(lambda r:r.url.endswith('/review')) as replay:
+  pg.click('#auto-manual')
+ recovered=replay.value.json()
+ assert replay.value.request.post_data_json['request_id']==lost['request']
+ assert replay.value.request.post_data_json['status'] is True and 'confirm' not in replay.value.request.post_data_json
+ assert recovered['review_request']['state']=='completed' and recovered['review_request']['audit_hash']==lost['audit']
+ assert 'review_receipt' not in recovered and 'session' not in recovered
+ expect(pg.locator('.auto-manual')).to_contain_text('Signed review completed')
+ expect(pg.locator('#auto-manual-cancel')).to_be_hidden()
+ pg.unroute('**/review',discard_completed)
  pg.click('#ask-sahara')
  pg.fill('#ask-input','找最近 24 小时的 ARTEX 事件')
  pg.press('#ask-input','Enter')

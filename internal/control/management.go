@@ -22,7 +22,10 @@ type reviewRepository interface {
 	SaveReviewRule(context.Context, store.RuleChange) error
 	ReserveReviewModelCallBudget(context.Context, int, int, int, string, string, string) (bool, error)
 	RecordReviewModelCall(context.Context, map[string]any) error
-	CommitManualReview(context.Context, string, int, []byte, []byte, []byte, store.ManualReviewEvidenceReader, func(context.Context) error) (store.ManualReviewReceipt, error)
+	ReadManualReviewRequest(context.Context, store.ManualReviewRequest, func(context.Context) error) (store.ManualReviewRequestStatus, bool, error)
+	BeginManualReviewRequest(context.Context, store.ManualReviewRequest, int, []byte, []byte, store.ManualReviewEvidenceReader, func(context.Context) error) (store.ManualReviewRequestStatus, bool, error)
+	EndManualReviewRequest(context.Context, store.ManualReviewRequest, string, func(context.Context) error) (store.ManualReviewRequestStatus, bool, error)
+	CommitManualReview(context.Context, string, int, []byte, []byte, []byte, *store.ManualReviewRequest, store.ManualReviewEvidenceReader, func(context.Context) error) (store.ManualReviewReceipt, error)
 	ReviewHead(context.Context) (int64, error)
 	ReviewSamples(context.Context, int64) ([]store.ReviewSample, error)
 	CompletedReviewEvents(context.Context, int, int, int64, int64, bool) ([]string, error)

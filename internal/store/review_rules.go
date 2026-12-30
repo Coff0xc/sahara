@@ -266,7 +266,13 @@ func (s *Store) reserveReview(ctx context.Context, slot, dailyCap, reviewLimit i
 	used := false
 	err := s.Write(ctx, func(tx *sql.Tx) error {
 		day := time.Now().UTC().Format(time.DateOnly)
+		manualRequestID := ""
 		if reservation != nil {
+			var err error
+			manualRequestID, err = s.manualReviewReservationTx(ctx, tx, slot, reservation)
+			if err != nil {
+				return err
+			}
 			var exists bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audit WHERE action IN ('model_call_reserved','model_call')
 AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.call_id') END=?)`, reservation.ID).Scan(&exists); err != nil {
@@ -328,10 +334,14 @@ FROM audit WHERE action='model_call_reserved' AND json_valid(detail) AND json_ex
 			_, err = tx.ExecContext(ctx, `INSERT INTO review_budget VALUES(?,?,1) ON CONFLICT(slot) DO UPDATE SET day=excluded.day,calls=CASE WHEN review_budget.day=excluded.day THEN calls+1 ELSE 1 END`, slot, day)
 		}
 		if err == nil && used && reservation != nil {
-			err = s.Audit(ctx, tx, "model_call_reserved", map[string]any{
+			detail := map[string]any{
 				"call_id": reservation.ID, "function": reservation.Function, "model": reservation.Model, "version": 1,
 				"budget_day": day, "review_slot": slot, "daily_call_budget": reviewLimit, "rule_call_budget": dailyCap,
-			})
+			}
+			if manualRequestID != "" {
+				detail["manual_review_request_id"] = manualRequestID
+			}
+			err = s.Audit(ctx, tx, "model_call_reserved", detail)
 		}
 		return err
 	})
