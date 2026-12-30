@@ -109,7 +109,7 @@ func process(ctx context.Context, c Batch, write bool, afterCommit func()) (Plan
 	if err != nil {
 		return Plan{}, err
 	}
-	if tx.Rollback() != nil || !s.valid() {
+	if !s.valid() {
 		return Plan{}, ErrSource
 	}
 	// The exact prefix, selection, two local directories and retention floor
@@ -125,7 +125,7 @@ func process(ctx context.Context, c Batch, write bool, afterCommit func()) (Plan
 	}
 	if !write {
 		for _, p := range pages {
-			items, err := readSegment(ctx, src, origin, p)
+			items, err := readSegment(ctx, tx, src, origin, p)
 			if err != nil {
 				return Plan{}, err
 			}
@@ -139,7 +139,7 @@ func process(ctx context.Context, c Batch, write bool, afterCommit func()) (Plan
 				}
 			}
 		}
-		if !s.valid() {
+		if tx.Rollback() != nil || !s.valid() {
 			return Plan{}, ErrSource
 		}
 		if d != nil {
@@ -158,7 +158,7 @@ func process(ctx context.Context, c Batch, write bool, afterCommit func()) (Plan
 		if err := ctx.Err(); err != nil {
 			return plan, err
 		}
-		items, err := readSegment(ctx, src, origin, p)
+		items, err := readSegment(ctx, tx, src, origin, p)
 		if err != nil {
 			return plan, err
 		}
@@ -188,7 +188,7 @@ func process(ctx context.Context, c Batch, write bool, afterCommit func()) (Plan
 			afterCommit()
 		}
 	}
-	if !s.valid() {
+	if tx.Rollback() != nil || !s.valid() {
 		return plan, ErrSource
 	}
 	if d == nil || !d.valid() || h.Pages < plan.Through || h.Pages == plan.Through && h.Prefix != plan.Prefix {

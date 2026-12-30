@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Coff0xc/sahara/internal/siem"
@@ -150,7 +151,7 @@ func segmentUnchanged(path string, opened *os.File, before os.FileInfo) bool {
 // Keep at most one page of already reduced items. The source exporter writes
 // json.Encoder output, one newline-terminated event per record; exact round
 // trips reject duplicate names, other payloads and newly introduced fields.
-func readSegment(ctx context.Context, source, origin string, p page) ([]item, error) {
+func readSegment(ctx context.Context, sourceLedger *sql.Tx, source, origin string, p page) ([]item, error) {
 	path := filepath.Join(source, fmt.Sprintf("part-%016d.ndjson", p.Number))
 	if p.Size == 0 {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
@@ -170,6 +171,7 @@ func readSegment(ctx context.Context, source, origin string, p page) ([]item, er
 	sum := sha256.New()
 	reader := bufio.NewReaderSize(io.TeeReader(io.LimitReader(f, p.Size+1), sum), 64<<10)
 	items := make([]item, 0, p.Added)
+	ids := make([]any, 0, p.Added)
 	seen := make(map[[32]byte]bool)
 	last, rangeIndex := p.After, 0
 	for {
@@ -205,8 +207,18 @@ func readSegment(ctx context.Context, source, origin string, p page) ([]item, er
 		}
 		seen[value.ref] = true
 		items = append(items, value)
+		ids = append(ids, e.Event.ID)
 	}
 	if int64(len(items)) != p.Added || hex.EncodeToString(sum.Sum(nil)) != p.Digest || !segmentUnchanged(path, f, info) {
+		return nil, ErrSource
+	}
+	// The committed page and the source's durable identity index must name
+	// the same events. A matching index count does not detect substituted
+	// IDs. Use the read snapshot which supplied the page metadata and check
+	// only this bounded page (at most 500 identifiers).
+	var indexed int
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	if err := sourceLedger.QueryRowContext(ctx, "SELECT count(DISTINCT event_id) FROM seen WHERE event_id IN ("+placeholders+")", ids...).Scan(&indexed); err != nil || indexed != len(ids) {
 		return nil, ErrSource
 	}
 	return items, nil

@@ -140,6 +140,47 @@ func TestAnalyticsApprovalAndAtomicPage(t *testing.T) {
 	}
 }
 
+func TestAnalyticsRejectsSubstitutedSourceIdentityIndex(t *testing.T) {
+	ctx := t.Context()
+	f := newFixture(t)
+	first := row(1, 1, jan, "http")
+	second := row(2, 2, jan+1, "ssh")
+	third := row(3, 3, jan+2, "http")
+	f.append(streamA, 0, 1, 3, nil, first)
+	f.append(streamA, 1, 3, 3, nil, second, third)
+	config := f.approve()
+	replacement := row(9, 9, jan, "http").Event.ID
+	f.exec("UPDATE seen SET event_id=? WHERE event_id=?", replacement, third.Event.ID)
+	if _, err := PlanBatch(ctx, f.config()); !errors.Is(err, ErrSource) {
+		t.Fatalf("equal-size source index substitution produced an approval: %v", err)
+	}
+	files, err := os.ReadDir(f.store)
+	ok(t, err)
+	if len(files) != 0 {
+		t.Fatal("a refused review created analytics state")
+	}
+	result, err := Ingest(ctx, config)
+	if !errors.Is(err, ErrSource) || result.State != "incomplete" || result.Applied != 1 {
+		t.Fatalf("substitution after review did not preserve the valid committed prefix: %+v %v", result, err)
+	}
+	status, err := Status(ctx, f.store)
+	ok(t, err)
+	if status.Pages != 1 || status.Retained != 1 || len(status.Months) != 1 || status.Months[0].Events != 1 {
+		t.Fatalf("refused page changed retained data: %+v", status)
+	}
+	f.exec("UPDATE seen SET event_id=? WHERE event_id=?", third.Event.ID, replacement)
+	result, err = Ingest(ctx, config)
+	ok(t, err)
+	if result.Replayed != 1 || result.Applied != 1 || result.Stored != 2 {
+		t.Fatalf("restored index did not resume from the committed prefix: %+v", result)
+	}
+	status, err = Status(ctx, f.store)
+	ok(t, err)
+	if status.Pages != 2 || status.Retained != 3 {
+		t.Fatalf("restored index did not reconcile: %+v", status)
+	}
+}
+
 func TestAnalyticsEmptyPagesAndLimits(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
