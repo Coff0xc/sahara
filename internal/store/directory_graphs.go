@@ -33,10 +33,10 @@ func (s *Store) InventoryHandoffHistory(ctx context.Context, b enterprise.Bindin
 		if prior.Revision == 0 {
 			return enterprise.ErrScope
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT h.origin_event,h.redeemed_event
+		rows, err := tx.QueryContext(ctx, `SELECT h.origin_event,h.redeemed_event,h.node_id
  FROM workflow_handoffs h
- JOIN event_evidence a ON a.event_id=h.origin_event
- JOIN event_evidence z ON z.event_id=h.redeemed_event
+ JOIN event_evidence a ON a.event_id=h.origin_event AND a.node_id=h.node_id AND a.sealed<>''
+ JOIN event_evidence z ON z.event_id=h.redeemed_event AND z.node_id=h.node_id AND z.sealed<>''
  WHERE h.origin_event<>'' AND h.redeemed_event<>'' AND h.origin_event<>h.redeemed_event
  ORDER BY h.rowid DESC`)
 		if err != nil {
@@ -44,11 +44,21 @@ func (s *Store) InventoryHandoffHistory(ctx context.Context, b enterprise.Bindin
 		}
 		defer rows.Close()
 		const size = 128
-		g := enterprise.Graphs{Observations: make([]enterprise.Relation, 0, size)}
+		candidates := make([]handoffInvestigationCandidate, 0, size)
 		page := HandoffHistoryPage{DirectoryRevision: prior.Revision}
 		send := func(final bool) error {
 			if err := ctx.Err(); err != nil {
 				return err
+			}
+			supported, err := s.currentHandoffSupport(ctx, tx, candidates)
+			if err != nil {
+				return err
+			}
+			g := enterprise.Graphs{Observations: make([]enterprise.Relation, 0, len(candidates))}
+			for _, c := range candidates {
+				if supported[c.origin] {
+					g.AddHandoff(b, c.origin, c.destination)
+				}
 			}
 			page.Page++
 			page.Complete = final
@@ -57,17 +67,17 @@ func (s *Store) InventoryHandoffHistory(ctx context.Context, b enterprise.Bindin
 			return emit(page)
 		}
 		for rows.Next() {
-			var source, target string
-			if err = rows.Scan(&source, &target); err != nil {
+			var c handoffInvestigationCandidate
+			if err = rows.Scan(&c.origin, &c.destination, &c.node); err != nil {
 				return err
 			}
-			if len(g.Observations) == size {
+			if len(candidates) == size {
 				if err = send(false); err != nil {
 					return err
 				}
-				g.Observations = make([]enterprise.Relation, 0, size)
+				candidates = candidates[:0]
 			}
-			g.AddHandoff(b, source, target)
+			candidates = append(candidates, c)
 		}
 		if err = rows.Err(); err != nil {
 			return err
@@ -149,32 +159,45 @@ func (s *Store) InventoryGraphs(ctx context.Context, b enterprise.Binding, zones
 		}
 		// Bounded by the newest 128 issued references, even when none are spent.
 		// Only pairs whose two events and evidence rows still exist may be shown.
-		rows, err := tx.QueryContext(ctx, `SELECT h.origin_event,h.redeemed_event,a.event_id IS NOT NULL AND z.event_id IS NOT NULL
- FROM (SELECT origin_event,redeemed_event,rowid n FROM workflow_handoffs ORDER BY rowid DESC LIMIT 129) h
- LEFT JOIN event_evidence a ON a.event_id=h.origin_event
- LEFT JOIN event_evidence z ON z.event_id=h.redeemed_event ORDER BY h.n DESC`)
+		rows, err := tx.QueryContext(ctx, `SELECT h.origin_event,h.redeemed_event,h.node_id,a.event_id IS NOT NULL AND z.event_id IS NOT NULL
+ FROM (SELECT origin_event,redeemed_event,node_id,rowid n FROM workflow_handoffs ORDER BY rowid DESC LIMIT 129) h
+ LEFT JOIN event_evidence a ON a.event_id=h.origin_event AND a.node_id=h.node_id AND a.sealed<>''
+ LEFT JOIN event_evidence z ON z.event_id=h.redeemed_event AND z.node_id=h.node_id AND z.sealed<>'' ORDER BY h.n DESC`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		g.ObservationsAvailable = true
 		count := 0
+		var candidates []handoffInvestigationCandidate
 		for rows.Next() {
 			count++
 			if count > 128 {
 				g.SampleLimited = true
 				break
 			}
-			var source, target string
+			var c handoffInvestigationCandidate
 			var retained bool
-			if err = rows.Scan(&source, &target, &retained); err != nil {
+			if err = rows.Scan(&c.origin, &c.destination, &c.node, &retained); err != nil {
 				return err
 			}
 			if retained {
-				g.AddHandoff(b, source, target)
+				candidates = append(candidates, c)
 			}
 		}
-		return rows.Err()
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return err
+		}
+		supported, err := s.currentHandoffSupport(ctx, tx, candidates)
+		if err != nil {
+			return err
+		}
+		for _, c := range candidates {
+			if supported[c.origin] {
+				g.AddHandoff(b, c.origin, c.destination)
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return enterprise.Inventory{}, err

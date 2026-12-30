@@ -261,8 +261,10 @@ func (s *Store) appendInvestigation(ctx context.Context, tx *sql.Tx, r WorkflowI
 	if stored != r {
 		return ErrWorkflowInvestigationAuthority
 	}
-	_, err = s.verifyInvestigationReceipt(ctx, tx, stored)
-	return err
+	if _, err := s.verifyInvestigationReceipt(ctx, tx, stored); err != nil {
+		return err
+	}
+	return s.invalidateInvestigationTimeline(ctx, tx, stored)
 }
 
 // InsertHandoffTx freezes the node generation at issuance, while it is

@@ -7,9 +7,43 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/enterprise"
 )
+
+func TestInventoryHistoryWithdrawnEvidenceNotConfirmed(t *testing.T) {
+	f := investigationLab(t)
+	ctx := t.Context()
+	searchExec(t, f.Store, "UPDATE nodes SET label='site-node'")
+	b, _ := enterprise.ParseBinding("one/east/workshop/east")
+	zones, _ := enterprise.Zones("")
+	confirmLabNode(t, f.Store, b, "node-01")
+	f.issue()
+	f.redeem(true)
+	check := func(want int) {
+		t.Helper()
+		view, err := f.InventoryGraphs(ctx, b, zones, true)
+		if err != nil || view.Graphs == nil || !view.Graphs.ObservationsAvailable || len(view.Graphs.Observations) != want {
+			t.Fatal("current inventory observations", view.Graphs, err)
+		}
+		var total int
+		var complete bool
+		if err := f.InventoryHandoffHistory(ctx, b, func(page HandoffHistoryPage) error {
+			total += len(page.Observations)
+			complete = page.Complete
+			return nil
+		}); err != nil || total != want || !complete {
+			t.Fatal("current retained relationship export", total, complete, err)
+		}
+	}
+	check(1)
+	if err := f.WithdrawWorkflowEvidence(ctx, f.h.Origin, 1, time.Unix(110, 0)); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+	f.history("destination_missing", "evidence_supplemented", "evidence_withdrawn")
+}
 
 func TestInventoryHandoffHistorySnapshot(t *testing.T) {
 	s, session := searchFixture(t)

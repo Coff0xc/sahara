@@ -16,6 +16,7 @@ const timelineLabels = {
     low: "Low", medium: "Medium", high: "High", unknown: "Unknown", unknownOrigin: "Unknown entry",
     retention_gap: "Some events are outside retention", origin_unavailable: "Upstream evidence unavailable",
     retained_destination_missing: "Redemption event unavailable", verified_reference: "Verified handoff",
+    investigation_review_required: "Handoff evidence needs review", investigation_review: "Investigation review required",
     issued_only: "Issued · redemption unobserved", destination_missing: "Evidence missing",
     weak: "Weak association · shared source", weakMarker: "Weak signal · client-provided", candidate: "Related session",
     upstream: "Trace issuance", capability_missing: "Capability missing", service_unavailable: "Service unavailable",
@@ -53,6 +54,7 @@ const timelineLabels = {
     low: "低", medium: "中", high: "高", unknown: "未知", unknownOrigin: "入口未知",
     retention_gap: "有事件超出留存范围", origin_unavailable: "上游证据缺失",
     retained_destination_missing: "兑换事件缺失", verified_reference: "已验证交接",
+    investigation_review_required: "交接依据需复核", investigation_review: "调查待复核",
     issued_only: "仅签发 · 未观察到兑换", destination_missing: "证据缺失",
     weak: "弱关联 · 共享来源", weakMarker: "弱线索 · 客户端提供", candidate: "相关会话",
     upstream: "追溯签发", capability_missing: "能力缺失", service_unavailable: "服务不可用",
@@ -114,7 +116,7 @@ function workflowLocale(render = true) {
   }
   workflowOptions($("workflow-stage"), [["", "all"], ...timelineStages.map(stage => [stage, stage])]);
   workflowOptions($("workflow-risk"), [["", "all"], ...["low", "medium", "high", "unknown"].map(risk => [risk, risk])]);
-  workflowOptions($("workflow-gap"), [["", "all"], ...["any", "none", "retention_gap", "origin_unavailable", "retained_destination_missing"].map(gap => [gap, gap])]);
+  workflowOptions($("workflow-gap"), [["", "all"], ...["any", "none", "retention_gap", "origin_unavailable", "retained_destination_missing", "investigation_review_required"].map(gap => [gap, gap])]);
   if (render) {
     renderWorkflowTimeline();
     if (typeof renderCaseWorkspace === "function") renderCaseWorkspace();

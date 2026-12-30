@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -41,18 +42,29 @@ const workflowEvidenceCandidates = workflowTargetCandidates + `
  OR instr(signals,'"scanner"') OR instr(signals,'"agent_trace"')`
 
 func WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflow.Task, error) {
+	return workflowTasksForSession(ctx, tx, session, nil)
+}
+
+// WorkflowTasksTx is the authoritative production read. The standalone
+// interpreter above remains available for previously exported local data;
+// current decisions additionally consult authenticated investigation state.
+func (s *Store) WorkflowTasksTx(ctx context.Context, tx *sql.Tx, session string) ([]workflow.Task, error) {
+	return workflowTasksForSession(ctx, tx, session, s)
+}
+
+func workflowTasksForSession(ctx context.Context, tx *sql.Tx, session string, authority *Store) ([]workflow.Task, error) {
 	if session == "" {
-		return workflowTasks(ctx, tx, "", true)
+		return workflowTasks(ctx, tx, "", true, authority)
 	}
 	encoded, err := json.Marshal([]string{session})
 	if err != nil {
 		return nil, err
 	}
-	return workflowTasks(ctx, tx, string(encoded), true)
+	return workflowTasks(ctx, tx, string(encoded), true, authority)
 }
 
-func workflowTasks(ctx context.Context, tx *sql.Tx, session string, detail bool) ([]workflow.Task, error) {
-	data, err := readWorkflowRows(ctx, tx, session, detail, false)
+func workflowTasks(ctx context.Context, tx *sql.Tx, session string, detail bool, authority *Store) ([]workflow.Task, error) {
+	data, err := readWorkflowRows(ctx, tx, session, detail, false, authority)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +84,7 @@ const timelineReplyVersion = `CASE WHEN json_valid(e.response) THEN
  CASE COALESCE(json_type(e.response,'$.scenario_version'),'null')
  WHEN 'text' THEN json_extract(e.response,'$.scenario_version') WHEN 'null' THEN '' END END`
 
-func readWorkflowRows(ctx context.Context, tx *sql.Tx, session string, detail, list bool) (*workflowRows, error) {
+func readWorkflowRows(ctx context.Context, tx *sql.Tx, session string, detail, list bool, authority *Store) (*workflowRows, error) {
 	// The result is ordered by creation time. Without the partial index
 	// SQLite can prefer walking the complete chronological event index.
 	from := "FROM events e INDEXED BY events_workflow_candidates"
@@ -262,7 +274,7 @@ func readWorkflowRows(ctx context.Context, tx *sql.Tx, session string, detail, l
 	}
 	links, err := tx.QueryContext(ctx, `
  SELECT h.origin_event,h.redeemed_event,source.session_id,COALESCE(target.session_id,''),
-        h.destination,h.policy_scope,h.expires_at,r.revoked_at
+        h.destination,h.policy_scope,h.expires_at,r.revoked_at,h.node_id
  FROM workflow_handoffs h JOIN events source ON source.id=h.origin_event
  LEFT JOIN events target ON target.id=h.redeemed_event
  LEFT JOIN workflow_handoff_revocations r USING(origin_event)
@@ -272,10 +284,12 @@ func readWorkflowRows(ctx context.Context, tx *sql.Tx, session string, detail, l
 	}
 	defer links.Close()
 	edges := []workflow.Edge{}
+	var candidates []handoffInvestigationCandidate
 	for links.Next() {
 		var edge workflow.Edge
+		var node string
 		if err := links.Scan(&edge.OriginEvent, &edge.DestinationEvent, &edge.OriginSession, &edge.DestinationSession,
-			&edge.Destination, &edge.PolicyWindow, &edge.Expires, &edge.RevokedAt); err != nil {
+			&edge.Destination, &edge.PolicyWindow, &edge.Expires, &edge.RevokedAt, &node); err != nil {
 			return nil, err
 		}
 		edge.Association = "verified_reference"
@@ -287,9 +301,24 @@ func readWorkflowRows(ctx context.Context, tx *sql.Tx, session string, detail, l
 			}
 		}
 		edges = append(edges, edge)
+		if authority != nil && edge.Association == "verified_reference" {
+			candidates = append(candidates, handoffInvestigationCandidate{edge.OriginEvent, edge.DestinationEvent, node})
+		}
 	}
-	if err := links.Err(); err != nil {
+	if err := errors.Join(links.Err(), links.Close()); err != nil {
 		return nil, err
+	}
+	if authority != nil && len(candidates) > 0 {
+		supported, err := authority.currentHandoffSupport(ctx, tx, candidates)
+		if err != nil {
+			return nil, err
+		}
+		for i := range edges {
+			edge := &edges[i]
+			if edge.Association == "verified_reference" && !supported[edge.OriginEvent] {
+				edge.Association = "investigation_review"
+			}
+		}
 	}
 	return &workflowRows{events: events, edges: edges, missing: missing}, nil
 }

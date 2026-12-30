@@ -209,11 +209,11 @@ func (value *Investigation) analysisTx(ctx context.Context, tx *sql.Tx, sessionI
 	if err != nil {
 		return nil, err
 	}
-	links, err := store.HandoffLinks(ctx, tx, sessionID)
+	links, err := value.Store.CurrentHandoffLinks(ctx, tx, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	tasks, err := store.WorkflowTasksTx(ctx, tx, sessionID)
+	tasks, err := value.Store.WorkflowTasksTx(ctx, tx, sessionID)
 	if err != nil {
 		return nil, err
 	}

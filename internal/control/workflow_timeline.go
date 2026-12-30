@@ -75,7 +75,7 @@ func (value *Server) workflowTimeline(writer http.ResponseWriter, request *http.
 	if parseErr != nil || err != nil || !workflow.ValidTimelineStage(stage) ||
 		!slices.Contains([]string{"", "low", "medium", "high", "unknown"}, severity) ||
 		(version != "" && !workflowVersionFilter.MatchString(version)) ||
-		!slices.Contains([]string{"", "any", "none", "retention_gap", "origin_unavailable", "retained_destination_missing"}, gap) {
+		!slices.Contains([]string{"", "any", "none", "retention_gap", "origin_unavailable", "retained_destination_missing", "investigation_review_required"}, gap) {
 		api.Error(writer, http.StatusUnprocessableEntity, "validation_failed")
 		return
 	}

@@ -8,7 +8,6 @@ import (
 	"net/http"
 
 	"github.com/Coff0xc/sahara/internal/api"
-	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/Coff0xc/sahara/internal/workflow"
 )
 
@@ -47,7 +46,7 @@ func (s *Server) workflowReplay(w http.ResponseWriter, r *http.Request) {
 	var tasks []workflow.Task
 	err := s.Store.Read(r.Context(), func(tx *sql.Tx) error {
 		var err error
-		tasks, err = store.WorkflowTasksTx(r.Context(), tx, id)
+		tasks, err = s.Store.WorkflowTasksTx(r.Context(), tx, id)
 		return err
 	})
 	if err != nil {

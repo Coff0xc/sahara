@@ -49,7 +49,7 @@ func (idx *WorkflowTimelineIndex) summary(ctx context.Context) (workflow.Summary
 	return summary, nil
 }
 
-func (c *workflowTimelineCache) readProjection(ctx context.Context, tx *sql.Tx, generation int64) (timelineRead, error) {
+func (c *workflowTimelineCache) readProjection(ctx context.Context, tx *sql.Tx, generation int64, authority *Store) (timelineRead, error) {
 	prior := c.current.Load()
 	if prior != nil {
 		ids := c.changes.between(prior.generation, generation)
@@ -65,7 +65,7 @@ func (c *workflowTimelineCache) readProjection(ctx context.Context, tx *sql.Tx, 
 				}
 			}
 			if len(ids) <= timelineMaxChanges {
-				data, err := readAffected(ctx, tx, ids)
+				data, err := readAffected(ctx, tx, ids, authority)
 				if err != nil {
 					return timelineRead{}, err
 				}
@@ -78,7 +78,7 @@ func (c *workflowTimelineCache) readProjection(ctx context.Context, tx *sql.Tx, 
 			}
 		}
 	}
-	return coldTimeline(ctx, tx)
+	return coldTimeline(ctx, tx, authority)
 }
 
 func coveredTimelineComponents(prior *WorkflowTimelineIndex, ids map[string]bool) bool {
@@ -97,12 +97,12 @@ func coveredTimelineComponents(prior *WorkflowTimelineIndex, ids map[string]bool
 	return true
 }
 
-func readAffected(ctx context.Context, tx *sql.Tx, ids map[string]bool) (*workflowRows, error) {
+func readAffected(ctx context.Context, tx *sql.Tx, ids map[string]bool, authority *Store) (*workflowRows, error) {
 	encoded, err := json.Marshal(slices.Collect(maps.Keys(ids)))
 	if err != nil {
 		return nil, err
 	}
-	return readWorkflowRows(ctx, tx, string(encoded), false, true)
+	return readWorkflowRows(ctx, tx, string(encoded), false, true, authority)
 }
 
 func (r timelineRead) project(ctx context.Context, generation int64) (*WorkflowTimelineIndex, error) {
@@ -145,7 +145,7 @@ func (r timelineRead) project(ctx context.Context, generation int64) (*WorkflowT
 // Simple standalone opens need no evidence aggregation. Any relation,
 // alert, non-entry action, duplicate candidate or possible retention
 // gap is handled by the same graph interpreter used for investigations.
-func coldTimeline(ctx context.Context, tx *sql.Tx) (timelineRead, error) {
+func coldTimeline(ctx context.Context, tx *sql.Tx, authority *Store) (timelineRead, error) {
 	singles, complex, err := timelineSingles(ctx, tx)
 	if err != nil {
 		return timelineRead{}, err
@@ -154,9 +154,9 @@ func coldTimeline(ctx context.Context, tx *sql.Tx) (timelineRead, error) {
 	switch {
 	case len(complex) > timelineMaxChanges:
 		singles = nil
-		data, err = readWorkflowRows(ctx, tx, "", false, true)
+		data, err = readWorkflowRows(ctx, tx, "", false, true, authority)
 	case len(complex) > 0:
-		data, err = readAffected(ctx, tx, complex)
+		data, err = readAffected(ctx, tx, complex, authority)
 	default:
 		data = &workflowRows{}
 	}

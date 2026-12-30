@@ -193,6 +193,38 @@ func (c *workflowTimelineCache) beginCapture(ctx context.Context, tx *sql.Tx) in
 	return generation
 }
 
+// Investigation revisions can change the current relationship without
+// touching an event or its original handoff. Advance the same durable
+// generation and, when capture is active, identify both affected sessions.
+// This uses the existing bounded change hints rather than adding another
+// persistent index or modifying normal observation transactions.
+func (s *Store) invalidateInvestigationTimeline(ctx context.Context, tx *sql.Tx, revision WorkflowInvestigationRevision) error {
+	result, err := tx.ExecContext(ctx, "UPDATE workflow_revision SET generation=generation+1 WHERE id=1")
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return ErrWorkflowInvestigationAuthority
+	}
+	if s.summary.timeline.current.Load() == nil {
+		return nil
+	}
+	var present bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM temp.sqlite_schema
+ WHERE type='table' AND name='sahara_timeline_touched')`).Scan(&present); err != nil || !present {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO temp.sahara_timeline_touched(session_id)
+ SELECT DISTINCT session_id FROM events WHERE id IN (?,?)
+ AND (SELECT count(*) FROM temp.sahara_timeline_touched)<=? LIMIT ?`,
+		revision.OriginEvent, revision.DestinationEvent, timelineMaxChanges, timelineMaxChanges+1)
+	return err
+}
+
 // A replacement can displace an event from a different session. Either
 // unique lookup is sufficient to force a conservative rebuild. A sequence
 // collision is local to NEW.session_id and covered by its candidate index.

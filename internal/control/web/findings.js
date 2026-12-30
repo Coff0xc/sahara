@@ -4,6 +4,7 @@ function evidenceRemedy(code, t) {
   const tips = {
     origin_unavailable:["上游归属未知。核对兑换记录与签发台账，补齐后重查任务。","Task origin unknown. Compare redemption with the issuance ledger and recheck after backfill."],
     retained_destination_missing:["未留存兑换端。请核对下游事件归档，暂不能确认交接。","Redemption is unavailable. Check the downstream archive before confirming continuity."],
+    investigation_review_required:["已登记交接的调查依据需复核。核对签名修订与有效时间后再判断任务连续性。","Recorded handoff evidence needs review. Check the signed decision and effective time before confirming continuity."],
     issued_only:["仅见签发，等待目标协议回执，不能据此并案。","Issued only. Wait for the destination receipt before linking cases."],
     handoff_revoked:["交接已撤销。核对撤销时间，不再等待此引用的回执。","Reference revoked. Check revocation time. No receipt is expected."],
     handoff_inconsistent:["交接证据冲突，暂停并案。请独立复核两端记录及任务版本。","Conflicting handoffs block merging. Independently review both endpoints and task versions."],

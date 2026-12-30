@@ -142,7 +142,7 @@ func (s *Store) WorkflowSummary(ctx context.Context) (workflow.Summary, error) {
 			return nil
 		}
 		var err error
-		rows, err = readWorkflowRows(ctx, tx, "", false, false)
+		rows, err = readWorkflowRows(ctx, tx, "", false, false, s)
 		return err
 	})
 	if err != nil {

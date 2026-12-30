@@ -53,7 +53,7 @@ type workflowTimelineCache struct {
 }
 
 var listStages = []string{workflow.Display, workflow.Attempt, workflow.Admission, workflow.Use, workflow.Selection, workflow.Revision, workflow.Handoff, workflow.Issuance, workflow.Redemption, workflow.Receipt, workflow.Denial, workflow.Timeout, workflow.Stop, workflow.Alert}
-var listGaps = []string{"retention_gap", "origin_unavailable", "retained_destination_missing"}
+var listGaps = []string{"retention_gap", "origin_unavailable", "retained_destination_missing", "investigation_review_required"}
 
 func projectTimeline(ctx context.Context, tasks []workflow.Task, generation int64) (*WorkflowTimelineIndex, error) {
 	idx := &WorkflowTimelineIndex{generation: generation, epoch: rand.Text(), versions: []string{}, rows: make([]workflowListRow, 0, len(tasks))}
@@ -201,7 +201,7 @@ func (s *Store) WorkflowTimeline(ctx context.Context, expected int64) (*Workflow
 		if err != nil || index != nil {
 			return err
 		}
-		pending, err = cache.readProjection(ctx, tx, generation)
+		pending, err = cache.readProjection(ctx, tx, generation, s)
 		return err
 	})
 	if err != nil || index != nil {

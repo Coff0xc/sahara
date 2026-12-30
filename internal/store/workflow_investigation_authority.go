@@ -130,3 +130,124 @@ func (s *Store) verifiedInvestigationHead(ctx context.Context, tx *sql.Tx, origi
 	}
 	return head, nil
 }
+
+type handoffInvestigationCandidate struct {
+	origin, destination, node string
+}
+
+type investigationReader interface {
+	auditSource
+	retentionReader
+}
+
+// Fetch all relevant retained histories together in the same read snapshot.
+// Legacy references without a recorded investigation keep their existing
+// evidence semantics; a retained but unconfirmed or unverifiable history
+// can only suppress a relationship. A second bounded-query pass detects
+// signed successors missing from the materialized histories. No SQL round
+// trip is performed per edge, including in a complete graph reconstruction.
+func (s *Store) currentHandoffSupport(ctx context.Context, reader investigationReader, candidates []handoffInvestigationCandidate) (map[string]bool, error) {
+	supported := make(map[string]bool, len(candidates))
+	byOrigin := make(map[string]handoffInvestigationCandidate, len(candidates))
+	bad := make(map[string]bool)
+	var origins []string
+	for _, c := range candidates {
+		if saved, found := byOrigin[c.origin]; found {
+			if saved != c {
+				bad[c.origin] = true
+				supported[c.origin] = false
+			}
+			continue
+		}
+		origins = append(origins, c.origin)
+		byOrigin[c.origin], supported[c.origin] = c, true
+	}
+	if len(origins) == 0 {
+		return supported, nil
+	}
+	present, err := hasInvestigations(ctx, reader)
+	if err != nil || !present {
+		return supported, err
+	}
+	input, err := json.Marshal(origins)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := reader.QueryContext(ctx, `SELECT `+investigationColumns+`,
+ COALESCE(a.created,0),COALESCE(a.action,''),COALESCE(a.detail,''),COALESCE(a.previous,''),COALESCE(a.hash,'')
+ FROM json_each(?) j CROSS JOIN workflow_investigation_revisions i ON i.origin_event=j.value
+ LEFT JOIN audit a ON a.id=i.watermark ORDER BY i.origin_event,i.generation,i.revision`, string(input))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	heads := make(map[string]WorkflowInvestigationRevision)
+	for rows.Next() {
+		var r WorkflowInvestigationRevision
+		var audit investigationAuditRow
+		if err := rows.Scan(&r.Watermark, &r.OriginEvent, &r.Generation, &r.Revision, &r.DestinationEvent, &r.NodeID, &r.Status, &r.Reason, &r.RecordedAt,
+			&audit.created, &audit.action, &audit.detail, &audit.previous, &audit.signature); err != nil {
+			return nil, err
+		}
+		supported[r.OriginEvent] = false
+		if bad[r.OriginEvent] {
+			continue
+		}
+		head := heads[r.OriginEvent]
+		previous, err := s.verifyInvestigationAuditRow(r, audit)
+		if err != nil && !errors.Is(err, ErrWorkflowInvestigationAuthority) {
+			return nil, err
+		}
+		if err != nil || (head.Watermark != 0 && head.Generation != r.Generation) || r.Revision != head.Revision+1 || previous != head.Watermark || r.Watermark <= head.Watermark {
+			bad[r.OriginEvent] = true
+			continue
+		}
+		heads[r.OriginEvent] = r
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	var watermarks []int64
+	byWatermark := make(map[int64]string)
+	var earliest int64
+	for origin, head := range heads {
+		c := byOrigin[origin]
+		if bad[origin] || head.Status != "confirmed" || head.DestinationEvent != c.destination || head.NodeID != c.node {
+			continue
+		}
+		supported[origin] = true
+		watermarks = append(watermarks, head.Watermark)
+		byWatermark[head.Watermark] = origin
+		if earliest == 0 || head.Watermark < earliest {
+			earliest = head.Watermark
+		}
+	}
+	if len(watermarks) == 0 {
+		return supported, nil
+	}
+	input, err = json.Marshal(watermarks)
+	if err != nil {
+		return nil, err
+	}
+	// IN materializes the set of candidate watermarks; SQLite scans the
+	// audit suffix once, rather than running a successor lookup for each.
+	rows, err = reader.QueryContext(ctx, `SELECT json_extract(detail,'$.previous_watermark') FROM audit
+ WHERE id>? AND action='workflow_investigation_recorded'
+ AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.previous_watermark') END
+ IN (SELECT value FROM json_each(?))`, earliest, string(input))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var prior int64
+		if err := rows.Scan(&prior); err != nil {
+			return nil, err
+		}
+		supported[byWatermark[prior]] = false
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return supported, nil
+}

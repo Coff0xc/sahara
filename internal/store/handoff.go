@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 // History follows retained origin events. A consumed reference stays spent
@@ -59,7 +60,18 @@ type HandoffLink struct {
 }
 
 func HandoffLinks(ctx context.Context, tx *sql.Tx, sessionID string) ([]HandoffLink, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT s.session_id,s.id,d.session_id,d.id,h.destination,h.from_http
+	return handoffLinks(ctx, tx, sessionID, nil)
+}
+
+// CurrentHandoffLinks exposes the confirmed portion of the retained links.
+// A withdrawn link remains available in authenticated investigation history,
+// but may no longer establish a current task relationship.
+func (s *Store) CurrentHandoffLinks(ctx context.Context, tx *sql.Tx, sessionID string) ([]HandoffLink, error) {
+	return handoffLinks(ctx, tx, sessionID, s)
+}
+
+func handoffLinks(ctx context.Context, tx *sql.Tx, sessionID string, authority *Store) ([]HandoffLink, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT s.session_id,s.id,d.session_id,d.id,h.destination,h.from_http,h.node_id
  FROM workflow_handoffs h JOIN events s ON s.id=h.origin_event JOIN events d ON d.id=h.redeemed_event
  WHERE s.session_id=? OR d.session_id=?
  ORDER BY d.created,d.id LIMIT 50`, sessionID, sessionID)
@@ -68,14 +80,35 @@ func HandoffLinks(ctx context.Context, tx *sql.Tx, sessionID string) ([]HandoffL
 	}
 	defer rows.Close()
 	links := []HandoffLink{}
+	var candidates []handoffInvestigationCandidate
 	for rows.Next() {
 		var l HandoffLink
-		if err := rows.Scan(&l.OriginSession, &l.OriginEvent, &l.DestinationSession, &l.DestinationEvent, &l.Destination, &l.FromHTTP); err != nil {
+		var node string
+		if err := rows.Scan(&l.OriginSession, &l.OriginEvent, &l.DestinationSession, &l.DestinationEvent, &l.Destination, &l.FromHTTP, &node); err != nil {
 			return nil, err
 		}
 		links = append(links, l)
+		if authority != nil {
+			candidates = append(candidates, handoffInvestigationCandidate{l.OriginEvent, l.DestinationEvent, node})
+		}
 	}
-	return links, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	if authority == nil || len(candidates) == 0 {
+		return links, nil
+	}
+	supported, err := authority.currentHandoffSupport(ctx, tx, candidates)
+	if err != nil {
+		return nil, err
+	}
+	confirmed := links[:0]
+	for _, link := range links {
+		if supported[link.OriginEvent] {
+			confirmed = append(confirmed, link)
+		}
+	}
+	return confirmed, nil
 }
 
 // A retry can recover a committed receipt only while the originating

@@ -346,6 +346,8 @@ func buildTasks(events []Event, edges []Edge, missing map[string]bool, timeline 
 			task.Stages[Handoff] = "observed"
 		} else if edge.Association == "origin_missing" {
 			task.Gaps = append(task.Gaps, "retained_origin_missing")
+		} else if edge.Association == "investigation_review" {
+			task.Gaps = append(task.Gaps, "investigation_review_required")
 		} else if edge.DestinationEvent != "" {
 			task.Gaps = append(task.Gaps, "retained_destination_missing")
 		}

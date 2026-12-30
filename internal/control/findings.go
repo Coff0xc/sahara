@@ -14,7 +14,6 @@ import (
 	"github.com/Coff0xc/sahara/internal/job"
 	"github.com/Coff0xc/sahara/internal/llm"
 	"github.com/Coff0xc/sahara/internal/risk"
-	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/Coff0xc/sahara/internal/workflow"
 )
 
@@ -121,7 +120,7 @@ func (s *Server) reviewEvidence(ctx context.Context, r *reviewResult, through in
 			return err
 		}
 		r.Sample = len(events)
-		if err = reviewTask(ctx, tx, r, cutoff); err != nil {
+		if err = s.reviewTask(ctx, tx, r, cutoff); err != nil {
 			return err
 		}
 		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM (
@@ -143,8 +142,8 @@ func (s *Server) reviewEvidence(ctx context.Context, r *reviewResult, through in
 // Read the same retained neighborhood as the timeline. At an automatic
 // trigger, discard subsequent receipts before reconstructing its task. This
 // keeps the original decision stable when a later manual review gains proof.
-func reviewTask(ctx context.Context, tx *sql.Tx, r *reviewResult, cutoff int64) error {
-	tasks, err := store.WorkflowTasksTx(ctx, tx, r.Session)
+func (s *Server) reviewTask(ctx context.Context, tx *sql.Tx, r *reviewResult, cutoff int64) error {
+	tasks, err := s.Store.WorkflowTasksTx(ctx, tx, r.Session)
 	if err != nil || len(tasks) == 0 {
 		return err
 	}
@@ -208,6 +207,10 @@ func reviewTask(ctx context.Context, tx *sql.Tx, r *reviewResult, cutoff int64) 
 	conflict := map[string]bool{}
 	for i, e := range edges {
 		if e.DestinationSession == "" {
+			continue
+		}
+		if e.Association == "investigation_review" {
+			conflict[e.OriginSession], conflict[e.DestinationSession] = true, true
 			continue
 		}
 		from, to := index[e.OriginEvent], index[e.DestinationEvent]
