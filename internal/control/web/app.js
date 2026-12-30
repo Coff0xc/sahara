@@ -1161,7 +1161,8 @@ function appendOfflineContext(entry, selected, eventID, current, indicators) {
           ? field.country_code || ["AS" + field.number, field.organization].filter(Boolean).join(" · ")
           : ({ stale: "数据库已超过 90 天，已停用结果", not_found: "库中无匹配记录" }[field.status] || "数据库不可用，请检查配置及文件");
         const stamp = field.built_at ? " · 数据库构建于 " + fmtTime(field.built_at) : "";
-        result.append(node("p", label + " · " + value + stamp));
+        const integrity = field.sha256_matched ? " · 已核对独立摘要" : "";
+        result.append(node("p", label + " · " + value + stamp + integrity));
       }
       if (data.indicator) renderSourceIndicator(result, data.indicator);
       result.append(node("p", "离线查询已审计。代理和共享出口会影响判断，无法据此认定人员身份、设备位置或行为主体。"));

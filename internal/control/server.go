@@ -235,7 +235,9 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		return nil, err
 	}
 	if contextEnabled {
-		value.sourceContext = sourcecontext.OpenWithIndicators(cfg.StateDir, cfg.GeoIPCountryDB, cfg.GeoIPASNDB,
+		value.sourceContext = sourcecontext.OpenReferences(cfg.StateDir,
+			sourcecontext.Reference{File: cfg.GeoIPCountryDB, SHA256: cfg.GeoIPCountrySHA256},
+			sourcecontext.Reference{File: cfg.GeoIPASNDB, SHA256: cfg.GeoIPASNSHA256},
 			cfg.SourceIndicatorsFile, cfg.SourceIndicatorsSHA256)
 	}
 	if err := value.loadSwarm(ctx); err != nil {

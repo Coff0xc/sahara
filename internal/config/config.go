@@ -80,6 +80,8 @@ type Config struct {
 	PilotCounters                bool
 	GeoIPCountryDB               string
 	GeoIPASNDB                   string
+	GeoIPCountrySHA256           string
+	GeoIPASNSHA256               string
 	SourceIndicatorsFile         string
 	SourceIndicatorsSHA256       string
 	MaxEvents                    int
@@ -227,6 +229,8 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 	stringsMap := map[string]*string{
 		"TRAP_GEOIP_COUNTRY_DB":          &value.GeoIPCountryDB,
 		"TRAP_GEOIP_ASN_DB":              &value.GeoIPASNDB,
+		"TRAP_GEOIP_COUNTRY_SHA256":      &value.GeoIPCountrySHA256,
+		"TRAP_GEOIP_ASN_SHA256":          &value.GeoIPASNSHA256,
 		"TRAP_SOURCE_INDICATORS_FILE":    &value.SourceIndicatorsFile,
 		"TRAP_SOURCE_INDICATORS_SHA256":  &value.SourceIndicatorsSHA256,
 		"TRAP_ENTERPRISE_SITE":           &value.EnterpriseSite,
@@ -550,6 +554,11 @@ func (value Config) Validate() error {
 	}
 	if value.GeoIPCountryDB != "" && strings.EqualFold(value.GeoIPCountryDB, value.GeoIPASNDB) {
 		return errors.New("country and ASN databases must be separate")
+	}
+	for _, ref := range [][2]string{{value.GeoIPCountryDB, value.GeoIPCountrySHA256}, {value.GeoIPASNDB, value.GeoIPASNSHA256}} {
+		if ref[1] != "" && (ref[0] == "" || !seedPattern.MatchString(ref[1])) {
+			return errors.New("GeoIP SHA-256 requires its local database and a lowercase digest")
+		}
 	}
 	if err := value.validateIndicators("control"); err != nil {
 		return err

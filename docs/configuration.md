@@ -25,6 +25,8 @@ sahara serve control、sensor、terminal、agent、publicai、gateway、trial �
 | TRAP_NOTIFICATION_HANDOFF_FILE | 空 | 独立 control，私有目录内以 `.handoff.json` 结尾的绝对路径 | [工单与 SOAR 交接](notification-handoff.zh-CN.md)。分别审批并验证接收方签收。 |
 | TRAP_GEOIP_COUNTRY_DB | 空 | 独立 control，私有本地目录下的绝对 `.mmdb` 路径，每库最多 64 MiB | 可选[离线来源归属](offline-source-context.zh-CN.md)。仅按已授权单一来源读取国家或地区代码。 |
 | TRAP_GEOIP_ASN_DB | 空 | 独立 control，另一份私有本地 `.mmdb` 文件的绝对路径，每库最多 64 MiB | 可独立启用，按已授权单一来源读取 ASN 和组织。两个库均不随安装包提供。 |
+| TRAP_GEOIP_COUNTRY_SHA256 | 空 | 与国家库配合的独立取得的 64 位小写十六进制 SHA-256 | 启动时对照实际加载字节。摘要不符仅停用该库；未指定摘要的旧配置不会标记为已核对摘要。 |
+| TRAP_GEOIP_ASN_SHA256 | 空 | 与 ASN 库配合的独立取得的 64 位小写十六进制 SHA-256 | 启动时对照实际加载字节。摘要不符仅停用该库；未指定摘要的旧配置不会标记为已核对摘要。 |
 | TRAP_SOURCE_INDICATORS_FILE | 空 | 独立 control 下私有 `.indicators.json` 绝对路径，最多 4 MiB、10,000 项 | 单一来源经审计查询[离线 IP 情报](offline-source-context.zh-CN.md)。与国家及 ASN 库分别启用。 |
 | TRAP_SOURCE_INDICATORS_SHA256 | 空 | 64 位小写十六进制，和上一项同时设置 | 对照获准加载的整份文件原始字节。更改要重启中心。缺失、冲突或失效的记录不应用于处置。 |
 | TRAP_SENSOR_TOKEN | 空 | sensor/terminal/agent 角色要求至少 32 字符并与其他所需密钥不同 | 节点到中心认证；优先使用逐节点凭据。 |

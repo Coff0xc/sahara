@@ -3,6 +3,8 @@
 package sourcecontext
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/netip"
@@ -24,11 +26,12 @@ const (
 )
 
 type Field struct {
-	Status       string `json:"status"`
-	BuiltAt      int64  `json:"built_at,omitempty"`
-	CountryCode  string `json:"country_code,omitempty"`
-	Number       uint32 `json:"number,omitempty"`
-	Organization string `json:"organization,omitempty"`
+	Status        string `json:"status"`
+	BuiltAt       int64  `json:"built_at,omitempty"`
+	SHA256Matched bool   `json:"sha256_matched,omitempty"`
+	CountryCode   string `json:"country_code,omitempty"`
+	Number        uint32 `json:"number,omitempty"`
+	Organization  string `json:"organization,omitempty"`
 }
 
 type Result struct {
@@ -41,6 +44,12 @@ type Result struct {
 type database struct {
 	reader     *maxminddb.Reader
 	configured bool
+	pinned     bool
+}
+
+type Reference struct {
+	File   string
+	SHA256 string
 }
 
 type Local struct {
@@ -72,6 +81,10 @@ func Open(state, country, asn string) *Local {
 }
 
 func OpenWithIndicators(state, country, asn, file, pin string) *Local {
+	return OpenReferences(state, Reference{File: country}, Reference{File: asn}, file, pin)
+}
+
+func OpenReferences(state string, country, asn Reference, file, pin string) *Local {
 	local := &Local{country: load(state, country, "Country"), asn: load(state, asn, "ASN")}
 	if file != "" || pin != "" {
 		index, err := loadIndicators(state, file, pin)
@@ -176,11 +189,18 @@ func referenceBytes(state, path, suffix string, max int64) []byte {
 	return data
 }
 
-func load(state, path, kind string) database {
-	d := database{configured: path != ""}
-	data := referenceBytes(state, path, ".mmdb", maxDatabaseSize)
+func load(state string, reference Reference, kind string) database {
+	d := database{configured: reference.File != "" || reference.SHA256 != ""}
+	data := referenceBytes(state, reference.File, ".mmdb", maxDatabaseSize)
 	if data == nil {
 		return d
+	}
+	if reference.SHA256 != "" {
+		digest := sha256.Sum256(data)
+		if hex.EncodeToString(digest[:]) != reference.SHA256 {
+			clear(data)
+			return d
+		}
 	}
 	db, err := maxminddb.OpenBytes(data)
 	if err != nil {
@@ -192,6 +212,7 @@ func load(state, path, kind string) database {
 		return d
 	}
 	d.reader = db
+	d.pinned = reference.SHA256 != ""
 	return d
 }
 
@@ -261,6 +282,7 @@ func (d database) lookup(ip netip.Addr, now time.Time, country bool) *Field {
 	if d.reader == nil {
 		return out
 	}
+	out.SHA256Matched = d.pinned
 	built := d.reader.Metadata.BuildTime()
 	if built.Unix() <= 0 || built.After(now) {
 		return out

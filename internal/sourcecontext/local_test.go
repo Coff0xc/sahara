@@ -1,8 +1,8 @@
 package sourcecontext
 
 import (
-	"bytes"
-	"encoding/binary"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/netip"
 	"os"
@@ -14,75 +14,13 @@ import (
 
 	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/storage"
+	"github.com/Coff0xc/sahara/internal/testutil"
 )
 
-// Build a minimal, synthetic IPv4 MMDB with a single TEST-NET-2 prefix.
-// Never ship database files or contact a public data service in tests.
+// All sourcecontext unit tests use TEST-NET-2; ordinary control tests use
+// an independently constructed synthetic source record without networking.
 func syntheticDatabase(kind, org string, build time.Time) []byte {
-	var buf bytes.Buffer
-	write := func(v ...byte) { buf.Write(v) }
-	text := func(v string) {
-		if len(v) < 29 {
-			write(0x40 + byte(len(v)))
-		} else {
-			write(0x5d, byte(len(v)-29))
-		}
-		buf.WriteString(v)
-	}
-	const nodes = 24
-	prefix := [3]byte{198, 51, 100}
-	for i := 0; i < nodes; i++ {
-		child := [2]byte{nodes, nodes}
-		next := byte(i + 1)
-		if i == nodes-1 {
-			next = nodes + 16
-		}
-		child[(prefix[i/8]>>(7-i%8))&1] = next
-		write(0, 0, child[0], 0, 0, child[1])
-	}
-	buf.Write(make([]byte, 16))
-	write(0xe3)
-	if kind == "Country" {
-		text("country")
-		write(0xe1)
-		text("iso_code")
-		text("ZZ")
-		text("city")
-		text("fixture-city")
-	} else {
-		text("autonomous_system_number")
-		write(0xc2, 0xfb, 0xf0)
-		text("autonomous_system_organization")
-		text(org)
-	}
-	text("other")
-	text("must-not-leak")
-	write(0xab, 0xcd, 0xef)
-	buf.WriteString("MaxMind.com")
-	write(0xe9)
-	text("binary_format_major_version")
-	write(0xa1, 2)
-	text("binary_format_minor_version")
-	write(0xa0)
-	text("ip_version")
-	write(0xa1, 4)
-	text("node_count")
-	write(0xc1, nodes)
-	text("record_size")
-	write(0xa1, 24)
-	text("database_type")
-	text("GeoLite2-" + kind)
-	text("description")
-	write(0xe1)
-	text("en")
-	text("Synthetic TEST-NET")
-	text("languages")
-	write(1, 4)
-	text("en")
-	text("build_epoch")
-	write(4, 2)
-	buf.Write(binary.BigEndian.AppendUint32(nil, uint32(build.Unix())))
-	return buf.Bytes()
+	return testutil.SyntheticMMDB(kind, org, build, [3]byte{198, 51, 100})
 }
 
 func mmdbFile(t *testing.T, contents []byte) string {
@@ -138,6 +76,52 @@ func TestOfflineContextLocalReader(t *testing.T) {
 	if data.lookup(ip, 0, now).ASN.Status != "unavailable" {
 		t.Fatal("reader still open")
 	}
+}
+
+func TestOfflineContextPinnedReferenceReplacement(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	state := t.TempDir()
+	digest := func(data []byte) string {
+		sum := sha256.Sum256(data)
+		return hex.EncodeToString(sum[:])
+	}
+	old := syntheticDatabase("Country", "", now.Add(-time.Second))
+	newVersion := syntheticDatabase("Country", "", now)
+	asnBytes := syntheticDatabase("ASN", "Synthetic Networks", now)
+	country := Reference{File: mmdbFile(t, old), SHA256: digest(old)}
+	asn := Reference{File: mmdbFile(t, asnBytes), SHA256: digest(asnBytes)}
+	reader := OpenReferences(state, country, asn, "", "")
+	defer reader.Close()
+	ip := netip.MustParseAddr("198.51.100.7")
+	if r := reader.lookup(ip, 0, now); !r.Country.SHA256Matched || r.Country.BuiltAt != now.Add(-time.Second).Unix() || !r.ASN.SHA256Matched || r.ASN.Status != "available" {
+		t.Fatal("approved database bytes did not match", r)
+	}
+	if err := os.WriteFile(country.File, newVersion, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := reader.lookup(ip, 0, now); r.Country.BuiltAt != now.Add(-time.Second).Unix() || !r.Country.SHA256Matched {
+		t.Fatal("live reader silently changed its approved version", r.Country)
+	}
+	restarted := OpenReferences(state, country, asn, "", "")
+	defer restarted.Close()
+	if r := restarted.lookup(ip, 0, now); r.Country.Status != "unavailable" || r.Country.SHA256Matched || r.Country.CountryCode != "" || r.ASN.Status != "available" || !r.ASN.SHA256Matched {
+		t.Fatal("unapproved replacement was accepted or affected independent reference", r)
+	}
+	country.SHA256 = digest(newVersion)
+	approved := OpenReferences(state, country, asn, "", "")
+	defer approved.Close()
+	if r := approved.lookup(ip, 0, now); r.Country.BuiltAt != now.Unix() || !r.Country.SHA256Matched || r.Country.Status != "available" {
+		t.Fatal("new independently approved version was not loaded", r.Country)
+	}
+	if r := approved.lookup(netip.MustParseAddr("192.0.2.10"), 0, now); r.Country.Status != "not_found" || !r.Country.SHA256Matched || r.Country.CountryCode != "" {
+		t.Fatal("verified file incorrectly converted missing record into a match", r.Country)
+	}
+	legacy := Open(state, country.File, asn.File)
+	defer legacy.Close()
+	if r := legacy.lookup(ip, 0, now); r.Country.Status != "available" || r.Country.SHA256Matched || r.ASN.SHA256Matched {
+		t.Fatal("legacy file incorrectly labelled independently confirmed", r)
+	}
+	t.Log("two actual synthetic MMDB files independently pinned; replaced bytes retained only in original reader, refused on restart until reapproved")
 }
 
 func TestOfflineContextRejectUnsafeInputs(t *testing.T) {

@@ -21,6 +21,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/privatefile"
 	"github.com/Coff0xc/sahara/internal/sourcecontext"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/Coff0xc/sahara/internal/testutil"
 	"github.com/google/uuid"
 )
 
@@ -32,7 +33,7 @@ func (d *contextFixture) LookupAt(peer string, observed float64, now time.Time) 
 		panic("unexpected lookup outside retained TEST-NET evidence")
 	}
 	n := d.calls.Add(1)
-	country := sourcecontext.Field{Status: "available", BuiltAt: now.Unix(), CountryCode: "ZZ"}
+	country := sourcecontext.Field{Status: "available", BuiltAt: now.Unix(), CountryCode: "ZZ", SHA256Matched: true}
 	asn := sourcecontext.Field{Status: "available", BuiltAt: now.Unix(), Number: 64496, Organization: "Synthetic Networks"}
 	indicator := sourcecontext.IndicatorResult{Status: "matched", Category: "shared_egress", Confidence: "moderate",
 		Observation: "before_publication", PublishedAt: now.Unix(), ExpiresAt: now.Unix() + 86400,
@@ -206,6 +207,80 @@ func TestOfflineSourceConfiguration(t *testing.T) {
 	if bad.Validate() == nil {
 		t.Fatal("relative path accepted")
 	}
+}
+
+func TestOfflineSourceGeoReferencePinsSurviveControlRestart(t *testing.T) {
+	// The address is a sealed synthetic local observation, never a network target.
+	const address = "13.14.15.16"
+	now := time.Now().UTC().Truncate(time.Second)
+	folder := filepath.Join(t.TempDir(), "private-mmdb")
+	if err := privatefile.Mkdir(folder); err != nil {
+		t.Fatal(err)
+	}
+	digest := func(b []byte) string {
+		sum := sha256.Sum256(b)
+		return hex.EncodeToString(sum[:])
+	}
+	prefix := [3]byte{13, 14, 15}
+	old := testutil.SyntheticMMDB("Country", "", now.Add(-time.Minute), prefix)
+	next := testutil.SyntheticMMDB("Country", "", now, prefix)
+	asn := testutil.SyntheticMMDB("ASN", "Synthetic Networks", now, prefix)
+	countryFile, asnFile := filepath.Join(folder, "country.mmdb"), filepath.Join(folder, "asn.mmdb")
+	if privatefile.WriteExclusive(countryFile, old) != nil || privatefile.WriteExclusive(asnFile, asn) != nil {
+		t.Fatal("private fixture write failed")
+	}
+	f := newControlFixtureWithConfig(t, func(cfg *config.Config) {
+		cfg.GeoIPCountryDB, cfg.GeoIPCountrySHA256 = countryFile, digest(old)
+		cfg.GeoIPASNDB, cfg.GeoIPASNSHA256 = asnFile, digest(asn)
+	})
+	session, event := pushContextFixture(t, f, address)
+	query := "/api/v1/sessions/" + session + "/source-identity?context=offline"
+	check := func(status string, built int64, matched bool) {
+		t.Helper()
+		res := f.request(t, "POST", query, f.admin, map[string]string{"event_id": event})
+		var out sourcecontext.Result
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &out) != nil || out.Country == nil || out.ASN == nil ||
+			out.Country.Status != status || out.Country.BuiltAt != built || out.Country.SHA256Matched != matched ||
+			out.ASN.Status != "available" || !out.ASN.SHA256Matched || out.ASN.Number != 64496 {
+			t.Fatal("normal control source reference state mismatch", res.Code, out.Country, out.ASN)
+		}
+		for _, private := range []string{address, folder, digest(old), digest(next), digest(asn)} {
+			if strings.Contains(res.Body.String(), private) {
+				t.Fatal("private file or source material escaped the lookup")
+			}
+		}
+		var count int
+		if err := f.server.Store.DB.QueryRow("SELECT COUNT(*) FROM events").Scan(&count); err != nil || count != 1 {
+			t.Fatal("lookup modified ordinary business history", count, err)
+		}
+	}
+	restart := func(pin string) {
+		t.Helper()
+		if err := f.server.Close(); err != nil {
+			t.Fatal(err)
+		}
+		cfg := f.config
+		cfg.GeoIPCountrySHA256 = pin
+		s, err := New(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.server = s
+		t.Cleanup(func() { _ = s.Close() })
+	}
+	check("available", now.Add(-time.Minute).Unix(), true)
+	if err := os.WriteFile(countryFile, next, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check("available", now.Add(-time.Minute).Unix(), true)
+	restart(digest(old))
+	check("unavailable", 0, false)
+	restart(digest(next))
+	check("available", now.Unix(), true)
+	if ok, err := f.server.Store.VerifyAudit(t.Context()); err != nil || !ok {
+		t.Fatal("audit chain damaged by source-reference rotation", err)
+	}
+	t.Log("four normal single-source queries; actual pinned MMDB replacement refused at restart, approved replacement accepted, independent ASN remained available")
 }
 
 func TestOfflineSourcePinnedIndicatorEvidence(t *testing.T) {

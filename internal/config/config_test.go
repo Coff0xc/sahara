@@ -4,8 +4,30 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
+
+func TestGeoIPReferenceDigestConfig(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "country.mmdb")
+	for _, name := range []string{"TRAP_GEOIP_COUNTRY_SHA256", "TRAP_GEOIP_ASN_SHA256"} {
+		pathName := strings.TrimSuffix(name, "_SHA256") + "_DB"
+		for _, pin := range []string{"invalid", strings.Repeat("A", 64), strings.Repeat("a", 63)} {
+			cfg := Defaults()
+			if err := applyEnvironment(&cfg, map[string]string{pathName: file, name: pin}); err == nil && cfg.Validate() == nil {
+				t.Fatal("invalid configured digest accepted", name)
+			}
+		}
+		cfg := Defaults()
+		if err := applyEnvironment(&cfg, map[string]string{name: strings.Repeat("a", 64)}); err == nil && cfg.Validate() == nil {
+			t.Fatal("digest without its local file accepted", name)
+		}
+		cfg = Defaults()
+		if err := applyEnvironment(&cfg, map[string]string{pathName: file, name: strings.Repeat("a", 64)}); err != nil || cfg.Validate() != nil {
+			t.Fatal("valid digest and local path rejected", name)
+		}
+	}
+}
 
 func TestMinimumDiskThreshold(t *testing.T) {
 	for _, raw := range []string{"-1", "8796093022208"} {

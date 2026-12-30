@@ -2107,6 +2107,7 @@ const englishUI = Object.freeze({
   "数据库不可用，请检查配置及文件": "Database not available. Check configuration and file",
   "数据库已超过": "Database exceeded",
   "数据库构建于": "Build Database On",
+  "已核对独立摘要": "Pinned digest verified",
   "数据目录": "Data Directory",
   "数据目录复核": "Data catalogue review",
   "数量差": "Number difference",
