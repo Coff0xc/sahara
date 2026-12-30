@@ -1,10 +1,12 @@
-// Package swarm describes declarative, read-only enterprise HTTP simulations.
+// Package swarm describes declarative enterprise HTTP simulations.
 // Plans carry catalog IDs only. No executable content, URLs or files are accepted.
 package swarm
 
 import (
 	"encoding/hex"
 	"slices"
+
+	"github.com/Coff0xc/sahara/internal/bizsim"
 )
 
 const (
@@ -174,14 +176,19 @@ func IsArtifactService(id string) bool {
 // the individual node and never inferred from this declaration.
 type Capability struct {
 	Service
-	Mode     string `json:"mode"`
-	Template string `json:"template,omitempty"`
+	Mode             string `json:"mode"`
+	Template         string `json:"template,omitempty"`
+	BusinessResource string `json:"business_resource,omitempty"`
+	SceneGroup       string `json:"scene_group,omitempty"`
 }
 
 func Capabilities() []Capability {
 	items := make([]Capability, len(Catalog))
 	for i, service := range Catalog {
-		entry := Capability{Service: service, Mode: "snapshot"}
+		entry := Capability{Service: service, Mode: "snapshot", SceneGroup: SceneGroup(service)}
+		if bizsim.Registered(service.ID) {
+			entry.BusinessResource = bizsim.Canonical(service.ID)
+		}
 		switch {
 		case IsPurchaseService(service.ID):
 			entry.Mode, entry.Template = "workflow_capable", "purchase-review"

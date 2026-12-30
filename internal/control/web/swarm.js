@@ -36,6 +36,9 @@ const swarmConsole = (() => {
   const isPurchase=id=>["erp","finance","oa","wms","supply-receipts"].includes(id);
   const isArtifact=id=>["git","ci","registry"].includes(id);
   const capability=s=>s.mode==="workflow_capable"?tr("可绑定业务场景","Workflow available")+" · "+s.template:
+    s.business_resource?tr("行业业务交互","Industry workflow"):
+    ["fulfillment-orders","fulfillment-reservations"].includes(s.id)?tr("履约交互","Fulfillment workflow"):
+    s.scene_group?tr("只读视图 · 支持场景","Read-only · Scene supported"):
     s.mode==="snapshot"?tr("静态快照","Static snapshot"):tr("未核实","Unverified");
   const registration = c => data.nodes.find(n=>n.id===c.node && n.registration_version===c.generation && n.registration==="active");
   const eligible = () => data.nodes.filter(n=>n.registration==="active");
