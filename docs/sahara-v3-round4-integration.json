@@ -1,0 +1,603 @@
+{
+  "format": "sahara-local-integration-evidence-v1",
+  "candidate": {
+    "base_commit": "edbdb606a410711e61658f0f4eb606404eeabcb0",
+    "files": 2216,
+    "source_sha256": "1ccc744d4e6b3636e16908f9db4a9a6ce606adc1169c0852b61d7cf98479d786"
+  },
+  "scope": "unsigned local development snapshot of committed production code and independent synthetic business checks",
+  "formal_release_approved": false,
+  "source_unchanged_after_test": true,
+  "command": "scripts/test-windows.ps1 -Packages @('./...','-json')",
+  "environment": {
+    "platform": "windows/amd64",
+    "go": "go1.27.5",
+    "network": "offline module proxy and sumdb, literal loopback synthetic tests",
+    "source_package_count": 97,
+    "browser": "separate four real Chrome checks; optional browser environment disabled for ordinary full suite",
+    "race": "actual checks exited 2 for disabled cgo and 1 for absent gcc",
+    "postgresql": "not configured; conditional tests skipped",
+    "isolated_runtime": "Linux KVM/Firecracker and production multi-host isolation not independently exercised",
+    "model": "actual local model protocol fixture; no configured live model quality or field benefit evidence"
+  },
+  "test_exit_code": 0,
+  "package_status_counts": {
+    "skip": 9,
+    "pass": 88
+  },
+  "top_level_test_status_counts": {
+    "pass": 1848,
+    "skip": 74
+  },
+  "all_test_terminal_events": {
+    "pass": 3310,
+    "skip": 86
+  },
+  "package_without_tests": [
+    "github.com/Coff0xc/sahara/cmd/sahara-guest",
+    "github.com/Coff0xc/sahara/cmd/sahara-hivm",
+    "github.com/Coff0xc/sahara/eval/corpus-hash",
+    "github.com/Coff0xc/sahara/eval/credential-chain-demo",
+    "github.com/Coff0xc/sahara/eval/migration-rehearsal",
+    "github.com/Coff0xc/sahara/eval/recovery",
+    "github.com/Coff0xc/sahara/eval/scenario-01",
+    "github.com/Coff0xc/sahara/eval/score",
+    "github.com/Coff0xc/sahara/internal/testutil"
+  ],
+  "skipped_test_ids": [
+    {
+      "package": "github.com/Coff0xc/sahara/internal/access",
+      "test": "TestEntryLanguageBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/analytics",
+      "test": "TestAnalyticsIntakeRefusals/segment_changed_after_open/changed_permissions"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/localproto",
+      "test": "TestPostgresNormalClient"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/lureproto",
+      "test": "TestLowInteractionClients"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestAITrialConsole"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/decoyjournal",
+      "test": "TestAIDecoyOfficialTextSDK/node"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestAssistantBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestDutyAndPairedReviewBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestAutomationBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestLearningBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/sourcecontext",
+      "test": "TestOfflineReferenceFinalFileCheck/changed_permissions"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/publicai",
+      "test": "TestOllamaOfficialClients/Python"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/publicai",
+      "test": "TestOllamaOfficialClients/Node"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestCaseQueueBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/regional",
+      "test": "TestRegionalCluster/PostgreSQL"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/regional",
+      "test": "TestRegionalHistory/PostgreSQL"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestConsoleViews"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/lureproto",
+      "test": "TestTelnetRealClients"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/lureproto",
+      "test": "TestStatusV2RealClients"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/regional",
+      "test": "TestRegionalPartitions/PostgreSQL"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/regional",
+      "test": "TestRegionalProcessAPI/PostgreSQL"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/publicai",
+      "test": "TestOfficialSDKCompatibility/Node"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestEnterpriseInventoryBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/regional",
+      "test": "TestRegionalMixedProcesses/PostgreSQL"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/store",
+      "test": "TestControlSchemaDowngradeMatrix"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestDiscoveryPublic"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestEnterpriseDutyBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestEnterpriseOverviewBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/regional",
+      "test": "TestRegionalContract/PostgreSQL"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/regional",
+      "test": "TestRegionalSwitch"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestEnterprisePolicyBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestEnterpriseReleaseBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/terminal",
+      "test": "TestSSHParamikoLoopback"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestBackupWizardWindowsConsole"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestEventSearchAndCaseGraphBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestBehaviorReportBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestCaseComparePage"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestEvidenceApprovalConsole"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestExternalObservationsConsole"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestFactBenchmarkBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/store",
+      "test": "TestSourceRulesLegacyReleaseRefusesKeyringSchema"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestFactReviewBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestFindingsBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestFleetConsole"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestHealthConsole"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestIndicatorPublicSources"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestNotificationLeaseBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestNotificationPolicyBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestOperatorConsole"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestControlUpgradePreviewBinary"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestOIDCConsole"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestOrganizationLoginBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestOpsReportCalendarConsole"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestControlWriterLegacyPrograms"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestOpsReportConsole"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestDirectoryReviewExecutable"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestQueueReviewBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestScenarioManagementBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestScenarioReviewBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestOfflineSourceConsole"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestSwarmBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestTelemetryTrustBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestIngressServiceLevelBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestTerminalReplayConsole"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestTrainingBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestSessionTriageBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestWorkflowReplayPrivacyBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestWorkflowReplayBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestWorkflowTimelineCursorBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/control",
+      "test": "TestWorkspaceEntryBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestPersonalInvestigationBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestPersonalBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestQuarantineReportBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestScenarioEditorBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestWizardSensorHTTPSBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestManagedSiteOutageAcceptance"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestSiteUpgradePreviewBinary"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestSitesHistoryPage"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestSitesStatusPage"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestSplitSiteOutageAcceptance"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestSplitColdRecoveryAcceptance"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestStatusTemplateEditorBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestSupportReportBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestUpgradeWizardWindowsConsole"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestWizardInstallBrowser"
+    },
+    {
+      "package": "github.com/Coff0xc/sahara/internal/app",
+      "test": "TestWizardBrowser"
+    }
+  ],
+  "failed": [],
+  "self_test": {
+    "passed": true,
+    "roles_ready": 3,
+    "http_status": 200,
+    "verified_events": 1,
+    "snapshot_files": 12,
+    "restored_events": 1,
+    "siem_stream_renewed": true,
+    "temporary_state": "removed"
+  },
+  "local_resource_catalog_sha256": "741dec6b827b174eaf9df6351d7771586bb25fe20b03b5627e75deaa9f03c6c6",
+  "local_resource_totals": {
+    "registered_candidates": 5,
+    "distinct_business_goals": 25,
+    "http_requests_per_five_resource_run": 742,
+    "cli_commands_per_five_resource_run": 100,
+    "service_process_starts_per_five_resource_run": 10,
+    "persisted_events_per_five_resource_run": 150,
+    "runs_per_candidate": 2,
+    "new_qualified_v3_resources": 0
+  },
+  "actual_local_resource_checks": [
+    {
+      "id": "local-purchase-ledger-v1",
+      "qualification": "local-application-candidate-pending-v3-qualification",
+      "plan_sha256": "a4ef4e4eee8a086fea94fc50177e6723a08b25369845b3a6aae7377eb68060d6",
+      "business_goals": 4,
+      "http_requests_per_run": 92,
+      "cli_commands_per_run": 20,
+      "service_starts_per_run": 2,
+      "events_per_run": 19,
+      "backup_checkpoint_revision": 8,
+      "embedded_and_independent_final_state_match": true,
+      "backup_restore_continue_and_original_preserved": true,
+      "embedded_report": "resource-local-purchase-ledger-v1.json",
+      "independent_report": "purchase-live.json",
+      "final_state_sha256": "82d731e923996197a2c73c0e7032e315b7577c08bd96bf838568a8d30489c4da"
+    },
+    {
+      "id": "local-facility-maintenance-v1",
+      "qualification": "local-application-candidate-pending-v3-qualification",
+      "plan_sha256": "4f37c1b0d189bca84e616f40ba300e765e3db6c0807e5b95a35e8bb639cd49f0",
+      "business_goals": 3,
+      "http_requests_per_run": 134,
+      "cli_commands_per_run": 20,
+      "service_starts_per_run": 2,
+      "events_per_run": 29,
+      "backup_checkpoint_revision": 15,
+      "embedded_and_independent_final_state_match": true,
+      "backup_restore_continue_and_original_preserved": true,
+      "embedded_report": "resource-local-facility-maintenance-v1.json",
+      "independent_report": "maintenance-live.json",
+      "final_state_sha256": "5c70580fc5c0daae3584a3e77feafb72402e9ff307f521e402a565ae8738aaaa"
+    },
+    {
+      "id": "local-hospitality-booking-v1",
+      "qualification": "local-application-candidate-pending-v3-qualification",
+      "plan_sha256": "49061c1331e04349f1b8dc9d9e8235b165a0d9f5be65195d2cd35293c1dba3f2",
+      "business_goals": 5,
+      "http_requests_per_run": 120,
+      "cli_commands_per_run": 20,
+      "service_starts_per_run": 2,
+      "events_per_run": 23,
+      "backup_checkpoint_revision": 6,
+      "embedded_and_independent_final_state_match": true,
+      "backup_restore_continue_and_original_preserved": true,
+      "embedded_report": "resource-local-hospitality-booking-v1.json",
+      "independent_report": "booking-live.json",
+      "final_state_sha256": "df01ffd1e82f4c64142920d8254d5f10789f649facd7fb93fbac89791e1ff8e5"
+    },
+    {
+      "id": "local-vocational-training-v1",
+      "qualification": "local-application-candidate-pending-v3-qualification",
+      "plan_sha256": "c8ebef51f43b3b3feec856add9bc84f40a3bf82f2e5ce9748731e2960e47fc8a",
+      "business_goals": 6,
+      "http_requests_per_run": 156,
+      "cli_commands_per_run": 20,
+      "service_starts_per_run": 2,
+      "events_per_run": 29,
+      "backup_checkpoint_revision": 24,
+      "embedded_and_independent_final_state_match": true,
+      "backup_restore_continue_and_original_preserved": true,
+      "embedded_report": "resource-local-vocational-training-v1.json",
+      "independent_report": "training-live.json",
+      "final_state_sha256": "4415b700aa3d862c6eb5c761079ac1c0c8919d4727ae68fd4f2c9c0c0941a9c1"
+    },
+    {
+      "id": "local-print-production-v1",
+      "qualification": "local-application-candidate-pending-v3-qualification",
+      "plan_sha256": "1a1df68b39e07721ec164562ff41c6910f8db456761e6dca23da767f07b4e385",
+      "business_goals": 7,
+      "http_requests_per_run": 240,
+      "cli_commands_per_run": 20,
+      "service_starts_per_run": 2,
+      "events_per_run": 50,
+      "backup_checkpoint_revision": 16,
+      "embedded_and_independent_final_state_match": true,
+      "backup_restore_continue_and_original_preserved": true,
+      "embedded_report": "resource-local-print-production-v1.json",
+      "independent_report": "print-live.json",
+      "final_state_sha256": "316cb5bbed095d7f39f4ff3ed2cbd20ba846dc4abb18efc551d64dffaa9b0012"
+    }
+  ],
+  "legacy_resource_catalog_observation": {
+    "catalog_sha256": "bf7d8636fb2f09ba7ba1e6c4c73cac92d077a8727c5534cd4d7d0ce018c72d41",
+    "groups": 90,
+    "resources": 1045,
+    "rendered_variants": 6270,
+    "verified_clients": 0,
+    "field_authorized": false,
+    "local_application_candidates": 5,
+    "new_v3_qualified_resources_counted": 0,
+    "independent_v3_industry_acceptance": "not_reverified",
+    "independent_v3_high_interaction_acceptance": "not_reverified"
+  },
+  "local_runtime_actual_independent_process_check": {
+    "checks": {
+      "priority_slot_and_role_isolation": true,
+      "exclusive_controller_lock": true,
+      "actual_business_update_observed": true,
+      "crash_does_not_leave_claimed_ready_or_listener": true,
+      "global_startup_lock_is_not_previous_epoch_owner": true,
+      "new_controller_reopens_committed_state": true,
+      "actual_lease_expiry_stops_listener": true,
+      "older_world_restore_cannot_rollback_runtime_authority": true,
+      "higher_divergent_history_cannot_replace_watermark": true,
+      "original_correct_authority_restarts_after_rejected_branches": true,
+      "independent_offline_history_matches_last_business_proof": true
+    },
+    "controller_starts": 5,
+    "cli_commands": 96,
+    "http_requests": 6,
+    "final_business_proof": {
+      "world_id": "world-native-purchase",
+      "revision": 1,
+      "events": 1,
+      "genesis_sha256": "1bcbcd17fee59e2c7d74ce848f9633bccb06b9a471ff075724fbfc6fbbf09ae1",
+      "state_sha256": "00a86b0f4d30fb3fd3309d7978fea2efc6d1c961a422dcd2859beede5f38ac49",
+      "head_sha256": "76794692e5516f3478f2d6a971e1ffee232de399b659447199b49224094a6898"
+    },
+    "history_transitions": 35,
+    "private_state_removed": true,
+    "independent_watermark_index_regression": "pass",
+    "orderly_final_proof_and_freshness_regressions": "TestWorldResourceRuntimeLifecycle and TestRuntimeStoreFencesEpochGenerationAndIdentity pass"
+  },
+  "actual_browser_checks": [
+    "TestAITrialConsole",
+    "TestNotificationLeaseBrowser",
+    "TestNotificationPolicyBrowser",
+    "TestQueueReviewBrowser"
+  ],
+  "named_full_suite_regressions": [
+    "TestRuntimePlanStrictSelection",
+    "TestRuntimeStoreFencesEpochGenerationAndIdentity",
+    "TestWorldResourceRuntimeLifecycle",
+    "TestWorldResourceBackupRestoreCLI",
+    "TestWorldMaintenanceAdviceCLI",
+    "TestWorldBookingAdviceCLI",
+    "TestDispatchLeaseStartsAfterWriterAdmission",
+    "TestDispatchKnownUndispatchedExpiryReleasesAttempt",
+    "TestDispatchKnownHTTPReceiptSurvivesCallerCancellation",
+    "TestDispatchSupersededReceiptCannotCompleteNewLease",
+    "TestDispatchRetryAfterUsesActualReceiptTime",
+    "TestDispatchClockRollbackDoesNotResetRateCharge",
+    "TestSameManagerCancellationDoesNotWaitForReceiver",
+    "TestConnectorSubmissionRechecksMuteTimeAfterWriterWait",
+    "TestDispatchPairedReceiptRecoveryAfterReplicaInterruption"
+  ],
+  "go_vet_affected_packages_exit_code": 0,
+  "python_regressions": {
+    "test_build_preview.py.txt": 5,
+    "test_package_source.py.txt": 25,
+    "test_accept_development.py.txt": 5
+  },
+  "race_attempts": {
+    "default_exit_code": 2,
+    "cgo_enabled_exit_code": 1,
+    "passed": false
+  },
+  "sha256": {
+    "SOURCE-SHA256SUMS": "1ccc744d4e6b3636e16908f9db4a9a6ce606adc1169c0852b61d7cf98479d786",
+    "capture.json": "62adf31ad2ddf3305a9332e096f1017553228729de06710dbf01eee6b562ee6f",
+    "source-snapshot.zip": "fabc93bd5db250f81d195a32a389c4ed9613301d787644392c975eb4c55e7d59",
+    "sahara.exe": "df34ac0fd6bacd7307a2261ef31aac123b2981a2a0be3a39d90d4222c04f47b4",
+    "self-test.json": "6ad4057e0a1c5da23a288fd85b0eef0f0ebaee901a790c75607c112a61684100",
+    "full-go-test.jsonl": "3a412685ba9a4739cf1b1d2d9debb522a3e3d1728db20a0ba7fa31814bd50656",
+    "packages.txt": "89b9b04d7d73b6cde275326adb85dce71e18fb4f337db4b2786b61ded9b8ba04",
+    "local-resource-catalog.json": "bf0ff4d2cb7f3f27d1ed57545f5518cccc6267afcce199cca1bb3cbcc451d460",
+    "resource-catalog.json": "f1947cddeecd31d05815cfb4d2d7100f285342e7958e11f6f1193ef2f0710ec6",
+    "browser-regression.txt": "927661ef46d05bf4dd4cb92aa1359a85a89b6c82717c4ef90538864c27980998",
+    "runtime-live.json": "1c78ae89dddca953ec91a30395ba745e8f098947718705238e2b8f7a18ac91bd",
+    "race-attempt.txt": "efbaaa186877615a34aa378f6626efcda5e4a58b300d3b7a5ce2d569dcae8cb0",
+    "race-cgo-attempt.txt": "9252275fdfd15a101489a41df74039d39eeffcdae5718552bd91681f966a697e",
+    "independent-watermark-regression.txt": "96f8581547c81686ec4b7b819a92de28baa56187b68afe90af4bfbc79bb1bab5",
+    "vet.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "resource-local-purchase-ledger-v1.json": "74e25af3d97a835c325fdbe30d89c69a64370ae38b9d5678c1b75216d05f458b",
+    "purchase-live.json": "c31d61af795d1c976e567edf20878fbcebdc9bc4c94c1960ade70dbdeb9d8f90",
+    "resource-local-facility-maintenance-v1.json": "5311305e1361d1550323ef4d5992f6342ea613751b7feb19f66765ae2586b9b9",
+    "maintenance-live.json": "10c63b603b942bf111648f135c38949ead071c66b562ea71d2729f72e0128474",
+    "resource-local-hospitality-booking-v1.json": "d70f2ce3a5f3a5656efdb4a3b6246eb63e9514f14f9e009c0abeb147964d16fe",
+    "booking-live.json": "1f04f5ebe162dbc5edd2bcc462c9901e02ba3375dadbef8afa0d5388afb7561a",
+    "resource-local-vocational-training-v1.json": "18dd33667604a20432d7ae19b743b20c22933027977e9dd70dac0229316fb43e",
+    "training-live.json": "5da62eec4c05a8f0a44f66acbc96c16aff02a17eb69cd8f705dd4d48700a70b1",
+    "resource-local-print-production-v1.json": "1641c462e2565a996aeade96a20c9b3c0752fe01428f0d619d00eecf31865699",
+    "print-live.json": "1af899f58fec1a5fc8fd9e5a57124503d418afe648293fabb385cea108af8178",
+    "test_build_preview.py.txt": "1bdbd32cb8180489521469ae100b5d206712fdea5976b0b63b15799c5de55836",
+    "test_package_source.py.txt": "adc796f2ca2fcb20f58829dbd48aec90181861cc5029d2cd2c7a3a8d59caeda8",
+    "test_accept_development.py.txt": "371b2f9c4419a61433e9f76dd6f95be02788cf4dc40ff6ec3b286a454bab22e3"
+  }
+}

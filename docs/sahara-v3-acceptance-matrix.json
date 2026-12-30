@@ -1,0 +1,3221 @@
+{
+  "format": "sahara-v3-acceptance-matrix-v1",
+  "historical_baseline_commit": "5ced416cde45cd9c378cd00bbd1584e4b6147217",
+  "candidate_state": "round4_local_integration_snapshot_verified_not_final_release",
+  "v3_sources": [
+    "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+    "dist/sahara-v2-deep-review.zh-CN.md",
+    "dist/sahara-product-technology-frontier-review.zh-CN.md"
+  ],
+  "acceptance_status_values": [
+    "not_reverified",
+    "in_progress",
+    "integrated_pending_verification",
+    "lab_verified",
+    "pending_field",
+    "blocked",
+    "accepted"
+  ],
+  "historical_records_are_not_current_acceptance": true,
+  "original_enterprise_profile_gates": {
+    "E41": {
+      "require_lab_reports": [
+        "E20",
+        "E27",
+        "E28",
+        "E29",
+        "E30",
+        "E31",
+        "E36",
+        "E37",
+        "E38",
+        "E40"
+      ]
+    },
+    "E42": {
+      "require_field_if_enabled": [
+        "E37"
+      ]
+    },
+    "E46": {
+      "required_features": [
+        "E20",
+        "E27",
+        "E28",
+        "E29",
+        "E30",
+        "E31",
+        "E36",
+        "E37",
+        "E40"
+      ],
+      "require_shadow_isolation": [
+        "E38"
+      ],
+      "automatic_sharing": "E38 效果检查通过且单独取得现场批准后才可开启，默认关闭。"
+    }
+  },
+  "coverage_thresholds": {
+    "industries": 80,
+    "independent_high_interaction_resources": 3000,
+    "minimum_resources_per_industry_default": 30,
+    "minimum_distinct_workflows_per_resource": 3
+  },
+  "requirements": [
+    {
+      "id": "CAP-01",
+      "title": "Agent 行为识别",
+      "source": "docs/production-readiness-research/coverage-agent.zh-CN.md",
+      "source_line": 9,
+      "historical_status": "部分实现",
+      "historical_implementation": "会话评估按事件顺序展示支持信号、已验证的回执及缺失历史，可回查解释所依赖的记录。",
+      "historical_entrypoints": "[能力评审](../agent-capability-assessment.zh-CN.md)、[评估](../../internal/investigation/assessment.go)",
+      "historical_tests": "`TestAssessmentSeparatesObservedBehaviorFromAttribution`、`TestAssessmentRejectsUnverifiedReceiptAndHandlesMissingHistory`",
+      "original_gap_and_acceptance": "同一任务可以由人工、脚本或模型完成。固定未见任务和程序版本，盲测各执行方式的信号命中、误判与缺失。",
+      "roadmap": "P2-04、P2-02",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-02",
+      "title": "人类、脚本与 Agent 分类",
+      "source": "docs/production-readiness-research/coverage-agent.zh-CN.md",
+      "source_line": 10,
+      "historical_status": "仅限试验",
+      "historical_implementation": "`study-baseline` 以同意的正常任务汇总区分人工、人机协同、模型代理与脚本，分别统计拒判、单一判断、正确数和多数类对照。",
+      "historical_entrypoints": "[登记和计分](../behavior-study.zh-CN.md)、[分类](../../internal/study/behavior_predict.go)",
+      "historical_tests": "`TestBehaviorReporting`、`TestBehaviorHeldOut`",
+      "original_gap_and_acceptance": "暂无真实人群的独立校准。按参与者与任务分离训练、校准和测试，冻结预测后核对真值。样例分数不得用作产品准确率。",
+      "roadmap": "P2-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-03",
+      "title": "模型家族识别",
+      "source": "docs/production-readiness-research/coverage-agent.zh-CN.md",
+      "source_line": 11,
+      "historical_status": "仅限试验",
+      "historical_implementation": "离线基线支持三个匿名家族及未见类别。独立评测工具复核标签映射、盲测分派与开放集输出。",
+      "historical_entrypoints": "[匿名基线](../behavior-study.zh-CN.md)、[独立评测](../../eval/study/attribution.md)、[计分](../../internal/study/attribution.go)",
+      "historical_tests": "`TestAttributionFrozenBlindPacket`、`TestAttributionRejectsSplitLeakageAndAliasing`",
+      "original_gap_and_acceptance": "未建立真实厂商识别能力。应保留未见家族并在多种框架下交叉验证，分别报告未见误指派、已知拒判与标签未决。",
+      "roadmap": "P2-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-04",
+      "title": "Agent 运行框架识别",
+      "source": "docs/production-readiness-research/coverage-agent.zh-CN.md",
+      "source_line": 12,
+      "historical_status": "仅限试验",
+      "historical_implementation": "框架试验使用两个匿名代号。另有独立真值框架可区分未见组合、拒绝判断和未知类别。",
+      "historical_entrypoints": "[试验口径](../../eval/study/attribution.md)、[候选计分](../../internal/study/behavior_score.go)",
+      "historical_tests": "`TestAttributionUnknownCombinationAndNoDecision`、`TestAttributionConditionalIntervalsWithheld`",
+      "original_gap_and_acceptance": "不能由任务速度直接归因。交叉更换模型、框架和设备，整组留出新组合与新框架，检查是否仍优于同一分母的简单对照。",
+      "roadmap": "P2-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-05",
+      "title": "行为风险评估",
+      "source": "docs/production-readiness-research/coverage-agent.zh-CN.md",
+      "source_line": 13,
+      "historical_status": "部分实现",
+      "historical_implementation": "权限规则区分中心确认的拒绝写入、需复核的线索和普通观察，保留规则版本及事件依据。正常任务可另行复算高危误报。",
+      "historical_entrypoints": "[正常任务](../../eval/study/normal-risk.md)、[风险规则](../../internal/risk/risk.go)",
+      "historical_tests": "`TestPermissionRiskControls`、`TestNormalRiskSeparatesHoldoutAndRecomputesInterval`",
+      "original_gap_and_acceptance": "每个站点的 HTTP、SSH exec 和 MCP 各需至少 400 个独立正常任务，逐组核对高危误报的 95% Wilson 上界是否不高于 1%。该标准只评风险。",
+      "roadmap": "P2-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-06",
+      "title": "Agent 安全事件归类",
+      "source": "docs/production-readiness-research/coverage-agent.zh-CN.md",
+      "source_line": 14,
+      "historical_status": "部分实现",
+      "historical_implementation": "可分开查阅权限结果、会话支持记录和有限的 ATT&CK® 对照。保留未归类与复核依据。",
+      "historical_entrypoints": "[技术复核](../technique-review.zh-CN.md)、[事件映射](../../internal/model/techniques.go)、[案件规则](../../internal/casework/advisory_review.go)",
+      "historical_tests": "`TestExactAdvisoryInventoryPositiveBenignAndUnclassified`、`TestTechniqueReviewCountsAndRetention`",
+      "original_gap_and_acceptance": "多套规则尚未形成完整的 Agent 事件分类标准。需冻结分类版本、允许多重标签和未知类，由独立复核人对同批正常与异常样本核对一致性。",
+      "roadmap": "P2-04、P1-06",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-07",
+      "title": "AI 辅助事件调查",
+      "source": "docs/production-readiness-research/coverage-agent.zh-CN.md",
+      "source_line": 15,
+      "historical_status": "部分实现",
+      "historical_implementation": "`advise` 对事先批准的选项排序，仅允许本机模型入口，无法使用模型时回到确定性顺序。案件建议可按原历史复核。",
+      "historical_entrypoints": "[本地建议](../operator-advice.md)、[排序](../../internal/llm/advice.go)、[复核记录](../../internal/casework/advisory_review.go)",
+      "historical_tests": "`TestAdviceKeepsReferencesLocalAndValidatesProviderOrder`、`TestAdviceFallsBackForUnusableProviderResponse`、`TestCaseAdvisoryReevaluationPreservesHistoryAndRetraction`",
+      "original_gap_and_acceptance": "排序未证明缩短调查。中英文各至少 30 个独立且顺序平衡的配对，同时衡量误结论、未知、耗时、查询数与中断，不自动采取处置。",
+      "roadmap": "P2-05、P2-03",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-ai-provider-and-purchase-preview",
+        "round3-managed-ai-choices",
+        "round4-domain-advice"
+      ]
+    },
+    {
+      "id": "CAP-08",
+      "title": "Agent 安全评测",
+      "source": "docs/production-readiness-research/coverage-agent.zh-CN.md",
+      "source_line": 16,
+      "historical_status": "部分实现",
+      "historical_implementation": "独立试验工具可登记、签收、封存并复算配对结果、签名事件链及场景摘要。",
+      "historical_entrypoints": "[边界试验](../agent-boundary-trials.zh-CN.md)、[试验服务](../../internal/trial/controller.go)、[报告校验](../../internal/trialreport/report.go)",
+      "historical_tests": "`TestSelfTestProducesVerifiablePairedFixture`、`TestTrialVerifierChecksSignedEventChainAfterReportSignature`、`TestVerifyReportRecomputesTheScenarioSnapshotDigest`",
+      "original_gap_and_acceptance": "还需独立运行环境、未见任务和外部监督。分别记录采集、签收、缺失、两组结果及正常任务效用，检查未完成试次是否被漏算。",
+      "roadmap": "P2-02、P2-03",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-ai-provider-and-purchase-preview",
+        "round2-ai-linked-budget-audit",
+        "round3-managed-ai-choices"
+      ]
+    },
+    {
+      "id": "CAP-09",
+      "title": "多节点集中管理",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 11,
+      "historical_status": "已有实现",
+      "historical_implementation": "独立 HTTPS 中心按设备公钥签发加密配置，管理员核验批次后原子登记，可查看心跳、暂停和撤销。最多 20 个注册编号，已撤销编号仍占名额。",
+      "historical_entrypoints": "`fleet prepare`、`fleet activate`、`fleet status`。[批量登记](../fleet-cli.zh-CN.md)、[管理接口](../../internal/control/fleet.go)",
+      "historical_tests": "`TestFleetAdminTwentyNodeBatch`、`TestFleetConsole`、`TestFleetNodeLoopbackActivation`",
+      "original_gap_and_acceptance": "登记完成后仍需逐设备安装。跨主机复核每台设备的 HTTP 和 SSH 心跳、策略生效、撤销及积压，不能用登记数代替在线设备数。",
+      "roadmap": "P1-06、P0-05",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-asset-coverage-unknown"
+      ]
+    },
+    {
+      "id": "CAP-10",
+      "title": "断线缓存及重传",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 12,
+      "historical_status": "已有实现",
+      "historical_implementation": "HTTP 和 SSH 采集器有本地持久化队列，重启后可按退避和容量限制继续投递，中心按事件标识去重。队列满时拒收可见。",
+      "historical_entrypoints": "`status --site DIR`。[整站中断](../managed-outage-acceptance.zh-CN.md)、[双节点中断](../split-outage-acceptance.zh-CN.md)、[投递代码](../../internal/sensor/runtime.go)",
+      "historical_tests": "`TestManagedSiteOutageAcceptance`、`TestSplitSiteOutageAcceptance`、`TestSSHLifecycleDurableQueueReopenThrottledRecoveryAndCapacity`",
+      "original_gap_and_acceptance": "在授权的分机环境实测至少 30 分钟断线和中途重启，逐项核对已持久接纳记录、拒收数及恢复后的新确认。短演练只检查流程。",
+      "roadmap": "P0-04、P0-02",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-11",
+      "title": "完整离线运行能力",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 13,
+      "historical_status": "部分实现",
+      "historical_implementation": "三角色同机运行无需公网。独立采集器失去中心后可保留部分观测，实时控制状态超过 30 秒或策略到期后限制交互，缓存不能恢复正常授权。",
+      "historical_entrypoints": "`local`、`fleet doctor`。[设备手册](../fleet-device.zh-CN.md)、[策略有效期](../../internal/sensor/runtime.go)、[HTTP 降级](../../internal/sensor/http.go)",
+      "historical_tests": "`TestCachedPolicyDoesNotBecomeOfflineProtocolResponse`、`TestPolicyCacheExpiryAndPolicyTTLFailClosed`、`TestHTTPPassiveCaptureQueuesWithoutControlAndSurvivesRestart`",
+      "original_gap_and_acceptance": "中心离线时普通 HTTP 可返回 503，SSH 暂停正常交互。先规定允许的离线操作、最长时限、撤销与冲突处理，再测试断线重启和重新同步。",
+      "roadmap": "P0-04、P0-05",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-12",
+      "title": "自动故障切换",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 14,
+      "historical_status": "尚未实现",
+      "historical_implementation": "同机前台管理器可在异常退出后有限次重启三角色，默认关闭。恢复副本需要人工核验和切换。",
+      "historical_entrypoints": "`start --site DIR --restart-limit 2`。[重启范围](../site-runtime.zh-CN.md)、[管理器](../../internal/app/site_runtime_restart.go)",
+      "historical_tests": "`TestSiteRuntimeLocalExecutable`、`TestReplicaLossAdvisesRetryAndCountsRefusals`",
+      "original_gap_and_acceptance": "没有异机自动接管和流量切换。需先保证旧写入者失去写权限，再在失联和恢复演练中验证始终只有一个写入者，记录恢复耗时与数据损失。",
+      "roadmap": "P0-04、P0-02",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round3-enterprise-writer-gate"
+      ]
+    },
+    {
+      "id": "CAP-13",
+      "title": "多中心管理",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 15,
+      "historical_status": "部分实现",
+      "historical_implementation": "一次并发只读巡检 1 至 16 个中心，按站点使用独立监控身份。可保存历史、对照跨时段变化并标记漏采，单站失败时保留其余读数。",
+      "historical_entrypoints": "`sites-status`、`sites-history report`。[巡检](../sites-status.zh-CN.md)、[采样](../../internal/app/sites_status.go)、[历史](../../internal/app/sites_history.go)",
+      "historical_tests": "`TestSitesStatusActualMonitor`、`TestSitesStatusHealthyAndBounded`、`TestSitesHistoryTrendsAndGaps`",
+      "original_gap_and_acceptance": "各中心独立授权、备份和执行策略。尚无跨站配置事务。下一步验证分站审批、局部失败回执和逐站撤销，维持监控账号只读。",
+      "roadmap": "P0-02、P1-06、P0-05",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-asset-coverage-unknown"
+      ]
+    },
+    {
+      "id": "CAP-14",
+      "title": "高可用集群",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 16,
+      "historical_status": "尚未实现",
+      "historical_implementation": "SQLite 控制库可配独立卷上的恢复副本。写入者固定，检测到主副本提交标识分歧时停止继续写入。",
+      "historical_entrypoints": "`/readyz`、`/api/v1/health`。[恢复说明](../recovery-operations.md)、[副本代码](../../internal/store/replica.go)",
+      "historical_tests": "`TestProtectedWriterAndDivergence`、`TestConcurrentCommitSavepointsAndReplicaFailure`",
+      "original_gap_and_acceptance": "缺少集群成员管理、仲裁与主节点选举。需在多主机网络分区、断电和旧主重连时检验写入唯一性及已确认事件完整性。",
+      "roadmap": "P0-04、P2-06",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round3-enterprise-writer-gate"
+      ]
+    },
+    {
+      "id": "CAP-15",
+      "title": "大规模分析存储",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 17,
+      "historical_status": "部分实现",
+      "historical_implementation": "已有独立离线二级 SQLite 按 UTC 月份分表，从已核准、已确认的 ECS 导出分段逐页导入并做有界时段及协议聚合查询。导入事务核对页连续性、账本前缀、记录指纹和游标，留存与原证据独立。",
+      "historical_entrypoints": "`analytics plan/ingest/status/query/retain`。[使用说明](../analytics.zh-CN.md)、[导入](../../internal/analytics/ingest.go)、[读取](../../internal/analytics/read.go)",
+      "historical_tests": "`TestAnalyticsLocalECSAndQuery`、`TestAnalyticsInterruptedBatchAndReplay`、`TestAnalyticsRefusesFutureLedgerGap`、`TestAnalyticsParallelReaders`、`TestAnalyticsCLIPathIsolation`",
+      "original_gap_and_acceptance": "二级库只保存统计和完成去重所需的指纹，不能召回原事件。无自动订阅、通用全文查询、分布式分析或集群。需记录 10 万源事件的导入与查询基准及实际介质增长，另按中心容量场景核验每阶段 P99 与补传。",
+      "roadmap": "P2-06、P1-07",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-16",
+      "title": "数据分层归档",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 18,
+      "historical_status": "部分实现",
+      "historical_implementation": "节点待发记录可分段加密并独立校验。受管整站和未配对独立中心可停机执行归档、试恢复与按行清理，AI 日志另有整库加密归档。",
+      "historical_entrypoints": "`archive-outbox`、`storage retain`、`ai-journal archive`。[节点归档](../outbox-archive.md)、[清理约束](../storage-operations.zh-CN.md)、[实现](../../internal/app/storage_retention.go)",
+      "historical_tests": "`TestOutboxArchivePrunePreservesChangedSource`、`TestStorageRetainVerifiedArchive`、`TestStorageRetainStandaloneRehearsalFailure`",
+      "original_gap_and_acceptance": "尚无跨介质自动分层与统一召回。应在独立介质复核冷数据可读性、归档损坏和来源变化时零误删，并实测召回耗时。",
+      "roadmap": "P0-03、P0-04",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round3-enterprise-online-retention"
+      ]
+    },
+    {
+      "id": "CAP-17",
+      "title": "自动备份与恢复",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 19,
+      "historical_status": "部分实现",
+      "historical_implementation": "`checkpoint` 可按间隔生成控制库备份，先试恢复再发布及轮换。另有停机整站快照、恢复点清点、独立中心和设备冷恢复流程。",
+      "historical_entrypoints": "`checkpoint --interval 24h --keep 7`、`backup-wizard`、`site-backups`。[控制库备份](../checkpoints.zh-CN.md)、[整站恢复](../site-snapshots.zh-CN.md)、[代码](../../internal/app/checkpoint.go)",
+      "historical_tests": "`TestCheckpointRehearsalRotationAndVerification`、`TestCheckpointFailureNeverPublishesOrRotates`、`TestSplitColdRecoveryAcceptance`",
+      "original_gap_and_acceptance": "定时进程需保持运行，控制库检查点不包含设备队列和全部身份材料。整站恢复到新目录后须另验最新授权、补传和切换，按拓扑实测恢复时间和损失窗口。",
+      "roadmap": "P0-04、P0-03",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-layout-compatibility",
+        "local-backup-referential-integrity",
+        "round3-domain-backup-restore",
+        "round3-enterprise-online-retention",
+        "round3-frozen-source-integration",
+        "round4-local-resource-coordinator",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "CAP-18",
+      "title": "死信队列管理界面",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 20,
+      "historical_status": "部分实现",
+      "historical_implementation": "控制台按权限区分通知死信、Agent 隔离和采集待发。可翻页核对错误、时间、关联更正和心跳缺口，定位原投递与待审批记录。",
+      "historical_entrypoints": "「死信复核」或总览「跨队列复核」。[复核手册](../queue-review.zh-CN.md)、[网关本机归档](../agent-deadletter.zh-CN.md)、[页面](../../internal/control/web/queue-review.js)、[通知接口](../../internal/control/operations.go)",
+      "historical_tests": "`TestQueueReviewAccess`、`TestQueueReviewBrowser`、`TestConnectorAndReplayRequireIndependentApproval`、`TestAgentDeadletterLocalLifecycle`",
+      "original_gap_and_acceptance": "中心只见网关隔离汇总，单条原件、归档与处置留在设备上。现场需核对回执丢失、审批交接和恢复后的重复计数，不能把未上报当作无积压。",
+      "roadmap": "P1-07、P1-06、P0-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-19",
+      "title": "磁盘容量预测与告警",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 21,
+      "historical_status": "已有实现",
+      "historical_implementation": "同范围两次采样可估算卷剩余天数和部分记录配额耗尽时间。按阈值输出正常、警告、未知或严重，支持 JSON 与 Prometheus。",
+      "historical_entrypoints": "`storage report`、`storage check --baseline FILE --warn-days 7`。[巡检说明](../storage-operations.zh-CN.md)、[规则](../../internal/storage/check.go)",
+      "historical_tests": "`TestStorageSampleBindingAndTrend`、`TestStoragePressureAndMeasuredQueueChanges`、`TestStorageCheckAcrossDomains`",
+      "original_gap_and_acceptance": "需由运维安排采样和告警接收。用真实卷的高峰、清理及备份周期复核预测偏差。健康页近五分钟的事件增长只估算条数配额。",
+      "roadmap": "P0-02、P0-03",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round3-enterprise-online-retention"
+      ]
+    },
+    {
+      "id": "CAP-20",
+      "title": "全部数据仓库统一留存管理",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 22,
+      "historical_status": "部分实现",
+      "historical_implementation": "可分域核对用量和到期数，控制库清理保留有效审批关联记录、待发和死信。可要求先归档再清理。独立 AI 日志、Agent 隔离记录、试验账本及 ECS 二级统计分别管理。",
+      "historical_entrypoints": "`storage report`、`storage retain`、`analytics retain`。[留存范围](../storage-operations.zh-CN.md)、[AI 日志](../ai-journal.zh-CN.md)、[留置规则](../../internal/store/retention.go)、[独立统计](../analytics.zh-CN.md)",
+      "historical_tests": "`TestStorageRuntimeDomains`、`TestRetentionHolds`、`TestStorageRetainVerifiedArchive`、`TestAnalyticsRetentionAndLateArrival`",
+      "original_gap_and_acceptance": "尚无全库统一执行和核账。逐库列明保留期、留置例外、责任人、独立归档和核销凭证。统计清理不改变原证据；各库失败、晚到及重试须独立核对。",
+      "roadmap": "P0-03、P0-04",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round3-enterprise-online-retention"
+      ]
+    },
+    {
+      "id": "CAP-21",
+      "title": "Windows 原生完整运行",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 30,
+      "historical_status": "部分实现",
+      "historical_implementation": "amd64 有本机个人站点路径，含双击菜单、私有目录权限检查、三角色启动、浏览器离线程序安装、交互备份和停机迁移。可选当前用户登录启动。",
+      "historical_entrypoints": "`sahara.exe self-test`、`sahara.exe local`。[菜单](../setup-wizard.zh-CN.md) · [程序安装](../wizard-install.zh-CN.md) · [权限](../../internal/privatefile/file_windows.go)",
+      "historical_tests": "`TestWindowsMenu`、`TestPrivateDirWindowsPermissions`、`TestWizardInstallBrowser`、`TestBackupWizardWindowsConsole`、`TestUpgradeWizardWindowsConsole`",
+      "original_gap_and_acceptance": "仍需在干净 Windows 设备用普通账号验收真实登录重启、持久盘故障恢复、签名更新和退役。独立浏览器安装及模拟登录登记只提供各自范围的记录，ARM64 另验。",
+      "roadmap": "P0-01、P0-06",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-captured-source-integration",
+        "round2-frozen-source-integration",
+        "round3-frozen-source-integration",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "CAP-22",
+      "title": "Linux 正式部署",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 31,
+      "historical_status": "部分实现",
+      "historical_implementation": "提供原生三角色进程、离线程序安装、用户级 systemd 单元，以及独立主机和中心节点拆分的容器配置。隔离客体矩阵包含进程、私有权限和恢复流程。",
+      "historical_entrypoints": "`start --site DIR`、`site-autostart plan`。[个人启动](../site-autostart.zh-CN.md)、[程序安装](../wizard-install.zh-CN.md)、[单机部署](../../deploy/standalone.md)",
+      "historical_tests": "`TestSiteAutostartUserUnitFiles`、`TestSiteRuntimeLocalExecutable`、`TestSiteRuntimeRecoveryRehearsal`、`TestWizardInstallPathScope`、`TestWizardInstallConfirmation`",
+      "original_gap_and_acceptance": "QEMU 内存盘无法验收真实持久卷、外层证书、主机网络和跨机断线。需在获准主机检查角色隔离、重启、独立备份恢复和持续运行，另核对原生安装及签名来源。",
+      "roadmap": "P0-01、P0-04、P0-06",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-23",
+      "title": "macOS 原生完整运行",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 32,
+      "historical_status": "部分实现",
+      "historical_implementation": "提供 darwin/amd64 和 darwin/arm64 构建目标及通用 POSIX 进程和私有目录逻辑。离线安装有平台来源标记检查，当前用户登录启动只支持 Windows 与 Linux。",
+      "historical_entrypoints": "`./sahara self-test`。[安装](../wizard-install.zh-CN.md)、[进程代码](../../internal/app/site_runtime_posix.go)、[平台限制](../../internal/app/site_autostart_other.go)",
+      "historical_tests": "`TestPrivateDirPosixPermissions`、`TestSiteRuntimeLocalExecutable`、`TestWizardInstallDarwinQuarantine`",
+      "original_gap_and_acceptance": "目前仅有交叉构建范围和可定位的 Darwin 专用测试。需在 Intel 和 Apple 芯片设备分别核实来源标记、系统签名与首次打开、目录权限、完整启动和停机、升级回退及退出。",
+      "roadmap": "P0-01、P0-06",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-24",
+      "title": "ARM64 设备完整验收",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 33,
+      "historical_status": "仅限试验",
+      "historical_implementation": "Linux arm64 可在隔离 QEMU TCG 客体执行进程、恢复和检查点测试。Windows ARM64 与 macOS arm64 仅覆盖交叉编译。",
+      "historical_entrypoints": "`self-test`。[客体条件](../../eval/guestcheck/README.md)、[矩阵](../../eval/guestcheck/run.py)、[自检](../../internal/app/self_test_site.go)",
+      "historical_tests": "`TestSiteRuntimeLocalExecutable`、`TestSiteSnapshotEncryptedRecoveryAndIdentityRollback`、`TestCheckpointRehearsalRotationAndVerification`",
+      "original_gap_and_acceptance": "分别在承诺支持的 ARM64 硬件上固定系统和程序摘要，复测冷启动、低内存压力、持久化补传、升级及恢复，单列耗时和峰值内存。",
+      "roadmap": "P0-01、P2-06",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-25",
+      "title": "图形化安装向导",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 34,
+      "historical_status": "部分实现",
+      "historical_implementation": "已取得独立核准摘要的原生程序，可用限时本机浏览器向导预检并确认复制当前程序至新的私有目录，复查摘要、来源标记及目录状态。随后独立站点向导创建三角色数据与配置。",
+      "historical_entrypoints": "`wizard --install-dir NEW_ABS_DIR --program-sha256 HEX`。[程序安装](../wizard-install.zh-CN.md)、[安装页面](../../internal/app/wizardweb/install.html)；`wizard --site NEW_DIR`。[首次设置](../setup-wizard.zh-CN.md)",
+      "historical_tests": "`TestWizardInstallBrowser`、`TestWizardInstallPathScope`、`TestWizardInstallLateChanges`、`TestWizardInstallConcurrent`、`TestWizardInstallIncomplete`、`TestWizardBrowser`",
+      "original_gap_and_acceptance": "用户仍须独立核验程序身份、摘要和目标路径。没有系统级安装程序、系统签名验证、自动依赖安装、升级或卸载注册。需在每种承诺平台上用普通账号核对来源标记、真实安装与执行、冲突、取消及站点独立性。",
+      "roadmap": "P0-06、P1-06",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-26",
+      "title": "首次使用配置向导",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 35,
+      "historical_status": "已有实现",
+      "historical_implementation": "新站可选节点名、控制和采集端口、MCP 及证据审批。支持浏览器或交互终端。个人入口可创建并启动，示例访问能定位首条事件。",
+      "historical_entrypoints": "`local`、`setup --interactive`、`local --sample`。[首次设置](../setup.zh-CN.md)、[首宗调查](../first-investigation.zh-CN.md)、[配置代码](../../internal/app/setup.go)",
+      "historical_tests": "`TestWizardCreateAndRetry`、`TestWizardMCPSelection`、`TestPersonalInvestigationBrowser`",
+      "original_gap_and_acceptance": "示例会写入正式统计。需让独立新用户完成密钥保管、首次登录、精确检索和停机备份，并记录无浏览器及端口冲突时的重试结果。",
+      "roadmap": "P0-06、P1-06",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-27",
+      "title": "自动更新管理",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 36,
+      "historical_status": "部分实现",
+      "historical_implementation": "支持本地签名材料预检、验签和暂存。符合条件的受管站点可停机安装到独立版本目录，明确确认后选版或回退至经核验的上一版本。",
+      "historical_entrypoints": "`update preflight`、`update installed`。[离线流程](../offline-updates.zh-CN.md)、[安装与回退](../../internal/app/update_install.go)",
+      "historical_tests": "`TestUpdatePreflightSigned`、`TestOfflineUpdateInstall`、`TestOfflineUpdateInstalledPolicy`",
+      "original_gap_and_acceptance": "无自动联网发现、下载或重启。选版后仍须核实实际启动版本。先建立受信渠道、审批窗口与撤回流程，再演练断电、过期签名和不兼容快照。",
+      "roadmap": "P0-06、P0-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-28",
+      "title": "统一健康诊断",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 37,
+      "historical_status": "已有实现",
+      "historical_implementation": "受管站点一条命令区分在线、停机和无法核验，并给出脱敏建议。中心管理台区分存活、存储就绪、分类接纳余量、队列、证书和备份状态。",
+      "historical_entrypoints": "`support-report --personal`、`/api/v1/health`。[本机报告](../support-report.zh-CN.md)、[中心诊断](../health-operations.zh-CN.md)、[代码](../../internal/app/support_report.go)",
+      "historical_tests": "`TestSupportReportExecutable`、`TestSupportReportBrowser`、`TestHealthCapacityIndependentOfReadiness`、`TestHealthConsole`",
+      "original_gap_and_acceptance": "本机报告限受管站点，无法证明运行程序签名或所有业务已被接纳。分机另查节点和外层证书，故障解除后核对新事件确认与积压清空。",
+      "roadmap": "P0-02、P0-04",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-ingress-slo"
+      ]
+    },
+    {
+      "id": "CAP-29",
+      "title": "版本兼容与数据迁移",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 38,
+      "historical_status": "部分实现",
+      "historical_implementation": "旧控制库启动前受保护。受管站点和未配对独立中心分别支持 22 到 23 的停机新目录迁移。部分更早版本走原版备份与新版恢复路径。",
+      "historical_entrypoints": "`site-upgrade`、`control-upgrade`。[受管迁移](../site-upgrade.zh-CN.md)、[独立中心](../control-upgrade.zh-CN.md)、[写入保护](../../internal/app/control_writer.go)",
+      "historical_tests": "`TestSiteUpgradePreviewBinary`、`TestControlUpgradePreviewBinary`、`TestControlWriterLegacyPrograms`、`TestControlSchemaDowngradeMatrix`",
+      "original_gap_and_acceptance": "历史程序能恢复指定备份不代表支持任意跨版降级。应按拓扑单列配对库、外部身份、授权回退及积压对账，切换前验证原版可恢复。",
+      "roadmap": "P0-06、P0-04",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-layout-compatibility",
+        "local-backup-referential-integrity",
+        "round3-shared-domain-ledger",
+        "round3-domain-backup-restore"
+      ]
+    },
+    {
+      "id": "CAP-30",
+      "title": "稳定版发布机制",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 39,
+      "historical_status": "部分实现",
+      "historical_implementation": "正式脚本定义六个主程序、两个辅助程序和四个配套文件，来源清单与更新器有固定契约。本地预览构建与核验对照程序、源码、手册、离线编辑器与公开验收工具，源包排除私有目录及原始记录。",
+      "historical_entrypoints": "[交付核对](../production-acceptance.md)、[构建脚本](../../scripts/build-release.py)、[预览核验](../../scripts/verify-preview.py)、[更新器](../../internal/updates/release.go)",
+      "historical_tests": "`TestOfflineUpdateCandidate`、`TestOfflineTrustAndEpochs`",
+      "original_gap_and_acceptance": "合成更新材料、包白名单和验证报告并不能批准稳定发布。仍需同一经批准的稳定制品完成独立签发、各支持目标实机验收、撤回和支持周期公示。",
+      "roadmap": "P0-06、P0-01",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-source-package-completeness",
+        "local-captured-source-integration"
+      ]
+    },
+    {
+      "id": "CAP-31",
+      "title": "性能与容量配置建议",
+      "source": "docs/production-readiness-research/coverage-deployment.zh-CN.md",
+      "source_line": 40,
+      "historical_status": "部分实现",
+      "historical_implementation": "离线规划器按通道、峰值、断线时长、队列和备份策略计算配额与分卷预算。三轮容量入口可核对每阶段端到端 P99、负载计数、恢复与副本软件故障模式，并保留不合格轮次。",
+      "historical_entrypoints": "`capacity-plan`、`storage check`。[规划说明](../capacity-plan.zh-CN.md) · [固定压测范围](../../eval/capacity/production.md) · [汇总器](../../eval/capacity/summarize-acceptance.py)",
+      "historical_tests": "`TestCapacityPlanFleetExample`、`TestCapacityPlanSplitPools`、`TestCapacityPlanDecisions`、`TestReplicaProofAndRecoveryBudgetRequired`",
+      "original_gap_and_acceptance": "缺少分硬件和负载的当前候选实测推荐值。固定并发与介质，逐轮记录 CPU、峰值内存、分卷增长、积压、恢复及各段 P99，复算安全容量并说明失效条件。",
+      "roadmap": "P2-06、P0-03",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-ingress-slo",
+        "round2-ingress-admission",
+        "round3-enterprise-writer-gate"
+      ]
+    },
+    {
+      "id": "CAP-32",
+      "title": "跨协议事件关联",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 13,
+      "historical_status": "已有实现",
+      "historical_implementation": "HTTP 或私有 HTTPS、SSH、MCP 合成任务可按交接签发与兑换事件串联，历史缺边单列，人工关联另标。",
+      "historical_entrypoints": "工作台「跨协议交接」及事件时间线。[使用说明](../protocol-chain.zh-CN.md) · [追溯代码](../../internal/store/trace.go)",
+      "historical_tests": "`TestTraceByEventJoinsCrossProtocolChain`、`TestWorkflowTimelineTracesRetainedEventsAndSignedProvenance`、`TestDeviceHandoffLoopbackClients`、`TestDeviceHandoffTLSLoopbackClients`",
+      "original_gap_and_acceptance": "仅覆盖有相应证据的链路。用共享出口的两条独立任务和一条断链任务复验，核对缺边和案卷身份，普通与 TLS 连接分别查验。",
+      "roadmap": "P2-02、P1-06",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-task-graph"
+      ]
+    },
+    {
+      "id": "CAP-33",
+      "title": "加密证据及签名验证",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 14,
+      "historical_status": "已有实现",
+      "historical_implementation": "受限证据加密保存。会话调查报告用站点 HMAC 核验，脱敏案件包用 Ed25519 公钥验签并复算内置规则。",
+      "historical_entrypoints": "`verify-report`、`case-verify`，同一受信公钥下可用 `case-compare`。[案件对照](../case-comparison.zh-CN.md) · [取证代码](../../internal/evidence/evidence.go) · [验签](../../internal/casework/case.go)",
+      "historical_tests": "`TestCaptureEncryptsRedactsAndPreservesRawHash`、`TestSignedReportFormatsUseSeparateDomains`、`TestCaseCompareVerifier`",
+      "original_gap_and_acceptance": "有效签名不能证明全量留存。用轮换前后密钥、漏页、撤回和过期事实核对各自结果，跨密钥导出不得自动合并。",
+      "roadmap": "P2-02、P0-04",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round3-domain-backup-restore",
+        "round3-enterprise-online-retention"
+      ]
+    },
+    {
+      "id": "CAP-34",
+      "title": "SSH 完整会话录像",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 15,
+      "historical_status": "部分实现",
+      "historical_implementation": "已有命令级时间线，可按通道、文本状态和截断情况筛选，定位和变速播放已保存的脱敏命令与合成输出。虚拟 PTY 支持有限的行编辑及窗口变化，命令级证据仍在同一会话边界内。",
+      "historical_entrypoints": "选择 SSH 会话 →「查看原始证据」。[回放说明](../terminal-replay.zh-CN.md) · [播放器](../../internal/control/web/terminal-replay.js)",
+      "historical_tests": "`TestTerminalReplayPageAndRetention`、`TestTerminalReplayConsole`、`TestSSHClosedChannelCancelsFetchAndKeepsSiblingAndEvidence`",
+      "original_gap_and_acceptance": "没有逐键、完整屏幕或客户端收齐证明。用自有多通道合成会话核对中断、命令退出、证据缺失、截断和授权到期。",
+      "roadmap": "P1-02、P2-02",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-35",
+      "title": "网络流量元数据采集",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 16,
+      "historical_status": "部分实现",
+      "historical_implementation": "统计 Sahara 监听器的连接、字节、关闭耗时和拒绝数，中心与采集端分开显示，过期心跳可辨。",
+      "historical_entrypoints": "「运营报告」→「监听器流量快照」。[观察范围](../listener-traffic.zh-CN.md) · [计量代码](../../internal/traffic/meter.go)",
+      "historical_tests": "`TestListenerTrafficRegisteredLoopback`、`TestListenerTrafficExpiryRevocationAndRoles`",
+      "original_gap_and_acceptance": "仅当前聚合值，无逐流历史或网卡级记录。用隔离连接清单复核计数，重启或缺报时不得把空白算作零流量。",
+      "roadmap": "P1-06、P0-02",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-36",
+      "title": "全文搜索及高级组合查询",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 17,
+      "historical_status": "部分实现",
+      "historical_implementation": "在允许显示的交互和 SSH 关闭事件元数据中按多词、精确编号、时间、协议、节点、风险和技术编号取交集。",
+      "historical_entrypoints": "控制台「事件检索」。[检索范围](../event-search.zh-CN.md) · [查询代码](../../internal/store/event_search.go)",
+      "historical_tests": "`TestEventSearchAllowlistAndConditions`、`TestEventSearchCursorAndRetention`、`TestEventSearchAuthorizationAuditAndStream`",
+      "original_gap_and_acceptance": "不覆盖独立日志、原始命令或证据正文。先在获准的脱敏字段上验证大样本分页、留存缺口、查询时延及权限隔离。",
+      "roadmap": "P1-06、P2-06",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-37",
+      "title": "GeoIP、ASN 来源信息查询",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 18,
+      "historical_status": "已有实现",
+      "historical_implementation": "独立中心可用站点提供的离线 MMDB，按获准会话的代表事件查询国家或地区代码、自治系统编号与组织。",
+      "historical_entrypoints": "配置 `TRAP_GEOIP_COUNTRY_DB` 和 `TRAP_GEOIP_ASN_DB`，在「访问调查」按对象核对。[使用说明](../offline-source-context.zh-CN.md) · [读取代码](../../internal/sourcecontext/local.go)",
+      "historical_tests": "`TestOfflineContextLocalReader`、`TestOfflineSourceBoundToOneRetainedSource`、`TestOfflineSourceApprovalAndAudit`",
+      "original_gap_and_acceptance": "结果指向当前库中的网络出口，不能确认行为人。复核库许可、版本、未命中及审批撤销，缺库时保持未知。",
+      "roadmap": "P1-06、P0-05",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-38",
+      "title": "IOC 威胁情报关联",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 19,
+      "historical_status": "部分实现",
+      "historical_implementation": "独立中心支持离线 IP 名单精确匹配，按摘要固定版本，区分过期、撤回和观测时间。",
+      "historical_entrypoints": "`source-indicators` 做本地预检，授权后逐会话查看。[名单说明](../offline-source-context.zh-CN.md) · [匹配代码](../../internal/sourcecontext/indicators.go)",
+      "historical_tests": "`TestSourceIndicatorsObservationAndExpiry`、`TestOfflineSourcePinnedIndicatorEvidence`、`TestSourceIndicatorsExecutable`",
+      "original_gap_and_acceptance": "不覆盖域名、URL、文件摘要或自动情报订阅。后续使用有来源和期限的合成清单复验撤回优先、同名冲突和误关联。",
+      "roadmap": "P1-06、P2-02",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-39",
+      "title": "ATT&CK 技战术分类",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 20,
+      "historical_status": "部分实现",
+      "historical_implementation": "本地版本化规则映射 9 个技术或子技术编号，支持按战术筛选、查看依据、替代解释与对应留存记录。",
+      "historical_entrypoints": "「事件检索」→「查看会话」→「MITRE ATT&CK® 行为复核」。[映射范围](../technique-review.zh-CN.md) · [复核代码](../../internal/investigation/techniques.go)",
+      "historical_tests": "`TestTechniqueMetadataContract`、`TestEventSearchTechniqueBindings`、`TestTechniqueReviewCountsAndRetention`",
+      "original_gap_and_acceptance": "每个编号仅取一个本地战术，线索不能证明行为意图。用独立标注的正常运维和合成事件分编号报告误判、遗漏与不可判读数。",
+      "roadmap": "P1-06、P2-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-40",
+      "title": "可视化案件关系图",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 21,
+      "historical_status": "已有实现",
+      "historical_implementation": "以实线表示已核验交接，虚线表示人工关联，点线表示缺口，并列出孤立事实。",
+      "historical_entrypoints": "从事件「打开或新建案件」查看关系图。[图例](../event-search.zh-CN.md) · [图形代码](../../internal/control/web/case-graph.js)",
+      "historical_tests": "`TestEventSearchAndCaseGraphBrowser`、`TestWorkflowTimelineTracesRetainedEventsAndSignedProvenance`",
+      "original_gap_and_acceptance": "仅显示当前案卷范围。用已撤回关联、缺锚点和超出导出上限的合成案卷复核图例，并由不同审阅人独立判读。",
+      "roadmap": "P1-06、P2-05",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-task-graph"
+      ]
+    },
+    {
+      "id": "CAP-41",
+      "title": "多人协作调查和案件分派",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 22,
+      "historical_status": "已有实现",
+      "historical_implementation": "具名调查员和管理员可领取、转派、释放、结案和重开。分派版本与证据修订分开，支持历史核对。",
+      "historical_entrypoints": "控制台「案件队列」。[处理流程](../case-queue.zh-CN.md) · [分派代码](../../internal/store/case_assignments.go)",
+      "historical_tests": "`TestCaseQueueLifecycleAndRoleChecks`、`TestCaseAssignmentConcurrencyAndAuditRollback`、`TestCaseQueueBrowser`",
+      "original_gap_and_acceptance": "负责人用于协调，本站其他调查员仍可处理该案。用两人抢领、负责人停用和重开交接验收，确认不额外授予取证权限。",
+      "roadmap": "P1-06、P0-05",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-42",
+      "title": "隔离样本检疫与分析管理",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 23,
+      "historical_status": "部分实现",
+      "historical_implementation": "私有检疫库接收指定文件并核对摘要，加密保管，支持基本字节特征、人工复核、留置和到期核验。",
+      "historical_entrypoints": "本机 `quarantine import`、`review`、`hold`、`verify`。[操作说明](../quarantine.zh-CN.md) · [检疫代码](../../internal/quarantine/operations.go)",
+      "historical_tests": "`TestQuarantineLifecycle`、`TestQuarantineRejectsCorruption`、`TestQuarantineExecutable`",
+      "original_gap_and_acceptance": "不自动收集、导出原件或执行动态分析。用无害文件验证留置阻止到期处理、错误密钥拒读和外部复核结论的可追溯性。",
+      "roadmap": "P1-06、P0-03",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-43",
+      "title": "定期生成安全运营报告",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 24,
+      "historical_status": "已有实现",
+      "historical_implementation": "可按明确时区和周起始日生成完整日、周、月报，与上期对照。支持前台重复生成、指定周期补报及命令行核验。",
+      "historical_entrypoints": "「运营报告」或 `report --period day --follow`，需另给站点、输出目录和时区。[操作说明](../operations-reports.zh-CN.md) · [周期代码](../../internal/app/ops_report_calendar.go)",
+      "historical_tests": "`TestOpsReportCalendarFollow`、`TestOpsReportCalendarReceiptBinding`、`TestOpsReportCalendarConsole`",
+      "original_gap_and_acceptance": "不注册系统任务，补报只能读当前留存。跨夏令时和进程中断后逐期核对签收记录，未见交互的日期不能计为停机。",
+      "roadmap": "P1-06、P2-02",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-44",
+      "title": "风险告警",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 30,
+      "historical_status": "已有实现",
+      "historical_implementation": "中心对事件做权限风险判定，中高等级触发会话告警，升级到高等级可重开。支持查看依据、确认和关闭。",
+      "historical_entrypoints": "「告警」或 `GET /api/v1/alerts`。[管理接口](../management-api.md) · [生成逻辑](../../internal/engine/engine.go)",
+      "historical_tests": "`TestPermissionRiskControls`、`TestRestoreAuthorityReplayAndPolicy`",
+      "original_gap_and_acceptance": "规则结果不能直接证明身份或威胁归因。按协议独立标注正常样本，复核高危误报率、升级及同会话重复计数。",
+      "roadmap": "P1-07、P2-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-45",
+      "title": "通用 HTTPS Webhook",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 31,
+      "historical_status": "已有实现",
+      "historical_implementation": "经独立审批向限定 HTTPS 目标发送签名摘要，支持幂等键、持久重试、死信重放审批和更正消息。",
+      "historical_entrypoints": "「诱饵」→「告警通知」选择 `webhook`。[通知策略](../notification-policy.zh-CN.md) · [投递代码](../../internal/notify/notify.go)",
+      "historical_tests": "`TestSignedPersistentRetryIdempotencyAndRetraction`、`TestApprovalDeadLetterReplayRevokeAndNoRedirect`",
+      "original_gap_and_acceptance": "成功响应不能证明下游处理完成。用获准的模拟端复核验签、响应丢失后的去重及撤回更正。",
+      "roadmap": "P1-07",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-46",
+      "title": "告警去重及节流",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 32,
+      "historical_status": "已有实现",
+      "historical_implementation": "按会话控制告警创建和升级。通知按连接器版本及事件类别分组，可设置合并窗口、静默时段及投递速率。",
+      "historical_entrypoints": "「告警通知」设置 `window_seconds`，检查投递记录。[筛选与合并](../notification-policy.zh-CN.md) · [策略代码](../../internal/store/notification_policy.go)",
+      "historical_tests": "`TestNotificationGroupUsesOptedInKindAndConnectorRevision`、`TestRateLimitedReceiverAcceptsOutOfOrderAndRetriesFrozenAggregation`",
+      "original_gap_and_acceptance": "合并可能包含多个主体，静默期间不补发。用跨窗口、跨版本和限流合成样本核对原始事件数、合并数及投递尝试数。",
+      "roadmap": "P1-07、P0-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-47",
+      "title": "自定义告警规则管理",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 33,
+      "historical_status": "部分实现",
+      "historical_implementation": "可预览和审批通知类别、最低严重度、Agent 风险分门槛及时间条件，作用于已生成的通知事件。",
+      "historical_entrypoints": "`notification-preview --sample` 查看示例，控制台预览策略。[使用说明](../notification-policy.zh-CN.md) · [预览代码](../../internal/notify/preview.go)",
+      "historical_tests": "`TestNotificationPreviewPolicy`、`TestNotificationPolicyApprovalAndPrivacy`",
+      "original_gap_and_acceptance": "不能自定义底层告警判定或跨事件规则。需分别验证检测规则版本、历史回放、误报差异和回滚，不用外送过滤结果代替。",
+      "roadmap": "P1-07、P2-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-48",
+      "title": "邮件通知",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 34,
+      "historical_status": "已有实现",
+      "historical_implementation": "独立中心可配置一个受信域的固定 SMTP 中继和单个值班邮箱，使用 465 端口隐式 TLS，支持审批、限流、重试和更正。",
+      "historical_entrypoints": "`TRAP_NOTIFICATION_MAIL_FILE` 加「告警通知」审批。[邮件说明](../notification-mail.zh-CN.md) · [中继交付](../../internal/notify/mail_delivery.go)",
+      "historical_tests": "`TestNotificationMailSMTPReceipts`、`TestNotificationMailRestartRateRetryAndCorrection`",
+      "original_gap_and_acceptance": "只确认中继接受，未处理异步退信。经授权的隔离邮箱需逐条核对入箱、退信、重复和更正。",
+      "roadmap": "P1-07",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-49",
+      "title": "Slack、Teams、企业微信等通知",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 35,
+      "historical_status": "部分实现",
+      "historical_implementation": "Slack 支持 Incoming Webhook 文本并核对成功正文。Teams 生成 Adaptive Card 1.2，交给签名网关。企业微信支持独立中心单个群机器人文本及回执。",
+      "historical_entrypoints": "「告警通知」选择对应模板。[Slack 与 Teams](../notification-policy.zh-CN.md) · [企业微信](../notification-wecom.zh-CN.md) · [路由代码](../../internal/notify/route.go)",
+      "historical_tests": "`TestNotificationSlackMinimalReceiptAndCorrection`、`TestNotificationLegacyAndPolicyEgress`、`TestWeComReceipts`",
+      "original_gap_and_acceptance": "Teams 网关接受不能证明租户内呈现。三个平台须分别在获批测试空间核对展示、限流、未知回执和更正，不能共用通过结论。",
+      "roadmap": "P1-07",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round4-notification-leases"
+      ]
+    },
+    {
+      "id": "CAP-50",
+      "title": "Splunk 专用连接器",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 36,
+      "historical_status": "已有实现",
+      "historical_implementation": "支持 Splunk Enterprise HEC 单事件写入、同通道确认查询和重启续查。结果未知时进入人工复核。",
+      "historical_entrypoints": "`siem pull --format splunk` 后使用 `siem deliver`、`delivery-status`。[回执规则](../siem-receivers.zh-CN.md) · [接收端代码](../../internal/siemexport/receiver.go)",
+      "historical_tests": "`TestSplunkAckPollingSurvivesRestart`、`TestStaleHECReceiptDoesNotSendOrPoll`",
+      "original_gap_and_acceptance": "要求接收端启用索引器确认。用隔离索引对照确认编号、可搜索事件和缺失项，单凭肯定回执不能确认解析正确。",
+      "roadmap": "P1-07、P0-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-51",
+      "title": "Elastic 专用连接器",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 37,
+      "historical_status": "已有实现",
+      "historical_implementation": "支持 Elasticsearch Bulk，固定索引 `sahara-events`，以稳定事件编号写入，分别核对逐项结果并处理临时拒绝。",
+      "historical_entrypoints": "`siem pull --format elastic` 后使用 `siem deliver`。[交付说明](../siem-receivers.zh-CN.md) · [交付代码](../../internal/siemexport/delivery.go)",
+      "historical_tests": "`TestElasticIndividualReceiptsAndRestart`、`TestUncertainReceiptIsNotAutomaticallyReplayed`",
+      "original_gap_and_acceptance": "未覆盖改写索引名的管道或滚动别名。应在授权隔离索引核对部分成功、错序、重试后的文档内容和总数。",
+      "roadmap": "P1-07、P0-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-52",
+      "title": "Wazuh 专用连接器",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 38,
+      "historical_status": "已有实现",
+      "historical_implementation": "从受控 ECS 分段发布 Wazuh 本地 JSONL 文件，使用目标独立的脱敏引用，支持轮换、容量拒绝和目录接替。",
+      "historical_entrypoints": "`siem wazuh` 发布，`siem wazuh-status` 核对进度。[采集配置](../siem-wazuh.zh-CN.md) · [文件连接器](../../internal/siemexport/wazuh.go)",
+      "historical_tests": "`TestWazuhRotationRecoveryAndDeidentification`、`TestWazuhOperatorHandover`",
+      "original_gap_and_acceptance": "本地追平不代表 Wazuh 已采集。须另配采集器并在隔离环境按事件引用核对重启、轮换后的遗漏和重复。",
+      "roadmap": "P1-07、P0-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-53",
+      "title": "SOAR 系统集成",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 39,
+      "historical_status": "部分实现",
+      "historical_implementation": "独立中心可经 `soar` 通道交接脱敏摘要和更正，校验接收端对该次请求的签收。",
+      "historical_entrypoints": "`TRAP_NOTIFICATION_HANDOFF_FILE` 加独立审批。[交接契约](../notification-handoff.zh-CN.md) · [签收代码](../../internal/notify/handoff.go)",
+      "historical_tests": "`TestNotificationHandoffVerifiesEveryReceipt`、`TestNotificationHandoffControl`",
+      "original_gap_and_acceptance": "无厂商编排流程或执行结果回传。下一步用授权模拟平台独立核对接收、人工批准、完成和失败四类状态。",
+      "roadmap": "P1-07",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-54",
+      "title": "工单系统集成",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 40,
+      "historical_status": "部分实现",
+      "historical_implementation": "独立 `ticket` 通道提供稳定交接键、摘要签收和更正引用，可与 SOAR 分开审批。",
+      "historical_entrypoints": "在「告警通知」选择工单通道。[接收方契约](../notification-handoff.zh-CN.md) · [配置代码](../../internal/notify/handoff_profile.go)",
+      "historical_tests": "`TestNotificationHandoffIdempotencyRestartAndCorrection`、`TestNotificationHandoffContractExamples`",
+      "original_gap_and_acceptance": "缺少厂商工单号、状态同步和关闭确认。用测试队列验证同一交接仅建一单，更正可追溯到原单。",
+      "roadmap": "P1-07",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-55",
+      "title": "经授权的处置审批与回执",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 41,
+      "historical_status": "部分实现",
+      "historical_implementation": "连接器和死信重放有独立审批，部分摘要有签收。管理员可对本站探针来源设置和撤销限时处置。",
+      "historical_entrypoints": "「待我审批」及「访问调查」。[处置边界](../source-investigation.md) · [审批路由](../../internal/control/operations.go) · [本地处置](../../internal/control/admin.go)",
+      "historical_tests": "`TestConnectorAndReplayRequireIndependentApproval`、`TestContainmentSynchronizesSiblingSensors`",
+      "original_gap_and_acceptance": "未形成逐条处置双人审批和节点执行回执。中心保存或通知签收不等于执行，应分别验收拒批、过期、未确认和撤销后的现场状态。",
+      "roadmap": "P1-07、P0-05",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-56",
+      "title": "多用户管理",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 47,
+      "historical_status": "已有实现",
+      "historical_implementation": "单站支持具名操作员、本机签发与轮换、停用、恢复、撤销及个人登录管理。授权修订变化后旧登录的后续请求失效。",
+      "historical_entrypoints": "`operator create`、`operator list`、控制台「人员权限」。[团队配置](../operator-access.zh-CN.md) · [账号库](../../internal/operator/registry.go)",
+      "historical_tests": "`TestOperatorCLI`、`TestOperatorAuthenticationAndRevocation`、`TestOperatorSessionManagement`",
+      "original_gap_and_acceptance": "账号管理仍依赖控制主机权限。用入职、交接、离岗和恢复旧备份场景核对账号修订及旧登录失效。",
+      "roadmap": "P0-05、P0-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-57",
+      "title": "RBAC 角色权限管理",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 48,
+      "historical_status": "已有实现",
+      "historical_implementation": "调查员、证据员、审批员、发布员和审计员五种固定业务角色；独立中心另有只授予组织身份的 `administrator`。服务端按账号修订、方法与路由检查权限，管理员与证据访问和审批分权。",
+      "historical_entrypoints": "创建账号时指定 `--role`，按角色登录。[权限表](../operator-access.zh-CN.md) · [组织管理员](../operator-sso.zh-CN.md) · [授权检查](../../internal/control/operator_auth.go)",
+      "historical_tests": "`TestOperatorRolesAndAudit`、`TestOperatorInvalidMutations`、`TestOrganizationAdministratorGrant`、`TestOrganizationLoginDutySeparation`",
+      "original_gap_and_acceptance": "每人一个角色，不支持自定义角色或按案隔离。按每个接口逐角色验证允许、拒绝和变更后的旧登录，并复核组织身份失效时的本机恢复流程。",
+      "roadmap": "P0-05",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round3-maintenance-domain",
+        "round3-hospitality-domain"
+      ]
+    },
+    {
+      "id": "CAP-58",
+      "title": "多因素认证 MFA",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 49,
+      "historical_status": "部分实现",
+      "historical_implementation": "独立中心的 OIDC 登录校验签名的 `amr` 或按提供方契约核验 `acr`。可预检并显式启用组织登录强制策略，在受管接口拒绝共享令牌、本地个人登录及本地会话。",
+      "historical_entrypoints": "`operator oidc-check`，核对 `TRAP_OPERATOR_OIDC_FILE` 与 `TRAP_REQUIRE_OPERATOR_OIDC`。[组织登录](../operator-sso.zh-CN.md) · [声明检查](../../internal/staffsso/client.go) · [人员策略](../../internal/control/operator_policy.go)",
+      "historical_tests": "`TestOIDCFederation`、`TestOIDCStrictSettings`、`TestOrganizationOperatorPreflightCLI`、`TestOrganizationLoginPolicy`、`TestOrganizationLoginProviderBoundary`",
+      "original_gap_and_acceptance": "可信多因素由身份平台及配置的签名声明共同决定。强制模式限独立 HTTPS 中心，其他部署形态和机器身份各有边界。需按目标身份平台验收错误等级、撤权、失联、配置轮换及来源不明时的拒绝。",
+      "roadmap": "P0-05",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-59",
+      "title": "SSO 单点登录",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 50,
+      "historical_status": "已有实现",
+      "historical_implementation": "独立 HTTPS 控制中心支持一个 OIDC 身份提供方，预先绑定本站操作员，按本地角色授权。可在停机时核查当前配置与授权修订下的实登审计，并选择强制组织登录。",
+      "historical_entrypoints": "`operator enroll`、`operator oidc-check`。[使用说明](../operator-sso.zh-CN.md) · [回调代码](../../internal/control/operator_oidc.go)",
+      "historical_tests": "`TestOIDCEnrollmentLifecycle`、`TestOIDCFederation`、`TestOrganizationLoginBrowser`、`TestOrganizationOperatorPreflightCLI`",
+      "original_gap_and_acceptance": "受管站点和现有访问网关不支持该流程。真实组织需在隔离身份环境验证签名密钥及 CA 轮换、回调失败、离岗本地撤权与双方会话退出。",
+      "roadmap": "P0-05",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-60",
+      "title": "LDAP/AD 集成",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 51,
+      "historical_status": "部分实现",
+      "historical_implementation": "停机的独立中心可对获准导出的 AD/LDAP v1 最小清单做只读复核。按指定来源摘要、采集时间、OIDC 发行方及客户端核对本地有效授权，报告停用、到期、重复、未知、漏行和不匹配。",
+      "historical_entrypoints": "`directory-review`。[操作说明](../directory-review.zh-CN.md) · [清单格式](../directory-review.schema.json) · [复核代码](../../internal/directoryreview/review.go)",
+      "historical_tests": "`TestDirectoryReviewCoverage`、`TestDirectoryReviewFreshnessAndAuthority`、`TestDirectoryReviewCLI`、`TestDirectoryReviewOfflineAndBoundaries`、`TestDirectoryReviewExecutable`",
+      "original_gap_and_acceptance": "未实现直连目录、LDAP 认证、目录组映射或自动同步及撤权。由目录负责人独立确认导出范围、主体映射、签收和时效，按审批流程另行处理差异并核对登录状态。",
+      "roadmap": "P0-05",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-61",
+      "title": "多租户隔离",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 52,
+      "historical_status": "尚未实现",
+      "historical_implementation": "一个控制库对应一个客户站点。不同客户需分开部署、保管密钥和存储。多中心巡检只汇总健康读数。",
+      "historical_entrypoints": "[站点边界](../operator-access.zh-CN.md) · [巡检说明](../sites-status.zh-CN.md) · [授权代码](../../internal/control/operator_auth.go)",
+      "historical_tests": "—",
+      "original_gap_and_acceptance": "无共享中心内的租户级访问边界。需用两组隔离合成数据逐项验证案件、检索、通知、导出及备份恢复的归属。",
+      "roadmap": "P0-05、P2-06",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-62",
+      "title": "用户级操作审计",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 53,
+      "historical_status": "部分实现",
+      "historical_implementation": "具名登录、关键读取、审批及业务变更记录操作身份。账号授权修订保存在独立认证历史中。",
+      "historical_entrypoints": "控制台审计页、`verify-audit` 和 `operator history`。[审计范围](../operator-access.zh-CN.md) · [查询代码](../../internal/store/audit_page.go)",
+      "historical_tests": "`TestOperatorRolesAndAudit`、`TestOperatorLogoutAuditSurvivesClosedTab`、`TestAuditPageFilterAndStableCursor`",
+      "original_gap_and_acceptance": "共享管理员、本机账号管理和普通列表刷新并非全部可追溯到个人。以双人交接记录复核身份、时间与独立保管的审计头。",
+      "roadmap": "P0-05、P2-02",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-ai-linked-budget-audit",
+        "round3-managed-ai-choices"
+      ]
+    },
+    {
+      "id": "CAP-63",
+      "title": "API 服务账号管理",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 54,
+      "historical_status": "已有实现",
+      "historical_implementation": "监控和 SIEM 使用独立限权账号，可签发、列出、按新编号轮换和撤销。各请求重新核验状态。",
+      "historical_entrypoints": "`service-account issue`、`list`、`revoke`。[角色范围](../service-accounts.zh-CN.md) · [接口授权](../../internal/control/integration_access.go)",
+      "historical_tests": "`TestServiceAccountLifecycle`、`TestLifetimesAndRecordIntegrity`、`TestSitesStatusActualMonitor`",
+      "original_gap_and_acceptance": "仅覆盖监控和事件导出，已开始的请求可能完成。联调时分别验证跨角色拒绝、轮换连续性和撤销后的下一次请求。",
+      "roadmap": "P0-05、P1-07",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-64",
+      "title": "证据访问审批",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 55,
+      "historical_status": "已有实现",
+      "historical_implementation": "证据员按类别、对象和登录申请，独立审批员批准、驳回或撤销。批准有效期最多 10 分钟，读取时复核并审计。",
+      "historical_entrypoints": "团队启用 `TRAP_REQUIRE_EVIDENCE_APPROVAL=true`，使用「取证申请」和「待我审批」。[操作说明](../operator-access.zh-CN.md) · [审批代码](../../internal/control/evidence_approval.go)",
+      "historical_tests": "`TestStrictEvidencePolicyRequiresNamedUsers`、`TestEvidenceAccessRequiresSeparateSessionBoundApproval`、`TestEvidenceExpiryAndConcurrentRevocation`",
+      "original_gap_and_acceptance": "严格模式需显式启用，已交付副本不能收回。逐类验证越对象拒绝、退出失效、审批撤销和审计失败不返回内容。",
+      "roadmap": "P0-05、P2-02",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-65",
+      "title": "数据保留策略管理",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 56,
+      "historical_status": "部分实现",
+      "historical_implementation": "中心可配置保留天数和归档先行，保护有效取证申请及待处理通知。支持跨库只读盘点和停机归档核验。",
+      "historical_entrypoints": "`storage report`、`storage check`、`storage retain`。[留存说明](../storage-operations.zh-CN.md) · [中心保护](../../internal/store/retention.go)",
+      "historical_tests": "`TestRetentionHolds`、`TestStorageRetainVerifiedArchive`、`TestStorageRetainFailureClosesGate`",
+      "original_gap_and_acceptance": "独立 AI、Agent、试验、账号及队列仍各自管理。按库核对到期量、留置、恢复和失败不清理，不能用中心成功代替全站通过。",
+      "roadmap": "P0-03、P0-04",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round3-enterprise-online-retention"
+      ]
+    },
+    {
+      "id": "CAP-66",
+      "title": "安全策略集中编排",
+      "source": "docs/production-readiness-research/coverage-operations.zh-CN.md",
+      "source_line": 57,
+      "historical_status": "部分实现",
+      "historical_implementation": "控制中心支持全局策略及节点覆盖、版本冲突检查、有效期和恢复继承。场景发布及分配有独立状态。",
+      "historical_entrypoints": "`/api/v1/policy`、`/api/v1/nodes/{node_id}/policy`。[管理接口](../management-api.md) · [策略代码](../../internal/control/admin.go)",
+      "historical_tests": "`TestNodePolicyCanBeIsolatedAndReset`、`TestNodeListReportsEffectivePolicyAndRetainsExpiredOverride`、`TestPolicyCacheExpiryAndPolicyTTLFailClosed`",
+      "original_gap_and_acceptance": "无跨中心统一编排和整批生效保证。用离线节点、冲突版本和过期覆盖核对期望状态、实际执行与回退结果。",
+      "roadmap": "P0-05、P1-06",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round4-local-resource-coordinator"
+      ]
+    },
+    {
+      "id": "CAP-67",
+      "title": "HTTP/HTTPS 蜜罐",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 11,
+      "historical_status": "部分实现",
+      "historical_implementation": "支持合成门户、公开资源缓存校验和单段范围请求。可选原生 HTTPS，同端口上的 MCP、网页和健康检查同步切换，证书预检失败拒绝启动。",
+      "historical_entrypoints": "`serve sensor` 配置专用证书，或 `setup --sensor-https` 新建回环站点。[使用说明](../http-compatibility.zh-CN.md) · [启动入口](../../internal/app/run.go) · [证书预检](../../internal/app/sensor_tls.go)",
+      "historical_tests": "`TestSensorTLSLoopback`、`TestSensorTLSRejectsBeforeBinding`、`TestHTTPPublicAssetsETagAndSingleRanges`、`TestScenarioReviewBrowser`",
+      "original_gap_and_acceptance": "暂无证书热更新、压缩协商和多段响应。补目标客户端的证书到期与更新演练，核对缓存命中、拒绝和中心接纳，扩充独立业务场景。",
+      "roadmap": "P1-01、P0-02",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-purchase-http",
+        "round3-maintenance-domain",
+        "round3-hospitality-domain",
+        "round3-live-resource-catalog-oracles"
+      ]
+    },
+    {
+      "id": "CAP-68",
+      "title": "SSH 蜜罐",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 12,
+      "historical_status": "部分实现",
+      "historical_implementation": "exec、交互 PTY、虚拟文件树、有限文本管道和合成工单可用。虚拟 PTY 有界处理基本回显、行编辑、换行、中断及窗口调整，并可核对命令退出状态与加密事件。",
+      "historical_entrypoints": "`serve terminal`。[命令范围](../ssh-compatibility.zh-CN.md) · [会话处理](../../internal/terminal/session.go) · [虚拟输入](../../internal/terminal/pty.go)",
+      "historical_tests": "`TestSSHParamikoLoopback`、`TestPTYCanonicalInputAndEcho`、`TestSSHPTYRealClientInput`、`TestSSHPTYResizeDuringShell`、`TestSSHPTYInputLimitClosesOnlyItsChannel`、`TestSSHPTYCancellationWhileWaitingForInput`",
+      "original_gap_and_acceptance": "命令和文件语义、终端模式仅覆盖声明的子集，临时内容随连接结束。需以同一候选在不同真实客户端核对输入编辑、窗口、取消、证据一致性及多通道隔离。宿主命令不纳入该接口。",
+      "roadmap": "P1-02、P2-02",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-69",
+      "title": "MCP 蜜罐",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 13,
+      "historical_status": "已有实现",
+      "historical_implementation": "2025-11-25 的 `/mcp` 支持会话、资源与模板、提示、合成工具、SSE 订阅及 DELETE。2026-07-28 的 `/mcp/readonly` 提供无状态发现、读取和订阅。",
+      "historical_entrypoints": "新站点 `setup --enable-mcp`，默认关闭。[会话版](../mcp-compatibility.zh-CN.md) · [只读版](../mcp-readonly.zh-CN.md) · [代码](../../internal/sensor/mcp_2026.go)",
+      "historical_tests": "`TestMCPResourceFeedSDK`、`TestMCPReadOnlySDK`、`TestMCPTerminationAndBoundaries`",
+      "original_gap_and_acceptance": "新版无工具、交接回执或续传游标。按版本分别测慢读、断线、取消和策略到期，核对名额释放与事件接纳，补现场长时负载记录。",
+      "roadmap": "P1-03、P0-02",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-70",
+      "title": "Redis 蜜罐",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 14,
+      "historical_status": "部分实现",
+      "historical_implementation": "数据库 0 有六个固定合成键，覆盖字符串、哈希、列表、集合和有序集合。支持 RESP 2/3、批量读取、流水线和有界分页。",
+      "historical_entrypoints": "独立传感器设置 `TRAP_REDIS_PORT`。[使用说明](../low-interaction-compatibility.zh-CN.md) · [代码](../../internal/lureproto/redis_catalog.go)",
+      "historical_tests": "`TestRedisCatalogValues`、`TestRedisCatalogPagesAndBounds`、`TestRedisCatalogConnection`、`TestLowInteractionClients`",
+      "original_gap_and_acceptance": "仅固定业务快照，未联动场景修订，无通用数据库与写入。后续按同一修订核对跨端队列、缺失值及容量拒绝，补不同客户端版本实测。",
+      "roadmap": "P1-05、P2-01",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-71",
+      "title": "MySQL 蜜罐",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 15,
+      "historical_status": "部分实现",
+      "historical_implementation": "协议 4.1 无密码合成访客在固定 `demo` 库中可选库、查看工单与工位两张只读表、列定义、行数和有界分页。文本结果集区分 SQL NULL 与空字符串，连接预算及选库状态独立。",
+      "historical_entrypoints": "独立传感器设置 `TRAP_MYSQL_PORT`。[目录契约](../mysql-compatibility.zh-CN.md) · [合成数据](../../internal/lureproto/mysql_catalog.go) · [握手与命令](../../internal/lureproto/mysql.go)",
+      "historical_tests": "`TestMySQLGuestReadOnly`、`TestMySQLCatalogGreeting`、`TestMySQLCatalogResults`、`TestMySQLCatalogBounds`、`TestMySQLCatalogConnection`、`TestLowInteractionClients`",
+      "original_gap_and_acceptance": "与 Redis 固定样例数据对照，但不跟随场景修订。无通用 SQL 引擎、写入、TLS、连接属性、预处理和任意查询。需逐驱动版本核对合法握手、结果集、拒绝后的连接及中心观测汇总。",
+      "roadmap": "P1-05、P2-01",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-72",
+      "title": "FTP 蜜罐",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 16,
+      "historical_status": "部分实现",
+      "historical_implementation": "匿名控制通道支持目录切换与路径查询。每个连接独立，仅有根目录和 `/public`。",
+      "historical_entrypoints": "独立传感器设置 `TRAP_FTP_PORT`。[使用说明](../low-interaction-compatibility.zh-CN.md) · [代码](../../internal/lureproto/ftp.go)",
+      "historical_tests": "`TestFTPAnonymousVirtualDirectory`、`TestNoPasswordPromptsOrMessageBody`",
+      "original_gap_and_acceptance": "无数据通道、文件列表或传输。先核对不同客户端的目录与拒绝提示，断开后须重置路径，不访问宿主文件。",
+      "roadmap": "P1-05",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-73",
+      "title": "SMTP 蜜罐",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 17,
+      "historical_status": "部分实现",
+      "historical_implementation": "支持问候、能力查询、重置、退出及独立传感器的可选 STARTTLS。升级复用启动时验证的服务器证书，重置问候并共享连接时间和命令预算。升级开启时认证拒绝只产生本机汇总。",
+      "historical_entrypoints": "独立传感器设置 `TRAP_SMTP_PORT`、`TRAP_SMTP_STARTTLS_ENABLED` 及配套证书。[使用说明](../smtp-starttls.zh-CN.md) · [控制对话](../../internal/lureproto/smtp.go) · [TLS](../../internal/lureproto/smtp_tls.go)",
+      "historical_tests": "`TestSMTPControlClient`、`TestSMTPStartTLSClient`、`TestSMTPStartTLSBufferedBoundary`、`TestSMTPStartTLSLimits`、`TestSMTPStartTLSPauseAndStop`、`TestSMTPStartTLSSensorLoopback`",
+      "original_gap_and_acceptance": "限控制对话，拒绝认证、信封和正文，无邮箱或转发。TLS 分项只在本地汇总，中心心跳仍为原协议计数。按获准平台验收证书重启更新、重新问候、握手失败、关停和持续负载。",
+      "roadmap": "P1-05、P0-02",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-74",
+      "title": "Telnet、SMB、RDP 等服务",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 18,
+      "historical_status": "部分实现",
+      "historical_implementation": "Telnet 可做有界协商，浏览 v1 静态目录或 v2 多阶段合成状态，不接收登录。未见独立 SMB 或 RDP 服务。",
+      "historical_entrypoints": "`TRAP_TELNET_PORT` 默认关闭。[使用说明](../status-template.zh-CN.md) · [代码](../../internal/lureproto/status.go)",
+      "historical_tests": "`TestTelnetRealClients`、`TestTelnetStatusLimitsAndPolicy`、`TestStatusV2RealClients`",
+      "original_gap_and_acceptance": "现有测试只覆盖 Telnet 和状态查询。SMB、RDP 须分别定义授权的只读任务、资源限制及关停验收，不能沿用 Telnet 结果。",
+      "roadmap": "P1-05",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-75",
+      "title": "OpenAI 兼容蜜罐",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 19,
+      "historical_status": "部分实现",
+      "historical_implementation": "两个适配器均支持模型列表与详情、Chat、Responses 的 JSON 和 SSE、32 维占位嵌入。公开端使用节点队列，独立端写加密日志。",
+      "historical_entrypoints": "`serve publicai` 或 `serve aidecoy`。[使用说明](../ai-api-compatibility.zh-CN.md) · [公开端](../../internal/publicai/handler.go) · [独立端](../../internal/aidecoy/text.go)",
+      "historical_tests": "`TestOfficialSDKCompatibility`、`TestAIDecoyOfficialTextSDK`、`TestBudgetAfterProcessExit`",
+      "original_gap_and_acceptance": "固定合成文本，不提供真实推理、历史查询或多模态。逐版验收两端取消、配额与存储故障，分别核对接纳记录和流式终止。",
+      "roadmap": "P1-04、P0-03",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-76",
+      "title": "Ollama 等其他 AI 服务蜜罐",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 20,
+      "historical_status": "部分实现",
+      "historical_implementation": "公开适配器可选提供本机 Ollama 版本、模型目录、详情、运行列表、生成、对话及占位嵌入。支持 NDJSON。",
+      "historical_entrypoints": "`serve publicai` 显式设置 `TRAP_PUBLICAI_OLLAMA=true`。[使用说明](../ollama-compatibility.zh-CN.md) · [代码](../../internal/publicai/ollama.go)",
+      "historical_tests": "`TestOllamaOfficialClients`、`TestOllamaRequiresOptInAndLoopback`、`TestOllamaSharesQuotaAndFailsBeforeStreaming`",
+      "original_gap_and_acceptance": "仅回环，共用公开端配额，无模型管理或下载。其他服务需另立客户端契约，核对关闭、取消和拒收时不产生成功响应。",
+      "roadmap": "P1-04",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-77",
+      "title": "高交互蜜罐",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 21,
+      "historical_status": "仅限试验",
+      "historical_implementation": "独立 Firecracker 实验与无网络资源池分开。资源池支持租约、预算和清理核查，主服务未向虚拟机移交普通会话。",
+      "historical_entrypoints": "专用 Linux amd64 KVM 环境的 `sahara-hivm pool check`。[实验边界](../high-interaction.md) · [资源池](../hivm-pool.zh-CN.md) · [代码](../../internal/hivm/pool.go)",
+      "historical_tests": "`TestPoolBudgetIsAggregate`、`TestPoolQuarantineRecoversOnlyAfterVerifiedDestructionAndEnable`、`TestCaseReplayUsesReadOnlyDriveWithoutNetwork`",
+      "original_gap_and_acceptance": "路线图将专机验收另列在 P4。需留存目标宿主的隔离、超额拒绝、重启后租约回收和销毁证据，单元测试无法证明真实隔离。",
+      "roadmap": "P0-02、P2-03",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-catalog-baseline",
+        "round2-purchase-http",
+        "round2-isolated-pool-accounting",
+        "round3-maintenance-domain",
+        "round3-hospitality-domain",
+        "round3-live-resource-catalog-oracles"
+      ]
+    },
+    {
+      "id": "CAP-78",
+      "title": "蜜罐插件扩展体系",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 22,
+      "historical_status": "部分实现",
+      "historical_implementation": "第三方可离线编辑 v2 声明式状态模板，最多 12 个组件、8 个阶段。v1 保留静态目录。",
+      "historical_entrypoints": "本机打开[编辑器](../status-template-v2/editor.html)，再用 `status-template --file` 预检。[使用说明](../status-template-v2/README.zh-CN.md) · [代码](../../internal/lureproto/status_v2.go)",
+      "historical_tests": "`TestStatusTemplateEditorBrowser`、`TestStatusV2TemplateContract`、`TestStatusTemplateV2SensorAndHealth`",
+      "original_gap_and_acceptance": "仅状态与 Telnet 共用的固定查询，缺通用第三方协议接口。先定义声明式版本、兼容与撤回规则，验证无效模板拒绝和旧版回退。",
+      "roadmap": "P1-05、P1-06",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-79",
+      "title": "合成企业环境",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 28,
+      "historical_status": "部分实现",
+      "historical_implementation": "构建制品、数据目录和设备检修三类合成流程可绑定资产依赖、独立角色及权限，检修单可跨 HTTP 或私有 HTTPS、SSH、MCP 复核。",
+      "historical_entrypoints": "`scenario synthesize` 与 `world preview`。[三客户端验收](../device-handoff-acceptance.zh-CN.md) · [合成逻辑](../../internal/scenario/enterprise.go) · [清单](../../internal/world/inventory.go)",
+      "historical_tests": "`TestWorldCommandsReviewImportAndVerifyBundle`、`TestDeviceHandoffLoopbackClients`、`TestDeviceHandoffPythonClients`、`TestDeviceHandoffTLSLoopbackClients`、`TestDeviceHandoffTLSPythonClients`",
+      "original_gap_and_acceptance": "业务领域和依赖类型有限。冻结新场景种子，按同一修订和访问主体对照三端事实与中心事件。分别记录普通与 TLS 连接的客户端版本、合法旧快照、不一致和未采到。",
+      "roadmap": "P2-01、P2-02",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-catalog-baseline",
+        "round2-purchase-ledger",
+        "round2-purchase-http",
+        "round2-frozen-source-integration",
+        "round3-shared-domain-ledger",
+        "round3-maintenance-domain",
+        "round3-hospitality-domain",
+        "round3-domain-backup-restore",
+        "round3-live-resource-catalog-oracles",
+        "round3-frozen-source-integration",
+        "round4-training-domain",
+        "round4-print-production",
+        "round4-local-resource-coordinator",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "CAP-80",
+      "title": "业务状态演进",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 29,
+      "historical_status": "已有实现",
+      "historical_implementation": "工作日历按本地时区推演修订，SSH 保留时间快照。检修单在当地 09:04 暂停复核，12:07 截止，旧快照不延长权限。",
+      "historical_entrypoints": "场景部署的业务日历。[操作说明](../scenario-management.zh-CN.md) · [检修单](../../internal/job/device_handoff.go) · [日历](../../internal/job/enterprise_rolling.go)",
+      "historical_tests": "`TestScenarioCalendarDeviceDST`、`TestDeviceHandoffWindowsAndSnapshots`、`TestRollingCalendarKeepsItsPrefixAndPlacement`",
+      "original_gap_and_acceptance": "演进限预设的合成规则，读取不产生真实业务写入。补多节点时钟差、跨日重启与撤回并发验收，超期引用须保持失效。",
+      "roadmap": "P2-01",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-purchase-ledger",
+        "round2-purchase-http",
+        "round2-frozen-source-integration",
+        "round3-shared-domain-ledger",
+        "round3-maintenance-domain",
+        "round3-hospitality-domain",
+        "round3-live-resource-catalog-oracles",
+        "round3-frozen-source-integration",
+        "round4-training-domain",
+        "round4-print-production",
+        "round4-local-resource-coordinator",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "CAP-81",
+      "title": "可视化场景编辑器",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 30,
+      "historical_status": "部分实现",
+      "historical_implementation": "管理台可预览模板并下载规格。独立无网络的本地编辑器可编辑三套合成企业日历、资源、角色、依赖、授权和工作流绑定，查看草稿变化与时区预览，导入并下载严格子集的 JSON。",
+      "historical_entrypoints": "[离线编辑器](../scenarios/editor.html)、[编辑及交回编译器手册](../scenarios/README.zh-CN.md)；控制台“场景部署”。[审批与版本](../scenario-management.zh-CN.md) · [界面](../../internal/control/web/scenario-management.js)",
+      "historical_tests": "`TestScenarioEditorContract`、`TestScenarioEditorBrowser`、`TestScenarioManagementBrowser`、`TestScenarioWorkflowCatalogAndPreview`",
+      "original_gap_and_acceptance": "编辑器只管理内存草稿和操作者下载的文件。最终规格、历史与权限复核、生成部署包及验真走本机命令和管理台审批。需独立新用户验收导入、拒绝、导出和编译复算。",
+      "roadmap": "P1-06、P2-01",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-82",
+      "title": "场景模板库",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 31,
+      "historical_status": "部分实现",
+      "historical_implementation": "可选择三种企业模板并用种子、站点代号及修订号生成规格。仓库保留静态规格、日历和清单样例。",
+      "historical_entrypoints": "`scenario preview --spec`。[设备交接样例](../scenarios/enterprise-device-handoff.json) · [使用说明](../scenario-management.zh-CN.md) · [代码](../../internal/scenario/enterprise.go)",
+      "historical_tests": "`TestPublishedTemplatesCompileForEveryWorkflowRole`、`TestDeviceHandoffScenarioCLI`、`TestScenarioVerifyHistoricalBundleAndMismatch`",
+      "original_gap_and_acceptance": "内置选项与已发布版本清单分开，缺自定义模板入库、检索和下架流程。验收新模板审批、重复导入及历史包可复验。",
+      "roadmap": "P2-01、P1-06",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-83",
+      "title": "批量节点部署",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 32,
+      "historical_status": "部分实现",
+      "historical_implementation": "独立 TLS 中心每批最多 20 个节点，可准备逐设备加密包、按摘要启用整批并查状态。设备端可安装、检查和启动两个采集角色。",
+      "historical_entrypoints": "`fleet prepare`、`fleet activate`、`fleet status`。[管理端](../fleet-cli.zh-CN.md) · [设备端](../fleet-device.zh-CN.md) · [代码](../../internal/app/fleet_admin.go)",
+      "historical_tests": "`TestFleetAdminTwentyNodeBatch`、`TestFleetAdminLocalTLS`、`TestFleetNodeLoopbackActivation`",
+      "original_gap_and_acceptance": "登记完成不代表设备安装或心跳成功，仍需逐机交付。按整批分母分别统计登记、安装、角色就绪和恢复后首条接纳，补多设备中断演练。",
+      "roadmap": "P1-06、P0-06",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-84",
+      "title": "场景版本管理",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 33,
+      "historical_status": "已有实现",
+      "historical_implementation": "支持不可覆盖的版本登记、对比、单节点分配、回滚预览、撤销与清理自报。可区分报告匹配、缺失和不完整，提交前复核变更。",
+      "historical_entrypoints": "控制台“版本对比与节点核对”。[操作说明](../scenario-management.zh-CN.md) · [影响核对](../../internal/store/scenario_impact.go) · [分配](../../internal/control/scenario_deployments.go)",
+      "historical_tests": "`TestScenarioImpactReviewedRollback`、`TestScenarioImpactClockAndStaleSnapshot`、`TestScenarioDeploymentRevokeAndCleanupLifecycle`",
+      "original_gap_and_acceptance": "中心不能独立核实设备文件，旧报告缺登记代次。需以同代次、修订和实际任务事件核对回滚结果，分列期望、自报与实测。",
+      "roadmap": "P1-06、P2-02",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "CAP-85",
+      "title": "蜜标生命周期管理",
+      "source": "docs/production-readiness-research/coverage-protocols.zh-CN.md",
+      "source_line": 34,
+      "historical_status": "部分实现",
+      "historical_implementation": "受管 HTTP 与 Agent 诱饵支持创建、按版本轮换、撤销及命中核查。HTTP 发现路径可单独控制发布版本。",
+      "historical_entrypoints": "管理端 `/api/v1/decoys`。[接口说明](../management-api.md) · [生命周期](../../internal/store/decoys.go) · [发布](../../internal/store/decoy_publications.go)",
+      "historical_tests": "`TestManagedDecoyLifecycleAcrossTransports`、`TestDecoyPublicationHasIndependentCASAndLifecycle`、`TestDecoyOutcomesKeepAttemptsAndFirstResponse`",
+      "original_gap_and_acceptance": "场景分配撤销不会联动撤销蜜标，各服务未统一管理。按节点和代次复核旧引用失效、重试去重及留存，区分尝试、已生成响应和未知结果。",
+      "roadmap": "P1-06、P2-02",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E01",
+      "title": "冻结工程基线与候选来源",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e01-冻结工程基线与候选来源",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [],
+      "owner": "发布工程",
+      "deliverable": "版本清单与功能开关清单",
+      "original_acceptance": "两次独立构建缺件均为 0，逐平台摘要可核，差异逐项解释。故意缺件或制品摘要不符均阻止候选签发。不得把本地开发快照当正式签发。",
+      "historical_status": "lab_verified",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-acceptance-verifier",
+        "local-source-package-completeness",
+        "local-captured-source-integration",
+        "round2-frozen-source-integration",
+        "round3-frozen-source-integration",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "E02",
+      "title": "修复全目录回归和界面依赖",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e02-修复全目录回归和界面依赖",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E01",
+        "E03"
+      ],
+      "owner": "质量工程",
+      "deliverable": "公共任务注册模块和两种目录状态的 CI 用例",
+      "original_acceptance": "干净副本与新生成产物后的副本均完成全目录检查。Node 22、24 各通过原 5/5 和新增加载顺序用例。与 E03 合并后候选 CI 连过 3 次，必跑项失败 0，跳过逐项注明。命令索引、帮助表和目录清单与源码一致，文档检查通过。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-captured-source-integration",
+        "round2-frozen-source-integration",
+        "round3-frozen-source-integration",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "E03",
+      "title": "消除遥测刷新导致的写入波动",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e03-消除遥测刷新导致的写入波动",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E01"
+      ],
+      "owner": "存储研发",
+      "deliverable": "仅测试可控的时钟与写事务分类",
+      "original_acceptance": "当前实现下 120 条串行观察始终产生 120 项、120 批。未刷新与新库首次刷新分别能解释 120 和 122 次启动。普通及覆盖率模式各 30 轮无随机失败，额外一笔无法解释的写入能使测试失败。",
+      "historical_status": "lab_verified",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-ingress-slo",
+        "round2-ingress-admission",
+        "round3-enterprise-writer-gate",
+        "round3-enterprise-online-retention"
+      ]
+    },
+    {
+      "id": "E04",
+      "title": "建立企业交付与验收范围表",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e04-建立企业交付与验收范围表",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E01"
+      ],
+      "owner": "产品与站点负责人",
+      "deliverable": "按站点登记的交付规格与预算模板",
+      "original_acceptance": "一体机、分站、区域集群三种样例均可表示。缺授权、容量未知和数据目的地未批准时能给出具体阻塞项。站点模板区分准入必需、可选启用和效果宣传。",
+      "historical_status": "lab_verified",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-acceptance-verifier"
+      ]
+    },
+    {
+      "id": "E05",
+      "title": "拆开控制层与事务持久化职责",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e05-拆开控制层与事务持久化职责",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E01"
+      ],
+      "owner": "架构研发",
+      "deliverable": "领域存储接口、事务契约测试与迁移入口",
+      "original_acceptance": "首批迁移的发布及规则持久化路径中直接 SQL 和临时建表均为 0。空库、版本 23 快照、失败回滚测试通过。相同输入的 API、审计及提交结果无未批准差异。",
+      "historical_status": "lab_verified",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-ingress-admission",
+        "round3-enterprise-writer-gate",
+        "round3-enterprise-online-retention"
+      ]
+    },
+    {
+      "id": "E06",
+      "title": "企业、区域、站点与实例目录",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e06-企业区域站点与实例目录",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E04",
+        "E05"
+      ],
+      "owner": "平台研发",
+      "deliverable": "internal/enterprise 目录模型和范围解析器",
+      "original_acceptance": "两家企业各使用相同节点短名，列表、详情、导出、缓存和后台任务互不混用。旧站导入两次无重复，改名不丢历史，未知父级、循环引用、撤销代次均被拒。",
+      "historical_status": "in_progress",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E07",
+      "title": "区域授权、审批和证据留存",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e07-区域授权审批和证据留存",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E06"
+      ],
+      "owner": "平台与数据治理",
+      "deliverable": "作用域判定、数据分类及保留策略",
+      "original_acceptance": "角色与范围矩阵中允许及拒绝用例全部符合预期。总部默认不能读取区内原件，授权撤销后新请求和待执行任务停止。保全中的资料不被普通清理删除，到期清理可复算。",
+      "historical_status": "in_progress",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E08",
+      "title": "安全区、业务依赖和行为三张图",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e08-安全区业务依赖和行为三张图",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E06",
+        "E07"
+      ],
+      "owner": "平台与前端",
+      "deliverable": "区域约束、图关系及三种独立视图",
+      "original_acceptance": "一个位于 DMZ 的对外服务只计一次。无证据的依赖不会显示为已访问，节点拖动不改变网络权限，未经批准的跨区部署为 0。四层及自定义非树形业务依赖样例均能解释。",
+      "historical_status": "in_progress",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E09",
+      "title": "统一事件信封及活动来源",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e09-统一事件信封及活动来源",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E06",
+        "E07"
+      ],
+      "owner": "采集研发",
+      "deliverable": "事件信封 v2 及旧事件转换器",
+      "original_acceptance": "旧版回放与新版接入均通过。重传不重复入账，同号异内容隔离。巡检、生成及演练对真实访客和真实告警统计贡献为 0。相同事件号出现在不同站点时互不覆盖。",
+      "historical_status": "in_progress",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E10",
+      "title": "客户画像导入与现场自检",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e10-客户画像导入与现场自检",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E06",
+        "E07"
+      ],
+      "owner": "交付工程",
+      "deliverable": "本地站点向导、资产概要白名单和容量预检",
+      "original_acceptance": "完整、空白、过期、重复、超容量、含禁止字段六类输入结果符合预期。缺少区内承载位置时不假报覆盖。无清单时仅生成隔离演示计划。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-asset-coverage-unknown"
+      ]
+    },
+    {
+      "id": "E11",
+      "title": "按约束生成差异部署计划",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e11-按约束生成差异部署计划",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E08",
+        "E10"
+      ],
+      "owner": "编排研发",
+      "deliverable": "服务端计划编译器及变更预览",
+      "original_acceptance": "同一输入与初始状态重复编译 3 次得到相同计划摘要。违反区约束的同机建议被拒。无可用节点时给出缺口，不跨区兜底。改一个区，其他区的服务集合完全相同。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-asset-coverage-unknown"
+      ]
+    },
+    {
+      "id": "E12",
+      "title": "局部发布、灰度、回滚与防并发覆盖",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e12-局部发布灰度回滚与防并发覆盖",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E05",
+        "E09",
+        "E11"
+      ],
+      "owner": "编排研发",
+      "deliverable": "范围变更命令、修订比较与节点回执",
+      "original_acceptance": "同一基准两项冲突变更同时提交时至多一项成功。过期回执、代次不符、审批内容变化、试用失败均不推广。断点重启不重复发布，回滚后未选节点差异 0。",
+      "historical_status": "in_progress",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E13",
+      "title": "一体机交付、区内执行与撤场",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e13-一体机交付区内执行与撤场",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E10",
+        "E12"
+      ],
+      "owner": "交付工程",
+      "deliverable": "受管区内执行器和安装生命周期",
+      "original_acceptance": "前置位置和资料就绪后，建议 30 分钟内首站业务自检通过。重复应用 3 次无重复实例，断电续做保持幂等。设备仅回环自检通过时不标记外部可达。撤场后遗留实例和有效管理授权均为 0。",
+      "historical_status": "in_progress",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E14",
+      "title": "总部基线与地区分批推广",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e14-总部基线与地区分批推广",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E07",
+        "E12"
+      ],
+      "owner": "平台研发",
+      "deliverable": "internal/federation 策略版本、区域同步和发布批次",
+      "original_acceptance": "单站更新时其他站点变更 0，地区拒绝可以独立暂停，夏令时和跨日维护窗口不重复执行。重复、乱序、过期或发往其他区域的计划副作用为 0。",
+      "historical_status": "in_progress",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E15",
+      "title": "断联自治、授权到期与重连",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e15-断联自治授权到期与重连",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E09",
+        "E13",
+        "E14"
+      ],
+      "owner": "平台与运维",
+      "deliverable": "本地授权期限、同步游标与恢复状态机",
+      "original_acceptance": "演练总部断联 24 小时且本地授权覆盖窗口，本区已批准功能可继续。另测授权先到期、磁盘不足和时钟不可用。过期动作执行 0，旧版覆盖 0，已确认丢失 0，受影响站点状态及时标为过期。",
+      "historical_status": "in_progress",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E16",
+      "title": "地区驻留策略和签名汇总",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e16-地区驻留策略和签名汇总",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E07",
+        "E09",
+        "E14"
+      ],
+      "owner": "数据平台",
+      "deliverable": "分级字段清单、汇总窗口和合法更正记录",
+      "original_acceptance": "站点恢复改号仍只计一次。重复导入合计不变，冲突版本进入复核。过期、来源不明和未授权字段均被拒。总部数据库、传输样本、日志和导出中禁止出区字段为 0。地区内不同保留期不可互相覆盖。",
+      "historical_status": "in_progress",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E17",
+      "title": "总部运营台与区域交接",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e17-总部运营台与区域交接",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E08",
+        "E14",
+        "E16"
+      ],
+      "owner": "前端与运营",
+      "deliverable": "全球总览、区域详情、站点工作区",
+      "original_acceptance": "三地数据均可定位至有权访问的站点。不同样本量不做百分比平均。缺报和旧快照标未知，受限用户看不到区内详情，切换企业后页面与缓存无残留。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-asset-coverage-unknown"
+      ]
+    },
+    {
+      "id": "E18",
+      "title": "三地六站二十四节点联合演练",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e18-三地六站二十四节点联合演练",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E02",
+        "E03",
+        "E15",
+        "E16",
+        "E17"
+      ],
+      "owner": "集成测试",
+      "deliverable": "eval/enterprise 多站点合成演练（拟新增）",
+      "original_acceptance": "三轮可重复并核对 24 个节点归属。未选 5 站无越界变更。欧洲本地可查且总部标过期。恢复后漏项、重复建案、旧策略覆盖新版本、禁止字段出区均为 0。至少一轮真实经过 24 小时，快进时钟单列。",
+      "historical_status": "in_progress",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E19",
+      "title": "单站容量画像与写入基准",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e19-单站容量画像与写入基准",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E02",
+        "E03",
+        "E04",
+        "E09"
+      ],
+      "owner": "性能测试",
+      "deliverable": "统一混合负荷、队列与成本测试",
+      "original_acceptance": "每一档独立 3 轮，可复算送入、确认、待传、失败与缺口。以下为规格门槛，未过的档位需明确标红。建议稳态入队至确认 P95 ≤1 秒、P99 ≤3 秒，容量拒收 0。足量突发后 10 分钟恢复原积压水平。持久队列和确认集合均无最终缺失或重复新增。未送足负荷不得宣布达标。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-ingress-slo",
+        "round2-ingress-admission",
+        "round3-enterprise-writer-gate",
+        "round3-enterprise-online-retention"
+      ]
+    },
+    {
+      "id": "E20",
+      "title": "任务摘要与稳定分页",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e20-任务摘要与稳定分页",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E05",
+        "E09"
+      ],
+      "owner": "查询研发",
+      "deliverable": "增量任务列表投影与代次游标",
+      "original_acceptance": "同机 1 万会话下按 100、1,000、10,000 任务分档，每档预热后交替访问前两页至少 100 次。万任务未命中中位 ≤30 ms、P95 ≤60 ms，热页中位 ≤1 ms。固定代次无重漏，同负载写确认 P95 恶化 ≤10%。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-task-graph"
+      ]
+    },
+    {
+      "id": "E21",
+      "title": "区域事务库与迁移适配",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e21-区域事务库与迁移适配",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E05",
+        "E09",
+        "E12"
+      ],
+      "owner": "存储研发",
+      "deliverable": "区域 PostgreSQL 存储实现及迁移校验器",
+      "original_acceptance": "两种后端通过同一契约。相同站点 24 路重复提交仅一次生效，同号异内容拒绝。空库、版本 23 快照、带撤销和历史案件的快照均可核对。业务字段、回复、事件集合和审计差异无未解释项。",
+      "historical_status": "lab_verified",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-layout-compatibility"
+      ]
+    },
+    {
+      "id": "E22",
+      "title": "控制服务多实例和分区调度",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e22-控制服务多实例和分区调度",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E12",
+        "E21"
+      ],
+      "owner": "平台研发",
+      "deliverable": "共享版本状态、任务租约和执行代次",
+      "original_acceptance": "至少 2 个 API 实例及 2 个工作进程并发，分别在提交前、提交后回执前终止一个工作进程。旧执行者恢复后写入生效 0，重复业务提交 0，重复请求不重复建单，后台任务可从已核对位置恢复。",
+      "historical_status": "lab_verified",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round3-enterprise-writer-gate"
+      ]
+    },
+    {
+      "id": "E23",
+      "title": "区域高可用、单站切库与回迁",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e23-区域高可用单站切库与回迁",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E21",
+        "E22"
+      ],
+      "owner": "数据库与运维",
+      "deliverable": "主备切换、写入权移交和增量回迁手册",
+      "original_acceptance": "独立重复 3 轮主实例故障、仅副本故障、控制进程退出、分区和旧主恢复。演示切换后新增数据再回迁。约定范围内已确认丢失、重复新增、冲突写入均为 0。建议区域接管 ≤120 秒，恢复性重建另按 E42 计时。",
+      "historical_status": "lab_verified",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E24",
+      "title": "企业容量分档与扩容决策",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e24-企业容量分档与扩容决策",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E19",
+        "E22",
+        "E23"
+      ],
+      "owner": "性能与运维",
+      "deliverable": "区域压测报告、按站配额和扩容规则",
+      "original_acceptance": "按额定持续 1 倍 60 分钟、2 倍突发 5 分钟及恢复 30 分钟各测 3 轮。记录实际速率、尾延迟、最大积压、可用空间和每百万事件成本。正常站点仍满足预批预算。未通过的负荷档不进入规格表。目标档须同时满足 E19 的延迟、积压和完整性预算。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round3-enterprise-online-retention"
+      ]
+    },
+    {
+      "id": "E25",
+      "title": "可持续演进的合成业务状态",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e25-可持续演进的合成业务状态",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E08",
+        "E09",
+        "E12"
+      ],
+      "owner": "业务引擎研发",
+      "deliverable": "站点合成对象目录、业务日历与修订事件",
+      "original_acceptance": "模拟至少 30 个业务日，覆盖跨月、节假日、时区变化、重启、晚到和撤销。相同批准包重放的对象、金额、依赖和历史摘要一致。无来源的状态变化为 0。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-purchase-ledger",
+        "round3-shared-domain-ledger",
+        "round3-maintenance-domain",
+        "round3-hospitality-domain",
+        "round3-domain-backup-restore",
+        "round3-live-resource-catalog-oracles"
+      ]
+    },
+    {
+      "id": "E26",
+      "title": "采购和制品跨区业务链",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e26-采购和制品跨区业务链",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E25"
+      ],
+      "owner": "场景研发",
+      "deliverable": "同一对象的分角色、分区域及多入口投影",
+      "original_acceptance": "按第 7 节每条线至少 6 个案例，全部核对对象、修订、明确结果和缺失原因。48 件 × 65 元预留 3,120 元，撤回后数量及金额归零，旧快照保留原值直到刷新。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-purchase-ledger",
+        "round3-shared-domain-ledger"
+      ]
+    },
+    {
+      "id": "E27",
+      "title": "本地 AI 生成合成资料",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e27-本地-ai-生成合成资料",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E07",
+        "E25"
+      ],
+      "owner": "AI 与场景研发",
+      "deliverable": "本地内容草案生成器和审核队列",
+      "original_acceptance": "两种语言、两条主线各至少 25 份，共至少 100 份合成草案。发布包结构和引用校验 100% 通过。预置越权字段、矛盾金额、无效引用及不可信指令均不能进入发布包。另计初次生成通过率、人工修订量和成本。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-ai-provider-and-purchase-preview",
+        "round2-ai-linked-budget-audit",
+        "round3-managed-ai-choices"
+      ]
+    },
+    {
+      "id": "E28",
+      "title": "AI 辅助运维与受限自动修复",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e28-ai-辅助运维与受限自动修复",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E07",
+        "E13",
+        "E25"
+      ],
+      "owner": "运维平台",
+      "deliverable": "动作目录、预演、冷却、审批与中止开关",
+      "original_acceptance": "覆盖模型正常、停用、超时、无效输出、重复建议和预算耗尽。重复操作副作用至多一次，未经授权执行 0，停用后不再派发新动作。每次执行可追溯至审批、版本、对象和结果。",
+      "historical_status": "lab_verified",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-ai-provider-and-purchase-preview",
+        "round2-ai-linked-budget-audit",
+        "round3-managed-ai-choices",
+        "round4-domain-advice"
+      ]
+    },
+    {
+      "id": "E29",
+      "title": "独立身份与核心业务仿真",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e29-独立身份与核心业务仿真",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E07",
+        "E08",
+        "E25"
+      ],
+      "owner": "场景与治理",
+      "deliverable": "独立合成组织、岗位、权限和目录版本",
+      "original_acceptance": "角色变更、调岗、撤销、过期、同名异组织各有测试。生产身份引用与真实域信任均为 0，未批准目录访问 0，撤销后新操作遵守新角色，历史审批仍可复核。",
+      "historical_status": "lab_verified",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-purchase-ledger",
+        "round2-purchase-http",
+        "round2-isolated-pool-accounting",
+        "round3-shared-domain-ledger",
+        "round3-maintenance-domain",
+        "round3-hospitality-domain",
+        "round3-domain-backup-restore",
+        "round3-live-resource-catalog-oracles",
+        "round4-training-domain",
+        "round4-print-production",
+        "round4-local-resource-coordinator",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "E30",
+      "title": "真实程度验证与资源分级",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e30-真实程度验证与资源分级",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E25",
+        "E26"
+      ],
+      "owner": "产品与独立评测",
+      "deliverable": "能力矩阵、参考系统对照和独立盲评",
+      "original_acceptance": "基线 90 组 1,045 项全部标注或注明未验证。支持清单的必需操作全过，12 个核心样例无不可解释差异。建议每条业务线至少 30 份独立盲评，报告判别正确、无法判断、完成率及区间。无参考样本不做等效宣传。",
+      "historical_status": "pending_field",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-catalog-baseline",
+        "round2-purchase-http",
+        "round2-isolated-pool-accounting",
+        "round2-frozen-source-integration",
+        "round3-maintenance-domain",
+        "round3-hospitality-domain",
+        "round3-live-resource-catalog-oracles",
+        "round4-training-domain",
+        "round4-print-production",
+        "round4-local-resource-coordinator",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "E31",
+      "title": "按独立任务核算资源价值",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e31-按独立任务核算资源价值",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E09",
+        "E26"
+      ],
+      "owner": "产品分析",
+      "deliverable": "任务去重、人工工时和模板价值报表",
+      "original_acceptance": "采购、制品各抽核至少 100 个独立任务，分母、去重与有效案件数复算差异 0。分母为零显示不可计算。每百任务有效案件和单位正确结案人工分钟均能追溯。",
+      "historical_status": "lab_verified",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round3-live-resource-catalog-oracles",
+        "round4-training-domain",
+        "round4-print-production",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "E32",
+      "title": "统一事件分类、降噪与缺口提示",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e32-统一事件分类降噪与缺口提示",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E09",
+        "E16"
+      ],
+      "owner": "事件研发",
+      "deliverable": "事件目录、版本化映射和聚合窗口",
+      "original_acceptance": "每类至少覆盖成功、失败、重投、晚到四种适用变体，缺采显示未知。聚合前后按事件号复算一致，缺失不按零处理，自检与演练不计入真实告警。",
+      "historical_status": "in_progress",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E33",
+      "title": "跨区任务归组与补证",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e33-跨区任务归组与补证",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E26",
+        "E32"
+      ],
+      "owner": "调查研发",
+      "deliverable": "有证据引用的关联边、撤销历史和补证任务",
+      "original_acceptance": "原始 24 份可评分合成档案判对 ≥18，明确错并与错拆各 0。另为 5 份漏掉的真实关联制作独立补证副本，有有效交接材料时至少恢复 3 份且新增错误 0。无材料对照仍未知。另报新留出集。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-task-graph"
+      ]
+    },
+    {
+      "id": "E34",
+      "title": "分级溯源与跨区协查",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e34-分级溯源与跨区协查",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E07",
+        "E16",
+        "E33"
+      ],
+      "owner": "调查与治理",
+      "deliverable": "经批准的本地证据关联和协查记录",
+      "original_acceptance": "同出口多设备、设备换地址、同账号多设备、时钟偏差、缺日志、撤销六组对照全过。弱证据确认身份 0，拒绝协查不妨碍本地调查。跨区未批准原件传输 0。",
+      "historical_status": "in_progress",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E35",
+      "title": "案件交付、独立验签与复算",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e35-案件交付独立验签与复算",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E33",
+        "E34"
+      ],
+      "owner": "调查产品",
+      "deliverable": "从告警到签收的案件工作区",
+      "original_acceptance": "第 7 节 12 例在页面、导出和复算的事件集合、修订、结论与缺口逐项一致。未签收、原件变化和证据不足各自阻止相应放行。并拆撤回后历史可查。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round3-domain-backup-restore",
+        "round3-enterprise-online-retention"
+      ]
+    },
+    {
+      "id": "E36",
+      "title": "研判公平调度与断点续跑",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e36-研判公平调度与断点续跑",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E09",
+        "E32"
+      ],
+      "owner": "自动化研发",
+      "deliverable": "按规则版本保存游标、预算和未完成队列",
+      "original_acceptance": "8 条规则各 30 个合格任务/分钟持续 20 分钟，随后 2 分钟双倍。每条稳态排队 P95 ≤30 秒，恢复后 10 分钟消化突发。重启、改版、超时、预算耗尽下静默漏审和重复计费为 0。集群规格另依赖 E22 的执行代次测试。",
+      "historical_status": "in_progress",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E37",
+      "title": "接收端五阶段对账",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e37-接收端五阶段对账",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E09",
+        "E16",
+        "E35"
+      ],
+      "owner": "集成工程",
+      "deliverable": "逐接收端交付台账和更正回执",
+      "original_acceptance": "建议每个接收端至少 100 个应走全程且已到期的独立事件。四阶段分别在 30 秒、60 秒、120 秒、1 小时内达标率 ≥99%，以各自应到期的完整发送集合为分母。重复建单和未解释差异 0。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-ingress-admission",
+        "round3-enterprise-writer-gate",
+        "round3-enterprise-online-retention",
+        "round4-notification-leases"
+      ]
+    },
+    {
+      "id": "E38",
+      "title": "R7 影子评测与错误撤回",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e38-r7-影子评测与错误撤回",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E32",
+        "E35"
+      ],
+      "owner": "评测研发",
+      "deliverable": "暂定、可共享、已撤回状态和评测归档",
+      "original_acceptance": "建议每批 200 例，正常异常各半。逐批过第 8 节联合检查。相对同流 R6，正确数不降，误报、含未知的异常漏识别、过程错误发布和每百例人工分钟不增。撤回可追踪，建议 P95 ≤5 分钟。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round3-managed-ai-choices"
+      ]
+    },
+    {
+      "id": "E39",
+      "title": "签收案卷接入版本回归",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e39-签收案卷接入版本回归",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E35"
+      ],
+      "owner": "质量工程",
+      "deliverable": "离线固定基准与在线当前修订两道检查",
+      "original_acceptance": "每条线至少 6 个完整签收样例。缺件、未签收、过期、修订漂移、证据不足分别由对应门槛拦截。未说明变化 0，合法更新保留旧基准。",
+      "historical_status": "in_progress",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E40",
+      "title": "控制台按角色组织与首屏优化",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e40-控制台按角色组织与首屏优化",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E02",
+        "E17",
+        "E35"
+      ],
+      "owner": "前端研发",
+      "deliverable": "共用任务生命周期、区域上下文和按需加载",
+      "original_acceptance": "四类角色中英文各 ≥30 次同环境冷启动。建议首屏传输字节降 ≥30%，首个核心操作可用时间 P75 降 ≥20%。刷新、返回、深链接、范围切换和任务取消全过，初始化异常及旧区数据残留 0。",
+      "historical_status": "in_progress",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-asset-coverage-unknown",
+        "round4-notification-leases"
+      ]
+    },
+    {
+      "id": "E41",
+      "title": "候选封版、现场计划与数据边界",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e41-候选封版现场计划与数据边界",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E02",
+        "E03",
+        "E04",
+        "E18",
+        "E24",
+        "E26",
+        "E35",
+        "E39"
+      ],
+      "owner": "发布与站点负责人",
+      "deliverable": "候选清单、扩展拓扑验证器和试点批准表",
+      "original_acceptance": "现场收样前完整提交、制品与部署一致。study_plan_digest、binary_sha256、analyst_allocation_sha256 均独立核对。授权、时钟、证书和监测账号覆盖整个观测窗口，启用项具备相应实验室验收证据。新区域集群拓扑的证据格式和验证器须先通过拒绝旧格式误用的测试。",
+      "historical_status": "blocked",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-frozen-source-integration",
+        "round3-frozen-source-integration",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "E42",
+      "title": "逐站恢复、回退与准入演练",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e42-逐站恢复回退与准入演练",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E41"
+      ],
+      "owner": "现场运维",
+      "deliverable": "逐站运行手册及恢复验收记录",
+      "original_acceptance": "按仓库示例，短断 ≤60 秒，中心恢复和版本回退各 ≤900 秒，后两项检查点年龄各 ≤300 秒。持久记录缺失、已确认缺失和重复新增全为 0。所有必启能力核对后完成第 0 日批准。",
+      "historical_status": "blocked",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-backup-referential-integrity",
+        "round3-domain-backup-restore",
+        "round4-local-resource-coordinator"
+      ]
+    },
+    {
+      "id": "E43",
+      "title": "真实正常任务误报预算",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e43-真实正常任务误报预算",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E42"
+      ],
+      "owner": "独立评测",
+      "deliverable": "各批准站点的分层正常任务研究",
+      "original_acceptance": "按示例每单元 ≥400 份独立正常任务，逐组双侧 95% Wilson 上界 ≤1%。0/400 约 0.95%，1/400 约 1.40%。按站点批准预算同时复核告警负荷。缺标签、预测或账本不放行。",
+      "historical_status": "blocked",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E44",
+      "title": "双语分析员配对与实际工作台验证",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e44-双语分析员配对与实际工作台验证",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E42"
+      ],
+      "owner": "研究负责人",
+      "deliverable": "中英文分开登记的配对实验及操作走查",
+      "original_acceptance": "示例为 zh-CN、en 各 ≥30 个完整独立配对。建议每组按 8 人区组预留 32 席并预登记退出处理。配对正确率不下降。计时纳入全部完整配对，包括答错和未知的提交，逐语言 ≥25% 才可作对应节时表述。",
+      "historical_status": "blocked",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-ai-linked-budget-audit",
+        "round3-managed-ai-choices"
+      ]
+    },
+    {
+      "id": "E45",
+      "title": "冻结站点连续观测与每日签收",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e45-冻结站点连续观测与每日签收",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E42"
+      ],
+      "owner": "独立观测与复核",
+      "deliverable": "逐站试点台账和观测缺口报告",
+      "original_acceptance": "按 300 秒示例为 8,640 个时段、缺样 0、30 份有效回执。示例非计划不可用 ≤4 个时段、未知 ≤2 个、观测容量拒收 0。现场严格检查退出 0，结果为 observations_within_budget。",
+      "historical_status": "blocked",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E46",
+      "title": "区域放行、扩大部署与退役责任",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e46-区域放行扩大部署与退役责任",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E43",
+        "E44",
+        "E45"
+      ],
+      "owner": "发布负责人",
+      "deliverable": "每一地区及站点的批准单、告警值班与退役清单",
+      "original_acceptance": "交付范围的 P0 和启用项均通过，站点切换与观测两项严格检查成功且独立签字齐全。每项版本、负荷和允许区域有界，紧急停用与撤场有明确责任人。完整企业版的额外条件见第 8 节。",
+      "historical_status": "blocked",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "E47",
+      "title": "按价值扩展场景与高交互研究",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e47-按价值扩展场景与高交互研究",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E30",
+        "E31",
+        "E39"
+      ],
+      "owner": "产品与场景研发",
+      "deliverable": "新增场景准入清单及独立实验验收表",
+      "original_acceptance": "每个新增模板至少一对可复核正反例和一份客户端验证，至少一轮完整创建、到期、清理与恢复。未独立核验的能力不计入生产规格。",
+      "historical_status": "blocked",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-catalog-baseline",
+        "round2-isolated-pool-accounting",
+        "round2-frozen-source-integration",
+        "round3-maintenance-domain",
+        "round3-hospitality-domain",
+        "round3-live-resource-catalog-oracles"
+      ]
+    },
+    {
+      "id": "E48",
+      "title": "更大规模与跨区域灾备决策",
+      "source": "docs/enterprise-honeynet-upgrade.zh-CN.md#e48-更大规模与跨区域灾备决策",
+      "historical_record": "docs/enterprise-honeynet-worklist.json",
+      "depends_on": [
+        "E23",
+        "E24",
+        "E46"
+      ],
+      "owner": "架构与地区运维",
+      "deliverable": "地区扩容与灾备选型记录",
+      "original_acceptance": "无触发条件可形成暂缓结论。立项则同负荷至少 3 轮整区不可用与回切演练，核实唯一写入、批准的数据损失预算、恢复时限和出区字段。其他地区不受影响。",
+      "historical_status": "blocked",
+      "current_acceptance": "not_reverified",
+      "current_evidence": []
+    },
+    {
+      "id": "V3-01",
+      "title": "可执行领域世界",
+      "source": "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+      "source_line": 726,
+      "original_acceptance": "领域编译、真实应用及数据、长期正常业务事件、时间/依赖、实际授权状态变更、跨协议读取、快照和真实复算。独立正常客户端和领域规则核对",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-catalog-baseline",
+        "round2-purchase-ledger",
+        "round2-frozen-source-integration",
+        "round3-shared-domain-ledger",
+        "round3-maintenance-domain",
+        "round3-hospitality-domain",
+        "round3-domain-backup-restore",
+        "round3-live-resource-catalog-oracles",
+        "round3-frozen-source-integration",
+        "round4-training-domain",
+        "round4-print-production",
+        "round4-local-resource-coordinator",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "V3-02",
+      "title": "行业资源工程",
+      "source": "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+      "source_line": 727,
+      "original_acceptance": "80 个行业的独立业务覆盖契约、3,000 种资源制品及实际部署，逐项至少三条业务目标/状态不同的完整流程、独立验收、迁移和退役",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-catalog-baseline",
+        "round2-frozen-source-integration",
+        "round3-maintenance-domain",
+        "round3-hospitality-domain",
+        "round3-live-resource-catalog-oracles",
+        "round3-frozen-source-integration",
+        "round4-training-domain",
+        "round4-print-production",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "V3-03",
+      "title": "实际高交互运行",
+      "source": "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+      "source_line": 728,
+      "original_acceptance": "统一主程序、实际应用及隔离计算配置、资源预约、宿主/实例/任务身份、实际正常功能、状态、隔离、异常、清理及回执；不同运行能力的真实宿主验收",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-catalog-baseline",
+        "round2-purchase-http",
+        "round2-isolated-pool-accounting",
+        "round2-frozen-source-integration",
+        "round3-maintenance-domain",
+        "round3-hospitality-domain",
+        "round3-domain-backup-restore",
+        "round3-live-resource-catalog-oracles",
+        "round3-frozen-source-integration",
+        "round4-training-domain",
+        "round4-print-production",
+        "round4-local-resource-coordinator",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "V3-04",
+      "title": "获准资产及真实覆盖",
+      "source": "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+      "source_line": 729,
+      "original_acceptance": "独立资产/授权分母、实际业务验证和健康分子、版本与生命周期、部署后自检、缺口、撤销、成本及覆盖变化",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-asset-coverage-unknown",
+        "round2-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "V3-05",
+      "title": "多层来源与接纳",
+      "source": "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+      "source_line": 730,
+      "original_acceptance": "真实协议、应用、运行时、Agent 等适用来源的接纳适配、来源与时钟质量、业务状态和回执、序号及水位；从实际输入至调查及接收端逐层对账",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-ingress-admission",
+        "round3-enterprise-writer-gate"
+      ]
+    },
+    {
+      "id": "V3-06",
+      "title": "长期证据与治理",
+      "source": "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+      "source_line": 731,
+      "original_acceptance": "来源、权限、保全、分类、保留、版本、分段清单及签名检查点、长期案件冷层召回、独立核验、租户及权限撤销、真实数据恢复",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-backup-referential-integrity",
+        "round2-ai-linked-budget-audit",
+        "round3-domain-backup-restore",
+        "round3-enterprise-online-retention",
+        "round3-managed-ai-choices",
+        "round3-frozen-source-integration",
+        "round4-local-resource-coordinator",
+        "round4-notification-leases",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "V3-07",
+      "title": "时态增量图及投影",
+      "source": "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+      "source_line": 732,
+      "original_acceptance": "领域/事件有效与系统可知时间、任务分区、可证关系、候选关联、历史结果、水位、增量增加及撤回。独立全量回算与实际增量结果对应，真实规模及长时运行",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-task-graph"
+      ]
+    },
+    {
+      "id": "V3-08",
+      "title": "检测、调查和因果复核",
+      "source": "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+      "source_line": 733,
+      "original_acceptance": "版本化规则、在线图/时序分析、证据和概率候选、必要及充分支持、未知、校准、告警、实际案件及历史更正；独立正常/标注任务的事实、误报、召回、时效和真实业务效用",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-task-graph"
+      ]
+    },
+    {
+      "id": "V3-09",
+      "title": "生产一致性和状态协调",
+      "source": "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+      "source_line": 734,
+      "original_acceptance": "区域事务权威、各数据业务不变量、Outbox 及确认、执行代次、幂等、旧写者、期望/观察/实际验证状态、断联与冲突、数据库和控制器故障历史独立核对",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-layout-compatibility",
+        "round2-purchase-ledger",
+        "round2-isolated-pool-accounting",
+        "round2-ingress-admission",
+        "round3-shared-domain-ledger",
+        "round3-domain-backup-restore",
+        "round3-enterprise-writer-gate",
+        "round3-enterprise-online-retention",
+        "round3-frozen-source-integration",
+        "round4-local-resource-coordinator",
+        "round4-notification-leases",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "V3-10",
+      "title": "多资源调度及运营 SLO",
+      "source": "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+      "source_line": 735,
+      "original_acceptance": "实际资源向量、预约、约束、权重及公平，混合真实任务、P95/P99、资源、公平、饥饿、恢复、数据时效与真实运营目标；保留历史公平、容量和性能门槛",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-ingress-slo",
+        "round2-isolated-pool-accounting",
+        "round2-ingress-admission",
+        "round3-enterprise-writer-gate",
+        "round3-enterprise-online-retention",
+        "round4-local-resource-coordinator",
+        "round4-notification-leases",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "V3-11",
+      "title": "AI 生成、事实和实际协作",
+      "source": "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+      "source_line": 736,
+      "original_acceptance": "真实模型网关、领域编译、数据版本、权限限定的检索和引用、结构化持久计划、实际工具权限、协作、独立复核、成本、错误与恢复；14 项能力全部通过对应正常与异常任务",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round2-ai-provider-and-purchase-preview",
+        "round2-ai-linked-budget-audit",
+        "round2-frozen-source-integration",
+        "round3-managed-ai-choices",
+        "round3-frozen-source-integration",
+        "round4-domain-advice",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "V3-12",
+      "title": "原生授权实验和学习",
+      "source": "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+      "source_line": 737,
+      "original_acceptance": "可执行正常任务生成、实际应用和角色、独立状态/副作用/权限检查、签名运行、配对及重复可靠性、留出、真实模型及真实费用、质量更新和回退",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-acceptance-verifier",
+        "round3-live-resource-catalog-oracles",
+        "round3-frozen-source-integration",
+        "round4-training-domain",
+        "round4-print-production",
+        "round4-local-resource-coordinator",
+        "round4-frozen-source-integration"
+      ]
+    },
+    {
+      "id": "V3-13",
+      "title": "可信资源与企业生态",
+      "source": "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+      "source_line": 738,
+      "original_acceptance": "实际行业包、扩展、映像、配置及制品溯源、签名和版本、实际组合及授权；ECS/OCSF、情报、标准防御剧本、运行遥测以及实际适用接收端互操作，安装、变更、恢复和退役",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-source-package-completeness",
+        "round3-live-resource-catalog-oracles",
+        "round4-notification-leases"
+      ]
+    },
+    {
+      "id": "V3-14",
+      "title": "完整产品与实证研发",
+      "source": "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md",
+      "source_line": 739,
+      "original_acceptance": "全部真实产品用户旅程、必要命令/API/管理台、实际生产能力和运维结果、关键论文机制的代码及独立量化收益、原始门槛及持续独立复查",
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "local-acceptance-verifier",
+        "local-source-package-completeness",
+        "local-asset-coverage-unknown",
+        "local-captured-source-integration",
+        "round2-frozen-source-integration",
+        "round3-frozen-source-integration",
+        "round4-frozen-source-integration"
+      ]
+    }
+  ],
+  "source_sha256": {
+    "dist/sahara-full-depth-redevelopment-prompt-v3.zh-CN.md": "e4410fbdf1c7cf4182ad71038a0ec986cdeb9e63daf6048ad8814dbe95373c0e",
+    "dist/sahara-v2-deep-review.zh-CN.md": "d53436d707d9df2ff4ac7b6bffb85dd3124f6f8d388384a74ccf76cc006a9562",
+    "dist/sahara-product-technology-frontier-review.zh-CN.md": "3d398af2b08932273036f64e71535088351d02a94770c4617cea7e8a67cad724",
+    "docs/production-readiness-research/coverage-agent.zh-CN.md": "4021a4ac48b35e36eecaaefb4b2b65b9246c8f845d1a3154bf41e7b2e16645df",
+    "docs/production-readiness-research/coverage-deployment.zh-CN.md": "32defa6c3dea4f7d77daef49a296fe6ea63713bc8bf0548f83735b9dd8824bf8",
+    "docs/production-readiness-research/coverage-operations.zh-CN.md": "d8a6b44255812a0fe7bdce4e41116a38df176bdd501729379097dbd70bed0709",
+    "docs/production-readiness-research/coverage-protocols.zh-CN.md": "ee97b214e2807ba43ccc7e0f6f6dce5637ebef8b4a6beee6e9cf7b83a9c5aa1f",
+    "docs/enterprise-honeynet-worklist.json": "e81be4d595b1dff096e771ab7bc88feb5cecdd97aca8037fe61a48bb2ad3244d",
+    "docs/enterprise-honeynet-upgrade.zh-CN.md": "999593995d412c6ed38095a3a62c9004b33719b7ccc96666956f440845d7aca3"
+  },
+  "initial_resource_observation": {
+    "catalog_resources": 1045,
+    "catalog_groups": 90,
+    "workflow_binding_capable": 8,
+    "static_samples": 1037,
+    "independent_v3_high_interaction_acceptance": "not_reverified",
+    "independent_v3_industry_acceptance": "not_reverified",
+    "legacy_inventory_entrypoint": "go run ./eval/enterprise capability (synthetic catalog request)",
+    "legacy_catalog_sha256": "bf7d8636fb2f09ba7ba1e6c4c73cac92d077a8727c5534cd4d7d0ce018c72d41",
+    "legacy_inventory_rendered_variants": 6270,
+    "legacy_inventory_verified_clients": 0
+  },
+  "evidence_context": {
+    "platform": "Windows amd64",
+    "go": "1.27.5",
+    "python": "3.12",
+    "scope": "local synthetic fixtures and local-only clients",
+    "candidate": "unfrozen working tree; outcomes are limited to the commands listed",
+    "go_network_configuration": "GOTOOLCHAIN=local, GOPROXY=off, GOSUMDB=off; project-specific private temporary database root",
+    "raw_evidence": "observed command output in the active development session; the frozen candidate and archived raw logs remain pending"
+  },
+  "evidence_index": [
+    {
+      "id": "local-layout-compatibility",
+      "files": {
+        "internal/store/control_upgrade.go": "b00aac25cabfff8d014591fe37abea9c266d6aead247a67164e0f9e9a906d120",
+        "internal/store/workflow_objects_test.go": "62ced5e63bd31f5f070c05f0ea46b68976c85360cb503b1ae454aaa19ad9fd4e",
+        "internal/app/control_upgrade_test.go": "8069a5913de056a4395c5cfb9fc7b78f276d0d0ce22c8333a10b6487b900ca85",
+        "internal/app/site_upgrade_test.go": "ca65b5be5d9d184b466164019f095a0d1a9c0e7c684aae92994647489cd99883",
+        "eval/recovery/enterprise_snapshot.py": "1a19c05cfc91919b185392bc6b319d87313ab79566673028d680ee4e9c2143d5",
+        "eval/recovery/enterprise_snapshot_test.py": "8291ed647de69e6a01fefe4253c699936216e71aebd1222d7dac85c3718c452a",
+        "internal/regional/history.go": "e59be98b265d560e0c6615e66589ff9790dcde504ef4a01e697928e19aced5ff"
+      },
+      "commands": [
+        "python -B -m unittest discover -s eval/recovery -p enterprise_snapshot_test.py",
+        "go test ./internal/store ./internal/app -run 'Test(ControlUpgradeWorkflowIndexLayouts|WorkflowLookupIndexesExistingStore|ControlUpgradeStandalone|SiteUpgradePreviousSchema|SiteUpgradeRejectsConflicts)$' -count=1",
+        "go test ./internal/regional -run '^TestRegionalHistory$' -count=1 -v"
+      ],
+      "result": "Python 11 tests pass after reproducing old verifier failure; Go storage, standalone and site upgrade pass. Independent regional SQLite import: 60 tables/54 rows and 86 tables/87 rows, with wrong audit, pin and reply rejection. Old v22 and v23 complete schemas accepted; partial, unexpected, changed indexes and unshipped v22 combination rejected.",
+      "limitations": "PostgreSQL conditional test skipped; no live cluster, v22 pinned external binary, frozen release or field acceptance claimed."
+    },
+    {
+      "id": "local-task-graph",
+      "files": {
+        "internal/workflow/task.go": "b34cdb134261cfd361f77272858c24939037b6eae705c77c3c189b7b3bd78d1f",
+        "internal/workflow/task_test.go": "f2b2ac056e9429fc6e37a5050ac67d565d688a452866719e55638ffe0b1af306"
+      },
+      "commands": [
+        "go test ./internal/workflow -count=1",
+        "go test ./internal/store ./internal/delivery ./internal/workflow ./internal/regional -count=1",
+        "go test ./internal/workflow -run '^$' -bench '^BenchmarkBuildTaskComponents$' -benchtime 300ms -count=3"
+      ],
+      "result": "Production Build and BuildForTimeline cache resolved roots and directly enumerate unique members; independent pre-change reference on 3000 deterministic graph examples, 6000 full task outputs equal. 5000-session median deep chain 1355.23 ms -> 16.874 ms; wide graph 88.475 ms -> 13.340 ms. Existing store projections pass.",
+      "limitations": "Local in-memory graph benchmarks; no long-running distributed incremental bitemporal graph, cold retrieval, detection, full V3-07 or V3-08 acceptance."
+    },
+    {
+      "id": "local-catalog-baseline",
+      "files": {
+        "internal/swarm/capabilities_test.go": "c4973388caab14fdbb1ced7ab63637f367097a328f19886fe6dbb9ee884dd890",
+        "internal/swarm/catalog.go": "452fd25ee6a0ce5b967a7f10282dd59a8d5b9ec156dab59d3cafc47d36187cb0",
+        "eval/enterprise/capability.go": "2bea604614b88528a5d6818568a64b2617b65fb4fdbb8f81503112fd9ac7beed",
+        "eval/enterprise/capability_test.go": "7d239a841706088c6f14d1290157de93eaf8b26db51e096e8cfc274716efeb20"
+      },
+      "commands": [
+        "go test ./internal/swarm -run '^TestResourceCapabilities$' -count=1 -v",
+        "go test ./eval/enterprise -run '^(TestCapabilityInventory|TestCapabilityCLI|TestCapabilityStudyCLI)$' -count=1 -v"
+      ],
+      "result": "1045 legacy catalog entries: 8 workflow binding capable, 1037 static. Historical E30 pin matches, 90 groups and 6270 renderings; independent high-interaction qualification was not executed.",
+      "limitations": "Groups are not counted as independent V3 industries, and static/conditional binding entries are not counted as qualified high-interaction resources."
+    },
+    {
+      "id": "local-ingress-slo",
+      "files": {
+        "internal/config/config.go": "c97264a3eb7b4496bab6ac51e8cd1b4208794cf290b680e3ef643356b792bae3",
+        "internal/config/config_test.go": "b6fdcbd53003f1b70a6a6d8c3264e8916343c7dae2ef0ed7f17450bcd5a4ab42",
+        "internal/control/telemetry.go": "1051e3e3ac5c21230b276ac90ea97c58a8450181defc60531a1b7ba34f3ebf79",
+        "internal/control/ingress_history.go": "fba19d59568a801dd08b2da8e066c5a3914ac45d236f0898ba9a19df09a8d805",
+        "internal/control/telemetry_slo.go": "f243dbc669ff088b42fa6ec89a25d87711ae7cba386f4b47b7ac0247ee8a8b22",
+        "internal/control/telemetry_slo_test.go": "f676bc4ce7a856488fdfca82139660f9767bc8484044f7deb1a7d53b0142fa07",
+        "internal/control/web/telemetry.js": "0c370a7be22680169a75379d3f05970a9bade9b4b860ab77b0974fb2c65ab053",
+        "docs/configuration.md": "ec60876458b0444ceb48ea3297a4e1448283b99336fae83d5c3bee0b3002bf3d"
+      },
+      "commands": [
+        "go test ./internal/config ./internal/control -run 'Test(IngressServiceLevel|IngressServiceLevels|IngressSLI|TelemetryReplayCapacityRecoveryAndRetention|TelemetryDurableIngressRestartAndBoundary|TelemetryRollupRequiresDistinctConsistentSites)' -count=1",
+        "go test ./internal/control -run '^TestIngressServiceLevelBrowser$' -count=1 -v",
+        "go test ./internal/control -run '^TestIngressServiceLevelsExcludeMalformedPersistedReceipts$' -count=1 -v"
+      ],
+      "result": "Actual GET /api/v1/telemetry derives observed eligible attempts, successful, failed, excluded and invalid receipts from durable local history. Integer error budget and unknown/partial coverage exercised; two independently reproduced failures fixed (language switching and conflicting persisted receipt flags). Independent SQLite/API/Chrome overlay retest passed both.",
+      "limitations": "Only ingress admission and handler completion, with explicit optional objectives; other service SLIs, remote receipt, DRF, capacity gates and field SLOs remain open.",
+      "browser_environment": {
+        "SAHARA_UI_PYTHON": "local Python with Playwright",
+        "SAHARA_UI_CHROMIUM": "local Chromium executable"
+      }
+    },
+    {
+      "id": "local-acceptance-verifier",
+      "files": {
+        "scripts/accept-development.py": "4e56b67eff892e4aec786637aedef231ff7f391bdb9aeb5fcc5a776769c328f5",
+        "scripts/test_accept_development.py": "de558bde6da8f3fa06047a7b303780b8e4e65eacaa76d3742c9de44e7351a3dc",
+        "scripts/preview_source.py": "ecf8b08ad06c1e2e049bcf575f4c34e8f7857938839c7f5a1a8c316237e37cb7"
+      },
+      "commands": [
+        "python -B -m unittest scripts.test_accept_development",
+        "python -B -m unittest scripts/test_accept_development.py scripts/test_verify_preview.py -v",
+        "python -B scripts/accept-development.py --verify <historical-r2-directory> and <historical-r8-directory>"
+      ],
+      "result": "Independent mandatory test denominators, package ownership from frozen definitions, test lifecycle, no cached pass, runtime proof semantics, fixed recovery threshold metadata and fixed synthetic catalog/trial recomputation. Five final regression tests passed; seven historical formats r2-r8 rechecked against their original results; full r2/r8 verification passed after strengthening.",
+      "limitations": "Local unsigned historical evidence only; no signature, fresh release, throughput/RTO threshold or complete product acceptance asserted."
+    },
+    {
+      "id": "local-source-package-completeness",
+      "files": {
+        "scripts/package-source.py": "41899b0f876d6bdf42ecf6853e501b3a5ec7869d96f9adef4d256522fb051eac",
+        "scripts/test_package_source.py": "33482ed07a03d0d9852963281bed27dfc2622269b5570d834cb1fffe3db8e009",
+        "scripts/test_build_preview.py": "f9b6ebb8d842c3e21353d9959abf9fbca9920ce721cb6e289ab6dcd9b5ced83f",
+        "scripts/preview_source.py": "ecf8b08ad06c1e2e049bcf575f4c34e8f7857938839c7f5a1a8c316237e37cb7",
+        "eval/study/testdata/lab-task-plan.json": "e881f6259604148ac141cb1eb5b92a5a6de1fc68e25ff60c1c2d772bbeaae122",
+        "eval/study/testdata/lab-task-trace.json": "125d23c2a6c203d491e59381050f590e2729da9e02f13b743b74a8a6a4468845",
+        "eval/study/testdata/synthetic-artifacts.json": "60c8f1d3e429837e18469c7d1bf8cbba5f55d136141537c45d59c4079e61bda0",
+        "eval/enterprise/takeover_review.go": "04a6c0f71f04f024341c63cc3261b8cc8cce8572c192de3d8273196ac64a7d4e",
+        "eval/enterprise/takeover_review_test.go": "c7ee9d4c7e8bb064d3ddf3c0c6b3c62096056c02f73dff9fce9aca841ea035d0"
+      },
+      "commands": [
+        "python -B -m unittest scripts.test_package_source scripts.test_build_preview scripts.test_verify_preview",
+        "independent temporary Git workspace and source packager archive entry byte comparison"
+      ],
+      "result": "Reproduced missing inputs in original preview/release source allowlists; fixed three public synthetic fixtures, two takeover review compilation files and explicit unified matrix release inclusion. 35 Python tests passed. Independent real-byte packaging verified six intended paths and refused five adjacent private paths.",
+      "limitations": "No tracked release commit or signing; actual complete clean candidate build remains separate verification."
+    },
+    {
+      "id": "local-backup-referential-integrity",
+      "files": {
+        "internal/backup/restore.go": "e1a8c4961d98ebd9a6c7d3711af45a0628d1b218562765c50d5c206d71602ce2",
+        "internal/backup/restore_test.go": "5f9bdf848b385364c31c7f4e02c0ba3a2f53a419418fdf4aaa9efd772408d463"
+      },
+      "commands": [
+        "go test ./internal/backup -count=1 -v",
+        "go vet ./internal/backup"
+      ],
+      "result": "Reproduced restored control database with SQLite integrity_check=ok and valid signed audit but exactly one orphan evidence event. Restore now checks source and post-migration/identity-reset staged foreign keys before atomic publication; the malformed source is rejected and no restored control.db exists. All 9 backup tests independently rerun successfully; go vet passes. Implementation group also ran 7 related production API recovery regressions.",
+      "limitations": "Local synthetic SQLite backups, including schema 3/7 and paired staged recovery; no field backup or complete V3 long-term evidence acceptance."
+    },
+    {
+      "id": "local-asset-coverage-unknown",
+      "files": {
+        "internal/control/directory.go": "ddd953d820eb6821f4c4d86891f95f3edad6e3a987d9fc7f5c327e929ed968f1",
+        "internal/control/directory_test.go": "3125ddfd981c718f2486631b02465e3fa871b3c7384bcf8348f16193daa63ea2",
+        "internal/control/directory_browser_test.go": "699387011eb3b4c02c3aa9ab25e9053dca59574b972720f9197a2d3066822597",
+        "internal/control/enterprise_plan.go": "48bc2fb21f96fc40d185185c38090909d22a4643b2b82fe2166e4bb73b5ba612",
+        "internal/control/enterprise_plan_test.go": "5e996b8ceb4c35abb98cc7f2428464aa8300e620fba3a0e4d0d52ccc6851b730",
+        "internal/control/web/directory.js": "9f474304951b2ce9c129d08c01454713fb7fa4b44331bb090876ac6631d4c399",
+        "docs/enterprise-lab/planner.zh-CN.md": "4d3d116daa3ecfed95798d5329515fa93329b2486dced77fb1d0845dc60d01ff"
+      },
+      "commands": [
+        "go test ./internal/control -run '^(TestEnterpriseInventoryBrowser|TestEnterpriseInventoryBinding|TestEnterprisePlanPreview|TestIngressServiceLevelBrowser|TestIngressServiceLevelsExcludeMalformedPersistedReceipts)$' -count=1 -v",
+        "go vet ./internal/control ./internal/config"
+      ],
+      "result": "GET /api/v1/enterprise/inventory counts configured service instances, confirmed ownership and unconfirmed ownership in the authoritative current directory transaction. Eligible assets, independently verified assets and confirmed asset coverage ratio are null. Plan preview explicitly indicates planning constraints only and no independent verification; original digest stays intact. Real local API and Chrome tests passed including both language directions, retained authorized draft and original digest, no duplicate requests, withdrawal and logout clearance. The integrated five API/browser tests and go vet independently passed.",
+      "limitations": "No verified source of eligible customer assets or independent per-asset business health evidence exists in this current read path. Full coverage calculation, approved asset synchronization and V3-04 operational rollout remain open."
+    },
+    {
+      "id": "local-captured-source-integration",
+      "files": {
+        "source_snapshot": "77668c17bb041d46a66bd77a64647807b9a0ad5d83e590fdac9aff7054516ef5",
+        "main_binary": "237d995f5961b44278b09e81483ab9859ac90c7c9ea630b8efe148cbfccc7544",
+        "raw_log": "a9bf044de6158944d68ee9685097aec0b18a54fad6dd561fa62071e8850e8eb2"
+      },
+      "evidence_file": "dist/_sahara-v3-swarm-local-20261229/INTEGRATION.json",
+      "commands": [
+        "python -B scripts/preview_source.py <new-private-outside-directory>",
+        "go build -trimpath -o <private-exe> ./cmd/sahara",
+        "<private-exe> self-test --json",
+        "scripts/test-windows.ps1 -Packages @('./...','-json')"
+      ],
+      "result": "The captured source has 2114 files, with SHA-256 matching every file after the test. All 96 Go packages were accounted for: 87 passed, 9 without test files; 1764 top-level tests passed and 73 skipped, 3185 passed and 85 skipped including child test terminal events. The built Windows main program passed the actual 11-step loopback self-test (3 ready roles, one retained and restored event, encrypted snapshot and cleanup). Archive 2116 entries including metadata and manifest independently hash-verified.",
+      "limitations": "Unsigned local snapshot; ordinary full Go suite had required conditional skips; no complete race, PostgreSQL, Linux/KVM, live model, long-term, full resource, or formal field/release acceptance."
+    },
+    {
+      "id": "round2-purchase-ledger",
+      "files": {
+        "internal/world/ledger.go": "ed156288cac59272d9cdf3d8434e680f551f104f55939fae44c60c0dd11cfaa6",
+        "internal/world/ledger_store.go": "0209023005dcf165f27e97d54430da6620a3905f7a8b0f6262d162955f849032",
+        "internal/world/ledger_validate.go": "ff546792534cb5f1d6cf96a97d8c13f779c072f7c6b893fdfb726e95a3cd6a2c",
+        "internal/world/ledger_test.go": "bb99b191e88d928c62ee7bf5638ed0d73e96b7d12b9be8d1d3b8d6f4fc94a947",
+        "internal/world/ledger_private_posix_test.go": "be517dc4389f8914bc60575b27faddcec1f5346b5c2e63c86c365410b34cbeb8",
+        "internal/app/world_ledger.go": "c0777b47206ef9c98bfa3dedbf049109793a341bf2cc6711a2de547c895a7631",
+        "internal/app/world_ledger_test.go": "fc3eb8dc4fbc8fb38f744ed40244bef949e399c6a7f69873076f804e03d14c43",
+        "docs/world-purchase-ledger.zh-CN.md": "5f486e844865da674d30f2fcafd9426d7ac9e36f389240947be81e0481ab79b5"
+      },
+      "commands": [
+        "go test ./internal/world ./internal/llm ./internal/job ./internal/scenario -count=1",
+        "go test ./internal/app -run ^(TestWorldLedgerCLI|TestWorldCommandsReviewImportAndVerifyBundle)$ -count=1 -v",
+        "independent local native concurrent database review, three final repetitions"
+      ],
+      "result": "Durable purchase order, inventory and budget transitions, role and revision checks, replay, transactional event/state history, independent rebuild, schema drift refusal, five actual CLI transitions. Independent repeat: 16 duplicate requests yield one event; eight competing versions yield one winner; eight concurrent creates yield one ledger.",
+      "limitations": "One synthetic business domain; POSIX directory-specific tests not executed on Windows; no external signature, industry expert or cross-region acceptance."
+    },
+    {
+      "id": "round2-purchase-http",
+      "files": {
+        "internal/world/ledger_http.go": "373b73585bc4a5d60d1a6bc7f88ae23bba48d5142200f1d1236c1ed89997fb19",
+        "internal/world/ledger_http_test.go": "19cff6da5ca7fa6d7ab97a8617e49f9a9ad94da5da7d3af09d672530db388c2a",
+        "internal/app/world_ledger_serve.go": "d5f937c1166e05c656dc33c08ca64c9a126cd100be44ef7df68a026a0c1a28b1",
+        "internal/app/world_ledger_serve_test.go": "71ff635ea098193819381800d83702f9aef5d9b593f5cbac1453ac20d0d165f2",
+        "internal/app/run.go": "30bb3c7e649a16ef4581c711440cd3030f10958778e0b997becb82f82487422d"
+      },
+      "commands": [
+        "go test ./internal/world -run ^TestLedgerHTTPRealClientsAndBoundary$ -count=1",
+        "go test ./internal/app -run ^TestWorldLedgerServeCLI$ -count=1"
+      ],
+      "result": "Actual authenticated two-client loopback HTTP business runtime, shared durable SQLite state, concurrent replay and conflicts, reconnect and independent CLI verification; wrong host, cross-site requests, malformed and oversized commands refused.",
+      "limitations": "Normal synthetic operations on literal loopback; not counted as qualified high-interaction resources and not a hypervisor or external field deployment."
+    },
+    {
+      "id": "round2-isolated-pool-accounting",
+      "files": {
+        "internal/hivm/pool.go": "bf6775cddd03f579b9a583cbecfa9b929cf7bdb051db2c4d2e513aefc316270b",
+        "internal/hivm/pool_state.go": "eef8bfa640dfbd6206d970e12f8709b6ea48e88f8e8d0c9a38d77e07e31c0be4",
+        "internal/hivm/pool_store_linux.go": "41dc6972e64555a81938c9ac3b370eb42d96a91372d9005bf801e1ef4373a2ea",
+        "internal/hivm/pool_review.go": "d4905423687b2216e4d79e6c077a9079c1d630c19c1978adff48b9041e139c48",
+        "internal/hivm/acceptance.go": "e2c701accb2246c522806c788d27bba8ac339adb0bbd110869d70cb58c44dfad",
+        "internal/hivm/pool_test.go": "f1eb4fc211d6c00158f9fbe4f70f1e553c07057ebf26514751aec8749cbb7cd0",
+        "cmd/sahara-hivm/pool.go": "25184d36d38916d47867943d232c0308f7584fa1ee65a8bb518be8afb5be4c8e"
+      },
+      "commands": [
+        "go test ./internal/hivm ./cmd/sahara-hivm -count=1",
+        "go vet ./internal/hivm ./cmd/sahara-hivm",
+        "actual Windows pool review-ledger CLI and independent crash/restart cases",
+        "Linux amd64 build and test cross-compilation"
+      ],
+      "result": "Actual lifecycle ledger review requires an independently supplied digest, validates prefix and destruction receipt, reserves all unreclaimed instances and limits, and rejects excess or invalid obligations; deadline crossing triggers reclamation; four independent restart/receipt checks passed.",
+      "limitations": "No actual Linux KVM/Firecracker execution or target host confirmation; cross-compile is not host acceptance."
+    },
+    {
+      "id": "round2-ingress-admission",
+      "files": {
+        "internal/store/ingest.go": "bbe31e688afefae33d555207bb9ec9a95b9ad16251382a77ca7c019d46dbd3db",
+        "internal/store/ingest_writer_test.go": "5ec58fb1cbd0bafb462729a2817104b3d1b7d33350336468791aafa279b6ddc2",
+        "internal/store/write_wait.go": "6bdcac10b646570591de43565dbcd93979763b63f42fbe54eb01618e106c68b4",
+        "internal/control/ingest.go": "54e86c67463d17f7872067855632b0357ffccc98c2881d2be19c6315a4e424e2",
+        "internal/control/ingress_history.go": "e3c0cbd0d33c362124c51e84422040f287dc8ed801f81283b569bd5d4dac8f85",
+        "internal/control/telemetry.go": "91cf38bf156b81a4b9c5786e0528fce367789720d4373fe562023cbeaa091071",
+        "internal/control/write_metrics.go": "394631d4498137358ca8be7f737425c45cc114b2dd6b334f76fca1c37c72535d",
+        "internal/control/ingest_backpressure_test.go": "2dde63ca689f0e0612f31e509901958366b2f1549c5f4d855981dfd7c7391cc6"
+      },
+      "commands": [
+        "go test ./internal/store ./internal/control ./eval/capacity -run 'Test(IngestQueueBackpressureAndRecovery|IngestCancelledQueuedFollowerLeavesBeforeWriter|IngestAccumulatesBehindWriter|ConcurrentCommitSavepointsAndReplicaFailure|IngestBackpressureRespondsDuringWriterAndTelemetryPressure|IngressFlushFailureRetainsArrivalsDuringFrozenBatch|IngressFlushPreservesWrappedRingCoverageGap|ControlWriteTimingReportsRealCommits|TelemetryDurableIngressRestartAndBoundary|TelemetryReplayCapacityRecoveryAndRetention|IngressServiceLevelsFromActualRequests|IngressServiceLevelsExcludeMalformedPersistedReceipts|IngressSLIDistinguishesAdmissionAndHandlerFailures|OrdinaryIngestWriteBudget|ConcurrentIngestWriteBudget|IngressFlushBackoffAndRecovery)$' -count=1",
+        "independent local six-receipt continuity and metrics review, three repetitions"
+      ],
+      "result": "Bounded pending queue 256 and batches 16, HTTP 503 Retry-After on overflow, distinct rejection metrics, exact retry and no overflow callback; freeze telemetry batch without holding receipt-ring mutex over database operation; failed flush retains arrivals; independently reviewed six actual receipts without interval overlap or gaps.",
+      "limitations": "Synchronous accepted ingress may still wait on writer contention; no regional database, capacity SLO or high-availability field claim."
+    },
+    {
+      "id": "round2-ai-provider-and-purchase-preview",
+      "files": {
+        "internal/llm/provider.go": "a7b70b6c562d4be57473c47cee87e1ea796aac3b3416747d5fb4d0a11c7e3cc4",
+        "internal/llm/advice.go": "8fd97adae1b005083cf3015f6ddec5f686706d3be283e67f46df823858963c2c",
+        "internal/llm/advice_test.go": "6978ff48a1568922d9bbd2548b46b21c5066d44734ba7fe856b6fe15f4321f15",
+        "internal/llm/broker.go": "b7dce45a5c43a9aa014f04216d926748eecfd5df7565f67827065e14dc794562",
+        "internal/llm/broker_test.go": "11b96a95a9a16f87b97a6a050f98a2bdf127df51a535e83dc514865b6714ee0d",
+        "internal/llm/world_advice.go": "179ee648c8f7ce5cac10be0511c8211a4652dc054325c82a04b9cccc36379c6c",
+        "internal/app/world_ledger_advice.go": "c5c0e8ed069859cd16d503584988e52b01b3a261224c1901911ebc2dc90e6ef1",
+        "internal/app/world_ledger_advice_test.go": "4a104433f96822c963dd9be9f472e7bcc2c1a665d41b965d6a94d293c65bc3ef"
+      },
+      "commands": [
+        "go test ./internal/llm -count=1",
+        "go test ./internal/app -run ^TestWorldLedgerAdviceCLI$ -count=1 -v"
+      ],
+      "result": "Actual configured loopback HTTP model protocol fixture: strict response structure and observed token counts; reject ambiguous or incomplete response. Role-scoped synthetic candidate is bound to actual state and independently previewed by the same domain authority; no state write until manual apply; stale and invalid commands rejected. Independent input privacy finding fixed and tested.",
+      "limitations": "Only protocol fixtures, no configured actual model or verified quality gain; no autonomous application."
+    },
+    {
+      "id": "round2-ai-linked-budget-audit",
+      "files": {
+        "internal/store/model_budget.go": "cabcde66e35c42a2b5cf9a2c8bdda6d3a893abb2b51a5031537dfd951b330b23",
+        "internal/store/model_budget_test.go": "a36d1417db747a67c9d69804028ab2fae0406a09606b569c11482659e522d74c",
+        "internal/store/store.go": "fb52f7c4eecc78247aa5e03626fe6e7fd21a9e9fa7e9c928e69bd87e89c14127",
+        "internal/store/audit_page.go": "b4f3e1db17ff79fa24fd5c32ea49afc684389a35a9365b73ad24c682e9e99779",
+        "internal/control/ai_trials.go": "49ccb0d6010550eca42a721c0d748c8264ecad1687f9360e443b7be31574144c",
+        "internal/control/web/ai-trials.js": "1ab58c69af4c4e568aa41da10ad04cc83e3ec74f3ec1754549e02e8a6c30826c",
+        "internal/control/ai_trials_browser_test.go": "61a970d8385446617ca73c1eb44ec08cd742b4b361a03be4ffbfc2708c412aac",
+        "internal/llm/broker.go": "b7dce45a5c43a9aa014f04216d926748eecfd5df7565f67827065e14dc794562",
+        "internal/llm/broker_test.go": "11b96a95a9a16f87b97a6a050f98a2bdf127df51a535e83dc514865b6714ee0d"
+      },
+      "commands": [
+        "go test ./internal/store ./internal/llm -run 'Test(ModelAuditReconciliationRejectsConflictingFacts|ModelCallReservationSurvivesUnfinishedCall|ModelCallReservationIsAtomicWithBudget|NarrativeProviderUsageReceipt|ProviderEnvelopeBudgetAndRestart|CanceledModelCallStillHasReceipt)$' -count=1",
+        "go test ./internal/control -run ^TestAITrialConsole$ -count=1 -v (actual Chrome)",
+        "independent local signed receipt and concurrent budget review"
+      ],
+      "result": "Atomic signed call reservation and budget increment, distinct unfinished receipt, duplicate ID protection and same-snapshot audit reconciliation; signed mismatch rejected, 64 concurrent reservations obey caps, 48 concurrent reads/reservations reconcile; actual bilingual Chrome shows unknown versus explicit zero, reservation totals and no persisted credential.",
+      "limitations": "Reconciles linked receipts, not full historical daily settlement or all AI paths; no actual model quality or pricing acceptance."
+    },
+    {
+      "id": "round2-frozen-source-integration",
+      "files": {
+        "SOURCE-SHA256SUMS": "c6addabf089a94a92e57bfd754d4f174a05a095609e38245ed9d38fd37cbe7a5",
+        "capture.json": "571572dc87e194e3306f62cdef084d9bd618473793853f1a597c70c5a9153c53",
+        "source-snapshot.zip": "f09e91f63c3e17a3e6b64f7705873c54c87b29e7627b7ac419dccea48d69d0b2",
+        "sahara.exe": "2c23f08a3692d2ce75032a75e37522d75a033ade90970dd8cfed9207e02e6591",
+        "self-test.json": "210be49d697a590ec6c49c87cdf0edf3508862a41b0700e7a7d21ae4b97bf9ca",
+        "full-go-test.jsonl": "a4de532fcd1c35741751000530520324d4eb2d6d89480f747a2a04fa0c3e6c03",
+        "native-ledger-smoke.json": "3209355f65dea73b04f1b388062c5660974d7fadbeab695e853b71730fdb5d97",
+        "browser-ai-test.txt": "1b08dea4910084fcd6cfc08999a43a4adab632bb9dafba4127f2def9546d36ea",
+        "preview-regression.txt": "a052899593f1eaccdd8adf0d4bb61a5c17f4a32c2c051d5edcf91fd4dcde33d5",
+        "resource-catalog-observation.json": "6dfb8eccdce71abbe9d99e25709e0ca853f6e1c02ab8d1391823c200f5c28472",
+        "resource-catalog.json": "f1947cddeecd31d05815cfb4d2d7100f285342e7958e11f6f1193ef2f0710ec6"
+      },
+      "evidence_file": "dist/_sahara-v3-swarm-round2-20261230/INTEGRATION.json",
+      "commands": [
+        "python -B scripts/preview_source.py <new-private-outside-directory>",
+        "go build -trimpath -o <private-exe> ./cmd/sahara",
+        "<private-exe> self-test --json",
+        "actual frozen world ledger init/serve/verify with authorized literal loopback clients",
+        "scripts/test-windows.ps1 -Packages @('./...','-json')",
+        "go test ./internal/control -run ^TestAITrialConsole$ -count=1 -v (actual Chrome)",
+        "python -B -m unittest discover -s scripts -p test_build_preview.py",
+        "go run ./eval/enterprise capability (source=synthetic, mode=catalog, original pinned digest)"
+      ],
+      "result": "The captured source has 2134 files, individually hash-verified after ordinary Go tests. All 96 packages accounted for: 87 passed, 9 without tests; 1786 top-level tests passed and 73 skipped. Actual frozen main executable passed 11-step self-test and native loopback five-step purchase: 12 connections, 375 cents spent, 7 units remain, one exact retry, matched independent CLI and HTTP verification. Actual frozen Chrome AI console and 5 archive tests passed. Frozen catalog digest matches prior pin: 1045 resources, 90 catalog groups, 6270 renderings and zero verified clients; no newly qualified V3 resources.",
+      "limitations": "Unsigned local snapshot. Conditional tests skipped; no actual target-site, Linux/KVM, PostgreSQL, real model, race, full resource-count or formal release acceptance."
+    },
+    {
+      "id": "round3-shared-domain-ledger",
+      "files": {
+        "internal/world/domain_ledger.go": "184ecbc20e64604f455dd398a0c88869b990dfc3ab58158ea1d8eff3b03b8b6b",
+        "internal/world/ledger.go": "9416dfa71f92801f73e90ca00cd68332f381bf100bdcc7aa90c39b723c73b835",
+        "internal/world/ledger_store.go": "c6a80c229d4676dc5a22ff1e8ec0911d28555cae8adc377c3709c67d5d7fad11",
+        "internal/world/ledger_http.go": "89dfe337d766f7b5d4b216fd7beccdd7b3f23f244efed2e16f3d3bff9d69bf3a",
+        "internal/world/ledger_test.go": "88e5a806fcd791eb16b9747e853b241f546ab3157941f00216799a897412aaed",
+        "internal/world/ledger_http_test.go": "19cff6da5ca7fa6d7ab97a8617e49f9a9ad94da5da7d3af09d672530db388c2a"
+      },
+      "commands": [
+        "go test ./internal/world ./internal/app -run ^(TestMaintenance|TestLedger|TestWorldMaintenance|TestWorldLedger|TestWorldCommandsReviewImportAndVerifyBundle) -count=1 -v",
+        "independent external overlay with old frozen Windows executable and both SQLite layouts, repeated three times"
+      ],
+      "result": "Purchase and maintenance share real private SQLite transaction, credentials, exact command/receipt and history runtime; old round2 native executable produced a database opened and extended by the new runtime, and old binary reopened and independently verified both events. Independent early and late command-index drift failures refused actual reads, opens and writes; exact inappropriate zero-valued wire fields refused.",
+      "limitations": "Local shared authority; no PostgreSQL or regional cross-site state claim. Full all-event index check bounded by local domain capacity; no scale-throughput validation."
+    },
+    {
+      "id": "round3-maintenance-domain",
+      "files": {
+        "internal/world/maintenance.go": "78c588f37ee4606eb5161455214bd255549a2f5713945fe1fde7aa7a57af8135",
+        "internal/world/maintenance_store.go": "56f71516cfee9145b2bd9655aab33dbda4cd03035a3483ffcc8a887079c18c91",
+        "internal/world/maintenance_http.go": "d2b262b2c23357209f49acf5fa492fc8a273541a0b472dde2d4dfffd0394da42",
+        "internal/world/maintenance_validate.go": "eb52b23c087a0270e7277114035762abde232a12b8336a9e901b3f8a69379553",
+        "internal/world/maintenance_test.go": "ce840a71c675168cbc9805ffd67756d70bea3e54188f4be0ba6bcf4d18bccd80",
+        "internal/app/world_maintenance.go": "f18653a2d91b8db50bc5cd0b1aa984d421aa187f67ef107109b29b54cb875113",
+        "internal/app/world_maintenance_test.go": "2bc2072077757edd924f1fa7a3d872a431d13ca790ffe653f64185f730aa92cd",
+        "docs/world-maintenance-ledger.zh-CN.md": "a6e290455be6339f21bf9778c7c8b94a718cd8fed7a8d12c4e6cfe93e4d62fd5"
+      },
+      "commands": [
+        "go test ./internal/world ./internal/app -run ^(TestMaintenance|TestWorldMaintenance) -count=1 -v",
+        "independent actual maintenance loopback and second SQLite handle with 19 events, three repetitions"
+      ],
+      "result": "Real facility maintenance domain covers serviceability, skill, finite technician reservations, work time, review return/rework, cancellation, expiry, interrupted work and audit. Independent adjacent reservation: exact boundary allowed but next start blocked while previous work remained active; finish then start succeeds. Revocation interrupts actual work, denies later reads/commands, and recovered booking can proceed.",
+      "limitations": "Synthetic facility domain only; no physical equipment, expert/field acceptance, or qualified resource count."
+    },
+    {
+      "id": "round3-hospitality-domain",
+      "files": {
+        "internal/world/booking.go": "2895eab8f51587647d8420f3eb2f9a0257e0caa76b550c4f9936dbaa88cec6de",
+        "internal/world/booking_store.go": "6b6abc0614010a005a5f7f19d524d938c9f2d58d639c092dd45a563780984956",
+        "internal/world/booking_http.go": "dea54f7857102dee5cedb8da370eefaa8fd2d2c8db54e5d5b274eb15b76428f3",
+        "internal/world/booking_validate.go": "5bf8c0a6fa8b4fbca6e480d759d61f17df0428dc2022e93d780542dd6e818f12",
+        "internal/world/booking_test.go": "69e927e14b887144cf12f907fff3d97b6805c03b48ea5e467d1b7756e1987df1",
+        "internal/app/world_booking.go": "4e5b8ea040a602042a3df36d8f841b0ad8bfd6353f8454ae9c20dd8d8ae8fe3e",
+        "internal/app/world_booking_test.go": "ff04a39e5a110cc8d2d7e9c440773f949ef477ed6fd57bba13a690b52da92ea7",
+        "docs/world-booking-ledger.zh-CN.md": "7ddb8c911494391b52c0639b3f8ecac79dd4d6a3e1a97623d98b8db2e062fbd4"
+      },
+      "commands": [
+        "go test ./internal/world ./internal/app -run ^(TestBooking|TestWorldBooking) -count=1 -v"
+      ],
+      "result": "Real accommodation domain persists dates, room occupancy and cleaning, role-bound synthetic guest credit/holds, confirmation, cancellation fee, no-show/expiry, actual check-in/out and settlement. Concurrent independent same-room confirmations yield one winner; late occupancy blocks subsequent check-in until checkout/cleaning. Guest snapshot and preview project only own records and balances, hide foreign occupants and cleaner identity; unknown and other guest booking IDs refused uniformly. Historical corruption rejected by full verification.",
+      "limitations": "Synthetic guest records and internal credit, no payments, actual sector expert or full V3 high-interaction qualification. Administrative and other staff views remain scoped to this local synthetic world."
+    },
+    {
+      "id": "round3-domain-backup-restore",
+      "files": {
+        "internal/world/domain_backup.go": "6337b16f2a11b00fde2481a5238c4e0824e46657898e9cf98d6ee631179b6929",
+        "internal/world/domain_backup_test.go": "b08f3f401c44790c11ce4bd77bfe8991addbabd3fababb51d90ab69032a86dd7",
+        "internal/app/world_backup.go": "dc4118246f1d1703e996821712f1556489311498cbe213a39fd345ccc9dc6471",
+        "internal/app/world_backup_test.go": "e1a055b911938046d8bacfcf2afe8f54bb70e07ec79a275b3bf1a2c17819cd91",
+        "docs/world-domain-backup.zh-CN.md": "d109b72ec4018f3dcc9842e4c03a42398da92fddf4b95c6c3cafb51d2d548523"
+      },
+      "commands": [
+        "go test ./internal/world ./internal/app -run ^Test(Domain|WorldResourceBackupRestoreCLI) -count=3 -v",
+        "independent native Windows 45 process calls across three domains from a separately built working candidate (45 calls)"
+      ],
+      "result": "Three domains implement an actual SQLite consistent snapshot, private atomic publication, independently pinned artifact copy, complete history and administrator verification, fresh restore target and continuation. Three repetitions of five world and one CLI top-level test plus nine CLI subtests passed; concurrent writers, wrong hash/foreign domain/role, competing restores and corrupt layout/history refused. Independent Windows smoke restored rev1 and continued to rev2 for all three, original rev1 preserved, no credential disclosed.",
+      "limitations": "No power-cut or external signing/industrial host verification. Privileged private snapshot contains synthetic credential digests and requires private storage."
+    },
+    {
+      "id": "round3-live-resource-catalog-oracles",
+      "files": {
+        "internal/study/local_resources.go": "f58a528ce7c42b7073b55087642aecac361b2f7fe415657f1ab82b1d7ceee5d8",
+        "internal/study/local_business_run.go": "e82022ffa0afd3aaaa803cb4b0441c4010f836d114e87866231cb49774a28508",
+        "internal/study/local_business_recovery.go": "fb0642cdd0579af5be7fe0083ad0abfb29ce5c126d154768ad1c9df4bbcfea64",
+        "internal/study/local_business_run_test.go": "b5e8744a3f465bd14df891104463f45b7a99f17f44bd9f4c8ca103c104f6dcd8",
+        "internal/study/local_business_volume_windows.go": "80196cc283b24f87cd1c232861c5362137fb8f980d111a2538327ef131d693fd",
+        "internal/study/local_business_volume_posix.go": "57433221a6bc709509462c8c438ccb47884572388816c03dc16554b9af952610",
+        "internal/study/purchase_live.go": "940b9c72e09c372c53ebb1661c038f505fc16835aceee9b86abcb5f4ebb87510",
+        "internal/study/maintenance_live.go": "33e0a0d6322aeac3b163b2ba4a2f95ab27ea2e1bbb358b84582d0d24a6887139",
+        "internal/study/maintenance_live_plan.go": "3a3a7e81e6ae2e0fe788847698f036169bcdf163b4cd66027a93a097b309c927",
+        "internal/study/booking_live.go": "a2753cdfd371ea7772da6d280a188673727e05712d40c7f8b92c46773d18a609",
+        "internal/study/booking_live_plan.go": "85df784c6a928b77e9aed7415d981db4763768926b459ba259726c15802533e7",
+        "internal/app/world_resource.go": "77a826eed99b798f22d8f9bf6cf18f4c4f57188867d8752c591d92ad41597e78",
+        "internal/app/world_resource_test.go": "79961eaa985369e7beff83913a760e8d426fff56c14bfa4a6a4df2b3e517f9bb",
+        "eval/study/main.go": "b3faac3bbcbe179f768fbb13ce27ebe66df927e1c8a382112a065644c3da90fc",
+        "eval/study/purchase_live.go": "41cbec08f4eff6856269d202060539dc08015e2f71ccc1e3cc895d90161148e0",
+        "docs/world-local-resources.zh-CN.md": "6736cd9e06c54bb3a3974968492748bc6101c61e26d5025626926d0aa662e61c"
+      },
+      "commands": [
+        "go test ./internal/study ./internal/app -run ^(TestLocalBusiness|TestWorldResourceCatalogCLI|TestWorldResourceBackupRestoreCLI) -count=1 -v",
+        "working Windows binary world resource verify --id <each of three registered IDs> --sha256 <independent pin>"
+      ],
+      "result": "Three actual resource candidates registered with stable IDs, role/HTTP operations and independent plan digests. Real program runs: purchase 92 HTTP /19 events, facility maintenance 134 HTTP /29 events, lodging 120 HTTP /23 events; 6 service starts and 60 CLI launches; each creates a live backup, independently hashes, refuses wrong pin and existing target with exact process exit/reason, restores to new branch, completes normal business, verifies original unchanged; executable rehashed before cleanup. Independent actual child fixture rejects unrelated errors, invalid success JSON, token/digest disclosure, cancellation; modified actual business state refused in separate checker fixture. Guest privacy observed on actual HTTP. Both main resource and external study entrypoints run typed normal plans.",
+      "limitations": "Three runnable local business application candidates, not three formally qualified V3 resources or three fully verified industries. Fixed synthetic scope; no arbitrary endpoints, physical host, domain expert, formal upgrades, cross-region deployment or actual participant cohort."
+    },
+    {
+      "id": "round3-enterprise-writer-gate",
+      "files": {
+        "internal/store/writer_gate.go": "799fec9544b880ae3087a7acb7128541d4194ee11a5c6cc57bb1dac64ffdf2aa",
+        "internal/store/writer_gate_test.go": "1321f61af81aa9fe03d2530816652651be161187b574d2c16cce5e534be66b4c",
+        "internal/store/store.go": "1d0cc816b90c41ad8aaa22b6b767a720f3b97afb9db7086ff8f76873cec7257b",
+        "internal/store/ingest.go": "76ba39dd496f44fb6a1b7ad95cec15589270b3f2cf13da524e7ff60ecbf592d7",
+        "internal/store/ingest_writer_test.go": "f69f67100bd004952d02f01ce1f320b58876a8d2e096f3f4d6a14921b592e93c",
+        "internal/store/checkpoint.go": "59e05d13853eb1b325d58dc05123834730eb12391e6ced6dd84cc8963ca3a2f2",
+        "internal/store/checkpoint_test.go": "9ffb6408c80c29287446827e2a460ecaa032f86c11defaa63f816a42e78d8895",
+        "internal/store/write_wait.go": "7b7a839c6019e43403af96a6182323e36a8c16c2efeb7521c339f743ddb62a4e",
+        "internal/control/server.go": "e90d816b114899e461ff0ed7a20f26be9c91adb1048da059ad528b45c9ddbaaf",
+        "internal/control/ingest.go": "8046dee60e1cf12e9982b9b53ee013be53144158e48871d1d78d789158618925",
+        "internal/control/write_metrics.go": "b5628696c7db896c3d49ce6e9c5d7324831380cdd21d8fc87ea81c22e9e24b22",
+        "internal/control/ingest_backpressure_test.go": "57ba965482e736156b104ee18dad58235e88b22a81fd87c776d249965f4dd5c6",
+        "internal/control/admin.go": "b19a44cc4a58deb092dcae200eff4078492e1336b9b1ad06acaa1a1f356b713d",
+        "internal/control/operator_auth.go": "c8ff2e8a942d3b22949b997a52a900ca22601b799a633dedb2bed8fa1c1f233c",
+        "internal/control/operational_health_test.go": "a1445ded66a7ccaf3b554d04962fbe3944184546995275be9914c56c3e3f46d2",
+        "docs/metrics.md": "23de3e1ee100b587a177f0056889c6311a5c5bf31ce178d059744061eb7b8011"
+      },
+      "commands": [
+        "go test ./internal/store ./internal/control ./eval/capacity -run ^Test(StandaloneQueuedWriterReturnsOnCancel|WriterGateFIFOAcrossControlAndIngest|WriterGateCancellationRacingHandoff|ControlWriteQueuePressureAndRecovery|IngressFlushBudgetCancelsWriterWait|IngestBackpressureRespondsDuringWriterAndTelemetryPressure) -count=3 -v",
+        "independent private local paired writer pressure overlay repeated three times; full store/control/capacity/analytics packages pass"
+      ],
+      "result": "Reproduced ordinary writer and unstarted ingestion leader stuck over 500ms after cancellation, fixed FIFO context-aware gate and bounded ordinary admission with separate confirmation integrity. Actual 256 ordinary slots saturated returned HTTP 503 and Retry-After, canceled pending callbacks did not execute; all canceled slots released; actual retry heartbeat observed. Actual paired accepted observations progressed despite ordinary saturation, accepted paired cancellation waited for durable group result; materialized replica independently restored exact owner/follower rows. 128 cancellation handoff races recovered.",
+      "limitations": "Actual local standalone/paired SQLite and loopback control only; no PostgreSQL, regional capacity, or formal full SLO verification."
+    },
+    {
+      "id": "round3-enterprise-online-retention",
+      "files": {
+        "internal/store/retention.go": "43a94c41494b7c647d28e95d0f450131960f5c1936290165a95aef45b35e8f05",
+        "internal/store/retention_holds_test.go": "f47cc9e31e56f36f50374b0766fa333fde2e8fb24372f5555d7d7efa6ce899bb",
+        "internal/store/capacity_test.go": "650e6467eeeb95faf19533c0d79083ed0f7b218d03445d62cf28f812ce91a72c",
+        "internal/store/retention_online.go": "1d6e13d022df5faffeb31b691dbf5e5fc94bb29bf0122e01c6ae359671fa536d",
+        "internal/store/retention_online_test.go": "19607403008d4ae0547b022ad4149a3d9cf7fb2637d2218b5fac4b169747cf95",
+        "internal/store/retention_boundary.go": "8459469dabfc461ac3d6b0eaa4b230d495fe4734578166ab8859089dedcc6cb0",
+        "internal/store/retention_boundary_effects.go": "88eaa0bc82ea8fe1015b41fd02cfdc8302fac4c4091b617d7c7ef35ba1dda2c0",
+        "internal/store/workflow_investigation.go": "d125c88a6d1acbcf39dee8b2370d96697a4a6b0294065debaf366d89bcb3acf8",
+        "internal/control/retention_online_test.go": "e5d3b26496b7b2c726fd877b0f266d91b8bd7eb861d43b233118552cf4ac5e8b",
+        "internal/control/server.go": "e90d816b114899e461ff0ed7a20f26be9c91adb1048da059ad528b45c9ddbaaf",
+        "internal/control/health.go": "b2402695f2bc062a1d0e776c0ca203d785dba4b180dc6a26a484eef89c9ba6f0",
+        "docs/metrics.md": "23de3e1ee100b587a177f0056889c6311a5c5bf31ce178d059744061eb7b8011",
+        "docs/storage-operations.zh-CN.md": "c1b2d2f091a1697e6f394d15a8db3792ca9bda5e558cca58c09c423e7199915e"
+      },
+      "commands": [
+        "go test ./internal/store ./internal/control -run ^Test(AutomaticRetentionRefusesRetainedEventCascade|OnlineRetention|PeriodicOnlineRetentionResumesAndCountsConfirmedBatch) -count=3 -v",
+        "go test ./internal/store ./internal/control ./eval/capacity ./internal/analytics -count=1",
+        "independent private paired replica reversible failure/restoration overlay repeated three times"
+      ],
+      "result": "Actual dangerous automatic cascade on old code was reproduced and prevented using shared boundary validation. Periodic maintenance now commits bounded FULL logical deletion batches with signed audit, independent key selection and recheck holds/pending delivery. 1100-event production fixture: 2 confirmed batches, maximum 1651 logical rows, 3301 confirmed total; interleaved cancellation and retries consistent. 25 expired events/80 logical rows independently checked batch-by-batch, holds and unclosed notifications retained; injected rollback produced no state or audit changes. Real paired replica failure after first 4 confirmed deletions, independently materialized exact state and resumed remaining 20 after recovery, final signed deletion total 24.",
+      "limitations": "Only logical selection/deletion budget (default 2048 existing logical rows, 32 batches per tick, 30s context). Physical IO/WAL scanning cost, large scale regional storage and field acceptance remain unverified."
+    },
+    {
+      "id": "round3-managed-ai-choices",
+      "files": {
+        "internal/llm/managed_choice.go": "66c2124549289a5a3beaaa15c4dfea928bbb4b66fde2dfd3953a5d1ff39815b7",
+        "internal/llm/managed_choice_test.go": "5e743ffb380302f02819489b81ac8e4c7509bc673377f2dbff4f81e346b919d4",
+        "internal/llm/advice.go": "d1c053bc993d9ade415d97b5938c3c9d14caedca0c4d6745551dd5df63cb8550",
+        "internal/llm/indicators.go": "8e010c4e4e17aea5c49ef32c341507063f1e91c159bdd4a9b413b26d83ab8d81",
+        "internal/llm/review.go": "61f63abc208a96857bb904f52a68f1326c9623a70e7a4b3084824c8138e10ed1",
+        "internal/llm/world_advice.go": "ce5821b898b7e1c950842ad77309d8adb70aa7aa283eedd672f999c5c9bd314f",
+        "internal/store/model_budget.go": "8f738f686fbb0d71389d735f43a6f154e84666ae5b9594bc71273fc1482449d4",
+        "internal/store/audit_page.go": "3b7d66f5602fd62641e4d2f2c5ccf628f8f19293f3d5e445f8e9d0bc9d5d618b",
+        "internal/store/review_rules.go": "ffe29d7e85a287b4281edfd1ba09c1179e4fb498f5665f501554d901a44ca642",
+        "internal/store/model_budget_test.go": "636e17b598c0ab244764c2aabe43f8208a3606f2249b98f8d39ea996c8d201eb",
+        "internal/control/automation.go": "6b2df454fbf8c92578a7548402b3ca6998c7a3b7645be420219dc29c42079bf9",
+        "internal/control/management.go": "cd8093562d22fb03c0949f036296ada0908dcc162ae5d666000cd32ee476a89c",
+        "internal/control/learning.go": "89009f54a98ae29c838e4d9ffc7e95296949a784b49445cc7ac67f8e9fff26da",
+        "internal/control/discovery.go": "d9116171882c0f7c82b38f06840d454ec34302a34a3dfe95b838bb989cc8a770",
+        "internal/control/indicator_library.go": "46f6c6526142d3ed3f660e7f6f801668f3173e6f1361d85ef0bdf308428d9d99",
+        "internal/control/ai_trials.go": "c0a67f5e61a506fb429028818aa2f3ea1013302a27080872007f1f6c522a491a",
+        "internal/control/automation_test.go": "18bc7ab48582dffa3140310ce2aafe5146c7ca5c3f10cd4c297428d97765693b",
+        "internal/control/ai_trials_browser_test.go": "71120f06735a057281ec2f0e3031cec2ce5a94b349c7f3313206834877a5a281",
+        "docs/managed-ai-trials.md": "b80a6fa4d5af402e977d21d17116d76f91a3b2d4a343f2de5ed2530553fcc8f7",
+        "docs/operator-advice.md": "2852c1d277d414f46946ba0820a9eed2447bc5b3c5da08aea89dbe2e24ebbd43"
+      },
+      "commands": [
+        "go test ./internal/store ./internal/llm ./internal/control -run ^Test(ReviewModelReservations|ManagedReviewChoice|ModelAuditReconciliation|ModelCallReservation|ProviderEnvelopeBudget|AutomationModelRanking|AutomationDisablingDuringModelCall|IndicatorInvalidModelResponse|IndicatorModelVeto|LearningModelVeto|AITrialConsole|ReviewMergeAndPairedAccounting) -count=1 -v",
+        "actual Chrome TestAITrialConsole with local protocol fixture"
+      ],
+      "result": "Reproduced real HTTP model ranking calls missing any signed reservations/receipts. Four production structured review/screening functions share existing configured review quota, pre-network signed reservation, durable outcome before use; narrative and review counters remain distinct with same verified audit snapshot and per-rule bound. Real loopback failures, pre-send and in-flight cancellation, 12 concurrent calls across rule caps, explicit zero/partial use, quota, hostile malformed responses, reservation audit failure no network, outcome audit failure no use and consumed reservation, restart and signed mismatches independently tested. 15 targeted top-level tests pass including actual bilingual Chrome.",
+      "limitations": "Actual protocol HTTP fixtures, no configured live outcome model/cost benefit or historical external settlement. World standalone operator model calls distinct; no full V3 AI qualification."
+    },
+    {
+      "id": "round3-frozen-source-integration",
+      "files": {
+        "SOURCE-SHA256SUMS": "567357b06cf82b2c1013253e217dddbadceea83ddd3b1da578fb6705e41ecff2",
+        "capture.json": "a6633298a74fdd535e5e6ebeade41fe555fb43f757d3e954367290527d12df85",
+        "source-snapshot.zip": "671e7e6e8c02f9a36d807ea99525040cedde67fc8c2c69f17f49f6affec35bfc",
+        "sahara.exe": "127f5a3fb25e33a4cf5377927f636d3632df6a130e61ceb9860ef71a77d010f9",
+        "self-test.json": "31d4b0d26c52c44104890172d337d1b309f2d2524ecae6017286cc8ba5d94011",
+        "full-go-test.jsonl": "02c96d1a11410db058ae6d467cdfb3383bb5be46a6ce31476930965a2d060f94",
+        "local-resource-catalog.json": "81fb59aaf7e81c7eb4f1bb5cbb51d2643b3752c232800dfc53a0b963b2ae1fc3",
+        "resource-catalog.json": "f1947cddeecd31d05815cfb4d2d7100f285342e7958e11f6f1193ef2f0710ec6",
+        "browser-ai-test.txt": "bd7f03c292a9c742792876b0cadd44b4233a7c65f445cd1a5a28bf1c8d602ce4",
+        "race-attempt.txt": "efbaaa186877615a34aa378f6626efcda5e4a58b300d3b7a5ce2d569dcae8cb0",
+        "race-cgo-attempt.txt": "207056864fd647bf87ebd8564a7c9204755866bbd1f51278d0b299e4e2b971b3",
+        "vet.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "independent-domain-backup-native.json": "04782170227dfa8015ef06864b7d0417763d54f37e224264e8eaeb4bc9b25e00",
+        "resource-local-purchase-ledger-v1.json": "ed26861fef4beb87c0dd07c2bed8c72504ffe78f5779fce4e7b6e638fb404332",
+        "purchase-live.json": "278f9774e07001ae0ba53706d71715453796208b555f754f7dd1339d0d3993d2",
+        "resource-local-facility-maintenance-v1.json": "1757745384ce241616f88569f35d792f071d8c7fa2a84c1716ae4db5d5a0dac3",
+        "maintenance-live.json": "e2edc380d00c1861fb5dd85067584a084eff344507362d5535df3671e01a76ed",
+        "resource-local-hospitality-booking-v1.json": "fc2060ab9ad9db4e49c7a57323250375868b61e7e2c8c95faddb6cc0ecb0ef50",
+        "booking-live.json": "63c1eb1097ea4e27908f0b5e29646b4a9afe1dee62543fb3f1f22701478fd5e6",
+        "test_build_preview.py.txt": "68ecfa58263effa3e94654e27bc4c86ae32c40b59f02e56ba8d3e5061d3520da",
+        "test_package_source.py.txt": "b0d0bcc94c948f8cf0c6ff6944ea841a6b698f497b20e57b8a7e11f6233d4583",
+        "test_accept_development.py.txt": "aa8c128d40fb8876fdc36b692972bd9a54a119383a6fc0826ee81d9cd6f274c7"
+      },
+      "evidence_file": "dist/_sahara-v3-swarm-round3-20261230/INTEGRATION.json",
+      "commands": [
+        "python -B scripts/preview_source.py <new-private-outside-directory>",
+        "go build -trimpath -o <private-exe> ./cmd/sahara",
+        "<private-exe> self-test --json",
+        "<private-exe> world resource list",
+        "<private-exe> world resource verify --id <each of 3 registered IDs> --sha256 <bin SHA>",
+        "go run ./eval/study purchase-live|maintenance-live|booking-live --sahara <private-exe> --sha256 <bin SHA>",
+        "go run ./eval/enterprise capability (synthetic catalog request with prior pin)",
+        "scripts/test-windows.ps1 -Packages @('./...','-json')",
+        "go test ./internal/control -run ^TestAITrialConsole$ -count=1 -v (actual Chrome)",
+        "python -B -m unittest discover -s scripts for test_build_preview.py, test_package_source.py, test_accept_development.py",
+        "go test -race ./internal/world ./internal/study (failed actual cgo/compiler checks)"
+      ],
+      "result": "Captured 2178 source files individually SHA-256 verified after ordinary Go tests. All 96 packages accounted for: 87 passed, 9 without tests; 1825 top-level passed and 73 skipped. Frozen executable passed 11-step self-test, 3 registered local normal business applications with both embedded and separate source checker; each three-resource run: 346 actual HTTP requests, 60 CLI commands, 6 service starts and 71 persisted events. All three performed real running SQLite backup, independently pinned restore, exact refusal of wrong pin/occupied target, business continuation after restore, original state unchanged; final state identical across both runs. Actual Chrome bilingual AI audit, affected-package go vet and 35 Python archive/source/acceptance verifier tests passed. The separate working-candidate native backup report is retained with its distinct executable digest. Legacy catalog digest matches unchanged 1045 resources and 90 groups, 6270 renderings, zero verified clients; three local candidate apps remain pending qualification.",
+      "limitations": "Unsigned local Windows synthetic development candidate. No successful race, PostgreSQL, actual isolated host, real model quality or external field qualification; zero new qualified V3 resources counted. Conditional ordinary Go tests skipped."
+    },
+    {
+      "id": "round4-frozen-source-integration",
+      "files": {
+        "SOURCE-SHA256SUMS": "1ccc744d4e6b3636e16908f9db4a9a6ce606adc1169c0852b61d7cf98479d786",
+        "capture.json": "62adf31ad2ddf3305a9332e096f1017553228729de06710dbf01eee6b562ee6f",
+        "source-snapshot.zip": "fabc93bd5db250f81d195a32a389c4ed9613301d787644392c975eb4c55e7d59",
+        "sahara.exe": "df34ac0fd6bacd7307a2261ef31aac123b2981a2a0be3a39d90d4222c04f47b4",
+        "self-test.json": "6ad4057e0a1c5da23a288fd85b0eef0f0ebaee901a790c75607c112a61684100",
+        "full-go-test.jsonl": "3a412685ba9a4739cf1b1d2d9debb522a3e3d1728db20a0ba7fa31814bd50656",
+        "packages.txt": "89b9b04d7d73b6cde275326adb85dce71e18fb4f337db4b2786b61ded9b8ba04",
+        "local-resource-catalog.json": "bf0ff4d2cb7f3f27d1ed57545f5518cccc6267afcce199cca1bb3cbcc451d460",
+        "resource-catalog.json": "f1947cddeecd31d05815cfb4d2d7100f285342e7958e11f6f1193ef2f0710ec6",
+        "browser-regression.txt": "927661ef46d05bf4dd4cb92aa1359a85a89b6c82717c4ef90538864c27980998",
+        "runtime-live.json": "1c78ae89dddca953ec91a30395ba745e8f098947718705238e2b8f7a18ac91bd",
+        "race-attempt.txt": "efbaaa186877615a34aa378f6626efcda5e4a58b300d3b7a5ce2d569dcae8cb0",
+        "race-cgo-attempt.txt": "9252275fdfd15a101489a41df74039d39eeffcdae5718552bd91681f966a697e",
+        "independent-watermark-regression.txt": "96f8581547c81686ec4b7b819a92de28baa56187b68afe90af4bfbc79bb1bab5",
+        "vet.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "resource-local-purchase-ledger-v1.json": "74e25af3d97a835c325fdbe30d89c69a64370ae38b9d5678c1b75216d05f458b",
+        "purchase-live.json": "c31d61af795d1c976e567edf20878fbcebdc9bc4c94c1960ade70dbdeb9d8f90",
+        "resource-local-facility-maintenance-v1.json": "5311305e1361d1550323ef4d5992f6342ea613751b7feb19f66765ae2586b9b9",
+        "maintenance-live.json": "10c63b603b942bf111648f135c38949ead071c66b562ea71d2729f72e0128474",
+        "resource-local-hospitality-booking-v1.json": "d70f2ce3a5f3a5656efdb4a3b6246eb63e9514f14f9e009c0abeb147964d16fe",
+        "booking-live.json": "1f04f5ebe162dbc5edd2bcc462c9901e02ba3375dadbef8afa0d5388afb7561a",
+        "resource-local-vocational-training-v1.json": "18dd33667604a20432d7ae19b743b20c22933027977e9dd70dac0229316fb43e",
+        "training-live.json": "5da62eec4c05a8f0a44f66acbc96c16aff02a17eb69cd8f705dd4d48700a70b1",
+        "resource-local-print-production-v1.json": "1641c462e2565a996aeade96a20c9b3c0752fe01428f0d619d00eecf31865699",
+        "print-live.json": "1af899f58fec1a5fc8fd9e5a57124503d418afe648293fabb385cea108af8178",
+        "test_build_preview.py.txt": "1bdbd32cb8180489521469ae100b5d206712fdea5976b0b63b15799c5de55836",
+        "test_package_source.py.txt": "adc796f2ca2fcb20f58829dbd48aec90181861cc5029d2cd2c7a3a8d59caeda8",
+        "test_accept_development.py.txt": "371b2f9c4419a61433e9f76dd6f95be02788cf4dc40ff6ec3b286a454bab22e3"
+      },
+      "evidence_file": "docs/sahara-v3-round4-integration.json",
+      "local_artifact": "dist/_sahara-v3-swarm-round4-20261230/INTEGRATION.json",
+      "commands": [
+        "python -B scripts/preview_source.py <new-private-stage>",
+        "go build -trimpath -o <private-exe> ./cmd/sahara",
+        "<private-exe> self-test --json",
+        "<private-exe> world resource verify --id <each of 5 IDs> --sha256 <binary SHA>",
+        "go run ./eval/study <each domain>-live --sahara <private-exe> --sha256 <binary SHA>",
+        "python -B eval/study/runtime-live.py --sahara <private-exe> --sha256 <binary SHA> --workspace <private-stage>",
+        "scripts/test-windows.ps1 -Packages @('./...','-json')",
+        "real Chrome control tests",
+        "go vet affected packages",
+        "Python named packaging/acceptance tests"
+      ],
+      "result": "Frozen 2216 source files from edbdb606a410711e61658f0f4eb606404eeabcb0; 97 Go packages accounted for, {'skip': 9, 'pass': 88}; {'pass': 1848, 'skip': 74} top-level tests. Self-test 11 steps. Five normal synthetic business candidates, both embedded and independent actual processes: each five-resource run 742 HTTP requests, 100 CLI commands, 10 service starts, 150 persistent business events and 25 independently checked business goals. Real mid-flow backups/restores and matching independent final states; resource qualification remains pending. Runtime independently exercises lifecycle, actual request, shutdown/crash, lease, stale epoch, rollback and divergent history; 5 actual process starts and 96 CLI commands. Four real Chrome checks, 35 Python packaging and acceptance tests, go vet passed. Nine notification dispatch regressions and two new domain advice CLI regressions passed. Legacy 1045 resources, 90 groups, zero verified clients; zero new qualified V3 resources counted.",
+      "limitations": "本机 Windows 合成研发制品。未完成 race（gcc 缺失）、PostgreSQL、真实 Linux 独立隔离宿主、现场规模及模型实际效益验证；未达到 V3 独立的 80 行业、3000 资源资格。"
+    },
+    {
+      "id": "round4-training-domain",
+      "files": {
+        "internal/world/training.go": "162767de21adaf0fd24572b4f29c804c6a1148891be80b7eb653c0331f0eed47",
+        "internal/world/training_store.go": "c6b4b5c2cc725018959dcd0332e9a5ca5f055f92866212f5935ad1c55f6b4772",
+        "internal/world/training_validate.go": "9f8d1e93874313779e25dabde4fbcf5fd27d61b2d813789f4f1529117ff46e2b",
+        "internal/world/training_http.go": "af714921908405c8bf1c9cdbcf5dc76eb7b5df430e3fdb71334c40b8cebb555e",
+        "internal/app/world_training.go": "e9e2d92c85ff2bb360bf56816522c78c4ac53eafe89c217436431d69c1e5cff1",
+        "internal/study/training_live.go": "43ba26dbc783f55a9a75b18e8c3be65334b4815a1d0815be543ddd1d42467e19",
+        "internal/study/training_live_plan.go": "6c8e4328e8e537bb0e73ef492d398bfec7c085622546a7c2c27a6ba900dd719a"
+      },
+      "evidence_file": "docs/sahara-v3-round4-integration.json",
+      "result": "实际职业培训生命周期、课程容量及按顺序候补晋升、课时与完成、独立评估、显式零分和资格数据隐私；156 次 HTTP、29 条事件，24 版检查点独立恢复。",
+      "limitations": "本机 Windows 合成研发制品。未完成 race（gcc 缺失）、PostgreSQL、真实 Linux 独立隔离宿主、现场规模及模型实际效益验证；未达到 V3 独立的 80 行业、3000 资源资格。"
+    },
+    {
+      "id": "round4-print-production",
+      "files": {
+        "internal/world/printing.go": "f84ba2b53936284c26ff8e0abec59ce447f2882a3de8b376ce5d27dae26417e2",
+        "internal/world/printing_store.go": "edbb64fc2379bb4433992469304faa32d1902525fef05d73d26a15aaa12fec43",
+        "internal/world/printing_validate.go": "ac855762a358001b9469db726dc85546d3814dd6ae9573acb2ab309dd68f47ba",
+        "internal/world/printing_http.go": "c8e83877746f0cca988e85e935149e8db01a666f0fa6c6822d1a99619adb459b",
+        "internal/app/world_print.go": "5cce67a444e6b4082ac48d3111c136ea4945a1222d17c26887f3dca332db70a1",
+        "internal/study/print_live.go": "2d38d52b02877a60a5c8c2727bc5d0951f8981c5bc047fdacef0537a1da8edfa",
+        "internal/study/print_live_plan.go": "dbf59997757c8fef888ac0562400d81dc2a05d56304efc2192176c869d34e914"
+      },
+      "evidence_file": "docs/sahara-v3-round4-integration.json",
+      "result": "实际印刷工单、材料与工位预留、生产、质检、返工、废料与交付；240 次 HTTP、50 条事件、16 版检查点独立恢复。",
+      "limitations": "本机 Windows 合成研发制品。未完成 race（gcc 缺失）、PostgreSQL、真实 Linux 独立隔离宿主、现场规模及模型实际效益验证；未达到 V3 独立的 80 行业、3000 资源资格。"
+    },
+    {
+      "id": "round4-local-resource-coordinator",
+      "files": {
+        "internal/worldruntime/plan.go": "52e3c7b78222b3eca71ff9ff77dbb8ff77ed40972f1b839f701ab2ca3a84fed7",
+        "internal/worldruntime/store.go": "5d481a632ecace47d4f95df9cf61ee2455f36372abcb4042e3448cd94184c046",
+        "internal/worldruntime/runner.go": "2e9cca8ce2068a42f016edc34fe1f7c152b1836558ff950b632d02e5170d9172",
+        "internal/app/world_runtime.go": "baeca853875d5464d372ff755fbbdb02873faf64539872655573809bea53a13e",
+        "internal/app/world_runtime_test.go": "1823f27903ff3bc564cfc74c009c039b7539f1b15d1d8f7a677d9287ea8e592c",
+        "internal/world/ledger_http.go": "c174f5bf3be61066a91015047434b6a4453c82bf48be29402a00d195a8efaa52",
+        "eval/study/runtime-live.py": "d6ce6b0433143297e89eee2ad7489f8117241bcf925a74d4caa9c9147bb8d8b4"
+      },
+      "evidence_file": "docs/sahara-v3-round4-integration.json",
+      "result": "实际本地资源目录和角色凭证绑定、审阅批准计划、代次与双 OS 锁、实际 HTTP 健康和历史水位、优先槽位、请求期限及最终状态持久化；独立进程复验崩溃、回退及高版本分支拒绝。",
+      "limitations": "本机 Windows 合成研发制品。未完成 race（gcc 缺失）、PostgreSQL、真实 Linux 独立隔离宿主、现场规模及模型实际效益验证；未达到 V3 独立的 80 行业、3000 资源资格。"
+    },
+    {
+      "id": "round4-domain-advice",
+      "files": {
+        "internal/llm/world_advice_common.go": "58826e4f588adbfd0d374527e025c3f894bdf2dbba91628ce09dc573b2ea8f9f",
+        "internal/llm/world_maintenance_advice.go": "8a6c16e967360cce374cc8e47d5b24cf1d73e3d22b34b2d3f131f816649f8b4c",
+        "internal/llm/world_booking_advice.go": "8be28d153bbb8744d2501e81f32435bb043c549d0f99806e845bd6a2c225d5d2",
+        "internal/llm/provider.go": "1db09d08000ac72e4b4236bbe9726bc5f7285d75f40a8edf8cc74755b4a124f2",
+        "internal/app/world_domain_advice_test.go": "e862b1839f621c4ade6c0ce125349107f0f7190d67f2e9184233a6474bdd9b4b",
+        "internal/app/world_maintenance_advice.go": "be83ebfcf7be6a4bb68c52b5bfc12582d15a6e619de834bfc0f220e37f62b0df",
+        "internal/app/world_booking_advice.go": "5fb5e2717cd5c2ab8d7709fa24fa6c4e6a6c971e8c4121bd0841adb0b3f905db"
+      },
+      "evidence_file": "docs/sahara-v3-round4-integration.json",
+      "result": "真实 CLI 领域建议，角色可见事实、严格结构化行动、只读预览、人工确认与真实账本写入分离，协议请求与响应摘要；两个正常业务 CLI 回归通过。",
+      "limitations": "本机 Windows 合成研发制品。未完成 race（gcc 缺失）、PostgreSQL、真实 Linux 独立隔离宿主、现场规模及模型实际效益验证；未达到 V3 独立的 80 行业、3000 资源资格。"
+    },
+    {
+      "id": "round4-notification-leases",
+      "files": {
+        "internal/notify/dispatch_fence.go": "fa164df62322e514c7c31b16f2a48ef9a76cc6b45e27d8a71b353d039afffb4f",
+        "internal/notify/notify.go": "cde90e657559b59f022a7299c039bd40110188dc45f273f537596169970ed6b5",
+        "internal/notify/handoff.go": "c03a828f527361fd4a87faf90040f3da74d59ce57d034fc12e71332c62160d68",
+        "internal/notify/lease_dispatch_test.go": "ece8c052bb56995075f43a727e9e821df95a7453fd5fd543bcf045fae05993be",
+        "internal/control/notification_lease_test.go": "a8dce663c7a21a074099f33f14bb3b9aa2fbfb61e4e5d9345c6ba97df6e685d9",
+        "internal/control/web/queue-review.js": "fbdbc809da792c40193fc4de1da824bccb100cdde997af2e3cba1a1a7c6f89e5"
+      },
+      "evidence_file": "docs/sahara-v3-round4-integration.json",
+      "result": "实际本地 TLS 收件端、写入等待后的租约、确认后的时间、取消、迟到结果和配额；双存储真实故障后恢复同一幂等键和审计回执；实际 Chrome 通知与队列审阅验证。",
+      "limitations": "本机 Windows 合成研发制品。未完成 race（gcc 缺失）、PostgreSQL、真实 Linux 独立隔离宿主、现场规模及模型实际效益验证；未达到 V3 独立的 80 行业、3000 资源资格。"
+    }
+  ],
+  "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
+  "environment_limits": {
+    "postgresql": "SAHARA_TEST_PG configuration not present; regional PostgreSQL subtest skipped; no PostgreSQL tools detected on PATH",
+    "race": "Fourth-round actual -race exited 2 when cgo was disabled, then 1 with cgo enabled because gcc was absent; race acceptance pending.",
+    "isolated_hypervisor": "Windows host; no installed WSL distribution reported, actual Linux/KVM/Firecracker host not verified",
+    "field_and_model": "Independent authorized site, real model, independent personnel and continuous observation evidence have not been obtained in this development session"
+  },
+  "previous_integration_snapshots": [
+    {
+      "source_sha256": "48ccc985079bc60812826e2d472c60a8d84b6f35b9edb8506329270e59f76da9",
+      "captured_matrix_sha256": "db83906d68afd336dd767f27f2353e7a472d1e47623773c8f252b16d8ac72404",
+      "matrix_annotation_after_capture": true,
+      "evidence": "dist/_sahara-v3-swarm-local-20261229/INTEGRATION.json",
+      "evidence_sha256": "d8d52c249485174d6098749090a54d746cb186436924aac21fb38c63ec99978c"
+    },
+    {
+      "source_sha256": "c6addabf089a94a92e57bfd754d4f174a05a095609e38245ed9d38fd37cbe7a5",
+      "captured_matrix_sha256": "48aa10e4a836749fce0f485b73ea73931ccaf9cae330724fd58b7a11b97f0442",
+      "matrix_annotation_after_capture": true,
+      "evidence": "dist/_sahara-v3-swarm-round2-20261230/INTEGRATION.json",
+      "evidence_sha256": "303cda4ce983dccd3338174477aabd27f1ca166d7f977e0030f8d7045aef562f"
+    },
+    {
+      "source_sha256": "567357b06cf82b2c1013253e217dddbadceea83ddd3b1da578fb6705e41ecff2",
+      "captured_matrix_sha256": "396eeda97e8ebc06cd39c790065ba6a257544e27aa150b986a3684e191eacd37",
+      "matrix_annotation_after_capture": true,
+      "evidence": "dist/_sahara-v3-swarm-round3-20261230/INTEGRATION.json",
+      "evidence_sha256": "aa4b417c71423c3bfaac895f1623d5f02a5d29a6e06c097297806ba0222b822b"
+    }
+  ],
+  "integration_snapshot": {
+    "source_sha256": "1ccc744d4e6b3636e16908f9db4a9a6ce606adc1169c0852b61d7cf98479d786",
+    "captured_matrix_sha256": "90ad40d75ee3e038a01d83beb4bee81c193304d785f8aba9b0c31d3bd03c0242",
+    "matrix_annotation_after_capture": true,
+    "evidence": "docs/sahara-v3-round4-integration.json",
+    "local_artifact": "dist/_sahara-v3-swarm-round4-20261230/INTEGRATION.json",
+    "evidence_sha256": "67b5e89b3e2d92c0899a686aa29927568b16daddba4a24752aaa117f7b391bab",
+    "source_commit": "edbdb606a410711e61658f0f4eb606404eeabcb0"
+  }
+}
