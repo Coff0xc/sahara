@@ -18,10 +18,11 @@ import (
 	"github.com/Coff0xc/sahara/internal/llm"
 	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/Coff0xc/sahara/internal/store"
+	"github.com/google/uuid"
 )
 
 // Rules consume the committed observation stream, never the network request.
-// A version change creates a fresh watermark and invalidates pending work.
+// Rule versions fence execution; a pending watermark requires explicit disposition.
 type reviewScope = store.ReviewScope
 type reviewRule struct {
 	Merge         bool        `json:"merge,omitempty"`
@@ -602,6 +603,18 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 	if err != nil || !ok {
 		return err
 	}
+	var claim *store.ReadOnlyReviewClaim
+	if !st.Config.Assist {
+		owner, err := uuid.NewRandom()
+		if err != nil {
+			return err
+		}
+		current, acquired, err := s.managementStore().ClaimReadOnlyReview(ctx, store.ReviewClaimRequest{Slot: st.Slot, Version: st.Version, Cursor: st.Cursor, Scope: st.Config.Scope, Owner: owner.String()})
+		if err != nil || !acquired {
+			return err
+		}
+		claim = &current
+	}
 	head, err := s.managementStore().ReviewHead(ctx)
 	if err != nil {
 		return err
@@ -717,7 +730,7 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 			break
 		}
 	}
-	batch := store.ReviewBatch{Slot: st.Slot, Version: st.Version, Cursor: st.Cursor, End: end, Scope: st.Config.Scope}
+	batch := store.ReviewBatch{Slot: st.Slot, Version: st.Version, Cursor: st.Cursor, End: end, Scope: st.Config.Scope, Claim: claim}
 	last := st.Cursor
 	for _, item := range samples {
 		if item.Sequence > end {

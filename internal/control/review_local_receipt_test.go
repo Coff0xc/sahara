@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Coff0xc/sahara/internal/config"
 )
@@ -60,6 +61,13 @@ func TestReviewLocalReceiptRollsBackAndRetriesOnce(t *testing.T) {
 	}
 	if _, err := f.server.Store.DB.Exec(`DROP TRIGGER stop_local_receipt`); err != nil {
 		t.Fatal(err)
+	}
+	var expires int64
+	if err := f.server.Store.DB.QueryRow(`SELECT expires_ms FROM review_readonly_claims WHERE slot=1 AND active=1`).Scan(&expires); err != nil {
+		t.Fatal("failed material transaction did not retain its lease", err)
+	}
+	if wait := time.Until(time.UnixMilli(expires)); wait > 0 {
+		time.Sleep(wait + 10*time.Millisecond)
 	}
 	automationTick(t, f)
 	receipt := readLocalReviewReceipt(t, f)

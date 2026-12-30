@@ -213,6 +213,13 @@ func TestReadOnlyReviewRuleDeadlinePreservesCursorAndNextShare(t *testing.T) {
 		t.Fatal("other lane did not receive its share", err)
 	}
 	f.server.management = base
+	var expires int64
+	if err := f.server.Store.DB.QueryRow(`SELECT expires_ms FROM review_readonly_claims WHERE slot=1 AND active=1`).Scan(&expires); err != nil {
+		t.Fatal("timed out rule did not retain fenced claim", err)
+	}
+	if wait := time.Until(time.UnixMilli(expires)); wait > 0 {
+		time.Sleep(wait + 10*time.Millisecond)
+	}
 	if err := f.server.reviewBatch(t.Context()); err != nil {
 		t.Fatal(err)
 	}

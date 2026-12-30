@@ -16,6 +16,7 @@ type reviewRepository interface {
 	MigrateReviews(context.Context) error
 	ReviewRules(context.Context) ([]store.ReviewRuleRecord, error)
 	ReviewActive(context.Context, store.ReviewScope) (bool, error)
+	ClaimReadOnlyReview(context.Context, store.ReviewClaimRequest) (store.ReadOnlyReviewClaim, bool, error)
 	ReviewCitation(context.Context, string, int) (string, error)
 	ReviewRecords(context.Context, int) ([][]byte, error)
 	SaveReviewRule(context.Context, store.RuleChange) error

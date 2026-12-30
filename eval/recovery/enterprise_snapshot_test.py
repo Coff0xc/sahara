@@ -26,6 +26,9 @@ package main
 
 import (
     "context"
+    "crypto/sha256"
+    "database/sql"
+    "encoding/hex"
     "os"
     "path/filepath"
     "strings"
@@ -35,21 +38,36 @@ import (
 )
 
 func main() {
-    if len(os.Args)!=2 || privatefile.Mkdir(os.Args[1])!=nil {os.Exit(2)}
+    if (len(os.Args)!=2 && (len(os.Args)!=3 || os.Args[2]!="claim")) || privatefile.Mkdir(os.Args[1])!=nil {os.Exit(2)}
     ctx:=context.Background()
     s,err:=store.Open(ctx,filepath.Join(os.Args[1],"control.db"),strings.Repeat("s",48))
     if err!=nil {os.Exit(3)}
     if err=store.CheckControlUpgradeLayout(ctx,s.DB,23);err!=nil {os.Exit(4)}
+    if len(os.Args)==3 {
+        if err=s.SaveReviewRule(ctx,store.RuleChange{Slot:1,Options:[]byte(`{"enabled":true,"assist":false,"task":"check_event_gap","triggers":["anomaly"]}`)});err!=nil {os.Exit(6)}
+        if err=s.Write(ctx,func(tx *sql.Tx) error {
+            request:=sha256.Sum256([]byte("synthetic status request"))
+            _,err:=tx.Exec(`INSERT INTO sessions(id,sensor_id,session_key,peer_ref,transport,first_seen,last_seen,steps,state,score,classification,signals,cwd,canary,targets)
+                    VALUES('2e51a1e0-3b3d-4ae2-a62a-19073517bb30','fixture-http','fixture','private','http',1,1,1,'observed',0,'unknown','[]','','','[]');
+                    INSERT INTO events(id,session_id,seq,created,target,method,signals,state,score,response)
+                    VALUES('3d795848-0dc2-402e-a0cc-9ccca4ac467e','2e51a1e0-3b3d-4ae2-a62a-19073517bb30',1,1,'status','GET','[]','observed',0,'{}');
+                    INSERT INTO requests(event_id,fingerprint) VALUES('3d795848-0dc2-402e-a0cc-9ccca4ac467e',?)`,hex.EncodeToString(request[:]))
+            return err
+        });err!=nil {os.Exit(7)}
+        claim,won,err:=s.ClaimReadOnlyReview(ctx,store.ReviewClaimRequest{Slot:1,Version:1,Owner:"fa1582df-548f-4cff-8078-349d83553e54"})
+        if err!=nil || !won || claim.Generation!=1 {os.Exit(8)}
+        if err=s.CommitReviewBatch(ctx,store.ReviewBatch{Slot:1,Version:1,End:1,Claim:&claim});err!=nil {os.Exit(9)}
+    }
     if err=s.Close();err!=nil {os.Exit(5)}
 }
 """
 
 
-def fixture(folder):
+def fixture(folder, claim=False):
     program = folder / "fixture.go"
     program.write_text(GO_FIXTURE, encoding="utf-8")
     result = subprocess.run(
-        ["go", "run", str(program), str(folder / "private")],
+        ["go", "run", str(program), str(folder / "private")] + (["claim"] if claim else []),
         cwd=ROOT, env=dict(os.environ, GOPROXY="off", GOSUMDB="off", GOWORK="off"),
         capture_output=True, timeout=180, check=False,
     )
@@ -70,6 +88,7 @@ def optional_ddl():
         ("management", "updateSchema"), ("directory", "directorySchema inventoryReceiptSchema"),
         ("enterprise_policy", "enterpriseHoldSchema"), ("placement", "placementSchema"),
         ("enterprise_duty", "dutySchema"), ("review_rules", "reviewSchema reviewBudgetSchema"),
+        ("review_claim", "reviewClaimSchema"),
         ("release", "planTable"), ("learning", "learningSchema"), ("intelligence", "intelSchema"),
     ):
         package = "control" if filename in ("learning", "intelligence") else "store"
@@ -249,6 +268,36 @@ class SnapshotTest(unittest.TestCase):
             with self.assertRaisesRegex(snap.Rejected, "optional_schema"):
                 snap.inventory(db)
 
+    def test_readonly_claim_optional_layout_and_dependency(self):
+        claim = (ROOT / "internal/store/review_claim.go").read_text(encoding="utf-8")
+        rules = (ROOT / "internal/store/review_rules.go").read_text(encoding="utf-8")
+        write(self.source, re.search(r"const reviewClaimSchema = `([^`]+)`", claim, re.DOTALL)[1])
+        with contextlib.closing(sqlite3.connect(self.source)) as db, db:
+            with self.assertRaisesRegex(snap.Rejected, "optional_dependency"):
+                snap.inventory(db)
+        write(self.source, re.search(r"const reviewSchema = `([^`]+)`", rules, re.DOTALL)[1])
+        with contextlib.closing(sqlite3.connect(self.source)) as db, db:
+            self.assertIn("review_readonly_claims", snap.inventory(db)[0])
+            db.execute("CREATE INDEX unexpected_claim_lookup ON review_readonly_claims(generation)")
+            with self.assertRaisesRegex(snap.Rejected, "optional_schema"):
+                snap.inventory(db)
+
+    def test_go_created_claim_optional_layout(self):
+        with tempfile.TemporaryDirectory(prefix="_snapshot-claim-", dir=HERE) as folder:
+            source = fixture(Path(folder), claim=True)
+            self.assertIn("review_readonly_claims", snap.pin_closed(source)["tables"])
+            with contextlib.closing(sqlite3.connect(source)) as db:
+                tables, _ = snap.inventory(db)
+                self.assertIn("review_readonly_claims", tables)
+                self.assertIn("review_rules", tables)
+                snap.check_audit(db, tables)
+                self.assertEqual(db.execute(
+                    "SELECT generation,cursor,active FROM review_readonly_claims WHERE slot=1"
+                ).fetchone(), (1, 1, 0))
+                self.assertEqual(db.execute(
+                    "SELECT action FROM audit WHERE action IN ('review_claim_acquired','review_claim_released') ORDER BY id"
+                ).fetchall(), [("review_claim_acquired",), ("review_claim_released",)])
+
     def test_independent_import_pin(self):
         self.assertEqual(snap.pin_closed(self.source), snap.summarize(self.source))
         with mock.patch.object(snap, "file_state", side_effect=[(1, 2), (1, 3)]):
@@ -352,6 +401,7 @@ class SnapshotTest(unittest.TestCase):
             ("UPDATE audit SET previous='bad' WHERE id=2", "audit_chain"),
             ("DELETE FROM audit WHERE id=1", "audit_chain"),
             ("UPDATE audit SET action='ingress_ledger_enabled'", "missing_ledger"),
+            ("UPDATE audit SET action='review_claim_acquired'", "missing_ledger"),
             ("UPDATE requests SET event_id='absent' WHERE event_id='evt'", "foreign_key"),
             ("UPDATE nodes SET id=NULL WHERE id='node-1'", "ambiguous_key"),
             ("INSERT INTO sqlite_sequence VALUES ('siem_offsets',100)", "ambiguous_key"),

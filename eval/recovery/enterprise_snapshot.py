@@ -40,6 +40,7 @@ OPTIONAL = {
     ("enterprise_release_reviews",): "3061bd88e46748c3b6f124e3290d4430364afdb4c9557de8ef0d6d368d2fdd01",
     ("enterprise_case_duties",): "da4f4f76597ac006f0dbf040fb35965a9dd786c2b290cc1f66c1070a1fa4c946",
     ("review_feedback", "review_rules", "review_runs", "review_skips"): "ecdf5c25aabbd1e26398d14958206a335c0dd7fde8b628f7c4fcc3b340f53dcd",
+    ("review_readonly_claims",): "41e1bbff39ea2f2e414f5d5313cec0ed43ce1dbdbc7caee22b0db61db7e854aa",
     ("review_budget",): "d8eddae2bbe3c8974e5b127e58ab4e0feebaa8785d1ff6b2ab6e858df54c5b67",
     ("swarm_plans",): "c4e8584f37aff94985df614e7978e2d8c607e097475f9dd961c044abbe9b19c5",
     ("review_usage",): "40cc29bf4694aca7a0f02c257801fc2c39aa0eeaf12351d1c380b41e330a3753",
@@ -59,6 +60,8 @@ REQUIRED_BY_ACTION = {
     "regression_ledger_enabled": "defense_regressions",
     "swarm_published": "swarm_plans",
     "review_rule_updated": "review_rules",
+    "review_claim_acquired": "review_readonly_claims",
+    "review_claim_released": "review_readonly_claims",
     "enterprise_inventory_updated": "enterprise_inventory",
     "enterprise_inventory_confirmed": "enterprise_inventory_receipts",
     "enterprise_hold_set": "enterprise_holds",
@@ -117,6 +120,7 @@ def inventory(db):
     for child, parent in (
         ("swarm_releases", "swarm_plans"),
         ("advisory_checks", "review_runs"),
+        ("review_readonly_claims", "review_rules"),
         ("enterprise_inventory_receipts", "enterprise_inventory"),
     ):
         if child in tables and parent not in tables:

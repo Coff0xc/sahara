@@ -425,6 +425,7 @@ type ReviewBatch struct {
 	Completed     []ReviewCompletion
 	Skipped       []ReviewOmission
 	Gaps          []ReviewStreamGap
+	Claim         *ReadOnlyReviewClaim
 }
 
 func (s *Store) CommitReviewBatch(ctx context.Context, b ReviewBatch) error {
@@ -458,6 +459,9 @@ func (s *Store) CommitReviewBatch(ctx context.Context, b ReviewBatch) error {
 		}
 		if b.End > head {
 			return ErrReviewVersion
+		}
+		if err := s.requireReviewClaimTx(ctx, tx, b); err != nil {
+			return err
 		}
 		res, err := tx.ExecContext(ctx, `UPDATE review_rules SET cursor=? WHERE id=? AND version=? AND cursor=?`, b.End, b.Slot, b.Version, b.Cursor)
 		if err != nil {
@@ -521,10 +525,14 @@ func (s *Store) CommitReviewBatch(ctx context.Context, b ReviewBatch) error {
 				return err
 			}
 		}
-		if len(b.Completed) == 0 {
-			return nil
+		if len(b.Completed) > 0 {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM review_runs WHERE slot=? AND seq < (SELECT seq FROM review_runs WHERE slot=? ORDER BY seq DESC LIMIT 1 OFFSET 499)`, b.Slot, b.Slot); err != nil {
+				return err
+			}
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM review_runs WHERE slot=? AND seq < (SELECT seq FROM review_runs WHERE slot=? ORDER BY seq DESC LIMIT 1 OFFSET 499)`, b.Slot, b.Slot)
-		return err
+		if b.Claim != nil {
+			return s.releaseReadOnlyReviewClaimTx(ctx, tx, *b.Claim, b.End)
+		}
+		return nil
 	})
 }

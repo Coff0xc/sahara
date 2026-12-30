@@ -99,6 +99,7 @@ func restoreManagementSchema(ctx context.Context, tx *sql.Tx) error {
 	}{
 		{swarmTables, []string{"swarm_plans", "swarm_releases", "swarm_drafts"}, "swarm_published"},
 		{reviewSchema, []string{"review_rules", "review_runs", "review_skips", "review_feedback"}, "review_rule_updated"},
+		{reviewClaimSchema, []string{"review_readonly_claims"}, "review_claim_acquired"},
 		{reviewUsageSchema, []string{"review_usage"}, ""},
 		{reviewBudgetSchema, []string{"review_budget"}, ""},
 		{updateSchema, []string{"management_updates"}, ""},
