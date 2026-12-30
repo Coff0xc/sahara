@@ -48,6 +48,8 @@ func (s *Server) workflowCatalog(w http.ResponseWriter, r *http.Request) {
 type scenarioTemplateEntry struct {
 	Name       string            `json:"name"`
 	Label      string            `json:"label"`
+	LabelEN    string            `json:"label_en"`
+	TasksEN    []string          `json:"tasks_en"`
 	Version    int               `json:"version"`
 	ObjectKind string            `json:"object_kind"`
 	Tasks      []string          `json:"tasks"`
@@ -64,9 +66,13 @@ func (s *Server) scenarioTemplateCatalog(w http.ResponseWriter, r *http.Request)
 	}
 	var entries []scenarioTemplateEntry
 	for _, domain := range job.Domains() {
-		entry := scenarioTemplateEntry{Name: domain.Name, Label: domain.Title, ObjectKind: domain.Kind, Tasks: domain.Tasks[:], Version: job.EnterpriseVersion, Roles: domain.Definition("zh-CN").Roles}
+		entry := scenarioTemplateEntry{
+			Name: domain.Name, Label: domain.Title, LabelEN: domain.EnglishTitle, ObjectKind: domain.Kind,
+			Tasks: domain.Tasks[:], TasksEN: domain.EnglishTasks[:], Version: job.EnterpriseVersion,
+			Roles: domain.Definition("zh-CN").Roles, Steps: job.TemplateSteps(domain.Name),
+		}
 		if domain.Name == "purchase-review" {
-			entry.Purchase, entry.Steps = job.DefaultPurchase(), job.PurchaseSteps()
+			entry.Purchase = job.DefaultPurchase()
 		}
 		entries = append(entries, entry)
 	}

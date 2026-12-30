@@ -74,6 +74,7 @@ type BusinessRecord struct {
 	Maintenance *MaintenanceOrder `json:"maintenance,omitempty"`
 	Purchase    *PurchaseOrder    `json:"purchase,omitempty"`
 	Steps       []StepStatus      `json:"steps,omitempty"`
+	Measures    []ReviewMeasure   `json:"measures,omitempty"`
 }
 
 type BusinessView struct {
@@ -114,6 +115,11 @@ func CompileEnterpriseForInventory(input EnterpriseInput, inventory *world.Froze
 		}
 	}
 	input = input.clone()
+	// Existing releases, including purchase orders without explicit steps,
+	// keep their original serialized input and digests.
+	if len(input.Steps) == 0 && input.Template != "purchase-review" {
+		input.Steps = TemplateSteps(input.Template)
+	}
 	if err := input.validateSteps(ReviewDefinition().Roles); err != nil {
 		return nil, err
 	}
@@ -344,6 +350,9 @@ func (e Enterprise) ProjectAt(protocol string, now time.Time) (BusinessView, int
 		}
 		if view.Status != "unavailable" {
 			record.Steps = e.reviewSteps(event, record, view.InventoryAccess == nil || view.InventoryAccess.ReviewReceipt)
+			if record.Permission == "preview_only" {
+				record.Measures = e.Input.reviewMeasures(event)
+			}
 		}
 		view.Record = &record
 		if record.Maintenance != nil {

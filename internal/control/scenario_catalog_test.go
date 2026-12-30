@@ -50,11 +50,15 @@ func TestScenarioWorkflowCatalogAndPreview(t *testing.T) {
 		Permission string                  `json:"permission"`
 	}
 	call("GET", templates, publisher, nil, 200, &templateCatalog)
-	if len(templateCatalog.Items) != 6 || templateCatalog.Permission != "preview_only" {
+	templatesWanted := []string{
+		"artifact-search", "data-catalog", "device-handoff", "purchase-review", "shipment-review", "training-review",
+		"stock-transfer", "returns-review", "invoice-match", "quality-release", "model-evaluation", "inference-capacity",
+	}
+	if len(templateCatalog.Items) != len(templatesWanted) || templateCatalog.Permission != "preview_only" {
 		t.Fatalf("unexpected catalog: %+v", templateCatalog)
 	}
-	for _, item := range templateCatalog.Items {
-		if item.Version != 1 || len(item.Roles) != 3 || len(item.Tasks) != 3 {
+	for i, item := range templateCatalog.Items {
+		if item.Name != templatesWanted[i] || item.Version != 1 || len(item.Roles) != 3 || len(item.Tasks) != 3 || len(item.TasksEN) != 3 || item.LabelEN == "" {
 			t.Fatalf("incomplete catalog entry: %+v", item)
 		}
 	}
@@ -65,7 +69,7 @@ func TestScenarioWorkflowCatalogAndPreview(t *testing.T) {
 	for _, bad := range []any{map[string]any{}, map[string]any{"spec": map[string]string{"credentials": "unused"}}, map[string]any{"template": map[string]any{"name": "unsupported"}}} {
 		call("POST", preview, publisher, bad, 422, nil)
 	}
-	for _, template := range []string{"artifact-search", "data-catalog", "device-handoff", "purchase-review", "shipment-review", "training-review"} {
+	for _, template := range templatesWanted {
 		firstID := ""
 		for rev := 1; rev <= 2; rev++ {
 			var generated struct {
@@ -123,6 +127,47 @@ func TestScenarioWorkflowCatalogAndPreview(t *testing.T) {
 			t.Fatal("lookup")
 		}
 	}
+}
+
+func TestScenarioTemplatePickerBrowser(t *testing.T) {
+	python := os.Getenv("SAHARA_UI_PYTHON")
+	if python == "" {
+		t.Skip("set SAHARA_UI_PYTHON for Playwright")
+	}
+	f := newControlFixture(t)
+	site := httptest.NewServer(f.server.Handler)
+	defer site.Close()
+	runOpsConsole(t, python, `
+import os
+from playwright.sync_api import sync_playwright, expect
+url, key = input(), input()
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=os.getenv("SAHARA_UI_CHROMIUM"),
+        args=["--disable-background-networking", "--disable-sync", "--no-proxy-server",
+              "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"])
+    page = browser.new_page(locale="zh-CN", viewport={"width": 390, "height": 850})
+    page.set_default_timeout(7000)
+    page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(url + "/") else r.abort())
+    page.goto(url)
+    page.fill("#token", key)
+    page.click("#login-form button")
+    page.click("[data-tab=scenarios]")
+    page.click("#scenario-publish > summary")
+    expect(page.locator("#scenario-source option")).to_have_count(13)
+    for template, metric in [("invoice-match", "开账金额"), ("model-evaluation", "评测用例")]:
+        page.select_option("#scenario-source", template)
+        with page.expect_response("**/api/v1/scenario-workflow-preview") as pending:
+            page.click("#scenario-preview-button")
+        response = pending.value
+        assert response.status == 200 and response.json()["calendar_input"]["template"] == template
+        expect(page.locator("#scenario-projections article")).to_have_count(3)
+        expect(page.locator("#scenario-projections")).to_contain_text(metric)
+        assert page.locator("#scenario-preview").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+    page.select_option("#scenario-source", "spec")
+    expect(page.locator("#scenario-spec")).to_be_visible()
+    expect(page.locator("#scenario-preview")).to_be_hidden()
+    browser.close()
+`, []string{site.URL, f.admin})
 }
 
 func TestScenarioManagementBrowser(t *testing.T) {

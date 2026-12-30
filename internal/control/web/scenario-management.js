@@ -420,16 +420,35 @@ async function loadScenarioTemplates() {
     const catalog = await json("/api/v1/scenario-templates");
     if (!scenarioCurrent(generation)) return;
     scenarioUI.templates = catalog.items;
-    syncScenarioSource();
+    renderScenarioTemplates();
   } catch (error) {
     if (scenarioCurrent(generation)) $("scenario-template-contract").textContent = "目录读取失败：" + error.message;
   }
 }
 
+// Keep the static options as a fallback for older hubs. The catalog is
+// authoritative once loaded, including when switching the console language.
+function renderScenarioTemplates() {
+  if (!scenarioUI.templates?.length) return;
+  const source = $("scenario-source");
+  const selected = source.value;
+  source.replaceChildren(...scenarioUI.templates.map(item =>
+    new Option(simText(item.label, item.label_en || item.label), item.name)),
+    new Option(simText("粘贴合成规格", "Paste synthetic spec"), "spec"));
+  if (Array.from(source.options).some(option => option.value === selected)) source.value = selected;
+  syncScenarioSource();
+}
+window.addEventListener("sahara:language", renderScenarioTemplates);
+
 function syncScenarioSource() {
   const custom = $("scenario-source").value === "spec";
   const item = scenarioUI.templates?.find(entry => entry.name === $("scenario-source").value);
-  $("scenario-template-contract").textContent = item ? `模板 v${item.version} · ${item.roles.map(role => `${role.protocol.toUpperCase()} ${role.task} (${role.capabilities.join(", ")})`).join(" · ")}` : "";
+  const tasks = item?.roles.map((role, i) =>
+    role.protocol.toUpperCase() + " " + simText(role.task, item.tasks_en?.[i] || role.task));
+  $("scenario-template-contract").textContent = item ? [
+    simText("模板", "Template") + " v" + item.version, item.object_kind, tasks.join(" → "),
+    simText("仅限合成数据，只读预览", "Synthetic data, read-only preview")
+  ].join(" · ") : "";
   $("scenario-device-help").hidden = $("scenario-source").value !== "device-handoff";
   $("scenario-generator").hidden = $("scenario-template-help").hidden = custom;
   for (const field of $("scenario-generator").querySelectorAll("input,select")) field.disabled = custom;
@@ -471,10 +490,24 @@ function renderScenarioCalendar(days, input) {
     throw new Error("未取得完整业务日历，请重新校验。");
   const labels = {shift_scheduled:"构建排班",catalog_shift_scheduled:"目录排班",build_succeeded:"构建完成",
     ingest_succeeded:"入库完成",approved:"已批准",withdrawn:"已撤回",reapproved:"再次批准",
+    transfer_planned:simText("调拨排期","Transfer planned"),transfer_counted:simText("收货点数","Intake counted"),
+    returns_planned:simText("退货排期","Returns planned"),returns_counted:simText("退货点数","Returns counted"),
+    billing_planned:simText("账单排期","Billing planned"),invoice_matched:simText("收货对账完成","Intake matched"),
+    sampling_planned:simText("抽检排期","Sampling planned"),sample_checked:simText("抽检完成","Sample checked"),
+    evaluation_planned:simText("评测排期","Evaluation planned"),evaluation_scored:simText("评测计分","Evaluation scored"),
+    capacity_planned:simText("容量核对排期","Capacity review planned"),capacity_measured:simText("容量统计完成","Capacity measured"),
     inspection_due:"待检修",inspection_ready:"检修报告就绪",inspection_missing:"缺少检修报告",
     handoff_open:"可交接复核",handoff_blocked:"交接暂缓",recheck_due:"等待复检",recheck_blocked:"复检未通过",
     handoff_ready:"复检后可复核",handoff_closed:"复核窗口已关闭",handoff_overdue:"交接逾期",
     expired:"当日到期",pending:"待发布",held:"暂缓",unavailable:"不可用"};
+  const measures = {
+    units:["发出件数","Dispatched"],received_units:["实收件数","Received"],in_transit:["在途件数","In transit"],
+    returned_units:["退回件数","Returned"],opening_units:["源仓退回前库存","Origin opening stock"],on_hand:["源仓现存","Origin on hand"],
+    unit_cents:["单价（分）","Unit price (cents)"],expected_cents:["应计金额（分）","Expected (cents)"],invoice_cents:["开账金额（分）","Invoice (cents)"],
+    sample_units:["抽检数","Sampled"],passed_units:["合格数","Accepted"],rework_units:["返工数","Rework"],
+    test_cases:["评测用例","Test cases"],passed_cases:["通过","Passed"],failed_cases:["失败","Failed"],
+    replicas:["实例总数","Replicas"],busy_replicas:["忙碌实例","Busy"],idle_replicas:["空闲实例","Idle"]
+  };
   const device=input.template==="device-handoff";
   const local=device && new Intl.DateTimeFormat("zh-CN",{timeZone:input.time_zone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
   const region=$("scenario-calendar");
@@ -522,6 +555,9 @@ function renderScenarioCalendar(days, input) {
         node("small",view.snapshot.replace("T"," ").replace("Z"," UTC")));
       if (typeof view.preview_allowed === "boolean") card.append(node("small",view.preview_allowed?(key==="mcp"?"可凭有效引用读取回执":"可只读复核"):"此刻不可复核"));
       const t=(zh,en)=>document.documentElement.lang.startsWith("en")?en:zh;
+      for (const {metric, value} of view.measures || []) {
+        if (Object.hasOwn(measures, metric)) card.append(node("small", t(...measures[metric]) + " · " + num(value)));
+      }
       if(view.purchase){
         const p=view.purchase;
         const reviews={ready:"可复核",withdrawn:"已撤回",closed:"已关闭",on_hold:"暂缓"};
@@ -732,7 +768,9 @@ function impactName(key) {
     default:["内置","Built in"],unbound:["旧清单未绑定","Unbound inventory"],bound:["已绑定","Bound"],
     assign:["分配版本","Assign version"],upgrade:["更新版本","Upgrade"],rollback:["回滚版本","Rollback"]
   };
-  return Object.hasOwn(terms,key) ? impactLabel(...terms[key]) : impactLabel("未知","Unknown");
+  if (Object.hasOwn(terms,key)) return impactLabel(...terms[key]);
+  const template = scenarioUI.templates?.find(entry => entry.object_kind === key);
+  return template ? impactLabel(template.label, template.label_en || template.label) : impactLabel("未知","Unknown");
 }
 
 function impactLanguage() {

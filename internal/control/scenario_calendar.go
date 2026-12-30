@@ -42,14 +42,15 @@ type calendarPoint struct {
 }
 
 type calendarState struct {
-	Status          string             `json:"status"`
-	Edition         int                `json:"edition"`
-	Revision        int                `json:"revision"`
-	Snapshot        time.Time          `json:"snapshot"`
-	PreviewAllowed  *bool              `json:"preview_allowed,omitempty"`
-	InventoryAccess *calendarAccess    `json:"inventory_access,omitempty"`
-	Purchase        *job.PurchaseOrder `json:"purchase,omitempty"`
-	Steps           []job.StepStatus   `json:"steps,omitempty"`
+	Status          string              `json:"status"`
+	Edition         int                 `json:"edition"`
+	Revision        int                 `json:"revision"`
+	Snapshot        time.Time           `json:"snapshot"`
+	PreviewAllowed  *bool               `json:"preview_allowed,omitempty"`
+	InventoryAccess *calendarAccess     `json:"inventory_access,omitempty"`
+	Purchase        *job.PurchaseOrder  `json:"purchase,omitempty"`
+	Steps           []job.StepStatus    `json:"steps,omitempty"`
+	Measures        []job.ReviewMeasure `json:"measures,omitempty"`
 }
 
 type calendarAccess struct {
@@ -106,7 +107,7 @@ func previewCalendar(e *job.Enterprise) ([]calendarDay, error) {
 				PreviewAllowed: view.PreviewAllowed,
 			}
 			if view.Record != nil {
-				s.Purchase, s.Steps = view.Record.Purchase, view.Record.Steps
+				s.Purchase, s.Steps, s.Measures = view.Record.Purchase, view.Record.Steps, view.Record.Measures
 			}
 			return s
 		}
