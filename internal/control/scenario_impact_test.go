@@ -156,6 +156,13 @@ func TestScenarioImpactReviewedRollback(t *testing.T) {
 	if final.PreviewSHA256 == matching.PreviewSHA256 || final.Node.RegistrationVersion != 2 {
 		t.Fatal("current registration not bound")
 	}
+	if final.Node.Confirmation != "unknown" || final.Node.Reported != b.Revision || final.Node.ReportedAt <= 0 {
+		t.Fatalf("old report cannot confirm current registration: confirmation=%s reported=%d registration=%d", final.Node.Confirmation, final.Node.Reported, final.Node.RegistrationVersion)
+	}
+	footprint := impactRequest(t, f, publisher, request, 200).Footprint
+	if footprint == nil || footprint.Total != 1 || footprint.Active != 1 || footprint.Matched != 0 || footprint.Unknown != 1 {
+		t.Fatalf("old report counted as current match: %+v", footprint)
+	}
 	commit(q, final.PreviewSHA256, 200)
 	commit(q, final.PreviewSHA256, 409)
 	items, err := f.server.Store.ScenarioAssignments(t.Context(), a.ScenarioID)

@@ -537,6 +537,7 @@ function scenarioReportState(item) {
   if (!Number.isSafeInteger(item.desired_revision) || item.desired_revision<1 || !validScenarioDigest(item.desired_sha256)) return "unknown";
   if (item.reported_revision===0 && item.reported_at===0 && item.reported_sha256==="" &&
       item.applied_revision===0 && item.applied_sha256==="" && item.applied_at===0 && item.applied===false) return "waiting";
+  if (item.registration_version!==1) return "unknown";
   if (!Number.isSafeInteger(item.reported_revision) || item.reported_revision<1 || !validScenarioDigest(item.reported_sha256) ||
       !Number.isFinite(item.reported_at) || item.reported_at<=0) return "unknown";
   if (item.reported_revision!==item.desired_revision || item.reported_sha256!==item.desired_sha256) return "mismatched";
@@ -624,6 +625,7 @@ function renderScenarioImpact(root, result) {
       l(" · 当前登记代次 "," · Current registration ")+n.registration_version+
       l(" · 分配版本 "," · Assignment version ")+n.version+" → "+(n.version+1));
     if (n.reported_revision>0) note(l("上次报告修订 ","Last reported revision ")+n.reported_revision+" · "+fmtTime(n.reported_at));
+    if (n.reported_revision>0 && n.registration_version!==1) note(l("留存报告没有登记代次，当前代次确认状态未知。","The retained report has no registration generation. Confirmation of the current generation is unknown."),true);
     note(l("确认后只登记期望版本，原工作流交接引用失效，旧报告与清理状态重置。节点须另行加载并再次报告。","Confirmation updates the desired revision, invalidates prior workflow handoffs and resets reports and cleanup state. Load the bundle separately and await a new report."),true);
   }
   if (result.before) note(result.changed.length?l("变化项 ","Changed fields · ")+result.changed.map(impactName).join(" · "):

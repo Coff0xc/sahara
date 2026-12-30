@@ -140,6 +140,10 @@ func nodeView(a ScenarioAssignment) ScenarioNodeView {
 	case a.DesiredRevision < 1 || !validScenarioDigest(a.DesiredSHA256):
 	case a.ReportedRevision == 0 && a.ReportedSHA256 == "" && a.ReportedAt == 0 && a.AppliedRevision == 0 && a.AppliedSHA256 == "" && a.AppliedAt == 0:
 		v.Confirmation = "waiting"
+	case a.RegistrationVersion != 1:
+		// Historical self-reports carry no registration generation. Once
+		// registration rotates, a retained report cannot establish the
+		// current generation's match or mismatch, even if its digest agrees.
 	case a.ReportedRevision < 1 || !validScenarioDigest(a.ReportedSHA256) || a.ReportedAt <= 0:
 	case a.ReportedRevision != a.DesiredRevision || a.ReportedSHA256 != a.DesiredSHA256:
 		v.Confirmation = "mismatched"

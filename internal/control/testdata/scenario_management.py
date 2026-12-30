@@ -152,6 +152,19 @@ with sync_playwright() as p:
         field("token").fill(admin)
         page.locator("#login-form button").click()
         expect(field("overview-panel")).to_be_visible()
+        # Exercise the actual shared management presentation function. The
+        # independent control test performs real registration rotation.
+        report = dict(state="active", registration_version=1, registration_revoked=False,
+                      desired_revision=2, desired_sha256="a"*64,
+                      reported_revision=2, reported_sha256="a"*64, reported_at=10,
+                      applied_revision=2, applied_sha256="a"*64, applied_at=10, applied=True)
+        assert page.evaluate("item => scenarioReportState(item)", report) == "matched"
+        rotated = dict(report, registration_version=2)
+        assert page.evaluate("item => scenarioReportState(item)", rotated) == "unknown"
+        assert page.evaluate("item => scenarioReportState(item)", dict(rotated, reported_revision=1)) == "unknown"
+        waiting = dict(rotated, reported_revision=0, reported_sha256="", reported_at=0,
+                       applied_revision=0, applied_sha256="", applied_at=0, applied=False)
+        assert page.evaluate("item => scenarioReportState(item)", waiting) == "waiting"
         check_inspection_timeline()
         page.locator('[data-tab="scenarios"]').click()
         page.locator("#scenario-publish > summary").click()
