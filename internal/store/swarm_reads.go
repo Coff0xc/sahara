@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -209,7 +210,9 @@ func (s *Store) StoreSwarmReads(ctx context.Context, site, node, key string, b s
 		if added == 0 {
 			return nil
 		}
-		return s.Audit(ctx, tx, "swarm_reads_recorded", map[string]any{"node_id": node, "generation": b.Generation, "added": added})
+		// Only newly inserted outcomes pass through the release membership
+		// check above. Do not attribute earlier retries to this receipt.
+		return s.Audit(ctx, tx, "swarm_reads_recorded", map[string]any{"node_id": node, "generation": b.Generation, "added": added, "revisions": slices.Sorted(maps.Keys(allowed))})
 	})
 	if err != nil {
 		return 0, err

@@ -25,6 +25,18 @@ func CheckControlUpgradeLayout(ctx context.Context, db *sql.DB, version int) err
 	if err := (&Store{DB: reference}).initialize(ctx, false); err != nil {
 		return unsupported
 	}
+	// Older stores lack the audit lookup indexes. Only omit the full set on
+	// the trusted side. Partial sets and modified definitions must still fail.
+	var auditIndexes int
+	if db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type='index'
+ AND name IN ('audit_by_action','audit_by_actor','audit_by_time')`).Scan(&auditIndexes) != nil {
+		return unsupported
+	}
+	if auditIndexes == 0 {
+		if _, err := reference.ExecContext(ctx, `DROP INDEX audit_by_action; DROP INDEX audit_by_actor; DROP INDEX audit_by_time;`); err != nil {
+			return unsupported
+		}
+	}
 	// The two workflow lookup indexes were introduced together without a
 	// schema version change. Accept the earlier exact layout as well. Never
 	// ignore objects in the input: a partial pair or a changed index must fail

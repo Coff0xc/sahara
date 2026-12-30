@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -69,6 +70,9 @@ CREATE TABLE IF NOT EXISTS audit (
  detail TEXT NOT NULL, previous TEXT NOT NULL, hash TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS audit_scene ON audit(action,id) WHERE action IN ('scene_state','scene_generated');
+CREATE INDEX IF NOT EXISTS audit_by_action ON audit(action,id);
+CREATE INDEX IF NOT EXISTS audit_by_actor ON audit(CASE WHEN json_valid(detail) THEN json_extract(detail,'$.actor') END,id);
+CREATE INDEX IF NOT EXISTS audit_by_time ON audit(created,id);
 CREATE TABLE IF NOT EXISTS budget (
  day TEXT NOT NULL, session_id TEXT NOT NULL, calls INTEGER NOT NULL,
  PRIMARY KEY(day, session_id)
@@ -1085,6 +1089,10 @@ func (value *Store) verifyAudit(ctx context.Context, source auditSource) (bool, 
 	}
 	defer rows.Close()
 	previous, sequence := strings.Repeat("0", 64), 1
+	var message bytes.Buffer
+	mac := hmac.New(sha256.New, value.AuditKey)
+	var digest [sha256.Size]byte
+	var expected [sha256.Size * 2]byte
 	for rows.Next() {
 		var id int
 		var created float64
@@ -1092,14 +1100,13 @@ func (value *Store) verifyAudit(ctx context.Context, source auditSource) (bool, 
 		if err := rows.Scan(&id, &created, &action, &detail, &prior, &signature); err != nil {
 			return false, err
 		}
-		message, err := canonical.Marshal([]any{id, created, action, detail, previous})
-		if err != nil {
+		if err := canonical.AuditMessage(&message, id, created, action, detail, previous); err != nil {
 			return false, err
 		}
-		mac := hmac.New(sha256.New, value.AuditKey)
-		mac.Write(message)
-		expected := hex.EncodeToString(mac.Sum(nil))
-		if id != sequence || prior != previous || !hmac.Equal([]byte(signature), []byte(expected)) {
+		mac.Reset()
+		mac.Write(message.Bytes())
+		hex.Encode(expected[:], mac.Sum(digest[:0]))
+		if id != sequence || prior != previous || !hmac.Equal([]byte(signature), expected[:]) {
 			return false, nil
 		}
 		previous, sequence = signature, sequence+1

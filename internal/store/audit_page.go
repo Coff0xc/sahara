@@ -13,6 +13,7 @@ var auditActorName = regexp.MustCompile("^(legacy:(admin|approver)|(operator|ser
 var auditActionName = regexp.MustCompile("^[a-z][a-z0-9_]{0,79}$")
 
 type AuditQuery struct {
+	Review              *AuditReview
 	Before              int64
 	Limit               int
 	Actor, Action, Node string
@@ -22,11 +23,12 @@ type AuditQuery struct {
 
 func (q AuditQuery) Valid() bool {
 	return q.Limit >= 1 && q.Limit <= 100 && q.Before >= 0 && q.From >= 0 && q.Until >= 0 && q.From < 253402300800 && q.Until < 253402300800 &&
-		(q.Until == 0 || q.From < q.Until) &&
+		(q.Until == 0 || q.From < q.Until) && (q.Review == nil || !q.ReconcileModelCalls && q.Review.valid()) &&
 		(q.Actor == "" || auditActorName.MatchString(q.Actor)) && (q.Action == "" || auditActionName.MatchString(q.Action)) && (q.Node == "" || searchNode.MatchString(q.Node))
 }
 
 type AuditPage struct {
+	Snapshot    string                   `json:"snapshot,omitempty"`
 	Valid       bool                     `json:"valid"`
 	Items       []map[string]any         `json:"items"`
 	HeadID      int64                    `json:"head_id"`
@@ -105,6 +107,10 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 			return err
 		}
 		page.Valid = valid
+		if !valid && q.Review != nil {
+			// A failed chain cannot substantiate any filtered result.
+			return nil
+		}
 		if q.ReconcileModelCalls {
 			page.ModelBudget = &ModelBudgetSnapshot{Day: time.Now().UTC().Format(time.DateOnly)}
 			if err := tx.QueryRowContext(ctx, "SELECT COALESCE(SUM(calls),0) FROM budget WHERE day=?", page.ModelBudget.Day).Scan(&page.ModelBudget.CallsToday); err != nil {
@@ -133,58 +139,90 @@ func (s *Store) AuditPage(ctx context.Context, q AuditQuery) (AuditPage, error) 
 		}
 		err = tx.QueryRowContext(ctx, "SELECT id, hash FROM audit ORDER BY id DESC LIMIT 1").Scan(&page.HeadID, &page.HeadHash)
 		if errors.Is(err, sql.ErrNoRows) {
+			if q.Review != nil && q.Review.Snapshot != "" {
+				return ErrAuditSnapshot
+			}
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		query := "SELECT id,created,action,detail,previous,hash FROM audit WHERE id<=?"
-		args := []any{page.HeadID}
-		if q.Before != 0 {
-			query += " AND id<?"
-			args = append(args, q.Before)
-		}
-		if q.Actor != "" {
-			query += ` AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.actor') END=?`
-			args = append(args, q.Actor)
-		}
-		if q.Node != "" {
-			query += ` AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.node_id') END=?`
-			args = append(args, q.Node)
-		}
-		if q.Action != "" {
-			query += " AND action=?"
-			args = append(args, q.Action)
-		}
-		if q.From != 0 {
-			query += " AND created>=?"
-			args = append(args, q.From)
-		}
-		if q.Until != 0 {
-			query += " AND created<?"
-			args = append(args, q.Until)
-		}
-		rows, err := tx.QueryContext(ctx, query+" ORDER BY id DESC LIMIT ?", append(args, q.Limit+1)...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		var last int64
-		for rows.Next() {
-			if len(page.Items) >= q.Limit {
-				page.NextBefore = last
-				break
-			}
-			var created float64
-			var action, detail, previous, hash string
-			if err := rows.Scan(&last, &created, &action, &detail, &previous, &hash); err != nil {
+		ceiling := page.HeadID
+		if q.Review != nil {
+			ceiling, err = page.anchor(ctx, tx, q.Review.Snapshot)
+			if err != nil {
 				return err
 			}
-			page.Items = append(page.Items, map[string]any{"id": last, "created": created, "action": action, "detail": detail, "previous": previous, "hash": hash})
 		}
-		return rows.Err()
+		return page.list(ctx, tx, q, ceiling)
 	})
 	return page, err
+}
+
+func (page *AuditPage) list(ctx context.Context, tx *sql.Tx, q AuditQuery, ceiling int64) error {
+	query := "SELECT id,created,action,detail,previous,hash"
+	if q.Review != nil {
+		query += "," + reviewResultSQL + "," + reviewCallSQL + "," + reviewSceneSQL
+	}
+	query += " FROM audit WHERE id<=?"
+	args := []any{ceiling}
+	if q.Review != nil {
+		query, args = q.Review.where(query, args)
+	}
+	if q.Before != 0 {
+		query += " AND id<?"
+		args = append(args, q.Before)
+	}
+	if q.Actor != "" {
+		query += ` AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.actor') END=?`
+		args = append(args, q.Actor)
+	}
+	if q.Node != "" {
+		query += ` AND CASE WHEN json_valid(detail) THEN json_extract(detail,'$.node_id') END=?`
+		args = append(args, q.Node)
+	}
+	if q.Action != "" {
+		query += " AND action=?"
+		args = append(args, q.Action)
+	}
+	if q.From != 0 {
+		query += " AND created>=?"
+		args = append(args, q.From)
+	}
+	if q.Until != 0 {
+		query += " AND created<?"
+		args = append(args, q.Until)
+	}
+	rows, err := tx.QueryContext(ctx, query+" ORDER BY id DESC LIMIT ?", append(args, q.Limit+1)...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var last int64
+	for rows.Next() {
+		if len(page.Items) >= q.Limit {
+			page.NextBefore = last
+			break
+		}
+		var created float64
+		var action, detail, previous, hash string
+		fields := []any{&last, &created, &action, &detail, &previous, &hash}
+		var result string
+		var call sql.NullString
+		var scene sql.NullInt64
+		if q.Review != nil {
+			fields = append(fields, &result, &call, &scene)
+		}
+		if err := rows.Scan(fields...); err != nil {
+			return err
+		}
+		if q.Review != nil {
+			page.Items = append(page.Items, reviewItem(last, created, action, detail, previous, hash, result, call, scene))
+		} else {
+			page.Items = append(page.Items, map[string]any{"id": last, "created": created, "action": action, "detail": detail, "previous": previous, "hash": hash})
+		}
+	}
+	return rows.Err()
 }
 
 type auditSource interface {

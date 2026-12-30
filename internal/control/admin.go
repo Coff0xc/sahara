@@ -540,6 +540,9 @@ func (value *Server) audit(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	filter := store.AuditQuery{Limit: 100}
+	if q.Get("view") == "review" {
+		filter.Review = &store.AuditReview{}
+	}
 	for name, values := range q {
 		if len(values) != 1 || values[0] == "" {
 			api.Error(writer, 422, "validation_failed")
@@ -561,8 +564,10 @@ func (value *Server) audit(writer http.ResponseWriter, request *http.Request) {
 		case "until":
 			filter.Until, err = strconv.ParseInt(values[0], 10, 64)
 		default:
-			api.Error(writer, 422, "validation_failed")
-			return
+			if !auditReviewOption(filter.Review, name, values[0]) {
+				api.Error(writer, 422, "validation_failed")
+				return
+			}
 		}
 		if err != nil {
 			api.Error(writer, 422, "validation_failed")
@@ -574,6 +579,10 @@ func (value *Server) audit(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	page, err := value.Store.AuditPage(request.Context(), filter)
+	if errors.Is(err, store.ErrAuditSnapshot) {
+		api.Error(writer, http.StatusConflict, "audit_snapshot_changed")
+		return
+	}
 	if err != nil {
 		value.storageError(writer, err)
 		return
