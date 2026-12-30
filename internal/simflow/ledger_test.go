@@ -441,7 +441,7 @@ func TestLedgerRejectsBadState(t *testing.T) {
 	if !errors.Is(l.Check(code), ErrLedgerUnavailable) {
 		t.Fatal("accepted corrupted state")
 	}
-	if _, err := l.db.Exec("PRAGMA user_version=2"); err != nil {
+	if _, err := l.db.Exec("PRAGMA user_version=99"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := OpenLedger(path, ledgerRealm); !errors.Is(err, ErrLedgerUnavailable) {

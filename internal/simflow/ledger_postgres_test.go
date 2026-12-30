@@ -70,6 +70,9 @@ func TestLedgerPostgresSettings(t *testing.T) {
 		if _, err := readLedgerPostgres(path); err != ErrLedgerUnavailable {
 			t.Fatal("invalid settings accepted or error disclosed details")
 		}
+		if _, err := OpenPostgresLedger(path, ledgerRealm); err != errLedgerPGFile || !errors.Is(err, ErrLedgerUnavailable) {
+			t.Fatal("invalid document did not produce a sanitized configuration diagnostic")
+		}
 	}
 	t.Setenv("PGSERVICE", "untrusted")
 	p = testPGSettings()
@@ -125,12 +128,29 @@ func TestLedgerPostgresIsolated(t *testing.T) {
 		t.Cleanup(func() { l.Close() })
 		return l
 	}
-	a, b := open(ledgerRealm), open(ledgerRealm)
+	a := open(ledgerRealm)
 	reject := errors.New("delivery rejected")
 	if code, err := a.CreateChecked(func() error { return reject }); code != "" || !errors.Is(err, reject) {
 		t.Fatal("failed delivery created workspace")
 	}
 	code := createWorkspace(t, a)
+	// Exercise migration on this disposable relation, retaining a live code.
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`ALTER TABLE workspaces_v1 DROP CONSTRAINT workspaces_v1_snapshot_check,
+		 ADD CHECK (octet_length(snapshot)<=262144)`,
+		"COMMENT ON TABLE workspaces_v1 IS 'sahara.simflow.v1'",
+	} {
+		if _, err := admin.Exec(stmt); err != nil {
+			t.Fatal("legacy fixture failed")
+		}
+	}
+	a, b := open(ledgerRealm), open(ledgerRealm)
+	if health := a.Health(); health.State != "ready" || health.Backend != "postgres" || b.Check(code) != nil {
+		t.Fatal("migrated PostgreSQL ledger unavailable")
+	}
 	if open("other-tenant\x00run-1").Check(code) != ErrLedgerInvalid || open("lab-a\x00run-2").Check(code) != ErrLedgerInvalid {
 		t.Fatal("realm isolation failed")
 	}
@@ -174,6 +194,7 @@ func TestLedgerPostgresIsolated(t *testing.T) {
 		bytes.Contains(snapshot, []byte(batch.RequestID)) || bytes.Contains(snapshot, []byte(p.Password)) {
 		t.Fatal("unredacted workspace or invalid snapshot")
 	}
+	testIndependentDocuments(t, a, b, code)
 
 	// Fill all but one slot. Both previews must succeed before the race.
 	if _, err := a.db.Exec(`INSERT INTO workspaces_v1 SELECT sha256(int4send(i)),expires,version,snapshot,checksum
@@ -202,6 +223,9 @@ func TestLedgerPostgresIsolated(t *testing.T) {
 	if !(first == nil && second == ErrLedgerCapacity || second == nil && first == ErrLedgerCapacity) {
 		t.Fatal("capacity race")
 	}
+	if b.Health().State != "full" {
+		t.Fatal("capacity not advertised")
+	}
 	if _, err := a.CreateChecked(func() error { t.Fatal("delivery at capacity"); return nil }); err != ErrLedgerCapacity {
 		t.Fatal("quota bypassed")
 	}
@@ -217,6 +241,7 @@ func TestLedgerPostgresIsolated(t *testing.T) {
 		t.Fatal("expired write accepted")
 	}
 	fresh := createWorkspace(t, b)
+	testLargeJournal(t, b, fresh)
 	key := a.key(fresh)
 	if _, err := a.db.Exec("UPDATE workspaces_v1 SET checksum=sha256('broken'::bytea) WHERE digest=$1", key[:]); err != nil || b.Check(fresh) != ErrLedgerUnavailable {
 		t.Fatal("damaged snapshot accepted")

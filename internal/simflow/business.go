@@ -2,6 +2,9 @@ package simflow
 
 import (
 	"crypto/sha256"
+	"errors"
+	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -64,15 +67,46 @@ func (l *Ledger) ApplyBusinessAtChecked(code string, scene bizsim.Scene, now tim
 	if err != nil {
 		return bizsim.Result{}, err
 	}
+	// Freeze mutable inputs across the callback and any later revalidation.
+	cmd.Fields = maps.Clone(cmd.Fields)
+	scene = scene.Clone()
 	before := s.business
 	r, err := checkBusiness(s.business.Apply(scene, now, cmd), check)
 	if err != nil {
 		return bizsim.Result{}, err
 	}
-	if len(before.Receipts) != len(s.business.Receipts) || !slices.Equal(before.Clocks, s.business.Clocks) {
-		if err := l.save(l.key(code), version, s); err != nil {
+	if len(before.Receipts) == len(s.business.Receipts) && slices.Equal(before.Clocks, s.business.Clocks) {
+		return r, nil
+	}
+	// Only a successful update of an existing document can be rebased.
+	// Re-evaluate from the latest full journal, including cross-resource
+	// derivations and quotas. Never merge individual maps or reuse an ID.
+	for attempt := 0; ; attempt++ {
+		err = l.save(l.key(code), version, s)
+		if err == nil {
+			return r, nil
+		}
+		if !errors.Is(err, ErrLedgerConflict) || attempt >= 2 || r.Status != 200 ||
+			r.Record == nil || r.Replayed || cmd.Action == "create" {
 			return bizsim.Result{}, err
 		}
+		s, version, err = l.load(code)
+		if errors.Is(err, ErrLedgerInvalid) {
+			return bizsim.Result{}, ErrLedgerConflict
+		}
+		if err != nil {
+			return bizsim.Result{}, err
+		}
+		if len(s.business.Receipts) <= len(before.Receipts) {
+			return bizsim.Result{}, ErrLedgerConflict
+		}
+		before = s.business
+		next := s.business.Apply(scene, now, cmd)
+		// The remaining slots are advisory and may have decreased. Every
+		// business fact, including revision, tick and projection, must match.
+		r.ReceiptsRemaining = next.ReceiptsRemaining
+		if !reflect.DeepEqual(r, next) {
+			return bizsim.Result{}, ErrLedgerConflict
+		}
 	}
-	return r, nil
 }

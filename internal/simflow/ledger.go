@@ -22,6 +22,9 @@ var (
 const (
 	ledgerTTL    = 24 * time.Hour
 	ledgerPrefix = "sf1."
+	// Room for 4096 business receipts, their bounded records and all
+	// legacy order facts. The same ceiling is enforced by both stores.
+	maxLedgerSnapshot = 5 << 20
 )
 
 // Ledger shares synthetic workspaces only within a trusted site and exercise
@@ -31,6 +34,7 @@ type Ledger struct {
 	realm    [32]byte
 	now      func() time.Time
 	postgres bool
+	health   ledgerHealthCache
 }
 
 // ValidLedgerCode checks syntax only. Check verifies the workspace itself.
@@ -152,7 +156,7 @@ func decodeLedger(data []byte) (*session, error) {
 	var snapshot ledgerSnapshot
 	// Each order can also retain one successful terminal receipt even when
 	// all general-purpose request slots have been consumed.
-	if len(data) > 262144 || json.Unmarshal(data, &snapshot) != nil || !snapshot.Business.Valid() || len(snapshot.Orders) > maxOrders ||
+	if len(data) > maxLedgerSnapshot || json.Unmarshal(data, &snapshot) != nil || !snapshot.Business.Valid() || len(snapshot.Orders) > maxOrders ||
 		len(snapshot.History) != min(snapshot.Sequence, maxHistory) || len(snapshot.Receipts) > maxReceipts+len(snapshot.Orders) {
 		return nil, ErrLedgerUnavailable
 	}

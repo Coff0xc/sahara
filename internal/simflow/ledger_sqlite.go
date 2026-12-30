@@ -17,13 +17,15 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const ledgerSchema = `CREATE TABLE workspaces (
+const ledgerSchemaV1 = `CREATE TABLE workspaces (
     digest BLOB PRIMARY KEY CHECK(length(digest)=32),
     expires INTEGER NOT NULL,
     version INTEGER NOT NULL CHECK(version>=0),
     snapshot BLOB NOT NULL CHECK(length(snapshot)<=262144),
     checksum BLOB NOT NULL CHECK(length(checksum)=32)
 ) STRICT, WITHOUT ROWID`
+
+var ledgerSchema = strings.Replace(ledgerSchemaV1, "<=262144", "<=5242880", 1)
 
 // OpenLedger is for a dedicated, local SQLite file in an existing private
 // directory. The caller supplies a stable unambiguous site/generation tuple.
@@ -84,13 +86,27 @@ func (l *Ledger) initialize() error {
 		if _, err := tx.Exec(ledgerSchema); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("PRAGMA application_id=0x53464c31; PRAGMA user_version=1"); err != nil {
+		if _, err := tx.Exec("PRAGMA application_id=0x53464c31; PRAGMA user_version=2"); err != nil {
 			return err
 		}
-	case app == 0x53464c31 && version == 1 && objects == 1:
+	case app == 0x53464c31 && (version == 1 || version == 2) && objects == 1:
 		var schema string
-		if tx.QueryRow("SELECT sql FROM sqlite_schema WHERE type='table' AND name='workspaces'").Scan(&schema) != nil || schema != ledgerSchema {
+		if tx.QueryRow("SELECT sql FROM sqlite_schema WHERE type='table' AND name='workspaces'").Scan(&schema) != nil ||
+			(version == 1 && schema != ledgerSchemaV1) || (version == 2 && schema != ledgerSchema) {
 			return ErrLedgerUnavailable
+		}
+		if version == 1 {
+			// SQLite cannot widen a CHECK in place. This immediate transaction
+			// keeps every digest, byte, version and expiry intact, or rolls back.
+			for _, statement := range []string{
+				"ALTER TABLE workspaces RENAME TO workspaces_v1", ledgerSchema,
+				"INSERT INTO workspaces SELECT digest,expires,version,snapshot,checksum FROM workspaces_v1",
+				"DROP TABLE workspaces_v1", "PRAGMA user_version=2",
+			} {
+				if _, err := tx.Exec(statement); err != nil {
+					return err
+				}
+			}
 		}
 	default:
 		return ErrLedgerUnavailable

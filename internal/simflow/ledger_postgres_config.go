@@ -87,7 +87,8 @@ func (p *ledgerPostgresSettings) connection() (*pgx.ConnConfig, error) {
 	}
 	cfg.Host, cfg.Port, cfg.Database, cfg.User, cfg.Password = ip.String(), p.Port, p.Database, p.User, p.Password
 	cfg.TLSConfig, cfg.Fallbacks = secure, nil
-	cfg.MaxProtocolMessageBodyLen = 1 << 20
+	// Allow the text format's hex expansion, plus row framing.
+	cfg.MaxProtocolMessageBodyLen = 2*maxLedgerSnapshot + 1024
 	cfg.RuntimeParams = map[string]string{
 		"search_path": p.Schema + ",pg_temp", "application_name": "sahara-simflow",
 		"synchronous_commit": "on", "statement_timeout": "5000", "lock_timeout": "4000",
