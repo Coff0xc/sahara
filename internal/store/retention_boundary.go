@@ -192,6 +192,9 @@ func (s *Store) PreviewRetentionBoundary(ctx context.Context, at time.Time, days
 		return p, ErrRetentionBoundary
 	}
 	err := s.Read(ctx, func(tx *sql.Tx) error {
+		if err := s.verifyRetentionEvidenceHolds(ctx, tx, at); err != nil {
+			return errors.Join(ErrRetentionBoundary, err)
+		}
 		tables, fingerprint, err := verifyBoundarySchema(ctx, tx)
 		if err != nil {
 			return err

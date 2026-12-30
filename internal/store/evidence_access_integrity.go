@@ -61,18 +61,18 @@ func (r evidenceAuditReceipt) apply(action string, prior EvidenceRequest) (Evide
 	return item, nil
 }
 
-// verifyEvidenceQueue must run in the same transaction as the authority
-// consumer. Check every link in the audit before selecting receipts. Include
+// verifiedEvidenceReceipts must run in the same transaction as its consumer.
+// Check every link in the audit before selecting receipts. Include
 // all decisions for a request with any unexpired receipt, even if approval
 // shortened the original pending lifetime. Expired rows can be pruned by
 // the existing retention path without altering historical receipts.
-func (s *Store) verifyEvidenceQueue(ctx context.Context, tx *sql.Tx, at int64) error {
+func (s *Store) verifiedEvidenceReceipts(ctx context.Context, tx *sql.Tx, at int64) (map[string]EvidenceRequest, error) {
 	valid, err := s.VerifyAuditTransaction(ctx, tx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !valid {
-		return ErrEvidenceAuthority
+		return nil, ErrEvidenceAuthority
 	}
 	const actions = `'evidence_requested','evidence_approved','evidence_rejected','evidence_revoked'`
 	// An approval can shrink a pending window from 15 to 10 minutes. A
@@ -85,7 +85,7 @@ func (s *Store) verifyEvidenceQueue(ctx context.Context, tx *sql.Tx, at int64) e
  WHERE action IN (`+actions+`) AND json_extract(detail,'$.request.id') IN (SELECT request_id FROM candidates)
  ORDER BY id LIMIT ?`, at, MaxEvidenceRequests*6+1)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
 	projected := make(map[string]EvidenceRequest)
@@ -94,23 +94,23 @@ func (s *Store) verifyEvidenceQueue(ctx context.Context, tx *sql.Tx, at int64) e
 		var action, detail string
 		var receipt evidenceAuditReceipt
 		if err := rows.Scan(&action, &detail); err != nil {
-			return err
+			return nil, err
 		}
 		count++
 		if count > MaxEvidenceRequests*6 || json.Unmarshal([]byte(detail), &receipt) != nil {
-			return ErrEvidenceAuthority
+			return nil, ErrEvidenceAuthority
 		}
 		item, err := receipt.apply(action, projected[receipt.Request.ID])
 		if err != nil {
-			return err
+			return nil, err
 		}
 		projected[item.ID] = item
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	if err := rows.Close(); err != nil {
-		return err
+		return nil, err
 	}
 	for id, item := range projected {
 		if item.Expires <= at {
@@ -118,7 +118,15 @@ func (s *Store) verifyEvidenceQueue(ctx context.Context, tx *sql.Tx, at int64) e
 		}
 	}
 	if len(projected) > MaxEvidenceRequests {
-		return ErrEvidenceAuthority
+		return nil, ErrEvidenceAuthority
+	}
+	return projected, nil
+}
+
+func (s *Store) verifyEvidenceQueue(ctx context.Context, tx *sql.Tx, at int64) error {
+	projected, err := s.verifiedEvidenceReceipts(ctx, tx, at)
+	if err != nil {
+		return err
 	}
 	queue, err := tx.QueryContext(ctx, "SELECT "+evidenceFields+" FROM evidence_access_requests WHERE expires>? LIMIT ?", at, MaxEvidenceRequests+1)
 	if err != nil {

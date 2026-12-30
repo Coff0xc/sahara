@@ -96,6 +96,9 @@ func (s *Store) deleteExpired(ctx context.Context, tx *sql.Tx, at time.Time, day
 	if err := validateRetentionSelection(ctx, tx, at, days); err != nil {
 		return nil, err
 	}
+	if err := s.verifyRetentionEvidenceHolds(ctx, tx, at); err != nil {
+		return nil, errors.Join(errRetention, err)
+	}
 	counts := map[string]int64{}
 	rules, err := rulesAt(ctx, tx, at, days, false)
 	if err != nil {

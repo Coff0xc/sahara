@@ -196,7 +196,7 @@ func (o *controlRetention) inspect(ctx context.Context, report *retentionReport)
 		return coverage, errRetentionEvidence
 	}
 	if report != nil {
-		report.Planned, err = store.RetentionPlan(ctx, db, report.Selected, report.Days)
+		report.Planned, err = store.VerifiedRetentionPlan(ctx, db, o.cfg.AuditKey, report.Selected, report.Days)
 		if err != nil {
 			return coverage, errRetentionApply
 		}

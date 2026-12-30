@@ -109,7 +109,7 @@ func runStorageRetention(ctx context.Context, args []string, stdout, stderr io.W
 	if err != nil {
 		return errRetentionApply
 	}
-	report.Planned, err = store.RetentionPlan(ctx, db, report.Selected, report.Days)
+	report.Planned, err = store.VerifiedRetentionPlan(ctx, db, cfg.AuditKey, report.Selected, report.Days)
 	if errors.Join(err, db.Close()) != nil {
 		return errRetentionApply
 	}

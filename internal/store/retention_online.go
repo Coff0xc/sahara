@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -67,6 +68,9 @@ func (s *Store) PruneOnline(ctx context.Context, at time.Time, days, maxRows, ma
 func (s *Store) pruneOnlineStep(ctx context.Context, tx *sql.Tx, at time.Time, days, limit int) (onlineRetentionStep, error) {
 	if err := validateRetentionSelection(ctx, tx, at, days); err != nil {
 		return onlineRetentionStep{}, err
+	}
+	if err := s.verifyRetentionEvidenceHolds(ctx, tx, at); err != nil {
+		return onlineRetentionStep{}, errors.Join(ErrRetentionBoundary, err)
 	}
 	tables, schemaSHA, err := verifyBoundarySchema(ctx, tx)
 	if err != nil {
