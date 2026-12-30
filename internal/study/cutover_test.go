@@ -58,6 +58,7 @@ func TestCutoverChecksWilsonUpperAndMissingEvidence(t *testing.T) {
 			cell.Retained += fixture.missing
 			cell.ExitCounts["success"] += fixture.missing
 			cell.Tracked += fixture.missing
+			cell.SignedCellRisk.Holdout += fixture.missing
 			cell.Independent += fixture.missing
 			cell.Missing["risk_prediction"] = fixture.missing
 			gate, err := assessNormalRisk("test", budget, cell)

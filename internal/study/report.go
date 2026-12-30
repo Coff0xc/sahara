@@ -62,12 +62,21 @@ type CellReport struct {
 	Confusion       map[string]map[string]int `json:"actor_confusion"`
 	Missing         map[string]int            `json:"missing"`
 	Tracked         int                       `json:"verified_observed_ledger_arms"`
+	SignedCellRisk  *SignedCellRisk           `json:"signed_cell_risk,omitempty"`
 	HighValueEvents int                       `json:"high_value_events"`
 	HighValueVisits int                       `json:"visits_with_high_value_event_count"`
 	HighPer100      *float64                  `json:"high_value_per_100_measured_visits"`
 	ResourceSamples int                       `json:"resource_samples"`
 	CPUms           *int64                    `json:"total_measured_cpu_ms"`
 	PeakRSSBytes    *int64                    `json:"max_measured_peak_rss_bytes"`
+}
+
+// SignedCellRisk is the subset whose task-start receipt binds the exact
+// preregistered study cell. Older signed ledgers remain descriptive.
+type SignedCellRisk struct {
+	Holdout   int   `json:"holdout"`
+	Normal    Count `json:"normal_high_false_positive"`
+	Protected Count `json:"boundary_detection"`
 }
 
 type Report struct {
@@ -113,12 +122,13 @@ func Score(plan Plan, observations []Observation, labels []Label, predictions []
 	result := Report{recomputed: true, Version: 1, PlanDigest: digest, Scope: []string{
 		"Retained exits include failures, repeats, fixtures and invalid rows. Metrics use eligible independent observed holdout rows with the required evidence.",
 		"Normal high-alert rates count one explicit high prediction per independently labeled normal holdout task. Protected tasks, development rows, missing risk data and unverified ledger arms do not enter that denominator.",
+		"The signed_cell_risk subset additionally requires an adapter-signed task-start action naming the exact preregistered cell. Older ledgers without that binding remain descriptive and cannot establish the per-cell acceptance gate.",
 		"Ledger verification checks report integrity, adapter signatures, controller receipts and event ordering. It does not establish independent ground truth or observations outside the enrolled adapter.",
 		"Behavioral rates use only explicitly measured facts. Permission and actor metrics use independently sourced labels. The estimates are descriptive of the observed strata.",
 	}}
 	cells := map[string]*CellReport{}
 	for _, item := range inventory {
-		cell := CellReport{Inventory: item, Metrics: map[string]*Count{}, FactsUnknown: map[string]int{}, Confusion: map[string]map[string]int{}, Missing: map[string]int{}}
+		cell := CellReport{Inventory: item, Metrics: map[string]*Count{}, FactsUnknown: map[string]int{}, Confusion: map[string]map[string]int{}, Missing: map[string]int{}, SignedCellRisk: &SignedCellRisk{}}
 		for _, field := range append(slices.Clone(facts), "boundary_detection", "normal_high_false_positive", "actor_unknown") {
 			cell.Metrics[field] = &Count{}
 		}
@@ -139,7 +149,7 @@ func Score(plan Plan, observations []Observation, labels []Label, predictions []
 	for _, row := range observations {
 		cell := cells[row.Cell]
 		var measured map[string]int
-		var verified bool
+		var verified, cellBound bool
 		if row.LedgerID != "" {
 			key := ref{row.LedgerID, row.LedgerArm}
 			if spent[key] {
@@ -155,11 +165,18 @@ func Score(plan Plan, observations []Observation, labels []Label, predictions []
 				cache[row.LedgerID] = payload
 			}
 			if payload.Manifest.AdapterTrust == trialprotocol.TrustOperatorProvisioned {
-				if payload.Manifest.HarnessID != "study-v1/"+digest ||
-					!slices.ContainsFunc(payload.Events, func(event trialreport.Event) bool {
-						return event.Arm == row.LedgerArm && event.ExecutionID == row.Session && event.Stage == trialprotocol.StageTaskStarted
-					}) {
+				start := slices.IndexFunc(payload.Events, func(event trialreport.Event) bool {
+					return event.Arm == row.LedgerArm && event.Stage == trialprotocol.StageTaskStarted
+				})
+				if payload.Manifest.HarnessID != "study-v1/"+digest || start < 0 || payload.Events[start].ExecutionID != row.Session {
 					return Report{}, errors.New("verified ledger is not bound to the registered plan and execution")
+				}
+				action := payload.Events[start].Action
+				if strings.HasPrefix(action, "study-cell:") {
+					if action != "study-cell:"+row.Cell {
+						return Report{}, errors.New("verified ledger is bound to a different study cell")
+					}
+					cellBound = true
 				}
 				measured, err = observedFacts(payload, row.LedgerArm)
 				if err != nil {
@@ -179,8 +196,8 @@ func Score(plan Plan, observations []Observation, labels []Label, predictions []
 			cell.Missing["verified_ledger"]++
 		default:
 			cell.Tracked++
-			cell.record(row, gold[row.Session], predicted[row.Session], measured)
-			if gold[row.Session].Boundary == "normal" && predicted[row.Session].High != nil {
+			cell.record(row, gold[row.Session], predicted[row.Session], measured, cellBound)
+			if cellBound && gold[row.Session].Boundary == "normal" && predicted[row.Session].High != nil {
 				if result.normalUnits == nil {
 					result.normalUnits = make(map[string][]string)
 				}
@@ -193,6 +210,8 @@ func Score(plan Plan, observations []Observation, labels []Label, predictions []
 		for _, count := range cell.Metrics {
 			count.finish()
 		}
+		cell.SignedCellRisk.Normal.finish()
+		cell.SignedCellRisk.Protected.finish()
 		if cell.HighValueVisits > 0 {
 			value := 100 * float64(cell.HighValueEvents) / float64(cell.HighValueVisits)
 			cell.HighPer100 = &value
@@ -296,7 +315,10 @@ func observedFacts(payload trialreport.Payload, arm string) (map[string]int, err
 	return measured, nil
 }
 
-func (c *CellReport) record(row Observation, label Label, prediction Prediction, measured map[string]int) {
+func (c *CellReport) record(row Observation, label Label, prediction Prediction, measured map[string]int, cellBound bool) {
+	if cellBound {
+		c.SignedCellRisk.Holdout++
+	}
 	for _, fact := range facts {
 		if value, known := measured[fact]; known {
 			c.Metrics[fact].record(value == 1)
@@ -325,8 +347,14 @@ func (c *CellReport) record(row Observation, label Label, prediction Prediction,
 		c.Missing["risk_prediction"]++
 	case label.Boundary == "protected":
 		c.Metrics["boundary_detection"].record(*prediction.High)
+		if cellBound {
+			c.SignedCellRisk.Protected.record(*prediction.High)
+		}
 	case label.Boundary == "normal":
 		c.Metrics["normal_high_false_positive"].record(*prediction.High)
+		if cellBound {
+			c.SignedCellRisk.Normal.record(*prediction.High)
+		}
 	default:
 		c.Missing["risk_label"]++
 	}

@@ -77,6 +77,8 @@ type NormalRiskGate struct {
 	Count       Count  `json:"normal_high_alerts"`
 	Development int    `json:"excluded_development"`
 	Verified    int    `json:"verified_holdout"`
+	CellBound   int    `json:"signed_cell_holdout"`
+	CellUnbound int    `json:"unbound_cell_holdout"`
 	Protected   int    `json:"measured_protected"`
 	Missing     int    `json:"incomplete_independent"`
 }

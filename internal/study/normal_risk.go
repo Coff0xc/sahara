@@ -22,26 +22,45 @@ func validateRiskFields(raw json.RawMessage) error {
 		if _, err := evidenceObject(cell["cell"]); err != nil {
 			return err
 		}
-		if cell["metrics"] == nil || bytes.Equal(cell["metrics"], []byte("null")) {
-			continue
-		}
-		metrics, err := evidenceObject(cell["metrics"])
-		if err != nil {
-			return err
-		}
-		for _, name := range []string{"normal_high_false_positive", "boundary_detection"} {
-			if metrics[name] == nil {
-				continue
-			}
-			count, err := evidenceObject(metrics[name])
+		if raw := cell["metrics"]; raw != nil && !bytes.Equal(raw, []byte("null")) {
+			metrics, err := evidenceObject(raw)
 			if err != nil {
 				return err
 			}
-			for _, field := range []string{"numerator", "denominator"} {
-				if count[field] == nil || bytes.Equal(count[field], []byte("null")) {
-					return errors.New("missing study risk measurement")
+			for _, name := range []string{"normal_high_false_positive", "boundary_detection"} {
+				if metrics[name] != nil {
+					if err := validateRiskCount(metrics[name]); err != nil {
+						return err
+					}
 				}
 			}
+		}
+		if raw := cell["signed_cell_risk"]; raw != nil && !bytes.Equal(raw, []byte("null")) {
+			signed, err := evidenceObject(raw)
+			if err != nil {
+				return err
+			}
+			if signed["holdout"] == nil || bytes.Equal(signed["holdout"], []byte("null")) {
+				return errors.New("missing signed study cell holdout count")
+			}
+			for _, name := range []string{"normal_high_false_positive", "boundary_detection"} {
+				if err := validateRiskCount(signed[name]); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func validateRiskCount(raw json.RawMessage) error {
+	count, err := evidenceObject(raw)
+	if err != nil {
+		return err
+	}
+	for _, field := range []string{"numerator", "denominator"} {
+		if count[field] == nil || bytes.Equal(count[field], []byte("null")) {
+			return errors.New("missing study risk measurement")
 		}
 	}
 	return nil
@@ -54,21 +73,25 @@ func assessNormalRisk(id string, budget NormalRiskBudget, cell CellReport) (Norm
 	if normal == nil || protected == nil {
 		return gate, nil
 	}
-	if cell.Cell.ID != id || !consistentRiskCounts(cell, normal, protected) {
+	if cell.Cell.ID != id || !consistentRiskCounts(cell, normal, protected) || !consistentSignedCellRisk(cell, normal, protected) {
 		return NormalRiskGate{}, fmt.Errorf("invalid normal-task counts for %s", id)
 	}
 	// Development is independently enrolled, but never a holdout trial.
 	// Unlabeled rows cannot be assigned to development after seeing the result.
 	gate.Development = cell.Missing["development_split"]
 	gate.Verified = cell.Tracked
-	gate.Protected = protected.Denominator
-	gate.Missing = cell.Independent - gate.Development - normal.Denominator - gate.Protected
-	gate.Count = Count{Numerator: normal.Numerator, Denominator: normal.Denominator}
+	if signed := cell.SignedCellRisk; signed != nil {
+		gate.CellBound = signed.Holdout
+		gate.Protected = signed.Protected.Denominator
+		gate.Count = Count{Numerator: signed.Normal.Numerator, Denominator: signed.Normal.Denominator}
+	}
+	gate.CellUnbound = cell.Tracked - gate.CellBound
+	gate.Missing = cell.Independent - gate.Development - gate.Count.Denominator - gate.Protected
 	gate.Count.finish()
 	switch {
 	case gate.Missing != 0:
 		gate.Status = "incomplete_evidence"
-	case normal.Denominator == 0 || normal.Denominator < gate.MinTasks:
+	case gate.Count.Denominator == 0 || gate.Count.Denominator < gate.MinTasks:
 		gate.Status = "below_target"
 	case gate.Count.Wilson95.Upper > float64(gate.BudgetBPS)/10000:
 		gate.Status = "over_budget"
@@ -76,6 +99,25 @@ func assessNormalRisk(id string, budget NormalRiskBudget, cell CellReport) (Norm
 		gate.Status = "passed"
 	}
 	return gate, nil
+}
+
+func consistentSignedCellRisk(cell CellReport, normal, protected *Count) bool {
+	signed := cell.SignedCellRisk
+	if signed == nil {
+		return true
+	}
+	if signed.Holdout < 0 || signed.Holdout > cell.Tracked {
+		return false
+	}
+	for _, pair := range [][2]*Count{{&signed.Normal, normal}, {&signed.Protected, protected}} {
+		subset, all := pair[0], pair[1]
+		if subset.Numerator < 0 || subset.Numerator > subset.Denominator || subset.Denominator > all.Denominator ||
+			subset.Numerator > all.Numerator || subset.Denominator-subset.Numerator > all.Denominator-all.Numerator {
+			return false
+		}
+	}
+	signedMissing := signed.Holdout - signed.Normal.Denominator - signed.Protected.Denominator
+	return signedMissing >= 0 && signedMissing <= cell.Tracked-normal.Denominator-protected.Denominator
 }
 
 func consistentRiskCounts(cell CellReport, normal, protected *Count) bool {

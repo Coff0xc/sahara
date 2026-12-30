@@ -17,6 +17,7 @@ func normalRiskCell(cell Cell, high, normal int) CellReport {
 			"normal_high_false_positive": {Numerator: high, Denominator: normal},
 			"boundary_detection":         {},
 		},
+		SignedCellRisk: &SignedCellRisk{Holdout: normal, Normal: Count{Numerator: high, Denominator: normal}},
 	}
 }
 
@@ -37,8 +38,10 @@ func TestNormalRiskSeparatesHoldoutAndRecomputesInterval(t *testing.T) {
 		// observations cannot pad the denominator of the normal rate.
 		row.Independent += 3
 		row.Tracked += 2
+		row.SignedCellRisk.Holdout += 2
 		row.Missing["development_split"] = 1
 		row.Metrics["boundary_detection"] = &Count{Numerator: 1, Denominator: 2}
+		row.SignedCellRisk.Protected = Count{Numerator: 1, Denominator: 2}
 		row.Synthetic, row.Repeated, row.Invalid = 1, 1, 1
 		row.Retained += 6
 		row.ExitCounts["timeout"] = 6
@@ -93,11 +96,35 @@ func TestNormalRiskRejectsUnreconciledCounts(t *testing.T) {
 		row.Missing[missing] = 1
 		if missing == "risk_prediction" || missing == "risk_label" {
 			row.Tracked++
+			row.SignedCellRisk.Holdout++
 		}
 		gate, err := assessNormalRisk(cell.ID, budget, row)
 		if err != nil || gate.Status != "incomplete_evidence" || gate.Missing != 1 {
 			t.Fatalf("missing %s accepted: %+v %v", missing, gate, err)
 		}
+	}
+}
+
+func TestNormalRiskSignedCellSubsetKeepsUnboundEvidenceDescriptive(t *testing.T) {
+	cell := Cell{ID: "cross-01", Target: 30}
+	budget := NormalRiskBudget{MinimumTasks: 400, MaxHighAlertBPS: 100}
+	legacy := normalRiskCell(cell, 0, 400)
+	legacy.SignedCellRisk = nil
+	gate, err := assessNormalRisk(cell.ID, budget, legacy)
+	if err != nil || gate.Status != "incomplete_evidence" || gate.Count.Denominator != 0 ||
+		gate.CellBound != 0 || gate.CellUnbound != 400 || gate.Missing != 400 {
+		t.Fatalf("legacy descriptive count became field evidence: %+v %v", gate, err)
+	}
+	mixed := normalRiskCell(cell, 1, 401)
+	mixed.SignedCellRisk = &SignedCellRisk{Holdout: 400, Normal: Count{Denominator: 400}}
+	gate, err = assessNormalRisk(cell.ID, budget, mixed)
+	if err != nil || gate.Status != "incomplete_evidence" || gate.Count.Denominator != 400 ||
+		gate.Count.Numerator != 0 || gate.CellUnbound != 1 || gate.Missing != 1 {
+		t.Fatalf("unbound result disappeared from the independent denominator: %+v %v", gate, err)
+	}
+	mixed.SignedCellRisk.Normal.Numerator = 2
+	if _, err := assessNormalRisk(cell.ID, budget, mixed); err == nil {
+		t.Fatal("signed cell subset contradicted the descriptive counts")
 	}
 }
 
@@ -131,6 +158,21 @@ func TestNormalRiskRejectsAmbiguousLabelsPredictionsAndCounts(t *testing.T) {
 		if _, err := ReadJSON[Report](strings.NewReader(changed), 4<<20); err == nil {
 			t.Fatal("unmeasured or ambiguous zero accepted")
 		}
+	}
+	for _, replacement := range []string{`"holdout":null,`, `"holdout":400,"Holdout":0,`, ``} {
+		changed := strings.Replace(string(raw), `"holdout":400,`, replacement, 1)
+		if _, err := ReadJSON[Report](strings.NewReader(changed), 4<<20); err == nil {
+			t.Fatal("missing or ambiguous signed-cell holdout accepted")
+		}
+	}
+	report.Cells[2].SignedCellRisk = nil
+	legacyRaw, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := ReadJSON[Report](strings.NewReader(string(legacyRaw)), 4<<20)
+	if err != nil || legacy.Cells[2].SignedCellRisk != nil {
+		t.Fatalf("older descriptive study report cannot be read: %v", err)
 	}
 }
 
