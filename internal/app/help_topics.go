@@ -38,6 +38,7 @@ var publicTopics = []helpTopic{
 	{"private-dir", "基础与安装", "Get started", "private-dir.zh-CN.md", "检查或创建私有目录", "Inspect or create a private directory"},
 	{"local", "基础与安装", "Get started", "setup-wizard.zh-CN.md", "首次安装、启动、查询或向本机提交示例", "Create or start a personal site, check it or submit a local sample"},
 	{"wizard", "基础与安装", "Get started", "setup-wizard.zh-CN.md", "用浏览器安装已核验的程序或配置新站点", "Install a verified program or configure a new site in a browser"},
+	{"setup-auto", "基础与安装", "Get started", "setup-auto.zh-CN.md", "新建本机演练站点和分层发布草案", "Create a local simulation site and staged service plan"},
 	{"setup", "基础与安装", "Get started", "setup.zh-CN.md", "创建本机三角色站点，暂不启动", "Set up a local site without starting services"},
 	{"init", "基础与安装", "Get started", "configuration.md", "为独立部署新建私有配置文件", "Initialize a private standalone configuration file"},
 	{"capacity-plan", "基础与安装", "Get started", "capacity-plan.zh-CN.md", "估算容量、离线积压及磁盘预算", "Estimate offline backlog and disk space"},

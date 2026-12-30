@@ -71,6 +71,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	case "init":
 		return runInit(args[1:], stdout, stderr)
+	case "setup-auto":
+		return runSetupAuto(ctx, args[1:], stdout, stderr)
 	case "setup":
 		return runSetup(ctx, args[1:], os.Stdin, stdout, stderr)
 	case "wizard":
@@ -260,6 +262,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara pilot keygen|plan|witness|sample|verify [options] (see pilot --help)\n"+
 		"  sahara status --site DIR [--json]\n"+
 		"  "+supportUsage+"\n"+
+		"  sahara setup-auto [--site NEW_DIR] [--json | --start-publish]\n"+
 		"  sahara setup [--site NEW_DIR] [--node-id ID] [--control-port N] [--http-port N] [--ssh-port N] [--max-nodes N] [--swarm-slots N] [--enable-mcp] [--sensor-https] [--require-evidence-approval] [--interactive | --json]\n"+
 		"  sahara doctor [--site DIR] [--json]\n"+
 		"  sahara storage report "+storageScopeUsage+"\n"+

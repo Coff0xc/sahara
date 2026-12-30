@@ -153,6 +153,8 @@ type localSupervisor struct {
 	children         []*localChild
 	exited           chan string
 	restart          *restartPolicy
+	// Optional setup step after all child listeners have been confirmed.
+	afterStart func(context.Context) error
 	// A local acceptance exercise owns the site for exactly one sample.
 	// Returning from this hook goes through normal ordered shutdown.
 	exercise func(context.Context) error
@@ -321,6 +323,9 @@ func (v *localSupervisor) runGroup(ctx context.Context, stdout io.Writer) (resul
 		}
 		label := "就绪"
 		if status.State == "degraded" {
+			if v.afterStart != nil {
+				return fmt.Errorf("%s 尚未就绪，未提交发布，请检查投递队列", role)
+			}
 			label = "受限，请检查投递队列"
 		}
 		if _, err := fmt.Fprintf(stdout, "%s  127.0.0.1:%d  %s\n", role, status.Port, label); err != nil {
@@ -337,6 +342,11 @@ func (v *localSupervisor) runGroup(ctx context.Context, stdout io.Writer) (resul
 	}
 	if v.exercise != nil {
 		return v.exercise(ctx)
+	}
+	if v.afterStart != nil {
+		if err := v.afterStart(ctx); err != nil {
+			return err
+		}
 	}
 	if _, err := fmt.Fprintln(stdout, "站点已启动，按 Ctrl+C 停止三个服务。"); err != nil {
 		return err

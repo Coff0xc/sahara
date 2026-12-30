@@ -231,7 +231,11 @@ func (s *localSite) prompt(stdin io.Reader, out io.Writer, dir *string, enableMC
 	return nil
 }
 
-func (s localSite) provision(ctx context.Context, root string, requireApproval, enableMCP, sensorHTTPS bool, maxNodes, swarmSlots int) (result error) {
+func (s localSite) provision(ctx context.Context, root string, requireApproval, enableMCP, sensorHTTPS bool, maxNodes, swarmSlots int) error {
+	return s.provisionWithPlan(ctx, root, requireApproval, enableMCP, sensorHTTPS, maxNodes, swarmSlots, nil)
+}
+
+func (s localSite) provisionWithPlan(ctx context.Context, root string, requireApproval, enableMCP, sensorHTTPS bool, maxNodes, swarmSlots int, prepare func(config.Config) error) (result error) {
 	for _, role := range localRoles {
 		if err := privatefile.Mkdir(filepath.Join(root, role)); err != nil {
 			return err
@@ -323,6 +327,11 @@ func (s localSite) provision(ctx context.Context, root string, requireApproval, 
 		}
 		if local.MCPEnabled != wantMCP || local.MCPRestoreEnabled {
 			return errors.New("generated MCP settings do not match the selected local profile")
+		}
+	}
+	if prepare != nil {
+		if err := prepare(cfg); err != nil {
+			return err
 		}
 	}
 	if err := ctx.Err(); err != nil {
