@@ -11,9 +11,11 @@ import (
 // IntakePolicy applies only to fresh simulated arrivals. Variant is a
 // preference, never a way to override an inherited field or a recipe check.
 type IntakePolicy struct {
-	resource string
-	Variant  int  `json:"variant"`
-	Review   bool `json:"review"`
+	resource    string
+	unix        int64
+	tickSeconds int
+	Variant     int  `json:"variant"`
+	Review      bool `json:"review"`
 }
 
 // SampleIntake is a read-only projection of the very same unclaimed row
@@ -43,7 +45,12 @@ func (s Scene) Intake(group string, tick int64, resource string) IntakePolicy {
 			key := sha256.Sum256([]byte(strconv.FormatInt(s.Seed, 10) + "/" + resource))
 			offset := int64(binary.BigEndian.Uint32(key[:4]) % 100)
 			rate := int64(g.ReviewPercent)
-			return IntakePolicy{resource: resource, Variant: g.Variant, Review: (tick*rate+offset)%100+rate >= 100}
+			q := IntakePolicy{resource: resource, Variant: g.Variant, Review: (tick*rate+offset)%100+rate >= 100}
+			if group == "operations" {
+				q.unix = s.StartUnix + tick*int64(s.TickSeconds)
+				q.tickSeconds = s.TickSeconds
+			}
+			return q
 		}
 	}
 	return IntakePolicy{}
@@ -53,7 +60,13 @@ func (s Scene) Intake(group string, tick int64, resource string) IntakePolicy {
 // option order, zone names unrelated to stock rotation, or identifiers.
 func (q IntakePolicy) Prefer(f Field) (string, bool) {
 	info, ok := Resource(q.resource)
-	if !ok || q.Variant < 1 || q.Variant > 3 || len(f.Options) < 2 {
+	if !ok || q.Variant < 1 || q.Variant > 3 {
+		return "", false
+	}
+	if len(f.Options) == 0 && info.SceneGroup == "operations" {
+		return q.window(f)
+	}
+	if len(f.Options) < 2 {
 		return "", false
 	}
 	var choices [3]string
@@ -64,15 +77,17 @@ func (q IntakePolicy) Prefer(f Field) (string, bool) {
 		return q.threshold(f)
 	case f.Key == "zone" && (info.Group == "supply" || info.ID == "retail-stock-movement"):
 		choices = [3]string{"常规区", "周转区", ""}
-	case f.Key == "account" && info.Group == "cloud":
+	case f.Key == "shift" && info.SceneGroup == "operations":
+		return q.schedule(f)
+	case f.Key == "account" && info.SceneGroup == "operations":
 		choices = [3]string{"日常", "", "专项"}
 	case f.Key == "wrapper" && info.ID == "paper-packing":
 		choices = [3]string{"牛皮纸", "", "防潮膜"}
 	case f.Key == "category" && info.ID == "ics-alarm-summary":
 		choices = [3]string{"采样缺口", "离线", "读数异常"}
-	case f.Key == "round" && info.ID == "retail-coupon-campaign":
+	case f.Key == "round" && (info.ID == "retail-coupon-campaign" || info.ID == "retail-loyalty-program" || info.ID == "web3-nft-collections"):
 		choices = [3]string{"首批", "追加", ""}
-	case f.Key == "category" && info.ID == "internet-content-review":
+	case f.Key == "category" && (info.ID == "internet-content-review" || info.ID == "media-editorial-calendar"):
 		choices = [3]string{"资讯", "简报", "专题"}
 	case f.Key == "purpose" && info.ID == "additive-dispatch":
 		choices = [3]string{"留样", "外观评审", "装配验证"}

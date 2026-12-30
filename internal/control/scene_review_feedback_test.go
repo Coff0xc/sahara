@@ -76,6 +76,9 @@ func TestManagedSceneReviewFeedback(t *testing.T) {
 		t.Fatal(err)
 	}
 	visit := sceneVisitor(t, rt)
+	// Establish the same session cookie and workspace version as the page
+	// before its first state-changing request.
+	visit(resource, "list", nil)
 	visit(resource, "", map[string]any{"action": "workspace_create"})
 	var held []bizsim.Record
 	for _, row := range visit(resource, "list", nil).Records {
