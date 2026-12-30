@@ -138,6 +138,7 @@ func TestDomainPurchaseBackupRestoresVersionIdentityAndBusinessContinuation(t *t
 	for _, unsafe := range []string{
 		filepath.Join(stateDir, trainingDatabase+"-journal"), filepath.Join(stateDir, printDatabase+"-journal"),
 		filepath.Join(trainingDir, trainingDatabase+"-journal"), filepath.Join(printingDir, printDatabase+"-journal"),
+		filepath.Join(stateDir, shipmentDatabase+"-wal"), filepath.Join(trainingDir, shipmentDatabase+"-journal"),
 	} {
 		absentBackupPath(t, unsafe)
 		if _, err := BackupPurchaseWorld(ctx, stateDir, unsafe, admin); !errors.Is(err, ErrLedgerConflict) {

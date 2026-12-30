@@ -134,7 +134,7 @@ func backupDomain[S any, T domainState, C domainCommand, E domainEvent[C]](ctx c
 	if err != nil {
 		return result, err
 	}
-	databases := []string{ledgerDatabase, maintenanceDatabase, bookingDatabase, trainingDatabase, printDatabase, domain.filename}
+	databases := []string{ledgerDatabase, maintenanceDatabase, bookingDatabase, trainingDatabase, printDatabase, shipmentDatabase, domain.filename}
 	reserved := false
 	for _, database := range databases {
 		for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
