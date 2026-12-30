@@ -19,6 +19,74 @@ const wecomConnectorID="7ad82790-1951-4f61-b044-09defdb0caae";
 const singleRouteTemplates=[...privateTemplates,"wecom"];
 let privateProfiles={}, profileRoutes=new Set();
 
+let handoffStatusGeneration = 0, handoffStatusSelection = null;
+const handoffStatusNames = {unknown:"未知",opened:"已打开",in_progress:"处理中",awaiting_approval:"等待批准",approved:"已批准",denied:"已拒绝",completed:"已完成",failed:"失败",closed:"已关闭"};
+function clearHandoffStatus() {
+  ++handoffStatusGeneration;
+  handoffStatusSelection = null;
+  const dialog = $("handoff-status-dialog");
+  if (dialog.open) dialog.close();
+  $("handoff-status-view").replaceChildren();
+  $("handoff-status-feedback").textContent = "";
+  $("handoff-status-file").value = "";
+  $("handoff-status-file").disabled = true;
+  $("handoff-status-submit").disabled = true;
+}
+function handoffStatusCurrent(selection) {
+  return selection === handoffStatusSelection && selection.generation === handoffStatusGeneration &&
+    state.token === selection.token && state.tab === "operations" && $("handoff-status-dialog").open && !document.hidden;
+}
+function renderHandoffStatus(selection, result) {
+  if (!handoffStatusCurrent(selection)) return;
+  const view = $("handoff-status-view");
+  view.replaceChildren(node("p", "接收方状态 · " + (handoffStatusNames[result.reported_state] || "未知")));
+  if (result.authenticated_receipt) {
+    view.append(node("p", result.current_profile ? "接收方签名已核验" : "历史签名已核验 · 配置已失效"),
+      node("p", "接收方编号 · " + result.external_reference),
+      node("p", "修订 " + result.revision + " · " + fmtTime(result.observed_at)),
+      node("code", result.receipt_sha256));
+  } else {
+    view.append(node("p", "暂无经签名的下游状态。"));
+  }
+  selection.canSubmit = Boolean(result.current_profile && result.accepted_receipt_sha256);
+  $("handoff-status-file").disabled = !selection.canSubmit;
+  $("handoff-status-submit").disabled = !selection.canSubmit;
+}
+async function openHandoffStatus(item) {
+  if (!item.handoff || item.handoff.supersedes || !state.token || state.tab !== "operations") return;
+  clearHandoffStatus();
+  const selection = {generation:handoffStatusGeneration,token:state.token,path:"/api/v1/deliveries/"+encodeURIComponent(item.id)+"/handoff-status",canSubmit:false};
+  handoffStatusSelection = selection;
+  $("handoff-status-dialog").showModal();
+  $("handoff-status-feedback").textContent = "正在读取签名状态…";
+  try {
+    const result = await json(selection.path);
+    if (!handoffStatusCurrent(selection)) return;
+    renderHandoffStatus(selection,result);
+    $("handoff-status-feedback").textContent = "";
+  } catch (error) { if (handoffStatusCurrent(selection)) $("handoff-status-feedback").textContent=error.message; }
+}
+onTask($("handoff-status-submit"), "click", async () => {
+  const selection=handoffStatusSelection, file=$("handoff-status-file").files[0];
+  if (!selection || !handoffStatusCurrent(selection) || !selection.canSubmit) return;
+  if (!file || file.size < 1 || file.size > 4096) { $("handoff-status-feedback").textContent="请选择不超过 4 KiB 的签名 JSON 文件。"; return; }
+  $("handoff-status-submit").disabled=true;
+  try {
+    const body=await file.text();
+    if (!handoffStatusCurrent(selection)) return;
+    const result=await json(selection.path,{method:"POST",body});
+    if (!handoffStatusCurrent(selection)) return;
+    renderHandoffStatus(selection,result);
+    $("handoff-status-feedback").textContent="签名状态已登记。";
+  } catch(error) {
+    if (handoffStatusCurrent(selection)) $("handoff-status-feedback").textContent=error.message;
+  } finally {
+    if (handoffStatusCurrent(selection)) { $("handoff-status-file").value=""; $("handoff-status-submit").disabled=!selection.canSubmit; }
+  }
+});
+$("handoff-status-close").addEventListener("click",clearHandoffStatus);
+$("handoff-status-dialog").addEventListener("close",()=>{if (!$("handoff-status-dialog").open) clearHandoffStatus();});
+
 function appendHandoffDetail(cell,item) {
   if (item.error_class==="wecom_receipt_unknown") cell.append(node("small","企业微信回执不明，已停止自动重试。请先在群内核对，重放可能重复。"));
   if (item.error_class==="wecom_rejected") cell.append(node("small","请核实机器人是否可用及群组权限。"));
@@ -144,6 +212,7 @@ function privateSubmissionBlocked() {
     (routeEdit ? routeEdit.id!==profile.connector_id : profileRoutes.has(profile.connector_id)));
 }
 function clearNotificationForm() {
+  clearHandoffStatus();
   routeGeneration++;
   routeEdit=null;
   $("connector-form").reset();
@@ -280,6 +349,6 @@ $("connector-form").addEventListener("input",event=>{
 });
 $("route-clear").addEventListener("click",clearNotificationForm);
 $("logout").addEventListener("click",()=>{privateProfiles={};profileRoutes.clear();clearNotificationForm();});
-document.addEventListener("visibilitychange",()=>{ if (document.hidden) clearRouteSecrets(); });
-window.addEventListener("pagehide",clearRouteSecrets);
+document.addEventListener("visibilitychange",()=>{ if (document.hidden) { clearRouteSecrets(); clearHandoffStatus(); } });
+window.addEventListener("pagehide",()=>{clearRouteSecrets(); clearHandoffStatus();});
 clearNotificationForm();

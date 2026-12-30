@@ -1519,6 +1519,7 @@ function renderDeliveryPage(deliveries) {
  $("delivery-rows").replaceChildren();for(const item of deliveries.items){const row=node("tr"),identity=node("td"),actions=node("td");identity.append(node("code",item.event_id),node("small",item.connector_id));
  queueReview.remember(row,item);
  appendHandoffDetail(identity,item);
+ if(item.handoff&&!item.handoff.supersedes)actions.append(actionButton("下游签名状态",()=>openHandoffStatus(item)));
  if(item.event_count>1)identity.append(node("small",`聚合 ${num(item.event_count)} 条事件`));
  if(item.status==="dead_letter")actions.append(actionButton("申请重放",async()=>{await json("/api/v1/deliveries/"+encodeURIComponent(item.id)+"/replay",{method:"POST"});await loadOperations();}));
  if(item.status==="replay_approval" && !state.operator){for(const [label,action] of [["批准重放","replay"],["驳回重放","reject"]])actions.append(actionButton(label,async()=>{await approvalRequest("/api/v1/approvals/deliveries/"+encodeURIComponent(item.id)+"/"+action,{});await loadOperations();}));}

@@ -7,6 +7,8 @@
 #node-topology-content details p, #node-topology-content li { font-size: 13px; }
 #node-topology-content small { display: block; }
 #node-rows td:last-child, #approval-rows td:last-child { min-width: 162px; }
+#handoff-status-view code { display: block; overflow-wrap: anywhere; }
+#handoff-status-file { display: block; max-width: 100%; margin-top: 7px; }
 .node-action { margin-top: 12px; }
 .node-action button { margin: 9px 8px 0 0; }
 #fleet-console :is(input,select), #scenario-calendar select { display: block; width: 100%; margin-top: 5px; }

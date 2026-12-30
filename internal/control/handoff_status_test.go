@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -239,7 +240,56 @@ func TestHandoffStatusAuthenticatesDownstreamHistoryWithoutActions(t *testing.T)
 				if err := tx.Commit(); err != nil {
 					t.Fatal(err)
 				}
-				for j := 0; j < 2; j++ {
+				replayed := 0
+				if scenario.name == "ticket" && i == 1 {
+					if python := os.Getenv("SAHARA_UI_PYTHON"); python != "" {
+						raw, err := json.Marshal(input)
+						file := filepath.Join(dir, "approved-status.json")
+						if err != nil || privatefile.WriteExclusive(file, raw) != nil {
+							t.Fatal("write signed status file")
+						}
+						hub := httptest.NewServer(f.server.Handler)
+						defer hub.Close()
+						runOpsConsole(t, python, `
+import os
+from playwright.sync_api import sync_playwright, expect
+url, admin, receipt, reference = input(), input(), input(), input()
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=os.environ.get('SAHARA_UI_CHROMIUM'), args=['--disable-background-networking','--no-proxy-server'])
+    page = browser.new_page(viewport=dict(width=390,height=844))
+    page.set_default_timeout(7000)
+    errors=[]
+    page.on('pageerror',lambda e:errors.append(str(e)))
+    page.route('**/*',lambda r: r.continue_() if r.request.url.startswith(url+'/') else r.abort())
+    page.goto(url)
+    page.fill('#token:enabled',admin)
+    page.click('#login-form button')
+    page.click('[data-tab=operations].nav-button')
+    page.select_option('#delivery-filter','delivered')
+    page.locator('#delivery-rows').get_by_role('button',name='下游签名状态').click()
+    dialog=page.locator('#handoff-status-dialog')
+    expect(dialog).to_be_visible()
+    expect(dialog.locator('#handoff-status-view')).to_contain_text('已打开')
+    expect(dialog.locator('#handoff-status-view')).to_contain_text(reference)
+    dialog.locator('#handoff-status-file').set_input_files(receipt)
+    dialog.locator('#handoff-status-submit').click()
+    expect(dialog.locator('#handoff-status-feedback')).to_have_text('签名状态已登记。')
+    expect(dialog.locator('#handoff-status-view')).to_contain_text('处理中')
+    expect(dialog.locator('#handoff-status-view')).to_contain_text(reference)
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    dialog.locator('#handoff-status-close').click()
+    expect(dialog).not_to_be_visible()
+    expect(dialog.locator('#handoff-status-view')).to_be_empty()
+    expect(dialog.locator('#handoff-status-file')).to_have_value('')
+    page.locator('#logout').click()
+    assert not page.evaluate('(ref)=>JSON.stringify([localStorage,sessionStorage]).includes(ref)',reference)
+    assert not errors, errors
+    browser.close()
+`, []string{hub.URL, f.admin, file, vendor})
+						replayed = 1
+					}
+				}
+				for j := replayed; j < 2; j++ {
 					response := f.request(t, "POST", route, f.admin, input)
 					if response.Code != 200 {
 						t.Fatal("signed status or exact replay", state, response.Code, response.Body.String())

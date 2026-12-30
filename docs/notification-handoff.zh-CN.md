@@ -91,7 +91,7 @@ timestamp + "." + handoff_key + "." + challenge + "." + request_body
 
 ## 人工核对接收后的签名状态记录
 
-独立中心的管理员可通过 `GET /api/v1/deliveries/{id}/handoff-status` 核对外部状态，并通过同路径 `POST` 导入获授权接收方签发的状态记录。`id` 为现有原始工单或 SOAR 投递编号。没有已签接收后状态时，返回 `reported_state: unknown`。原交接签收仍只表示接收。此入口只记录接收方已签声明，不向接收端发起调用、执行处置、创建或关闭外部工单，也不变更本地投递状态。
+独立中心的管理员可在「通知发送记录」原始工单或 SOAR 交接行选择「下游签名状态」核对和导入接收方签名 JSON。窗口退出后清除文件及显示内容。对应管理 API 为 `GET /api/v1/deliveries/{id}/handoff-status` 和同路径 `POST`；`id` 为现有原始工单或 SOAR 投递编号。没有已签接收后状态时，返回 `reported_state: unknown`。原交接签收仍只表示接收。此入口只记录接收方已签声明，不向接收端发起调用、执行处置、创建或关闭外部工单，也不变更本地投递状态。
 
 接收方用当前获准通道的 Ed25519 签收密钥签发 `sahara.handoff.status.v1`。提交包含 `receipt` 对象及标准 Base64 `signature` 字符串。`receipt` 的全部字段为 `schema`、`channel`、`handoff_key`、`request_sha256`、`accepted_receipt_sha256`、`external_reference`、`revision`、`previous_sha256`、`reported_state`、`observed_at`。签名输入是 UTF-8 字节 `sahara.handoff.status.v1`、一个 LF 和按键排序的紧凑 JSON `receipt`。两个摘要必须对应已持久确认的原交接请求与签收，首条 `revision=1` 且 `previous_sha256` 为空，后续使用上一条返回的 `receipt_sha256`。`external_reference` 是接收方创建的稳定不含个人信息的编号，最多 128 个 ASCII 字母、数字、点、下划线、冒号或连字符；不得随同一交接改变。`observed_at` 为不早于接收签收且不晚于当前时刻的 Unix 整秒。
 
