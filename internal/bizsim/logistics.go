@@ -17,6 +17,42 @@ func init() {
 	RegisterAlias("coldchain-handover", "coldchain-consignment")
 }
 
+// outboundFreight reads only accepted stock movements. The append-only
+// journal also holds pre-link shipments, which have cumulative counters
+// but no per-dispatch quantity. Never forward the source record or its fields.
+func outboundFreight(receipts []businessReceipt) []Record {
+	totals := make(map[[2]string]int)
+	var loads []Record
+	for _, receipt := range receipts {
+		r := receipt.Record
+		if r == nil || receipt.Action != "ship" || receipt.Status != 200 || receipt.Code != "ok" {
+			continue
+		}
+		if _, ok := productionLines[r.Resource]; !ok {
+			continue
+		}
+		key := [2]string{r.Resource, r.ID}
+		total, err := strconv.Atoi(r.Fields["shipped"])
+		if err != nil || total <= totals[key] || total > r.Quantity || r.Quantity > 200 {
+			continue
+		}
+		qty := total - totals[key]
+		totals[key] = total
+		ref := dispatchReference(receipt.Key, r.Resource, r.ID, r.Revision, qty)
+		parts := (qty + 59) / 60
+		for i := 1; i <= parts; i++ {
+			part := newFreight("logistics-shipment-batches", min(qty, 60))
+			part.ID = ref + "-" + strconv.Itoa(i)
+			part.Resource, part.Revision, part.Tick = "logistics-shipment-batches", 1, receipt.Tick
+			part.Fields["dispatch_ref"] = ref
+			part.Fields["part"] = fmt.Sprintf("%d/%d", i, parts)
+			loads = append(loads, part)
+			qty -= part.Quantity
+		}
+	}
+	return loads
+}
+
 // Split each demand pulse into consignments that fit the fleet. Arrivals
 // consume no truck capacity until explicitly allocated in the workspace.
 func freightSeeds(ctx Context) []Record {
@@ -30,10 +66,7 @@ func freightSeeds(ctx Context) []Record {
 		for i := 0; left > 0; i++ {
 			q := min(left, 60)
 			left -= q
-			r, code := reduceFreight(ctx, nil, Command{Action: "create", Quantity: q})
-			if code != "" {
-				continue
-			}
+			r := newFreight(ctx.Resource, q)
 			r.ID = fmt.Sprintf("%s-%d-%d-%d", r.Fields["route"], ctx.Scene.Version, tick, i)
 			r.Tick = tick
 			r.Fields["scene_version"] = strconv.Itoa(ctx.Scene.Version)
@@ -95,21 +128,25 @@ func freightView(ctx Context) []Record {
 	return ctx.Records
 }
 
+func newFreight(resource string, quantity int) Record {
+	route, unit := "RT-08", "parcel"
+	if resource == "coldchain-consignment" {
+		route, unit = "CC-12", "chilled_lot"
+	}
+	return Record{
+		Quantity: quantity, State: "queued", NextActions: []string{"allocate"},
+		Fields: map[string]string{
+			"route": route, "unit": unit, "loaded": "0", "signed": "0", "returned": "0",
+		},
+	}
+}
+
 func reduceFreight(ctx Context, current *Record, cmd Command) (Record, string) {
 	if current == nil {
 		if cmd.Action != "create" || len(cmd.Fields) != 0 || cmd.Quantity < 1 || cmd.Quantity > 60 {
 			return Record{}, "invalid_shipment"
 		}
-		route, unit := "RT-08", "parcel"
-		if ctx.Resource == "coldchain-consignment" {
-			route, unit = "CC-12", "chilled_lot"
-		}
-		return Record{
-			Quantity: cmd.Quantity, State: "queued", NextActions: []string{"allocate"},
-			Fields: map[string]string{
-				"route": route, "unit": unit, "loaded": "0", "signed": "0", "returned": "0",
-			},
-		}, ""
+		return newFreight(ctx.Resource, cmd.Quantity), ""
 	}
 	if cmd.Quantity != 0 {
 		return Record{}, "invalid_fields"

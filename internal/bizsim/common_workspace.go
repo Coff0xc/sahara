@@ -185,6 +185,17 @@ func (w Workspace) clock(version int, tick int64) (int64, []businessClock) {
 
 func (w Workspace) records(ctx *Context) (int, bool) {
 	index := make(map[string]int)
+	// Only this workspace's committed journal supplies outbound freight.
+	// A saved freight revision below replaces its queued projection by ID.
+	if ctx.Resource == "logistics-shipment-batches" {
+		for _, r := range outboundFreight(w.Receipts) {
+			if _, exists := index[r.ID]; exists || !r.valid() {
+				return 0, false
+			}
+			index[r.ID] = len(ctx.Records)
+			ctx.Records = append(ctx.Records, r)
+		}
+	}
 	if seed := seeders[ctx.Resource]; seed != nil && ctx.Scene.Version > 0 {
 		rows := seed(*ctx)
 		if len(rows) > maxBusinessSeeds {

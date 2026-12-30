@@ -1,10 +1,110 @@
 package bizsim
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 	"time"
 )
+
+func TestFreightFromCommittedShipments(t *testing.T) {
+	x := supplyExercise{resource: "factory-production-output"}
+	batch := x.step(t, Record{}, "create", 200, nil, "ok")
+	batch = x.step(t, batch, "inspect", 0, map[string]string{"defects": "0"}, "ok")
+	batch = x.step(t, batch, "stock", 0, nil, "ok")
+	list := Command{Resource: "logistics-shipment-batches", Action: "list"}
+	// The Book and Ledger preview on a detached workspace. Discarding a
+	// successful preview must not make any load visible in the original.
+	preview := x
+	preview.step(t, batch, "ship", 200, nil, "ok")
+	x.step(t, batch, "ship", 201, nil, "invalid_shipment")
+	if got := x.w.Apply(Scene{}, x.now, list); got.Status != 200 || len(got.Records) != 0 {
+		t.Fatalf("uncommitted transfer: %+v", got)
+	}
+	first := x.step(t, batch, "ship", 125, nil, "ok")
+	x.step(t, batch, "ship", 125, nil, "revision_conflict")
+	x.resource = "factory-batch-traceability"
+	second := x.step(t, first, "ship", 75, nil, "ok")
+	a, b := first.Fields["dispatch_ref"], second.Fields["dispatch_ref"]
+	if a == "" || b == "" || a == b || first.Fields["ship_qty"] != "125" || second.Fields["ship_qty"] != "75" {
+		t.Fatalf("missing dispatch references: %+v %+v", first, second)
+	}
+	x.resource = "logistics-fleet-dispatch"
+	rows := x.list(t)
+	if len(rows) != 5 {
+		t.Fatal(rows)
+	}
+	total := map[string]int{}
+	for _, r := range rows {
+		if r.Quantity < 1 || r.Quantity > 60 || r.State != "queued" || r.Revision != 1 || r.Fields["part"] == "" {
+			t.Fatal(r)
+		}
+		for field := range r.Fields {
+			switch field {
+			case "dispatch_ref", "part", "unit", "route", "loaded", "signed", "returned", "free_v1", "free_v2", "free_v3":
+			default:
+				t.Fatalf("unexpected projection field %q", field)
+			}
+		}
+		total[r.Fields["dispatch_ref"]] += r.Quantity
+	}
+	if total[a] != 125 || total[b] != 75 {
+		t.Fatal(total)
+	}
+	if got := x.w.Apply(Scene{}, x.now, Command{Resource: "coldchain-trucks", Action: "list"}); got.Status != 200 || len(got.Records) != 0 {
+		t.Fatal("transfer appeared in another fleet")
+	}
+	other := supplyExercise{resource: x.resource}
+	vehicle := map[string]string{"vehicle": "V3"}
+	other.step(t, rows[0], "allocate", 0, vehicle, "record_not_found")
+	for _, r := range rows {
+		r = x.step(t, r, "allocate", 0, vehicle, "ok")
+		r = x.step(t, r, "depart", 0, nil, "ok")
+		r = x.step(t, r, "handover", 0, nil, "ok")
+		x.step(t, r, "sign", 0, nil, "ok")
+	}
+	data, err := json.Marshal(x.w)
+	var restored Workspace
+	if err != nil || json.Unmarshal(data, &restored) != nil || !restored.Valid() {
+		t.Fatal("invalid restored workspace")
+	}
+	got := restored.Apply(Scene{}, x.now, list)
+	signed := 0
+	for _, r := range got.Records {
+		if r.State != "signed" || r.Fields["loaded"] != "0" {
+			t.Fatal(r)
+		}
+		signed += r.Quantity
+	}
+	if got.Status != 200 || len(got.Records) != 5 || signed != 200 {
+		t.Fatalf("transfer duplicated or missing: %+v", got)
+	}
+	history := restored.Apply(Scene{}, x.now, Command{Resource: list.Resource, Action: "history"})
+	if len(history.History) != 20 {
+		t.Fatal("source events exposed or logistics history lost")
+	}
+}
+
+func TestFreightLegacyShipments(t *testing.T) {
+	x := supplyExercise{resource: "machining-jobs"}
+	r := x.step(t, Record{}, "create", 80, nil, "ok")
+	r = x.step(t, r, "inspect", 0, map[string]string{"defects": "0"}, "ok")
+	r = x.step(t, r, "stock", 0, nil, "ok")
+	r = x.step(t, r, "ship", 20, nil, "ok")
+	x.step(t, r, "ship", 60, nil, "ok")
+	for _, receipt := range x.w.Receipts {
+		if receipt.Action == "ship" {
+			delete(receipt.Record.Fields, "dispatch_ref")
+			delete(receipt.Record.Fields, "ship_qty")
+		}
+	}
+	x.resource = "logistics-parcel-tracking"
+	rows := x.list(t)
+	if !x.w.Valid() || len(rows) != 2 || rows[0].Quantity != 20 || rows[1].Quantity != 60 ||
+		!reflect.DeepEqual(rows, x.list(t)) {
+		t.Fatal(rows)
+	}
+}
 
 func TestFreightCapacityAndDamage(t *testing.T) {
 	x := supplyExercise{resource: "logistics-shipment-batches"}

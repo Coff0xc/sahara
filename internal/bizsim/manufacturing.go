@@ -95,6 +95,12 @@ func inspectionCount(cmd Command, key string, limit int) (int, bool) {
 	return n, len(cmd.Fields) == 1 && err == nil && n >= 0 && n <= limit && strconv.Itoa(n) == raw
 }
 
+// A display reference, never an authorization token or a lookup outside
+// the current workspace. Older receipts carry the same key and revision.
+func dispatchReference(key, resource, id string, revision, quantity int) string {
+	return "OUT-" + businessDigest([]byte(fmt.Sprintf("dispatch/%s/%s/%s/%d/%d", key, resource, id, revision, quantity)))[:20]
+}
+
 func reduceProduction(ctx Context, current *Record, cmd Command) (Record, string) {
 	if current == nil {
 		line, ok := productionLines[ctx.Resource]
@@ -161,6 +167,8 @@ func reduceProduction(ctx Context, current *Record, cmd Command) (Record, string
 			return Record{}, "invalid_shipment"
 		}
 		f["on_hand"], f["shipped"] = strconv.Itoa(onHand-cmd.Quantity), strconv.Itoa(shipped+cmd.Quantity)
+		f["ship_qty"] = strconv.Itoa(cmd.Quantity)
+		f["dispatch_ref"] = dispatchReference(businessDigest([]byte(cmd.RequestID)), ctx.Resource, r.ID, r.Revision+1, cmd.Quantity)
 		if cmd.Quantity == onHand {
 			r.State, r.NextActions = "shipped", []string{}
 		}
