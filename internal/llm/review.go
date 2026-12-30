@@ -67,6 +67,7 @@ type DisclosureMatch struct {
 }
 
 type ActivityReview struct {
+	Analysis  *ReviewAnalysis   `json:"analysis,omitempty"`
 	Baseline  string            `json:"baseline,omitempty"`
 	ElapsedMS int64             `json:"elapsed_ms"`
 	Reserved  bool              `json:"reserved,omitempty"`
@@ -213,7 +214,7 @@ func (r ActivityReview) options(has map[string]bool, retained, gap bool) AdviceI
 }
 
 // ReviewActivity compares retained events in session order (UTC Unix seconds).
-// Only the ordering of local review tasks can change with the model response.
+// Model interpretations are separate from the local findings and task allowlist.
 func ReviewActivity(ctx context.Context, events []ReviewEvent, protocol string, feed []ReviewAdvisory, cfg AdviceConfig) (ActivityReview, error) {
 	if err := ValidateAdvisories(feed, time.Now()); err != nil {
 		return ActivityReview{}, err
@@ -222,6 +223,7 @@ func ReviewActivity(ctx context.Context, events []ReviewEvent, protocol string, 
 	has := make(map[string]bool)
 	seen := make(map[string]bool)
 	var samples []retainedSample
+	var window reviewWindow
 	gap := false
 	for _, e := range events {
 		if strings.TrimSpace(e.ID) == "" || seen[e.ID] || e.Created <= 0 || math.IsNaN(e.Created) || math.IsInf(e.Created, 0) {
@@ -229,6 +231,9 @@ func ReviewActivity(ctx context.Context, events []ReviewEvent, protocol string, 
 			continue
 		}
 		seen[e.ID] = true
+		if cfg.Endpoint != "" {
+			window.append(e)
+		}
 		sample := retainedSample{e.ID, e.Created, make(map[string]bool)}
 		for _, s := range e.Signals {
 			if !observedSignal(s) {
@@ -248,7 +253,7 @@ func ReviewActivity(ctx context.Context, events []ReviewEvent, protocol string, 
 	result.compare(samples, protocol, feed)
 	input := result.options(has, len(seen) > 0, gap)
 	result.Baseline = input.Candidates[0].Kind
-	ranking, err := Advise(ctx, input, cfg)
+	ranking, err := advise(ctx, input, cfg, window)
 	if err != nil {
 		// A rejected endpoint must never prevent local review.
 		ranking, err = Advise(ctx, input, AdviceConfig{})
@@ -258,6 +263,7 @@ func ReviewActivity(ctx context.Context, events []ReviewEvent, protocol string, 
 		ranking.Reason = "invalid_config"
 	}
 	result.Source, result.Reason = ranking.Source, ranking.Reason
+	result.Analysis = ranking.Analysis
 	result.Reserved, result.CallID = ranking.Reserved, ranking.CallID
 	for _, task := range ranking.Ranked {
 		result.Tasks = append(result.Tasks, task.Kind)

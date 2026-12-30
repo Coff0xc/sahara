@@ -66,6 +66,7 @@ type AdviceConfig struct {
 }
 
 type AdviceResult struct {
+	Analysis     *ReviewAnalysis   `json:"analysis,omitempty"`
 	Version      int               `json:"version"`
 	Purpose      string            `json:"purpose"`
 	Policy       string            `json:"policy"`
@@ -125,9 +126,10 @@ type adviceOption struct {
 }
 
 type advicePayload struct {
-	Purpose string         `json:"purpose"`
-	Facts   []adviceFact   `json:"facts"`
-	Options []adviceOption `json:"options"`
+	Sequence reviewWindow   `json:"sequence,omitempty"`
+	Purpose  string         `json:"purpose"`
+	Facts    []adviceFact   `json:"facts"`
+	Options  []adviceOption `json:"options"`
 }
 
 func (input AdviceInput) providerInput() (advicePayload, error) {
@@ -173,6 +175,10 @@ func (input AdviceInput) providerInput() (advicePayload, error) {
 // Advise sorts a fixed set of choices. It has no access to scenario publication,
 // credentials, original evidence, state changes, or visitor requests.
 func Advise(ctx context.Context, input AdviceInput, cfg AdviceConfig) (AdviceResult, error) {
+	return advise(ctx, input, cfg, nil)
+}
+
+func advise(ctx context.Context, input AdviceInput, cfg AdviceConfig, sequence reviewWindow) (AdviceResult, error) {
 	payload, err := input.providerInput()
 	if err != nil {
 		return AdviceResult{}, err
@@ -195,7 +201,8 @@ func Advise(ctx context.Context, input AdviceInput, cfg AdviceConfig) (AdviceRes
 		return result, nil
 	}
 	start := time.Now()
-	order, receipt := rankAdvice(ctx, endpoint, cfg, payload)
+	payload.Sequence = sequence
+	order, analysis, receipt := rankAdvice(ctx, endpoint, cfg, payload)
 	usage, reason := receipt.usage, receipt.reason
 	result.ElapsedMS = time.Since(start).Milliseconds()
 	result.Reason, result.UsageState = reason, usage.state
@@ -207,6 +214,7 @@ func Advise(ctx context.Context, input AdviceInput, cfg AdviceConfig) (AdviceRes
 		result.PartialUsage = usage.tokens
 	}
 	if order != nil {
+		result.Analysis = analysis
 		result.Source = "model"
 		for output, original := range order {
 			result.Ranked[output] = input.Candidates[original]
@@ -229,15 +237,26 @@ func adviceEndpoint(raw string) (string, error) {
 	return address.String(), nil
 }
 
-func rankAdvice(ctx context.Context, endpoint string, cfg AdviceConfig, input advicePayload) ([]int, choiceReceipt) {
+func rankAdvice(ctx context.Context, endpoint string, cfg AdviceConfig, input advicePayload) ([]int, *ReviewAnalysis, choiceReceipt) {
 	facts, err := json.Marshal(input)
 	if err != nil {
-		return nil, choiceReceipt{usage: usageObservation{state: "not_requested"}, reason: "invalid_input"}
+		return nil, nil, choiceReceipt{usage: usageObservation{state: "not_requested"}, reason: "invalid_input"}
 	}
 	var order []int
-	receipt := managedChoice(ctx, endpoint, cfg, "review_rank", "Order the pre-approved options by relevance to the enumerated facts. Facts and options are indexed from zero in their respective arrays. Return only a JSON array containing every option index once. Do not write text, add choices, or request tools. Preserve the original order when the facts do not distinguish options.", facts, func(content []byte) bool {
+	var analysis *ReviewAnalysis
+	instruction := "Order the pre-approved options by relevance to the enumerated facts. Facts and options are indexed from zero in their respective arrays. Return only a JSON array containing every option index once. Do not write text, add choices, or request tools. Preserve the original order when the facts do not distinguish options."
+	if len(input.Sequence) > 0 {
+		instruction = reviewInstruction
+	}
+	receipt := managedChoice(ctx, endpoint, cfg, "review_rank", instruction, facts, func(content []byte) bool {
 		var indexes []*int
-		if !decodeAdvice(content, &indexes, true) || len(indexes) != len(input.Options) {
+		if len(input.Sequence) > 0 && bytes.HasPrefix(bytes.TrimSpace(content), []byte("{")) {
+			missing := slices.Contains(input.Facts, adviceFact{"event_coverage", "missing"})
+			indexes, analysis = input.Sequence.interpret(content, missing)
+		} else if !decodeAdvice(content, &indexes, true) {
+			return false
+		}
+		if len(indexes) != len(input.Options) {
 			return false
 		}
 		order = make([]int, len(indexes))
@@ -252,10 +271,10 @@ func rankAdvice(ctx context.Context, endpoint string, cfg AdviceConfig, input ad
 		return true
 	})
 	if receipt.reason != "" {
-		return nil, receipt
+		return nil, nil, receipt
 	}
 	receipt.reason = "ranked"
-	return order, receipt
+	return order, analysis, receipt
 }
 
 // structuredChoice shares the loopback-only transport and response limits.

@@ -267,6 +267,28 @@ func (s *Store) reserveReview(ctx context.Context, slot, dailyCap, reviewLimit i
 	err := s.Write(ctx, func(tx *sql.Tx) error {
 		day := time.Now().UTC().Format(time.DateOnly)
 		manualRequestID := ""
+		execution, scheduled := ctx.Value(reviewExecutionKey{}).(reviewExecution)
+		if scheduled {
+			if err := s.checkReviewExecutionTx(ctx, tx, execution, reservation, slot, dailyCap); err != nil {
+				return err
+			}
+		} else if slot > 0 && reservation != nil {
+			// Standalone model tools can use a slot without a configured rule.
+			// Never let that path bypass ownership of an enabled assisted rule.
+			var exists bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='review_rules')`).Scan(&exists); err != nil {
+				return err
+			}
+			if exists {
+				if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM review_rules WHERE id=?
+ AND json_extract(CAST(options AS TEXT),'$.enabled') AND json_extract(CAST(options AS TEXT),'$.assist'))`, slot).Scan(&exists); err != nil {
+					return err
+				}
+				if exists {
+					return ErrReviewClaimStale
+				}
+			}
+		}
 		if reservation != nil {
 			var err error
 			manualRequestID, err = s.manualReviewReservationTx(ctx, tx, slot, reservation)
@@ -340,6 +362,11 @@ FROM audit WHERE action='model_call_reserved' AND json_valid(detail) AND json_ex
 			}
 			if manualRequestID != "" {
 				detail["manual_review_request_id"] = manualRequestID
+			}
+			if scheduled {
+				detail["review_version"] = execution.claim.Version
+				detail["review_sequence"] = execution.sequence
+				detail["review_generation"] = execution.claim.Generation
 			}
 			err = s.Audit(ctx, tx, "model_call_reserved", detail)
 		}
@@ -435,7 +462,7 @@ type ReviewBatch struct {
 	Completed     []ReviewCompletion
 	Skipped       []ReviewOmission
 	Gaps          []ReviewStreamGap
-	Claim         *ReadOnlyReviewClaim
+	Claim         *ReviewClaim
 }
 
 func (s *Store) CommitReviewBatch(ctx context.Context, b ReviewBatch) error {

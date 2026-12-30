@@ -100,11 +100,12 @@ type reviewRun struct {
 	Result   reviewResult `json:"result"`
 }
 type reviewWorker struct {
-	write    sync.Mutex
-	enabled  atomic.Bool
-	inModel  atomic.Bool
-	readOnly reviewLane
-	assisted reviewLane
+	write     sync.Mutex
+	enabled   atomic.Bool
+	inModel   atomic.Bool
+	slotModel [8]atomic.Bool
+	readOnly  reviewLane
+	assisted  reviewLane
 }
 
 type reviewLane struct {
@@ -170,16 +171,20 @@ func reviewAt(states []reviewState, slot int) reviewState {
 func (s *Server) reloadReviews(ctx context.Context) error {
 	states, err := s.reviewStates(ctx)
 	if err == nil {
-		readOnly := slices.ContainsFunc(states, func(st reviewState) bool { return st.Config.Enabled && !st.Config.Assist })
-		assisted := slices.ContainsFunc(states, func(st reviewState) bool { return st.Config.Enabled && st.Config.Assist })
-		s.reviewer.readOnly.enabled.Store(readOnly)
-		s.reviewer.assisted.enabled.Store(assisted)
-		s.reviewer.enabled.Store(readOnly || assisted)
+		s.reviewer.updateEnabled(states)
 		for _, st := range states {
 			s.confirmManagement(ctx, "review", st.Slot, st.Version)
 		}
 	}
 	return err
+}
+
+func (w *reviewWorker) updateEnabled(states []reviewState) {
+	readOnly := slices.ContainsFunc(states, func(st reviewState) bool { return st.Config.Enabled && !st.Config.Assist })
+	assisted := slices.ContainsFunc(states, func(st reviewState) bool { return st.Config.Enabled && st.Config.Assist })
+	w.readOnly.enabled.Store(readOnly)
+	w.assisted.enabled.Store(assisted)
+	w.enabled.Store(readOnly || assisted)
 }
 func validReviewRule(r reviewRule) bool {
 	if (r.Packet != "" || r.PacketVersion != 0) && (!validUUID(r.Packet) || r.PacketVersion < 1) {
@@ -312,8 +317,12 @@ func (s *Server) saveReviewRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) reviewModelConfig(slot, dailyCap int, timeout time.Duration) llm.AdviceConfig {
+	gate := &s.reviewer.inModel
+	if slot > 0 && slot <= len(s.reviewer.slotModel) {
+		gate = &s.reviewer.slotModel[slot-1]
+	}
 	return llm.AdviceConfig{Endpoint: s.Config.ReviewURL, Model: s.Config.ReviewModel, Timeout: timeout,
-		Managed: &llm.ManagedReviewBudget{Ledger: s.managementStore(), Gate: &s.reviewer.inModel, Slot: slot, RuleCap: dailyCap, Limit: reviewLimit}}
+		Managed: &llm.ManagedReviewBudget{Ledger: s.managementStore(), Gate: gate, Slot: slot, RuleCap: dailyCap, Limit: reviewLimit}}
 }
 
 // No model endpoint, raw input, prompt, source address or arbitrary action
@@ -641,9 +650,14 @@ func (s *Server) reviewLoop(ctx context.Context, done chan<- struct{}) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			if !s.reviewer.enabled.Load() {
+			// A peer may have enabled the first rule since this process started.
+			states, err := s.reviewStates(ctx)
+			if err != nil {
+				s.reviewer.readOnly.failed.Store(true)
+				s.reviewer.assisted.failed.Store(true)
 				continue
 			}
+			s.reviewer.updateEnabled(states)
 			for _, assist := range []bool{false, true} {
 				lane := s.reviewer.lane(assist)
 				if !lane.enabled.Load() || !lane.busy.CompareAndSwap(false, true) {
@@ -653,7 +667,7 @@ func (s *Server) reviewLoop(ctx context.Context, done chan<- struct{}) {
 				go func() {
 					defer active.Done()
 					defer lane.busy.Store(false)
-					err := s.runReviewLane(ctx, assist)
+					err := s.runReviewLane(ctx, states, assist)
 					if ctx.Err() != nil {
 						return
 					}
@@ -708,13 +722,18 @@ func reviewTrigger(allowed, signals []string) string {
 	return ""
 }
 func (s *Server) reviewBatch(ctx context.Context) error {
+	states, err := s.reviewStates(ctx)
+	if err != nil {
+		return err
+	}
+	s.reviewer.updateEnabled(states)
 	var first error
 	for _, assist := range []bool{false, true} {
 		lane := s.reviewer.lane(assist)
 		if !lane.busy.CompareAndSwap(false, true) {
 			continue
 		}
-		err := s.runReviewLane(ctx, assist)
+		err := s.runReviewLane(ctx, states, assist)
 		lane.busy.Store(false)
 		if err != nil && (first == nil || errors.Is(first, errReviewVersion)) {
 			first = err
@@ -723,31 +742,52 @@ func (s *Server) reviewBatch(ctx context.Context) error {
 	return first
 }
 
-// Each lane keeps the existing ascending-slot merge order and per-rule
-// completion limit. Read-only work has its own deadline so an expensive
-// local scan can yield to the next slot without reserving a model attempt.
-// The existing assisted lane stays sequential and retains its single model
-// admission gate and budget.
-func (s *Server) runReviewLane(ctx context.Context, assist bool) error {
-	states, err := s.reviewStates(ctx)
-	if err != nil {
-		return err
+// Only merge consumers wait for compatible lower slots. Waiters don't
+// occupy a worker or a lease. Each lane has independent local capacity.
+func (s *Server) runReviewLane(ctx context.Context, states []reviewState, assist bool) error {
+	limit := 2
+	if assist {
+		limit = store.AssistedReviewWorkers
 	}
-	var first error
-	for _, st := range states {
+	workers := make(chan struct{}, limit)
+	done := make([]chan struct{}, len(states))
+	errs := make([]error, len(states))
+	var active sync.WaitGroup
+	for i, st := range states {
 		if !st.Config.Enabled || st.Config.Assist != assist {
 			continue
 		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		ruleCtx := ctx
-		cancel := func() {}
-		if !assist {
-			ruleCtx, cancel = context.WithTimeout(ctx, readReviewRuleSlice)
-		}
-		err := s.runReviewRule(ruleCtx, st)
-		cancel()
+		done[i] = make(chan struct{})
+		active.Add(1)
+		go func() {
+			defer active.Done()
+			defer close(done[i])
+			if st.Config.Merge {
+				for j, lower := range states[:i] {
+					if sameReview(st, lower) {
+						<-done[j]
+					}
+				}
+			}
+			select {
+			case workers <- struct{}{}:
+				defer func() { <-workers }()
+			case <-ctx.Done():
+				errs[i] = ctx.Err()
+				return
+			}
+			ruleCtx := ctx
+			if !assist {
+				var cancel context.CancelFunc
+				ruleCtx, cancel = context.WithTimeout(ctx, readReviewRuleSlice)
+				defer cancel()
+			}
+			errs[i] = s.runReviewRule(ruleCtx, st)
+		}()
+	}
+	active.Wait()
+	var first error
+	for _, err := range errs {
 		if err != nil && (first == nil || errors.Is(first, errReviewVersion)) {
 			first = err
 		}
@@ -760,18 +800,6 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 	if err != nil || !ok {
 		return err
 	}
-	var claim *store.ReadOnlyReviewClaim
-	if !st.Config.Assist {
-		owner, err := uuid.NewRandom()
-		if err != nil {
-			return err
-		}
-		current, acquired, err := s.managementStore().ClaimReadOnlyReview(ctx, store.ReviewClaimRequest{Slot: st.Slot, Version: st.Version, Cursor: st.Cursor, Scope: st.Config.Scope, Owner: owner.String()})
-		if err != nil || !acquired {
-			return err
-		}
-		claim = &current
-	}
 	head, err := s.managementStore().ReviewHead(ctx)
 	if err != nil {
 		return err
@@ -779,6 +807,32 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 	if head < st.Cursor {
 		return errReviewVersion
 	}
+	if st.Config.Merge {
+		// A lower slot may still be running in a different process. Only
+		// consume its committed prefix, including deliberate skips/fallbacks.
+		states, err := s.reviewStates(ctx)
+		if err != nil {
+			return err
+		}
+		for _, lower := range states {
+			if sameReview(st, lower) {
+				head = min(head, lower.Cursor)
+			}
+		}
+	}
+	if head <= st.Cursor {
+		return nil
+	}
+	owner, err := uuid.NewRandom()
+	if err != nil {
+		return err
+	}
+	claim, acquired, err := s.managementStore().ClaimReview(ctx, store.ReviewClaimRequest{Slot: st.Slot, Version: st.Version, Assist: st.Config.Assist, Cursor: st.Cursor, Scope: st.Config.Scope, Owner: owner.String()})
+	if err != nil || !acquired {
+		return err
+	}
+	ctx, cancel := context.WithDeadline(ctx, time.UnixMilli(claim.ExpiresMS))
+	defer cancel()
 	samples, err := s.managementStore().ReviewSamples(ctx, st.Cursor)
 	if err != nil {
 		return err
@@ -792,6 +846,10 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 	var selected, unknown []sample
 	end := st.Cursor
 	for _, r := range samples {
+		if r.Sequence > head {
+			end = head
+			break
+		}
 		item := sample{sequence: r.Sequence, id: r.ID, session: r.Session, step: r.Step}
 		raw, node, sensor := r.Raw, r.Node, r.Sensor
 		end = item.sequence
@@ -872,7 +930,16 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 		if current != st.Version || !valid {
 			return errReviewVersion
 		}
-		result, err := s.reviewSession(ctx, item.session, item.step, st.Feed, st.Config.Assist, st.Config.Task, st.Slot, st.Config.DailyCap)
+		itemCtx := ctx
+		var prior string
+		if st.Config.Assist {
+			prior, err = s.managementStore().ReviewReservation(ctx, st.Slot, st.Version, item.sequence)
+			if err != nil {
+				return err
+			}
+			itemCtx = store.WithReviewExecution(ctx, claim, st.Config.Scope, item.sequence, item.id)
+		}
+		result, err := s.reviewSession(itemCtx, item.session, item.step, st.Feed, st.Config.Assist && prior == "", st.Config.Task, st.Slot, st.Config.DailyCap)
 		if errors.Is(err, errReviewMissing) {
 			item.reason = store.ReviewEvidenceUnavailable
 			skipped = append(skipped, item)
@@ -881,13 +948,18 @@ func (s *Server) runReviewRule(ctx context.Context, st reviewState) error {
 		if err != nil {
 			return err
 		}
+		if prior != "" {
+			// The original provider outcome may be unknown. Recover locally
+			// without replaying the call or inventing a provider settlement.
+			result.Reserved, result.CallID, result.Reason = true, prior, store.ReviewPriorResultUnavailable
+		}
 		completed = append(completed, reviewRun{item.sequence, st.Version, item.id, item.trigger, now, st.Config.Scope, result})
 		if len(completed) == 4 {
 			end = item.sequence
 			break
 		}
 	}
-	batch := store.ReviewBatch{Slot: st.Slot, Version: st.Version, Cursor: st.Cursor, End: end, Scope: st.Config.Scope, Claim: claim}
+	batch := store.ReviewBatch{Slot: st.Slot, Version: st.Version, Cursor: st.Cursor, End: end, Scope: st.Config.Scope, Claim: &claim}
 	last := st.Cursor
 	for _, item := range samples {
 		if item.Sequence > end {
