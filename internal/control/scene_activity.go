@@ -58,13 +58,20 @@ func sceneBands(counts [3]int) [3]int {
 	return counts
 }
 
-func sceneConfirmed(ctx context.Context, tx *sql.Tx, now time.Time) (map[string][3]int, error) {
+func sceneConfirmed(ctx context.Context, tx *sql.Tx, now time.Time) (map[string][3]int, map[string][3]int, error) {
 	committed, err := store.SceneCommitCounts(ctx, tx, now)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	reviews, err := store.SceneReviewCounts(ctx, tx, now)
+	if err != nil {
+		return nil, nil, err
 	}
 	for group, counts := range committed {
 		committed[group] = sceneBands(counts)
 	}
-	return committed, nil
+	for group, counts := range reviews {
+		reviews[group] = sceneBands(counts)
+	}
+	return committed, reviews, nil
 }

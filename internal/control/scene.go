@@ -34,6 +34,7 @@ type sceneVersion struct {
 	Parents        []int             `json:"parents"`
 	ObservedHour   map[string][3]int `json:"observed_hour"`
 	CommittedHour  map[string][3]int `json:"committed_hour"`
+	ReviewHour     map[string][3]int `json:"review_hour"`
 }
 
 type sceneAttempt struct {
@@ -66,6 +67,7 @@ type sceneStatus struct {
 	BusySince        int64                   `json:"busy_since"`
 	TimeoutSeconds   float64                 `json:"timeout_seconds"`
 	CommittedHour    map[string][3]int       `json:"committed_hour"`
+	ReviewHour       map[string][3]int       `json:"review_hour"`
 	Service          llm.ReviewServiceStatus `json:"service"`
 	ActiveAgeSeconds int64                   `json:"active_age_seconds"`
 	UsingPrevious    bool                    `json:"using_previous"`
@@ -171,7 +173,7 @@ func (s *Server) sceneStatus(ctx context.Context, now time.Time) (sceneStatus, e
 		if out.History, err = s.sceneHistory(ctx, tx); err != nil {
 			return err
 		}
-		if out.CommittedHour, err = sceneConfirmed(ctx, tx, now); err != nil {
+		if out.CommittedHour, out.ReviewHour, err = sceneConfirmed(ctx, tx, now); err != nil {
 			return err
 		}
 		out.DailyUsed, err = store.ReviewCallsToday(ctx, tx, now.UTC().Format(time.DateOnly))
@@ -238,6 +240,10 @@ func (st *sceneState) schedule(now time.Time) {
 func (s *Server) scenes(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.URL.RawQuery != "" {
+		if r.Method == http.MethodGet && r.URL.Query().Get("view") == "impact" {
+			s.sceneImpact(w, r)
+			return
+		}
 		api.Error(w, 400, "invalid_query")
 		return
 	}

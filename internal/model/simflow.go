@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/Coff0xc/sahara/internal/bizsim"
@@ -63,7 +64,7 @@ func workspaceAction(action string) bool {
 // NewBusinessResult projects only closed labels. In particular, never copy
 // arbitrary action names, reducer diagnostics, record IDs or input fields.
 func NewBusinessResult(action string, r bizsim.Result) *SimFlow {
-	if !businessAction(action) {
+	if !businessAction(action) || intakeEvidence(action) {
 		action = "transition"
 	}
 	code := r.Code
@@ -90,9 +91,48 @@ func NewBusinessResult(action string, r bizsim.Result) *SimFlow {
 	if bizsim.Registered(r.Resource) {
 		if item, ok := swarm.Lookup(r.Resource); ok {
 			s.Group = swarm.SceneGroup(item)
+			if s.Group != "" {
+				s.Action = projectIntakeAction(action, r)
+			}
 		}
 	}
 	return s
+}
+
+// These are evidence labels only, never commands. An ordinary inspection
+// after a review can retain the old fields, so require the exact revision
+// that wrote the review result on a scene-generated intake.
+func projectIntakeAction(action string, r bizsim.Result) string {
+	row := r.Record
+	if row == nil || !r.Simulated || r.Status != 200 || r.Code != "ok" || r.Replayed ||
+		row.Revision < 2 || row.FlowVersion < 1 || row.Fields["review_revision"] != strconv.Itoa(row.Revision) ||
+		row.Resource != bizsim.Canonical(r.Resource) || !strings.HasPrefix(row.ID, "SIM-") {
+		return action
+	}
+	version, err := strconv.Atoi(row.Fields["scene_version"])
+	if err != nil || version <= 0 {
+		return action
+	}
+	if _, ok := bizsim.ProfileSummary(row.Resource); !ok {
+		return action
+	}
+	switch {
+	case action == "inspect" && row.Fields["review_status"] == "通过" && row.Quantity > 0 &&
+		row.Fields["verified_qty"] == strconv.Itoa(row.Quantity) &&
+		row.State != "" && !strings.HasPrefix(row.State, "intake_"):
+		return "intake_review"
+	case action == "exception" && row.Fields["review_status"] == "隔离" && row.State == "intake_hold" &&
+		row.Fields["review_issue"] != "":
+		return "intake_hold"
+	case action == "resolve" && row.Fields["review_status"] == "已纠正" && row.State == "intake_review" &&
+		row.Fields["review_issue"] != "" && row.Fields["review_remedy"] != "":
+		return "intake_remedy"
+	}
+	return action
+}
+
+func intakeEvidence(action string) bool {
+	return action == "intake_review" || action == "intake_hold" || action == "intake_remedy"
 }
 
 func businessAction(action string) bool {
@@ -102,7 +142,7 @@ func businessAction(action string) bool {
 		"checkout", "clean", "cancel", "escalate", "followup", "reopen":
 		return true
 	}
-	return false
+	return intakeEvidence(action)
 }
 
 func (s SimFlow) validBusinessResult() bool {
@@ -113,6 +153,9 @@ func (s SimFlow) validBusinessResult() bool {
 	case "", "manufacturing", "logistics", "hospitality", "support", "commerce", "operations":
 	default:
 		return false
+	}
+	if intakeEvidence(s.Action) {
+		return s.Group != "" && s.Status == 200 && s.Code == "ok" && !s.Replayed
 	}
 	write := s.Action != "list" && s.Action != "history"
 	if s.Replayed && (!write || s.Status == 400 || s.Status == 429 || s.Code == "workspace_unavailable" || s.Code == "request_conflict") {

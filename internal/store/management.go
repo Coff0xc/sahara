@@ -111,6 +111,7 @@ func restoreManagementSchema(ctx context.Context, tx *sql.Tx) error {
 		{workflowInvestigationSchema, []string{"workflow_investigation_revisions"}, "workflow_investigation_recorded"},
 		{swarmReadSchema, []string{"swarm_read_totals", "swarm_read_results"}, "swarm_reads_recorded"},
 		{sceneCommitSchema, []string{"scene_commits"}, "scene_commits_confirmed"},
+		{sceneReviewSchema, []string{"scene_reviews"}, "scene_reviews_confirmed"},
 	} {
 		count := 0
 		for _, name := range group.names {

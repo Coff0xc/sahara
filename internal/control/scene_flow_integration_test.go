@@ -23,7 +23,7 @@ func TestScenePublishedWorkspaceRestart(t *testing.T) {
 	var calls atomic.Int32
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		const proposal = `{"seconds":60,"loads":[[55,66],[50,60],[30,42],[35,50],[70,85],[40,60]],"events":[[1,1,0,8,40,0],[2,1,2,8,25,1],[4,1,5,6,15,2]]}`
+		const proposal = `{"seconds":60,"loads":[[55,66,1,20],[50,60,2,25],[30,42,3,10],[35,50,1,20],[70,85,2,15],[40,60,3,20]],"events":[[1,1,0,8,40,0],[2,1,2,8,25,1],[4,1,5,6,15,2]]}`
 		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{
 			"message": map[string]string{"content": proposal}, "finish_reason": "stop",
 		}}})

@@ -16,7 +16,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const sceneFixture = `{"seconds":60,"loads":[[55,66],[50,60],[30,42],[35,50],[70,85],[40,60]],"events":[[5,1,0,8,40,0],[2,1,2,8,25,1],[4,1,5,6,15,2]]}`
+const sceneFixture = `{"seconds":60,"loads":[[55,66,1,20],[50,60,2,35],[30,42,1,15],[35,50,1,15],[70,85,3,30],[40,60,2,20]],"events":[[5,1,0,8,40,0],[2,1,2,8,25,1],[4,1,5,6,15,2]]}`
 const scenePath = "/api/v1/scenes"
 
 func writeSceneModelReply(w http.ResponseWriter, reply string) {
@@ -102,6 +102,15 @@ func TestManagedSceneRefresh(t *testing.T) {
 		t.Fatal("invalid preview")
 	}
 	assertStructuredModelAudit(t, f, 1, 1, 0, "scene_generate", "success", "accepted")
+	impact := scenePath + "?view=impact&version=1&base=0&tick=13&resource=coldchain-crossdock"
+	automationRequest(t, f, "GET", impact, analyst, nil, 403)
+	automationRequest(t, f, "GET", impact+"&tick=0", f.admin, nil, 400)
+	automationRequest(t, f, "GET", strings.Replace(impact, "version=1", "version=9", 1), f.admin, nil, 404)
+	var diff struct{ Base, Candidate sceneSample }
+	raw := automationRequest(t, f, "GET", impact, f.admin, nil, 200)
+	if json.Unmarshal(raw, &diff) != nil || diff.Base.Version != 0 || diff.Base.Review || diff.Candidate.Version != 1 || diff.Candidate.Variant != 2 || diff.Candidate.ReviewPercent != 35 || diff.Candidate.State == "" || len(diff.Candidate.Preferences) == 0 || diff.Candidate.Preferences[0].Value != "2至8" || calls.Load() != 1 {
+		t.Fatalf("invalid scene comparison %s", raw)
+	}
 	gen["revision"] = 1
 	automationRequest(t, f, "POST", scenePath+"/generate", f.admin, gen, 409)
 	automationRequest(t, f, "PUT", scenePath, f.admin, selectPlan, 200)

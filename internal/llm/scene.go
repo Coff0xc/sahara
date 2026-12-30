@@ -21,6 +21,8 @@ type SceneFeedback struct {
 	Observed map[string][3]int
 	// Committed counts authenticated sensor confirmations only.
 	Committed map[string][3]int
+	// Reviews is the verified subset of committed updates, never inferred from reads.
+	Reviews map[string][3]int
 }
 
 type SceneProposal struct {
@@ -38,10 +40,11 @@ type SceneProposal struct {
 type sceneFacts struct {
 	Groups    []string   `json:"groups"`
 	Deployed  []int      `json:"deployed"`
-	Prior     [][2]int   `json:"prior,omitempty"`
+	Prior     [][4]int   `json:"prior,omitempty"`
 	Recent    [][][4]int `json:"recent,omitempty"`
 	Observed  []*[3]int  `json:"observed_hour"`
 	Committed []*[3]int  `json:"committed_hour"`
+	Reviews   []*[3]int  `json:"review_hour"`
 	Focus     []int      `json:"focus,omitempty"`
 }
 
@@ -77,10 +80,18 @@ func sceneContext(input SceneFeedback, now time.Time) (sceneFacts, bool) {
 			}
 		}
 		f.Committed = append(f.Committed, committed)
+		var reviews *[3]int
+		if bands, ok := input.Reviews[group]; ok {
+			if committed == nil || bands == [3]int{} || slices.Min(bands[:]) < 0 || slices.Max(bands[:]) > committed[1] {
+				return f, false
+			}
+			reviews = &bands
+		}
+		f.Reviews = append(f.Reviews, reviews)
 		if s := input.Active; s != nil {
 			for _, g := range s.Industries {
 				if g.Group == group {
-					f.Prior = append(f.Prior, [2]int{g.Demand, g.Capacity})
+					f.Prior = append(f.Prior, [4]int{g.Demand, g.Capacity, g.Variant, g.ReviewPercent})
 				}
 			}
 			end := s.Tick(now)
@@ -99,8 +110,8 @@ func sceneContext(input SceneFeedback, now time.Time) (sceneFacts, bool) {
 // can be copied unchanged, ignoring the site's confirmed activity.
 const sceneInstruction = `Invent a fictional business cycle. Output only a compact JSON object with exactly these keys and integer values:
 "seconds": tick length 10..600.
-"loads": six distinct industry profiles in groups order, each a pair [demand,capacity], 5<=demand<=capacity<=100, both within 25 of prior. Adapt to recent [demand,capacity,completed,backlog] and committed_hour [creates,updates,cancels]. observed_hour [reads incl polls,changes,rejections] is preflight only. Bands 0..5 mean 0,1,2-5,6-20,21-100,101+. Null unknown.
-"events": two causal events, each a six-integer array [group,kind,tick,duration,percent,parent]. Groups numbered 1..6. Kind 1=demand surge or 2=capacity loss. Duration 2..24, percent 10..60. Choose kind and intensity by weighing confirmed create/update/cancel frequency against prior throughput, spare capacity and backlog. Avoid worsening persistent queues. Missing data implies no proven improvement. FIRST group MUST be a number from focus if supplied, else prefer a deployed group. First tick and parent both zero. Second event in a DIFFERENT affected group, tick 1..12, parent 1. No other keys or prose.`
+"loads": six distinct [demand,capacity,variant,review_percent] in groups order. 5<=demand<=capacity<=100, first two within 25 of prior. Variant 1 routine, 2 time-critical, 3 complex. Review 5..60%. Use committed_hour [creates,updates,cancels] and its review_hour subset [passed,held,corrected] to choose mix and checks. More holds than corrections: raise checks to at least 25%. Favor routine work under strain. observed_hour [reads,writes,rejections] is preflight only. Bands 0..5 mean 0,1,2-5,6-20,21-100,101+. Null unknown, never infer recovery.
+"events": two causal [group,kind,tick,duration,percent,parent]. Group 1..6, kind 1 demand surge or 2 capacity loss, duration 2..24, percent 10..60. Weigh confirmed frequencies against recent [demand,capacity,completed,backlog]; avoid worsening queues. FIRST group MUST be in focus if given, else prefer deployed. First tick and parent zero. Second group DIFFERENT, tick 1..12, parent 1. No prose.`
 
 func decodeScene(data []byte, f sceneFacts, previous *bizsim.Scene, out *bizsim.Scene) bool {
 	var plan struct {
@@ -116,18 +127,23 @@ func decodeScene(data []byte, f sceneFacts, previous *bizsim.Scene, out *bizsim.
 	out.TickSeconds = plan.Seconds
 	var varied bool
 	for i, p := range plan.Loads {
-		if len(p) != 2 || p[0] < 5 || p[0] > p[1] || p[1] > 100 {
+		if len(p) != 4 || p[0] < 5 || p[0] > p[1] || p[1] > 100 || p[2] < 1 || p[2] > 3 || p[3] < 5 || p[3] > 60 {
 			return false
 		}
 		if len(f.Prior) > 0 {
-			for k, x := range p {
+			for k, x := range p[:2] {
 				if d := x - f.Prior[i][k]; d < -25 || d > 25 {
 					return false
 				}
 			}
 		}
-		varied = varied || !slices.Equal(p, plan.Loads[0])
-		out.Industries = append(out.Industries, bizsim.Industry{Group: sceneGroups[i], Demand: p[0], Capacity: p[1]})
+		// A hold-heavy window enforces a floor even if the provider overlooks
+		// it. The bands indicate pressure, not the count of outstanding cases.
+		if r := f.Reviews[i]; r != nil && r[1] > r[2] {
+			p[3] = max(25, p[3])
+		}
+		varied = varied || !slices.Equal(p[:2], plan.Loads[0][:2])
+		out.Industries = append(out.Industries, bizsim.Industry{Group: sceneGroups[i], Demand: p[0], Capacity: p[1], Variant: p[2], ReviewPercent: p[3]})
 	}
 	if !varied {
 		return false

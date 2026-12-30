@@ -35,7 +35,7 @@ func (s *Server) generateScene(ctx context.Context, revision int, requestID stri
 	}
 	ctx = store.WithSceneRequest(ctx, owner, requestID)
 	var proposal llm.SceneProposal
-	var observed, committed map[string][3]int
+	var observed, committed, reviews map[string][3]int
 	reason := "model_unconfigured"
 	if llm.ReviewConfigured(s.Config) {
 		// Read both windows from the same tenant transaction and release it
@@ -45,13 +45,13 @@ func (s *Server) generateScene(ctx context.Context, revision int, requestID stri
 			if observed, e = sceneActivity(ctx, tx, now); e != nil {
 				return e
 			}
-			committed, e = sceneConfirmed(ctx, tx, now)
+			committed, reviews, e = sceneConfirmed(ctx, tx, now)
 			return e
 		})
 		if err != nil {
 			return "", err
 		}
-		feedback := llm.SceneFeedback{Deployed: s.sceneDeployment(), Active: base.Active, Observed: observed, Committed: committed}
+		feedback := llm.SceneFeedback{Deployed: s.sceneDeployment(), Active: base.Active, Observed: observed, Committed: committed, Reviews: reviews}
 		proposal, reason = llm.GenerateScene(ctx, s.reviewModelConfig(0, 0, s.Config.ReviewCallTimeout()), revision+1, now, feedback)
 	}
 	// Never report a duplicate as another model failure on the dashboard.
@@ -72,7 +72,7 @@ func (s *Server) generateScene(ctx context.Context, revision int, requestID stri
 		st.LastAttempt.ElapsedMS = time.Since(started).Milliseconds()
 		change := "generation_failed"
 		if reason == "" {
-			plan := sceneVersion{Scene: proposal.Scene, GeneratedAt: now.Unix(), Model: proposal.Model, CallID: proposal.CallID, Automatic: automatic, ObservedHour: observed, CommittedHour: committed}
+			plan := sceneVersion{Scene: proposal.Scene, GeneratedAt: now.Unix(), Model: proposal.Model, CallID: proposal.CallID, Automatic: automatic, ObservedHour: observed, CommittedHour: committed, ReviewHour: reviews}
 			if base.Active != nil {
 				plan.BasedOnVersion = base.Active.Version
 			}

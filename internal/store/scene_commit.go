@@ -24,6 +24,12 @@ const sceneCommitSchema = `CREATE TABLE IF NOT EXISTS scene_commits (
 );
 CREATE INDEX IF NOT EXISTS scene_commits_time ON scene_commits(admitted);`
 
+// Optional side table so legacy commitments and their deduplication keys
+// survive upgrades. A review is a subset of updates, not another write.
+const sceneReviewSchema = `CREATE TABLE IF NOT EXISTS scene_reviews (
+ commitment TEXT PRIMARY KEY, outcome INTEGER NOT NULL CHECK(outcome BETWEEN 0 AND 2)
+);`
+
 func (s *Store) ConfirmSceneCommits(ctx context.Context, site, node, key string, b swarm.BusinessCommits) error {
 	if !b.Valid() || key == "" {
 		return ErrSwarmReadInvalid
@@ -42,12 +48,18 @@ func (s *Store) ConfirmSceneCommits(ctx context.Context, site, node, key string,
 		if err := s.managementSchema(ctx, tx, sceneCommitSchema, "scene_commits"); err != nil {
 			return err
 		}
+		if err := s.managementSchema(ctx, tx, sceneReviewSchema, "scene_reviews"); err != nil {
+			return err
+		}
 		now := time.Now()
 		since := model.Epoch(now.Add(-time.Hour))
+		if _, err := tx.ExecContext(ctx, "DELETE FROM scene_reviews WHERE commitment IN (SELECT commitment FROM scene_commits WHERE admitted<=?)", since); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM scene_commits WHERE admitted<=?", since); err != nil {
 			return err
 		}
-		added := int64(0)
+		var added, reviewed int64
 		for _, id := range b.Events {
 			var admitted float64
 			var sealed, raw string
@@ -84,8 +96,9 @@ func (s *Store) ConfirmSceneCommits(ctx context.Context, site, node, key string,
 			}
 			mac := hmac.New(sha256.New, s.AuditKey)
 			mac.Write([]byte("scene-commit/v1\x00" + id))
+			commitment := hex.EncodeToString(mac.Sum(nil))
 			result, err := tx.ExecContext(ctx, `INSERT INTO scene_commits(commitment,admitted,industry,kind)
- VALUES(?,?,?,?) ON CONFLICT(commitment) DO NOTHING`, hex.EncodeToString(mac.Sum(nil)), admitted, f.Group, kind)
+ VALUES(?,?,?,?) ON CONFLICT(commitment) DO NOTHING`, commitment, admitted, f.Group, kind)
 			if err != nil {
 				return err
 			}
@@ -94,9 +107,32 @@ func (s *Store) ConfirmSceneCommits(ctx context.Context, site, node, key string,
 				return err
 			}
 			added += n
+			if n == 0 {
+				continue
+			}
+			var outcome int
+			switch f.Action {
+			case "intake_review":
+				outcome = 0
+			case "intake_hold":
+				outcome = 1
+			case "intake_remedy":
+				outcome = 2
+			default:
+				continue
+			}
+			if _, err = tx.ExecContext(ctx, "INSERT INTO scene_reviews(commitment,outcome) VALUES(?,?)", commitment, outcome); err != nil {
+				return err
+			}
+			reviewed++
 		}
 		if added == 0 {
 			return nil
+		}
+		if reviewed > 0 {
+			if err := s.Audit(ctx, tx, "scene_reviews_confirmed", map[string]any{"added": reviewed}); err != nil {
+				return err
+			}
 		}
 		return s.Audit(ctx, tx, "scene_commits_confirmed", map[string]any{"added": added})
 	})
@@ -105,15 +141,28 @@ func (s *Store) ConfirmSceneCommits(ctx context.Context, site, node, key string,
 // SceneCommitCounts returns only confirmed non-replayed writes. A missing
 // group conveys no usable evidence, never a measured zero.
 func SceneCommitCounts(ctx context.Context, tx *sql.Tx, now time.Time) (map[string][3]int, error) {
-	out := map[string][3]int{}
-	var exists bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='scene_commits')").Scan(&exists); err != nil || !exists {
-		return out, err
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT industry,sum(kind=0),sum(kind=1),sum(kind=2)
+	return sceneCounts(ctx, tx, now, "scene_commits", `SELECT industry,sum(kind=0),sum(kind=1),sum(kind=2)
  FROM scene_commits WHERE admitted>? AND admitted<=?
  AND industry IN ('manufacturing','logistics','hospitality','support','commerce','operations')
- GROUP BY industry`, model.Epoch(now.Add(-time.Hour)), model.Epoch(now))
+ GROUP BY industry`)
+}
+
+// SceneReviewCounts returns passed, held and corrected reviews in that order.
+func SceneReviewCounts(ctx context.Context, tx *sql.Tx, now time.Time) (map[string][3]int, error) {
+	return sceneCounts(ctx, tx, now, "scene_reviews", `SELECT industry,sum(outcome=0),sum(outcome=1),sum(outcome=2)
+ FROM scene_commits JOIN scene_reviews USING(commitment)
+ WHERE kind=1 AND admitted>? AND admitted<=?
+ AND industry IN ('manufacturing','logistics','hospitality','support','commerce','operations')
+ GROUP BY industry`)
+}
+
+func sceneCounts(ctx context.Context, tx *sql.Tx, now time.Time, table, query string) (map[string][3]int, error) {
+	out := map[string][3]int{}
+	var exists bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?)", table).Scan(&exists); err != nil || !exists {
+		return out, err
+	}
+	rows, err := tx.QueryContext(ctx, query, model.Epoch(now.Add(-time.Hour)), model.Epoch(now))
 	if err != nil {
 		return nil, err
 	}
