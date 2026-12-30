@@ -8,9 +8,8 @@ import (
 	"github.com/Coff0xc/sahara/internal/swarm"
 )
 
-// Feedback is best effort. Keep only event references, bounded by age and
-// count, separate from the durable ledger and observation delivery path.
-// All queue operations run under swarmRuntime.mu, never during network I/O.
+// The in-memory queue is a fallback for nodes without a writable outbox.
+// Only queue operations run under swarmRuntime.mu, never disk or network I/O.
 const businessCommitLimit = 4096
 
 type businessCommit struct {
@@ -31,21 +30,36 @@ func (q *businessCommitQueue) dropFirst() {
 }
 
 func (q *businessCommitQueue) expire(now time.Time) {
-	for len(q.pending) > 0 && now.Sub(q.pending[0].at) >= time.Hour {
-		q.dropFirst()
-	}
+	// Failed inserts can finish out of order.
+	q.pending = slices.DeleteFunc(q.pending, func(c businessCommit) bool {
+		if now.Sub(c.at) < time.Hour {
+			return false
+		}
+		delete(q.seen, c.event)
+		return true
+	})
 }
 
 func (v *Runtime) confirmBusiness(flow *model.SimFlow, generation int) {
 	if flow == nil || flow.Kind != "business" || flow.Group == "" || flow.Status != 200 || flow.Code != "ok" ||
 		flow.Replayed || flow.Action == "list" || flow.Action == "history" || flow.Action == "transition" ||
-		flow.AdmittedEvent == "" || flow.Summary() == "simflow invalid" {
+		!validBusinessEvent(flow.AdmittedEvent) || flow.Summary() == "simflow invalid" {
 		return
 	}
 	s := &v.swarm
 	s.mu.Lock()
+	current := s.applied.Generation
+	s.mu.Unlock()
+	if generation < 1 || generation != current {
+		return
+	}
+	c := businessCommit{event: flow.AdmittedEvent, at: v.sceneNow()}
+	if v.storeBusinessCommit(generation, c) {
+		return
+	}
+	s.mu.Lock()
 	defer s.mu.Unlock()
-	if generation < 1 || generation != s.applied.Generation {
+	if generation != s.applied.Generation {
 		return
 	}
 	q := &s.commits
@@ -54,43 +68,64 @@ func (v *Runtime) confirmBusiness(flow *model.SimFlow, generation int) {
 	}
 	now := v.sceneNow()
 	q.expire(now)
-	if q.seen[flow.AdmittedEvent] {
+	if q.seen[c.event] {
 		return
 	}
 	if len(q.pending) >= businessCommitLimit {
 		q.dropFirst()
 	}
-	q.pending = append(q.pending, businessCommit{event: flow.AdmittedEvent, at: now})
-	q.seen[flow.AdmittedEvent] = true
+	q.pending = append(q.pending, c)
+	q.seen[c.event] = true
 }
 
 func (v *Runtime) businessCommitBatch() *swarm.BusinessCommits {
 	s := &v.swarm
 	s.mu.Lock()
+	generation := s.applied.Generation
+	s.mu.Unlock()
+	events := v.storedBusinessEvents(generation, v.sceneNow())
+	s.mu.Lock()
 	defer s.mu.Unlock()
 	q := &s.commits
 	q.expire(v.sceneNow())
-	if len(q.pending) == 0 || s.applied.Generation != q.generation {
+	if generation < 1 || generation != s.applied.Generation {
 		return nil
 	}
-	batch := &swarm.BusinessCommits{Generation: q.generation}
-	for _, c := range q.pending[:min(len(q.pending), swarm.MaxBusinessCommits)] {
-		batch.Events = append(batch.Events, c.event)
+	if q.generation == generation {
+		for _, c := range q.pending {
+			if len(events) >= swarm.MaxBusinessCommits {
+				break
+			}
+			if !slices.Contains(events, c.event) {
+				events = append(events, c.event)
+			}
+		}
 	}
-	return batch
+	if len(events) == 0 {
+		return nil
+	}
+	return &swarm.BusinessCommits{Generation: generation, Events: events}
 }
 
 // A batch can expire or be evicted while a heartbeat is in flight. Never
 // remove later commits by count or acknowledge a replacement generation.
 func (v *Runtime) acknowledgeBusinessCommits(batch *swarm.BusinessCommits) {
+	if batch == nil || !batch.Valid() {
+		return
+	}
+	v.removeBusinessEvents(batch)
 	s := &v.swarm
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	q := &s.commits
-	if batch == nil || q.generation != batch.Generation {
+	if q.generation != batch.Generation {
 		return
 	}
-	for len(q.pending) > 0 && slices.Contains(batch.Events, q.pending[0].event) {
-		q.dropFirst()
-	}
+	q.pending = slices.DeleteFunc(q.pending, func(c businessCommit) bool {
+		if !slices.Contains(batch.Events, c.event) {
+			return false
+		}
+		delete(q.seen, c.event)
+		return true
+	})
 }

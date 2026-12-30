@@ -85,7 +85,14 @@ func (v *Runtime) applyBusiness(r *http.Request, peer string, signals []model.Si
 	}
 
 	f.mu.Lock()
-	defer f.mu.Unlock()
+	var committed model.SimFlow
+	generation := f.generation
+	defer func() {
+		f.mu.Unlock()
+		if committed.AdmittedEvent != "" {
+			v.confirmBusiness(&committed, generation)
+		}
+	}()
 	if r.Method == http.MethodPost && cmd.version != f.version {
 		reply.Status, reply.Code = 409, "workspace_changed"
 		return reply, nil
@@ -112,8 +119,8 @@ func (v *Runtime) applyBusiness(r *http.Request, peer string, signals []model.Si
 	}
 	// The callback can succeed before a competing ledger update wins.
 	// Only the completed transaction can confirm its admitted event.
-	if result.Record != nil && r.Method == http.MethodPost {
-		v.confirmBusiness(admitted, f.generation)
+	if result.Record != nil && r.Method == http.MethodPost && admitted != nil {
+		committed = *admitted
 	}
 	if cmd.Action == "list" && result.Status == http.StatusOK {
 		reply.Health = v.simFlow.Health()

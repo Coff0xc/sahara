@@ -111,7 +111,13 @@ func (v *Runtime) callMCPBusiness(w http.ResponseWriter, r *http.Request, peer, 
 
 func (v *Runtime) runMCPBusiness(r *http.Request, peer, peerRef, key string, session *fulfillmentSession, p mcpPublication, cmd businessHTTPCommand, catalog bool) (businessReply, error) {
 	session.mu.Lock()
-	defer session.mu.Unlock()
+	var committed model.SimFlow
+	defer func() {
+		session.mu.Unlock()
+		if committed.AdmittedEvent != "" {
+			v.confirmBusiness(&committed, p.generation)
+		}
+	}()
 	scene, at := v.businessClock()
 	// Recheck after queuing behind a workspace switch and again after
 	// evidence delivery. A replacement release cannot authorize this call.
@@ -158,7 +164,7 @@ func (v *Runtime) runMCPBusiness(r *http.Request, peer, peerRef, key string, ses
 		return businessReply{}, err
 	}
 	if result.Status == http.StatusOK && result.Record != nil && !result.Replayed && admitted != nil {
-		v.confirmBusiness(admitted, p.generation)
+		committed = *admitted
 	}
 	reply := businessReply{Result: result, Enabled: v.SimFlowEnabled(), Shared: session.book.Shared(), Version: session.version}
 	if result.Status == http.StatusOK && cmd.Action == "list" {

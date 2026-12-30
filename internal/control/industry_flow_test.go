@@ -141,3 +141,72 @@ func TestIndustryTransferReceipts(t *testing.T) {
 	checkFeedback([3]int{1, 3, 0})
 	checkFeedback([3]int{1, 3, 0})
 }
+
+// Stop between a successful admission and its confirmation heartbeat.
+// A fresh node process can only recover that reference from its outbox.
+func TestIndustryCommitRestart(t *testing.T) {
+	f := newControlFixture(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, state := filepath.Join(root, "ledger"), filepath.Join(root, "sensor")
+	for _, path := range []string{dir, state} {
+		if err := privatefile.Mkdir(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const job = "production-backlog"
+	check := func(t *testing.T, want [3]int) {
+		t.Helper()
+		var info struct {
+			Committed map[string][3]int `json:"committed_hour"`
+		}
+		r := f.request(t, "GET", "/api/v1/scenes", f.admin, nil)
+		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &info) != nil || info.Committed["manufacturing"] != want {
+			t.Fatalf("confirmed activity %v, want %v", info.Committed, want)
+		}
+	}
+	var code string
+	if !t.Run("commit-before-heartbeat", func(t *testing.T) {
+		rt := openSceneRuntime(t, f, dir, state)
+		card := swarmCard{Node: "edge-01", Generation: 1, Language: "auto", X: 25, Y: 160, Services: []string{job}}
+		r := f.request(t, "PUT", "/api/v1/swarm", f.admin, map[string]any{"expected": 0, "confirm": true, "cards": []swarmCard{card}})
+		if r.Code != 200 {
+			t.Fatal("publish", r.Code)
+		}
+		if err := rt.Synchronize(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		visit := sceneVisitor(t, rt)
+		visit(job, "list", nil)
+		code = visit(job, "", map[string]any{"action": "workspace_create"}).ResumeCode
+		written := visit(job, "", map[string]any{"action": "create", "request_id": "before-stop", "quantity": 4})
+		if code == "" || written.Record == nil || written.Replayed {
+			t.Fatal("missing initial transaction")
+		}
+		check(t, [3]int{})
+	}) {
+		return
+	}
+	t.Run("confirm-after-reopen", func(t *testing.T) {
+		rt := openSceneRuntime(t, f, dir, state)
+		if err := rt.Synchronize(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		check(t, [3]int{1, 0, 0})
+		visit := sceneVisitor(t, rt)
+		visit(job, "list", nil)
+		if !visit(job, "", map[string]any{"action": "workspace_open", "resume_code": code}).Shared {
+			t.Fatal("cannot resume workspace")
+		}
+		replayed := visit(job, "", map[string]any{"action": "create", "request_id": "before-stop", "quantity": 4})
+		if !replayed.Replayed || replayed.Record == nil {
+			t.Fatal("lost original receipt")
+		}
+		if err := rt.Synchronize(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		check(t, [3]int{1, 0, 0})
+	})
+}

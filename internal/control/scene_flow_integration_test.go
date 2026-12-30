@@ -170,6 +170,13 @@ func TestScenePublishedWorkspaceRestart(t *testing.T) {
 
 func sceneRuntime(t *testing.T, f *controlFixture, dir string) *sensor.Runtime {
 	t.Helper()
+	rt := openSceneRuntime(t, f, dir, t.TempDir())
+	done := rt.Start(t.Context())
+	t.Cleanup(func() { <-done })
+	return rt
+}
+
+func openSceneRuntime(t *testing.T, f *controlFixture, dir, state string) *sensor.Runtime {
 	hub := httptest.NewServer(f.server.Handler)
 	t.Cleanup(hub.Close)
 	node, ok, err := f.server.Registry.Authenticate(t.Context(), f.node)
@@ -177,7 +184,7 @@ func sceneRuntime(t *testing.T, f *controlFixture, dir string) *sensor.Runtime {
 		t.Fatal("node registration unavailable")
 	}
 	cfg := config.Defaults()
-	cfg.StateDir = t.TempDir()
+	cfg.StateDir = state
 	cfg.NodeID, cfg.SensorID = node.ID, node.ID+"-http"
 	cfg.PersonaSeed, cfg.EvidenceKey = node.PersonaSeed, node.EvidenceKey
 	cfg.PrivacyKey, cfg.SensorToken, cfg.ControlURL = strings.Repeat("p", 48), f.node, hub.URL
@@ -194,8 +201,6 @@ func sceneRuntime(t *testing.T, f *controlFixture, dir string) *sensor.Runtime {
 	if err := rt.Synchronize(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	done := rt.Start(t.Context())
-	t.Cleanup(func() { <-done })
 	return rt
 }
 
