@@ -129,8 +129,10 @@
       "historical_tests": "`TestPermissionRiskControls`、`TestNormalRiskSeparatesHoldoutAndRecomputesInterval`",
       "original_gap_and_acceptance": "每个站点的 HTTP、SSH exec 和 MCP 各需至少 400 个独立正常任务，逐组核对高危误报的 95% Wilson 上界是否不高于 1%。该标准只评风险。",
       "roadmap": "P2-04",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-signed-normal-task-strata"
+      ]
     },
     {
       "id": "CAP-06",
@@ -168,7 +170,9 @@
         "round5-case-advisory-audit",
         "round5-shadow-denominator",
         "round5-analyst-complete-pair-balance",
-        "round5-narrative-durable-settlement"
+        "round5-narrative-durable-settlement",
+        "round5-provider-exchange-settlement",
+        "round5-paired-review-cost-evidence"
       ]
     },
     {
@@ -187,7 +191,8 @@
         "round2-ai-provider-and-purchase-preview",
         "round2-ai-linked-budget-audit",
         "round3-managed-ai-choices",
-        "round5-unsealed-trial-denominator"
+        "round5-unsealed-trial-denominator",
+        "round5-signed-normal-task-strata"
       ]
     },
     {
@@ -219,7 +224,8 @@
       "roadmap": "P0-04、P0-02",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round5-siem-index"
+        "round5-siem-index",
+        "round5-pair-stream-guards"
       ]
     },
     {
@@ -249,7 +255,8 @@
       "roadmap": "P0-04、P0-02",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round3-enterprise-writer-gate"
+        "round3-enterprise-writer-gate",
+        "round5-pair-stream-guards"
       ]
     },
     {
@@ -281,7 +288,8 @@
       "roadmap": "P0-04、P2-06",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round3-enterprise-writer-gate"
+        "round3-enterprise-writer-gate",
+        "round5-pair-stream-guards"
       ]
     },
     {
@@ -315,7 +323,8 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "round3-enterprise-online-retention",
-        "round5-checkpoint-rotation-lease"
+        "round5-checkpoint-rotation-lease",
+        "round5-signed-retention-holds"
       ]
     },
     {
@@ -339,7 +348,9 @@
         "round4-local-resource-coordinator",
         "round4-frozen-source-integration",
         "round5-checkpoint-rotation-lease",
-        "round5-core-authority-no-regeneration"
+        "round5-core-authority-no-regeneration",
+        "round5-pair-stream-guards",
+        "round5-signed-retention-holds"
       ]
     },
     {
@@ -388,7 +399,8 @@
         "round3-enterprise-online-retention",
         "round5-analytics-source-index",
         "round5-siem-index",
-        "round5-checkpoint-rotation-lease"
+        "round5-checkpoint-rotation-lease",
+        "round5-signed-retention-holds"
       ]
     },
     {
@@ -562,7 +574,9 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "local-source-package-completeness",
-        "local-captured-source-integration"
+        "local-captured-source-integration",
+        "round5-public-release-inventory",
+        "round5-release-source-rehearsal"
       ]
     },
     {
@@ -1042,7 +1056,8 @@
         "round2-ai-linked-budget-audit",
         "round3-managed-ai-choices",
         "round5-operator-authority-integrity",
-        "round5-named-administrator-lifecycle"
+        "round5-named-administrator-lifecycle",
+        "round5-signed-disclosure-approval"
       ]
     },
     {
@@ -1070,8 +1085,10 @@
       "historical_tests": "`TestStrictEvidencePolicyRequiresNamedUsers`、`TestEvidenceAccessRequiresSeparateSessionBoundApproval`、`TestEvidenceExpiryAndConcurrentRevocation`",
       "original_gap_and_acceptance": "严格模式需显式启用，已交付副本不能收回。逐类验证越对象拒绝、退出失效、审批撤销和审计失败不返回内容。",
       "roadmap": "P0-05、P2-02",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-signed-disclosure-approval"
+      ]
     },
     {
       "id": "CAP-65",
@@ -1086,7 +1103,8 @@
       "roadmap": "P0-03、P0-04",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "round3-enterprise-online-retention"
+        "round3-enterprise-online-retention",
+        "round5-signed-retention-holds"
       ]
     },
     {
@@ -1430,7 +1448,9 @@
         "round3-frozen-source-integration",
         "round4-frozen-source-integration",
         "round5-command-guide-and-browser",
-        "round5-six-target-portability"
+        "round5-six-target-portability",
+        "round5-public-release-inventory",
+        "round5-release-source-rehearsal"
       ]
     },
     {
@@ -1453,7 +1473,9 @@
         "round3-frozen-source-integration",
         "round4-frozen-source-integration",
         "round5-doctor-ownership",
-        "round5-command-guide-and-browser"
+        "round5-command-guide-and-browser",
+        "round5-public-release-inventory",
+        "round5-release-source-rehearsal"
       ]
     },
     {
@@ -1546,7 +1568,9 @@
       "current_acceptance": "in_progress",
       "current_evidence": [
         "round5-operator-authority-integrity",
-        "round5-named-administrator-lifecycle"
+        "round5-named-administrator-lifecycle",
+        "round5-signed-disclosure-approval",
+        "round5-signed-retention-holds"
       ]
     },
     {
@@ -1801,7 +1825,8 @@
       "historical_status": "lab_verified",
       "current_acceptance": "in_progress",
       "current_evidence": [
-        "local-layout-compatibility"
+        "local-layout-compatibility",
+        "round5-pair-stream-guards"
       ]
     },
     {
@@ -1835,8 +1860,10 @@
       "deliverable": "主备切换、写入权移交和增量回迁手册",
       "original_acceptance": "独立重复 3 轮主实例故障、仅副本故障、控制进程退出、分区和旧主恢复。演示切换后新增数据再回迁。约定范围内已确认丢失、重复新增、冲突写入均为 0。建议区域接管 ≤120 秒，恢复性重建另按 E42 计时。",
       "historical_status": "lab_verified",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-pair-stream-guards"
+      ]
     },
     {
       "id": "E24",
@@ -1939,7 +1966,9 @@
         "round2-ai-linked-budget-audit",
         "round3-managed-ai-choices",
         "round4-domain-advice",
-        "round5-narrative-durable-settlement"
+        "round5-narrative-durable-settlement",
+        "round5-provider-exchange-settlement",
+        "round5-paired-review-cost-evidence"
       ]
     },
     {
@@ -2234,7 +2263,8 @@
         "round5-update-receipt-reconciliation",
         "round5-doctor-ownership",
         "round5-checkpoint-rotation-lease",
-        "round5-core-authority-no-regeneration"
+        "round5-core-authority-no-regeneration",
+        "round5-pair-stream-guards"
       ]
     },
     {
@@ -2249,8 +2279,10 @@
       "deliverable": "各批准站点的分层正常任务研究",
       "original_acceptance": "按示例每单元 ≥400 份独立正常任务，逐组双侧 95% Wilson 上界 ≤1%。0/400 约 0.95%，1/400 约 1.40%。按站点批准预算同时复核告警负荷。缺标签、预测或账本不放行。",
       "historical_status": "blocked",
-      "current_acceptance": "not_reverified",
-      "current_evidence": []
+      "current_acceptance": "in_progress",
+      "current_evidence": [
+        "round5-signed-normal-task-strata"
+      ]
     },
     {
       "id": "E44",
@@ -2455,7 +2487,10 @@
         "round5-operator-authority-integrity",
         "round5-siem-index",
         "round5-narrative-durable-settlement",
-        "round5-named-administrator-lifecycle"
+        "round5-named-administrator-lifecycle",
+        "round5-signed-disclosure-approval",
+        "round5-signed-retention-holds",
+        "round5-provider-exchange-settlement"
       ]
     },
     {
@@ -2482,7 +2517,9 @@
         "local-task-graph",
         "round5-case-advisory-audit",
         "round5-shadow-denominator",
-        "round5-analyst-complete-pair-balance"
+        "round5-analyst-complete-pair-balance",
+        "round5-signed-normal-task-strata",
+        "round5-paired-review-cost-evidence"
       ]
     },
     {
@@ -2512,7 +2549,10 @@
         "round5-siem-index",
         "round5-checkpoint-rotation-lease",
         "round5-named-administrator-lifecycle",
-        "round5-core-authority-no-regeneration"
+        "round5-core-authority-no-regeneration",
+        "round5-signed-disclosure-approval",
+        "round5-pair-stream-guards",
+        "round5-signed-retention-holds"
       ]
     },
     {
@@ -2550,7 +2590,9 @@
         "round4-frozen-source-integration",
         "round5-case-advisory-audit",
         "round5-narrative-durable-settlement",
-        "round5-unsealed-trial-denominator"
+        "round5-unsealed-trial-denominator",
+        "round5-provider-exchange-settlement",
+        "round5-paired-review-cost-evidence"
       ]
     },
     {
@@ -3532,7 +3574,28 @@
         "git archive of fixed source commit; six GOOS/GOARCH actual go builds with CGO_ENABLED=0 -trimpath -buildvcs=false; executable metadata read with go version -m; Windows amd64 repeated build and native self-test"
       ],
       "result": "从干净Git源码6aa1363构建 Windows/Linux/macOS amd64/arm64 六种主程序，逐一核对平台元数据、尺寸和SHA。Windows amd64两次实际构建摘要一致，原生自检11步通过。",
-      "limitations": "Linux/macOS及其他 ARM64 只交叉编译；Windows仅本机 amd64 实测，不等于真实独立介质、发行组织签发、六平台原生验收或两套完整发行构建。"
+      "limitations": "Linux/macOS及其他 ARM64 只交叉编译；Windows仅本机 amd64 实测，不等于真实独立介质、发行组织签发、六平台原生验收或两套完整发行构建。",
+      "evidence_commit": "d2eaf43390b3c2ccc895d59885a8d733f3bc89b7",
+      "files_digest_basis": "git_blob_bytes",
+      "remote_ci_followup": {
+        "source_commit": "6aa1363948e4ea13a8bc629a6c26dc7b7bde31eb",
+        "workflow_run": 52684125429,
+        "url": "https://github.com/Coff0xc/sahara/actions/runs/52684125429",
+        "successful_jobs": [
+          "deployment-acceptance",
+          "native-platforms (macos-15)",
+          "native-platforms (windows-2025)",
+          "console-tasks (22)",
+          "console-tasks (24)",
+          "go-race",
+          "browser-ui"
+        ],
+        "failed_jobs": {
+          "go": "未审核发布源码输入",
+          "release-rehearsal": "未审核发布源码输入"
+        },
+        "notes": "前一固定候选已有真实Linux部署、macOS/Windows原生、浏览器及race任务结果；更晚源码另行验收。"
+      }
     },
     {
       "id": "round5-individual-e03",
@@ -3547,7 +3610,8 @@
         "E03-coverage.jsonl": "c1cc25e293ce4154638069a1e78f5398996e3fdca91c1c7ebded95b7ed295b8b"
       },
       "result": "当前固定已提交源码普通与覆盖率模式各30轮，逐轮真实120项/120批，0秒与4.9秒各120次启动，5秒与5.1秒各122次启动（初始化与刷新各1），额外事务拒绝核对30次/模式，均无失败。",
-      "limitations": "仅就该原始实验室要求，在已固定源版本核验。全部为受控合成正常流程；不代表现场、完整正式签发或其他要求通过。"
+      "limitations": "仅就该原始实验室要求，在已固定源版本核验。全部为受控合成正常流程；不代表现场、完整正式签发或其他要求通过。",
+      "evidence_commit": "efe6e1ea1fda18a7ae267a38b9a9cbde3741d149"
     },
     {
       "id": "round5-individual-e04",
@@ -3561,7 +3625,8 @@
         "E04.json": "583c2b2b0287487090046e5aec836ca42ca05b2c9199472fd0dfbac1cefd71c7"
       },
       "result": "真实离线CLI 三种交付拓扑、准入必需/可选/效果声明区分，基线及12项各站独立授权、未知容量、目的地未批准与缺位置负例均通过。",
-      "limitations": "仅就该原始实验室要求，在已固定源版本核验。全部为受控合成正常流程；不代表现场、完整正式签发或其他要求通过。"
+      "limitations": "仅就该原始实验室要求，在已固定源版本核验。全部为受控合成正常流程；不代表现场、完整正式签发或其他要求通过。",
+      "evidence_commit": "efe6e1ea1fda18a7ae267a38b9a9cbde3741d149"
     },
     {
       "id": "round5-individual-e10",
@@ -3575,7 +3640,8 @@
         "E10.json": "ac395807d596e7bbc53564b7fe67706b5e2f6637be3f82d28b121b98b2fa55a1"
       },
       "result": "完整画像、空白隔离演示、过期、重复字段、超容量、禁止字段、缺少位置共7个实际CLI检查通过。",
-      "limitations": "仅就该原始实验室要求，在已固定源版本核验。全部为受控合成正常流程；不代表现场、完整正式签发或其他要求通过。"
+      "limitations": "仅就该原始实验室要求，在已固定源版本核验。全部为受控合成正常流程；不代表现场、完整正式签发或其他要求通过。",
+      "evidence_commit": "efe6e1ea1fda18a7ae267a38b9a9cbde3741d149"
     },
     {
       "id": "round5-individual-e11",
@@ -3589,7 +3655,150 @@
         "E11.json": "980d9084f1bfafe7243d1293d4f31076280c195a2061a49bad80668ebeda0d7f"
       },
       "result": "实际CLI同一输入3次完全相同计划摘要；跨区共置、缺承载位置和仅改变DMZ后其他区变更集合完全一致，6项通过。",
-      "limitations": "仅就该原始实验室要求，在已固定源版本核验。全部为受控合成正常流程；不代表现场、完整正式签发或其他要求通过。"
+      "limitations": "仅就该原始实验室要求，在已固定源版本核验。全部为受控合成正常流程；不代表现场、完整正式签发或其他要求通过。",
+      "evidence_commit": "efe6e1ea1fda18a7ae267a38b9a9cbde3741d149"
+    },
+    {
+      "id": "round5-signed-normal-task-strata",
+      "source_commit": "947ef919731d828bfb72648e6ef1c88a7c331796",
+      "files": {
+        "eval/study/README.md": "061203f77912741415cec21d6d5495ab5ac45f971e081bb24a648e4d8b0741da",
+        "eval/study/normal-risk.md": "d91a9cca69dafb2cede293cb822ec6ed7f5147b5ca5de3d7451b6b321b69eb17",
+        "internal/study/cutover.go": "8b5b3de4ef8990445398f48316a9d84ba99ff26243938909749bb7a911a94614",
+        "internal/study/cutover_test.go": "2b266eb3c41d9b24cac1ae9683819719e95e238b07b2ce71843777a71fa4bb6a",
+        "internal/study/normal_risk.go": "bb34849a61680a80f56c663b056f85c6ef252406aa17de61d99b3e99d81acefa",
+        "internal/study/normal_risk_test.go": "70ebc07975a74f80c1ebb2c9aaa0c8df50dd9ae9d812bbf3e8d6cdddabfdb9f7",
+        "internal/study/report.go": "a679b6ed35d7660993dc805f7113ea28b0d03c6d494abb9c80a247031d373c0d",
+        "internal/study/report_test.go": "057241c91ab57033574a7e01fb45d62dda6fa345f82d087eebdea324a4c48561"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "正式分层计分回归、跨组错绑回执拒绝、旧格式兼容与Wilson分母核对。"
+      ],
+      "result": "正常任务评分依赖已签名TaskStarted的study-cell绑定。历史记录保留描述性计分，错绑组别拒绝进入正式分母。",
+      "limitations": "固定本机合成输入；独立真人及400个正常任务真值尚未获得。"
+    },
+    {
+      "id": "round5-public-release-inventory",
+      "source_commit": "8797ad99848a66d85d7da001daea4568f39d1841",
+      "files": {
+        "scripts/package-source.py": "71494332d7e0380f286c331abd53be326bcc94de879e37c8d45de8ce5f8686c6",
+        "scripts/preview_source.py": "f4bac79ad434a7b738a5562aed1a5b76f77b8e87d505f803ab313d41edc38510",
+        "scripts/test_build_preview.py": "79931f57642caddbff722856550acef3718c26f36bdfee298735d58080ee1539",
+        "scripts/test_package_source.py": "e34b0bee7bd8a9cbe8f13439eed47491d0808a2b57b4fa6ca8b1fc94f2404490"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "python scripts/test_package_source.py：35项源码准备测试。"
+      ],
+      "result": "精确纳入经核查的V3公共验收记录，保持源码发布默认拒绝未审查输入。",
+      "limitations": "仅源码归档范围，不含发行签发和实际安装介质。"
+    },
+    {
+      "id": "round5-signed-disclosure-approval",
+      "source_commit": "83c660cadd2d8d7e465e89776ece9ac03c5e0130",
+      "files": {
+        "docs/operator-access.zh-CN.md": "1ee0b813ff44a5de80870fec8c0f723d87a43108b8fd16b7486d209c39adc2cc",
+        "internal/control/evidence_approval_integrity_test.go": "f882285508d36895a542a9d943bb43326b1fccafee52d560d993f0d03b24f85d",
+        "internal/store/evidence_access.go": "121ecacb8ad855232fb8f66656808d6fd8b04f5af3e23f419a3d82416a8006da",
+        "internal/store/evidence_access_integrity.go": "0dc70863ca5a395ae8b60873a182a3567b8707296157647fe0452fc211f0750f",
+        "internal/store/store.go": "591661fa7a859ca0f29ce524b0dcf5458780687d92c68003d61fb963443125bf"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "实际五类审批、真实浏览器个人调查/审批、签名审计缺失及篡改故障、空审计写入故障测试。"
+      ],
+      "result": "现有批准记录必须匹配签名审计和当前投影，披露审计受影响行数必须为1；原故障放行已复现实证，修复后拒绝。",
+      "limitations": "本机当前权限及合成证据，未完成现场实体审批与全链审计。"
+    },
+    {
+      "id": "round5-pair-stream-guards",
+      "source_commit": "17ba3748b1340cd1475b07a0e42cff5943a12514",
+      "files": {
+        "internal/store/control_authority.go": "d2705edd1950cb0e1f2f4c4ccbe5753f02f7f0cd46314514e163d6ce640b26f1",
+        "internal/store/control_authority_recovery_test.go": "e28269e6b07af90834a68e5a6fe1b3ca2075fd507757d46c25e59c551714d55f"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "正式v3.0.1单库/配对库实际生成和新候选校验；配对12/12写、合法脱离、store/backup/app回归及vet。"
+      ],
+      "result": "拒绝缺配对身份、异常写入状态、SIEM触发器/UUID/水位缺失；旧正常布局和合法脱离保留。",
+      "limitations": "本机SQLite双库，非跨主机HA、PostgreSQL、实际故障域或回迁时限。"
+    },
+    {
+      "id": "round5-release-source-rehearsal",
+      "source_commit": "efe6e1ea1fda18a7ae267a38b9a9cbde3741d149",
+      "files": {
+        "scripts/package-source.py": "bf1132273886c42e966d3979b4c92a2aa661879d75ead3e36b956a96fce76eb0",
+        "docs/sahara-v3-round5-gates.json": "f26263bcae0fddfe81b5d1f0681ad4db1951f468f16f5c1c5d7da16346f27b1d"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "固定源码clean worktree：package-source.py --release、全部tar成员及摘要核对、三个eval模块编译、五个Linux/amd64命令交叉编译、check-release-notices.py。"
+      ],
+      "result": "实际2345成员公开源码包通过，SHA256 02c6085717155bcf3d20c3179173002efe175921eb3a8d23bbd3f11d19d75251；修复早期CI未审核发布输入失败。",
+      "limitations": "本机源码发布演练与交叉编译，未正式签发；候选CI需重新完成。"
+    },
+    {
+      "id": "round5-signed-retention-holds",
+      "source_commit": "c89e6776b189b596fe5f602e14f053993dd488a1",
+      "files": {
+        "docs/storage-operations.zh-CN.md": "c57823ca19dae20d87c1378128c6df002f8735d1161f9fa51c7c7355aba51e49",
+        "internal/app/storage_retention.go": "ab7a6390ad131d9978e3cb56e076606f304f2f83a3486040e7ff0109b3cf5a38",
+        "internal/app/storage_retention_authority_test.go": "ae5494f1a9bff34dedc1a19dbe6159f29efcdfa0641d782aefc7372fed9931ae",
+        "internal/app/storage_retention_control.go": "d5301d04c8cb8ae2170c69a61f8f3356a775a5a6bea7589efafecac071a8f944",
+        "internal/store/evidence_access_integrity.go": "d5567dac7d1a888a286be69066967889c7d331a83961e3eb5ed7eec3351d9ca1",
+        "internal/store/retention.go": "3e62537cdefcbb2db19f0b9a42235c845560b4df028f3281b158c352dec20067",
+        "internal/store/retention_boundary.go": "9c5ba51832d11686c36813362c897f5e5c95624db8ae1dd01b5a0539121be462",
+        "internal/store/retention_evidence_authority.go": "d955adf12f160e3f8df579f60987ce10b2d4d466e80b947303d2f334dc5e9767",
+        "internal/store/retention_evidence_authority_test.go": "43c0d6fd1e1b67b15633ee40003b636346066154d476844af55340a271a16442",
+        "internal/store/retention_online.go": "2a0ec2777788fd0249dd020bed9157d21ebdae5526c4a3d5814c004be0d7eb4f"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "本机三种实际删除路径分别验证待审/批准保护；storage retain preview/run、恢复后归档、store/control/app及Chrome。"
+      ],
+      "result": "复现六种签名审批仍在但投影缺失导致删除的真实故障；新事务核验拒绝不完整保护并保留合法历史保护；恢复后真实保留两项删除一项。",
+      "limitations": "当前SQLite、本机授权合成证据，尚无长期真实跨站留存演练。"
+    },
+    {
+      "id": "round5-provider-exchange-settlement",
+      "source_commit": "84190858173dd176b2464940f53ff62417f853cb",
+      "files": {
+        "docs/managed-ai-trials.md": "a533fa5087a4e061f5278cfad6d10c4fc4077617253e1cd840acbf9f31274f69",
+        "internal/control/ai_trials_browser_test.go": "8610babebfe71b554f5e8203ae716c0e1ed297a2e6c22b4c58e1f28d4d1652b2",
+        "internal/control/web/ai-trials.js": "1e55f71f5c1600784753392d0ee19d130b5cd7effb6d6059cccfb860aa9c49fa",
+        "internal/control/web/en.js": "70b8f8ee1af87e37d44d4db26a18228fe8dc8318385306e25a1dea4743bf5ade",
+        "internal/llm/managed_choice_test.go": "83e55137e386ee91e3c4153ee7dde7329d338cf043674d3de2e9b32fe88de7bc",
+        "internal/llm/provider.go": "b596e328fdcc012a7b4a24567943d38c62deffa20d07a92c49ea3da994d7a060",
+        "internal/store/model_budget.go": "73eccb48c8ce910d6e38f543821f7027fb5b12d56ef3a33a9f0d0ea0d5f90e36",
+        "internal/store/model_budget_test.go": "90b51dc55c2ea5f4754ea7986a3de435426e93e84f7a645a8db51223ce035aff"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "真实本机provider交换、签名失败/缺失交换字段、历史回执可读、双语Chrome、store/control/llm和vet。"
+      ],
+      "result": "成功结算必须包含可验证的provider交换版本、请求响应摘要、用量和合法价格字段；历史闭合保留描述统计并与正式验证计数区分。",
+      "limitations": "本机受控provider，实际供应商质量、真实效益和独立人员验收仍待具备。"
+    },
+    {
+      "id": "round5-paired-review-cost-evidence",
+      "source_commit": "8e47c0f7d9a3204b298961b9fecdd497630fbbaa",
+      "files": {
+        "docs/operator-advice.md": "741dd7fa762e8e80731c1e92554a3f68de1185ce2c88e4a8a1caf0bb7e8ea834",
+        "internal/control/automation_browser_test.go": "592db756c876347dda67a9d33e44c125b6a065c47d2b4105e88ba34fca942721",
+        "internal/control/review_comparison.go": "12ee41fee4f1511489db79530372760a04db79591782ab404d9f8522f0b3268d",
+        "internal/control/review_metrics_test.go": "f152fd0611d163eba7b02bec16c6e420862adde1e51a3c90a6285dd11a789c4e",
+        "internal/control/web/automation.js": "84c700610bec438b75e9aff7af89c8beb174312ba104d7fdce71d23390015ea7",
+        "internal/store/review_rules.go": "9a5f70f281b0b9130f9bd2f63083882fd391a7c12fec973d57eeed43dd042b59",
+        "internal/store/review_run_evidence.go": "22527e06e10ca3556ad0343f8961c27fbd5f9511056631cf5ac34c6bcc12c939"
+      },
+      "files_digest_basis": "git_blob_bytes",
+      "commands": [
+        "真实本机provider 5次交换；签名提交失败回滚、篡改和错绑拒绝、Chrome TestDutyAndPairedReviewBrowser；store/control和vet。"
+      ],
+      "result": "四个真实排序物化记录绑定签名预约/结算、槽位、序号和摘要；两项已知成本各0.25 USD，另两项未知不计价，合成配对费用0.5 USD/分钟。第五次签名故障拒绝推进游标，历史记录可读。",
+      "limitations": "本机受控provider和合成配对输入，未完成现场真人、真实模型或独立效用评估。"
     }
   ],
   "capability_id_policy": "CAP-01 through CAP-85 identify the original titled coverage rows; their original roadmap IDs and all source text are retained.",
