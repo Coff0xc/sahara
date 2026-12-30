@@ -225,6 +225,10 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		terminals:       map[string]terminalSample{},
 		workflows:       map[string]workflowSample{},
 	}
+	if err := value.Store.CheckSharedTenantBinding(ctx, cfg.EnterpriseSite); err != nil {
+		value.Close()
+		return nil, err
+	}
 	if err := value.applyOperatorLogin(ctx); err != nil {
 		value.Close()
 		return nil, err
@@ -317,14 +321,7 @@ func (value *Server) Serve(ctx context.Context, address string) error {
 	value.maintenanceCancel = maintenanceCancel
 	value.lifecycleMu.Unlock()
 
-	notificationsDone := value.Notifications.Start(maintenanceCtx)
-	go value.maintenance(maintenanceCtx)
-	reviewDone := make(chan struct{})
-	go value.reviewLoop(maintenanceCtx, reviewDone)
-	libraryDone := make(chan struct{})
-	go value.libraryLoop(maintenanceCtx, libraryDone)
-	learningDone := make(chan struct{})
-	go value.learningLoop(maintenanceCtx, learningDone)
+	waitBackground := value.startBackground(maintenanceCtx)
 	serverErr := make(chan error, 1)
 	go func() {
 		defer listener.Close() // ServeTLS can fail before taking ownership.
@@ -349,14 +346,35 @@ func (value *Server) Serve(ctx context.Context, address string) error {
 		result = value.Shutdown(shutdownCtx)
 	}
 	maintenanceCancel()
-	<-notificationsDone
-	<-reviewDone
-	<-libraryDone
-	<-learningDone
+	waitBackground()
 	value.lifecycleMu.Lock()
 	value.maintenanceCancel = nil
 	value.lifecycleMu.Unlock()
 	return result
+}
+
+// Both a standalone listener and a shared tenant listener own the same
+// normal control workers. Wait for every worker before closing its store.
+func (value *Server) startBackground(ctx context.Context) func() {
+	notificationsDone := value.Notifications.Start(ctx)
+	maintenanceDone := make(chan struct{})
+	go func() {
+		defer close(maintenanceDone)
+		value.maintenance(ctx)
+	}()
+	reviewDone := make(chan struct{})
+	go value.reviewLoop(ctx, reviewDone)
+	libraryDone := make(chan struct{})
+	go value.libraryLoop(ctx, libraryDone)
+	learningDone := make(chan struct{})
+	go value.learningLoop(ctx, learningDone)
+	return func() {
+		<-notificationsDone
+		<-maintenanceDone
+		<-reviewDone
+		<-libraryDone
+		<-learningDone
+	}
 }
 
 // Shutdown stops accepting requests and waits for active handlers. Database

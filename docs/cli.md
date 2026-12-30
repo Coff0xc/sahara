@@ -174,6 +174,28 @@ ROLE 为 control、sensor、terminal、agent、publicai、gateway 或 trial。
 
 `--host` 默认读进程环境 `SAHARA_BIND`，空时为 `127.0.0.1`。`--port` 默认 `0`，表示选择表中端口；实际值须为 `1–65535`。`--state-dir` 默认空，沿用统一配置。没有位置参数。已有受管站点仅支持 `control`、`sensor`、`terminal` 三个角色使用 `--site`，该选项必须单独使用。日常启动整个站点请用 `start --site DIR`。Compose 发布端口与进程内监听端口是不同配置层。
 
+### 共享多租户控制入口
+
+```text
+sahara serve control --tenant-manifest ABS_JSON --host 127.0.0.1 --port 9000
+```
+
+清单保存在本机私有文件中。每个条目指定独立私有状态目录及该目录 `.env` 中已配置的 `TRAP_ENTERPRISE_SITE`。进程环境中的其他站点配置不会继承到租户。
+
+```json
+{
+  "version": 1,
+  "tenants": [
+    {"host": "tenant-a.sahara.localhost", "state_directory": "/private/tenant-a/control", "enterprise_site": "tenant-a/region-a/site-a/region-a"},
+    {"host": "tenant-b.sahara.localhost", "state_directory": "/private/tenant-b/control", "enterprise_site": "tenant-b/region-a/site-a/region-a"}
+  ]
+}
+```
+
+共享入口基于精确的请求主机名选择控制实例，每个实例使用原有独立的节点、人员、管理、监控及 SIEM 认证。持久绑定写入各自签名审计，后续普通控制启动也会检查绑定。状态目录重叠、敏感路径别名及不同租户间共用核心认证密钥均阻断启动。相对配置文件路径按各自私有状态目录解释。明文监听仅允许本地回环；配置 TLS 时所有租户均须提供有效覆盖对应主机名的证书，请求主机名和 SNI 必须一致。
+
+当前该模式承载独立本地控制库，物理副本及外部区域权威绑定尚需联合验收后启用。原有每租户备份与恢复命令分别针对各自站点目录。共享监听器的底层连接字节暂不按租户推算；各节点与运行队列仍按原站点统计。
+
 中心要求至少 32 字符且互不相同的管理员、审计、sensor、privacy secret。节点 runtime 需要 sensor/privacy/evidence secret；注册节点还要求匹配 node/sensor ID 和 Persona seed。不要给探针中心管理员/审计密钥。完整约束见[配置参考](configuration.md)。
 
 `TRAP_SCENARIO_BUNDLE`、`TRAP_SCENARIO_ROLE` 由 `config.Load` 读取，依次使用进程环境、状态目录 `.env` 和当前目录 `.env` 中最先设置的值。terminal 在 bundle 含多个 SSH role 时必须选择一个 SSH role。bundle 含明文投放凭据，使用受限只读挂载。跨节点凭据链要求同一 `TRAP_CORRELATION_KEY`。

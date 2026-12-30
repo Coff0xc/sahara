@@ -326,6 +326,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara operator list|history|role|suspend|resume|revoke [--site DIR | --state-dir DIR] [--id ID] [--role ROLE] [--revision N]\n"+
 		"  sahara serve control|sensor|terminal --site DIR\n"+
 		"  sahara serve control [--host HOST] [--port PORT]\n"+
+		"  sahara serve control --tenant-manifest ABS_JSON [--host HOST] [--port PORT]\n"+
 		"  sahara serve sensor  [--host HOST] [--port PORT]\n"+
 		"  sahara serve terminal\n"+
 		"  sahara serve agent [--host 127.0.0.1] [--port PORT]\n"+
@@ -516,14 +517,31 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 	port := flags.Int("port", 0, "listen port")
 	stateDir := flags.String("state-dir", "", "state directory override")
 	site := flags.String("site", "", "isolated loopback site created by setup")
+	tenantManifest := flags.String("tenant-manifest", "", "private shared control tenant manifest")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
 		return errors.New("serve has unexpected positional arguments")
 	}
-	var siteSet bool
-	flags.Visit(func(f *flag.Flag) { siteSet = siteSet || f.Name == "site" })
+	var siteSet, stateSet, tenantSet bool
+	flags.Visit(func(f *flag.Flag) {
+		siteSet = siteSet || f.Name == "site"
+		stateSet = stateSet || f.Name == "state-dir"
+		tenantSet = tenantSet || f.Name == "tenant-manifest"
+	})
+	if tenantSet {
+		if role != "control" || *tenantManifest == "" || stateSet || siteSet {
+			return errors.New("serve control --tenant-manifest requires a private manifest and cannot be combined with site or state-directory overrides")
+		}
+		if *port == 0 {
+			*port = 9000
+		}
+		if *port < 1 || *port > 65535 {
+			return errors.New("listen port is outside 1-65535")
+		}
+		return serveTenantCenter(ctx, *tenantManifest, net.JoinHostPort(*host, strconv.Itoa(*port)))
+	}
 	if siteSet {
 		if flags.NFlag() != 1 || *site == "" {
 			return errors.New("serve --site requires a directory and cannot be combined with overrides")
