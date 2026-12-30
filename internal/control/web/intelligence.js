@@ -51,10 +51,22 @@ const intelDesk=(()=>{
     const find=node("input");find.maxLength=36;find.placeholder=t("情报包 UUID","Packet UUID");
     host.append(find,actionButton(t("按编号查版本","Find revisions"),()=>{if(validCaseID(find.value.trim()))open(find.value.trim());else status.textContent=t("请核对编号","Check the identifier");}),list);
     try{
-      const {items,related_cases,dependencies}=await json(base+(id?"?id="+id:""));
+      const {items,related_cases,dependencies,related_cases_status,related_cases_unavailable_references,related_cases_unverified_count,related_cases_truncated}=await json(base+(id?"?id="+id:""));
       if(!live())return;
       status.textContent=(id?t("历史修订","Revision history"):t("近期情报","Recent packets"))+" · "+items.length+" / 50";
       if(related_cases?.length)list.append(node("p",t("共享当前引用的案件（最多 50 宗） ","Cases sharing current references (up to 50) ")+related_cases.join(" · "),"mono"));
+      const referenceStatus={verified_current:["已核对当前案件引用","Current case references verified"],
+        partial:["引用核对不完整","Reference verification incomplete"],
+        packet_unbound:["历史情报版本缺少记录摘要，当前案件引用未知","Historical packet lacks a record digest. Current case references are unknown."],
+        packet_withdrawn:["已撤回情报包的历史引用","Historical references of a withdrawn packet"],
+        packet_expired:["已过期情报包的历史引用","Historical references of an expired packet"],
+        packet_unavailable:["当前情报引用无法核对","Current packet references unavailable"]};
+      if(referenceStatus[related_cases_status]){
+        list.append(node("p",t(...referenceStatus[related_cases_status]),"muted"));
+        if(related_cases_status==="partial"){
+          list.append(node("p",t("无法核对的来源引用 ","Unavailable source references ")+related_cases_unavailable_references+" · "+t("未核对通过的案件 ","Unverified cases ")+related_cases_unverified_count+(related_cases_truncated?" · "+t("候选案件超过 50 宗，未全部核对","Candidate cases exceed 50. Verification is limited."):""),"muted"));
+        }
+      }
       if(dependencies?.length){
         const use=node("details");use.append(node("summary",t("规则与对账历史（最近 100 条）","Rule and receipt history, latest 100")));
         for(const x of dependencies)use.append(node("p","v"+x.packet_version+" · "+(x.kind==="rule"?t("规则 ","Rule ")+"#"+x.slot+" v"+x.version:t("投递 / 接收 / 签收 ","Sent / received / signed ")+x.sent+" / "+x.received+" / "+x.signed+" · "+x.batch_sha256),"mono"));

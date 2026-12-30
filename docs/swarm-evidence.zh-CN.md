@@ -43,6 +43,8 @@ go run ./eval/study benchmark-attempts --catalog "$PRIVATE/normal/catalog.json" 
 
 中心不读取检疫库密钥、样本正文或任意路径。独立签名案卷和附件仍使用 `case-verify` 核验。人工引用不能证明两个来源存在因果关系。过期案件、缺失事件、撤回及不可用台账分别标记，不计为成功。被拒绝的关联冲突单独写入 `case_source_conflict` 审计记录，不进入有效引用。
 
+具备原有案件访问权限的人员按明确情报包编号查询修订时，`related_cases` 仅显示当前核对通过的已有引用。新写入情报修订的 `intelligence_revision` 审计记录绑定情报记录原始字节摘要，并在同一中心只读事务核对审计链、最新修订、已签案件修订及当前留存事实。独立的本地批准观测逐项复算批次摘要、原情报事实和案件引用摘要。已撤回、过期、缺少原签名摘要的旧情报版本分别返回 `packet_withdrawn`、`packet_expired`、`packet_unbound`；原有历史和导出仍保留。审计链或记录摘要不一致则拒绝当前引用查询。`related_cases_status=partial` 附带无法核对的来源引用数、未核对通过的候选案件数及是否超过原 50 宗候选上限。独立源的留存可用性仅代表核对时刻，已签引用本身仅为已有人工审阅依据。
+
 ## 本地验证
 
 Windows 使用项目的私有临时目录测试脚本，Go 1.27.5。已通过 `internal/study`、`internal/defenselab`、`internal/defensereview`、`internal/llm`、`internal/casework`、`internal/trial`、`internal/trialreport`、`eval/study` 普通包测试。针对控制台服务与适配器还通过以下用例。

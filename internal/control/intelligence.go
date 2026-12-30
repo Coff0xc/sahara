@@ -14,6 +14,7 @@ import (
 	"github.com/Coff0xc/sahara/internal/api"
 	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/Coff0xc/sahara/internal/siemimport"
+	"github.com/Coff0xc/sahara/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -189,7 +190,8 @@ func (s *Server) intelligence(w http.ResponseWriter, r *http.Request) {
 		if _, err = tx.ExecContext(ctx, `INSERT INTO intelligence_versions VALUES(?,?,?,?)`, in.ID, version+1, raw, actor); err != nil {
 			return err
 		}
-		return s.Store.Audit(ctx, tx, "intelligence_revision", map[string]any{"id": in.ID, "version": version + 1, "action": in.Action})
+		return s.Store.Audit(ctx, tx, "intelligence_revision", map[string]any{"id": in.ID, "version": version + 1, "action": in.Action,
+			"record_sha256": fmt.Sprintf("%x", sha256.Sum256(raw))})
 	})
 	if errors.Is(err, errIntelConflict) {
 		api.Error(w, 409, "intel_conflict")
@@ -212,6 +214,48 @@ func (s *Server) intelVersion(ctx context.Context, id string, version int) (inte
 	return item, err
 }
 
+// Reopen only the packet's already approved, explicit de-identified source
+// references. A missing receipt or changed digest cannot establish a current
+// case relationship, even though historical packet material remains visible.
+func (s *Server) intelCaseReferences(ctx context.Context, item intelReview) ([]store.IntelligenceCaseReference, int, string) {
+	p := item.Packet
+	if p.Status == "withdrawn" {
+		return nil, 0, "packet_withdrawn"
+	}
+	if p.Expires <= time.Now().Unix() {
+		return nil, 0, "packet_expired"
+	}
+	if p.Status != "trial" && p.Status != "reviewed" || len(item.Refs) < 1 || len(item.Refs) > 16 || len(item.Refs) != len(p.Evidence) {
+		return nil, 0, "packet_unavailable"
+	}
+	refs := []store.IntelligenceCaseReference{}
+	seen := map[string]bool{}
+	for i, ref := range item.Refs {
+		if seen[ref.Event] {
+			return nil, 0, "packet_unavailable"
+		}
+		seen[ref.Event] = true
+		fact := p.Evidence[i]
+		x, err := siemimport.Lookup(ctx, s.externalDirectory(), ref.Source, ref.Event)
+		if err != nil || x.Observation == nil || x.Receipt.Verification != "retained_digest_verified" {
+			continue
+		}
+		digest := fmt.Sprintf("%x", sha256.Sum256([]byte(p.ID+"|"+x.Receipt.SHA256+"|"+ref.Event)))
+		if fact != (intelFact{x.Observation.Protocol, x.Observation.Outcome, digest, ref.Counter}) {
+			continue
+		}
+		refs = append(refs, store.IntelligenceCaseReference{Source: ref.Source, Record: ref.Event, Digest: x.Receipt.SHA256})
+	}
+	if p.Expires <= time.Now().Unix() {
+		return nil, 0, "packet_expired"
+	}
+	unavailable := len(item.Refs) - len(refs)
+	if unavailable != 0 {
+		return refs, unavailable, "partial"
+	}
+	return refs, 0, "verified_current"
+}
+
 func (s *Server) intelHistory(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.URL.Query().Get("id")
@@ -220,6 +264,7 @@ func (s *Server) intelHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := []intelReview{}
+	var latestDigest string
 	var exists bool
 	if err := s.Store.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='intelligence_versions')`).Scan(&exists); err != nil {
 		s.storageError(w, err)
@@ -242,6 +287,9 @@ func (s *Server) intelHistory(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				s.storageError(w, err)
 				return
+			}
+			if len(items) == 0 {
+				latestDigest = fmt.Sprintf("%x", sha256.Sum256(b))
 			}
 			if x.Packet.Status != "withdrawn" && time.Now().Unix() >= x.Packet.Expires {
 				x.Packet.Status = "expired"
@@ -291,34 +339,25 @@ func (s *Server) intelHistory(w http.ResponseWriter, r *http.Request) {
 		api.JSON(w, 200, x.Packet)
 		return
 	}
-	var affected []string
+	current := store.IntelligenceCaseReferences{Cases: []string{}, Status: "not_applicable"}
 	user, named := ctx.Value(operatorSessionKey{}).(operator.Session)
 	if id != "" && len(items) > 0 && (!named || user.Account.Role == operator.Administrator || user.Account.Role == operator.Analyst) {
-		// Match only the references of this revision. Never expose a case ID
-		// in the portable packet or treat a shared citation as a task link.
-		refs, _ := json.Marshal(items[0].Refs)
-		rows, err := s.Store.DB.QueryContext(ctx, `WITH decisions AS (
-			SELECT json_extract(detail,'$.case_id') AS cid,json_extract(detail,'$.decision') AS d FROM audit WHERE action='case_source_decision'
-		)
-		SELECT DISTINCT cid FROM decisions a JOIN json_each(?) ref
-		 ON json_extract(a.d,'$.source_id')=json_extract(ref.value,'$.source_id') AND json_extract(a.d,'$.record_id')=json_extract(ref.value,'$.event_id')
-		WHERE json_extract(a.d,'$.kind')='external_observation' AND NOT EXISTS (
-		 SELECT 1 FROM decisions w WHERE w.cid=a.cid AND json_extract(w.d,'$.withdraws')=json_extract(a.d,'$.operation_id'))
-		ORDER BY cid LIMIT 50`, string(refs))
-		if err != nil {
-			s.storageError(w, err)
+		// Only an explicitly selected packet may show existing verified
+		// cases. Auditors and general packet lists retain their previous scope.
+		item := items[0]
+		var err error
+		if item.Packet.ID != id {
+			api.Error(w, 409, "intel_reference_integrity")
 			return
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var cid string
-			if err := rows.Scan(&cid); err != nil {
-				s.storageError(w, err)
-				return
-			}
-			affected = append(affected, cid)
+		current, err = s.Store.CurrentIntelligenceCaseReferences(ctx, id, item.Packet.Version, latestDigest, func(ctx context.Context) ([]store.IntelligenceCaseReference, int, string) {
+			return s.intelCaseReferences(ctx, item)
+		})
+		if errors.Is(err, store.ErrStateConflict) || errors.Is(err, store.ErrCaseSourceIntegrity) {
+			api.Error(w, 409, "intel_reference_integrity")
+			return
 		}
-		if err := rows.Err(); err != nil {
+		if err != nil {
 			s.storageError(w, err)
 			return
 		}
@@ -363,7 +402,9 @@ func (s *Server) intelHistory(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	api.JSON(w, 200, map[string]any{"items": items, "related_cases": affected, "dependencies": dependencies})
+	api.JSON(w, 200, map[string]any{"items": items, "related_cases": current.Cases, "dependencies": dependencies,
+		"related_cases_status": current.Status, "related_cases_unavailable_references": current.UnavailableSources,
+		"related_cases_unverified_count": current.UnverifiedCases, "related_cases_truncated": current.Truncated})
 }
 
 // Advisory citation only. It never changes a rule's trigger or grants access.
