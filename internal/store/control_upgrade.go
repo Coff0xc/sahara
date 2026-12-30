@@ -58,6 +58,17 @@ func CheckControlUpgradeLayout(ctx context.Context, db *sql.DB, version int) err
 	}
 
 	if version == 23 {
+		regionalActivity, err := regionalActivityLayout(ctx, db)
+		if err != nil {
+			return unsupported
+		}
+		if regionalActivity {
+			for _, ddl := range regionalActivitySchema {
+				if _, err := reference.ExecContext(ctx, ddl); err != nil {
+					return unsupported
+				}
+			}
+		}
 		var ledger bool
 		if db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='ingress_batches')").Scan(&ledger) != nil {
 			return unsupported

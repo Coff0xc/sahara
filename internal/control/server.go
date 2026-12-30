@@ -47,20 +47,21 @@ type terminalSample struct {
 }
 
 type Server struct {
-	management     managementRepository
-	reviewer       reviewWorker
-	library        indicatorLibrary
-	learner        learningWorker
-	swarm          swarmManager
-	regionalReview *regional.ReviewAuthority
-	Config         config.Config
-	Store          *store.Store
-	Registry       *nodes.Registry
-	Investigation  *investigation.Investigation
-	Engine         *engine.Engine
-	Notifications  *notify.Manager
-	Broker         *llm.Broker
-	Handler        http.Handler
+	management       managementRepository
+	reviewer         reviewWorker
+	library          indicatorLibrary
+	learner          learningWorker
+	swarm            swarmManager
+	regionalReview   *regional.ReviewAuthority
+	regionalActivity *regional.ActivityAuthority
+	Config           config.Config
+	Store            *store.Store
+	Registry         *nodes.Registry
+	Investigation    *investigation.Investigation
+	Engine           *engine.Engine
+	Notifications    *notify.Manager
+	Broker           *llm.Broker
+	Handler          http.Handler
 
 	caseSigningKey        ed25519.PrivateKey
 	sourceContext         sourceContextLookup
@@ -257,6 +258,10 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		value.Close()
 		return nil, err
 	}
+	if err := value.openRegionalActivity(ctx); err != nil {
+		value.Close()
+		return nil, err
+	}
 	value.buildHandler(proxies, requiredProxies)
 	return value, nil
 }
@@ -267,10 +272,14 @@ func (value *Server) Close() error {
 	}
 	value.Notifications.Close()
 	value.flushIngress()
-	if value.regionalReview != nil {
-		return errors.Join(value.regionalReview.Close(), value.Store.Close())
+	var err error
+	if value.regionalActivity != nil {
+		err = value.regionalActivity.Close()
 	}
-	return value.Store.Close()
+	if value.regionalReview != nil {
+		err = errors.Join(err, value.regionalReview.Close())
+	}
+	return errors.Join(err, value.Store.Close())
 }
 
 // Serve exposes the control API with bounded HTTP resources and shuts down

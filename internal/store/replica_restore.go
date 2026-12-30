@@ -78,6 +78,16 @@ func MaterializeReplica(ctx context.Context, source, destination, key string) er
 			return err
 		}
 	}
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM recovery.copy_audit WHERE action=?)`, activityActivated).Scan(&ledger); err != nil {
+		return err
+	}
+	if ledger {
+		for _, ddl := range regionalActivitySchema {
+			if _, err := tx.ExecContext(ctx, ddl); err != nil {
+				return err
+			}
+		}
+	}
 	if err = restoreManagementSchema(ctx, tx); err != nil {
 		return err
 	}
@@ -99,6 +109,9 @@ func MaterializeReplica(ctx context.Context, source, destination, key string) er
 		if _, err = tx.ExecContext(ctx, ddl); err != nil {
 			return err
 		}
+	}
+	if _, err = s.regionalActivityFence(ctx, tx); err != nil {
+		return err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM main.sqlite_sequence WHERE name='siem_offsets';
  INSERT INTO main.sqlite_sequence(name,seq) SELECT 'siem_offsets',high_water FROM recovery.manifest WHERE id=1`); err != nil {

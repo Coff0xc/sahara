@@ -133,5 +133,8 @@ func VerifyControlAuthority(ctx context.Context, db *sql.DB) error {
 	if json.Unmarshal([]byte(mirroredTables), &mirrored) != nil || json.Unmarshal([]byte(triggerDocuments), &triggers) != nil || !verifyAuthorityTriggers(pairs == 1, mirrored, triggers) {
 		return ErrControlAuthority
 	}
+	if _, err := regionalActivityLayout(ctx, db); err != nil {
+		return ErrControlAuthority
+	}
 	return nil
 }

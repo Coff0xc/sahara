@@ -33,7 +33,7 @@ func (s *Server) enterpriseEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	s.flow.reading.Add(1)
 	defer s.flow.reading.Add(-1)
-	item, err := s.Store.EnterpriseEvent(ctx, b, r.PathValue("event_id"))
+	item, err := s.enterpriseEventFromAuthority(ctx, b, r.PathValue("event_id"))
 	switch {
 	case errors.Is(err, enterprise.ErrScope):
 		api.Error(w, 403, "event_scope_denied")

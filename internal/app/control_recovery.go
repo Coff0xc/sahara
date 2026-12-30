@@ -86,6 +86,11 @@ func verifyControlVersion(ctx context.Context, db *sql.DB, key string, expected 
 	if valid, err := center.VerifyAudit(ctx); err != nil || !valid {
 		return result, errors.New("restored control audit chain did not verify")
 	}
+	if expected == store.SchemaVersion {
+		if _, err := center.RegionalActivityFence(ctx); err != nil {
+			return result, err
+		}
+	}
 	if err := db.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM audit), (SELECT COUNT(*) FROM events)").
 		Scan(&result.AuditEntries, &result.RetainedEvents); err != nil {
 		return result, errors.New("restored control counts could not be read")

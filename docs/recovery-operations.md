@@ -160,6 +160,30 @@ sahara regional-review verify --config "$REVIEW_CONFIG" --expect-head "$INDEPEND
 
 独立 PostgreSQL 合约和正常控制路径可用 `python -B scripts/test_regional_postgres.py --bin ABSOLUTE_PATH_TO_PG_BIN --review-authority` 在自有临时服务器复验，启动器要求 SQLite 与 PostgreSQL 两组实际测试均通过。
 
+### 区域内部状态活动权威 / Regional internal activity authority
+
+已经确认本站绑定的独立 schema 23 中心可将内部 v2 状态活动的授权、首次接纳和冲突记录迁移至专用区域 SQLite 或本机 PostgreSQL 权威。先停控制中心与全部共库写者，包括网关，保留完整旧库及密钥备份。首次迁移要求闭合、未配对的独立中心及私有 `.env`。已有配对中心先按上面的备份与独立恢复流程取得经过核验的脱离配对副本；迁移后可重新建立独立同步副本。
+
+先在已停写的原中心运行只读预览。使用输出中的 `scope`、`migration.source_head` 和记录计数准备区域配置并独立核对源审计头。私有配置 JSON 的 `format` 为 `sahara-regional-activity-authority-v1`，`authority_id` 为预先登记的唯一 UUID，`scope` 使用预览返回的完整站点绑定与谱系，`backend` 为 `sqlite` 或 `postgres`。SQLite 使用专用私有绝对 `sqlite_path`。PostgreSQL 使用 `postgres` 对象，字段为 `port`、`database`、`user`、`password`、`schema`，在区域本机责任人预先创建的 `sahara_activity_` 专用空 schema 内提交。连接固定为 `127.0.0.1`，使用原中心审计密钥，配置文件含私密数据库凭据。
+
+```sh
+sahara regional-activity preview --state-dir "$CONTROL_DIR"
+sahara regional-activity init --config "$ACTIVITY_CONFIG"
+```
+
+在原中心私有 `.env` 中设置 `TRAP_REGIONAL_ACTIVITY_CONFIG` 为该配置的绝对路径，同时保留 `TRAP_ENTERPRISE_SITE` 和 `TRAP_ENTERPRISE_POLICY_FILE`。持有独立停机维护租约后执行迁移，使用预览核对的源审计头作为期望值。仅在完整历史在区域单一事务中导入、独立读回签名检查点、且原控制库仍与预览一致时，中心签收新权威并安装持久旧活动写入与事件号共享保护。迁移失败保留原权威，使用相同源和目标重试；来源内容改变时重新预览并准备新的专用目标。成功后的精确重试返回已核对的原激活记录。
+
+```sh
+sahara regional-activity migrate --state-dir "$CONTROL_DIR" --config "$ACTIVITY_CONFIG" --expect-source-head "$SOURCE_AUDIT_HEAD"
+sahara regional-activity verify --config "$ACTIVITY_CONFIG" --expect-head "$INDEPENDENT_REGION_HEAD"
+```
+
+启动后的 `POST /api/v1/enterprise/activity-authorizations`、`POST /internal/v2/activity` 和已获授权的 `GET /api/v1/enterprise/events/{id}` 使用同一区域真实权威。沿用现有命名 OIDC 管理员、本站策略、节点身份、代次与授权时限。普通 v1 事件或 SSH 已先取得事件号时，区域活动记录冲突；区域活动先取得事件号时，同一号码被本地持久保留，包含后续区域写入或确认失败的情况。每次成功返回前，区域内的确切业务记录、序号和签名头经独立读回后写入本地签名确认。待确认期间本地保留唯一完整签名意图，成功确认后删除意图原文，仅保留其摘要、身份闸和水位。
+
+若区域事务成功而本地确认失败，控制接口返回 503，保持原事件号。中心重启或相同合法请求可完成该已授权意图，精确重放返回首次收据。保留原区域数据库及控制库、配对副本，分别执行 `regional-activity verify` 与 `control-recovery-verify`，核对独立留存的确认序号与头。旧、错绑定、缺少目标或不能包含已确认前缀的区域库无法启动已激活中心。控制库本地恢复仅复核本地签名确认和待确认意图；区域业务状态须通过区域原生备份与独立区域校验恢复。两侧同时恢复到一致旧时点仍须使用外部保存的最新确认头识别回退。
+
+本契约覆盖已有授权的内部非访客状态活动；普通交互采集、回复会话、证据、告警和其他业务事务仍由既有控制存储处理。区域原生备份、跨物理故障域切换和全中心区域事件事务迁移需要对应的独立验收。联合多租户服务在隔离合同完成前拒绝启用这一可选区域权威。可在自有临时服务器用 `python -B scripts/test_regional_postgres.py --bin ABSOLUTE_PATH_TO_PG_BIN --activity-authority` 复核区域事务、正常控制接口及离线迁移/配对恢复，启动器要求 SQLite 与 PostgreSQL 全部实际通过。
+
 ## 6. 计划回退到 schema 15
 
 当前导出器使用源 schema 23 和 schema 15 的原始基线。案件分派、分派历史或取证申请存在记录时，旧版无法表示这些数据，导出器将拒绝转换。此前在 schema 22 上完成的回退演练不能证明本次构建已完成现场回退。升级前保留真实的旧库检查点。回退前关闭外部接入，停止任务调度与网关，等待通知完结，核对每个节点的积压、死信、确认 ID 和密钥。排空或隔离新版队列，尤其是旧版无法解析的 `disclosures`。停止中心进程后取得终态快照。在受限目录执行，原 `TRAP_AUDIT_KEY` 通过环境注入。

@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        contract: [base, history, review-authority, cluster, process-api, mixed-processes, partitions, physical-ha]
+        contract: [base, history, review-authority, activity-authority, cluster, process-api, mixed-processes, partitions, physical-ha]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -58,6 +58,7 @@ jobs:
             base) ;;
             history) args+=(--history) ;;
             review-authority) args+=(--review-authority) ;;
+            activity-authority) args+=(--activity-authority) ;;
             cluster) args+=(--cluster) ;;
             process-api) args+=(--process-api) ;;
             mixed-processes) args+=(--mixed-processes) ;;

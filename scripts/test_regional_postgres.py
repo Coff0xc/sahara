@@ -208,9 +208,11 @@ def temporary_postgres(bin_dir, *, replication=False, report_logs=False, diagnos
 def run_contract(env, name="TestRegionalContract"):
     if name not in ("TestRegionalContract", "TestRegionalCluster", "TestRegionalHistory",
                     "TestRegionalProcessAPI", "TestRegionalMixedProcesses", "TestRegionalPartitions", "TestRegionalHistoryCLI",
-                    "TestRegionalReviewAuthority", "TestRegionalRecoveryReviewControl"):
+                    "TestRegionalReviewAuthority", "TestRegionalRecoveryReviewControl",
+                    "TestRegionalActivityAuthority", "TestRegionalActivityControl", "TestRegionalActivityAuthorityCLI"):
         raise ValueError("unknown contract")
-    package = {"TestRegionalHistoryCLI": "./internal/app", "TestRegionalRecoveryReviewControl": "./internal/control"}.get(name, "./internal/regional")
+    package = {"TestRegionalHistoryCLI": "./internal/app", "TestRegionalRecoveryReviewControl": "./internal/control",
+               "TestRegionalActivityAuthorityCLI": "./internal/app", "TestRegionalActivityControl": "./internal/control"}.get(name, "./internal/regional")
     if WINDOWS:
         # The Windows runner already sets -count=1 and creates a private Go TEMP.
         command = ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
@@ -243,10 +245,11 @@ def main():
                         help="overlap two loopback TLS API processes with two worker crashes")
     parser.add_argument("--history", action="store_true", help="import and compare synthetic v23 history")
     parser.add_argument("--review-authority", action="store_true", help="exercise durable recovery reviews and the normal control API")
+    parser.add_argument("--activity-authority", action="store_true", help="exercise the internal status activity authority, normal control API and offline migration")
     parser.add_argument("--partitions", action="store_true",
                         help="exercise six sites sharing a shadow ledger during a single-site handback")
     args = parser.parse_args()
-    if sum((args.smoke, args.cluster, args.history, args.review_authority, args.process_api, args.mixed_processes, args.partitions)) > 1:
+    if sum((args.smoke, args.cluster, args.history, args.review_authority, args.activity_authority, args.process_api, args.mixed_processes, args.partitions)) > 1:
         parser.error("choose either a smoke check or a contract")
     if not args.smoke and not (ROOT / "go.mod").is_file():
         parser.error("run the contract from this repository's scripts directory")
@@ -263,6 +266,8 @@ def main():
                 name = "TestRegionalHistory"
             elif args.review_authority:
                 name = "TestRegionalReviewAuthority"
+            elif args.activity_authority:
+                name = "TestRegionalActivityAuthority"
             elif args.cluster:
                 name = "TestRegionalCluster"
             run_contract(env, name)
@@ -270,6 +275,9 @@ def main():
                 run_contract(env, "TestRegionalHistoryCLI")
             elif args.review_authority:
                 run_contract(env, "TestRegionalRecoveryReviewControl")
+            elif args.activity_authority:
+                run_contract(env, "TestRegionalActivityControl")
+                run_contract(env, "TestRegionalActivityAuthorityCLI")
 
 
 if __name__ == "__main__":

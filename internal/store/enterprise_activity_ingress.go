@@ -2,85 +2,26 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"reflect"
-	"strings"
 	"time"
 
-	"github.com/Coff0xc/sahara/internal/canonical"
 	"github.com/Coff0xc/sahara/internal/enterprise"
-	"github.com/Coff0xc/sahara/internal/model"
 	"github.com/Coff0xc/sahara/internal/operator"
 	"github.com/google/uuid"
 )
 
 var (
-	ErrActivityAuthorization = errors.New("enterprise activity authorization unavailable")
-	ErrActivityConflict      = errors.New("enterprise activity identity or content conflict")
+	ErrActivityAuthorization = enterprise.ErrActivityAuthorization
+	ErrActivityConflict      = enterprise.ErrActivityConflict
 )
 
-const maxActivityAuthorizations = 100000
-const maxActivityConflicts = 16
-
-// ActivityAuthorizationInput requests a single internal non-visitor event.
-// The event ID is issued by the local authority, not selected by a node.
-type ActivityAuthorizationInput struct {
-	Operation  string `json:"operation_id"`
-	Node       string `json:"node_id"`
-	Generation int    `json:"node_generation"`
-	Origin     string `json:"origin"`
-	Expires    int64  `json:"expires_unix"`
-}
-
-type ActivityAuthorization struct {
-	ActivityAuthorizationInput
-	Scope   enterprise.EventScope `json:"scope"`
-	EventID string                `json:"event_id"`
-	Issued  int64                 `json:"issued_unix"`
-	Issuer  ActivityIssuer        `json:"issuer"`
-}
-
-type ActivityIssuer struct {
-	Account operator.Account `json:"account"`
-	Session string           `json:"session_ref"`
-	Policy  string           `json:"policy_sha256"`
-	Expires int64            `json:"session_expires_unix"`
-}
-
-type ActivitySubmission struct {
-	Authorization string `json:"authorization_id"`
-	enterprise.EventInput
-}
-
-type activityRecord struct {
-	Operation   string                  `json:"authorization_id"`
-	Binding     string                  `json:"binding"`
-	EventID     string                  `json:"event_id"`
-	InputDigest string                  `json:"input_sha256"`
-	Receipt     enterprise.EventReceipt `json:"receipt"`
-}
-
-func activityOrigin(origin string) bool {
-	switch origin {
-	case "operations", "inspection", "test", "generation", "exercise":
-		return true
-	}
-	return false
-}
-
-func activityOperationID(raw string) bool {
-	id, err := uuid.Parse(raw)
-	return err == nil && id != uuid.Nil && id.String() == raw
-}
-
-func activityEventID(raw string) bool {
-	id, err := uuid.Parse(raw)
-	return err == nil && id.Version() == 7 && id.String() == raw
-}
+type ActivityAuthorizationInput = enterprise.ActivityAuthorizationInput
+type ActivityAuthorization = enterprise.ActivityAuthorization
+type ActivityIssuer = enterprise.ActivityIssuer
+type ActivitySubmission = enterprise.ActivitySubmission
+type activityRecord = enterprise.ActivityRecord
 
 // AuthorizeEnterpriseActivity binds the approved event to the confirmed site
 // and live registration. The signed authorization, including its expiry, is
@@ -89,11 +30,14 @@ func (s *Store) AuthorizeEnterpriseActivity(ctx context.Context, b enterprise.Bi
 	var grant ActivityAuthorization
 	actor, _ := ctx.Value(actorKey{}).(auditActor)
 	if actor.ID == "" || actor.Role != operator.Administrator || actor.Reference == "" || approve == nil ||
-		!activityOperationID(input.Operation) || input.Generation < 1 || input.Node == "" || !activityOrigin(input.Origin) ||
+		!enterprise.ActivityOperationID(input.Operation) || input.Generation < 1 || input.Node == "" || !enterprise.ActivityOrigin(input.Origin) ||
 		input.Expires <= 0 {
 		return grant, ErrActivityAuthorization
 	}
 	err := s.Write(ctx, func(tx *sql.Tx) error {
+		if enabled, err := regionalActivityLayout(ctx, tx); err != nil || enabled {
+			return ErrRegionalActivity
+		}
 		scope, directory, err := activeActivityScope(ctx, tx, b, input.Node, input.Generation)
 		if err != nil {
 			return err
@@ -131,7 +75,7 @@ func (s *Store) AuthorizeEnterpriseActivity(ctx context.Context, b enterprise.Bi
 		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM audit WHERE action='enterprise_activity_authorized'").Scan(&count); err != nil {
 			return err
 		}
-		if count >= maxActivityAuthorizations {
+		if count >= enterprise.MaxActivityAuthorizations {
 			return enterprise.ErrEventLimit
 		}
 		id, err := uuid.NewV7()
@@ -203,41 +147,10 @@ func readActivityAuthorization(ctx context.Context, tx *sql.Tx, operation string
 	if err = rows.Scan(&raw); err != nil {
 		return out.Grant, false, err
 	}
-	if json.Unmarshal([]byte(raw), &out) != nil || out.Grant.Operation != operation || !activityEventID(out.Grant.EventID) || rows.Next() {
+	if json.Unmarshal([]byte(raw), &out) != nil || out.Grant.Operation != operation || !enterprise.ActivityEventID(out.Grant.EventID) || rows.Next() {
 		return ActivityAuthorization{}, false, errors.New("invalid activity authorization history")
 	}
 	return out.Grant, true, rows.Err()
-}
-
-// This deliberately uses a separate non-visitor status-observation contract.
-// There is no session identity, visitor reference, response, sealed evidence,
-// credential, workflow or arbitrary action in an authorized activity record.
-func validActivityInput(e enterprise.EventInput, node string) bool {
-	if e.Version != 2 || !activityOrigin(e.Origin) {
-		return false
-	}
-	o := e.Observation
-	if len(o.Signals) == 0 {
-		o.Signals = nil
-	}
-	if len(o.Disclosures) == 0 {
-		o.Disclosures = nil
-	}
-	return activityEventID(o.EventID.String()) && reflect.DeepEqual(o, model.Observation{
-		EventID: o.EventID, SensorID: node + "-http", Transport: "http", Method: "GET", Target: "status",
-		SessionKey: strings.Repeat("0", 64), PeerRef: strings.Repeat("0", 24),
-	}) && e.Observation.Validate() == nil
-}
-
-func activityInputDigest(e enterprise.EventInput) (string, error) {
-	e.Received = time.Time{}
-	e.Observed = e.Observed.UTC()
-	raw, err := canonical.Marshal(e)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:]), nil
 }
 
 // AdmitEnterpriseActivity uses the current authenticated node generation and
@@ -246,15 +159,18 @@ func activityInputDigest(e enterprise.EventInput) (string, error) {
 func (s *Store) AdmitEnterpriseActivity(ctx context.Context, b enterprise.Binding, node string, generation int, input ActivitySubmission, validate func(ActivityIssuer, time.Time) error) (enterprise.EventReceipt, error) {
 	var receipt enterprise.EventReceipt
 	e := input.EventInput
-	if !activityOperationID(input.Authorization) || !validActivityInput(e, node) || validate == nil {
+	if !enterprise.ActivityOperationID(input.Authorization) || !enterprise.ValidActivityInput(e, node) || validate == nil {
 		return receipt, enterprise.ErrEvent
 	}
-	inputDigest, err := activityInputDigest(e)
+	inputDigest, err := enterprise.ActivityInputDigest(e)
 	if err != nil {
 		return receipt, err
 	}
 	id := e.Observation.EventID.String()
 	err = s.Write(ctx, func(tx *sql.Tx) error {
+		if enabled, err := regionalActivityLayout(ctx, tx); err != nil || enabled {
+			return ErrRegionalActivity
+		}
 		scope, directory, err := activeActivityScope(ctx, tx, b, node, generation)
 		if err != nil {
 			return err
@@ -334,7 +250,7 @@ func (s *Store) quarantineActivity(ctx context.Context, tx *sql.Tx, scope enterp
 	if previous > 0 {
 		return nil
 	}
-	if count >= maxActivityConflicts {
+	if count >= enterprise.MaxActivityConflicts {
 		return enterprise.ErrEventLimit
 	}
 	return s.Audit(ctx, tx, "enterprise_activity_quarantined", map[string]any{"binding": scope.Binding.Key(),
@@ -367,7 +283,7 @@ func readActivityRecord(ctx context.Context, tx *sql.Tx, scope enterprise.EventS
 // Other legacy UUID versions need no audit lookup. A legacy v7 remains
 // admissible unless an actual accepted activity already owns that identity.
 func (s *Store) hasEnterpriseActivityTx(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
-	if !activityEventID(id) {
+	if !enterprise.ActivityEventID(id) {
 		return false, nil
 	}
 	var bound bool
@@ -381,7 +297,7 @@ func (s *Store) hasEnterpriseActivityTx(ctx context.Context, tx *sql.Tx, id stri
 		return false, err
 	}
 	var found bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audit WHERE action='enterprise_activity_accepted'
- AND json_extract(detail,'$.event_id')=?)`, id).Scan(&found)
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audit WHERE json_extract(detail,'$.event_id')=? AND
+ (action='enterprise_activity_accepted' OR (action='regional_activity_reserved' AND json_extract(detail,'$.kind')='accepted')))`, id).Scan(&found)
 	return found, err
 }

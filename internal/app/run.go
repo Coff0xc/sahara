@@ -137,6 +137,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runRegionalHistory(ctx, args[1:], stdout, stderr)
 	case "regional-review":
 		return runRegionalReview(ctx, args[1:], stdout, stderr)
+	case "regional-activity":
+		return runRegionalActivity(ctx, args[1:], stdout, stderr)
 	case "archive-outbox":
 		return runArchiveOutbox(args[1:], stdout, stderr)
 	case "prune-archived-outbox":
@@ -394,6 +396,10 @@ func writeUsage(writer io.Writer) {
 		"  sahara regional-history verify --manifest ABS_JSON --manifest-sha256 HEX --witness ABS_JSON --witness-sha256 HEX (--sqlite-target ABS_DB | --postgres-config ABS_JSON) --isolated-target\n"+
 		"  sahara regional-review init --config ABS_JSON\n"+
 		"  sahara regional-review verify --config ABS_JSON [--expect-head SHA256]\n"+
+		"  sahara regional-activity preview --state-dir DIR\n"+
+		"  sahara regional-activity init --config ABS_JSON\n"+
+		"  sahara regional-activity migrate --state-dir DIR --config ABS_JSON --expect-source-head SHA256\n"+
+		"  sahara regional-activity verify --config ABS_JSON [--expect-head SHA256]\n"+
 		"  sahara verify-report REPORT.json\n"+
 		"  sahara case-key --private FILE --public FILE\n"+
 		"  sahara case-key --site STOPPED_SITE --public FILE\n"+

@@ -100,7 +100,7 @@ func ValidateTenantConfigs(configs []TenantConfig) error {
 		cfg := entry.Config
 		// Physical replica and external regional authorities need their own
 		// multi-tenant binding verification before they can join this host.
-		if cfg.RecoveryReplica != "" || cfg.RegionalReviewConfig != "" {
+		if cfg.RecoveryReplica != "" || cfg.RegionalReviewConfig != "" || cfg.RegionalActivityConfig != "" {
 			return ErrTenantCenter
 		}
 		dir, err := storage.CanonicalDirectory(cfg.StateDir)

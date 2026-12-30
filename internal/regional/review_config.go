@@ -106,16 +106,23 @@ func (c ReviewConfig) connect(ctx context.Context, init, readOnly bool) (*sql.DB
 	if !c.valid() {
 		return nil, ErrReviewAuthority
 	}
+	return connectRegionalAuthority(ctx, c.Backend, c.SQLitePath, c.Postgres, "sahara-regional-review", init, readOnly)
+}
+
+// The independently configured review and activity authorities share the
+// same private SQLite and dedicated loopback PostgreSQL connection contract.
+// Each caller validates its own identity and distinct namespace first.
+func connectRegionalAuthority(ctx context.Context, backend Backend, sqlitePath string, postgres *ReviewPostgres, application string, init, readOnly bool) (*sql.DB, error) {
 	var db *sql.DB
-	if c.Backend == SQLite {
-		if init && privatefile.EnsureStateDatabase(c.SQLitePath) != nil {
+	if backend == SQLite {
+		if init && privatefile.EnsureStateDatabase(sqlitePath) != nil {
 			return nil, ErrReviewAuthority
 		}
-		if _, err := privatefile.StatRegular(c.SQLitePath); err != nil {
+		if _, err := privatefile.StatRegular(sqlitePath); err != nil {
 			return nil, ErrReviewAuthority
 		}
 		for _, suffix := range []string{"-wal", "-shm", "-journal"} {
-			if _, err := privatefile.StatRegular(c.SQLitePath + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if _, err := privatefile.StatRegular(sqlitePath + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return nil, ErrReviewAuthority
 			}
 		}
@@ -125,7 +132,7 @@ func (c ReviewConfig) connect(ctx context.Context, init, readOnly bool) (*sql.DB
 			q.Del("_txlock")
 			q.Add("_pragma", "query_only(ON)")
 		}
-		dsn, err := sqliteutil.DSN(c.SQLitePath, q)
+		dsn, err := sqliteutil.DSN(sqlitePath, q)
 		if err != nil {
 			return nil, ErrReviewAuthority
 		}
@@ -134,14 +141,14 @@ func (c ReviewConfig) connect(ctx context.Context, init, readOnly bool) (*sql.DB
 			return nil, ErrReviewAuthority
 		}
 	} else {
-		p := c.Postgres
+		p := postgres
 		cfg, err := pgx.ParseConfig("host=127.0.0.1 user=sahara_review dbname=postgres sslmode=disable connect_timeout=3")
 		if err != nil {
 			return nil, ErrReviewAuthority
 		}
 		cfg.Host, cfg.Port, cfg.Database, cfg.User, cfg.Password = "127.0.0.1", p.Port, p.Database, p.User, p.Password
 		cfg.Fallbacks, cfg.TLSConfig = nil, nil
-		cfg.RuntimeParams = map[string]string{"search_path": p.Schema, "synchronous_commit": "on", "application_name": "sahara-regional-review"}
+		cfg.RuntimeParams = map[string]string{"search_path": p.Schema, "synchronous_commit": "on", "application_name": application}
 		db = stdlib.OpenDB(*cfg)
 		var database, user, schema string
 		if err := db.QueryRowContext(ctx, `SELECT current_database(),current_user,current_schema()`).Scan(&database, &user, &schema); err != nil || database != p.Database || user != p.User || schema != p.Schema {

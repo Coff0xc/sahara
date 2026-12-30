@@ -35,7 +35,7 @@ func (s *Server) authorizeEnterpriseActivity(w http.ResponseWriter, r *http.Requ
 		api.Error(w, 403, "named_administrator_required")
 		return
 	}
-	grant, err := s.Store.AuthorizeEnterpriseActivity(r.Context(), binding, input, func(now time.Time) (store.ActivityIssuer, error) {
+	approve := func(now time.Time) (store.ActivityIssuer, error) {
 		current, err := s.operatorSessions.Verify(r.Context(), s.operatorRegistry(), token, now)
 		if err != nil || current.Account != manager.Account || current.Reference != manager.Reference {
 			return store.ActivityIssuer{}, store.ErrActivityAuthorization
@@ -45,7 +45,13 @@ func (s *Server) authorizeEnterpriseActivity(w http.ResponseWriter, r *http.Requ
 			return store.ActivityIssuer{}, err
 		}
 		return store.ActivityIssuer{Account: current.Account, Session: current.Reference, Policy: digest, Expires: current.End.Unix()}, nil
-	})
+	}
+	var grant store.ActivityAuthorization
+	if s.regionalActivity != nil {
+		grant, err = s.authorizeRegionalActivity(r.Context(), binding, input, approve)
+	} else {
+		grant, err = s.Store.AuthorizeEnterpriseActivity(r.Context(), binding, input, approve)
+	}
 	if err != nil {
 		s.enterpriseActivityError(w, err)
 		return
@@ -77,9 +83,15 @@ func (s *Server) ingestEnterpriseActivity(w http.ResponseWriter, r *http.Request
 		api.Error(w, 403, "node_identity_mismatch")
 		return
 	}
-	receipt, err := s.Store.AdmitEnterpriseActivity(r.Context(), binding, identity.ID, identity.Version, input, func(issuer store.ActivityIssuer, now time.Time) error {
+	validate := func(issuer store.ActivityIssuer, now time.Time) error {
 		return s.validateActivityIssuer(r.Context(), binding, issuer, now)
-	})
+	}
+	var receipt enterprise.EventReceipt
+	if s.regionalActivity != nil {
+		receipt, err = s.admitRegionalActivity(r.Context(), binding, identity.ID, identity.Version, input, validate)
+	} else {
+		receipt, err = s.Store.AdmitEnterpriseActivity(r.Context(), binding, identity.ID, identity.Version, input, validate)
+	}
 	if err != nil {
 		s.enterpriseActivityError(w, err)
 		return

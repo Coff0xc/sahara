@@ -291,6 +291,16 @@ func (r *doctorReport) inspectDatabase(ctx context.Context, hub, node config.Con
 		return
 	}
 	r.add("database.audit", "pass", "Nonempty control audit chain verified.")
+	if r.ControlSchema == store.SchemaVersion {
+		fence, err := center.RegionalActivityFence(ctx)
+		if err != nil {
+			r.add("database.regional_activity_fence", "fail", "Regional activity local confirmation or pending intent did not verify.")
+			return
+		}
+		if fence != nil {
+			r.add("database.regional_activity_fence", "pass", "Regional activity local confirmation and pending intent verified.")
+		}
+	}
 	registry, err := nodes.New(center, hub.MaxNodes)
 	if err != nil {
 		r.add("node.registration", "fail", "Cannot open the control keyring.")

@@ -27,18 +27,19 @@ var (
 )
 
 type Config struct {
-	EnterpriseSite        string
-	EnterprisePolicyFile  string
-	EnterpriseOverviewDir string
-	RegionalReviewConfig  string
-	EnterpriseZones       string
-	StateDir              string
-	RecoveryReplica       string
-	ApproverToken         string
-	WebhookAllowedCIDRs   string
-	AdminToken            string
-	SensorToken           string
-	PrivacyKey            string
+	EnterpriseSite         string
+	EnterprisePolicyFile   string
+	EnterpriseOverviewDir  string
+	RegionalReviewConfig   string
+	RegionalActivityConfig string
+	EnterpriseZones        string
+	StateDir               string
+	RecoveryReplica        string
+	ApproverToken          string
+	WebhookAllowedCIDRs    string
+	AdminToken             string
+	SensorToken            string
+	PrivacyKey             string
 	// CorrelationKey links one planted credential across nodes and protocols.
 	// It must be identical on every node; PrivacyKey is per-node and must not
 	// silently stand in for it on multi-node deployments.
@@ -233,6 +234,7 @@ func applyEnvironment(value *Config, environment map[string]string) error {
 		"TRAP_ENTERPRISE_ZONES":          &value.EnterpriseZones,
 		"TRAP_ENTERPRISE_OVERVIEW_DIR":   &value.EnterpriseOverviewDir,
 		"TRAP_REGIONAL_REVIEW_CONFIG":    &value.RegionalReviewConfig,
+		"TRAP_REGIONAL_ACTIVITY_CONFIG":  &value.RegionalActivityConfig,
 		"TRAP_RECOVERY_REPLICA":          &value.RecoveryReplica,
 		"TRAP_OPERATOR_OIDC_FILE":        &value.OperatorOIDCFile,
 		"TRAP_NOTIFICATION_MAIL_FILE":    &value.NotificationMailFile,
@@ -373,6 +375,9 @@ func loadEnvFile(directory string, environment map[string]string) error {
 func (value Config) Validate() error {
 	if value.RegionalReviewConfig != "" && (!filepath.IsAbs(value.RegionalReviewConfig) || value.EnterprisePolicyFile == "" || value.EnterpriseSite == "") {
 		return errors.New("TRAP_REGIONAL_REVIEW_CONFIG requires a private absolute configuration and enterprise site policy")
+	}
+	if value.RegionalActivityConfig != "" && (!filepath.IsAbs(value.RegionalActivityConfig) || value.EnterprisePolicyFile == "" || value.EnterpriseSite == "") {
+		return errors.New("TRAP_REGIONAL_ACTIVITY_CONFIG requires a private absolute configuration and enterprise site policy")
 	}
 	if value.EnterpriseOverviewDir != "" && (!filepath.IsAbs(value.EnterpriseOverviewDir) || value.EnterprisePolicyFile == "") {
 		return errors.New("TRAP_ENTERPRISE_OVERVIEW_DIR requires a private absolute directory and enterprise policy")
@@ -621,6 +626,9 @@ func (value Config) ValidateSensorTLS() error {
 }
 
 func (value Config) RequireSecrets(role string) error {
+	if value.RegionalActivityConfig != "" && role != "control" {
+		return errors.New("regional internal activity authority requires control role")
+	}
 	if (value.LocalDNSPort != 0 || value.LocalPostgresPort != 0) && (role != "sensor" || value.NodeID == "" || value.SensorID != value.NodeID+"-http") {
 		return errors.New("local protocol models require a registered HTTP sensor")
 	}

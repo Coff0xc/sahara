@@ -56,24 +56,38 @@ func (s *Store) EnterpriseEvent(ctx context.Context, b enterprise.Binding, id st
 		if err != nil {
 			return err
 		}
-		if !ssh && activityEventID(key) {
-			if err := s.verifyActivityAudit(ctx, tx); err != nil {
-				return err
-			}
-			activity, found, err := readActivityRecord(ctx, tx, scope, key)
+		if !ssh && enterprise.ActivityEventID(key) {
+			enabled, err := regionalActivityLayout(ctx, tx)
 			if err != nil {
 				return err
 			}
-			if found {
-				var legacy bool
-				if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM events WHERE id=?) OR EXISTS(SELECT 1 FROM ssh_lifecycle WHERE id=?)", key, key).Scan(&legacy); err != nil {
+			if enabled {
+				owned, err := s.hasEnterpriseActivityTx(ctx, tx, key)
+				if err != nil {
 					return err
 				}
-				if legacy {
-					return enterprise.ErrEvent
+				if owned {
+					return ErrRegionalActivity
 				}
-				ev = activity.Receipt.Event
-				return nil
+			} else {
+				if err := s.verifyActivityAudit(ctx, tx); err != nil {
+					return err
+				}
+				activity, found, err := readActivityRecord(ctx, tx, scope, key)
+				if err != nil {
+					return err
+				}
+				if found {
+					var legacy bool
+					if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM events WHERE id=?) OR EXISTS(SELECT 1 FROM ssh_lifecycle WHERE id=?)", key, key).Scan(&legacy); err != nil {
+						return err
+					}
+					if legacy {
+						return enterprise.ErrEvent
+					}
+					ev = activity.Receipt.Event
+					return nil
+				}
 			}
 		}
 		rows, err := tx.QueryContext(ctx, eventSearchExact, kind, key)
