@@ -55,10 +55,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("role", choices=POLICIES)
     parser.add_argument("--policy", type=Path, help="Split-topology JSON destination allowlist")
+    parser.add_argument("--management-cidr", type=ipaddress.IPv4Network, help="Allowed management clients for host SSH and HTTPS")
     parser.add_argument("--render", action="store_true", help="Print the policy without applying it")
     args = parser.parse_args()
     if args.policy and args.role != "split":
         parser.error("--policy is for the split topology")
+    if args.role == "host":
+        if not args.management_cidr or not args.management_cidr.prefixlen or args.management_cidr.is_multicast:
+            parser.error("host requires an explicit management IPv4 network, not a wildcard")
+    elif args.management_cidr:
+        parser.error("--management-cidr is for the host policy")
     table, filename = POLICIES[args.role]
     try:
         rules = (ROOT / filename).read_text() if filename else split_policy(
@@ -66,6 +72,11 @@ def main():
         )
     except (ValueError, OSError):
         parser.error("cannot read a valid network policy")
+    if args.role == "host":
+        if rules.count("# management-ingress") != 1:
+            parser.error("host firewall template missing management rule")
+        rules = rules.replace("# management-ingress",
+                              f"ip saddr {args.management_cidr} tcp dport {{22, 443}} ct state new accept")
     if args.render:
         print(rules, end="")
         return

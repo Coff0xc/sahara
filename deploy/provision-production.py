@@ -7,6 +7,7 @@ contains only status. Existing secrets are preserved. Requires python3-bcrypt.
 import argparse
 import base64
 import datetime
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -51,7 +52,20 @@ def main():
     parser.add_argument("--release", type=Path, required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--host", required=True)
+    parser.add_argument("--management-cidr", type=ipaddress.IPv4Network, required=True,
+                        help="management client IPv4 network for host SSH and admin HTTPS")
+    parser.add_argument("--public-bind", type=ipaddress.IPv4Address, required=True, help="local business interface IPv4 for decoy listeners")
+    parser.add_argument("--admin-bind", type=ipaddress.IPv4Address, default="127.0.0.1", help="management HTTPS interface, default loopback")
     args = parser.parse_args()
+    if not args.management_cidr.prefixlen or args.management_cidr.is_multicast:
+        parser.error("specify the management clients' IPv4 network, not a wildcard")
+    connection = os.environ.get("SSH_CONNECTION", "").split()
+    if connection and ipaddress.ip_address(connection[0]) not in args.management_cidr:
+        parser.error("current SSH client is outside the requested management network")
+    if any(addr.is_multicast or addr.is_unspecified for addr in [args.public_bind, args.admin_bind]) or args.public_bind.is_loopback or args.admin_bind == args.public_bind:
+        parser.error("use a dedicated business IPv4 address and a separate management or loopback IPv4 address")
+    for key in ("TRAP_PUBLIC_BIND", "TRAP_ADMIN_BIND", "TRAP_ADMIN_PORT", "TRAP_SSH_PORT", "TRAP_HTTP_PORT"):
+        os.environ.pop(key, None)  # Compose would otherwise override the reviewed site addresses.
     if not hasattr(os, "geteuid") or os.geteuid() != 0:
         parser.error("provisioning requires root on the deployment host")
     root = Path("/opt/sahara")
@@ -68,7 +82,8 @@ def main():
             shutil.copy2(source, deploy / source.name)
     # Both networks are denied new outbound connections before any sensor starts.
     run("install", "-m", "644", str(deploy / "sahara-egress.service"), "/etc/systemd/system/sahara-egress.service")
-    firewall_unit = "[Unit]\nDescription=Sahara host ingress\nBefore=docker.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/bin/python3 /opt/sahara/deploy/apply-network-policy.py host\nExecReload=/usr/bin/python3 /opt/sahara/deploy/apply-network-policy.py host\n[Install]\nWantedBy=multi-user.target\n"
+    host_policy = f"/usr/bin/python3 /opt/sahara/deploy/apply-network-policy.py host --management-cidr {args.management_cidr}"
+    firewall_unit = f"[Unit]\nDescription=Sahara host ingress\nBefore=docker.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart={host_policy}\nExecReload={host_policy}\n[Install]\nWantedBy=multi-user.target\n"
     # Install both required units before publishing Docker's dependency drop-in.
     atomic_write(Path("/etc/systemd/system/sahara-host-firewall.service"), firewall_unit, 0o644)
     Path("/etc/systemd/system/docker.service.d").mkdir(parents=True, exist_ok=True)
@@ -110,7 +125,7 @@ def main():
     if not node_env.exists():
         save(node_env, "# Replaced with registered credentials before sensors start.\n")
     release_env = root / "release.env"
-    atomic_write(release_env, f"SAHARA_IMAGE={args.image}\nTRAP_HUB_ENV_FILE={hub}\nTRAP_NODE_ENV_FILE={node_env}\nTRAP_AI_ENV_FILE={ai_env}\nTRAP_SCENARIO_DIR={scene}\nTRAP_NODE_ID=public-01\nTRAP_SSH_PORT=2222\nTRAP_HTTP_PORT=80\n")
+    atomic_write(release_env, f"SAHARA_IMAGE={args.image}\nTRAP_HUB_ENV_FILE={hub}\nTRAP_NODE_ENV_FILE={node_env}\nTRAP_AI_ENV_FILE={ai_env}\nTRAP_SCENARIO_DIR={scene}\nTRAP_NODE_ID=public-01\nTRAP_PUBLIC_BIND={args.public_bind}\nTRAP_SSH_PORT=2222\nTRAP_HTTP_PORT=80\n")
     compose = ["sh", str(deploy / "standalone-compose.sh"), "--env-file", str(release_env)]
     run(*compose, "config", "--quiet")
     run(*compose, "up", "-d", "--wait", "control", "aidecoy")
@@ -150,7 +165,7 @@ def main():
             published.append({"placement_id": artifact["placement_id"], "decoy_id": result["id"], "locator": result["locator"]})
         atomic_write(publications, json.dumps({"publications": published}, indent=2) + "\n")
     admin_env = root / "admin.env"
-    atomic_write(admin_env, f"TRAP_ADMIN_HOST={args.host}\nTRAP_ACCESS_IMAGE={args.image}\nTRAP_ACCESS_ENV_FILE={access_env}\n")
+    atomic_write(admin_env, f"TRAP_ADMIN_HOST={args.host}\nTRAP_ADMIN_BIND={args.admin_bind}\nTRAP_PUBLIC_BIND={args.public_bind}\nTRAP_ACCESS_IMAGE={args.image}\nTRAP_ACCESS_ENV_FILE={access_env}\n")
     admin = ["docker", "compose", "--env-file", str(admin_env), "-f", str(deploy / "compose.admin.yaml")]
     run(*admin, "config", "--quiet")
     run(*admin, "up", "-d", "--wait")

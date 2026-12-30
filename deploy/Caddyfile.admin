@@ -30,7 +30,7 @@
 }
 
 https://{$TRAP_ADMIN_HOST} {
-	bind {$TRAP_ADMIN_BIND:0.0.0.0}
+	bind {$TRAP_ADMIN_BIND:127.0.0.1}
 	header {
 		-Server
 		Cache-Control no-store
@@ -64,7 +64,7 @@ http://127.0.0.1:9081 {
 }
 
 https://{$TRAP_ADMIN_HOST}:8443 {
-	bind 0.0.0.0
+	bind {$TRAP_PUBLIC_BIND:0.0.0.0}
 	header -Server
 	request_body {
 		max_size 128KiB

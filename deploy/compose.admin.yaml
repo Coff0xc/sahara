@@ -47,7 +47,8 @@ services:
     cap_add: [NET_BIND_SERVICE]
     environment:
       TRAP_ADMIN_HOST: ${TRAP_ADMIN_HOST:?Set the public management IP or DNS name}
-      TRAP_ADMIN_BIND: ${TRAP_ADMIN_BIND:-0.0.0.0}
+      TRAP_ADMIN_BIND: ${TRAP_ADMIN_BIND:-127.0.0.1}
+      TRAP_PUBLIC_BIND: ${TRAP_PUBLIC_BIND:-0.0.0.0}
       TRAP_PUBLIC_AI_UPSTREAM_PORT: ${TRAP_PUBLIC_AI_UPSTREAM_PORT:-9083}
       TRAP_ADMIN_ACME_CA: ${TRAP_ADMIN_ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
     volumes:

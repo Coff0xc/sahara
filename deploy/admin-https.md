@@ -12,6 +12,8 @@
 
 ```dotenv
 TRAP_ADMIN_HOST=你的公网IPv4地址或DNS名称
+TRAP_ADMIN_BIND=127.0.0.1
+TRAP_PUBLIC_BIND=业务IPv4地址
 TRAP_ACCESS_IMAGE=sahara:3.0.1
 TRAP_ACCESS_ENV_FILE=../access.env
 ```
@@ -40,7 +42,7 @@ docker compose --env-file /opt/sahara/admin.env -f /opt/sahara/deploy/compose.ad
 docker compose --env-file /opt/sahara/admin.env -f /opt/sahara/deploy/compose.admin.yaml up -d --wait
 ```
 
-在现有防火墙中放行 TCP 443。Caddy 显式使用 Let's Encrypt `shortlived` profile，并通过 443 的 TLS-ALPN-01 自动签发、续期 IP 或 DNS 证书。HTTP-01 和自动 HTTP 跳转关闭，避免占用蜜罐 80。证书签发前 TLS 连接可能失败；不要通过关闭浏览器证书验证绕过它。无需放行 9000、9080、9081、9082 或 Caddy 配置 API，后者已禁用。
+管理 443 默认仅监听回环。需要独立管理网时，将 `TRAP_ADMIN_BIND` 设为管理接口地址，避免与业务地址共用。Caddy 模板使用 443 上的 TLS-ALPN-01 验证签发并续期证书。回环或私网部署必须预先安排可达的证书验证路径或使用站点证书，否则管理入口及共用证书的 8443 可能无法建立 TLS。不要关闭证书验证或公开 9000、9080、9081、9082。
 
 使用系统信任库检查实际证书，随后用浏览器登录：
 

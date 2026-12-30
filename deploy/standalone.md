@@ -8,13 +8,29 @@
 
 | 服务入口 | 默认端口 | 边界 |
 | --- | --- | --- |
-| 宿主管理 SSH | 22 | 保留运维入口，不改成蜜罐 |
+| 宿主管理 SSH | 22 | 仅管理网，业务地址不应接受宿主登录 |
 | HTTP 蜜罐 | 80 | 对外提供合成内容 |
 | SSH 蜜罐 | 2222 | 虚拟终端及配置诱饵 |
 | 低交互诱饵 | 6379／2121／3306／2525 | Redis／FTP／MySQL／SMTP，当前 standalone 模板随 sensor 启动并发布 |
-| HTTPS 管理入口 | 443 | 独立账号门禁，加中心管理员令牌认证 |
+| HTTPS 管理入口 | 443 | 默认回环，独立账号门禁和中心管理员令牌 |
 | HTTPS AI API | 8443 | 合成模型列表和 chat completions，固定响应 |
 | 中心／AI 内部上游 | 9000／9083 | 仅宿主 `127.0.0.1`，不直接公开 |
+
+## 上线前核对来源
+
+业务地址必须是宿主已配置的专用 IPv4。将下文的 `BUSINESS_IPV4` 换成该地址。原生进程分别指定 `serve control --host 127.0.0.1 --port 9000`、`serve sensor --host BUSINESS_IPV4 --port 80` 和 `serve terminal --host BUSINESS_IPV4 --port 2222`，沿用各自的角色配置和状态目录。非特权 HTTP 可改用 8080。不要全局设置 `SAHARA_BIND`。`serve --site` 固定使用回环，公开部署应切换至分角色配置。普通 socat 转接会让探针看到转接端，不能靠客户端传入的 XFF 恢复历史来源。
+
+已有 Compose 部署在 `release.env` 和 `admin.env` 中分别设置相同的 `TRAP_PUBLIC_BIND`，清除 shell 中同名覆盖，按变更流程重建对应服务。不要重跑首次部署脚本。管理 HTTPS 默认回环，单独管理地址用 `--admin-bind MANAGEMENT_IPV4`。先确认独立运维通道和证书方案，默认 ACME 要求验证方能到达 443，内网或回环部署需另行安排 TLS 验证，否则共用证书的 8443 也会受影响。
+
+在对外开放前检查本地监听快照。下例仅解析标准输入，不连接网络、不修改规则。Docker 仅通过端口映射发布时可能没有监听进程，此时应另核对端口映射。宿主 22 由 sshd 或其 socket 管理，Compose 不会隔离它。先确认备用管理通道，再限制管理监听地址并复核 IPv4、IPv6。
+
+新部署必须用 `--management-cidr` 指定主机实际看到的管理客户端 IPv4 网段，单个固定出口可用 /32。宿主规则仅允许该网段新建到 22、443 的外部连接，拒绝外部 IPv6 管理连接。通过 sudo 时未必保留 SSH_CONNECTION，务必从独立控制台核对出口地址。升级旧部署时先用 `python3 deploy/apply-network-policy.py host --management-cidr MANAGEMENT_CIDR --render` 离线检查，再同步更新 sahara-host-firewall.service 的 ExecStart 和 ExecReload 参数。不要直接加载缺少管理规则的 nft 模板。使用内部证书或 DNS 验证，公网验证方无法经管理端口完成证书验证。
+
+```sh
+sudo ss -H -lntp | python3 deploy/check-listeners.py --business-ip BUSINESS_IPV4 --http-port 80 --ssh-port 2222
+```
+
+验收时用两个不同出口的授权客户端分别访问 HTTP、SSH，逐探针对照新会话的匿名来源标识。若仍相同，检查中间代理或源地址转换，保留限速并暂停按地址处置。探针看到回环或共享出口时，未归属的 SSH 登录不能按相同地址补归到某个会话。
 
 ## 首次部署
 
@@ -25,7 +41,7 @@ sudo bash /opt/sahara/releases/RELEASE_ID/deploy/bootstrap-host.sh
 sudo python3 /opt/sahara/releases/RELEASE_ID/deploy/provision-production.py \
   --release /opt/sahara/releases/RELEASE_ID \
   --image REGISTRY/IMAGE@sha256:VERIFIED_DIGEST \
-  --host TLS_HOST
+  --host TLS_HOST --public-bind BUSINESS_IPV4 --management-cidr MANAGEMENT_CIDR
 ```
 
 provision 会安装宿主与出口规则、配置 Docker 启动依赖、生成受限环境文件和独立证据密钥、编译初始场景、注册节点、发布 Web 诱饵并启动服务。它保留已有 secrets，但会写部署配置及宿主规则；已有业务安装应按发布说明逐项迁移，不能把首次部署脚本当作无条件升级器。
@@ -43,6 +59,7 @@ TRAP_NODE_ENV_FILE=/opt/sahara/secrets/node.env
 TRAP_AI_ENV_FILE=/opt/sahara/secrets/aidecoy.env
 TRAP_SCENARIO_DIR=/opt/sahara/secrets/scenario-v1
 TRAP_NODE_ID=public-01
+TRAP_PUBLIC_BIND=BUSINESS_IPV4
 TRAP_HTTP_PORT=80
 TRAP_SSH_PORT=2222
 ```

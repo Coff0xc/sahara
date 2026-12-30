@@ -61,11 +61,11 @@ services:
       - sensor-data:/data
       - ${TRAP_SCENARIO_DIR:?Set the compiled scenario directory}:/scenario:ro
     ports:
-      - "${TRAP_HTTP_PORT:-80}:8080"
-      - "6379:6379"
-      - "2121:2121"
-      - "3306:3306"
-      - "2525:2525"
+      - "${TRAP_PUBLIC_BIND:-0.0.0.0}:${TRAP_HTTP_PORT:-80}:8080"
+      - "${TRAP_PUBLIC_BIND:-0.0.0.0}:6379:6379"
+      - "${TRAP_PUBLIC_BIND:-0.0.0.0}:2121:2121"
+      - "${TRAP_PUBLIC_BIND:-0.0.0.0}:3306:3306"
+      - "${TRAP_PUBLIC_BIND:-0.0.0.0}:2525:2525"
     mem_limit: 256m
     cpus: 1.0
     depends_on:
@@ -92,7 +92,7 @@ services:
     volumes:
       - terminal-data:/data
       - ${TRAP_SCENARIO_DIR:?Set the compiled scenario directory}:/scenario:ro
-    ports: ["${TRAP_SSH_PORT:-2222}:2222"]
+    ports: ["${TRAP_PUBLIC_BIND:-0.0.0.0}:${TRAP_SSH_PORT:-2222}:2222"]
     mem_limit: 384m
     cpus: 1.0
     depends_on:
