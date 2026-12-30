@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -410,4 +411,30 @@ func TestManualReviewRequestPairedAuditRetainsCompletedConfirmation(t *testing.T
 	if valid, err := restored.VerifyAudit(t.Context()); err != nil || !valid {
 		t.Fatal("restored confirmation chain", err)
 	}
+}
+
+func TestManualReviewRequestSuccessfulLocalProviderBoundOnce(t *testing.T) {
+	var calls atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"[1,0]"},"finish_reason":"stop"}],"usage":{"prompt_tokens":50,"completion_tokens":5,"total_tokens":55}}`)
+	}))
+	defer provider.Close()
+	f, idp, manager, path := manualRequestFixture(t, provider)
+	requestID := uuid.NewString()
+	result := parseManualRequestResponse(t, nodeLabelFixtureRequest(t, f, idp, manager, "POST", path, map[string]any{"confirm": true, "request_id": requestID}), requestID, "completed")
+	receipt := result.Receipt
+	if receipt == nil || receipt.Source != "model" || receipt.ModelOutcome != "success" || !receipt.ModelReserved || receipt.RequestID != requestID || receipt.ModelCallID == "" || len(receipt.ProviderInputSHA256) != 64 || len(receipt.ProviderOutputSHA256) != 64 || receipt.ProviderPrice != "" {
+		t.Fatal("ordinary actual local protocol success did not establish the signed request contribution")
+	}
+	var actualOutcomeHash string
+	if err := f.server.Store.DB.QueryRow(`SELECT hash FROM audit WHERE action='model_call' AND json_extract(detail,'$.result')='success' AND json_extract(detail,'$.manual_review_request_id')=? AND json_extract(detail,'$.call_id')=? AND json_extract(detail,'$.usage.prompt_tokens')=50 AND json_extract(detail,'$.usage.completion_tokens')=5 AND json_extract(detail,'$.usage.total_tokens')=55`, requestID, receipt.ModelCallID).Scan(&actualOutcomeHash); err != nil || actualOutcomeHash != receipt.OutcomeAuditSHA256 {
+		t.Fatal("independent provider-success usage and audit digest not bound", err)
+	}
+	status := parseManualRequestResponse(t, nodeLabelFixtureRequest(t, f, idp, manager, "POST", path, map[string]any{"status": true, "request_id": requestID}), requestID, "completed")
+	if status.Request != result.Request || status.Receipt != nil || calls.Load() != 1 {
+		t.Fatal("successful request status caused another contribution or budget charge")
+	}
+	manualRequestCounts(t, f, requestID, 1, 1, 1)
+	t.Log("actual local protocol fixture success: one direct confirmation, one reservation, one signed successful outcome with 50+5=55 tokens, same historical request status; external model effect not measured")
 }
