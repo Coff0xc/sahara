@@ -17,6 +17,7 @@ type reviewRunModelMaterial struct {
 	Trigger  string `json:"trigger"`
 	Result   struct {
 		Source   string `json:"source"`
+		Reason   string `json:"reason"`
 		Reserved bool   `json:"reserved"`
 		CallID   string `json:"model_call_id"`
 		Session  string `json:"session"`
@@ -119,11 +120,27 @@ func (s *Store) recordReviewRunEvidence(ctx context.Context, tx *sql.Tx, batch R
 	if err := json.Unmarshal(run.Raw, &material); err != nil {
 		return err
 	}
-	if material.Result.Source != "model" {
-		return nil
-	}
-	if !material.Result.Reserved || material.Sequence != run.Sequence || material.Version != batch.Version ||
+	if material.Sequence != run.Sequence || material.Version != batch.Version ||
 		material.Event != run.Event || material.Created != run.Created || material.Trigger != run.Trigger || material.Result.Session != run.Session {
+		return ErrReviewVersion
+	}
+	if material.Result.Source == "deterministic" {
+		if !modelAlias.MatchString(material.Result.Reason) ||
+			material.Result.CallID != "" && !validModelCallID(material.Result.CallID) || material.Result.Reserved && material.Result.CallID == "" {
+			return ErrReviewVersion
+		}
+		// Local results have no provider contribution to verify. Bind the
+		// exact materialized result and actual reservation state in the same
+		// transaction that advances its cursor. Audit history survives local
+		// report retention; deterministic fallback does not imply free usage.
+		detail := map[string]any{"slot": batch.Slot, "version": batch.Version, "sequence": run.Sequence,
+			"record_sha256": reviewRunDigest(run.Raw), "source": material.Result.Source, "reserved": material.Result.Reserved, "reason": material.Result.Reason}
+		if material.Result.CallID != "" {
+			detail["model_call_id"] = material.Result.CallID
+		}
+		return s.Audit(ctx, tx, "review_local_run_committed", detail)
+	}
+	if material.Result.Source != "model" || !material.Result.Reserved {
 		return ErrReviewVersion
 	}
 	if !*auditVerified {

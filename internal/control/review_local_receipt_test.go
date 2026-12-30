@@ -1,0 +1,109 @@
+package control
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+
+	"github.com/Coff0xc/sahara/internal/config"
+)
+
+type localReviewReceipt struct {
+	Slot     int    `json:"slot"`
+	Version  int    `json:"version"`
+	Sequence int64  `json:"sequence"`
+	Record   string `json:"record_sha256"`
+	Source   string `json:"source"`
+	Reason   string `json:"reason"`
+	Reserved bool   `json:"reserved"`
+	CallID   string `json:"model_call_id"`
+}
+
+func readLocalReviewReceipt(t *testing.T, f *controlFixture) localReviewReceipt {
+	t.Helper()
+	var raw string
+	if err := f.server.Store.DB.QueryRow(`SELECT detail FROM audit WHERE action='review_local_run_committed' ORDER BY id DESC LIMIT 1`).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var receipt localReviewReceipt
+	if err := json.Unmarshal([]byte(raw), &receipt); err != nil || receipt.Slot != 1 || receipt.Version != 1 || receipt.Sequence < 1 || receipt.Source != "deterministic" {
+		t.Fatal("invalid signed local result", receipt, err)
+	}
+	var material []byte
+	if err := f.server.Store.DB.QueryRow(`SELECT record FROM review_runs WHERE slot=? AND seq=? AND version=?`, receipt.Slot, receipt.Sequence, receipt.Version).Scan(&material); err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(material)
+	if hex.EncodeToString(digest[:]) != receipt.Record {
+		t.Fatal("signed material digest differs from independently retained result")
+	}
+	return receipt
+}
+
+func TestReviewLocalReceiptRollsBackAndRetriesOnce(t *testing.T) {
+	f := newControlFixture(t)
+	setReviewLaneRule(t, f, 1, false)
+	initial := automationStatus(t, f)
+	event := normalReviewEvidence(t, f, 0)
+	if _, err := f.server.Store.DB.Exec(`CREATE TRIGGER stop_local_receipt BEFORE INSERT ON audit WHEN NEW.action='review_local_run_committed' BEGIN SELECT RAISE(ABORT,'local receipt unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.server.reviewBatch(t.Context()); err == nil {
+		t.Fatal("local review committed despite unsigned material")
+	}
+	if failed := automationStatus(t, f); failed.Rule.Cursor != initial.Rule.Cursor || len(failed.Runs) != 0 {
+		t.Fatal("failed signature advanced local task cursor")
+	}
+	if _, err := f.server.Store.DB.Exec(`DROP TRIGGER stop_local_receipt`); err != nil {
+		t.Fatal(err)
+	}
+	automationTick(t, f)
+	receipt := readLocalReviewReceipt(t, f)
+	var retainedEvent string
+	if err := f.server.Store.DB.QueryRow(`SELECT event FROM review_runs WHERE slot=1 AND seq=?`, receipt.Sequence).Scan(&retainedEvent); err != nil || retainedEvent != event {
+		t.Fatal("signed sequence did not bind actual retained event", err)
+	}
+	if receipt.Reserved || receipt.CallID != "" || receipt.Reason != "disabled" {
+		t.Fatal("ordinary local result invented provider usage", receipt)
+	}
+	organizationRestart(t, f, f.config)
+	automationTick(t, f)
+	var n int
+	if err := f.server.Store.DB.QueryRow(`SELECT COUNT(*) FROM audit WHERE action='review_local_run_committed'`).Scan(&n); err != nil || n != 1 {
+		t.Fatal("restart duplicated signed local completion", err, n)
+	}
+	if ok, err := f.server.Store.VerifyAudit(t.Context()); err != nil || !ok {
+		t.Fatal("local material audit invalid", err)
+	}
+}
+
+func TestReviewLocalFallbackReceiptRetainsActualReservation(t *testing.T) {
+	var attempts atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer provider.Close()
+	f := newControlFixtureWithConfig(t, func(c *config.Config) { c.ReviewURL, c.ReviewModel = provider.URL+"/rank", "local-review" })
+	setReviewLaneRule(t, f, 1, true)
+	normalReviewEvidence(t, f, 0)
+	automationTick(t, f)
+	receipt := readLocalReviewReceipt(t, f)
+	if attempts.Load() != 1 || !receipt.Reserved || receipt.CallID == "" || receipt.Reason == "disabled" {
+		t.Fatal("fallback lost actual provider reservation", receipt)
+	}
+	var n int
+	if err := f.server.Store.DB.QueryRow(`SELECT COUNT(*) FROM audit WHERE action='model_call' AND json_extract(detail,'$.call_id')=? AND json_extract(detail,'$.result')='failure'`, receipt.CallID).Scan(&n); err != nil || n != 1 {
+		t.Fatal("local fallback falsified provider outcome", err, n)
+	}
+	if err := f.server.Store.DB.QueryRow(`SELECT COUNT(*) FROM audit WHERE action='review_run_committed'`).Scan(&n); err != nil || n != 0 {
+		t.Fatal("local fallback falsely signed as successful model result", err, n)
+	}
+	if ok, err := f.server.Store.VerifyAudit(t.Context()); err != nil || !ok {
+		t.Fatal("reservation and fallback audit invalid", err)
+	}
+}
