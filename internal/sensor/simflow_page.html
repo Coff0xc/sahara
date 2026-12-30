@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>履约工作台 · 隔离模拟</title>
+  <style>/*CSS*/</style>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+        <path d="M2 9 16 2l14 7-14 7zM2 13l12 6v11L2 24zM30 13l-12 6v11l12-6z"/>
+      </svg>
+      <strong>仓储履约</strong>
+      <span>虚构业务 · 隔离模拟</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="bar heading">
+      <h1>履约工作台</h1>
+      <button id="refresh">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M20 11a8 8 0 1 0-1 5M20 4v7h-7"/>
+        </svg>
+        刷新数据
+      </button>
+    </div>
+    <p>仅当前会话可见，有效期 15 分钟。草稿预留库存或维护名额，确认后扣减，取消后释放。</p>
+    <noscript>请启用 JavaScript 后刷新页面以使用模拟业务。</noscript>
+    <div class="notice">
+      <span id="status" role="status" tabindex="-1">正在读取库存和订单…</span>
+      <button id="retry" hidden>重试原请求</button>
+    </div>
+    <div class="workspace">
+      <section aria-labelledby="inventory-label">
+        <h2 id="inventory-label">库存与维护名额</h2>
+        <table>
+          <thead><tr><th>资源</th><th>可用</th><th>预留</th><th>操作</th></tr></thead>
+          <tbody id="inventory"></tbody>
+        </table>
+      </section>
+      <section aria-label="本次会话记录" id="ledger">
+        <div class="switch">
+          <button id="orders" aria-pressed="true">我的订单</button>
+          <button id="history" aria-pressed="false">操作历史</button>
+        </div>
+        <div id="records"></div>
+      </section>
+    </div>
+  </main>
+  <dialog aria-labelledby="title" aria-describedby="hint">
+    <form method="dialog">
+      <h2 id="title"></h2>
+      <p id="subject"></p>
+      <div id="editor">
+        <label for="quantity">预留数量</label>
+        <input type="number" id="quantity" required min="1" step="1" inputmode="numeric" aria-describedby="hint">
+      </div>
+      <p id="hint"></p>
+      <div class="actions">
+        <button type="button" id="back">返回</button>
+        <button class="primary" id="submit"></button>
+      </div>
+    </form>
+  </dialog>
+  <script>/*JS*/</script>
+</body>
+</html>

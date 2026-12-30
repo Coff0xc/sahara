@@ -26,6 +26,7 @@ type swarmRuntime struct {
 	mu              sync.Mutex
 	applied         swarm.Report
 	routes          map[string]swarm.Service
+	fulfillment     map[string]*fulfillmentSession
 	seen            time.Time
 }
 
@@ -52,10 +53,14 @@ func (s *swarmRuntime) apply(p *swarm.Program, now time.Time) {
 	if p == nil || p.Generation < 1 || p.Revision < 0 || p.Services == nil || !swarm.ValidLanguage(p.Language) || !swarm.Valid(p.Services) ||
 		p.RequireArtifact && (p.RequirePurchase || !slices.ContainsFunc(p.Services, swarm.IsArtifactService)) {
 		s.routes = nil
+		s.fulfillment = nil
 		s.applied = swarm.Report{}
 		s.requireArtifact, s.requirePurchase = false, false
 		s.reportReads, s.durableReads = false, false
 		return
+	}
+	if now.Before(s.seen) || now.Sub(s.seen) > policyStaleAfter || p.Revision != s.applied.Revision {
+		s.fulfillment = nil
 	}
 	s.seen = now
 	s.check = p.CheckVersion == 1
@@ -77,8 +82,10 @@ func (s *swarmRuntime) apply(p *swarm.Program, now time.Time) {
 	s.requireArtifact = p.RequireArtifact
 	if same {
 		s.applied.Revision = p.Revision
+		s.expireFulfillment(now)
 		return
 	}
+	s.fulfillment = nil
 	routes := make(map[string]swarm.Service, len(p.Services))
 	counts := make(map[string]int64, len(p.Services))
 	for _, id := range p.Services {
@@ -139,7 +146,7 @@ func (v *Runtime) swarmSnapshot() *swarm.Report {
 }
 
 // Shared HTTP admission, source blocks and policy checks run before this
-// handler. No extra listeners, commands, request bodies or credentials.
+// handler. Only published synthetic order and reservation routes accept writes.
 func (v *Runtime) serveSwarm(w http.ResponseWriter, r *http.Request, clean, peer string) bool {
 	s := &v.swarm
 	s.mu.Lock()
@@ -153,8 +160,14 @@ func (v *Runtime) serveSwarm(w http.ResponseWriter, r *http.Request, clean, peer
 	if !ok {
 		return false
 	}
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.Header().Set("Allow", "GET, HEAD")
+	interactive := rev > 0 && v.Config.EvidenceKey != "" && fulfillmentPath(clean) && item.Group == "fulfillment" &&
+		r.URL.EscapedPath() == item.Path && !required && !artifact
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && !(interactive && r.Method == http.MethodPost) {
+		if interactive {
+			w.Header().Set("Allow", "GET, HEAD, POST")
+		} else {
+			w.Header().Set("Allow", "GET, HEAD")
+		}
 		api.Error(w, 405, "read_only")
 		return true
 	}
@@ -169,12 +182,33 @@ func (v *Runtime) serveSwarm(w http.ResponseWriter, r *http.Request, clean, peer
 	session := privacy.HTTPGroup(v.Config.PrivacyKey, peer, agent, now)
 	_, signals, _ := privacy.HTTPIntent(item.Path, boundedHeader(r.URL.RawQuery, 4096), "", agent, v.Persona)
 	signals = markHTTP(r, "", signals, v.indicators.Load())
+	var visit *fulfillmentVisit
+	if interactive && (r.Method == http.MethodPost || r.URL.RawQuery == "" || r.URL.RawQuery == "action=list" || r.URL.RawQuery == "action=history") {
+		visit = v.beginFulfillment(w, r, gen, rev)
+		if visit == nil {
+			return true
+		}
+		session = visit.key
+		if r.Method == http.MethodPost {
+			v.writeFulfillment(w, r, peer, signals, visit)
+			return true
+		}
+	}
 	obs := v.Observation(peer, session, "http", "status", signals, model.Method(r.Method), "")
 	obs.Respond = false
 	summary := r.Method + " " + item.Path + " · " + item.ID
 	result := swarm.ReadOutcome{
 		EventID: obs.EventID.String(), Revision: rev, Service: item.ID, Method: r.Method,
 		State: "render_failed", Reason: "binding_unavailable",
+	}
+	if visit != nil && visit.token != "" {
+		defer func() {
+			if r.Method != http.MethodGet || result.State != "write_succeeded" {
+				s.mu.Lock()
+				delete(s.fulfillment, visit.key)
+				s.mu.Unlock()
+			}
+		}()
 	}
 	if durable {
 		status, err := v.recordSwarmRead(r.Context(), peer, obs, summary, gen, result)
@@ -265,6 +299,14 @@ func (v *Runtime) serveSwarm(w http.ResponseWriter, r *http.Request, clean, peer
 	} else if required {
 		api.Error(w, 503, "unavailable")
 		return true
+	} else if visit != nil && visit.action != "" {
+		data, err := v.readFulfillment(r, peer, signals, visit)
+		if err != nil {
+			result.Reason = "review_unavailable"
+			api.Error(w, 503, "unavailable")
+			return true
+		}
+		body = data
 	} else {
 		var err error
 		body, err = swarm.RenderQuery(item, lang, r.URL.RawQuery)
@@ -288,7 +330,7 @@ func (v *Runtime) serveSwarm(w http.ResponseWriter, r *http.Request, clean, peer
 		return true
 	}
 	s.mu.Lock()
-	if s.applied.Revision != rev || s.applied.Generation != gen {
+	if s.applied.Revision != rev || s.applied.Generation != gen || visit != nil && !s.currentFulfillment(visit, v.now()) {
 		s.mu.Unlock()
 		result.Reason = "revision_mismatch"
 		api.Error(w, 503, "unavailable")
@@ -301,6 +343,9 @@ func (v *Runtime) serveSwarm(w http.ResponseWriter, r *http.Request, clean, peer
 	}
 	w.Header().Set("Content-Language", lang)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if visit != nil {
+		body = visit.render(w, r, item.Path, body)
+	}
 	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {

@@ -1,0 +1,227 @@
+package sensor
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Coff0xc/sahara/internal/api"
+	"github.com/Coff0xc/sahara/internal/evidence"
+	"github.com/Coff0xc/sahara/internal/model"
+	"github.com/Coff0xc/sahara/internal/privacy"
+	"github.com/Coff0xc/sahara/internal/simflow"
+)
+
+const (
+	fulfillmentCookie   = "fulfillment_session"
+	fulfillmentLifetime = 15 * time.Minute
+	fulfillmentLimit    = 512
+)
+
+func fulfillmentPath(path string) bool {
+	return path == "/fulfillment/v1/orders" || path == "/fulfillment/v1/reservations"
+}
+
+type fulfillmentSession struct {
+	issued time.Time
+	book   *simflow.Book
+}
+
+type fulfillmentVisit struct {
+	*fulfillmentSession
+	key, token, action string
+}
+
+// All access to the release's session map is under swarm.mu. A session's
+// Book serializes its own admissions without locking out other visitors.
+func (s *swarmRuntime) expireFulfillment(now time.Time) {
+	for key, session := range s.fulfillment {
+		if now.Before(session.issued) || now.Sub(session.issued) >= fulfillmentLifetime {
+			delete(s.fulfillment, key)
+		}
+	}
+}
+
+func (s *swarmRuntime) currentFulfillment(f *fulfillmentVisit, now time.Time) bool {
+	return s.fulfillment[f.key] == f.fulfillmentSession &&
+		!now.Before(f.issued) && now.Sub(f.issued) < fulfillmentLifetime &&
+		!now.Before(s.seen) && now.Sub(s.seen) <= policyStaleAfter
+}
+
+func (v *Runtime) beginFulfillment(w http.ResponseWriter, r *http.Request, generation, revision int) *fulfillmentVisit {
+	origin := "http://" + r.Host
+	if r.TLS != nil {
+		origin = "https://" + r.Host
+	}
+	write := r.Method == http.MethodPost
+	sites := r.Header.Values("Sec-Fetch-Site")
+	if write && (len(r.Header.Values("Origin")) != 1 || !strings.EqualFold(r.Header.Get("Origin"), origin) ||
+		len(sites) > 1 || len(sites) == 1 && sites[0] != "same-origin") {
+		api.Error(w, 403, "origin_denied")
+		return nil
+	}
+	scope := func(token string) string {
+		return privacy.Digest(v.Config.PrivacyKey, strings.Join([]string{
+			"fulfillment", v.Config.EnterpriseSite, v.Config.SensorID, strings.ToLower(origin), token,
+		}, "\x00"), 64)
+	}
+	var f fulfillmentVisit
+	if cookies := r.CookiesNamed(fulfillmentCookie); len(cookies) == 1 {
+		f.key = scope(cookies[0].Value)
+	}
+	if !write {
+		f.action = strings.TrimPrefix(r.URL.RawQuery, "action=")
+	}
+	s := &v.swarm
+	s.mu.Lock()
+	now := v.now()
+	s.expireFulfillment(now)
+	f.fulfillmentSession = s.fulfillment[f.key]
+	switch {
+	case s.applied.Generation != generation || s.applied.Revision != revision || s.routes[r.URL.Path].Group != "fulfillment":
+		s.mu.Unlock()
+		api.Error(w, 503, "unavailable")
+		return nil
+	case f.fulfillmentSession != nil:
+		// Keep the original absolute expiry, even for an active visitor.
+	case write:
+		s.mu.Unlock()
+		api.Error(w, 403, "session_required")
+		return nil
+	case len(s.fulfillment) >= fulfillmentLimit:
+		s.mu.Unlock()
+		api.Error(w, 429, "session_limit")
+		return nil
+	default:
+		f.token = rand.Text()
+		f.key = scope(f.token)
+		f.fulfillmentSession = &fulfillmentSession{issued: now, book: simflow.New()}
+		if s.fulfillment == nil {
+			s.fulfillment = make(map[string]*fulfillmentSession)
+		}
+		s.fulfillment[f.key] = f.fulfillmentSession
+	}
+	s.mu.Unlock()
+	return &f
+}
+
+func (f *fulfillmentVisit) render(w http.ResponseWriter, r *http.Request, path, body string) string {
+	if f.token != "" && r.Method == http.MethodGet {
+		http.SetCookie(w, &http.Cookie{Name: fulfillmentCookie, Value: f.token, Path: "/fulfillment/v1/",
+			HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: int(fulfillmentLifetime.Seconds())})
+	}
+	w.Header().Set("Link", "<"+path+"?action=list>; rel=\"collection\", <"+path+"?action=history>; rel=\"version-history\"")
+	if f.action == "" {
+		w.Header().Add("Vary", "Accept")
+		for _, value := range strings.Split(r.Header.Get("Accept"), ",") {
+			media, params, err := mime.ParseMediaType(value)
+			if err != nil || media != "text/html" {
+				continue
+			}
+			if q, ok := params["q"]; ok {
+				if weight, err := strconv.ParseFloat(q, 64); err != nil || !(weight > 0 && weight <= 1) {
+					continue
+				}
+			}
+			w.Header().Set("Content-Language", "zh-CN")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Security-Policy", fulfillmentPageCSP())
+			return fulfillmentPage(path)
+		}
+	}
+	return body
+}
+
+// A read keeps the original swarm receipt and additionally records a minimal
+// business event. Writes are never reported as GET/HEAD delivery outcomes.
+func (v *Runtime) applyFulfillment(r *http.Request, peer string, signals []model.Signal, f *fulfillmentVisit, cmd simflow.Command) (simflow.Result, error) {
+	peerRef := privacy.Digest(v.Config.PrivacyKey, peer, 24)
+	active := func() bool {
+		if r.Context().Err() != nil || v.Paused() || v.BlockedRef(peerRef) {
+			return false
+		}
+		v.swarm.mu.Lock()
+		defer v.swarm.mu.Unlock()
+		return v.swarm.currentFulfillment(f, v.now())
+	}
+	return f.book.ApplyChecked(f.key, cmd, func(result simflow.Result) error {
+		if !active() || v.Config.EvidenceKey == "" {
+			return errors.New("inactive fulfillment session")
+		}
+		if r.Method == http.MethodHead {
+			return nil
+		}
+		obs := v.Observation(peer, f.key, "http", "simflow", signals, model.Method(r.Method), "")
+		obs.Respond = false
+		obs.SimFlow = model.NewSimFlowResult("http", cmd.Action, result)
+		summary := obs.SimFlow.Summary()
+		sealed, err := evidence.Capture(v.Config.EvidenceKey, peer, "http", summary, summary, obs.EventID, obs.SensorID, nil)
+		if err != nil || sealed == "" {
+			return errors.New("fulfillment evidence unavailable")
+		}
+		obs.Evidence = sealed
+		reply, status, err := v.deliver(r.Context(), obs)
+		if err != nil || status != RecordedAtCenter || reply.Status != http.StatusOK || !active() {
+			return errors.New("fulfillment admission failed")
+		}
+		return nil
+	})
+}
+
+func (v *Runtime) readFulfillment(r *http.Request, peer string, signals []model.Signal, f *fulfillmentVisit) (string, error) {
+	result, err := v.applyFulfillment(r, peer, signals, f, simflow.Command{Action: f.action})
+	if err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(result)
+	return string(data), err
+}
+
+func (v *Runtime) writeFulfillment(w http.ResponseWriter, r *http.Request, peer string, signals []model.Signal, f *fulfillmentVisit) {
+	if r.URL.RawQuery != "" || len(r.Header.Values("Content-Type")) > 1 {
+		api.Error(w, 400, "invalid_request")
+		return
+	}
+	var fields map[string]json.RawMessage
+	if !api.DecodeJSON(w, r, &fields, 2048) {
+		return
+	}
+	cmd := fulfillmentCommand(fields)
+	result, err := v.applyFulfillment(r, peer, signals, f, cmd)
+	if err != nil {
+		api.Error(w, 503, "unavailable")
+		return
+	}
+	api.JSON(w, result.Status, result)
+}
+
+// Explicit field names also reject case-folded duplicates and nulls, which
+// encoding/json would otherwise silently merge or treat as zero values.
+func fulfillmentCommand(fields map[string]json.RawMessage) simflow.Command {
+	var cmd simflow.Command
+	to := map[string]any{"action": &cmd.Action, "id": &cmd.ID, "item": &cmd.Item, "quantity": &cmd.Quantity, "revision": &cmd.Revision, "request_id": &cmd.RequestID}
+	for name, raw := range fields {
+		if to[name] == nil || string(raw) == "null" || json.Unmarshal(raw, to[name]) != nil {
+			return simflow.Command{}
+		}
+	}
+	if cmd.RequestID == "" || fields["revision"] != nil && cmd.Revision <= 0 {
+		return simflow.Command{}
+	}
+	switch cmd.Action {
+	case "create":
+		if fields["id"] == nil && fields["revision"] == nil {
+			return cmd
+		}
+	case "update", "confirm", "cancel":
+		if fields["item"] == nil && (cmd.Action == "update" || fields["quantity"] == nil) {
+			return cmd
+		}
+	}
+	return simflow.Command{}
+}

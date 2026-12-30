@@ -97,7 +97,7 @@ func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Reques
 		api.Error(writer, http.StatusRequestEntityTooLarge, "request_too_large")
 		return
 	}
-	redactLoginBody := clean == "/api/v2/auth/login"
+	redactBody := clean == "/api/v2/auth/login" || clean == "/mcp" || fulfillmentPath(clean)
 	passive := value.Paused()
 	if clean == mcpReadOnlyPath && value.Config.MCPEnabled {
 		value.serveMCPReadOnly(writer, request, raw, peer, peerRef, passive)
@@ -120,7 +120,7 @@ func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Reques
 	}
 	userAgent := boundedHeader(request.UserAgent(), 256)
 	bodyForIntent := string(raw)
-	if redactLoginBody {
+	if redactBody {
 		bodyForIntent = ""
 	}
 	target, signals, canary := privacy.HTTPIntent(clean, request.URL.RawQuery, bodyForIntent, userAgent, value.Persona)
@@ -173,7 +173,7 @@ func (value *Runtime) serveHTTP(writer http.ResponseWriter, request *http.Reques
 		summary += " credential=" + planted.ID
 	}
 	captureInput := request.Method + " " + safeURL(request) + "\n" + userAgent
-	if !redactLoginBody {
+	if !redactBody {
 		captureInput += "\n" + string(raw)
 	}
 	sealed, captureErr := evidence.Capture(value.Config.EvidenceKey, peer, "http", summary, captureInput,
