@@ -731,6 +731,7 @@ const modelAccess = (() => {
     const names = {
       assistant_plan:["助手规划","Assistant plan"], assistant_synthesize:["助手汇总","Assistant synthesis"],
       swarm_plan:["模拟资源规划","Simulation resource plan"],
+      scene_generate:["业务场景生成","Business scene generation"],
       review_rank:["研判排序","Review ranking"]
     };
     for (const row of data.records) {
@@ -747,12 +748,12 @@ const modelAccess = (() => {
     }
     return () => t("最近一页未见此模型的助手或研判调用。","No assistant or review calls for this model on the latest page.");
   }
-  function task(tab, title, note, label) {
+  function task(tab, title, note, label, run) {
     if (!operatorTabAllowed(tab)) return;
     const row = node("div"), copy = node("div"), button = node("button",label);
     button.type = "button";
     button.dataset.destination = tab;
-    button.onclick = () => openTab(tab);
+    button.onclick = run || (() => openTab(tab));
     copy.append(node("h3",title),node("p",note));
     row.append(copy,button);
     tasks.append(row);
@@ -812,6 +813,9 @@ const modelAccess = (() => {
         rules.failed && t("队列执行失败","Queue failed")
       ].filter(Boolean).join(" · ") : t("规则状态未知，请刷新重试。","Rule status unknown. Refresh to retry.");
       task("automation",t("自动研判","Automated review"),facts,t("查看规则","View rules"));
+      task("swarm",t("AI 业务场景","AI business scenes"),
+        t("生成合成数据，比较行业负载与事件，核对实例确认。","Generate synthetic data, compare loads and events, and check instance receipts."),
+        t("管理场景","Manage scenes"),sceneOperations.open);
       task("ai-trials",t("AI 试验 · 独立评测","AI trials · Evaluation"),
         t("比较合成任务与授权回执。评测结果不能证明日常模型调用。","Compare synthetic tasks and authorized receipts. Trial results do not establish daily model use."),
         t("进入评测","Open trials"));

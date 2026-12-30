@@ -397,6 +397,7 @@ const saharaAssistant=(()=>{
   async function navigate(a){
     if(!visible()||busy||(a.tab&&!operatorTabAllowed(a.tab))||!usable(a))return;
     if(a.kind==="ask")return ask(a.query);
+    if(a.kind==="scenes")return sceneOperations.open();
     if(a.kind==="run-plan")return ask(a.query,a.binding);
     if(a.kind==="follow"){
       return ask("/session-review "+a.id,false,null,a);

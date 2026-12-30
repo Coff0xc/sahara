@@ -190,6 +190,7 @@ const swarmConsole = (() => {
         button(tr("诱饵价值","Decoy value"),valueDialog,"","value"),
         button(tr("协议与隔离池验收","Protocol & pool evidence"),()=>validationDialog(),"","validation"));
     }
+    controls.prepend(button(tr("AI 业务场景","AI scenes"),sceneOperations.open,"","scenes"));
     bar.append(modes,controls);
     const metrics=part("div","sw-metrics",undefined,"metrics");
     const info=part("p","notice",undefined,"feedback");info.hidden=true;info.setAttribute("role","status");

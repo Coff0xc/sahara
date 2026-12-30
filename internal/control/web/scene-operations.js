@@ -1,0 +1,395 @@
+"use strict";
+
+// A scene is generated once. All monitoring reads use the control clock and
+// signed-in workspace, and never invoke the model or contact a sensor.
+const sceneOperations = (() => {
+  const t = consoleText, path = "/api/v1/scenes";
+  const groups = {
+    manufacturing:["制造","Manufacturing"], logistics:["物流","Logistics"],
+    hospitality:["酒店","Hospitality"], support:["服务支持","Support"],
+    commerce:["商贸","Commerce"], operations:["运营","Operations"]
+  };
+  const group = key => Object.hasOwn(groups,key) ? t(...groups[key]) : key;
+  const version = value => value ? "v"+value : t("停用","Off");
+  const schedule = minutes => minutes ? t("每 ","Every ")+minutes+t(" 分钟"," min") : t("手动","Manual");
+  const stamp = at => at ? fmtTime(at) : "—";
+  const unknown = () => t("未知","Unknown");
+  const source = row => row.automatic ? t("自动生成","Scheduled") : t("手动生成","Manual");
+  function button(label, run, cls) {
+    const b = node("button",label,cls);
+    b.type = "button";
+    b.onclick = run;
+    return b;
+  }
+  function row(...items) {
+    const r = node("div",undefined,"scene-row");
+    r.append(...items);
+    return r;
+  }
+  function table(headers, rows) {
+    const wrap = node("div",undefined,"table-scroll"), el = node("table");
+    wrap.tabIndex = 0;
+    wrap.setAttribute("role","region");
+    wrap.setAttribute("aria-label",headers.join(" · "));
+    const head = el.createTHead().insertRow(), body = el.createTBody();
+    for (const h of headers) head.append(node("th",h));
+    for (const cells of rows) {
+      const r = body.insertRow();
+      cells.forEach((value,i) => {
+        const cell = r.insertCell();
+        cell.dataset.label = headers[i];
+        cell.append(value ?? "—");
+      });
+    }
+    wrap.append(el);
+    return wrap;
+  }
+  function receipts(data, site) {
+    if (!site) return null;
+    const rows = [];
+    let acknowledged = 0, total = 0;
+    for (const c of site.plan.cards || []) {
+      const services = c.services.filter(id=>site.eligible.has(id));
+      if (!services.length) continue;
+      const n = site.nodes.find(n=>n.id===c.node), r = site.reports?.[c.node], s = r?.scene;
+      const reason = n?.registration!=="active" || n.registration_version!==c.generation ? t("登记变更","Registration changed") :
+        !r || r.generation!==c.generation || r.revision!==site.plan.revision ? t("等待部署回执","Awaiting rollout") :
+        !(site.now-r.at>=0 && site.now-r.at<30) ? t("回执过期","Stale receipt") :
+        !s || !data.distribution_revision ? t("无场景回执","No scene receipt") :
+        s.revision!==data.distribution_revision || s.version!==(data.active?.version||0) ? t("版本未同步","Version mismatch") : "";
+      total += services.length;
+      if (!reason) acknowledged += services.length;
+      rows.push([n?.label ? n.label+" · "+c.node : c.node, services.join(" · "),
+        s ? "r"+s.revision+" / "+version(s.version) : "—", s?.tick, stamp(r?.at),
+        node("strong",reason || t("节点已确认","Acknowledged"),reason ? "scene-warn" : "scene-ok")]);
+    }
+    return {rows, acknowledged, total};
+  }
+  function summary(data) {
+    const active = data.active, attempt = data.last_attempt;
+    const lines = [
+      t("合成业务 · 控制端 ","Simulation · Control ")+version(active?.version)+" · "+t("分发修订 ","Distribution ")+"r"+data.distribution_revision,
+      t("最近生成 ","Latest plan ")+(data.history?.length ? version(data.history[0].scene.version) : "—")+" · "+schedule(data.refresh_minutes),
+      t("今日共享调用（UTC）","Shared calls today (UTC) ")+data.daily_used+" / "+data.daily_limit
+    ];
+    if (active) {
+      lines.push(t("时间片 ","Tick ")+data.current_tick+" · "+t("完成 / 积压","Completed / Backlog"));
+      for (const {group:key} of active.industries) {
+        const p = data.pulses?.[key];
+        if (p) lines.push(group(key)+" "+p.completed+" / "+p.backlog);
+      }
+    }
+    if (attempt?.at) lines.push(stamp(attempt.at)+" · "+attempt.reason);
+    lines.push(t("仅查询控制端。请在 AI 业务场景中核对实例回执。","Control data only. Check receipts in AI scenes."));
+    return lines.join("\n");
+  }
+
+  function open() {
+    if (!state.token || !siteAdministrator() || !operatorTabAllowed("swarm") || $("scene-operations")) return;
+    const view = workspaceEntry.read();
+    const dialog = node("dialog"), header = node("header"), headline = node("div");
+    dialog.id = "scene-operations";
+    dialog.setAttribute("aria-label",t("AI 业务场景","AI business scenes"));
+    dialog.translate = false;
+    const close = () => dialog.close();
+    const current = () => dialog.open && view.current() && siteAdministrator() && operatorTabAllowed("swarm");
+    const info = node("small"), status = node("div",undefined,"scene-note");
+    const stats = node("dl"), nav = node("nav"), body = node("section");
+    const refresh = button(t("刷新","Refresh"),()=>load());
+    const generate = button(t("生成新预览","Generate preview"),()=>review("generate"),"primary");
+    headline.append(node("h2",t("AI 业务场景","AI business scenes")),info);
+    header.append(headline,row(generate,refresh,button(t("关闭","Close"),close,"text-button")));
+    status.setAttribute("role","status");
+    let data, site, selected, timer, reviewMode = false, writing = false, reading = false, stale = false;
+    let tab = "live";
+    const panels = [
+      ["live",t("实时活动","Activity")],["compare",t("版本与启停","Versions")],
+      ["instances",t("实例确认","Receipts")],["calls",t("调用与费用","Usage")]
+    ];
+    for (const [id,title] of panels) nav.append(button(title,()=>show(id)));
+    dialog.append(header,stats,nav,status,body);
+    document.body.append(dialog);
+    function cleanup() {
+      clearInterval(timer);
+      view.signal.removeEventListener("abort",close);
+      window.removeEventListener("sahara:language",close);
+      dialog.remove();
+    }
+    dialog.onclose = cleanup;
+    view.signal.addEventListener("abort",close,{once:true});
+    window.addEventListener("sahara:language",close,{once:true});
+    dialog.showModal();
+
+    function notice(message, error = false) {
+      status.classList.toggle("scene-warn",error);
+      status.textContent = message;
+    }
+    function jump(destination, label) {
+      return button(label,async()=>{
+        close();
+        if (state.tab!==destination) await openTab(destination);
+        if (state.tab==="model-access" && destination==="model-access") $("model-access-jump").click();
+      },"text-button");
+    }
+    function controls() {
+      refresh.disabled = reading || writing || reviewMode;
+      generate.disabled = !data?.configured || stale || writing || reviewMode || data.busy || data.daily_used>=data.daily_limit;
+      for (const [i,b] of [...nav.children].entries()) {
+        b.disabled = !data || writing || reviewMode;
+        b.setAttribute("aria-pressed",String(panels[i][0]===tab));
+      }
+    }
+    function show(id) {
+      if (!current() || reviewMode || writing || !data) return;
+      tab = id;
+      render();
+      body.scrollTop = 0;
+    }
+    function metric(title, value, detail, cls) {
+      const item = node("div");
+      item.append(node("dt",title),node("dd",value,cls),node("small",detail));
+      stats.append(item);
+    }
+    function render() {
+      controls();
+      const active = data.active, result = receipts(data,site), last = data.last_attempt;
+      const failed = last?.reason && last.reason!=="accepted";
+      stats.replaceChildren();
+      metric(t("控制端激活","Active at control"),version(active?.version),t("分发修订 ","Distribution ")+"r"+data.distribution_revision,active?"scene-ok":"");
+      metric(t("已确认实例","Instances acknowledged"),result?.total ? result.acknowledged+" / "+result.total : "—",
+        !result ? t("回执读取失败","Read failed") : result.total ? t("按节点回执统计","By node receipt") : t("无已发布实例","None published"),
+        result && result.acknowledged<result.total ? "scene-warn":"");
+      metric(t("生成方式","Generation"),schedule(data.refresh_minutes),data.next_refresh_at ? stamp(data.next_refresh_at) :
+        data.busy ? t("生成中","Generating") : t("最新版本 ","Latest ")+(data.history?.length ? version(data.history[0].scene.version) : "—"));
+      metric(t("今日共享调用 · UTC","Shared calls · UTC"),data.daily_used+" / "+data.daily_limit,
+        !data.configured ? t("未配置模型","No model") : failed ? t("最近调用失败","Last call failed") : t("受管模型","Managed model"),(!data.configured||failed)?"scene-warn":"");
+      body.replaceChildren();
+      if (tab!=="calls" && (failed || !data.configured || data.using_previous || data.daily_used>=data.daily_limit)) {
+        const warning = !data.configured ? t("请先配置受管模型。","Configure a managed model.") :
+          data.daily_used>=data.daily_limit ? t("今日共享额度已用完。","Daily budget reached.") :
+          t("最近一次生成异常 · ","Last generation issue · ")+(last?.reason||unknown());
+        body.append(row(node("strong",warning+(data.using_previous?t(" · 沿用旧版"," · Previous retained"):""),"scene-warn"),
+          button(t("核对调用","Inspect call"),()=>show("calls"),"text-button")));
+      }
+      if (tab==="live") activity(active);
+      if (tab==="compare") compare();
+      if (tab==="instances") instances(result);
+      if (tab==="calls") calls(last);
+    }
+    function activity(active) {
+      if (!active) {
+        body.append(node("h3",t("尚未激活 AI 场景","No active AI scene")),
+          node("p",t("保留原有快照。选择已生成版本或生成新预览，核对变更后再激活。","Existing snapshots remain. Review a saved or new preview before activation.")));
+        if (data.history?.length) body.append(button(t("查看最新预览","Review latest preview"),()=>show("compare")));
+        return;
+      }
+      const rows = active.industries.map(({group:key})=>{
+        const p = data.pulses?.[key];
+        const kind = p?.kind==="surge" ? t("需求上升","Surge") : p?.kind==="slowdown" ? t("产能下降","Slowdown") : p ? t("常态","Steady") : "—";
+        return [group(key), data.deployed?.[key], kind, p?.demand, p?.capacity, p?.completed,
+          node("strong",p?.backlog??"—",p?.backlog ? "scene-warn":""),
+          p?.capacity ? Math.round(100*p.completed/p.capacity)+"%" : "—"];
+      });
+      body.append(row(node("h3",t("当前时间片 ","Current tick ")+data.current_tick+" · "+active.tick_seconds+t(" 秒 / 片"," s/tick")),
+        node("small",t("起点 ","Start ")+stamp(active.start_unix))),
+        table([t("行业","Industry"),t("发布实例","Published"),t("事件","Event"),t("需求","Demand"),t("产能","Capacity"),
+          t("完成","Done"),t("片末积压","Backlog"),t("产能利用率","Utilization")],rows),
+        node("p",t("利用率按本片完成量与产能计算。积压可跨片消化，数据按模拟时钟推进。","Utilization is completed work divided by capacity. Backlog can carry over between simulated ticks.")));
+      events(active, data.history?.find(h=>h.scene.version===active.version),true);
+    }
+    function events(scene, record, live) {
+      const list = scene.events.map((e,i)=>{
+        const parent = e.parent || record?.parents?.[i];
+        const running = live && (data.current_tick-e.tick+144)%144<e.duration;
+        return ["#"+(i+1),group(e.group),e.kind==="surge"?t("需求 +","Demand +")+e.percent+"%":t("产能 −","Capacity −")+e.percent+"%",
+          node("span",e.tick+" – "+((e.tick+e.duration-1)%144)+(running?t(" · 当前"," · Now"):""),running?"scene-ok":""),
+          parent ? "#"+parent+" → #"+(i+1) : t("起因","Origin")];
+      });
+      body.append(node("h3",t("事件因果 · 144 片循环","Events · 144-tick cycle")),
+        table(["#",t("行业","Industry"),t("变化","Effect"),t("时间片","Ticks"),t("前序事件","Cause")],list));
+    }
+    function compare() {
+      const active = data.active;
+      const history = data.history || [];
+      if (!history.length) {
+        body.append(node("p",t("暂无可选版本。请先生成预览。","Generate a preview to see saved versions.")));
+        return;
+      }
+      const entry = history.find(h=>h.scene.version===selected) || history[0], next = entry.scene;
+      selected = next.version;
+      const picker = node("select");
+      picker.setAttribute("aria-label",t("选择场景版本","Scene version"));
+      for (const h of history) picker.add(new Option(version(h.scene.version)+" · "+stamp(h.generated_at)+
+        (h.scene.version===active?.version?t(" · 已激活"," · Active"):t(" · 未激活"," · Inactive")),h.scene.version));
+      picker.value = String(selected);
+      picker.onchange = ()=>{
+        selected = Number(picker.value);
+        show("compare");
+        body.querySelector("select").focus();
+      };
+      body.append(row(node("h3",t("对比版本","Compare versions")),picker),
+        node("p",[entry.model,source(entry),t("参考版本 ","Based on ")+(entry.based_on_version?version(entry.based_on_version):"—"),
+          t("种子 ","Seed ")+next.seed,t("起点 ","Start ")+stamp(next.start_unix),t("调用 ","Call ")+entry.call_id].join(" · ")));
+      const before = active ? version(active.version) : t("原快照","Snapshot");
+      const load = item => item ? item.demand+" / "+item.capacity : "—";
+      body.append(table([t("行业","Industry"),t("发布实例","Published"),before+t(" · 需求 / 产能"," · Demand / cap."),
+        version(next.version)+t(" · 需求 / 产能"," · Demand / cap."),t("基础负载","Base load")],
+        next.industries.map(item=>{
+          const old = active?.industries.find(a=>a.group===item.group);
+          return [group(item.group),data.deployed?.[item.group],load(old),load(item),
+            node("strong",Math.round(item.demand*100/item.capacity)+"%",item.demand>item.capacity?"scene-warn":"")];
+        })));
+      body.append(node("p",t("时间片（秒） ","Seconds per tick ")+(active?.tick_seconds??"—")+" → "+next.tick_seconds+
+        t(" · 事件数 "," · Events ")+(active?.events.length??"—")+" → "+next.events.length+
+        t(" · 基础负载超过 100% 时，正常需求已高于产能。"," · Above 100% means base demand exceeds capacity.")));
+      events(next,entry,false);
+      const minutes = node("input");
+      minutes.type = "number";
+      minutes.min = 0;
+      minutes.max = 1440;
+      minutes.required = true;
+      minutes.value = data.refresh_minutes;
+      const label = node("label",t("自动更新间隔（分钟） ","Auto-update interval (minutes) "));
+      label.append(minutes);
+      const apply = button(next.version===active?.version?t("核对调度","Review schedule"):t("核对激活 ","Review activation ")+version(next.version),()=>{
+        minutes.setCustomValidity(minutes.valueAsNumber>0 && minutes.valueAsNumber<60 ? t("填 0 或 60 至 1440。","Enter 0 or 60–1440.") : "");
+        if (minutes.reportValidity()) review("apply",next.version,minutes.valueAsNumber);
+      },"primary");
+      const update = ()=>{
+        apply.disabled = stale || data.busy || (minutes.valueAsNumber>0 && !data.configured) ||
+          (next.version===active?.version && minutes.valueAsNumber===data.refresh_minutes);
+      };
+      minutes.oninput = update;
+      update();
+      const actions = row(label,apply);
+      if (active) {
+        const stop = button(t("停用当前版本","Deactivate current"),()=>review("stop",0,0));
+        stop.disabled = stale;
+        actions.append(stop);
+      }
+      body.append(node("p",t("填 0 保持手动。60 至 1440 分钟会定期调用模型并自动激活通过校验的版本，失败沿用旧版。","0 keeps manual control. Every 60–1440 minutes the model can generate and activate validated versions. Failures retain the previous version.")),actions);
+    }
+    function instances(result) {
+      body.append(row(node("h3",t("已发布的 HTTP 实例","Published HTTP instances")),
+        jump("nodes",t("核查节点心跳","Check node health"))),
+        node("p",t("按登记代次、部署修订、分发修订和场景版本匹配 30 秒内的节点回执。确认仅代表节点应用配置，不能证明每个实例发生过访问。",
+          "Receipts under 30 seconds must match registration, rollout, distribution and scene. A node receipt confirms configuration, not traffic on each instance.")));
+      if (result?.rows.length) body.append(table([t("节点","Node"),t("实例","Instances"),t("修订 / 版本","Revision / version"),
+        t("时间片","Tick"),t("回执时间","Received"),t("状态","Status")],result.rows));
+      else body.append(node("p",result?t("无已发布实例。","No published instances."):t("未取得部署数据，请刷新。","Rollout data unavailable. Refresh to retry.")));
+      if (state.tab!=="swarm") body.append(jump("swarm",t("打开蜜罐群","Open swarm")));
+    }
+    function calls(last) {
+      body.append(row(node("h3",t("最近生成尝试","Latest attempt")),jump("model-access",t("查看模型接入与审计","Setup and audit"))));
+      if (last?.at) {
+        const count = last.usage_state==="invalid" ? undefined : last.usage?.total_tokens;
+        body.append(node("p",[stamp(last.at),source(last),last.model,last.call_id].filter(Boolean).join(" · ")),
+          table([t("结果","Outcome"),t("额度预留","Reserved"),t("用量状态","Usage"),"Token",t("费用","Cost")],
+            [[last.reason||unknown(),last.reserved?t("已预留","Yes"):t("未预留","No"),last.usage_state||unknown(),count??unknown(),last.price??unknown()]]));
+      } else body.append(node("p",t("还没有生成记录。","No attempts recorded.")));
+      if (data.history?.length) {
+        body.append(node("h3",t("已校验的版本","Validated versions")),table([t("版本","Version"),t("生成时间","Generated"),
+          t("来源","Source"),t("模型","Model"),t("调用标识","Call ID")],data.history.map(h=>[
+            button(version(h.scene.version),()=>{selected=h.scene.version;show("compare");},"text-button"),
+            stamp(h.generated_at),source(h),h.model,h.call_id])));
+      }
+    }
+    function review(action, target, minutes) {
+      if (!current() || writing || reviewMode || stale) return;
+      reviewMode = true;
+      controls();
+      const isNew = action==="generate", result = receipts(data,site);
+      const title = isNew ? t("生成未激活预览","Generate inactive preview") :
+        action==="stop" ? t("停用场景并停止自动更新","Deactivate and disable updates") : t("确认版本和调度","Confirm version and schedule");
+      const copy = isNew ? t("将占用共享调用额度。仅生成预览，不改变当前分发版本和调度。","Uses shared call budget. The preview leaves distribution and scheduling unchanged.") :
+        version(data.active?.version)+" → "+version(target)+" · "+schedule(data.refresh_minutes)+" → "+schedule(minutes)+
+        t(" · 当前发布实例 "," · Currently published ")+(result?.total??unknown())+"。 "+
+        (target===0?t("节点同步后恢复原快照。","Nodes return to snapshots after sync."):
+          minutes?t("后续生成将自动激活并消耗共享额度。","Future updates auto-activate and consume shared quota."):
+          t("控制端激活后仍需核对节点回执。","Verify node receipts after activation."));
+      const cancel = button(t("取消","Cancel"),()=>{reviewMode=false;render();nav.children[panels.findIndex(([id])=>id===tab)].focus();});
+      const submit = button(isNew?t("确认生成","Generate"):t("确认变更","Confirm change"),()=>save(action,target,minutes),"primary");
+      body.replaceChildren(node("h3",title),node("p",copy),row(cancel,submit));
+      body.scrollTop = 0;
+      cancel.focus();
+    }
+    function failure(error) {
+      const hints = {
+        403:t("权限不足，请核对管理员身份。","Administrator access required."),
+        409:t("修订有变化或请求已受理，请核对最新版本。","Revision changed or request already handled. Check versions."),
+        429:t("额度不足或正在生成，请检查调用状态。","Check the quota or a running generation."),
+        502:t("模型调用或输出校验失败，请检查调用记录。","Model or validation failed. Inspect the call."),
+        503:t("请核对模型配置和服务状态。","Check model setup and availability.")
+      };
+      return hints[error.status] || t("未能确认结果，请刷新核对后再操作。","Result unconfirmed. Refresh before another change.");
+    }
+    async function readSite() {
+      try {
+        const eligible = site?.eligible;
+        const swarm = await json("/api/v1/swarm"+(eligible?"?light=1":""));
+        swarm.eligible = eligible || new Set(swarm.catalog.filter(s=>s.group!=="fulfillment").map(s=>s.id));
+        return swarm;
+      } catch { return null; }
+    }
+    function update(next, swarm) {
+      data = next;
+      site = swarm;
+      stale = false;
+      info.textContent = t("隔离仿真 · 合成数据 · 读取于 ","Isolated simulation · Synthetic · Read ")+new Date().toLocaleTimeString(document.documentElement.lang);
+      render();
+    }
+    async function save(action, target, minutes) {
+      if (!current() || !reviewMode || writing) return;
+      writing = true;
+      const isNew = action==="generate", revision = data.revision;
+      notice(isNew?t("正在生成预览，关闭面板不会撤销请求。","Generating. Closing does not cancel the request."):t("正在提交…","Saving…"));
+      body.replaceChildren();
+      controls();
+      try {
+        const payload = isNew ? {revision,request_id:crypto.randomUUID()} : {revision,version:target,refresh_minutes:minutes};
+        const next = await json(path+(isNew?"/generate":""),{method:isNew?"POST":"PUT",body:JSON.stringify(payload),redirect:"error"});
+        if (!current()) return;
+        const swarm = await readSite();
+        if (!current()) return;
+        tab = isNew?"compare":"instances";
+        selected = isNew?next.history[0].scene.version:target;
+        reviewMode = writing = false;
+        update(next,swarm);
+        notice(isNew?t("预览已生成，尚未激活。","Preview generated. Inactive."):t("控制端已更新，请核对实例确认。","Control updated. Check receipts."));
+      } catch (error) {
+        if (!current()) return;
+        reviewMode = writing = false;
+        tab = "calls";
+        stale = true;
+        render();
+        await load(failure(error));
+      }
+    }
+    async function load(problem = "") {
+      if (!current() || reading || writing || reviewMode) return;
+      reading = true;
+      controls();
+      if (!data) notice(t("读取场景和实例…","Reading scenes and instances…"));
+      const previous = data;
+      try {
+        const [next,swarm] = await Promise.all([json(path),readSite()]);
+        if (!current() || reviewMode || writing || previous!==data) return;
+        update(next,swarm);
+        notice(problem,!!problem);
+      } catch (error) {
+        if (!current() || reviewMode || writing || previous!==data) return;
+        stale = true;
+        if (data) {site=null;render();}
+        notice((problem || failure(error))+t(" 数据待核实，暂不可提交。"," Data unverified. Changes disabled."),true);
+      } finally {
+        reading = false;
+        if (current()) controls();
+      }
+    }
+    load();
+    timer = setInterval(()=>{
+      if (current() && !document.hidden && (tab==="live" || tab==="instances") && !body.contains(document.activeElement)) load();
+    },12000);
+  }
+  return {open,summary};
+})();

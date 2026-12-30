@@ -125,7 +125,7 @@ async function api(path, options = {}) {
   // The two bounded maintenance jobs can take up to 24 seconds.
   const maintenance=options.method==="POST"&&["/api/v1/automation/library","/api/v1/automation/learning"].includes(path);
   // Allow the managed model deadline (up to 120s), settlement and receipt.
-  const review=options.method==="POST"&&/^\/api\/v1\/sessions\/[^/]+\/review$/.test(path);
+  const review=options.method==="POST"&&(path==="/api/v1/scenes/generate"||/^\/api\/v1\/sessions\/[^/]+\/review$/.test(path));
   const timeout = setTimeout(() => controller.abort(), review?140000:maintenance?28000:10000);
   try {
     const response = await fetch(path, { ...options, signal, cache: "no-store", headers: { "Authorization": `Bearer ${state.token}`, ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers } });
@@ -548,10 +548,37 @@ function renderSimFlowEvent(entry, event) {
   const t = consoleText;
   const workspace = ["workspace_create", "workspace_open", "workspace_leave"].includes(flow.action);
   const read = flow.action === "list" || flow.action === "history";
+  const business = flow.kind === "business";
   const kind = workspace ? t("模拟工作区", "Simulated workspace")
+    : business ? t("模拟行业业务", "Simulated industry workflow")
     : flow.kind === "maintenance" ? t("模拟维护预约", "Simulated maintenance booking")
     : flow.kind === "stock" ? t("模拟库存预留", "Simulated stock reservation") : t("模拟订单", "Simulated order");
-  const action = {
+  const actions = business ? {
+    list: t("查看业务记录", "List records"),
+    history: t("查询历史", "View history"),
+    create: t("创建业务记录", "Create record"),
+    transition: t("变更业务状态", "Change record state"),
+    inspect: t("质检", "Inspect"),
+    rework: t("返工", "Rework"),
+    reinspect: t("复检", "Reinspect"),
+    stock: t("入库", "Store goods"),
+    ship: t("发货", "Ship goods"),
+    allocate: t("分配车辆", "Allocate vehicle"),
+    depart: t("发车", "Depart"),
+    handover: t("交接", "Hand over"),
+    sign: t("签收", "Accept delivery"),
+    exception: t("登记异常", "Report exception"),
+    resolve: t("处理问题", "Resolve issue"),
+    assign: t("分配资源", "Assign resource"),
+    checkin: t("入住", "Check in"),
+    extend: t("续住", "Extend stay"),
+    checkout: t("退房", "Check out"),
+    clean: t("清洁客房", "Clean room"),
+    cancel: t("取消预订", "Cancel booking"),
+    escalate: t("升级工单", "Escalate ticket"),
+    followup: t("回访", "Follow up"),
+    reopen: t("重开工单", "Reopen ticket")
+  } : {
     list: t("查看可用资源和订单", "List resources and orders"),
     create: t("创建草稿", "Create draft"),
     update: t("调整预留量", "Adjust reservation"),
@@ -568,18 +595,21 @@ function renderSimFlowEvent(entry, event) {
     workspace_leave: t("解除本会话绑定", "Detach this session"),
     history: t("查询历史", "View history"),
     invalid: t("无效操作", "Invalid action")
-  }[flow.action];
+  };
+  const action = Object.hasOwn(actions, flow.action) ? actions[flow.action] : t("未知操作", "Unknown action");
   const receipt = flow.receipt_state === "partially_received" ? t("部分签收", "Partially received")
     : flow.receipt_state === "received" ? t("全部签收", "Fully received") : "";
-  const result = flow.status === 200 ? (read ? t("查询成功", "Read successful")
-    : flow.replayed ? t("原回执成功", "Original receipt succeeded") : t("预检通过", "Pre-check passed")) : {
+  const errors = {
+    rule_conflict: t("不满足业务规则", "Business rule conflict"),
+    record_not_found: t("未找到业务记录", "Record not found"),
+    record_limit: t("业务记录数已达上限", "Record limit reached"),
     invalid_scope: t("会话无效", "Invalid session"),
     invalid_command: t("参数无效", "Invalid request"),
     order_not_found: t("未找到订单", "Order not found"),
     insufficient_stock: t("可用量不足", "Insufficient availability"),
     insufficient_transit: t("签收量超过在途余量", "Receipt exceeds remaining shipment"),
     revision_conflict: t("版本冲突", "Revision conflict"),
-    state_conflict: t("订单状态冲突", "Order state conflict"),
+    state_conflict: business ? t("业务状态冲突", "Record state conflict") : t("订单状态冲突", "Order state conflict"),
     request_conflict: t("重复请求的内容不同", "Request ID reused with different input"),
     workspace_disabled: t("未启用工作区续办", "Workspace resumption disabled"),
     workspace_attached: t("本会话已绑定工作区", "Session already attached"),
@@ -589,7 +619,10 @@ function renderSimFlowEvent(entry, event) {
     session_limit: t("会话数已达上限", "Session limit reached"),
     order_limit: t("订单数已达上限", "Order limit reached"),
     receipt_limit: t("本次操作的可用回执额度不足", "Insufficient receipt capacity for this action")
-  }[flow.code];
+  };
+  const result = flow.status === 200 ? (read ? t("查询成功", "Read successful")
+    : flow.replayed ? t("原回执成功", "Original receipt succeeded") : t("预检通过", "Pre-check passed"))
+    : Object.hasOwn(errors, flow.code) ? errors[flow.code] : t("操作未通过", "Operation rejected");
   const replay = flow.replayed ? t("重复提交，沿用原回执", "Duplicate submission, original receipt") : "";
   const scope = flow.replayed ? t("原回执仅反映当时结果，未再次执行", "Historical result only. No repeat execution.")
     : read ? t("仅记录本次查询结果", "Read result at query time")

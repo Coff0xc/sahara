@@ -5,6 +5,7 @@
 const assistantSkills = (() => {
   const en=()=>document.documentElement.lang.startsWith("en");
   const t=(zh,english)=>en()?english:zh;
+  const sceneQuestion=/AI\s*业务场景|业务仿真|合成数据状态|场景运行状态|business scenes?|scene status/i;
   const specs=[
     ["automatic-review","automation","自动研判","Automatic reviews","自动研判最近触发了哪些任务","Show recent automatic reviews",/行为学习|学到的行为链|跨协议行为|跨节点行为|公开规则源|来源发现|learned sequences?|behavior learning|feed discovery|智能体规则库|规则同步|规则库更新|自动研判|触发任务|自动任务|任务触发|indicator library|indicator sync|automatic reviews?|review rules?|automation tasks?/i],
     ["swarm-rollback","swarm","回滚方案","Roll back","恢复上一版蜜罐群","Restore the previous swarm",/回滚|上一版|roll ?back|previous (version|swarm|plan)/i],
@@ -72,6 +73,7 @@ const assistantSkills = (() => {
     if(/^(?:发布|确认发布|publish)$/.test(q))return lookup("swarm-plan");
     const exact=q.match(/^\/([a-z-]+)(?:\s|$)/);
     if(exact)return lookup(exact[1]);
+    if(sceneQuestion.test(q))return lookup("swarm-status");
     if(/^(?:review|analy[sz]e|trace) (?:result|item|event)\s*#?\d+\b/i.test(q))return lookup(q.startsWith("trace")?"source-correlation":"session-review");
     if(context.plan&&/^(?:改成|改为|用|换成|只要|调成|再加|调整|再换|增加|改用|change|switch|make (?:it|that)|use|instead|add|set )/i.test(q)&&!/(?:策略|policy)/i.test(q))return lookup("swarm-plan");
     if(context.plan&&(/^\d+\s*(?:台|项|种|nodes?|services?)/.test(q)||q.length<14&&language(q)))return lookup("swarm-plan");
@@ -174,6 +176,10 @@ const assistantSkills = (() => {
     return {text:lines.join("\n"),actions,counts};
   }
   async function swarm(skill,q,context,read){
+    if(skill.id==="swarm-status"&&sceneQuestion.test(q)){
+      const data=await read("/scenes");
+      return {text:sceneOperations.summary(data),actions:[{kind:"scenes",tab:"swarm",label:t("打开 AI 业务场景","Open AI scenes")}]};
+    }
     const site=await read("/swarm");
     const {plan,previous,nodes,catalog,reports,now}=site;
     const eligible=nodes.filter(n=>n.registration==="active");
