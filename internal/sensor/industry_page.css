@@ -51,9 +51,26 @@ header button:hover { background: #234e5a }
 .mb-3 { margin-bottom: 12px }
 .mt-4 { margin-top: 12px }
 #board { align-items: flex-start; gap: 20px }
-#board section { flex: 1 1 0; min-width: 0; --tone: #246499 }
-#board section:nth-child(2) { --tone: #9b501c }
-#board section:nth-child(3) { --tone: var(--tblr-primary) }
+#board > section { flex: 1 1 0; min-width: 0; --tone: #246499 }
+#board > section:nth-child(2) { --tone: #9b501c }
+#board > section:nth-child(3) { --tone: var(--tblr-primary) }
+#board > section:only-child .row-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)) }
+#flow { margin-bottom: 20px; padding: 14px 16px; background: white; border-left: 4px solid var(--tblr-primary) }
+#capacity, #stages, .facts, .delta, #changes, .related { font-size: 14px }
+#stages, .facts:not(:empty), .module:not(:empty), #routes:not(:empty) { margin-top: 12px }
+#stages button { padding: 6px 10px; min-height: 36px; font-weight: 500 }
+#stages button[aria-pressed=true] { background: var(--tblr-primary); color: white; border-color: transparent }
+.facts { color: var(--tblr-secondary) }
+.facts progress { accent-color: var(--tblr-primary); width: 100%; height: 12px }
+.related { display: grid; gap: 4px }
+#changes:not(:empty), .related:not(:empty) { margin-bottom: 16px }
+#changes p { margin: 0 0 6px }
+.decision, .correction { padding: 12px; margin-bottom: 16px; background: #edf5f5; border-radius: 6px }
+.correction { color: #852d12; background: #ffecdc }
+.delta { margin-top: 4px; color: var(--tblr-primary) }
+.related a, #routes a { color: var(--tblr-primary); text-underline-offset: 3px }
+#routes { gap: 16px; font-size: 14px }
+dialog input, dialog select { min-width: 0; max-width: 100% }
 .row-cards { display: grid; gap: var(--tblr-gutter-y); grid-template-columns: minmax(0,1fr) }
 .card-status-top { background: var(--tone) }
 .card-title { margin: 0; font-size: 17px }
@@ -83,7 +100,7 @@ ol { padding-left: 22px }
 ol li { padding: 8px 0 }
 [hidden] { display: none !important }
 @media (max-width: 960px) {
-  #board section { flex: 1 1 100% }
+  #board > section { flex: 1 1 100% }
   .row-cards { grid-template-columns: repeat(2, minmax(0,1fr)) }
 }
 @media (max-width: 720px) {

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-resource="{{resource}}" data-canonical="{{canonical}}">
+<html lang="zh-CN" data-resource="{{resource}}" data-canonical="{{canonical}}" data-profile="{{profile}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,6 +24,14 @@
       <button class="btn btn-primary" id="create" disabled>新建</button>
     </div>
     <div class="page-body">
+      <div id="flow" hidden>
+        <div class="row">
+          <strong class="col" id="object"></strong>
+          <span id="capacity"></span>
+        </div>
+        <div id="stages" class="row"></div>
+        <div id="routes" class="row"></div>
+      </div>
       <div class="row tools mb-4">
         <ul class="nav nav-bordered" id="filters" aria-label="筛选记录">
           <li class="nav-item"><button class="nav-link active" aria-pressed="true" data-view="all">全部</button></li>
@@ -35,6 +43,7 @@
         <button id="refresh">刷新</button>
       </div>
       <div id="feedback" role="status"></div>
+      <div id="changes"></div>
       <button id="retry" hidden>按原请求重试</button>
       <button id="discard" hidden>放弃重试并刷新</button>
       <div class="row" id="board"></div>
@@ -63,6 +72,7 @@
             </button>
           </div>
           <div class="text-secondary identifier"></div>
+          <div class="facts"></div>
           <div class="mt-4">
             <div class="row">
               <div class="col state"></div>
@@ -70,6 +80,7 @@
               <div class="col-auto"><button class="link-muted">详情</button></div>
             </div>
           </div>
+          <div class="module"></div>
           <div class="divide-y-2 mt-4 actions"></div>
         </div>
       </article>
