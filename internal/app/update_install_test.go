@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -80,6 +81,28 @@ func TestOfflineUpdateInstall(t *testing.T) {
 		}
 		return report
 	}
+	// A receipt may have committed even when stdout returned a real I/O error.
+	// The independently retained previous head and approved material digests
+	// recover only that exact final successor, without changing files.
+	reconcile := func(prior, action string, sequence int, snapshot string, want error, extra ...string) installReport {
+		t.Helper()
+		args := []string{"update", "reconcile", "--site", site, "--root", root, "--cache", f.cache, "--trust", f.trust, "--trust-sha256", f.pin, "--head", prior, "--action", action, "--sequence", fmt.Sprint(sequence), "--program-sha256", program, "--snapshot-sha256", snapshot}
+		args = append(args, extra...)
+		var out, diag bytes.Buffer
+		err := Run(t.Context(), args, &out, &diag)
+		if !errors.Is(err, want) || err != nil && out.Len() != 0 {
+			t.Fatalf("reconcile %s %d: got %v, want %v", action, sequence, err, want)
+		}
+		var report installReport
+		if err == nil && (json.Unmarshal(out.Bytes(), &report) != nil || report.Changed || report.Action != "reconcile" || report.ReconciledAction != action || report.Target != uint64(sequence) || report.Snapshot != snapshot || !proofDigest(report.Head) || report.Head == prior || report.Program == nil || report.Program.SHA256 != program) {
+			t.Fatal("reconciliation did not return the exact verified receipt")
+		}
+		return report
+	}
+	snapshotDigest, err := retentionDigest(t.Context(), archive)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Run("preflight paths approvals locks and backup", func(t *testing.T) {
 		oldProgram := filepath.Join(siteSnapshotFolder(t), "user-program")
 		updateWrite(t, oldProgram, []byte("original"))
@@ -140,6 +163,12 @@ func TestOfflineUpdateInstall(t *testing.T) {
 	if prepared.Selected != 0 || prepared.Pending != 10 || prepared.SelectedProgram != "" || prepared.Changes != 1 {
 		t.Fatalf("unexpected prepared state: %+v", prepared)
 	}
+	if recovered := reconcile("new", "install", 10, snapshotDigest, nil); recovered.Head != prepared.Head || recovered.Pending != 10 || recovered.Changes != 1 {
+		t.Fatal("first receipt did not reconcile to its actual durable state")
+	}
+	reconcile("new", "install", 10, strings.Repeat("3", 64), errInstallReconcile)
+	reconcile("new", "install", 10, snapshotDigest, errInstallReconcile, "--program-sha256", strings.Repeat("2", 64))
+	reconcile("new", "install", 11, snapshotDigest, errInstallReconcile)
 	run("install", 10, true, errInstallRoot, "--head", "new")
 	run("install", 10, true, updates.ErrReplay)
 	run("rollback", 10, true, errInstallChoice)
@@ -156,6 +185,12 @@ func TestOfflineUpdateInstall(t *testing.T) {
 	if active.Selected != 10 || active.Pending != 0 || active.Previous != 0 || !active.CurrentPolicy || active.SelectedDigest != program || active.SelectedProgram != filepath.ToSlash(installProgram(10)) {
 		t.Fatalf("bad selection: %+v", active)
 	}
+	if recovered := reconcile(prepared.Head, "activate", 10, snapshotDigest, nil); recovered.Head != active.Head || recovered.Selected != 10 || recovered.Changes != 2 {
+		t.Fatal("activation reconciliation did not match selected release")
+	}
+	reconcile(prepared.Head, "rollback", 10, snapshotDigest, errInstallReconcile)
+	reconcile("new", "install", 10, snapshotDigest, errInstallReconcile)
+	reconcile(active.Head, "activate", 10, snapshotDigest, errInstallReconcile)
 	run("installed", 0, false, errInstallJournal, "--head", prepared.Head)
 	run("activate", 10, true, errInstallChoice)
 	run("rollback", 10, true, errInstallChoice)
@@ -231,6 +266,9 @@ func TestOfflineUpdateInstall(t *testing.T) {
 	if rolled.Selected != 10 || rolled.Previous != 0 || rolled.Highest != 20 || rolled.Changes != 5 {
 		t.Fatalf("bad rollback: %+v", rolled)
 	}
+	if recovered := reconcile(next.Head, "rollback", 10, snapshotDigest, nil); recovered.Head != rolled.Head || recovered.Selected != 10 || recovered.Previous != 0 {
+		t.Fatal("rollback reconciliation did not match selected version")
+	}
 	run("rollback", 20, true, errInstallChoice)
 	run("activate", 20, true, errInstallChoice)
 	run("install", 20, true, updates.ErrReplay)
@@ -257,6 +295,25 @@ func TestOfflineUpdateInstall(t *testing.T) {
 	}
 	run("rollback", 30, true, errInstallChoice)
 	run("rollback", 10, true, updates.ErrPolicy)
+	// Exercise the real production commit point with stdout disconnected.
+	f.prepare(t, 50, "7.4.0")
+	f.run(t, "stage", nil)
+	beforeLoss := head
+	lost := []string{"install", "--site", site, "--root", root, "--cache", f.cache, "--trust", f.trust, "--trust-sha256", f.pin, "--head", beforeLoss, "--sequence", "50", "--program-sha256", program, "--snapshot", archive, "--key", key, "--confirm"}
+	if err := runUpdateInstall(t.Context(), lost, lostResult{}, io.Discard, manager); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("expected disconnected output after a real durable install: %v", err)
+	}
+	run("installed", 0, false, errInstallJournal)
+	recovered := reconcile(beforeLoss, "install", 50, snapshotDigest, nil)
+	if recovered.Selected != 40 || recovered.Pending != 50 || recovered.Changes != current.Changes+1 {
+		t.Fatalf("lost response did not recover the actual single receipt: %+v", recovered)
+	}
+	head = recovered.Head
+	run("installed", 0, false, nil)
+	repeated := reconcile(beforeLoss, "install", 50, snapshotDigest, nil)
+	if repeated.Head != recovered.Head || repeated.Changes != recovered.Changes {
+		t.Fatal("read-only reconciliation changed history")
+	}
 	after, err := inventorySite(t.Context(), site)
 	if err != nil || !initial.unchanged(after) {
 		t.Fatal("update changed site files")

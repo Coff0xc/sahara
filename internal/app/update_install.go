@@ -20,41 +20,46 @@ import (
 )
 
 var (
-	errInstallUsage    = errors.New("usage: sahara update install|activate|rollback|installed --root DIR --site DIR --cache DIR --trust FILE --trust-sha256 HEX --head new|HEX [--sequence N --program-sha256 HEX --snapshot ARCHIVE --key FILE --confirm]")
-	errInstallRoot     = errors.New("use a new private installation path or the matching managed root outside the site, trust material and cache")
-	errInstallJournal  = errors.New("installation receipt, files, cache history or independent head mismatch; preserve all copies for verification")
-	errInstallChoice   = errors.New("invalid selection or independent program digest; check staged, pending and previous sequences")
-	errInstallLogin    = errors.New("remove the current user's managed login registration and resolve any conflicts before changing versions")
-	errInstallSnapshot = errors.New("require a verified encrypted snapshot matching the stopped site and current control schema")
-	errInstallWrite    = errors.New("cannot commit installation safely; keep the site stopped and preserve all files and receipts")
+	errInstallUsage     = errors.New("usage: sahara update install|activate|rollback|installed --root DIR --site DIR --cache DIR --trust FILE --trust-sha256 HEX --head new|HEX [--sequence N --program-sha256 HEX --snapshot ARCHIVE --key FILE --confirm]")
+	errInstallRoot      = errors.New("use a new private installation path or the matching managed root outside the site, trust material and cache")
+	errInstallJournal   = errors.New("installation receipt, files, cache history or independent head mismatch; preserve all copies for verification")
+	errInstallChoice    = errors.New("invalid selection or independent program digest; check staged, pending and previous sequences")
+	errInstallLogin     = errors.New("remove the current user's managed login registration and resolve any conflicts before changing versions")
+	errInstallSnapshot  = errors.New("require a verified encrypted snapshot matching the stopped site and current control schema")
+	errInstallWrite     = errors.New("cannot commit installation safely; keep the site stopped and preserve all files and receipts")
+	errInstallReconcile = errors.New("no single verified receipt matches the retained head and independently approved change; preserve the installation history")
 )
+
+const updateReconcileUsage = "sahara update reconcile --root DIR --site DIR --cache DIR --trust FILE --trust-sha256 HEX --head new|HEX --action install|activate|rollback --sequence N --program-sha256 HEX --snapshot-sha256 HEX"
 
 type installOptions struct {
 	updateOptions
 	root, site, head, archive, keyFile, program string
+	expectedAction, expectedSnapshot            string
 	confirm                                     bool
 	rootLocation                                updateLocation
 	siteIdentity                                os.FileInfo
 }
 
 type installReport struct {
-	Action          string            `json:"action"`
-	Changed         bool              `json:"changed"`
-	Installed       bool              `json:"installed"`
-	Head            string            `json:"head"`
-	Changes         int               `json:"changes"`
-	Highest         uint64            `json:"highest_installed_sequence"`
-	Pending         uint64            `json:"pending_sequence"`
-	Selected        uint64            `json:"selected_sequence"`
-	Previous        uint64            `json:"previous_sequence"`
-	SelectedVersion string            `json:"selected_version,omitempty"`
-	CurrentPolicy   bool              `json:"selected_policy_current"`
-	SelectedProgram string            `json:"selected_program,omitempty"`
-	SelectedDigest  string            `json:"selected_sha256,omitempty"`
-	Target          uint64            `json:"target_sequence,omitempty"`
-	Version         string            `json:"target_version,omitempty"`
-	Program         *updates.Artifact `json:"verified_program,omitempty"`
-	Snapshot        string            `json:"snapshot_sha256,omitempty"`
+	Action           string            `json:"action"`
+	Changed          bool              `json:"changed"`
+	Installed        bool              `json:"installed"`
+	Head             string            `json:"head"`
+	Changes          int               `json:"changes"`
+	Highest          uint64            `json:"highest_installed_sequence"`
+	Pending          uint64            `json:"pending_sequence"`
+	Selected         uint64            `json:"selected_sequence"`
+	Previous         uint64            `json:"previous_sequence"`
+	SelectedVersion  string            `json:"selected_version,omitempty"`
+	CurrentPolicy    bool              `json:"selected_policy_current"`
+	SelectedProgram  string            `json:"selected_program,omitempty"`
+	SelectedDigest   string            `json:"selected_sha256,omitempty"`
+	Target           uint64            `json:"target_sequence,omitempty"`
+	Version          string            `json:"target_version,omitempty"`
+	Program          *updates.Artifact `json:"verified_program,omitempty"`
+	Snapshot         string            `json:"snapshot_sha256,omitempty"`
+	ReconciledAction string            `json:"reconciled_action,omitempty"`
 }
 
 func runUpdateInstall(ctx context.Context, args []string, stdout, stderr io.Writer, manager loginManager) error {
@@ -67,7 +72,12 @@ func runUpdateInstall(ctx context.Context, args []string, stdout, stderr io.Writ
 	fs.StringVar(&o.trustFile, "trust", "", "private trust list")
 	fs.StringVar(&o.pin, "trust-sha256", "", "independent trust fingerprint")
 	fs.StringVar(&o.head, "head", "", "independently saved last receipt head, or new for the first installation")
-	if o.op != "installed" {
+	if o.op == "reconcile" {
+		fs.StringVar(&o.expectedAction, "action", "", "independently approved last action (install, activate or rollback)")
+		fs.Uint64Var(&o.sequence, "sequence", 0, "independently approved release sequence")
+		fs.StringVar(&o.program, "program-sha256", "", "independently approved program digest")
+		fs.StringVar(&o.expectedSnapshot, "snapshot-sha256", "", "independently retained digest of the approved encrypted snapshot")
+	} else if o.op != "installed" {
 		fs.Uint64Var(&o.sequence, "sequence", 0, "approved target release sequence")
 		fs.StringVar(&o.program, "program-sha256", "", "independently verified target program digest")
 		fs.StringVar(&o.archive, "snapshot", "", "encrypted snapshot of this stopped site")
@@ -77,9 +87,15 @@ func runUpdateInstall(ctx context.Context, args []string, stdout, stderr io.Writ
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 || o.root == "" || o.site == "" || o.cache == "" || o.trustFile == "" || !proofDigest(o.pin) ||
-		!(o.op == "install" && o.head == "new") && !proofDigest(o.head) ||
-		o.op != "installed" && (o.sequence == 0 || !proofDigest(o.program) || !strings.HasSuffix(o.archive, ".tar.age") || !strings.HasSuffix(o.keyFile, ".key")) {
+	first := o.head == "new" && (o.op == "install" || o.op == "reconcile" && o.expectedAction == "install")
+	if fs.NArg() != 0 || o.root == "" || o.site == "" || o.cache == "" || o.trustFile == "" || !proofDigest(o.pin) || !first && !proofDigest(o.head) {
+		return errInstallUsage
+	}
+	if o.op == "reconcile" {
+		if o.sequence == 0 || !proofDigest(o.program) || !proofDigest(o.expectedSnapshot) || (o.expectedAction != "install" && o.expectedAction != "activate" && o.expectedAction != "rollback") {
+			return errors.New("usage: " + updateReconcileUsage)
+		}
+	} else if o.op != "installed" && (o.sequence == 0 || !proofDigest(o.program) || !strings.HasSuffix(o.archive, ".tar.age") || !strings.HasSuffix(o.keyFile, ".key")) {
 		return errInstallUsage
 	}
 	if err := ctx.Err(); err != nil {
@@ -104,7 +120,7 @@ func (o *installOptions) paths() error {
 	if err != nil {
 		return errInstallRoot
 	}
-	o.root, err = snapshotPath(o.root, o.head == "new")
+	o.root, err = snapshotPath(o.root, o.head == "new" && o.op != "reconcile")
 	if err != nil || !separateUpdateRoot(o.root) {
 		return errInstallRoot
 	}
@@ -113,7 +129,7 @@ func (o *installOptions) paths() error {
 		return errInstallRoot
 	}
 	paths := []string{o.site, o.root, o.cache, o.trustFile}
-	if o.op != "installed" {
+	if o.op != "installed" && o.op != "reconcile" {
 		for _, p := range []*string{&o.archive, &o.keyFile} {
 			*p, err = snapshotPath(*p, false)
 			if err != nil {
@@ -281,7 +297,14 @@ func (o installOptions) apply(ctx context.Context, stdout io.Writer, manager log
 		return err
 	}
 	report := installReport{Action: o.op}
-	if o.op != "installed" {
+	if o.op == "reconcile" {
+		release := s.releases[s.last.Sequence]
+		program, err := release.Program(runtime.GOOS + "/" + runtime.GOARCH)
+		if err != nil {
+			return errInstallReconcile
+		}
+		report.ReconciledAction, report.Target, report.Version, report.Program, report.Snapshot = s.last.Action, s.last.Sequence, s.last.Version, &program, s.last.Snapshot
+	} else if o.op != "installed" {
 		if err := o.change(ctx, manager, h, &s, hub.AuditKey, &report); err != nil {
 			return err
 		}

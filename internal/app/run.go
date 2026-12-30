@@ -300,6 +300,7 @@ func writeUsage(writer io.Writer) {
 		"  sahara update status --cache DIR --trust FILE --trust-sha256 HEX\n"+
 		"  sahara update install|activate|rollback --root DIR --site DIR --cache DIR --trust FILE --trust-sha256 HEX --head new|HEX --sequence N --program-sha256 HEX --snapshot ARCHIVE --key FILE [--confirm]\n"+
 		"  sahara update installed --root DIR --site DIR --cache DIR --trust FILE --trust-sha256 HEX --head HEX\n"+
+		"  "+updateReconcileUsage+"\n"+
 		"  sahara notification-preview [--sample]\n"+
 		"  "+notificationFingerprintUsage+"\n"+
 		"  sahara backup-wizard [--site ABS_DIR]   interactive offline backup, verify or restore rehearsal\n"+

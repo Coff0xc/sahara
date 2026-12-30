@@ -19,7 +19,7 @@ import (
 )
 
 var (
-	errUpdateUsage = errors.New("usage: sahara update prepare|verify|stage|status|install|activate|rollback|installed --trust FILE --trust-sha256 HEX [options]")
+	errUpdateUsage = errors.New("usage: sahara update prepare|verify|stage|status|install|activate|rollback|installed|reconcile --trust FILE --trust-sha256 HEX [options]")
 	errUpdatePath  = errors.New("use separate private local paths for update trust, bundle and candidate cache, outside sites")
 	errUpdateCache = errors.New("candidate cache is busy, incomplete, invalid or full; preserve its history and check the latest trusted backup")
 )
@@ -52,7 +52,7 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	switch args[0] {
 	case "preflight":
 		return runUpdatePreflight(ctx, args[1:], stdout, platformLoginManager())
-	case "install", "activate", "rollback", "installed":
+	case "install", "activate", "rollback", "installed", "reconcile":
 		return runUpdateInstall(ctx, args, stdout, stderr, platformLoginManager())
 	}
 	o := updateOptions{op: args[0]}

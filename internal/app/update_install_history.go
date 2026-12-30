@@ -145,7 +145,7 @@ func (o installOptions) readInstall(ctx context.Context, h updateHistory, key st
 	if !o.unchanged(h) {
 		return s, errInstallJournal
 	}
-	if o.head == "new" {
+	if o.head == "new" && o.op != "reconcile" {
 		if _, err := os.Lstat(o.root); !os.IsNotExist(err) {
 			return s, errInstallRoot
 		}
@@ -183,7 +183,17 @@ func (o installOptions) readInstall(ctx context.Context, h updateHistory, key st
 			return s, errInstallJournal
 		}
 	}
-	if items != s.last.Number+len(s.releases) || s.last.Head != o.head {
+	if items != s.last.Number+len(s.releases) {
+		return s, errInstallJournal
+	}
+	if o.op == "reconcile" {
+		// Only the final, fully authenticated successor of the independently
+		// retained head may be returned. This check cannot advance or repair
+		// history, accept other actions, or skip unacknowledged receipts.
+		if s.last.Previous != o.head || s.last.Action != o.expectedAction || s.last.Sequence != o.sequence || s.last.Program != o.program || s.last.Snapshot != o.expectedSnapshot || s.last.Trust != o.pin {
+			return s, errInstallReconcile
+		}
+	} else if s.last.Head != o.head {
 		return s, errInstallJournal
 	}
 	// Bound full program I/O to reachable versions. All older releases had
