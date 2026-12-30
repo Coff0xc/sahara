@@ -1,0 +1,46 @@
+.av-card {
+  --av-hue: #126257;
+  --av-wash: #e8f5f1;
+  --av-gap: 12px;
+  --av-radius: 9px;
+  box-sizing: border-box;
+  container-type: inline-size;
+  margin-block: 14px;
+  padding: var(--av-gap);
+  background: white;
+  border: 1px solid #cdd8e0;
+  border-inline-start: 4px solid var(--av-hue);
+  border-radius: var(--av-radius);
+  color: #182a3b;
+  font: 14px/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.av-card.av-cobalt { --av-hue: #2855a0; --av-wash: #ecf2fe }
+.av-card.av-ochre { --av-hue: #8e490e; --av-wash: #fff3df }
+.av-card.av-slate { --av-hue: #414d62; --av-wash: #eef1f5 }
+.av-card.av-compact { --av-gap: 7px }
+.av-card.av-airy { --av-gap: 18px }
+.av-card.av-square { --av-radius: 0 }
+.av-card.av-round { --av-radius: 16px }
+.av-card .av-mark { display: block; color: var(--av-hue); font-size: 12px; margin-bottom: var(--av-gap) }
+.av-card :is(.av-stack,.av-grid2,.av-grid3,.av-row) { display: grid; gap: var(--av-gap); min-width: 0; grid-template-columns: minmax(0,1fr) }
+.av-card .av-grid2 { grid-template-columns: repeat(2,minmax(0,1fr)) }
+.av-card .av-grid3 { grid-template-columns: repeat(3,minmax(0,1fr)) }
+.av-card .av-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between }
+.av-card .av-row:empty { display: none }
+.av-card .av-tint { background: var(--av-wash); border-radius: var(--av-radius); padding: var(--av-gap) }
+.av-card .av-outline { border: 1px solid #d8e0e6; border-radius: var(--av-radius); padding: var(--av-gap) }
+.av-card .av-heading { font-size: 17px; color: var(--av-hue) }
+.av-card .av-heading span { margin-inline-end: 4px }
+.av-card .av-divider { width: 100%; margin: 0; border: 0; border-top: 1px solid #d8e0e6 }
+.av-card :is(.av-value,.av-metric,.av-badge) { min-width: 0 }
+.av-card :is(.av-value,.av-metric,.av-badge) span { color: #506176; margin-inline-end: 7px; font-size: 12px }
+.av-card .av-metric b { display: block; font-size: 22px; color: var(--av-hue) }
+.av-card .av-badge b { display: inline-block; color: var(--av-hue); background: var(--av-wash); padding: 3px 9px; border-radius: var(--av-radius) }
+.av-card .av-action { border: 0; border-radius: var(--av-radius); background: var(--av-hue); color: white; padding: 8px 20px; cursor: pointer; font: inherit }
+.av-card .av-action:hover { text-decoration: underline }
+.av-card .av-action:focus-visible { outline: 2px solid var(--av-hue); outline-offset: 3px }
+@container (width < 330px) {
+  .av-card :is(.av-grid2,.av-grid3) { grid-template-columns: minmax(0,1fr) }
+}

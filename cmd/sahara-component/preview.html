@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; script-src SCRIPT_HASH; style-src STYLE_HASH">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>业务组件 · 离线模拟</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<!--CARD-->
+<main>
+  <header><div><small>撒哈拉　/　授权组件校对</small>
+    <h1>离线模拟</h1></div>
+    <button id="reset" type="button">回到初始记录</button>
+  </header>
+  <p>使用内置虚构参数回放。选择右侧组件操作或下方演练动作，对照同一布局下的数据变化。左侧保留上一步。</p>
+  <div class="pair">
+    <article><h2>操作前</h2><div id="before"></div></article>
+    <article><h2>当前记录</h2><div id="current"></div></article>
+  </div>
+  <section class="tools">
+    <h2>演练动作</h2>
+    <div id="commands"></div>
+    <p id="status" role="status"></p>
+    <button id="back" type="button">上一步</button>
+  </section>
+  <details><summary>对照组件布局与字段映射</summary><pre><!--SOURCE--></pre></details>
+</main>
+<script>/*SCRIPT*/</script>
+</body>
+</html>

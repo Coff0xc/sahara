@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "authorized": true,
+  "synthetic": true,
+  "resource": "hospitality-room-inventory",
+  "palette": "cobalt",
+  "density": "compact",
+  "radius": "square",
+  "bindings": {
+    "f1": "id", "f2": "fields.stay_status", "f3": "fields.room_type", "f4": "fields.room",
+    "f5": "fields.available", "f6": "fields.occupied",
+    "a1": "assign", "a2": "checkin", "a3": "extend", "a4": "checkout", "a5": "clean", "a6": "cancel"
+  },
+  "layout": {
+    "kind": "stack",
+    "children": [
+      {"kind":"row","children":[{"kind":"heading"},{"kind":"value","slot":"f1"}]},
+      {"kind":"grid2","tone":"outline","children":[
+        {"kind":"stack","children":[
+          {"kind":"badge","slot":"f2"},{"kind":"value","slot":"f3"},{"kind":"value","slot":"f4"}
+        ]},
+        {"kind":"grid2","tone":"tint","children":[{"kind":"metric","slot":"f5"},{"kind":"metric","slot":"f6"}]}
+      ]},
+      {"kind":"row","children":[
+        {"kind":"action","slot":"a1"},{"kind":"action","slot":"a2"},{"kind":"action","slot":"a3"},
+        {"kind":"action","slot":"a4"},{"kind":"action","slot":"a5"},{"kind":"action","slot":"a6"}
+      ]}
+    ]
+  }
+}
