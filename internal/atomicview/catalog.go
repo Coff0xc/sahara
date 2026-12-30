@@ -3,6 +3,10 @@
 package atomicview
 
 import (
+	"encoding/json"
+	"html"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/Coff0xc/sahara/internal/bizsim"
@@ -11,6 +15,21 @@ import (
 type catalog struct {
 	title, icon     string
 	fields, actions string
+	names           map[string]string
+	byState         string
+}
+
+// Bindings reports only built-in names. It never reads an installed bundle.
+func Bindings(resource string) (fields, actions []string, ok bool) {
+	cat, ok := lookup(resource)
+	if !ok {
+		return nil, nil, false
+	}
+	fields = []string{"id", "state", "revision", "quantity", "tick"}
+	for _, k := range strings.Fields(cat.fields) {
+		fields = append(fields, "fields."+k)
+	}
+	return fields, strings.Fields(cat.actions), true
 }
 
 // The vocabulary is shared by the compiler and the built-in renderer. Never
@@ -22,18 +41,46 @@ func lookup(resource string) (catalog, bool) {
 	switch bizsim.Canonical(resource) {
 	case "factory-production-output", "machining-jobs", "electronics-boards", "automotive-sequence":
 		return catalog{"生产批次", "▥", "product line first_pass defects recovered scrap on_hand shipped",
-			"inspect rework reinspect stock ship"}, true
+			"inspect rework reinspect stock ship", nil, ""}, true
 	case "logistics-shipment-batches", "coldchain-consignment":
 		return catalog{"运输批次", "⇄", "route vehicle capacity loaded signed returned reason",
-			"allocate depart handover sign exception resolve"}, true
+			"allocate depart handover sign exception resolve", nil, ""}, true
 	case "hospitality-room-inventory":
 		return catalog{"客房调度", "▦", "room_type room due_tick stay_status capacity available reserved assigned occupied dirty",
-			"assign cancel checkin extend checkout clean"}, true
+			"assign cancel checkin extend checkout clean", nil, ""}, true
 	case "gov-service-requests", "hospitality-service-desk":
 		return catalog{"服务工单", "☷", "priority agent team sla due_tick queue_position free_agents",
-			"assign escalate resolve followup reopen"}, true
+			"assign escalate resolve followup reopen", nil, ""}, true
 	}
-	return catalog{}, false
+	profile, ok := bizsim.Profile(resource)
+	if !ok {
+		return catalog{}, false
+	}
+	names := map[string]string{}
+	type actionCaption struct {
+		Action string            `json:"action"`
+		Label  string            `json:"label"`
+		When   map[string]string `json:"when,omitempty"`
+	}
+	byState := map[string][]actionCaption{}
+	var actions []string
+	for k, v := range profile.Labels {
+		names["fields."+k] = v
+	}
+	for _, step := range profile.Steps {
+		if step.Action == "create" {
+			continue
+		}
+		byState[step.From] = append(byState[step.From], actionCaption{step.Action, step.Label, step.When})
+		if _, exists := names[step.Action]; !exists {
+			actions = append(actions, step.Action)
+			names[step.Action] = step.Label
+		}
+	}
+	raw, _ := json.Marshal(byState)
+	return catalog{title: html.EscapeString(profile.Object), icon: "▤",
+		fields: strings.Join(slices.Sorted(maps.Keys(profile.Labels)), " "), actions: strings.Join(actions, " "),
+		names: names, byState: html.EscapeString(string(raw))}, true
 }
 
 var labels = map[string]string{
@@ -51,6 +98,9 @@ var labels = map[string]string{
 	"escalate": "升级", "followup": "回访", "reopen": "重开",
 }
 
-func caption(binding string) string {
+func (cat catalog) caption(binding string) string {
+	if v, ok := cat.names[binding]; ok {
+		return html.EscapeString(v)
+	}
 	return labels[strings.TrimPrefix(binding, "fields.")]
 }

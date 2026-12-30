@@ -11,6 +11,7 @@ import (
 )
 
 func TestLocalImportAndReplay(t *testing.T) {
+	t.Setenv("SAHARA_COMPONENT_DIR", "")
 	const file = "factory-production-output.json"
 	data, err := os.ReadFile("../../internal/atomicview/components/" + file)
 	if err != nil {
@@ -52,6 +53,40 @@ func TestLocalImportAndReplay(t *testing.T) {
 	}
 }
 
+func TestConvertAndPreview(t *testing.T) {
+	data, err := os.ReadFile("examples/production-panel.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("input.html", data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	const id = "factory-production-output"
+	if run([]string{"convert", id, "input.html", "card.json"}) == nil {
+		t.Fatal("missing authorization")
+	}
+	for _, args := range [][]string{
+		{"convert", "--authorized", id, "input.html", "card.json"},
+		{"import", "card.json", "."},
+		{"preview", id + ".json", "demo.html"},
+	} {
+		if err := run(args); err != nil {
+			t.Fatal(args, err)
+		}
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SAHARA_COMPONENT_DIR", dir)
+	html, err := os.ReadFile("demo.html")
+	template := atomicview.Template(id)
+	if err != nil || !strings.Contains(template, `id="atomic-card"`) || !strings.Contains(template, "av-indigo") || !bytes.Contains(html, []byte(template)) {
+		t.Fatal("missing imported card in preview or runtime", err)
+	}
+}
+
 func TestSimulate(t *testing.T) {
 	for _, resource := range bizsim.Resources() {
 		t.Run(resource, func(t *testing.T) {
@@ -60,6 +95,9 @@ func TestSimulate(t *testing.T) {
 				t.Fatal("no replay", err)
 			}
 			for _, f := range frames {
+				if len(f.Next) == 0 && len(f.Record.NextActions) > 0 {
+					t.Errorf("no continuation at %s %s", f.Record.State, f.Record.NextActions)
+				}
 				for action, index := range f.Next {
 					to := frames[index]
 					if to.Command.Action != action || to.Command.ID != f.Record.ID || to.Record.Revision != f.Record.Revision+1 {

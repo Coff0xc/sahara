@@ -19,6 +19,10 @@
 .av-card.av-cobalt { --av-hue: #2855a0; --av-wash: #ecf2fe }
 .av-card.av-ochre { --av-hue: #8e490e; --av-wash: #fff3df }
 .av-card.av-slate { --av-hue: #414d62; --av-wash: #eef1f5 }
+.av-card.av-plum { --av-hue: #78386c; --av-wash: #fff0fa }
+.av-card.av-forest { --av-hue: #34622c; --av-wash: #edf8ec }
+.av-card.av-brick { --av-hue: #983f35; --av-wash: #fff0ec }
+.av-card.av-indigo { --av-hue: #504397; --av-wash: #f0efff }
 .av-card.av-compact { --av-gap: 7px }
 .av-card.av-airy { --av-gap: 18px }
 .av-card.av-square { --av-radius: 0 }
@@ -27,8 +31,16 @@
 .av-card :is(.av-stack,.av-grid2,.av-grid3,.av-row) { display: grid; gap: var(--av-gap); min-width: 0; grid-template-columns: minmax(0,1fr) }
 .av-card .av-grid2 { grid-template-columns: repeat(2,minmax(0,1fr)) }
 .av-card .av-grid3 { grid-template-columns: repeat(3,minmax(0,1fr)) }
+.av-card :is(.av-grid4,.av-split,.av-side) { display:grid; gap:var(--av-gap); min-width:0 }
+.av-card .av-grid4 { grid-template-columns:repeat(4,minmax(0,1fr)) }
+.av-card .av-split { grid-template-columns:minmax(0,2fr) minmax(0,1fr) }
+.av-card .av-side { grid-template-columns:minmax(0,1fr) minmax(0,2fr) }
 .av-card .av-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between }
 .av-card .av-row:empty { display: none }
+.av-card .av-align-start { align-items:start }
+.av-card .av-align-center { align-items:center }
+.av-card .av-align-end { align-items:end }
+.av-card .av-align-stretch { align-items:stretch }
 .av-card .av-tint { background: var(--av-wash); border-radius: var(--av-radius); padding: var(--av-gap) }
 .av-card .av-outline { border: 1px solid #d8e0e6; border-radius: var(--av-radius); padding: var(--av-gap) }
 .av-card .av-heading { font-size: 17px; color: var(--av-hue) }
@@ -42,5 +54,5 @@
 .av-card .av-action:hover { text-decoration: underline }
 .av-card .av-action:focus-visible { outline: 2px solid var(--av-hue); outline-offset: 3px }
 @container (width < 330px) {
-  .av-card :is(.av-grid2,.av-grid3) { grid-template-columns: minmax(0,1fr) }
+  .av-card :is(.av-grid2,.av-grid3,.av-grid4,.av-split,.av-side) { grid-template-columns: minmax(0,1fr) }
 }

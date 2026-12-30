@@ -1,8 +1,42 @@
 # 授权业务组件的离线导入
 
-工具接受已获授权的独立 JSON 布局树。使用方将允许复用的局部结构、分组顺序和样式选项记录在 `layout` 中，用 `bindings` 对应模拟业务字段和动作。组件不能指定真实文案、商标、图片地址、代码、网络请求或输入控件。`authorized` 是使用方的声明，授权文件应在本地另行留存。请勿将客户页面、授权材料、凭据或原始业务数据写入项目或组件包。
+工具将已获授权、完成去标识的静态 HTML 片段转换成受限的 JSON 组件。也可继续使用已有 JSON 布局树。列表卡片与详情可分别布局，演练按钮打开原业务表单。`--authorized` 代表使用方的授权声明，授权文件应在本地另行留存。只用独立的虚构业务素材，请勿将客户页面、授权文件、凭据或业务原文放入项目或组件包。
 
-## 本地预览
+## 从 HTML 到本地热载
+
+在项目根目录执行。第一次可用 [逆向物流双区域示例](examples/return-panel.html) 验证新配方。转换输出只保留布局、样式枚举和绑定。预览确认后再导入只存标准化 JSON 的专用目录。
+
+```powershell
+New-Item -ItemType Directory -Force dist/build-temp/component-demo/views
+go run ./cmd/sahara-component bindings supply-returns
+go run ./cmd/sahara-component convert --authorized supply-returns cmd/sahara-component/examples/return-panel.html dist/build-temp/component-demo/returns.json
+go run ./cmd/sahara-component check dist/build-temp/component-demo/returns.json
+go run ./cmd/sahara-component preview dist/build-temp/component-demo/returns.json dist/build-temp/component-demo/returns.html
+go run ./cmd/sahara-component import dist/build-temp/component-demo/returns.json dist/build-temp/component-demo/views
+$env:SAHARA_COMPONENT_DIR = (Resolve-Path dist/build-temp/component-demo/views).Path
+```
+
+设置环境变量后启动含本功能的隔离演练进程。进程仅在加载已发布业务页时，从该绝对本地目录读取与请求 ID 同名的 `<资源ID>.json`。原始 HTML 永不进入运行时。只允许本机授权维护者写目录，每个需要独立样式的演练环境使用独立目录。不要用软链接、网络挂载或同步目录。不同主机需要各自配置。页面级布局可在同一目录单独放 `<资源ID>.page.json`。
+
+热更新时先在暂存目录转换、预览并审查，确认后用本机原子替换同名 JSON，再刷新业务页。无需重新编译或重启已配置的进程。移走组件、校验失败、资源不匹配均回退至内置视图。更换环境变量需重新启动进程。导入命令只创建新文件，避免意外覆盖。
+
+选择列表卡片上的分拣操作。示例中 3 件全部归库时，详情显示移交归库。实际表单若选择部分隔离，下一步须选择隔离去向。预览只回放固定合成参数，流程中没有生成样例的分支会禁用。也可将上面的 ID 和输入文件换成 `factory-production-output` 和 [生产双区域示例](examples/production-panel.html)，使用新的输出文件名。
+
+### 支持的片段
+
+使用小写、属性加引号且完整闭合的 HTML 子集，包括 `<hr/>`。只提供一个 `data-region="detail"` 和可选的同级 `data-region="card"`。两个根节点均为纵排，每区至少绑定一个字段。转换时丢弃叶节点原文和注释，标题与按钮从业务目录生成。其余未知元素、属性、事件、脚本、表单、图片、外链和未支持的样式会使整个导入失败。
+
+| 可用元素 | 转换结果 |
+| --- | --- |
+| `section article div aside main ul li table tbody` | 按原顺序保留分组，默认纵排 |
+| `header footer tr` | 默认横排 |
+| `h2 h3 h4 hr` | 业务对象标题或分隔线 |
+| `span b strong em small p data td` | 必须有 `data-field`，可用 `class="value"`、`metric` 或 `badge` |
+| `button` | 必须有 `type="button"` 与 `data-action`，只接受当前资源的记录操作 |
+
+容器的 `class` 可选一种布局及一种装饰。`style` 只解析 `gap padding border-radius` 单值整数 0–32px、`align-items` 的 `start center end stretch`、`display` 的 `grid flex block`、`flex-direction` 的 `row column` 和有限的 `grid-template-columns`（2–4 个 `1fr` 或 `2fr 1fr`、`1fr 2fr`）。转换结果只使用固定 CSS 类。详情根可指定 `data-palette` 或 `data-accent="#34622D"` 二选一，后者取 RGB 距离最近的内置色板。`data-density` 与 `data-radius` 调节整体密度和圆角。可在输出 JSON 中修改每组的 `gap padding radius` 整数再重新校验、预览。
+
+## 直接预览原有 JSON
 
 从项目根目录运行。示例使用仓库内的虚构数据，预览文件必须为新文件。输入输出都在当前工作目录下，路径使用普通相对路径，拒绝 URL、盘符、上级路径和符号链接。只在可信的本地目录使用，不使用网络挂载或同步目录。
 
@@ -18,7 +52,9 @@ go run ./cmd/sahara-component preview cmd/sahara-component/examples/room-card.js
 
 预览在生成文件时用独立的 `bizsim.Workspace` 执行内置合成命令，页面只回放这些结果。异常、续住等循环受到限制。浏览器禁止网络连接，使用带内容哈希的内置脚本和样式。预览不接入真实模型、工作区或账本。
 
-## 接入业务页
+## 可选的内置打包
+
+如需重排页面的工具栏、筛选、流程和列表，请使用 [页面布局工具](../sahara-layout/README.zh-CN.md)。以下打包方法仅适用于需要把卡片和详情随程序分发的场景。
 
 下列命令将独立客房示例加入本地构建。导入只会在指定的已有目录新建 `<资源ID>.json`，不会覆盖已有文件。切换既有组件时先导入独立目录，审查对比后在自己的授权构建副本中替换对应文件。仅将审核后的标准化输出放进 `internal/atomicview/components`，此目录的 JSON 会编入程序。保留至少一个组件。不要把私有定制包提交到公共仓库。
 
@@ -35,10 +71,10 @@ go build -p 1 -o dist/build-temp/component-demo/sahara.exe ./cmd/sahara
 ## 结构与边界
 
 - 严格 UTF-8 JSON，输入和标准化输出均不超过 16 KiB。拒绝重复键、未知属性、大小写变体及空值。`version` 为 1，`authorized` 和 `synthetic` 均为 `true`。模拟标记始终显示。
-- `palette` 可选 `teal cobalt ochre slate`，`density` 可选 `compact normal airy`，`radius` 可选 `square soft round`。图标取自内置字符集。禁止上传 CSS、脚本、HTML、模板表达式、图片和字体。
-- `layout` 以 `stack` 为根，最多 48 节点、6 层。容器 `stack row grid2 grid3` 分别纵排、横排、两栏、三栏，按 `children` 顺序组合，`tone` 可省略或为 `tint outline`。窄容器自动折列。`heading divider` 为内置标题和分隔线。
+- `palette` 可选 `teal cobalt ochre slate plum forest brick indigo`，`density` 可选 `compact normal airy`，`radius` 可选 `square soft round`。图标取自内置字符集。运行时禁止 HTML、脚本、模板表达式、外部 CSS、图片和字体。
+- `layout`（详情）与可选 `card` 都以 `stack` 为根，合计最多 48 节点、6 层。容器 `stack row grid2 grid3 grid4 split side` 分别纵排、横排、两栏、三栏、四栏、左宽、右宽，按 `children` 顺序组合，`tone` 可省略或为 `tint outline`。窄容器自动折列。`heading divider` 为内置标题和分隔线。
 - `value metric badge` 通过 `slot` 选用 `f1` 到 `f32`，`action` 选用 `a1` 到 `a32`。每个绑定槽用一次，至少一个字段。`bindings` 的字段值可为 `id state quantity revision tick`，行业字段使用 `fields.` 前缀，例如 `fields.on_hand`。动作名使用下表内的固定值。
-- 资源以 [业务注册表](../../internal/bizsim/common.go) 为准。当前 27 个资源经 `bizsim.Canonical` 共用下列目录，具体字段与按钮标题见 [catalog.go](../../internal/atomicview/catalog.go)。
+- 资源以 [业务注册表](../../internal/bizsim/common.go) 为准。新资源从 `bizsim.Profile` 读取字段与步骤，使用 `bindings <资源ID>` 查可用名称。原有 27 个资源经 `bizsim.Canonical` 共用下列目录，具体字段与按钮标题见 [catalog.go](../../internal/atomicview/catalog.go)。
 
 | 场景 | 可用行业字段（省略 `fields.`） | 动作 |
 | --- | --- | --- |

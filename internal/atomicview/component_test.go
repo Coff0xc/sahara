@@ -11,6 +11,7 @@ import (
 )
 
 func TestEmbeddedViews(t *testing.T) {
+	t.Setenv("SAHARA_COMPONENT_DIR", "")
 	entries, err := components.ReadDir("components")
 	if err != nil || len(entries) == 0 {
 		t.Fatal("missing components", err)
@@ -36,6 +37,7 @@ func TestEmbeddedViews(t *testing.T) {
 }
 
 func TestFactoryLayoutAndActions(t *testing.T) {
+	t.Setenv("SAHARA_COMPONENT_DIR", "")
 	html := Template("factory-production-output")
 	for _, want := range []string{
 		`<template id="atomic-view"><section class="av-card av-teal av-normal av-soft">`,

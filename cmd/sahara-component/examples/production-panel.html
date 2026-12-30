@@ -1,0 +1,47 @@
+<article data-region="card" style="gap: 7px">
+  <header>
+    <span data-field="id">模拟编号</span>
+    <em data-field="state">模拟状态</em>
+  </header>
+  <div class="row tint" style="padding: 10px; border-radius: 6px">
+    <strong data-field="quantity">0</strong>
+    <strong data-field="fields.on_hand">0</strong>
+  </div>
+  <footer>
+    <button type="button" data-action="inspect">质检</button>
+    <button type="button" data-action="ship">发货</button>
+  </footer>
+</article>
+<section data-region="detail" data-palette="indigo" data-density="compact" data-radius="soft" style="gap: 15px">
+  <header style="align-items: center">
+    <h2>模拟生产批次</h2>
+    <em data-field="state">模拟状态</em>
+  </header>
+  <section style="display: grid; grid-template-columns: 2fr 1fr; gap: 12px">
+    <div class="outline" style="padding: 12px; gap: 5px; border-radius: 8px">
+      <span data-field="id">编号</span>
+      <span data-field="fields.product">产品</span>
+      <span data-field="fields.line">产线</span>
+    </div>
+    <aside class="tint" style="padding: 12px; border-radius: 8px">
+      <strong data-field="quantity">0</strong>
+    </aside>
+  </section>
+  <section class="grid3" style="gap: 8px">
+    <span data-field="fields.defects">0</span>
+    <span data-field="fields.recovered">0</span>
+    <span data-field="fields.scrap">0</span>
+  </section>
+  <hr/>
+  <div class="grid2 tint" style="padding: 12px">
+    <b data-field="fields.on_hand">0</b>
+    <b data-field="fields.shipped">0</b>
+  </div>
+  <footer>
+    <button type="button" data-action="inspect">质检</button>
+    <button type="button" data-action="rework">返工</button>
+    <button type="button" data-action="reinspect">复检</button>
+    <button type="button" data-action="stock">入库</button>
+    <button type="button" data-action="ship">发货</button>
+  </footer>
+</section>

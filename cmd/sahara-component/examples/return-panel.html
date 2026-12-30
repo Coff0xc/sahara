@@ -1,0 +1,18 @@
+<section data-region="detail" data-palette="forest" data-density="normal" data-radius="round">
+  <header><h3>虚构分拣批次</h3><em data-field="state">状态</em></header>
+  <div class="row"><span data-field="id">批次</span><span data-field="revision">修订</span></div>
+  <div class="tint grid3" style="gap: 8px; padding: 14px; border-radius: 12px">
+    <strong data-field="quantity">0</strong>
+    <strong data-field="fields.restock">0</strong>
+    <strong data-field="fields.isolated">0</strong>
+  </div>
+  <div class="row"><span data-field="fields.available">可用额度</span><span data-field="fields.has_hold">隔离</span></div>
+  <footer>
+    <button type="button" data-action="inspect">分拣</button>
+    <button type="button" data-action="handover">移交</button>
+  </footer>
+</section>
+<section data-region="card" style="gap: 6px">
+  <header><em data-field="state">状态</em><span data-field="quantity">件数</span></header>
+  <footer><button type="button" data-action="inspect">分拣</button></footer>
+</section>

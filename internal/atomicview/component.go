@@ -23,12 +23,17 @@ type component struct {
 	Radius     string            `json:"radius"`
 	Bindings   map[string]string `json:"bindings"`
 	Layout     node              `json:"layout"`
+	Card       *node             `json:"card,omitempty"`
 }
 
 type node struct {
 	Kind     string `json:"kind"`
 	Tone     string `json:"tone,omitempty"`
 	Slot     string `json:"slot,omitempty"`
+	Gap      *int   `json:"gap,omitempty"`
+	Padding  *int   `json:"padding,omitempty"`
+	Radius   *int   `json:"radius,omitempty"`
+	Align    string `json:"align,omitempty"`
 	Children []node `json:"children,omitempty"`
 }
 
@@ -103,7 +108,7 @@ func Compile(data []byte) (View, error) {
 	if !ok {
 		return View{}, errors.New("unsupported resource")
 	}
-	if !oneOf(c.Palette, "teal cobalt ochre slate") || !oneOf(c.Density, "compact normal airy") || !oneOf(c.Radius, "square soft round") {
+	if !oneOf(c.Palette, "teal cobalt ochre slate plum forest brick indigo") || !oneOf(c.Density, "compact normal airy") || !oneOf(c.Radius, "square soft round") {
 		return View{}, errors.New("unknown palette, density or radius")
 	}
 	for slot, b := range c.Bindings {
@@ -117,11 +122,11 @@ func Compile(data []byte) (View, error) {
 		} else if !oneOf(b, "id state revision quantity tick") && !(strings.HasPrefix(b, "fields.") && oneOf(strings.TrimPrefix(b, "fields."), cat.fields)) {
 			return View{}, fmt.Errorf("invalid field at %s", slot)
 		}
-		if caption(b) == "" {
+		if cat.caption(b) == "" {
 			return View{}, fmt.Errorf("no caption at %s", slot)
 		}
 	}
-	if c.Layout.Kind != "stack" {
+	if c.Layout.Kind != "stack" || c.Card != nil && c.Card.Kind != "stack" {
 		return View{}, errors.New("layout must start with stack")
 	}
 	used := map[string]bool{}
@@ -133,7 +138,15 @@ func Compile(data []byte) (View, error) {
 		if depth > 6 || count > 48 {
 			return errors.New("layout exceeds 6 levels or 48 nodes")
 		}
-		if oneOf(n.Kind, "stack row grid2 grid3") {
+		if oneOf(n.Kind, "stack row grid2 grid3 grid4 split side") {
+			for _, v := range []*int{n.Gap, n.Padding, n.Radius} {
+				if v != nil && (*v < 0 || *v > 32) {
+					return fmt.Errorf("invalid spacing at node %d", count)
+				}
+			}
+			if n.Align != "" && !oneOf(n.Align, "start center end stretch") {
+				return fmt.Errorf("invalid alignment at node %d", count)
+			}
 			if n.Slot != "" || len(n.Children) == 0 || (n.Tone != "" && !oneOf(n.Tone, "tint outline")) {
 				return fmt.Errorf("invalid container at node %d", count)
 			}
@@ -144,7 +157,7 @@ func Compile(data []byte) (View, error) {
 			}
 			return nil
 		}
-		if n.Children != nil || n.Tone != "" {
+		if n.Children != nil || n.Tone != "" || n.Gap != nil || n.Padding != nil || n.Radius != nil || n.Align != "" {
 			return fmt.Errorf("invalid leaf at node %d", count)
 		}
 		switch n.Kind {
@@ -167,6 +180,15 @@ func Compile(data []byte) (View, error) {
 	}
 	if err := check(c.Layout, 1); err != nil {
 		return View{}, err
+	}
+	if c.Card != nil {
+		if !hasField {
+			return View{}, errors.New("detail needs a field")
+		}
+		hasField = false
+		if err := check(*c.Card, 1); err != nil {
+			return View{}, err
+		}
 	}
 	if !hasField || len(used) != len(c.Bindings) {
 		return View{}, errors.New("bind at least one field and use every slot once")

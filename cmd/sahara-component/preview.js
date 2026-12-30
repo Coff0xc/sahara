@@ -15,6 +15,7 @@ function paint() {
   before.replaceChildren();
   current.replaceChildren();
   commands.replaceChildren();
+  appendAtomicView(before, previous.record, () => {}, 'card');
   appendAtomicView(before, previous.record, () => {});
   for (const button of before.querySelectorAll('button')) button.disabled = true;
   function advance(row, action) {
@@ -22,6 +23,7 @@ function paint() {
     path.push(frame.next[action]);
     paint();
   }
+  appendAtomicView(current, frame.record, advance, 'card');
   appendAtomicView(current, frame.record, advance);
   for (const button of current.querySelectorAll('button')) {
     if (!choices.includes(button.dataset.atomAction)) button.disabled = true;
