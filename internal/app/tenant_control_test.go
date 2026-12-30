@@ -53,7 +53,7 @@ func TestSharedTenantCenterActualControlIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg.EnterpriseSite = binding
-		keyFile := filepath.Join(t.TempDir(), "analyst.token")
+		keyFile := filepath.Join(siteSnapshotFolder(t), "analyst.token")
 		registry := operator.Registry{StateDir: cfg.StateDir, AuditKey: cfg.AuditKey}
 		if _, err := registry.Apply(t.Context(), operator.Mutation{ID: "tenant-analyst", Role: operator.Analyst, Action: "create",
 			Lifetime: time.Hour, Output: keyFile, Password: []byte("synthetic tenant operator fixture")}, time.Now()); err != nil {
@@ -100,7 +100,7 @@ func TestSharedTenantCenterActualControlIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "tenant-manifest.json")
+	path := filepath.Join(siteSnapshotFolder(t), "tenant-manifest.json")
 	if err := privatefile.WriteExclusive(path, raw); err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +339,7 @@ func TestSharedTenantCenterActualControlIsolation(t *testing.T) {
 		}
 		t.Fatal("ordinary control startup accepted a persisted tenant as a different tenant", err)
 	}
-	backupDir := filepath.Join(t.TempDir(), "tenant-a-checkpoints")
+	backupDir := filepath.Join(siteSnapshotFolder(t), "tenant-a-checkpoints")
 	var response bytes.Buffer
 	if err := Run(t.Context(), []string{"checkpoint", "--site", a.root, "--directory", backupDir}, &response, io.Discard); err != nil {
 		t.Fatal(err)
@@ -348,7 +348,7 @@ func TestSharedTenantCenterActualControlIsolation(t *testing.T) {
 	if json.Unmarshal(response.Bytes(), &checkpoint) != nil || checkpoint.Name == "" || !checkpoint.Recovery.AuditKeyExercised {
 		t.Fatal("tenant checkpoint was not independently verified")
 	}
-	restored := filepath.Join(t.TempDir(), "tenant-a-restored")
+	restored := filepath.Join(siteSnapshotFolder(t), "tenant-a-restored")
 	if err := Run(t.Context(), []string{"checkpoint", "--site", a.root, "--verify", filepath.Join(backupDir, checkpoint.Name), "--restore-to", restored}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
