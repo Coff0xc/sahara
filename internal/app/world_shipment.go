@@ -20,7 +20,7 @@ The example creates a private local world without starting a listener.
 Use its state directory and the credential and command files in apply_in_order.
 Preview and apply request, reserve, dispatch, receive and settle in that order.
 With auditor.json, inspect snapshot and history or replay revision 2 for reserved stock.
-Revision 0 is the initial state. Replay never changes the current revision.`
+Revision 0 is the initial state. Replay never changes the current revision`
 
 func runWorldShipment(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {

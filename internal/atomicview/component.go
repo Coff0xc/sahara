@@ -49,9 +49,9 @@ func (v View) Template() string { return v.fragment }
 func (v View) JSON() []byte     { return bytes.Clone(v.data) }
 
 var (
-	keyPattern  = regexp.MustCompile("^[a-z][a-z0-9_]*$")
-	slotPattern = regexp.MustCompile("^[fa]([1-9]|[12][0-9]|3[0-2])$")
-	malformed   = errors.New("expected one strict UTF-8 component object (maximum 16 KiB)")
+	keyPattern   = regexp.MustCompile("^[a-z][a-z0-9_]*$")
+	slotPattern  = regexp.MustCompile("^[fa]([1-9]|[12][0-9]|3[0-2])$")
+	errMalformed = errors.New("expected one strict UTF-8 component object (maximum 16 KiB)")
 )
 
 // DisallowUnknownFields alone accepts case-folded and duplicate keys, which
@@ -93,13 +93,13 @@ func checkTokens(d *json.Decoder, depth int) bool {
 
 func Compile(data []byte) (View, error) {
 	if len(data) > MaxBytes || !utf8.Valid(data) || !json.Valid(data) || !checkTokens(json.NewDecoder(bytes.NewReader(data)), 0) {
-		return View{}, malformed
+		return View{}, errMalformed
 	}
 	var c component
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&c) != nil {
-		return View{}, malformed
+		return View{}, errMalformed
 	}
 	if c.Version != 1 || !c.Authorized || !c.Synthetic {
 		return View{}, errors.New("version 1 requires authorized and synthetic both true")
