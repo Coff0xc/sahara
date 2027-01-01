@@ -497,6 +497,22 @@ def main():
     except Exception as exc:
         if args.debug:
             raise
+        if results["stage"] == "healthy" and isinstance(exc, json.JSONDecodeError):
+            # Only report known local call sites, never source text or exception data.
+            sources = (
+                "ci.py", "compare.py", "compat.py", "report.py", "case_wire.py", "inventory_wire.py",
+            )
+            local_names = {Path(__file__).with_name(name): name for name in sources}
+            locations = []
+            tb = exc.__traceback__
+            while tb is not None:
+                name = local_names.get(Path(tb.tb_frame.f_code.co_filename))
+                line = tb.tb_lineno or 0
+                if name and 0 < line <= 999999:
+                    locations.append(f"{name}:{line}")
+                tb = tb.tb_next
+            if locations:
+                print("Healthy JSONDecodeError at " + " -> ".join(locations[-2:]), file=sys.stderr)
         raise SystemExit(f"{results['build']} failed at {results['stage']} ({type(exc).__name__})") from None
     finally:
         args.output.write_text(json.dumps(results, indent=2) + "\n")
