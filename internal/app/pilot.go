@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Coff0xc/sahara/internal/config"
 	"github.com/Coff0xc/sahara/internal/control"
 	"github.com/Coff0xc/sahara/internal/pilot"
 	"github.com/Coff0xc/sahara/internal/privatefile"
@@ -256,14 +255,10 @@ func (c pilotOptions) create(ctx context.Context, key ed25519.PrivateKey, out io
 	if err != nil || !decodeFleetJSON(raw, &s) {
 		return pilot.ErrPolicy
 	}
-	// A split ledger observes one control center. Apply its configuration
-	// limits only at enrollment so older signed plans remain verifiable.
-	if s.Topology == "split" {
-		limits := config.Defaults()
-		limits.MaxNodes = s.Nodes
-		if err := limits.Validate(); err != nil {
-			return fmt.Errorf("%w: split node count: %v", pilot.ErrPolicy, err)
-		}
+	// Split enrollment has its own limit. Older signed plans remain readable up to pilot.MaxNodes.
+	const splitEnrollmentLimit = 20
+	if s.Topology == "split" && (s.Nodes < 1 || s.Nodes > splitEnrollmentLimit) {
+		return fmt.Errorf("%w: split node count must be between 1 and %d", pilot.ErrPolicy, splitEnrollmentLimit)
 	}
 	if err := pilotProgram(ctx, s.Candidate); err != nil {
 		return err
