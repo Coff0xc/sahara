@@ -52,9 +52,10 @@ func TestHTTPPassiveCaptureQueuesWithoutControlAndSurvivesRestart(t *testing.T) 
 			}
 			target := runtime.Persona.SupportPath
 			body := []byte("synthetic-observation")
+			const mcpBodyMarker = "https://passive-mcp-body.invalid/fixture-only"
 			if mode == "mcp" {
 				target = "/mcp"
-				body = []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}`)
+				body = []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"` + mcpBodyMarker + `","version":"1"}}}`)
 			}
 			responseCh := make(chan *httptest.ResponseRecorder, 1)
 			go func() {
@@ -63,6 +64,9 @@ func TestHTTPPassiveCaptureQueuesWithoutControlAndSurvivesRestart(t *testing.T) 
 			select {
 			case response := <-responseCh:
 				runtime.releaseOperation()
+				if mode == "mcp" && strings.Contains(response.Body.String(), mcpBodyMarker) {
+					t.Fatal("passive MCP response disclosed body content")
+				}
 				if response.Code != http.StatusServiceUnavailable || response.Header().Get("Mcp-Session-Id") != "" || strings.Contains(response.Body.String(), "diagnostic_check") {
 					t.Fatalf("passive response activated a service: %d %s", response.Code, response.Body.String())
 				}
@@ -82,9 +86,21 @@ func TestHTTPPassiveCaptureQueuesWithoutControlAndSurvivesRestart(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			digest := sha256.Sum256([]byte("POST " + target + "\n\n" + string(body)))
+			// With no User-Agent, ordinary requests include a second newline and
+			// their body. The passive MCP path retains only the method and URL.
+			bodyDigest := sha256.Sum256([]byte("POST " + target + "\n\n" + string(body)))
+			digest := bodyDigest
+			if mode == "mcp" {
+				digest = sha256.Sum256([]byte("POST /mcp\n"))
+				if record.InputSHA256 == hex.EncodeToString(bodyDigest[:]) {
+					t.Fatal("passive MCP evidence digest included the request body")
+				}
+				if record.Summary != "POST /mcp query keys: " || len(record.Indicators) != 0 {
+					t.Fatal("passive MCP evidence disclosed more than the request metadata")
+				}
+			}
 			if record.InputSHA256 != hex.EncodeToString(digest[:]) || record.PeerIP != "203.0.113.41" || record.EventID != obs.EventID {
-				t.Fatalf("passive evidence changed: %+v", record)
+				t.Fatal("passive evidence digest, peer IP, or event association changed")
 			}
 			cfg := runtime.Config
 			if err := runtime.Close(); err != nil {
@@ -112,6 +128,9 @@ func TestHTTPPassiveCaptureQueuesWithoutControlAndSurvivesRestart(t *testing.T) 
 			var reply model.Reply
 			if err := json.Unmarshal([]byte(rawReply), &reply); err != nil {
 				t.Fatal(err)
+			}
+			if mode == "mcp" && strings.Contains(reply.Body, mcpBodyMarker) {
+				t.Fatal("passive MCP replay disclosed body content")
 			}
 			if reply.Status != 503 || strings.Contains(reply.Body, "diagnostic_check") || strings.Contains(signals, "challenge_issued") || sealed != obs.Evidence {
 				t.Fatalf("replay activated response or changed evidence: %+v signals=%s", reply, signals)
