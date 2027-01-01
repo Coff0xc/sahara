@@ -5,15 +5,48 @@ set -euo pipefail
 umask 077
 test "$(id -u)" -ne 0
 test -n "${RUNNER_TEMP:-}"
+test "${GITHUB_ACTIONS:-}" = true
 root=$(mktemp -d "$RUNNER_TEMP/sahara-ldap-fixture-XXXXXXXX")
 pid=""
+config_root=""
+data_root=""
+ldap_uid=$(id -u openldap)
+test "$ldap_uid" -ne 0
+fixture_pid() {
+  local candidate args
+  [[ -n "$data_root" && -n "$config_root" ]] || return 1
+  candidate=$(sudo cat "$data_root/slapd.pid" 2>/dev/null) || return 1
+  [[ "$candidate" =~ ^[0-9]+$ && "$candidate" -gt 1 ]] || return 1
+  [[ "$(sudo stat -c '%u' "/proc/$candidate" 2>/dev/null)" == "$ldap_uid" ]] || return 1
+  [[ "$(sudo readlink -f "/proc/$candidate/exe" 2>/dev/null)" == /usr/sbin/slapd ]] || return 1
+  args=$(sudo cat "/proc/$candidate/cmdline" 2>/dev/null | tr '\0' '\n') || return 1
+  grep -Fxq "$config_root/slapd.conf" <<< "$args" || return 1
+  printf '%s\n' "$candidate"
+}
 cleanup() {
+  local owned args
   if [[ -n "$pid" ]]; then
-    kill "$pid" 2>/dev/null || true
+    if owned=$(fixture_pid); then
+      sudo kill "$owned" 2>/dev/null || true
+    elif sudo kill -0 "$pid" 2>/dev/null; then
+      args=$(sudo cat "/proc/$pid/cmdline" 2>/dev/null | tr '\0' '\n') || true
+      if ! grep -Fxq "$config_root/slapd.conf" <<< "$args"; then
+        echo 'unconfirmed fixture process identity; retaining private runner directories' >&2
+        return 1
+      fi
+      sudo kill "$pid" 2>/dev/null || true
+    fi
     wait "$pid" 2>/dev/null || true
   fi
   if [[ "$root" == "$RUNNER_TEMP"/sahara-ldap-fixture-* ]]; then
     rm -rf -- "$root"
+  fi
+  # Remove only the two exclusively created runner fixture directories.
+  if [[ "$config_root" == /etc/ldap/sahara-fixture-* ]] && [[ "$(sudo realpath -e -- "$config_root" 2>/dev/null)" == "$config_root" ]]; then
+    sudo rm -rf -- "$config_root"
+  fi
+  if [[ "$data_root" == /var/lib/ldap/sahara-fixture-* ]] && [[ "$(sudo realpath -e -- "$data_root" 2>/dev/null)" == "$data_root" ]]; then
+    sudo rm -rf -- "$data_root"
   fi
 }
 trap cleanup EXIT
@@ -23,8 +56,27 @@ for tool in /usr/sbin/slapd /usr/sbin/slapadd /usr/sbin/slappasswd /usr/sbin/sla
 done
 dpkg-query -W -f='${Package} ${Version}\n' slapd ldap-utils
 go version
-mkdir -- "$root/data" "$root/tmp"
+mkdir -- "$root/tmp"
 export TMPDIR="$root/tmp"
+# Respect the distribution's existing service confinement and filesystem
+# policy. A configuration in RUNNER_TEMP is denied by the installed service
+# profile. Use fresh private child directories under its standard locations,
+# without altering the profile, default configuration or distribution data.
+config_root=$(sudo mktemp -d /etc/ldap/sahara-fixture-XXXXXXXX)
+data_root=$(sudo mktemp -d /var/lib/ldap/sahara-fixture-XXXXXXXX)
+[[ "$config_root" == /etc/ldap/sahara-fixture-* && "$data_root" == /var/lib/ldap/sahara-fixture-* ]]
+[[ "$(sudo realpath -e -- "$config_root")" == "$config_root" && "$(sudo realpath -e -- "$data_root")" == "$data_root" ]]
+sudo chown openldap:openldap -- "$config_root" "$data_root"
+sudo chmod 0700 -- "$config_root" "$data_root"
+test "$(sudo stat -c '%u:%a' "$config_root")" = "$ldap_uid:700"
+test "$(sudo stat -c '%u:%a' "$data_root")" = "$ldap_uid:700"
+echo 'confirmed exclusive private standard-path fixture directories owned by the unprivileged package service account'
+profile=/etc/apparmor.d/usr.sbin.slapd
+profile_hash=""
+if [[ -r "$profile" ]]; then
+  profile_hash=$(sha256sum "$profile" | cut -d ' ' -f 1)
+  printf 'installed service profile sha256=%s\n' "$profile_hash"
+fi
 
 # Keep all generated keys and service credentials in the disposable directory.
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Sahara isolated LDAP CA' \
@@ -40,6 +92,9 @@ subjectAltName=IP:127.0.0.1
 EOF
 openssl x509 -req -in "$root/server.csr" -CA "$root/ca.pem" -CAkey "$root/ca.key" \
   -CAcreateserial -days 1 -extfile "$root/server.ext" -out "$root/server.pem" >> "$root/cert.log" 2>&1
+for name in ca.pem server.pem server.key; do
+  sudo install -m 0600 -o openldap -g openldap -- "$root/$name" "$config_root/$name"
+done
 printf '%s' "$(openssl rand -hex 24)" > "$root/admin.secret"
 printf '%s' "$(openssl rand -hex 24)" > "$root/service.secret"
 admin_hash=$(/usr/sbin/slappasswd -T "$root/admin.secret")
@@ -53,19 +108,19 @@ cat > "$root/slapd.conf" <<EOF
 include /etc/ldap/schema/core.schema
 include /etc/ldap/schema/cosine.schema
 include /etc/ldap/schema/inetorgperson.schema
-pidfile $root/slapd.pid
-argsfile $root/slapd.args
+pidfile $data_root/slapd.pid
+argsfile $data_root/slapd.args
 modulepath /usr/lib/ldap
 moduleload back_mdb
-TLSCACertificateFile $root/ca.pem
-TLSCertificateFile $root/server.pem
-TLSCertificateKeyFile $root/server.key
+TLSCACertificateFile $config_root/ca.pem
+TLSCertificateFile $config_root/server.pem
+TLSCertificateKeyFile $config_root/server.key
 database mdb
 maxsize 10485760
 suffix "$base"
 rootdn "$admin_dn"
 rootpw $admin_hash
-directory $root/data
+directory $data_root
 access to dn.exact="$service_dn" attrs=userPassword
   by anonymous auth
   by * none
@@ -153,11 +208,14 @@ member: uid=active,ou=people,$base
 member: uid=disabled,ou=people,$base
 member: uid=unknown,ou=people,$base
 EOF
-/usr/sbin/slapadd -f "$root/slapd.conf" -l "$root/synthetic.ldif" > "$root/load.log" 2>&1
+sudo install -m 0600 -o openldap -g openldap -- "$root/slapd.conf" "$config_root/slapd.conf"
+sudo install -m 0600 -o openldap -g openldap -- "$root/synthetic.ldif" "$config_root/synthetic.ldif"
+sudo -u openldap -- /usr/sbin/slapadd -f "$config_root/slapd.conf" -l "$config_root/synthetic.ldif" > "$root/load.log" 2>&1
+sudo rm -- "$config_root/synthetic.ldif"
 diagnostic() {
   # Only a sanitized excerpt from the disposable fixture is public; retain
   # neither credentials, identifiers, absolute paths, nor directory replies.
-  python3 -B - "$root" <<'PY'
+  python3 -B - "$root" "$config_root" "$data_root" <<'PY'
 import pathlib, re, sys
 root = pathlib.Path(sys.argv[1])
 for name in ("config.log", "server.log", "readiness.err"):
@@ -172,6 +230,7 @@ for name in ("config.log", "server.log", "readiness.err"):
         if re.search(r"\b(BIND|SRCH|CMP|ADD|MOD|DEL|MODRDN)\b|password|credential|secret|-----BEGIN .*PRIVATE KEY-----", line, re.I):
             continue
         line = line.replace(str(root), "[fixture]")
+        line = line.replace(sys.argv[2], "[fixture-config]").replace(sys.argv[3], "[fixture-data]")
         line = re.sub(r'(?i)(?:uid|cn|ou|dc)=[^\s"]+', "[fixture-id]", line)
         line = re.sub(r'\{[A-Z0-9]+\}[A-Za-z0-9+/=]+', "[redacted]", line)
         selected.append("".join(c for c in line if c.isprintable())[:240])
@@ -179,7 +238,7 @@ for name in ("config.log", "server.log", "readiness.err"):
         print(f"{name}: {line}")
 PY
 }
-if ! /usr/sbin/slaptest -f "$root/slapd.conf" -u > "$root/config.log" 2>&1; then
+if ! sudo -u openldap -- /usr/sbin/slaptest -f "$config_root/slapd.conf" -u > "$root/config.log" 2>&1; then
   echo 'isolated OpenLDAP configuration validation failed' >&2
   diagnostic
   exit 1
@@ -195,16 +254,16 @@ endpoint="ldaps://127.0.0.1:$port"
 # The synthetic fixture needs only a handful of sockets. A bounded descriptor
 # limit avoids allocating a runner-sized connection table. Stats logging is
 # private; no packet or credential logging is enabled.
-(
+sudo -u openldap -- bash -c '
   current_limit=$(ulimit -n)
   if [[ "$current_limit" == unlimited || "$current_limit" -gt 2048 ]]; then ulimit -n 2048; fi
-  exec /usr/sbin/slapd -f "$root/slapd.conf" -h "$endpoint" -d stats
-) > "$root/server.log" 2>&1 &
+  exec /usr/sbin/slapd -f "$1" -h "$2" -d stats
+' _ "$config_root/slapd.conf" "$endpoint" > "$root/server.log" 2>&1 &
 pid=$!
 export LDAPTLS_CACERT="$root/ca.pem" LDAPTLS_REQCERT=demand
 ready=0
 for _ in $(seq 1 25); do
-  kill -0 "$pid" 2>/dev/null || break
+  sudo kill -0 "$pid" 2>/dev/null || break
   if /usr/bin/ldapsearch -x -LLL -o nettimeout=2 -z 1 -l 2 -H "$endpoint" -D "$service_dn" -y "$root/service.secret" \
       -b "uid=active,ou=people,$base" -s base '(objectClass=*)' entryUUID employeeType > "$root/readiness.ldif" 2> "$root/readiness.err"; then
     if grep -qx 'employeeType: active' "$root/readiness.ldif"; then
@@ -216,7 +275,7 @@ for _ in $(seq 1 25); do
 done
 if [[ "$ready" != 1 ]]; then
   echo 'isolated LDAPS fixture did not become ready' >&2
-  if kill -0 "$pid" 2>/dev/null; then
+  if sudo kill -0 "$pid" 2>/dev/null; then
     echo 'OpenLDAP fixture process remained alive'
   else
     startup_status=0
@@ -226,6 +285,16 @@ if [[ "$ready" != 1 ]]; then
   fi
   diagnostic
   exit 1
+fi
+actual_pid=$(fixture_pid)
+if sudo test -r "/proc/$actual_pid/attr/current"; then
+  printf 'actual OpenLDAP process security context: '
+  sudo cat "/proc/$actual_pid/attr/current" || echo 'unavailable'
+fi
+test "$(sudo stat -c '%u' "/proc/$actual_pid")" = "$ldap_uid"
+if [[ -n "$profile_hash" ]]; then
+  test "$(sha256sum "$profile" | cut -d ' ' -f 1)" = "$profile_hash"
+  echo 'installed service profile unchanged'
 fi
 
 # The independent fixture owner reads only the exact named entries from the
