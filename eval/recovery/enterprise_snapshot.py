@@ -19,11 +19,12 @@ else:
 # Same catalog columns and order as store.CheckControlUpgradeLayout. The test uses
 # a fresh store.Open database, never either input, as the source of the core pin.
 CATALOG = "SELECT type,name,tbl_name,coalesce(sql,'') FROM sqlite_schema ORDER BY type,name"
-# Five exact v23 catalogs. In order, store.Open replaced refresh_events_INSERT,
-# then refresh_event_risk_INSERT, added both workflow lookup indexes, and added
-# the private investigation receipt lookup index.
-# An unshipped combination remains invalid.
-CORE = "dea2febad97ca80c67a0fdaba101b28c4cdd03358f0c3298b147bce535cfb3ea"
+# Exact v23 catalogs, including the lookup-only successors produced by
+# 140cf698, b9b1eaa5 and a757cae1. Partial or modified index sets remain invalid.
+CORE = "244f2e651146b4a1f1fe67ee9286439324605dd5d1199c010ba76fb439041a94"
+CORE_BEFORE_AUDIT_FILTER_INDEXES = "4331b816015a15550ec8bc8a266e3be3fce70d2ec75aa6571ad554a413277487"
+CORE_BEFORE_SCENE_INDEX = "b5d7c2446daca7f997881005c2ab5ee9c575105e1c24a5472bccacd3483de483"
+CORE_BEFORE_CASE_QUEUE_INDEXES = "dea2febad97ca80c67a0fdaba101b28c4cdd03358f0c3298b147bce535cfb3ea"
 CORE_BEFORE_INVESTIGATION_SCOPE = "1a76c4a568c9cccac72c6080b9855958113e616ed853e79478635e0377bd6911"
 CORE_BEFORE_WORKFLOW_INDEXES = "00461b711a969e6c2c63ba0a998d23fabc1eba1bf953c9a89c6a9bc58f19baac"
 CORE_BEFORE_RISK_FIX = "85444e5ddb31d3ee681cb662e9a38bd38c4ce6739f3067555ae7cb6553d841ba"
@@ -110,8 +111,9 @@ def inventory(db):
     for obj in objects:
         parts.setdefault(GROUP.get(obj[2]), []).append(obj)
     if catalog_digest(parts.pop(None, [])) not in (
-            CORE, CORE_BEFORE_INVESTIGATION_SCOPE, CORE_BEFORE_WORKFLOW_INDEXES,
-            CORE_BEFORE_RISK_FIX, CORE_BEFORE_REPLACE_FIX):
+            CORE, CORE_BEFORE_AUDIT_FILTER_INDEXES, CORE_BEFORE_SCENE_INDEX,
+            CORE_BEFORE_CASE_QUEUE_INDEXES, CORE_BEFORE_INVESTIGATION_SCOPE,
+            CORE_BEFORE_WORKFLOW_INDEXES, CORE_BEFORE_RISK_FIX, CORE_BEFORE_REPLACE_FIX):
         raise Rejected("schema")
     for group, rows in parts.items():
         if catalog_digest(rows) != OPTIONAL[group]:

@@ -209,6 +209,8 @@ class SnapshotTest(unittest.TestCase):
 
     def test_v23_insert_trigger_compatibility(self):
         with contextlib.closing(sqlite3.connect(self.source)) as db, db:
+            db.executescript("DROP INDEX audit_by_action; DROP INDEX audit_by_actor; DROP INDEX audit_by_time;"
+                             "DROP INDEX audit_scene; DROP INDEX case_queue_created; DROP INDEX case_queue_modified;")
             db.execute("DROP INDEX audit_investigation_origin_commitment")
             db.executescript("DROP INDEX events_workflow_object_latest; DROP INDEX events_workflow_list_latest;")
             risk = db.execute(
@@ -245,6 +247,21 @@ class SnapshotTest(unittest.TestCase):
     def test_v23_workflow_index_compatibility(self):
         with contextlib.closing(sqlite3.connect(self.source)) as db, db:
             self.assertEqual(snap.inventory(db)[1], snap.CORE)
+            db.execute("DROP INDEX audit_by_action")
+            with self.assertRaisesRegex(snap.Rejected, "schema"):
+                snap.inventory(db)
+            db.execute("CREATE INDEX audit_by_action ON audit(id)")
+            with self.assertRaisesRegex(snap.Rejected, "schema"):
+                snap.inventory(db)
+            db.executescript("DROP INDEX audit_by_action; DROP INDEX audit_by_actor; DROP INDEX audit_by_time;")
+            self.assertEqual(snap.inventory(db)[1], snap.CORE_BEFORE_AUDIT_FILTER_INDEXES)
+            db.execute("DROP INDEX audit_scene")
+            self.assertEqual(snap.inventory(db)[1], snap.CORE_BEFORE_SCENE_INDEX)
+            db.execute("DROP INDEX case_queue_created")
+            with self.assertRaisesRegex(snap.Rejected, "schema"):
+                snap.inventory(db)
+            db.execute("DROP INDEX case_queue_modified")
+            self.assertEqual(snap.inventory(db)[1], snap.CORE_BEFORE_CASE_QUEUE_INDEXES)
             db.execute("DROP INDEX audit_investigation_origin_commitment")
             self.assertEqual(snap.inventory(db)[1], snap.CORE_BEFORE_INVESTIGATION_SCOPE)
             db.execute("CREATE INDEX audit_investigation_origin_commitment ON audit(id)")
