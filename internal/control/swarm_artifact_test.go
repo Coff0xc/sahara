@@ -3,6 +3,7 @@ package control
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -59,38 +60,73 @@ func TestArtifactBindingReadinessAndWithdrawal(t *testing.T) {
 			t.Fatalf("inconsistent release: %s", out.Body)
 		}
 	}
-	getStatus := func(want bool) swarm.Report {
+	getStatus := func(revision int, want bool) swarm.Report {
 		t.Helper()
-		sync()
 		r := f.request(t, "GET", path+"?light=1", f.admin, nil)
 		var status struct {
+			Plan    swarmPlan
 			Ready   map[string]bool
 			Reports map[string]swarm.Report
 		}
-		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &status) != nil || status.Ready[card.Node] != want {
-			t.Fatalf("wrong readiness: %s", r.Body)
+		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &status) != nil {
+			t.Fatal("cannot read swarm status", r.Code)
+		}
+		ready, ok := status.Ready[card.Node]
+		if status.Plan.Revision != revision || !ok || ready != want {
+			t.Fatalf("revision %d, readiness %v, want revision %d, %s=%t", status.Plan.Revision, status.Ready, revision, card.Node, want)
 		}
 		return status.Reports[card.Node]
 	}
-	report := getStatus(true)
-	if !report.Valid() || report.Artifact == nil || report.Artifact.Bundle != digest {
+	sync()
+	report := getStatus(1, true)
+	if !report.Valid() || report.Artifact == nil || report.Artifact.Bundle != digest || report.Artifact.Revision != version {
 		t.Fatalf("missing self-test: %+v", report)
 	}
-	m := &f.server.swarm
-	promote := swarmChange{Expected: 1, Action: "promote", Confirm: true, Cards: change.Cards}
-	if old := m.exchange(card.Node, 2, nil); len(old.Services) != 0 || old.RequireArtifact {
+	// A newer registration permanently fences the old generation on this manager.
+	probe := swarmManager{current: swarmPlan{Revision: 1, Cards: change.Cards}}
+	p := probe.exchange(card.Node, 1, &report)
+	if !p.RequireArtifact || !slices.Equal(p.Services, card.Services) || probe.reports[card.Node].Artifact == nil {
+		t.Fatal("generation 1 did not establish the artifact deployment")
+	}
+	if p = probe.exchange(card.Node, 2, nil); len(p.Services) != 0 || p.RequireArtifact {
 		t.Fatal("another generation got this deployment")
 	}
-	report.Artifact.Digest = strings.Repeat("f", 64)
-	m.exchange(card.Node, 1, &report)
+	if _, ok := probe.reports[card.Node]; ok {
+		t.Fatal("generation 2 retained the old report")
+	}
+	if p = probe.exchange(card.Node, 1, &report); len(p.Services) != 0 || p.RequireArtifact {
+		t.Fatal("stale generation recovered the deployment")
+	}
+	if _, ok := probe.reports[card.Node]; ok {
+		t.Fatal("stale generation restored its report")
+	}
+
+	// Read the injected report before another heartbeat can replace it.
+	promote := swarmChange{Expected: 1, Action: "promote", Confirm: true, Cards: change.Cards}
+	bad := *report.Artifact
+	bad.Digest = strings.Repeat("f", 64)
+	if bad.Digest == report.Artifact.Digest {
+		t.Fatal("test digest matches the real artifact")
+	}
+	wrong := report
+	wrong.Artifact = &bad
+	f.server.swarm.exchange(card.Node, 1, &wrong)
+	if got := getStatus(1, true); got.Artifact == nil || *got.Artifact != bad {
+		t.Fatal("inconsistent artifact did not reach the ready trial")
+	}
 	if r := f.request(t, "PUT", path, f.admin, promote); r.Code != 409 {
 		t.Fatal("promotion despite inconsistent artifact digest", r.Code)
 	}
-	getStatus(true)
+	sync()
+	if got := getStatus(1, true); got.Checks <= report.Checks || got.Artifact == nil || *got.Artifact != *report.Artifact {
+		t.Fatal("fresh self-test did not restore the original artifact")
+	}
 	if r := f.request(t, "PUT", path, f.admin, promote); r.Code != 200 {
 		t.Fatal("promotion failed", r.Code, r.Body)
 	}
 	sync()
+	sync()
+	getStatus(2, true)
 	if _, err := f.server.Store.RevokeScenarioAssignment(ctx, b.Spec.ID, card.Node, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +135,8 @@ func TestArtifactBindingReadinessAndWithdrawal(t *testing.T) {
 			t.Fatalf("revoked %s: %d %s", id, w.Code, w.Body)
 		}
 	}
-	getStatus(false)
+	sync()
+	getStatus(2, false)
 }
 
 func TestArtifactBindingRequiresEligibleBundle(t *testing.T) {
