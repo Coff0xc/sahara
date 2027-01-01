@@ -1,6 +1,7 @@
 """Exercise the public management boundary against a disposable real control server."""
 
 import asyncio
+import ipaddress
 import json
 import os
 import re
@@ -14,7 +15,16 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 from playwright.async_api import async_playwright, expect
-from test_deployment import IMAGE, ROOT, certificates, compose, eventually, free_port, initialize
+from test_deployment import (
+    IMAGE,
+    ROOT,
+    certificates,
+    compose,
+    docker_inspect,
+    eventually,
+    free_port,
+    initialize,
+)
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_CONTAINER_TESTS") != "1",
@@ -53,7 +63,7 @@ def test_caddy_uses_one_certificate_policy_for_both_listeners(bind, upstream):
 async def test_https_admin_authentication_isolation_limits_and_private_logs():
     project = "sahara-admin-it-" + secrets.token_hex(4)
     directory = ROOT / "artifacts" / project
-    directory.mkdir(parents=True)
+    directory.mkdir(parents=True, mode=0o700)
     hub_certs, node_certs = certificates(directory)
     hub_env = directory / "hub.env"
     initialize(hub_env)
@@ -146,6 +156,32 @@ async def test_https_admin_authentication_isolation_limits_and_private_logs():
         encoding="utf-8",
     )
     try:
+        # Docker forwards the host loopback port to control's bridge IP, not
+        # its loopback. Bind only that private address in the shared namespace.
+        compose(
+            project, hub_env, "compose.admin.yaml", "up", "-d", "--wait",
+            "--wait-timeout", "90", "control", override=override,
+        )
+        published = compose(
+            project, hub_env, "compose.admin.yaml", "port", "control", "443", override=override,
+        ).stdout.strip()
+        assert published == f"127.0.0.1:{port}"
+        control_id = compose(
+            project, hub_env, "compose.admin.yaml", "ps", "-q", "control", override=override,
+        ).stdout.strip()
+        assert control_id, "admin test control container is missing"
+        networks = json.loads(
+            await asyncio.to_thread(
+                docker_inspect, control_id, "{{json .NetworkSettings.Networks}}"
+            )
+        )
+        assert set(networks) == {f"{project}_default"}
+        address = ipaddress.IPv4Address(networks[f"{project}_default"]["IPAddress"])
+        private_ranges = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+        assert any(address in ipaddress.ip_network(cidr) for cidr in private_ranges)
+        fixture = json.loads(override.read_text(encoding="utf-8"))
+        fixture["services"]["https"]["environment"] = {"TRAP_ADMIN_BIND": str(address)}
+        override.write_text(json.dumps(fixture), encoding="utf-8")
         compose(
             project, hub_env, "compose.admin.yaml", "up", "-d", "--wait",
             "--wait-timeout", "90", override=override,
