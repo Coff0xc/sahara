@@ -62,6 +62,16 @@ CREATE TABLE IF NOT EXISTS evidence_access_requests(
 );
 CREATE INDEX IF NOT EXISTS evidence_access_expiry ON evidence_access_requests(expires);
 """
+# Both queue indexes arrived together during v23. The older cases table
+# (cases.go) is needed here only to build the companion index locally.
+CONTROL_23_QUEUE_LAYOUT = """
+CREATE TABLE IF NOT EXISTS investigation_cases (
+ id TEXT PRIMARY KEY, anchor_event TEXT NOT NULL UNIQUE, anchor_session TEXT NOT NULL,
+ revision INTEGER NOT NULL CHECK(revision>=1), created_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS case_queue_created ON investigation_cases(created_ms DESC,id);
+CREATE INDEX IF NOT EXISTS case_queue_modified ON investigation_case_assignments(updated_ms DESC,case_id);
+"""
 CORE_SERVICES = frozenset({"sensor", "terminal", "aidecoy", "control"})
 OPTIONAL_SERVICES = frozenset({"public-ai"})
 DATABASES = {
@@ -201,9 +211,16 @@ def sqlite_ro(path: Path) -> sqlite3.Connection:
 
 def require_control_23_layout(db: sqlite3.Connection) -> None:
     query = """SELECT type,name,tbl_name,coalesce(sql,'') FROM sqlite_schema
-               WHERE tbl_name IN (?,?,?) ORDER BY type,name"""
+               WHERE tbl_name IN (?,?,?) OR name IN ('case_queue_created','case_queue_modified')
+               ORDER BY type,name"""
     with closing(sqlite3.connect(":memory:")) as reference:
         reference.executescript(CONTROL_23_LAYOUT)
+        # Only pre-queue catalogs can lack both indexes. Either member or
+        # any later audit lookup requires the full pair with its exact DDL.
+        if db.execute("""SELECT 1 FROM sqlite_schema WHERE name COLLATE NOCASE IN
+                         ('case_queue_created','case_queue_modified','audit_scene',
+                          'audit_by_action','audit_by_actor','audit_by_time') LIMIT 1""").fetchone():
+            reference.executescript(CONTROL_23_QUEUE_LAYOUT)
         # Paired control stores also persist the writer guards from
         # internal/store/replica.go. Construct their expected DDL locally
         # so missing, altered or unexpected triggers still fail validation.
