@@ -179,8 +179,11 @@ func testWorkflowHandoffAuthority(t *testing.T, sample int) {
 	}
 	again := receipt
 	again.EventID = uuid.New()
-	if send(again, 200) != final || send(again, 200) != final {
-		t.Fatal("a new RPC or its delivery retry changed the original receipt")
+	if send(again, 200) != final {
+		t.Fatal("a new RPC changed the original receipt")
+	}
+	if send(again, 200) != final {
+		t.Fatal("a delivery retry changed the original receipt")
 	}
 	other := again
 	other.EventID, other.HandoffProof = uuid.New(), httpProof
