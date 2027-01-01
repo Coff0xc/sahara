@@ -57,7 +57,7 @@ def check_cleanup():
             raise AssertionError("cleanup fixture unexpectedly handled SIGTERM")
 
 
-def management(state, path, method="GET", payload=None):
+def management(state, path, method="GET", payload=None, *, overview_section=None):
     token = next(
         line.split("=", 1)[1]
         for line in (state / "control/.env").read_text().splitlines()
@@ -70,12 +70,23 @@ def management(state, path, method="GET", payload=None):
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(request, timeout=5) as response:
-        return json.load(response)
+        try:
+            return json.load(response)
+        except json.JSONDecodeError as exc:
+            if overview_section in ("runtime_status", "workflow_summary"):
+                print(
+                    f"Overview JSONDecodeError section={overview_section} status={response.status} "
+                    f"line={exc.lineno} column={exc.colno} offset={exc.pos}",
+                    file=sys.stderr,
+                )
+            raise
 
 
 def wait_capabilities(state, mcp):
     for _ in range(80):
-        nodes = management(state, "/api/v1/overview")["runtime_status"]["nodes"]
+        nodes = management(
+            state, "/api/v1/overview", overview_section="runtime_status",
+        )["runtime_status"]["nodes"]
         health = nodes[0].get("workflow", {})
         if (
             health.get("http", {}).get("ready")
@@ -234,7 +245,9 @@ def live(binaries, results):
                         shallow = trial(db, key, "shallow", None, entry, "after", 1, ssh_surface=surface)
                         require(shallow["end"] == "stop" and not shallow["handoffs"] and not shallow["facts"],
                                 "shallow client should stop at discovery")
-                    counts = management(state, "/api/v1/overview")["workflow_summary"]
+                    counts = management(
+                        state, "/api/v1/overview", overview_section="workflow_summary",
+                    )["workflow_summary"]
                     require(counts["entries"] == {"http": 2, "ssh": 6} and counts["unknown_fragments"] == 0,
                             "entry exposure roots did not match the independently exercised visits")
                     require(counts["observed_stages"]["http"]["display"] == 2 and
