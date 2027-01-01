@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
 
 import asyncssh
@@ -383,6 +384,38 @@ async def test_investigation_node_list_report_and_logout(tmp_path):
             await browser.close()
 
 
+async def assert_session_containment(page, admin, session_id):
+    block = page.locator("#sessions-panel #contain-source")
+    release = page.locator("#sessions-panel #release-source")
+    await expect(block).to_have_accessible_name("封禁该来源 15 分钟")
+    await expect(block).to_be_visible()
+    await expect(block).to_be_enabled()
+    await expect(release).to_be_disabled()
+    url = str(admin.base_url.join(f"/api/v1/sessions/{session_id}/containment"))
+    released = False
+    try:
+        page.once("dialog", lambda dialog: dialog.accept())
+        async with page.expect_response(url) as blocked:
+            await block.click()
+        response = await blocked.value
+        assert response.request.method == "POST" and response.status == 200
+        assert response.request.post_data_json["ttl_seconds"] == 900
+        assert (await response.json())["session_id"] == session_id
+        await expect(page.locator("#containment-state")).to_contain_text("封禁指令有效至")
+        await expect(release).to_be_enabled()
+        async with page.expect_response(url) as unblocked:
+            await release.click()
+        response = await unblocked.value
+        assert response.request.method == "DELETE" and response.status == 200
+        assert (await response.json())["status"] == "released"
+        released = True
+        await expect(page.locator("#containment-state")).to_contain_text("未设置来源封禁")
+        await expect(release).to_be_disabled()
+    finally:
+        if not released:
+            (await admin.delete(url)).raise_for_status()
+
+
 async def test_source_identity_whitelist_containment_and_delayed_response():
     result_file = Path(os.environ["BROWSER_DEPLOYMENT"])
     deployment = json.loads(await asyncio.to_thread(result_file.read_text, encoding="utf-8"))
@@ -489,7 +522,10 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
             await page.locator("#login-form button").click()
             await expect(page.locator("#workspace")).to_be_visible()
             await assert_workspace_navigation(page)
-            await expect(page.locator("#capability-list")).to_contain_text("限时封禁来源")
+            await expect(page.locator("#capability-list dt")).to_have_text(
+                [re.compile(r"^(?:节点)?策略$"), "节点", "待发送"]
+            )
+            await expect(page.locator("#capability-list dd").first).to_contain_text("交互验证")
             await page.screenshot(path=str(result_file.parent / "overview-desktop.png"))
             # Overview and sessions have dedicated interaction checks below.
             for tab in WORKSPACE_TABS:
@@ -545,6 +581,7 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
             await page.locator("#session-rows tr").first.locator("button").press("Enter")
             await expect(page.locator("#source-address strong").first).to_be_visible()
             session_id = (await page.locator("#detail-id").inner_text()).split()[-1]
+            assert session_id == filtered_items[0]["id"]
             selected = f"/api/v1/sessions/{session_id}"
             original = (await admin.get(selected)).json()
             identity = await admin.post(selected + "/source-identity")
@@ -554,11 +591,7 @@ async def test_source_identity_whitelist_containment_and_delayed_response():
             assert expected_address not in (await admin.get(selected + "/analysis")).text
             await expect(page.locator("#source-rule-toggle")).to_be_enabled()
 
-            page.once("dialog", lambda dialog: dialog.accept())
-            await page.locator("#contain-source").click()
-            await expect(page.locator("#containment-state")).to_contain_text("封禁指令有效至")
-            await page.locator("#release-source").click()
-            await expect(page.locator("#containment-state")).to_contain_text("未设置来源封禁")
+            await assert_session_containment(page, admin, session_id)
 
             await page.locator("#source-rule-toggle").click()
             source_ref = await page.locator("#rule-source").input_value()
@@ -665,7 +698,6 @@ async def test_session_switch_hides_actions_until_detail_is_loaded():
         if line and not line.startswith("#")
     )
     errors = []
-    containment_path = None
     async with httpx.AsyncClient(
         base_url=deployment["admin_url"],
         headers={"Authorization": "Bearer " + env["TRAP_ADMIN_TOKEN"]},
@@ -687,42 +719,57 @@ async def test_session_switch_hides_actions_until_detail_is_loaded():
             second_id = await page.locator("#session-rows tr").nth(1).get_attribute(
                 "data-session-id"
             )
+            assert first_id and second_id and first_id != second_id
+
+            def first_page(session_id):
+                return f"{deployment['admin_url']}/api/v1/sessions/{session_id}?after=0&limit=25"
+
+            async def assert_detail_cleared(message):
+                await expect(page.locator("#detail-empty")).to_be_visible()
+                await expect(page.locator("#detail-empty h3")).to_have_text(message)
+                await expect(page.locator("#detail")).to_be_hidden()
+                await expect(page.locator("#source-address")).to_have_text("来源地址已隐藏")
+                await expect(page.locator("#rule-source option")).to_have_count(0)
+                await expect(page.locator("#evidence-content")).to_have_text("")
+                await expect(page.locator("#replay-screen")).to_have_text("")
+                await expect(page.locator("#event-list")).to_be_empty()
+                for selector in (
+                    "#contain-source", "#release-source", "#reveal-evidence", "#export-report"
+                ):
+                    await expect(page.locator(selector)).to_be_hidden()
+                await expect(page.locator("#contain-source")).to_be_disabled()
+                await expect(page.locator("#release-source")).to_be_disabled()
+
             await page.locator(f'[data-session-id="{first_id}"] button').click()
             await expect(page.locator("#detail-id")).to_have_text(f"记录编号 {first_id}")
             await expect(page.locator("#source-address strong").first).to_be_visible()
+            await page.locator("#reveal-evidence").click()
+            await expect(page.locator("#evidence-content")).to_contain_text("peer_ip")
 
             started, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
-            detail_pattern = f"**/api/v1/sessions/{second_id}?after=0"
+            detail_url = first_page(second_id)
             handler = delayed_response(started, release, finished)
-            await page.route(detail_pattern, handler)
-            await page.locator(f'[data-session-id="{second_id}"] button').click()
-            await asyncio.wait_for(started.wait(), timeout=10)
-            await expect(page.locator("#detail-empty")).to_contain_text("正在读取访问记录")
-            for selector in (
-                "#contain-source", "#release-source", "#reveal-evidence", "#export-report"
-            ):
-                await expect(page.locator(selector)).to_be_hidden()
-            async with page.expect_response(detail_pattern) as response_event:
+            await page.route(detail_url, handler)
+            try:
+                await page.locator(f'[data-session-id="{second_id}"] button').click()
+                await asyncio.wait_for(started.wait(), timeout=10)
+                await assert_detail_cleared("正在读取访问记录")
+                async with page.expect_response(detail_url) as response_event:
+                    release.set()
+                response = await response_event.value
+                await asyncio.wait_for(response.finished(), timeout=10)
+                await asyncio.wait_for(finished.wait(), timeout=10)
+                assert response.request.method == "GET" and response.status == 200
+                detail = await response.json()
+                assert detail["id"] == second_id and len(detail["events"]) <= 25
+            finally:
                 release.set()
-            await asyncio.wait_for((await response_event.value).finished(), timeout=10)
-            await asyncio.wait_for(finished.wait(), timeout=10)
-            await page.unroute(detail_pattern, handler)
+                await page.unroute(detail_url, handler)
             await expect(page.locator("#detail-id")).to_have_text(f"记录编号 {second_id}")
             await expect(page.locator("#source-address strong").first).to_be_visible()
-            containment_path = f"/api/v1/sessions/{second_id}/containment"
-            page.once("dialog", lambda dialog: dialog.accept())
-            async with page.expect_response(
-                lambda response: response.request.method == "POST"
-                and response.url.endswith(containment_path)
-            ) as containment_response:
-                await page.locator("#contain-source").click()
-            assert (await containment_response.value).status == 200
-            await expect(page.locator("#containment-state")).to_contain_text("封禁指令有效至")
-            await page.locator("#release-source").click()
-            await expect(page.locator("#containment-state")).to_contain_text("未设置来源封禁")
-            containment_path = None
+            await assert_session_containment(page, admin, second_id)
 
-            failure_pattern = f"**/api/v1/sessions/{first_id}?after=0"
+            failure_url = first_page(first_id)
 
             async def failed_detail(route):
                 await route.fulfill(
@@ -731,23 +778,26 @@ async def test_session_switch_hides_actions_until_detail_is_loaded():
                     body=json.dumps({"detail": {"code": "storage_unavailable"}}),
                 )
 
-            await page.route(failure_pattern, failed_detail)
-            await page.locator(f'[data-session-id="{first_id}"] button').click()
-            await expect(page.locator("#detail-empty")).to_contain_text("访问记录读取失败")
-            await expect(page.locator("#detail")).to_be_hidden()
-            for selector in (
-                "#contain-source", "#release-source", "#reveal-evidence", "#export-report"
-            ):
-                await expect(page.locator(selector)).to_be_hidden()
-            await page.unroute(failure_pattern, failed_detail)
-            await page.locator(f'[data-session-id="{first_id}"] button').click()
+            await page.route(failure_url, failed_detail)
+            try:
+                async with page.expect_response(failure_url) as failed:
+                    await page.locator(f'[data-session-id="{first_id}"] button').click()
+                response = await failed.value
+                assert response.request.method == "GET" and response.status == 503
+                await assert_detail_cleared("访问记录读取失败")
+            finally:
+                await page.unroute(failure_url, failed_detail)
+            async with page.expect_response(failure_url) as retried:
+                await page.locator(f'[data-session-id="{first_id}"] button').click()
+            response = await retried.value
+            assert response.request.method == "GET" and response.status == 200
+            assert (await response.json())["id"] == first_id
             await expect(page.locator("#detail-id")).to_have_text(f"记录编号 {first_id}")
+            await expect(page.locator("#source-address strong").first).to_be_visible()
             await expect(page.locator("#contain-source")).to_be_visible()
+            await expect(page.locator("#contain-source")).to_be_enabled()
             assert not errors
         finally:
-            if containment_path:
-                response = await admin.delete(containment_path)
-                response.raise_for_status()
             await browser.close()
 
 
