@@ -57,7 +57,7 @@ func TestAssistantModelBrowser(t *testing.T) {
 		result := map[string]any{"steps": steps}
 		if strings.HasPrefix(req.Question, "Only site") {
 			if req.Phase == "synthesize" {
-				http.Error(w, "private gateway reply", 429)
+				http.Error(w, "private gateway reply", http.StatusTooManyRequests)
 				return
 			}
 			result["steps"] = []string{"site-health"}
