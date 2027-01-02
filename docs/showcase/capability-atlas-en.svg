@@ -1,0 +1,246 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="2600" viewBox="0 0 1360 2600" role="img" aria-labelledby="title desc">
+<title id="title">Sahara capability map</title><desc id="desc">12 areas, 66 topics and 331 implementation and research notes.</desc>
+<rect x="0" y="0" width="1360" height="2600" rx="20" fill="#102F36"/>
+<circle cx="1199" cy="86" r="50" fill="#FF8450"/>
+<path d="M940 109Q1020 44 1140 83T1359 75" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 115Q1020 50 1140 89T1359 81" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 121Q1020 56 1140 95T1359 87" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 127Q1020 62 1140 101T1359 93" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 133Q1020 68 1140 107T1359 99" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 139Q1020 74 1140 113T1359 105" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 145Q1020 80 1140 119T1359 111" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 151Q1020 86 1140 125T1359 117" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 157Q1020 92 1140 131T1359 123" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="42" y="45" fill="#A6E1CE" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="880">SAHARA     /     FIELD GUIDE       01</text>
+<text x="40" y="103" fill="#FFF9EF" font-size="47" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="890">What can Sahara do?</text>
+<text x="43" y="151" fill="#FFF9EF" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="1110">12 areas   /   66 topics   /   331 engineering and research notes</text>
+<rect x="32" y="190" width="636" height="391" rx="18" fill="#FFF9EF"/>
+<g transform="translate(56 211) scale(.94)">
+<path d="M1 21Q21 -9 41 21Q21 51 1 21ZM28 21A7 7 0 1 1 14 21A7 7 0 1 1 28 21" stroke="#AC3F1D" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="112" y="244" fill="#102F36" font-size="31" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">Identify tool signals</text>
+<text x="642" y="241" fill="#AC3F1D" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">74 notes</text>
+<text x="58" y="291" fill="#AC3F1D" font-size="24" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">Does an ARTEX label identify the operator?</text>
+<path d="M58 312h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="60" y="353" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">01</text>
+<text x="113" y="353" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Three ways to spot ARTEX markers</text>
+<text x="60" y="393" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">02</text>
+<text x="113" y="393" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Separate claims from evidence</text>
+<text x="60" y="433" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">03</text>
+<text x="113" y="433" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Verify rule sources and revisions</text>
+<text x="60" y="473" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">04</text>
+<text x="113" y="473" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Rebuild choices, previews and attempts</text>
+<text x="60" y="513" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">05</text>
+<text x="113" y="513" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Find patterns without tool names</text>
+<text x="60" y="553" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">06</text>
+<text x="113" y="553" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Test false alarms on routine work</text>
+<rect x="692" y="190" width="636" height="391" rx="18" fill="#FFF9EF"/>
+<g transform="translate(716 211) scale(.94)">
+<path d="M21 1 38 8V20Q38 33 21 41Q4 33 4 20V8ZM13 20l6 6 11-12" stroke="#AC3F1D" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="772" y="244" fill="#102F36" font-size="31" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">Trace progress and limits</text>
+<text x="1302" y="241" fill="#AC3F1D" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">38 notes</text>
+<text x="718" y="291" fill="#AC3F1D" font-size="24" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">What was blocked, and what never ran?</text>
+<path d="M718 312h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="720" y="353" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">07</text>
+<text x="773" y="353" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Adapt prompts to verified progress</text>
+<text x="720" y="393" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">08</text>
+<text x="773" y="393" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Check that prior information was used</text>
+<text x="720" y="433" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">09</text>
+<text x="773" y="433" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Reverse a rule and watch the next choice</text>
+<text x="720" y="473" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">10</text>
+<text x="773" y="473" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Locate where attempts ran out</text>
+<text x="720" y="513" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">11</text>
+<text x="773" y="513" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Keep later requests on decoy services</text>
+<text x="720" y="553" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">12</text>
+<text x="773" y="553" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Allow previews, deny edits, revoke grants</text>
+<rect x="32" y="602" width="636" height="391" rx="18" fill="#FFF9EF"/>
+<g transform="translate(56 623) scale(.94)">
+<path d="M3 7H39V32H19L10 40V32H3ZM12 19h1m7 0h1m7 0h1" stroke="#AC3F1D" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="112" y="656" fill="#102F36" font-size="31" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">AI services and permissions</text>
+<text x="642" y="653" fill="#AC3F1D" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">27 notes</text>
+<text x="58" y="703" fill="#AC3F1D" font-size="24" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">Does seeing a tool grant permission to use it?</text>
+<path d="M58 724h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="60" y="765" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">13</text>
+<text x="113" y="765" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Simulate chat, models and embeddings</text>
+<text x="60" y="805" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">14</text>
+<text x="113" y="805" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Track calls, budgets and stream completion</text>
+<text x="60" y="845" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">15</text>
+<text x="113" y="845" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Limit what MCP clients can see and do</text>
+<text x="60" y="885" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">16</text>
+<text x="113" y="885" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Separate internal agents from visitors</text>
+<text x="60" y="925" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">17</text>
+<text x="113" y="925" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Check internal agents against permissions</text>
+<text x="60" y="965" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">18</text>
+<text x="113" y="965" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Validate model advice before acting</text>
+<rect x="692" y="602" width="636" height="391" rx="18" fill="#EFF6EF"/>
+<g transform="translate(716 623) scale(.94)">
+<path d="M3 39V13L20 4V39M20 15H38V39M10 19h3m-3 8h3m14-6h4m-4 8h4M1 39H41" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="772" y="656" fill="#102F36" font-size="31" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">Build a simulated company</text>
+<text x="1302" y="653" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">16 notes</text>
+<text x="718" y="703" fill="#10685E" font-size="24" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">Will two services show the same order?</text>
+<path d="M718 724h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="720" y="765" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">19</text>
+<text x="773" y="765" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Connect orders, dispatch and freight</text>
+<text x="720" y="805" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">20</text>
+<text x="773" y="805" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Check which scenario is live</text>
+<text x="720" y="845" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">21</text>
+<text x="773" y="845" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Recover earlier versions of a record</text>
+<text x="720" y="885" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">22</text>
+<text x="773" y="885" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Distinguish names and business dates</text>
+<text x="720" y="925" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">23</text>
+<text x="773" y="925" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Separate virtual shells from guest systems</text>
+<text x="720" y="965" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">24</text>
+<text x="773" y="965" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Compare Modbus and MQTT readings</text>
+<rect x="32" y="1014" width="636" height="391" rx="18" fill="#EFF6EF"/>
+<g transform="translate(56 1035) scale(.94)">
+<path d="M6 6h12v12H6zM24 24h12v12H24zM18 12h12v6M24 30H12v-6" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="112" y="1068" fill="#102F36" font-size="31" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">Reconstruct a visit</text>
+<text x="642" y="1065" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">26 notes</text>
+<text x="58" y="1115" fill="#10685E" font-size="24" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">Do three connections belong to one task?</text>
+<path d="M58 1136h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="60" y="1177" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">25</text>
+<text x="113" y="1177" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Trace HTTP, SSH and MCP handoffs</text>
+<text x="60" y="1217" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">26</text>
+<text x="113" y="1217" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Track exposure, reading, use and effects</text>
+<text x="60" y="1257" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">27</text>
+<text x="113" y="1257" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Avoid joining visits by address alone</text>
+<text x="60" y="1297" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">28</text>
+<text x="113" y="1297" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Replay what was known at the time</text>
+<text x="60" y="1337" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">29</text>
+<text x="113" y="1337" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Assess risk independently of identity</text>
+<text x="60" y="1377" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">30</text>
+<text x="113" y="1377" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Correct findings without erasing history</text>
+<rect x="692" y="1014" width="636" height="391" rx="18" fill="#EFF6EF"/>
+<g transform="translate(716 1035) scale(.94)">
+<path d="M21 3V39M9 39H33M4 10H38M9 10l-7 17h14zM33 10l-7 17h14z" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="772" y="1068" fill="#102F36" font-size="31" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">Compare defenses</text>
+<text x="1302" y="1065" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">16 notes</text>
+<text x="718" y="1115" fill="#10685E" font-size="24" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">Can staff still work after a new restriction?</text>
+<path d="M718 1136h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="720" y="1177" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">31</text>
+<text x="773" y="1177" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Check exposure in both trial arms</text>
+<text x="720" y="1217" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">32</text>
+<text x="773" y="1217" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Replay policies from one starting point</text>
+<text x="720" y="1257" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">33</text>
+<text x="773" y="1257" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Count prevented harm and lost work</text>
+<text x="720" y="1297" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">34</text>
+<text x="773" y="1297" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Separate denials from steps never run</text>
+<text x="720" y="1337" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">35</text>
+<text x="773" y="1337" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Review across six roles, including vetoes</text>
+<text x="720" y="1377" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">36</text>
+<text x="773" y="1377" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Verify deployment after a test passes</text>
+<rect x="32" y="1426" width="636" height="391" rx="18" fill="#EFF6EF"/>
+<g transform="translate(56 1447) scale(.94)">
+<path d="M12 3H30M16 3V17L4 36Q4 40 10 40H32Q38 40 38 36L26 17V3M12 26H30" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="112" y="1480" fill="#102F36" font-size="31" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">Design fair experiments</text>
+<text x="642" y="1477" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">18 notes</text>
+<text x="58" y="1527" fill="#10685E" font-size="24" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">Can a script do it too? Will the result repeat?</text>
+<path d="M58 1548h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="60" y="1589" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">37</text>
+<text x="113" y="1589" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Give models and scripts the same actions</text>
+<text x="60" y="1629" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">38</text>
+<text x="113" y="1629" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Define 200 tasks by their outcomes</text>
+<text x="60" y="1669" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">39</text>
+<text x="113" y="1669" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Include inconclusive cases in scoring</text>
+<text x="60" y="1709" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">40</text>
+<text x="113" y="1709" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Track when errors arise and get corrected</text>
+<text x="60" y="1749" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">41</text>
+<text x="113" y="1749" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Account for time, value and expense</text>
+<text x="60" y="1789" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">42</text>
+<text x="113" y="1789" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Check templates with blinded reviews</text>
+<rect x="692" y="1426" width="636" height="391" rx="18" fill="#EFF6EF"/>
+<g transform="translate(716 1447) scale(.94)">
+<path d="M2 28H16V40H2ZM26 28H40V40H26ZM14 3H28V15H14ZM21 15V21M9 28V21H33V28" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="772" y="1480" fill="#102F36" font-size="31" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">Operate a sensor fleet</text>
+<text x="1302" y="1477" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">24 notes</text>
+<text x="718" y="1527" fill="#10685E" font-size="24" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">Which records are missing after an outage?</text>
+<path d="M718 1548h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="720" y="1589" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">43</text>
+<text x="773" y="1589" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Place services by capacity and grants</text>
+<text x="720" y="1629" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">44</text>
+<text x="773" y="1629" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Retry offline events without duplicates</text>
+<text x="720" y="1669" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">45</text>
+<text x="773" y="1669" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Limit sensitive data capture and access</text>
+<text x="720" y="1709" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">46</text>
+<text x="773" y="1709" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Prevent stale site summaries</text>
+<text x="720" y="1749" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">47</text>
+<text x="773" y="1749" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Recheck write authority after recovery</text>
+<text x="720" y="1789" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">48</text>
+<text x="773" y="1789" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Verify delivery at the receiving system</text>
+<rect x="32" y="1838" width="636" height="352" rx="18" fill="#FFF9EF"/>
+<g transform="translate(56 1859) scale(.94)">
+<path d="M4 3V38H40M10 29L20 19L26 24L40 8M30 8H40V18" stroke="#AC3F1D" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="112" y="1892" fill="#102F36" font-size="31" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">Measure depth and cost</text>
+<text x="642" y="1889" fill="#AC3F1D" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">46 notes</text>
+<text x="58" y="1939" fill="#AC3F1D" font-size="24" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">Did a longer visit get any further?</text>
+<path d="M58 1960h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="60" y="2001" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">49</text>
+<text x="113" y="2001" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Measure actions, stages and active time</text>
+<text x="60" y="2041" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">50</text>
+<text x="113" y="2041" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Distinguish missing records from stops</text>
+<text x="60" y="2081" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">51</text>
+<text x="113" y="2081" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Measure how many visits were assessed</text>
+<text x="60" y="2121" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">52</text>
+<text x="113" y="2121" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Compare query gains with write costs</text>
+<text x="60" y="2161" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">53</text>
+<text x="113" y="2161" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Schedule reviews, budgets and retries</text>
+<rect x="692" y="1838" width="636" height="352" rx="18" fill="#EFF6EF"/>
+<g transform="translate(716 1859) scale(.94)">
+<path d="M3 12L21 3L39 12V31L21 40L3 31ZM3 12L21 21L39 12M21 21V40M12 8L30 17" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="772" y="1892" fill="#102F36" font-size="31" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">Sync business records</text>
+<text x="1302" y="1889" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">19 notes</text>
+<text x="718" y="1939" fill="#10685E" font-size="24" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">What changes when a shipment arrives?</text>
+<path d="M718 1960h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="720" y="2001" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">54</text>
+<text x="773" y="2001" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Update views from shared business facts</text>
+<text x="720" y="2041" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">55</text>
+<text x="773" y="2041" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Track when capacity is held or released</text>
+<text x="720" y="2081" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">56</text>
+<text x="773" y="2081" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Trigger replenishment on delivery</text>
+<text x="720" y="2121" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">57</text>
+<text x="773" y="2121" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Keep retries from changing the ledger twice</text>
+<text x="720" y="2161" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">58</text>
+<text x="773" y="2161" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Apply feedback to future orders</text>
+<rect x="32" y="2211" width="636" height="313" rx="18" fill="#EFF6EF"/>
+<g transform="translate(56 2232) scale(.94)">
+<path d="M4 9H12M22 9H39M4 21H26M36 21H39M4 34H8M18 34H39M12 4H22V14H12ZM26 16H36V26H26ZM8 29H18V39H8Z" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="112" y="2265" fill="#102F36" font-size="31" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">Protect operator actions</text>
+<text x="642" y="2262" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">15 notes</text>
+<text x="58" y="2312" fill="#10685E" font-size="24" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">Is the original approver still authorized?</text>
+<path d="M58 2333h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="60" y="2374" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">59</text>
+<text x="113" y="2374" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Check which record a page controls</text>
+<text x="60" y="2414" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">60</text>
+<text x="113" y="2414" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Recheck the approver and original record</text>
+<text x="60" y="2454" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">61</text>
+<text x="113" y="2454" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Recover lost replies before retrying</text>
+<text x="60" y="2494" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">62</text>
+<text x="113" y="2494" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Keep indexes and older clients consistent</text>
+<rect x="692" y="2211" width="636" height="313" rx="18" fill="#EFF6EF"/>
+<g transform="translate(716 2232) scale(.94)">
+<path d="M4 7H38V33H4ZM14 40H28M21 33V40M12 20L18 26L31 13" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="772" y="2265" fill="#102F36" font-size="31" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">Maintain and deliver</text>
+<text x="1302" y="2262" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">12 notes</text>
+<text x="718" y="2312" fill="#10685E" font-size="24" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">Did a running server apply the update?</text>
+<path d="M718 2333h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="720" y="2374" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">63</text>
+<text x="773" y="2374" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Diagnose outages, quotas and backlogs</text>
+<text x="720" y="2414" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">64</text>
+<text x="773" y="2414" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Check backups, updates and rollback</text>
+<text x="720" y="2454" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">65</text>
+<text x="773" y="2454" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Track alert delivery and receipts</text>
+<text x="720" y="2494" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">66</text>
+<text x="773" y="2494" fill="#102F36" font-size="24" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">Audit release changes and test results</text>
+<text x="42" y="2566" fill="#A6E1CE" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="1260">Use the numbers in the field guide to find implementations, experiments and limitations.</text>
+</svg>

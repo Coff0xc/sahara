@@ -26,7 +26,11 @@
 <a id="overview"></a>
 ## 撒哈拉能做什么？
 
-[![撒哈拉的整体能力版图。模拟公司系统，观察访客，控制权限，追踪任务，比较防护效果，管理多台机器。](docs/showcase/capabilities-zh.svg)](docs/showcase/capabilities-zh.svg)
+**从一个问题开始。** 比如，访客看过备份清单，后来就没了动静。它已经拿到了想要的信息，还是被挡在了恢复之前？先看图中的 **07–12**，再到 **49–51** 查有没有漏掉的记录。
+
+[![撒哈拉能力版图，按 12 个问题列出 66 个主题](docs/showcase/capability-atlas-zh.svg)](docs/showcase/capability-atlas-zh.svg)
+
+[放大看图](docs/showcase/capability-atlas-zh.svg) · [按问题查阅 331 条技术细节、实验与取舍](docs/capability-guide.zh-CN.md) · [追踪一次带有 ARTEX 标记的访问](docs/capability-guide.zh-CN.md#agent)
 
 [访客会不会改选文件？](#adaptation) · [怎么串起三次访问？](#investigation) · [哪种办法最少影响正常工作？](#policy-comparison)
 
@@ -116,6 +120,10 @@ go run ./eval/agent-lab -workbench
 **只看名字还不行。** 有些 AI 工具能自己选文件、调用其他软件、提交申请。这类能动手办事的程序常被叫作 AI 智能体（AI agent）。研究人员想知道它会怎样完成任务，也要排除普通脚本做出相同行为的可能。
 
 比如，一个请求里出现了 ARTEX 的名字。软件可以自己填写这个名字，就像来电时对方可以自报身份。撒哈拉会把这次访问标出来，方便人去查。光凭这条线索，它不会封禁访客。
+
+[![辨认工具、还原操作、检查权限、确认停止原因](docs/showcase/agent-paths-zh.svg)](docs/showcase/agent-paths-zh.svg)
+
+[对照两组实验，查清哪一步真的被拒绝了](docs/capability-guide.zh-CN.md#agent)
 
 ### 怎么看出访客有没有读懂新要求？
 

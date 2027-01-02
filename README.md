@@ -26,7 +26,11 @@ Those last two visitors made it all the way to the permission check. The team co
 <a id="overview"></a>
 ## What can you do with Sahara?
 
-[![Sahara capabilities. Simulate a company, observe visits, limit access, trace tasks, compare defenses and manage servers.](docs/showcase/capabilities-en.svg)](docs/showcase/capabilities-en.svg)
+**Start with a question.** A visitor lists the backups and disappears. Did the list answer their question, or did something stop a restore? Start at **07–12**, then check **49–51** for gaps in the record.
+
+[![Sahara’s 66 topics grouped around 12 questions](docs/showcase/capability-atlas-en.svg)](docs/showcase/capability-atlas-en.svg)
+
+[Full-size map](docs/showcase/capability-atlas-en.svg) · [Browse 331 implementation notes, experiments and trade-offs](docs/capability-guide.md) · [Follow a visit carrying an ARTEX label](docs/capability-guide.md#agent)
 
 [Did the visitor adapt?](#adaptation) · [How do three visits fit together?](#investigation) · [Which policy kept normal work running?](#policy-comparison)
 
@@ -116,6 +120,10 @@ The [web catalog](docs/swarm-resources.zh-CN.md) lists 1,057 read-only resources
 **A name alone won’t tell you.** Some AI tools can choose files, call other software and submit requests on their own. These programs are often called *AI agents*. A script following fixed instructions can perform many of the same actions.
 
 Suppose a request carries the name ARTEX. Software can supply its own name, much like a caller introducing themselves over the phone. Sahara flags the request for review. The name alone won’t get the visitor blocked.
+
+[![Identify a tool signal, trace actions, check permissions and explain the stop](docs/showcase/agent-paths-en.svg)](docs/showcase/agent-paths-en.svg)
+
+[Compare two experiments to see which actions were actually denied](docs/capability-guide.md#agent)
 
 ### Did the visitor notice the instructions changed?
 

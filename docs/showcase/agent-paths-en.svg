@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="1532" viewBox="0 0 1360 1532" role="img" aria-labelledby="title desc">
+<title id="title">From an ARTEX marker to a permission decision</title><desc id="desc">Separate attribution, observed behavior, access controls and missing evidence.</desc>
+<rect x="0" y="0" width="1360" height="1532" rx="20" fill="#102F36"/>
+<circle cx="1199" cy="86" r="50" fill="#FF8450"/>
+<path d="M940 109Q1020 44 1140 83T1359 75" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 115Q1020 50 1140 89T1359 81" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 121Q1020 56 1140 95T1359 87" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 127Q1020 62 1140 101T1359 93" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 133Q1020 68 1140 107T1359 99" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 139Q1020 74 1140 113T1359 105" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 145Q1020 80 1140 119T1359 111" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 151Q1020 86 1140 125T1359 117" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 157Q1020 92 1140 131T1359 123" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="42" y="45" fill="#A6E1CE" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="880">SAHARA     /     AI AGENTS       02</text>
+<text x="40" y="103" fill="#FFF9EF" font-size="47" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="890">How far did the tool get?</text>
+<text x="43" y="151" fill="#FFF9EF" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="1110">Tool signals, task progress and a blocked action each need their own evidence.</text>
+<rect x="32" y="188" width="1296" height="298" rx="18" fill="#FFF9EF"/>
+<text x="61" y="241" fill="#AC3F1D" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="1050">Does a request prove it was ARTEX?</text>
+<text x="1294" y="239" fill="#AC3F1D" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="196">01–06</text>
+<text x="63" y="303" fill="#102F36" font-size="28" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="369">Three signals</text>
+<text x="63" y="350" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">A name, a header and a public</text>
+<text x="63" y="386" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">probe marker can appear on</text>
+<text x="63" y="422" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">a single request. Count it once.</text>
+<path d="M466 276v177" stroke="#B9C7C2" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="490" y="303" fill="#102F36" font-size="28" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="369">Independent sources</text>
+<text x="490" y="350" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">Two files from one publisher</text>
+<text x="490" y="386" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">cannot confirm each other.</text>
+<text x="490" y="422" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">A name alone triggers no block.</text>
+<path d="M893 276v177" stroke="#B9C7C2" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="917" y="303" fill="#102F36" font-size="28" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="369">Without the name</text>
+<text x="917" y="350" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">Look for sequences of 3–5 steps</text>
+<text x="917" y="386" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">across three sources. Check for</text>
+<text x="917" y="422" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">a later match on a fourth.</text>
+<rect x="32" y="505" width="1296" height="298" rx="18" fill="#EFF6EF"/>
+<text x="61" y="558" fill="#10685E" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="1050">Did the visitor use what it learned?</text>
+<text x="1294" y="556" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="196">07–10  /  25–26</text>
+<text x="63" y="620" fill="#102F36" font-size="28" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="369">See the task</text>
+<text x="63" y="667" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">Did the service send the list?</text>
+<text x="63" y="703" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">A success code alone cannot</text>
+<text x="63" y="739" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">confirm that the client read it.</text>
+<path d="M466 593v177" stroke="#B9C7C2" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="490" y="620" fill="#102F36" font-size="28" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="369">Change the choice</text>
+<text x="490" y="667" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">Keep 27 MB and 75 MB fixed.</text>
+<text x="490" y="703" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">Switch from smallest to largest.</text>
+<text x="490" y="739" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">Separate first tries from retries.</text>
+<path d="M893 593v177" stroke="#B9C7C2" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="917" y="620" fill="#102F36" font-size="28" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="369">Continue elsewhere</text>
+<text x="917" y="667" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">Match an issued reference to</text>
+<text x="917" y="703" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">its later use. Sharing an address</text>
+<text x="917" y="739" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">cannot establish a handoff.</text>
+<rect x="32" y="822" width="1296" height="298" rx="18" fill="#FFF9EF"/>
+<text x="61" y="875" fill="#AC3F1D" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="1050">What can limit further access?</text>
+<text x="1294" y="873" fill="#AC3F1D" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="196">11–12  /  15–18</text>
+<text x="63" y="937" fill="#102F36" font-size="28" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="369">Route the request</text>
+<text x="63" y="984" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">Diversion can keep later traffic</text>
+<text x="63" y="1020" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">on a decoy. A mirrored request</text>
+<text x="63" y="1056" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">can still reach the real service.</text>
+<path d="M466 910v177" stroke="#B9C7C2" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="490" y="937" fill="#102F36" font-size="28" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="369">Limit visible records</text>
+<text x="490" y="984" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">MCP applies access checks</text>
+<text x="490" y="1020" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">before search and counting.</text>
+<text x="490" y="1056" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">Tools can have a limited view.</text>
+<path d="M893 910v177" stroke="#B9C7C2" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="917" y="937" fill="#102F36" font-size="28" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="369">Recheck before edits</text>
+<text x="917" y="984" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">A preview need not permit a write.</text>
+<text x="917" y="1020" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">Withdrawing a grant can stop</text>
+<text x="917" y="1056" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">a task on an open connection.</text>
+<rect x="32" y="1139" width="1296" height="298" rx="18" fill="#EFF6EF"/>
+<text x="61" y="1192" fill="#10685E" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="1050">What happened after the last event?</text>
+<text x="1294" y="1190" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="196">31–34  /  49–51</text>
+<text x="63" y="1254" fill="#102F36" font-size="28" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="369">Denied</text>
+<text x="63" y="1301" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">Match the request and denial.</text>
+<text x="63" y="1337" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">Check the record stayed at</text>
+<text x="63" y="1373" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">the same version.</text>
+<path d="M466 1227v177" stroke="#B9C7C2" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="490" y="1254" fill="#102F36" font-size="28" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="369">Never reached</text>
+<text x="490" y="1301" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">One denial can leave several</text>
+<text x="490" y="1337" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">later steps out of reach. Count</text>
+<text x="490" y="1373" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">only the actual denial.</text>
+<path d="M893 1227v177" stroke="#B9C7C2" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="917" y="1254" fill="#102F36" font-size="28" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="369">Unresolved</text>
+<text x="917" y="1301" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">The task may be done, out of</text>
+<text x="917" y="1337" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">attempts or missing records.</text>
+<text x="917" y="1373" fill="#102F36" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="375">Silence cannot prove a block.</text>
+<text x="42" y="1491" fill="#A6E1CE" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="1270">Investigation guide. The script and local model trials do not measure a live ARTEX block rate.</text>
+</svg>

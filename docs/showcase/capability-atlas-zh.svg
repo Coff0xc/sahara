@@ -1,0 +1,246 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="2600" viewBox="0 0 1360 2600" role="img" aria-labelledby="title desc">
+<title id="title">撒哈拉 · 完整能力版图</title><desc id="desc">12 个方向，66 个主题，331 条实现与实验说明。</desc>
+<rect x="0" y="0" width="1360" height="2600" rx="20" fill="#102F36"/>
+<circle cx="1199" cy="86" r="50" fill="#FF8450"/>
+<path d="M940 109Q1020 44 1140 83T1359 75" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 115Q1020 50 1140 89T1359 81" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 121Q1020 56 1140 95T1359 87" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 127Q1020 62 1140 101T1359 93" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 133Q1020 68 1140 107T1359 99" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 139Q1020 74 1140 113T1359 105" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 145Q1020 80 1140 119T1359 111" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 151Q1020 86 1140 125T1359 117" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M940 157Q1020 92 1140 131T1359 123" stroke="#538078" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="42" y="45" fill="#A6E1CE" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="880">SAHARA     /     FIELD GUIDE       01</text>
+<text x="40" y="103" fill="#FFF9EF" font-size="47" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="890">撒哈拉的整体能力版图</text>
+<text x="43" y="151" fill="#FFF9EF" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="1110">12 个方向  /  66 个主题  /  331 条技术与实验说明</text>
+<rect x="32" y="190" width="636" height="391" rx="18" fill="#FFF9EF"/>
+<g transform="translate(56 211) scale(.94)">
+<path d="M1 21Q21 -9 41 21Q21 51 1 21ZM28 21A7 7 0 1 1 14 21A7 7 0 1 1 28 21" stroke="#AC3F1D" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="112" y="244" fill="#102F36" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">辨认 AI 工具与自动化行为</text>
+<text x="642" y="241" fill="#AC3F1D" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">74 条</text>
+<text x="58" y="291" fill="#AC3F1D" font-size="26" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">看到 ARTEX 的名字，能证明谁在操作吗？</text>
+<path d="M58 312h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="60" y="353" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">01</text>
+<text x="113" y="353" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">ARTEX 等工具的三种线索</text>
+<text x="60" y="393" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">02</text>
+<text x="113" y="393" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">区分自报名称和独立证据</text>
+<text x="60" y="433" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">03</text>
+<text x="113" y="433" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">核实公开规则的出处和版本</text>
+<text x="60" y="473" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">04</text>
+<text x="113" y="473" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">按顺序重建选择、预览与提交</text>
+<text x="60" y="513" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">05</text>
+<text x="113" y="513" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">隐去工具名，寻找重复动作</text>
+<text x="60" y="553" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">06</text>
+<text x="113" y="553" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">用正常巡检检验误报</text>
+<rect x="692" y="190" width="636" height="391" rx="18" fill="#FFF9EF"/>
+<g transform="translate(716 211) scale(.94)">
+<path d="M21 1 38 8V20Q38 33 21 41Q4 33 4 20V8ZM13 20l6 6 11-12" stroke="#AC3F1D" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="772" y="244" fill="#102F36" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">判断访客走了多远</text>
+<text x="1302" y="241" fill="#AC3F1D" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">38 条</text>
+<text x="718" y="291" fill="#AC3F1D" font-size="26" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">哪一步被挡住了？哪一步从未发生？</text>
+<path d="M718 312h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="720" y="353" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">07</text>
+<text x="773" y="353" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">按已完成的步骤更新提示</text>
+<text x="720" y="393" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">08</text>
+<text x="773" y="393" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">查验上一步的信息是否被用过</text>
+<text x="720" y="433" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">09</text>
+<text x="773" y="433" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">改变要求，观察是否重新选择</text>
+<text x="720" y="473" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">10</text>
+<text x="773" y="473" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">找出耗尽尝试次数的那一步</text>
+<text x="720" y="513" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">11</text>
+<text x="773" y="513" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">让后续请求留在模拟环境</text>
+<text x="720" y="553" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">12</text>
+<text x="773" y="553" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">允许预览，拒绝修改或撤回许可</text>
+<rect x="32" y="602" width="636" height="391" rx="18" fill="#FFF9EF"/>
+<g transform="translate(56 623) scale(.94)">
+<path d="M3 7H39V32H19L10 40V32H3ZM12 19h1m7 0h1m7 0h1" stroke="#AC3F1D" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="112" y="656" fill="#102F36" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">管理 AI 服务与工具权限</text>
+<text x="642" y="653" fill="#AC3F1D" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">27 条</text>
+<text x="58" y="703" fill="#AC3F1D" font-size="26" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">能看见工具，就能拿它改数据吗？</text>
+<path d="M58 724h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="60" y="765" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">13</text>
+<text x="113" y="765" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">模拟模型目录、对话和向量接口</text>
+<text x="60" y="805" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">14</text>
+<text x="113" y="805" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">分开记录调用、消耗与完整回复</text>
+<text x="60" y="845" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">15</text>
+<text x="113" y="845" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">按权限显示 MCP 工具与业务数据</text>
+<text x="60" y="885" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">16</text>
+<text x="113" y="885" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">区分内部助手和外部来访</text>
+<text x="60" y="925" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">17</text>
+<text x="113" y="925" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">检查内部助手是否越权</text>
+<text x="60" y="965" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">18</text>
+<text x="113" y="965" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">复核模型建议，保留人工决定权</text>
+<rect x="692" y="602" width="636" height="391" rx="18" fill="#EFF6EF"/>
+<g transform="translate(716 623) scale(.94)">
+<path d="M3 39V13L20 4V39M20 15H38V39M10 19h3m-3 8h3m14-6h4m-4 8h4M1 39H41" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="772" y="656" fill="#102F36" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">搭建有状态的模拟公司</text>
+<text x="1302" y="653" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">16 条</text>
+<text x="718" y="703" fill="#10685E" font-size="26" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">换一个入口，还能查到同一张订单吗？</text>
+<path d="M718 724h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="720" y="765" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">19</text>
+<text x="773" y="765" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">让订单、发货和运输相互关联</text>
+<text x="720" y="805" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">20</text>
+<text x="773" y="805" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">确认每台机器运行的场景版本</text>
+<text x="720" y="845" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">21</text>
+<text x="773" y="845" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">回查订单以前的状态</text>
+<text x="720" y="885" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">22</text>
+<text x="773" y="885" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">分清同名人员和不同营业日</text>
+<text x="720" y="925" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">23</text>
+<text x="773" y="925" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">区分虚拟终端和独立运行环境</text>
+<text x="720" y="965" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">24</text>
+<text x="773" y="965" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">核对两种工业协议的读数</text>
+<rect x="32" y="1014" width="636" height="391" rx="18" fill="#EFF6EF"/>
+<g transform="translate(56 1035) scale(.94)">
+<path d="M6 6h12v12H6zM24 24h12v12H24zM18 12h12v6M24 30H12v-6" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="112" y="1068" fill="#102F36" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">还原跨系统访问</text>
+<text x="642" y="1065" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">26 条</text>
+<text x="58" y="1115" fill="#10685E" font-size="26" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">三次连接，办的是不是同一件事？</text>
+<path d="M58 1136h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="60" y="1177" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">25</text>
+<text x="113" y="1177" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">用编号串起 HTTP、SSH 和 MCP</text>
+<text x="60" y="1217" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">26</text>
+<text x="113" y="1217" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">分开记录展示、读取、使用和结果</text>
+<text x="60" y="1257" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">27</text>
+<text x="113" y="1257" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">避免把同一网络里的访客认成一人</text>
+<text x="60" y="1297" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">28</text>
+<text x="113" y="1297" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">回到告警当天再看证据</text>
+<text x="60" y="1337" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">29</text>
+<text x="113" y="1337" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">分开判断风险与工具身份</text>
+<text x="60" y="1377" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">30</text>
+<text x="113" y="1377" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">更正案件并保留原判断</text>
+<rect x="692" y="1014" width="636" height="391" rx="18" fill="#EFF6EF"/>
+<g transform="translate(716 1035) scale(.94)">
+<path d="M21 3V39M9 39H33M4 10H38M9 10l-7 17h14zM33 10l-7 17h14z" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="772" y="1068" fill="#102F36" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">比较不同防护办法</text>
+<text x="1302" y="1065" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">16 条</text>
+<text x="718" y="1115" fill="#10685E" font-size="26" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">挡住了违规操作，正常工作还能继续吗？</text>
+<path d="M718 1136h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="720" y="1177" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">31</text>
+<text x="773" y="1177" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">确认两组都得到同等观察机会</text>
+<text x="720" y="1217" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">32</text>
+<text x="773" y="1217" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">从同一份数据试跑不同策略</text>
+<text x="720" y="1257" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">33</text>
+<text x="773" y="1257" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">同时算拦截效果和正常业务损失</text>
+<text x="720" y="1297" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">34</text>
+<text x="773" y="1297" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">区分主动拒绝和后续未执行</text>
+<text x="720" y="1337" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">35</text>
+<text x="773" y="1337" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">六种职责分工复核，允许否决</text>
+<text x="720" y="1377" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">36</text>
+<text x="773" y="1377" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">检查实验通过后是否真正上线</text>
+<rect x="32" y="1426" width="636" height="391" rx="18" fill="#EFF6EF"/>
+<g transform="translate(56 1447) scale(.94)">
+<path d="M12 3H30M16 3V17L4 36Q4 40 10 40H32Q38 40 38 36L26 17V3M12 26H30" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="112" y="1480" fill="#102F36" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">设计公平的实验</text>
+<text x="642" y="1477" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">18 条</text>
+<text x="58" y="1527" fill="#10685E" font-size="26" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">普通脚本做得到吗？换一批任务呢？</text>
+<path d="M58 1548h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="60" y="1589" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">37</text>
+<text x="113" y="1589" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">让模型和脚本用同一套操作</text>
+<text x="60" y="1629" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">38</text>
+<text x="113" y="1629" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">按完成条件区分 200 种任务</text>
+<text x="60" y="1669" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">39</text>
+<text x="113" y="1669" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">算上没有把握、未下结论的样本</text>
+<text x="60" y="1709" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">40</text>
+<text x="113" y="1709" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">追查错误判断何时产生和纠正</text>
+<text x="60" y="1749" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">41</text>
+<text x="113" y="1749" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">核算调查收益、时间和费用</text>
+<text x="60" y="1789" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">42</text>
+<text x="113" y="1789" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">用盲评检查模板是否可用</text>
+<rect x="692" y="1426" width="636" height="391" rx="18" fill="#EFF6EF"/>
+<g transform="translate(716 1447) scale(.94)">
+<path d="M2 28H16V40H2ZM26 28H40V40H26ZM14 3H28V15H14ZM21 15V21M9 28V21H33V28" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="772" y="1480" fill="#102F36" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">运营分布式蜜罐</text>
+<text x="1302" y="1477" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">24 条</text>
+<text x="718" y="1527" fill="#10685E" font-size="26" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">分站断网后，哪些记录还没送到？</text>
+<path d="M718 1548h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="720" y="1589" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">43</text>
+<text x="773" y="1589" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">按容量和授权分配服务</text>
+<text x="720" y="1629" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">44</text>
+<text x="773" y="1629" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">断线补发，重复记录只算一次</text>
+<text x="720" y="1669" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">45</text>
+<text x="773" y="1669" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">限制敏感内容的保存与查看</text>
+<text x="720" y="1709" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">46</text>
+<text x="773" y="1709" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">阻止旧汇总覆盖最新记录</text>
+<text x="720" y="1749" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">47</text>
+<text x="773" y="1749" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">恢复数据后再核对谁可以写入</text>
+<text x="720" y="1789" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">48</text>
+<text x="773" y="1789" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">追踪外部系统是否真的收到工单</text>
+<rect x="32" y="1838" width="636" height="352" rx="18" fill="#FFF9EF"/>
+<g transform="translate(56 1859) scale(.94)">
+<path d="M4 3V38H40M10 29L20 19L26 24L40 8M30 8H40V18" stroke="#AC3F1D" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="112" y="1892" fill="#102F36" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">衡量深度、成本与性能</text>
+<text x="642" y="1889" fill="#AC3F1D" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">46 条</text>
+<text x="58" y="1939" fill="#AC3F1D" font-size="26" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">多花了时间，真的多走了几步吗？</text>
+<path d="M58 1960h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="60" y="2001" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">49</text>
+<text x="113" y="2001" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">分别计算动作、阶段和活跃时间</text>
+<text x="60" y="2041" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">50</text>
+<text x="113" y="2041" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">查清停顿是不是记录缺失造成的</text>
+<text x="60" y="2081" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">51</text>
+<text x="113" y="2081" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">核对多少访问真正接受了风险判断</text>
+<text x="60" y="2121" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">52</text>
+<text x="113" y="2121" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">同时测量查询提速与写入代价</text>
+<text x="60" y="2161" fill="#AC3F1D" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">53</text>
+<text x="113" y="2161" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">管理复核队列、模型额度与重试</text>
+<rect x="692" y="1838" width="636" height="352" rx="18" fill="#EFF6EF"/>
+<g transform="translate(716 1859) scale(.94)">
+<path d="M3 12L21 3L39 12V31L21 40L3 31ZM3 12L21 21L39 12M21 21V40M12 8L30 17" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="772" y="1892" fill="#102F36" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">让业务变化前后吻合</text>
+<text x="1302" y="1889" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">19 条</text>
+<text x="718" y="1939" fill="#10685E" font-size="26" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">签收之后，库存和补货单怎样变化？</text>
+<path d="M718 1960h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="720" y="2001" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">54</text>
+<text x="773" y="2001" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">让不同页面反映同一业务变化</text>
+<text x="720" y="2041" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">55</text>
+<text x="773" y="2041" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">跟踪资源占用与释放时点</text>
+<text x="720" y="2081" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">56</text>
+<text x="773" y="2081" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">签收后才生成下游补货单</text>
+<text x="720" y="2121" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">57</text>
+<text x="773" y="2121" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">避免重试重复记账</text>
+<text x="720" y="2161" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">58</text>
+<text x="773" y="2161" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">新规则只影响后续订单</text>
+<rect x="32" y="2211" width="636" height="313" rx="18" fill="#EFF6EF"/>
+<g transform="translate(56 2232) scale(.94)">
+<path d="M4 9H12M22 9H39M4 21H26M36 21H39M4 34H8M18 34H39M12 4H22V14H12ZM26 16H36V26H26ZM8 29H18V39H8Z" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="112" y="2265" fill="#102F36" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">保护管理台上的操作</text>
+<text x="642" y="2262" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">15 条</text>
+<text x="58" y="2312" fill="#10685E" font-size="26" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">审批时换了人，旧请求还能执行吗？</text>
+<path d="M58 2333h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="60" y="2374" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">59</text>
+<text x="113" y="2374" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">核对页面对应的实际业务对象</text>
+<text x="60" y="2414" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">60</text>
+<text x="113" y="2414" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">提交前复查身份和审批材料</text>
+<text x="60" y="2454" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">61</text>
+<text x="113" y="2454" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">先查上次结果，避免重复办理</text>
+<text x="60" y="2494" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">62</text>
+<text x="113" y="2494" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">保持查询结果和新旧版本一致</text>
+<rect x="692" y="2211" width="636" height="313" rx="18" fill="#EFF6EF"/>
+<g transform="translate(716 2232) scale(.94)">
+<path d="M4 7H38V33H4ZM14 40H28M21 33V40M12 20L18 26L31 13" stroke="#10685E" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="772" y="2265" fill="#102F36" font-size="33" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="422">维护、升级与交付</text>
+<text x="1302" y="2262" fill="#10685E" font-size="21" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="end" data-fit="100">12 条</text>
+<text x="718" y="2312" fill="#10685E" font-size="26" font-weight="600" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="584">服务在线，怎么确认更新真的生效？</text>
+<path d="M718 2333h584" stroke="#CAD6CD" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="720" y="2374" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">63</text>
+<text x="773" y="2374" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">按节点区分故障、配额和积压</text>
+<text x="720" y="2414" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">64</text>
+<text x="773" y="2414" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">验证备份、离线升级与回退</text>
+<text x="720" y="2454" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">65</text>
+<text x="773" y="2454" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">核实告警是否送达和被确认</text>
+<text x="720" y="2494" fill="#10685E" font-size="22" font-weight="700" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="47">66</text>
+<text x="773" y="2494" fill="#102F36" font-size="26" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="534">核对版本差异和交付测试</text>
+<text x="42" y="2566" fill="#A6E1CE" font-size="23" font-weight="500" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" data-fit="1260">沿编号查阅技术手册。分项包括实现、测试和已知限制，不代表独立发明数量。</text>
+</svg>
