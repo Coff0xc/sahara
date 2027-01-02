@@ -147,8 +147,8 @@ async function setup(browser, url, options, omitTimeline = false) {
   await page.locator('#login-form button[type=submit]').click();
   await waitFor(page, '.nav-button[data-tab="workflow"]');
   assert.deepEqual(await page.locator('.nav-button').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
-    ['enterprise', 'overview', 'assistant', 'alerts', 'event-search', 'aidecoy', 'external-observations', 'case-queue',
-      'sessions', 'workflow', 'evidence-access', 'swarm', 'automation', 'scenarios', 'operations',
+    ['enterprise', 'overview', 'model-access', 'assistant', 'automation', 'alerts', 'event-search', 'aidecoy',
+      'external-observations', 'case-queue', 'sessions', 'workflow', 'evidence-access', 'swarm', 'scenarios', 'operations',
       'defense', 'ai-trials', 'nodes', 'agents', 'policy', 'sources', 'ops-report', 'queue-review',
       'audit', 'operators', 'approvals']);
   assert.deepEqual(await page.locator('.nav-button[hidden]').evaluateAll(buttons => buttons.map(button => button.dataset.tab)),
@@ -240,6 +240,7 @@ async function privacy(browser, url, hooks) {
     assert.equal(await page.getByRole('button', {name: 'Trace issuance · HTTP'}).count(), 0);
     await page.locator('#workflow-back').click();
     await waitFor(page, '#workflow-clear-filters');
+    await waitFor(page, '#workflow-index article[data-workflow-session="direct"]');
     assert.equal(await page.evaluate(() => document.activeElement.closest('article')?.dataset.workflowSession), 'direct');
     await page.locator('#workflow-clear-filters').click();
     assert.equal(await page.locator('#workflow-version').inputValue(), '');
