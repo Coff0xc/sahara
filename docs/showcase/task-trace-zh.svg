@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="398" viewBox="0 0 1280 398" role="img" aria-labelledby="title desc">
+<title id="title">一项只读任务，三个会话</title><desc id="desc">HTTP 签发，SSH 兑换并再次签发，MCP 返回回执</desc>
+<rect width="1280" height="398" fill="#fff7e9"/>
+<text x="46" y="54" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="33" letter-spacing="0" text-anchor="start">一次副本评审，三段会话</text>
+<text x="1230" y="51" fill="#12685f" font-family="Consolas, monospace" font-weight="700" font-size="18" letter-spacing="1" text-anchor="end">01   /   TASK TRACE</text>
+<path d="M46 80 H1234" stroke="#dfd6c7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<rect x="48" y="116" width="350" height="142" rx="12" fill="#102b32" stroke="none"/>
+<g transform="translate(72 141)">
+<path d="M0 0h46v36H0zM0 11h46M9 6h1m6 0h1" stroke="#a5dccc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+</g>
+<text x="140" y="174" fill="#fff7e9" font-family="Consolas, monospace" font-weight="700" font-size="32" letter-spacing="0" text-anchor="start">HTTP</text>
+<text x="369" y="170" fill="#a5dccc" font-family="Consolas, monospace" font-weight="600" font-size="19" letter-spacing="1" text-anchor="end">01</text>
+<text x="72" y="226" fill="#fff7e9" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500" font-size="25" letter-spacing="0" text-anchor="start">预览报表导出</text>
+<path d="M410 187 H447 m-10 -8 10 8 -10 8" stroke="#cc4924" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<rect x="460" y="116" width="350" height="142" rx="12" fill="#102b32" stroke="none"/>
+<g transform="translate(484 141)">
+<path d="M0 0h46v36H0zM9 10l8 8-8 8m15 0h12" stroke="#a5dccc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+</g>
+<text x="552" y="174" fill="#fff7e9" font-family="Consolas, monospace" font-weight="700" font-size="32" letter-spacing="0" text-anchor="start">SSH</text>
+<text x="781" y="170" fill="#a5dccc" font-family="Consolas, monospace" font-weight="600" font-size="19" letter-spacing="1" text-anchor="end">02</text>
+<text x="484" y="226" fill="#fff7e9" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500" font-size="25" letter-spacing="0" text-anchor="start">核对副本并预览</text>
+<path d="M822 187 H859 m-10 -8 10 8 -10 8" stroke="#cc4924" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<rect x="872" y="116" width="350" height="142" rx="12" fill="#102b32" stroke="none"/>
+<g transform="translate(896 141)">
+<path d="M5 0h34v40l-8-5-8 5-9-5-9 5zM13 10h18m-18 9h12" stroke="#a5dccc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+</g>
+<text x="964" y="174" fill="#fff7e9" font-family="Consolas, monospace" font-weight="700" font-size="32" letter-spacing="0" text-anchor="start">MCP</text>
+<text x="1193" y="170" fill="#a5dccc" font-family="Consolas, monospace" font-weight="600" font-size="19" letter-spacing="1" text-anchor="end">03</text>
+<text x="896" y="226" fill="#fff7e9" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500" font-size="25" letter-spacing="0" text-anchor="start">读取评审回执</text>
+<path d="M428 212 V288" stroke="#cc4924" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-dasharray="4 6"/>
+<circle cx="428" cy="291" r="6" fill="#cc4924" stroke="none" stroke-width="1"/>
+<text x="428" y="331" fill="#12685f" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="22" letter-spacing="0" text-anchor="middle">HTTP 签发 → SSH 兑换</text>
+<path d="M840 212 V288" stroke="#cc4924" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-dasharray="4 6"/>
+<circle cx="840" cy="291" r="6" fill="#cc4924" stroke="none" stroke-width="1"/>
+<text x="840" y="331" fill="#12685f" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="22" letter-spacing="0" text-anchor="middle">SSH 签发 → MCP 兑换</text>
+<text x="640" y="373" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500" font-size="21" letter-spacing="0" text-anchor="middle">每一跳都查两端记录。回执证明完成评审，写入仍需单独授权。</text>
+</svg>

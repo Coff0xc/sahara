@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="624" viewBox="0 0 1280 624" role="img" aria-labelledby="title desc">
+<title id="title">撒哈拉系统架构</title><desc id="desc">从协议交互到中心调查，实验在独立分支运行。</desc>
+<rect width="1280" height="624" fill="#102b32"/>
+<text x="44" y="56" fill="#fff7e9" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="34" letter-spacing="0" text-anchor="start">从服务现场到调查工作台</text>
+<text x="1232" y="52" fill="#a5dccc" font-family="Consolas, monospace" font-weight="700" font-size="18" letter-spacing="1" text-anchor="end">02   /   ARCHITECTURE</text>
+<rect x="44" y="98" width="354" height="258" rx="16" fill="#1c3d43" stroke="#426268"/>
+<text x="69" y="140" fill="#a5dccc" font-family="Consolas, monospace" font-weight="700" font-size="18" letter-spacing="2" text-anchor="start">EDGE</text>
+<text x="69" y="188" fill="#fff7e9" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="30" letter-spacing="0" text-anchor="start">合成服务</text>
+<path d="M70 210 h300" stroke="#466568" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<circle cx="75" cy="244" r="3.5" fill="#ffa06e" stroke="none" stroke-width="1"/>
+<text x="91" y="251" fill="#e8f2ec" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500" font-size="22" letter-spacing="0" text-anchor="start">HTTP  ·  SSH  ·  MCP</text>
+<circle cx="75" cy="282" r="3.5" fill="#ffa06e" stroke="none" stroke-width="1"/>
+<text x="91" y="289" fill="#e8f2ec" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500" font-size="22" letter-spacing="0" text-anchor="start">场景、对象与修订</text>
+<circle cx="75" cy="320" r="3.5" fill="#ffa06e" stroke="none" stroke-width="1"/>
+<text x="91" y="327" fill="#e8f2ec" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500" font-size="22" letter-spacing="0" text-anchor="start">传感器本地待发队列</text>
+<path d="M410 225 H450 m-10 -8 10 8 -10 8" stroke="#ff9d6b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<rect x="462" y="98" width="354" height="258" rx="16" fill="#1c3d43" stroke="#426268"/>
+<text x="487" y="140" fill="#a5dccc" font-family="Consolas, monospace" font-weight="700" font-size="18" letter-spacing="2" text-anchor="start">HUB</text>
+<text x="487" y="188" fill="#fff7e9" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="30" letter-spacing="0" text-anchor="start">站点中心</text>
+<path d="M488 210 h300" stroke="#466568" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<circle cx="493" cy="244" r="3.5" fill="#ffa06e" stroke="none" stroke-width="1"/>
+<text x="509" y="251" fill="#e8f2ec" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500" font-size="22" letter-spacing="0" text-anchor="start">节点身份与事件去重</text>
+<circle cx="493" cy="282" r="3.5" fill="#ffa06e" stroke="none" stroke-width="1"/>
+<text x="509" y="289" fill="#e8f2ec" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500" font-size="22" letter-spacing="0" text-anchor="start">工作流与权限决定</text>
+<circle cx="493" cy="320" r="3.5" fill="#ffa06e" stroke="none" stroke-width="1"/>
+<text x="509" y="327" fill="#e8f2ec" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500" font-size="22" letter-spacing="0" text-anchor="start">观测、告警和回执</text>
+<path d="M828 225 H868 m-10 -8 10 8 -10 8" stroke="#ff9d6b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<rect x="880" y="98" width="354" height="258" rx="16" fill="#1c3d43" stroke="#426268"/>
+<text x="905" y="140" fill="#a5dccc" font-family="Consolas, monospace" font-weight="700" font-size="18" letter-spacing="2" text-anchor="start">REVIEW</text>
+<text x="905" y="188" fill="#fff7e9" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="30" letter-spacing="0" text-anchor="start">调查工作台</text>
+<path d="M906 210 h300" stroke="#466568" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<circle cx="911" cy="244" r="3.5" fill="#ffa06e" stroke="none" stroke-width="1"/>
+<text x="927" y="251" fill="#e8f2ec" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500" font-size="22" letter-spacing="0" text-anchor="start">任务时间线</text>
+<circle cx="911" cy="282" r="3.5" fill="#ffa06e" stroke="none" stroke-width="1"/>
+<text x="927" y="289" fill="#e8f2ec" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500" font-size="22" letter-spacing="0" text-anchor="start">行为解释与证据缺口</text>
+<circle cx="911" cy="320" r="3.5" fill="#ffa06e" stroke="none" stroke-width="1"/>
+<text x="927" y="327" fill="#e8f2ec" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500" font-size="22" letter-spacing="0" text-anchor="start">签名案卷与历史重放</text>
+<path d="M639 356 V393m-7 -9 7 9 7 -9" stroke="#a5dccc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<rect x="44" y="406" width="1190" height="169" rx="16" fill="#fff7e9" stroke="none"/>
+<text x="73" y="450" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="29" letter-spacing="0" text-anchor="start">独立防御实验</text>
+<text x="73" y="495" fill="#12685f" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600" font-size="22" letter-spacing="0" text-anchor="start">固定同一案件的初始状态</text>
+<text x="73" y="531" fill="#12685f" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600" font-size="22" letter-spacing="0" text-anchor="start">各策略独立运行</text>
+<rect x="411" y="435" width="183" height="55" rx="10" fill="#e3e8da" stroke="none"/>
+<text x="502" y="471" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="22" letter-spacing="0" text-anchor="middle">原策略</text>
+<rect x="611" y="435" width="183" height="55" rx="10" fill="#e3e8da" stroke="none"/>
+<text x="702" y="471" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="22" letter-spacing="0" text-anchor="middle">对象授权</text>
+<rect x="811" y="435" width="183" height="55" rx="10" fill="#e3e8da" stroke="none"/>
+<text x="902" y="471" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="22" letter-spacing="0" text-anchor="middle">终端隔离</text>
+<rect x="1011" y="435" width="183" height="55" rx="10" fill="#e3e8da" stroke="none"/>
+<text x="1102" y="471" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="22" letter-spacing="0" text-anchor="middle">Agent 权限</text>
+<text x="802" y="535" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500" font-size="21" letter-spacing="0" text-anchor="middle">比较禁止效果和正常任务损失，再由授权人员审批发布。</text>
+</svg>

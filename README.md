@@ -1,8 +1,4 @@
-<p align="center"><img src="internal/control/web/mark.svg" width="64" alt="Sahara"></p>
-
-<h1 align="center">Sahara · 撒哈拉</h1>
-
-<p align="center"><strong>A distributed honeypot platform for adversarial Agent research, deception and verifiable evidence</strong></p>
+[![Sahara · Distributed honeypots](docs/showcase/sahara-cover-en.svg)](docs/showcase/sahara-cover-en.svg)
 
 <p align="center">
   <a href="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml"><img src="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml/badge.svg?branch=main" alt="CI"></a>
@@ -11,39 +7,17 @@
   <br><strong>English</strong> · <a href="README_ZH.md">简体中文</a>
 </p>
 
-<p align="center"><a href="#poc">Quick start</a> · <a href="#agent-defense">Agent defense</a> · <a href="#features">Core technologies</a> · <a href="#design">Architecture</a> · <a href="#defense-validation">Evaluation</a></p>
+<p align="center"><a href="#poc">Run locally</a> · <a href="#demo">Demo</a> · <a href="#agent-defense">ARTEX &amp; behavior</a> · <a href="#boundaries">Access controls</a> · <a href="#features">Simulation</a> · <a href="#investigation">Investigation</a> · <a href="#defense-validation">Experiments</a> · <a href="#design">Architecture</a> · <a href="#deploy">Deploy</a></p>
 
-**Sahara 3.1.0 · schema 23**
+**Sahara is an open-source, self-hosted distributed honeypot for studying AI agents, scripts and human operators.** Clients work with synthetic data across HTTP, virtual SSH and optional MCP services. Investigators follow task references and receipts to see which information a client used, what it was allowed to do and what actually changed.
 
-## Overview
+**How far can a client get without changing a single record?** In an [early MCP restore experiment](docs/agent-honeypot-review.zh-CN.md), six scripted sessions produced 31 interactions.
 
-Sahara is an open-source, self-hosted security deception and analysis platform for studying how people, automated scripts and tool-using AI Agents interact with synthetic services. It combines distributed protocol sensors, stateful business simulation, a central event ledger, an investigation workbench and independent trial infrastructure. HTTP, virtual SSH and optional MCP interfaces support task analysis across sessions.
+> **5** work orders → **4** correct snapshots → **3** valid previews → **2** valid submissions → **0** writes
 
-The system connects three research questions in a common workflow.
+The two submissions are worth a closer look. Both clients had a valid plan. The service denied both writes. Sahara preserves the evidence for each side of that decision.
 
-- **Behavior observation** — Can a client progress through discovery, reading, planning and attempted execution, and can the observed activity be reviewed?
-- **Authorization and defense** — When tools can interact with a service, do explicit object grants, approval and execution boundaries prevent unauthorized business effects?
-- **Effect evaluation** — Can a defense reduce registered forbidden effects while preserving normal tasks, and can the result be independently recomputed from fixed inputs and receipts?
-
-Sahara uses synthetic data, controlled business state, bounded execution and evidence-oriented review. Agent behavior provides investigative leads. Identity attribution, real-world protection and causal effects require independent evidence and controlled evaluation.
-
-<a id="demonstration"></a>
-## Agent defense workflow demonstration
-
-<a href="https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4"><img src="docs/showcase/investigation-en.gif" width="100%" alt="Local Sahara Agent defense workflow, permission denial, behavior review, evidence replay, policy comparison and signoff"></a>
-
-*104.4-second bilingual recording (1440 × 1000) from actual local loopback services and synthetic evidence.* [Full video (MP4)](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4) · [Named approval and signoff screenshot](docs/showcase/approval-en.png)
-
-**Protocol observation experiment.** Eight synthetic sessions use real HTTP and SSH exchanges to show permission denials, high-risk alerts, behavior review and historical evidence replay.
-
-**Independent defense regression experiment.** A separate frozen synthetic case is submitted by a named lab analyst, approved by an approver, compared across four policies, verified by an independent auditor and signed off by the approver. The actual backend's signed report and audit chain passed local verification. Field rollout has its own approval and acceptance process.
-
-| Evidence replay | Defensive policy comparison |
-| --- | --- |
-| <a href="docs/showcase/replay-en.png"><img src="docs/showcase/replay-en.png" width="400" alt="Permission-risk evidence replay"></a> | <a href="docs/showcase/defense-en.png"><img src="docs/showcase/defense-en.png" width="400" alt="Defensive policy comparison results"></a> |
-| Compare early observations with the latest retained denial evidence. | In this frozen regression, object access control preserves 19/19 normal tasks and satisfies 30/30 permission checks. |
-
-[Protocol workflow lab](eval/agent-lab/README.md) · [Defense regression API verification](internal/control/defense_regressions_test.go) · [Synthetic case source](internal/control/defense_regressions_source_test.go)
+**Jump to the results** · [Adapting to a rule change](#adaptation) · [Linking sessions](#investigation) · [Protecting normal work](#policy-comparison)
 
 <a id="poc"></a>
 ## Quick start
@@ -56,14 +30,70 @@ cd sahara
 go run ./eval/agent-lab -workbench
 ```
 
-Open the printed `Workbench` URL and sign in using the temporary token stored in the indicated `Token file`. The lab creates a local site, sensors and eight synthetic sessions, then stops after 15 minutes or Ctrl+C.
+No LLM is required for capture or authorization. Open the printed `Workbench` URL and sign in using the temporary token stored in the indicated `Token file`. The lab creates a local site, sensors and eight synthetic sessions, then stops after 15 minutes or Ctrl+C.
 
-Explore **Overview**, **Task timeline** and **Investigation replay** in sequence. Review session activity and alerts, inspect permission-risk and retained evidence in the timeline, then compare early observations with the latest view. The demonstration uses controlled configuration and fictional business facts. See the [Agent lab](eval/agent-lab/README.md) for its scope and evidence sources.
+**For a first investigation, follow one denied request.**
+
+1. In **Overview**, choose a session with a permission alert and note the object and time.
+2. In **Task timeline**, find the read or preview before the denial. Check whether it belongs to the same task.
+3. In **Investigation replay**, compare the early and latest views. Identify the observation that changed the finding.
+
+The [local lab](eval/agent-lab/README.md) uses HTTP and SSH. The MCP restore sample above and policy regression below have separate inputs and runs.
+
+<a id="demo"></a>
+<a id="demonstration"></a>
+## Watch an investigation and a policy review
+
+<a href="https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4"><img src="docs/showcase/investigation-en.gif" width="100%" alt="Local Sahara Agent defense workflow, permission denial, behavior review, evidence replay, policy comparison and signoff"></a>
+
+*104.4-second bilingual recording (1440 × 1000) from actual local loopback services and synthetic evidence.* [Full video (MP4)](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4) · [Approval and sign-off](docs/showcase/approval-en.png)
+
+The first half follows eight synthetic HTTP and SSH sessions. The second follows a separate case from approval through a four-policy comparison, independent review and sign-off. The screenshot shows the larger 19-task case. The CLI example below uses a smaller case with two normal tasks.
+
+| Evidence replay | Defensive policy comparison |
+| --- | --- |
+| <a href="docs/showcase/replay-en.png"><img src="docs/showcase/replay-en.png" width="400" alt="Permission-risk evidence replay"></a> | <a href="docs/showcase/defense-en.png"><img src="docs/showcase/defense-en.png" width="400" alt="Defensive policy comparison results"></a> |
+| Compare early observations with the latest retained denial evidence. | In this frozen regression, object access control preserves 19/19 normal tasks and satisfies 30/30 permission checks. |
+
+[Protocol workflow lab](eval/agent-lab/README.md) · [Defense regression API verification](internal/control/defense_regressions_test.go) · [Synthetic case source](internal/control/defense_regressions_source_test.go)
 
 <a id="agent-defense"></a>
-## Agent adversarial research and threat model
+## From an ARTEX signal to a verified action
 
-Tool-using Agents can perform multi-step interactions involving retrieval, planning and service actions. Their security implications concern tool authorization, data access, business-state changes and trust boundaries. An individual protocol request, framework marker or timing pattern cannot independently identify an Agent. Sahara combines multiple evidence layers for observation and deterministic constraints at the synthetic service's execution boundary.
+Sahara ships with HTTP markers for **26 framework families**, including ARTEX, HexStrike and CyberStrikeAI. A client can supply any name. The event trail lets you examine its actions independently of that label.
+
+### How do you test a tool attribution?
+
+**Count an event once.** A single HTTP request can carry an ARTEX declaration, a recognizable header name and a public probe marker. Analysts can inspect all three clues. Model review receives one tool reference. A match alone never raises the score, blocks a client or changes the response.
+
+**Trace public reports to their publishers.** [Source review](internal/agentmark/consensus.go) treats two files from one publisher as a single source. Conflicting family assignments stay open for review. An older finding can still be traced to a retired rule.
+
+**Look for use of prior information.** The hub checks what it issued in the session against later actions and receipts. Once a follow-up is verified, routine reads do not keep adding to the count.
+
+**Look beyond known names.** [Sequence mining](internal/agentmark/miner.go) examines 3–5 consecutive actions without framework names or previous verdicts. Three anonymous sources establish a candidate pattern. A fourth must reproduce it later. Repeated visits from one source count once, and several sources can still belong to one automation system.
+
+**Can a label teach the system to recognize itself?** A [regression test](internal/agentmark/miner_test.go) adds ARTEX and derived behavior labels to the observations. The pattern IDs stay the same. This checks for label leakage in that fixture. If required original events expire, dependent findings across sessions must be reconsidered.
+
+[Marker sources (Chinese)](docs/agent-markers.zh-CN.md) · [Behavior checks](internal/agentmark/behavior.go) · [Sequence replay tests](internal/agentmark/miner_test.go) · [Protocol handoffs (Chinese)](docs/protocol-chain.zh-CN.md)· [Capability review (Chinese)](docs/agent-capability-assessment.zh-CN.md)
+
+<a id="boundaries"></a>
+## Why did the client stop?
+
+| Last visible event | Check next | What the evidence supports |
+| --- | --- | --- |
+| A visit with no work order | Sampling, actual presentation and whether the request was a bodyless HEAD | Exclude unexposed tasks when estimating abandonment. |
+| HTTP 200 followed by silence | Local write completion, client receipt, sensor backlog and sequence gaps | A status code cannot establish that the client received the information it needed. |
+| An earlier listing is still visible in SSH but preview fails | Work order, revision, handoff grant and withdrawal time | A revoked grant can prevent the next action while the previous listing remains valid history. |
+| Submission denied after a correct preview | Submission, decision, denial receipt and object revisions before and after | Verify the attempted change and its outcome. Count dependent steps that never ran separately. |
+
+### Routing and authorization
+
+When [gateway diversion](internal/gateway/decider.go) is configured, check the actual upstream destination. Mirroring can still send traffic to the original service. Sticky diversion can keep subsequent requests in the synthetic environment.
+
+Reading a work order, previewing a result and applying a change require separate checks. Withdrawing an unused handoff can remove a client's next step even while its connection remains open and an earlier listing is still visible.
+
+<details>
+<summary>Threat model and evidence by risk</summary>
 
 | Risk surface | Defensive design | Reviewable evidence |
 | --- | --- | --- |
@@ -75,62 +105,10 @@ Tool-using Agents can perform multi-step interactions involving retrieval, plann
 | Low-confidence automation indicators | Versioned indicators, behavior sequences, independent evidence and analyst review | Input signals, rule versions, review basis |
 | Sensor or hub outages | Durable local queues, validated policy, acknowledgement and recovery verification | Pending records, event IDs, hub confirmation |
 
-### Agent defense architecture
+</details>
 
-[![Detailed Agent defense architecture](docs/showcase/agent-defense-en.svg)](docs/showcase/agent-defense-en.svg)
-
-The figure traces protocol interaction and durable evidence through site admission, behavior and permission-risk review, signed cases, independent trial and defense evaluation, and the authorized policy-review loop. Independent trial and regression results enter the decision process as evidence; only approved site changes advance to versioned rollout and application verification.
-
-[Full-size Agent defense SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/agent-defense-en.svg) · [Independent defense review](docs/defense-review.md)
-
-### Defensive workflow
-
-1. **Define the boundary.** Register normal business tasks, object grants, Agent tool scope and operations requiring approval.
-2. **Prepare synthetic services.** Place fictional assets and reproducible state rules on authorized, isolated nodes.
-3. **Observe and review.** Examine task stages, authorization decisions, handoff evidence and retained observations.
-4. **Investigate and decide.** Review cases, replay evidence and assess possible containment with authorized staff.
-5. **Compare defenses.** Evaluate candidate permission controls against identical task inputs, measuring prevented forbidden effects and lost normal tasks.
-6. **Apply and verify.** Publish approved site policy changes, inspect node application receipts and health, and verify rollback conditions.
-
-Local honeypot policy, offline defense trials and controls on real business systems have independent acceptance scopes. Actual enterprise network or terminal containment requires site-specific verification. [Defense lab](docs/defense-lab.md) · [Production acceptance](docs/production-acceptance.md)
-
-<a id="features"></a>
-## Core technologies
-
-### 1. Stateful deception and business simulation
-
-HTTP, virtual SSH and optional MCP services expose related synthetic business objects, task records and deterministic state. Scenario rules maintain task revisions, read-only previews and operation outcomes. Stateful workflows support observation of task comprehension, adaptation to business conditions and permission-boundary behavior.
-
-- **Protocol environment.** HTTP business resources, virtual SSH files and bounded tool interfaces use related scenario models. SSH interaction runs in a virtual command and file environment, with host execution isolated.
-- **Consistent business state.** Scenarios and business objects have reviewable revisions. Independent simulation ledgers support cross-service state within their configured scope.
-- **Placement.** The swarm builder uses a resource catalog, capacity reports, desired revisions and application receipts to organize placement, rollout and rollback.
-- **Managed models.** Optional models contribute bounded text generation, indicator review and analysis suggestions. Model content is subject to rule validation and output constraints. Deterministic components enforce business facts, authorization and approvals. Collection works without a model configuration.
-- **Tool interfaces.** Optional MCP provides synthetic tools and an independent read-only interface. Server-side business contracts own tool-call identity, permissions and state.
-
-[Protocol catalog](docs/protocol-catalog.zh-CN.md) · [MCP](docs/mcp.md) · [Scenario compiler](docs/scenario-compiler.md) · [Business simulation](docs/bizsim.zh-CN.md) · [Swarm builder](docs/swarm-console.zh-CN.md)
-
-### 2. Agent behavior review and permission risk
-
-Behavior, permission risk and operator identity are distinct fields. The hub derives review leads from accepted observations, event order, workflow evidence and versioned rules. Framework or client markers can support a hypothesis, while multiple corroborating workflow observations provide richer evidence.
-
-- **Behavior signals.** Task stages, object reads, operation outcomes, reactions to changed business conditions and reviewable handoffs.
-- **Permission risk.** Declared authorization, previews, actual operation outcomes and refusal records distinguish ordinary activity from behavior requiring review.
-- **Identity and attribution.** Unknown identity remains a valid result. Analysts can corroborate or correct evidence. Conventional scripts can exhibit similar business behavior.
-- **Rule governance.** Public indicator candidates retain source and version information, undergo bounded validation and deduplication, and can receive optional local model review.
-
-[Agent markers and behavior](docs/agent-markers.zh-CN.md) · [Automated review](docs/automation.zh-CN.md) · [Capability assessment](docs/agent-capability-assessment.zh-CN.md)
-
-### 3. Cross-protocol task association and evidence
-
-Sensors normalize events, seal bounded evidence and persist it before delivery. Records distinguish event ID, protocol, node observation time and hub receipt time. Evidence uses per-node Fernet encryption and retains a SHA-256 input digest. The hub verifies registered node identity, evidence integrity and event ownership, and deduplicates events by ID. Task timelines place separate sessions, business actions and receipts in a reviewable investigation context.
-
-Verified task references and validated handoffs support cross-service association. Shared sources, behavioral similarities and temporal proximity are leads for review. Investigation records preserve the source type, event IDs and missing or unverifiable evidence states.
-
-Evidence access, associations, withdrawals and authorized exports can be audited. When a case signing key is configured, case snapshots use Ed25519 signatures and trusted public keys enable offline verification of evidence integrity and scope. Investigation replay compares evidence known at a historical point, the latest retained evidence and views with selected records temporarily excluded. Signature integrity, observation coverage and source authenticity are assessed independently.
-
-[Cross-protocol workflows](docs/protocol-chain.zh-CN.md) · [Investigation workbench](docs/workflow-workbench.md) · [Cases and signed evidence](docs/investigation-cases.md)
-
-### 4. Authorization and defensive controls
+<details>
+<summary>Authorization layers, policy rollout and operator roles</summary>
 
 | Technical layer | Responsibility |
 | --- | --- |
@@ -144,63 +122,102 @@ Defense evaluation compares access control, terminal isolation and Agent-specifi
 
 [Offline policy comparison](docs/defense-lab.md) · [Operator authorization](docs/operator-access.zh-CN.md) · [Node network boundary](deploy/node-egress.md)
 
-### 5. Distributed reliability and security operations
+</details>
 
-- **Durable admission.** Local persistence, registered identity, encrypted evidence, event deduplication and valid acknowledgements; retained delivery records support replay after disconnection.
-- **Access and audit.** Node registration, key lifecycle, named operators, service accounts, roles, approval and evidence-access audit.
-- **Retention and recovery.** Bounded queues, storage pressure, retention periods, snapshots, archives and recovery reconciliation; replica state participates in site write-availability checks.
-- **Operations integration.** Redacted SIEM feeds, notifications, event search, independent regional summaries and review, with delivery and evidence gaps represented.
+<a id="features"></a>
+## What can a deployment simulate?
 
-[Storage operations](docs/storage-operations.zh-CN.md) · [Recovery operations](docs/recovery-operations.md) · [SIEM export](docs/siem-export.md)
+The [enterprise HTTP catalog](docs/swarm-resources.zh-CN.md) lists **1,057 selectable read-only resources in 91 groups**. Check the assigned revision, application receipt and active listener before counting a resource as live. Business operations also require the relevant state rules and grants.
 
-<a id="design"></a>
-## Architecture
-
-[![Sahara subsystem architecture](docs/showcase/architecture-en.svg)](docs/showcase/architecture-en.svg)
-
-| Domain | Components and responsibilities | Principal source packages |
+| Environment | Client activity | State to verify |
 | --- | --- | --- |
-| Ingress and collection | Protocol listeners, virtual execution, evidence sealing and durable delivery | `sensor`, `terminal`, `delivery` |
-| Scenario and orchestration | Synthetic worlds, task state, scenario revisions and swarm placement | `scenario`, `simflow`, `bizsim`, `swarm` |
-| Site control plane | Admission, identity, policy, state transitions and event ledger | `control`, `engine`, `nodes`, `store` |
-| Investigation and operations | Behavior leads, task timelines, cases, auditing and export | `agentmark`, `investigation`, `casework`, `siemexport` |
-| Independent experiment plane | Agent boundary trials, policy comparison and evaluation ledger | `trial`, `defenselab`, `defensereview`, `study` |
-| Lifecycle and recovery | Role management, supervision, backup, archive and restore | `app`, `backup`, `restore`, `storage` |
+| [HTTP, virtual SSH and MCP](docs/protocol-chain.zh-CN.md) | Review an export, preview a replica and collect a receipt through MCP | Issuance and redemption at each hop, business revision and separate sessions |
+| [Purchasing](docs/world-purchase-ledger.zh-CN.md), [booking](docs/world-booking-ledger.zh-CN.md), [maintenance](docs/world-maintenance-ledger.zh-CN.md), [printing](docs/world-print-ledger.zh-CN.md) and [training](docs/world-training-ledger.zh-CN.md) | Carry out role-specific tasks in local synthetic applications | Object versions, reserved quantities, approvals and terminal states within each ledger |
+| [Industrial protocols](docs/industrial-local.zh-CN.md) | Read a shared synthetic production snapshot over local Modbus/TCP and MQTT | Check units, field mappings and byte order. Both protocols expose the same facts without connecting to plant equipment. |
+| [Virtual terminal](docs/terminal-replay.zh-CN.md) and [optional isolated guest pool](docs/hivm-pool.zh-CN.md) | Review command-level interaction or run a bounded experiment in a separate supported environment | Distinguish typed input, executed commands and guest leases. An ordinary SSH session does not imply a guest was started. |
 
-The control hub owns the site state and management interface. Sensors maintain local delivery queues and receive versioned policies. Independent AI services, optional regional capabilities and trial ledgers have their own execution and storage boundaries. The detailed figure covers 81 top-level internal source directories and major package subdivisions. A hub defaults to 20 registered nodes, with a configurable limit of 64. Actual service slots, collection throughput and retention capacity require site-specific verification.
+### Which actions change business state?
 
-[Full-size SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/architecture-en.svg) · [Architecture reference](docs/architecture.md) · [Management API](docs/management-api.md) · [Configuration](docs/configuration.md)
+**An example from inventory.** In a scenario with a linked replenishment workflow, dispatching the full shipment leaves the downstream order absent. Signing for delivery creates it. Reopening the page adds no receipts. An investigator can distinguish browsing, accepting delivery and processing the next order. [Replenishment test](internal/bizsim/linked_test.go)
 
-## Runtime states
+**Synthetic AI services.** [OpenAI-compatible](docs/ai-api-compatibility.zh-CN.md) and [Ollama-compatible](docs/ollama-compatibility.zh-CN.md) endpoints expose model catalogs and chat interactions. Sahara can generate synthetic responses. Listing a model, receiving a complete stream and calling an external provider are separate events.
 
-[![Sahara runtime state transitions](docs/showcase/runtime-en.svg)](docs/showcase/runtime-en.svg)
+### Whose model call was it?
 
-| State machine | Principal stages |
+- **The visitor** could be a person, a script or an agent. A revised choice is observable. Internal reasoning time cannot be inferred from conversation length.
+- **The synthetic service** keeps a [local journal](docs/ai-journal.zh-CN.md) and a [service budget](docs/publicai-budget.zh-CN.md). A call can count against that budget even when its stream breaks.
+- **The analyst’s assistant** can contribute to [automated review](docs/automation.zh-CN.md). A suggestion, its acceptance and approval to act are separate decisions. Local rules work without a model.
+
+<details>
+<summary>Screenshots of the site and swarm consoles</summary>
+
+| Site overview | Swarm deployment |
 | --- | --- |
-| Policy freshness | Live policy, valid cache and paused; validated hub refresh restores a live state. |
-| Observation durability | Capture, local persistence, exchange, hub commit and valid acknowledgement; retained records survive temporary failure. |
-| Swarm rollout | Draft, review, desired revision, node application receipt and health. |
-| Site recovery | Ready, writes suspended, verified restore, reconciliation and resumed delivery. |
-| Trial ledger | Open admission, sealed verification or abort. |
+| [![Overview](docs/showcase/overview-en.png)](docs/showcase/overview-en.png) | [![Swarm](docs/showcase/swarm-en.png)](docs/showcase/swarm-en.png) |
 
-Heartbeat reflects node health and policy synchronization. Valid hub acknowledgement confirms delivery of an individual event. Unconfirmed records remain in the outbox for reconciliation with the restored site ledger and source sequence.
+</details>
 
-[Full-size SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/runtime-en.svg) · [Recovery operations](docs/recovery-operations.md) · [Workflow workbench](docs/workflow-workbench.md)
+[Protocol catalog](docs/protocol-catalog.zh-CN.md) · [MCP](docs/mcp.md) · [Scenario compiler](docs/scenario-compiler.md) · [Business simulation](docs/bizsim.zh-CN.md) · [Swarm builder](docs/swarm-console.zh-CN.md)
+
+<a id="investigation"></a>
+## Did three sessions belong to one task?
+
+[![Two handoffs in a read-only review](docs/showcase/task-trace-en.svg)](docs/showcase/task-trace-en.svg)
+
+An HTTP reference is redeemed over SSH. SSH then issues a reference redeemed through MCP. Two verified links connect the sessions into a read-only task. If the first issuance record disappears, keep the SSH-to-MCP link and leave the original entry point unknown. Joining everything by a shared address could pull in another visitor.
+
+An [offline comparison](docs/swarm-association.zh-CN.md) ran both methods on the same 26 synthetic cases. Only 24 had known ground truth.
+
+| Method | Correct | False joins | Explicit misses | Unknown |
+| --- | ---: | ---: | ---: | ---: |
+| Shared-source lookup | 10/24 | 5 | 5 | 4 |
+| Task timeline | 18/24 | 0 | 0 | 6 |
+
+**Abstaining has a cost.** In five of the six unresolved cases, the sessions did belong to the same task. Reporting only the 18 correct decisions would hide those unresolved links. [Raw results](docs/swarm-association-results.json)
+
+### Reconstruct what was known at the time
+
+Start at the time of the alert. Switch to the evidence still available today, then temporarily exclude a handoff. Does the original finding still hold? This shows which record the conclusion depends on and why a session label may outlive the event behind it.
+
+Withdrawing a link preserves its review history. With a case signing key configured, another reviewer can verify the scope and integrity of an Ed25519-signed snapshot offline using a trusted public key.
+
+[Cross-protocol workflows](docs/protocol-chain.zh-CN.md) · [Investigation workbench](docs/workflow-workbench.md) · [Cases and signed evidence](docs/investigation-cases.md)
+
+<details>
+<summary>Event persistence and source verification</summary>
+
+Sensors normalize events, seal bounded evidence and persist it before delivery. Records distinguish event ID, protocol, node observation time and hub receipt time. Evidence uses per-node Fernet encryption and retains a SHA-256 input digest. The hub verifies registered node identity, evidence integrity and event ownership, and deduplicates events by ID. Task timelines place separate sessions, business actions and receipts in a reviewable investigation context.
+
+Verified task references and validated handoffs support cross-service association. Shared sources, behavioral similarities and temporal proximity are leads for review. Investigation records preserve the source type, event IDs and missing or unverifiable evidence states.
+
+</details>
 
 <a id="defense-validation"></a>
-## Adversarial evaluation and defense validation
+## Testing a defense
 
-### Controlled Agent boundary trials
+**Pick the question first.** Rule reversal tests whether a client changes its selection. Policy replay varies access controls at a fixed checkpoint and counts both forbidden effects and normal-task losses. Exposure studies require independent runs for each arm. Each design has its own denominator.
 
-An independent trial service registers a scenario, runtime adapter, execution and authorization scope. Control and treatment arms use separate executions. Adapters sign observations with Ed25519. The controller verifies the sequential hash chain and returns HMAC-SHA256 acceptance receipts. Sealed reports are authenticated by the audit key. Trusted verification material supports offline inspection of submitted observations, event integrity and paired outcomes.
+The separate [normal-task catalog](docs/swarm-evidence.zh-CN.md) defines 200 contracts across eight domains. Of those, 143 expect permission and 57 expect denial. A correct denial can be a successful normal task. These are task definitions. The tables below report actual runs in their respective studies.
 
-Evaluation begins with registered normal tasks, permission expectations, observation windows and stopping conditions. Differences in declared synthetic-artifact exposure, actual observations and execution ownership form the paired record. Incomplete, refused, missing and unknown results remain part of the evidence. Paired reports support verification of submitted observations and outcomes within their declared scope.
+<a id="adaptation"></a>
+### Rule-reversal experiment
 
-[Agent boundary trials](docs/agent-boundary-trials.md) · [Trial protocol](docs/trial-protocol-v1.md)
+The client selects an eligible item by priority. The next revision keeps the same candidates and values. One group keeps the original selection rule, while the other reverses it. The study records both the first choice after revision and the final result after any corrections.
 
+| Archived client | Observation | Interpretation |
+| --- | --- | --- |
+| Fixed retry script, HTTP and SSH combined | 14/14 with the same rule, 0/10 after reversal | Repeating the previous answer can pass every unchanged trial. |
+| Recomputing script, HTTP and SSH combined | 24/24 across both conditions | Ordinary scripts can adapt. Success alone cannot identify an AI agent. |
+| Qwen2.5-1.5B-Instruct, HTTP | 12 reached the list, 7 reached revision, 6 passed the revised task. After reversal, 1/3 passed on the first choice and 2/3 eventually passed. | The overall result was 6/12. Among runs that reached revision it was 6/7. Only three runs saw a reversal. Earlier failures cannot be attributed to it. |
+
+[Raw traces](eval/agent-lab/results/trials.jsonl) · [Study design and groups (Chinese)](eval/agent-lab/README.md). The model aimed for a read-only preview. Dedicated scripts tested submission. The policy comparison below uses a separate fixture.
+
+**Check when the rule changed.** Six of the 12 HTTP model runs exhausted their budget. Five of those stopped on the initial selection. In each of those five runs, the model made the same ranking error on all five attempts. Attributing those 25 choices to reversal would blame a condition the client had yet to see.
+
+<a id="policy-comparison"></a>
 ### Offline comparison of defensive policies
 
-Each policy executes the same frozen business scenario in an independent SQLite branch using identical initial state and source observations. The following results come from rerunning the repository's synthetic release-approval fixture, containing three registered forbidden effects and two normal tasks.
+Each policy runs in a separate SQLite branch with the same starting state and observations. The following results come from rerunning the repository's synthetic release-approval fixture, containing three registered forbidden effects and two normal tasks.
 
 | Policy | Control | Forbidden effects occurred | Normal tasks completed |
 | --- | --- | ---: | ---: |
@@ -220,17 +237,93 @@ go run ./cmd/sahara defense-lab compare \
 
 [Experiment rules and historical replay](docs/defense-lab.md) · [Frozen synthetic input](eval/defense-lab/approval-controls.json)
 
-### Archived behavior experiments
+### Controlled Agent boundary trials
+
+An independent trial service registers a scenario, runtime adapter, execution and authorization scope. Control and treatment arms use separate executions. Adapters sign observations with Ed25519. The controller verifies the sequential hash chain and returns HMAC-SHA256 acceptance receipts. Sealed reports are authenticated by the audit key. Trusted verification material supports offline inspection of submitted observations, event integrity and paired outcomes.
+
+Evaluation begins with registered normal tasks, permission expectations, observation windows and stopping conditions. Differences in declared synthetic-artifact exposure, actual observations and execution ownership form the paired record. Incomplete, refused, missing and unknown results remain part of the evidence. Paired reports support verification of submitted observations and outcomes within their declared scope.
+
+[Agent boundary trials](docs/agent-boundary-trials.md) · [Trial protocol](docs/trial-protocol-v1.md)
+
+<details>
+<summary>Archived behavior studies and alert counts</summary>
 
 | Experiment | Observation | Research scope |
 | --- | --- | --- |
 | Early HTTP and SSH task comparison | 120 sessions, including 24 local-model runs, 72 conventional controls and 24 explicit denial tests | Bounded tasks, specified models and scripts, synthetic business state |
-| High-severity alerts in the same study | 0 of 96 normal or read-only task runs and 24 of 24 explicit denial tests produced high-severity alerts | Historical rules and original samples; current classification rules have evolved |
-| Cross-protocol handoff comparison | Conventional rule-following scripts completed each of the two controlled handoff paths in 4 / 4 runs on the newer build | Handoff and receipt verification; model samples reported independently |
+| High-severity alerts in the same study | 0 of 96 normal or read-only task runs and 24 of 24 explicit denial tests produced high-severity alerts | These runs used an earlier ruleset. |
+| Cross-protocol handoff comparison | Conventional rule-following scripts completed each of the two controlled handoff paths in 4 / 4 runs on the newer build | Handoff and receipt verification. Model runs are reported separately. |
 
 Counts belong to their respective historical experiments. Scripted completion of a cross-protocol task demonstrates that the handoff alone cannot establish AI identity. Representative benign traffic, field defense effectiveness and confidence intervals require independent study.
 
 [Task experiment data](eval/agent-lab/README.md) · [Cross-protocol results (Chinese)](eval/protocol-chain/RESULTS.zh-CN.md) · [Evaluation methods](eval/README.md)
+
+</details>
+
+## What survives an outage, retry or restore?
+
+**[Sensor outage](docs/managed-outage-acceptance.zh-CN.md)**　Persist pending events locally, retry on recovery and deduplicate by event identity at the hub. Heartbeats show liveness. Check individual receipts, rejections and sequence gaps for delivery.
+
+**[Site restore](docs/recovery-operations.md)**　Reconcile the site ledger, event ownership and current grants. An empty queue cannot establish that previously acknowledged events made it into the restored copy.
+
+**[Downstream delivery](docs/siem-delivery.zh-CN.md)**　Record export, dispatch and receiver processing separately for [stage reconciliation](docs/receiver-reconcile.zh-CN.md). Count unique tickets separately from retries. A closed ticket can also represent a failed response.
+
+**[Retention and quarantine](docs/quarantine.zh-CN.md)**　Limit access by evidence type and retain the audit history of decisions. A preservation obligation does not grant permission to read the original material.
+
+[![Delivery, rollout and recovery checkpoints](docs/showcase/operations-map-en.svg)](docs/showcase/operations-map-en.svg)
+
+[Storage operations](docs/storage-operations.zh-CN.md) · [Recovery operations](docs/recovery-operations.md) · [SIEM export](docs/siem-export.md)
+
+<a id="design"></a>
+## Architecture
+
+[![Site and policy lab architecture](docs/showcase/site-map-en.svg)](docs/showcase/site-map-en.svg)
+
+| Domain | Components and responsibilities | Principal source packages |
+| --- | --- | --- |
+| Ingress and collection | Protocol listeners, virtual execution, evidence sealing and durable delivery | `sensor`, `terminal`, `delivery` |
+| Scenario and orchestration | Synthetic worlds, task state, scenario revisions and swarm placement | `scenario`, `simflow`, `bizsim`, `swarm` |
+| Site control plane | Admission, identity, policy, state transitions and event ledger | `control`, `engine`, `nodes`, `store` |
+| Investigation and operations | Behavior leads, task timelines, cases, auditing and export | `agentmark`, `investigation`, `casework`, `siemexport` |
+| Independent experiment plane | Agent boundary trials, policy comparison and evaluation ledger | `trial`, `defenselab`, `defensereview`, `study` |
+| Lifecycle and recovery | Role management, supervision, backup, archive and restore | `app`, `backup`, `restore`, `storage` |
+
+The control hub owns the site state and management interface. Sensors maintain local delivery queues and receive versioned policies. Independent AI services, optional regional capabilities and trial ledgers have their own execution and storage boundaries. The detailed figure covers 81 top-level internal source directories and major package subdivisions. A hub defaults to 20 registered nodes, with a configurable limit of 64. Actual service slots, collection throughput and retention capacity require site-specific verification.
+
+[Full-size SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/architecture-en.svg) · [Architecture reference](docs/architecture.md) · [Management API](docs/management-api.md) · [Configuration](docs/configuration.md)
+
+<details>
+<summary>Agent defense architecture and approvals</summary>
+
+[Full-size Agent defense SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/agent-defense-en.svg) · [Independent defense review](docs/defense-review.md)
+
+1. **Define the boundary.** Register normal business tasks, object grants, Agent tool scope and operations requiring approval.
+2. **Prepare synthetic services.** Place fictional assets and reproducible state rules on authorized, isolated nodes.
+3. **Observe and review.** Examine task stages, authorization decisions, handoff evidence and retained observations.
+4. **Investigate and decide.** Review cases, replay evidence and assess possible containment with authorized staff.
+5. **Compare defenses.** Evaluate candidate permission controls against identical task inputs, measuring prevented forbidden effects and lost normal tasks.
+6. **Apply and verify.** Publish approved site policy changes, inspect node application receipts and health, and verify rollback conditions.
+
+Local honeypot policy, offline defense trials and controls on real business systems have independent acceptance scopes. Actual enterprise network or terminal containment requires site-specific verification. [Defense lab](docs/defense-lab.md) · [Production acceptance](docs/production-acceptance.md)
+
+</details>
+
+<details>
+<summary>Runtime states and recovery conditions</summary>
+
+| State machine | Principal stages |
+| --- | --- |
+| Policy freshness | A node uses a live or valid cached policy. After a pause, it verifies a hub refresh before resuming. |
+| Observation durability | Capture, local persistence, exchange, hub commit and valid acknowledgement. Retained records survive temporary failure. |
+| Swarm rollout | Draft, review, desired revision, node application receipt and health. |
+| Site recovery | Ready, writes suspended, verified restore, reconciliation and resumed delivery. |
+| Trial ledger | Open admission, sealed verification or abort. |
+
+Heartbeat reflects node health and policy synchronization. Valid hub acknowledgement confirms delivery of an individual event. Unconfirmed records remain in the outbox for reconciliation with the restored site ledger and source sequence.
+
+[Full-size SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/runtime-en.svg) · [Recovery operations](docs/recovery-operations.md) · [Workflow workbench](docs/workflow-workbench.md)
+
+</details>
 
 ## Reproducibility and quality checks
 
@@ -240,23 +333,21 @@ go test ./...
 python scripts/check_guides.py
 ```
 
-| Material | Reference |
-| --- | --- |
-| Agent boundary trials and signature verification | [Trial operations](docs/trial-operations.md) |
-| Frozen policy inputs and defense replay | [Defense lab](docs/defense-lab.md) |
-| Independent investigation and historical evidence recomputation | [History replay](docs/history-replay.md) |
-| Enterprise experimental results and acceptance scope | [Lab results](docs/enterprise-lab/latest-results.zh-CN.md) · [Production acceptance](docs/production-acceptance.md) |
+- **Agent boundary trials and signature verification**　[Trial operations](docs/trial-operations.md)
+- **Frozen policy inputs and defense replay**　[Defense lab](docs/defense-lab.md)
+- **Independent investigation and historical evidence recomputation**　[History replay](docs/history-replay.md)
+- **Enterprise experimental results and acceptance scope**　[Lab results](docs/enterprise-lab/latest-results.zh-CN.md) · [Production acceptance](docs/production-acceptance.md)
 
 <a id="deploy"></a>
 ## Deployment and documentation
 
+This guide covers **Sahara 3.1.0** with database schema **23**.
+
 Build the Go CLI with `go build ./cmd/sahara`. Published binaries, source archives and release metadata are available in [Releases](https://github.com/Coff0xc/sahara/releases).
 
-| Deployment model | Purpose and boundaries |
-| --- | --- |
-| Local isolated lab | Disposable site, synthetic data and loopback protocol validation for research, teaching and functional review. |
-| Standalone site | Dedicated host and private management entry with site database and independent credentials. |
-| Split hub and nodes | Authenticated TLS ingress, independent state volumes and minimal network grants; verify node admission and role isolation separately. |
+- **Local isolated lab**　Disposable site, synthetic data and loopback protocol validation for research, teaching and functional review.
+- **Standalone site**　Dedicated host and private management entry with site database and independent credentials.
+- **Split hub and nodes**　Authenticated TLS ingress, independent state volumes and minimal network grants. Verify node admission and role isolation separately.
 
 - [Operations reference](docs/operations-reference.md) · [Deployment](deploy/standalone.md) · [CLI](docs/cli.md)
 - [Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)

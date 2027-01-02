@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="462" viewBox="0 0 1280 462" role="img" aria-labelledby="title desc">
+<title id="title">Three different confirmations</title><desc id="desc">Event delivery, policy rollout and recovery have different completion criteria.</desc>
+<rect width="1280" height="462" fill="#fff7e9"/>
+<text x="45" y="57" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="32" letter-spacing="0" text-anchor="start">What does a heartbeat leave unconfirmed?</text>
+<text x="1230" y="52" fill="#12685f" font-family="Consolas, monospace" font-weight="700" font-size="18" letter-spacing="1" text-anchor="end">03   /   OPERATIONS</text>
+<text x="48" y="144" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="26" letter-spacing="0" text-anchor="start">Delivery</text>
+<rect x="259" y="100" width="278" height="70" rx="12" fill="#e7eadd" stroke="none"/>
+<text x="398" y="143" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600" font-size="23" letter-spacing="0" text-anchor="middle">Local persist</text>
+<path d="M548 135 H576 m-10 -8 10 8 -10 8" stroke="#c24b24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<rect x="588" y="100" width="278" height="70" rx="12" fill="#e7eadd" stroke="none"/>
+<text x="727" y="143" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600" font-size="23" letter-spacing="0" text-anchor="middle">Hub commit</text>
+<path d="M877 135 H905 m-10 -8 10 8 -10 8" stroke="#c24b24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<rect x="919" y="100" width="312" height="70" rx="12" fill="#12685f" stroke="none"/>
+<text x="1075" y="143" fill="#fff7e9" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600" font-size="23" letter-spacing="0" text-anchor="middle">Receipt verified</text>
+<text x="48" y="247" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="26" letter-spacing="0" text-anchor="start">Rollout</text>
+<rect x="259" y="203" width="278" height="70" rx="12" fill="#e7eadd" stroke="none"/>
+<text x="398" y="246" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600" font-size="23" letter-spacing="0" text-anchor="middle">Approval</text>
+<path d="M548 238 H576 m-10 -8 10 8 -10 8" stroke="#c24b24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<rect x="588" y="203" width="278" height="70" rx="12" fill="#e7eadd" stroke="none"/>
+<text x="727" y="246" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600" font-size="23" letter-spacing="0" text-anchor="middle">Dispatch</text>
+<path d="M877 238 H905 m-10 -8 10 8 -10 8" stroke="#c24b24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<rect x="919" y="203" width="312" height="70" rx="12" fill="#12685f" stroke="none"/>
+<text x="1075" y="246" fill="#fff7e9" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600" font-size="23" letter-spacing="0" text-anchor="middle">Revision applied</text>
+<text x="48" y="350" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="26" letter-spacing="0" text-anchor="start">Recovery</text>
+<rect x="259" y="306" width="278" height="70" rx="12" fill="#e7eadd" stroke="none"/>
+<text x="398" y="349" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600" font-size="23" letter-spacing="0" text-anchor="middle">Pause writes</text>
+<path d="M548 341 H576 m-10 -8 10 8 -10 8" stroke="#c24b24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<rect x="588" y="306" width="278" height="70" rx="12" fill="#e7eadd" stroke="none"/>
+<text x="727" y="349" fill="#102b32" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600" font-size="23" letter-spacing="0" text-anchor="middle">Verify restore</text>
+<path d="M877 341 H905 m-10 -8 10 8 -10 8" stroke="#c24b24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+<rect x="919" y="306" width="312" height="70" rx="12" fill="#12685f" stroke="none"/>
+<text x="1075" y="349" fill="#fff7e9" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600" font-size="23" letter-spacing="0" text-anchor="middle">Reconcile &amp; resume</text>
+<text x="48" y="428" fill="#12685f" font-family="Inter, Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600" font-size="22" letter-spacing="0" text-anchor="start">A healthy node can still have an unacknowledged event or a pending revision.</text>
+</svg>

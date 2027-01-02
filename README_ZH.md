@@ -1,8 +1,4 @@
-<p align="center"><img src="internal/control/web/mark.svg" width="64" alt="Sahara"></p>
-
-<h1 align="center">Sahara · 撒哈拉</h1>
-
-<p align="center"><strong>面向 Agent 对抗、主动欺骗与可验证证据的分布式蜜罐平台</strong></p>
+[![撒哈拉 · 分布式蜜罐](docs/showcase/sahara-cover-zh.svg)](docs/showcase/sahara-cover-zh.svg)
 
 <p align="center">
   <a href="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml"><img src="https://github.com/Coff0xc/sahara/actions/workflows/verify.yaml/badge.svg?branch=main" alt="CI"></a>
@@ -11,39 +7,17 @@
   <br><a href="README.md">English</a> · <strong>简体中文</strong>
 </p>
 
-<p align="center"><a href="#poc">快速开始</a> · <a href="#agent-defense">Agent 对抗</a> · <a href="#features">核心技术</a> · <a href="#design">系统架构</a> · <a href="#defense-validation">防御评估</a></p>
+<p align="center"><a href="#poc">本地体验</a> · <a href="#demo">视频</a> · <a href="#agent-defense">ARTEX 与行为</a> · <a href="#boundaries">探索边界</a> · <a href="#features">业务仿真</a> · <a href="#investigation">任务调查</a> · <a href="#defense-validation">防御实验</a> · <a href="#design">架构</a> · <a href="#deploy">部署</a></p>
 
-**Sahara 3.1.0 · schema 23**
+**撒哈拉（Sahara）是一套可以自托管的开源分布式蜜罐。** 它用虚构的企业数据搭建可交互的业务环境，让人、脚本和 AI Agent 都能在其中领取工单、查阅资料、预览结果或提交变更。你可以沿着 HTTP、虚拟 SSH 和可选的 MCP 接口还原一项任务，查清客户端读到了什么、用过哪些信息、最终改动了什么。
 
-## 概述
+**一次写入都没成功，访客究竟走了多远？** 看看[早期 MCP 恢复实验](docs/agent-honeypot-review.zh-CN.md)里的六个脚本会话。它们一共产生了 31 次交互。
 
-Sahara 是开源、自托管的安全欺骗与分析平台，用于研究人类、自动化脚本与工具型 AI Agent 同合成服务交互时的行为、权限边界及证据。它由分布式协议探针、状态化业务仿真、中心事件账本、调查工作台和独立试验体系组成，支持 HTTP、虚拟 SSH 与可选 MCP 等接口的跨会话任务分析。
+> **5** 次取得工单 → **4** 次选对快照 → **3** 次通过预览 → **2** 次提交有效计划 → **0** 次写入
 
-系统将 Agent 安全研究中的三个问题贯穿到同一工作流。
+最值得调查的是最后两次提交。客户端已经能用正确的计划申请变更，服务端也确实拒绝了这两次写入。撒哈拉把两边的证据都留了下来。
 
-- **行为观测** — 客户端是否完成了发现、读取、计划、请求执行等业务阶段，证据能否复核？
-- **权限防御** — 当工具具备交互能力时，显式的对象授权、审批及执行边界是否能阻止未经授权的业务效果？
-- **效果评估** — 在保留正常任务的条件下，防御策略能否降低已登记的违规效果，结论能否从固定输入和回执重新计算？
-
-Sahara 采用合成数据、受控业务状态、受限执行和证据驱动研判的设计。Agent 行为线索用于分析调查，身份归因、真实网络防护效果及因果效应由独立证据和受控实验评估。
-
-<a id="操作实录"></a>
-## Agent 对抗与防御闭环实录
-
-<a href="https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4"><img src="docs/showcase/investigation-zh.gif" width="100%" alt="Sahara 本地 Agent 防御闭环，权限拒绝、行为研判、证据回放、策略对照与签收"></a>
-
-*104.4 秒双语实录（1440 × 1000），使用真实运行的本机回环实验与合成证据。* [完整视频（MP4）](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4) · [具名审批签收截图](docs/showcase/approval-zh.png)
-
-**协议观测实验**使用八个合成会话，通过实际 HTTP／SSH 交互展示权限拒绝、高风险告警、行为研判及调查时光机的证据变化。
-
-**独立防御回归实验**使用另一份冻结的合成案件，由具名模拟分析员提交任务、审批员批准运行、分析员执行四策略对照、独立审计员核验、审批员签收。真实后端签名报告及审计链均通过本地验证；现场发布另行审批与验收。
-
-| 证据时光机 | 防御策略对照 |
-| --- | --- |
-| <a href="docs/showcase/replay-zh.png"><img src="docs/showcase/replay-zh.png" width="400" alt="权限风险证据回放"></a> | <a href="docs/showcase/defense-zh.png"><img src="docs/showcase/defense-zh.png" width="400" alt="防御策略对照结果"></a> |
-| 比较早期观测与最新拒绝证据。 | 本次冻结回归中，对象访问控制保留 19/19 正常任务，权限符合 30/30。 |
-
-[协议工作流实验](eval/agent-lab/README.md) · [防御回归 API 验证](internal/control/defense_regressions_test.go) · [合成案件来源](internal/control/defense_regressions_source_test.go)
+**想先看结果？** [脚本能否适应规则变化](#adaptation) · [三个会话是否属于同一任务](#investigation) · [哪种策略保住了正常业务](#policy-comparison)
 
 <a id="poc"></a>
 ## 快速开始
@@ -56,14 +30,70 @@ cd sahara
 go run ./eval/agent-lab -workbench
 ```
 
-打开终端输出的 `Workbench` 地址，使用 `Token file` 指向的临时令牌登录。该实验自动建立本地站点、探针及八个合成会话，并在 15 分钟或 Ctrl+C 后停止。
+基础采集和权限检查无需配置大模型。打开终端输出的 `Workbench` 地址，使用 `Token file` 指向的临时令牌登录。该实验自动建立本地站点、探针及八个合成会话，并在 15 分钟或 Ctrl+C 后停止。
 
-工作台体验顺序为总览、任务时间线、调查时光机。先核对会话事件及待调查告警，在时间线中查看权限风险与留存证据，再比较早期记录与最新状态。演示使用受控配置和虚构业务事实，完整数据来源及实验范围见 [Agent 实验](eval/agent-lab/README.md)。
+**第一次打开工作台，试着复核一条拒绝记录。**
+
+1. 在 **总览** 选一个有权限风险的会话，记下业务对象和时间。
+2. 在 **任务时间线** 找到拒绝前的读取或预览，核对动作是否属于同一任务。
+3. 在 **调查时光机** 切换早期与最新视图，找出哪条新证据改变了判断。
+
+[本地实验](eval/agent-lab/README.md)使用 HTTP 和 SSH。上方的 MCP 恢复样本和下方的策略回归有各自的输入，不会由这条命令一起生成。
+
+<a id="demo"></a>
+<a id="操作实录"></a>
+## 视频演示 · 从权限告警到策略签收
+
+<a href="https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4"><img src="docs/showcase/investigation-zh.gif" width="100%" alt="Sahara 本地 Agent 防御闭环，权限拒绝、行为研判、证据回放、策略对照与签收"></a>
+
+*104.4 秒双语实录（1440 × 1000），使用真实运行的本机回环实验与合成证据。* [完整视频（MP4）](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/sahara-tour.mp4) · [审批与签收截图](docs/showcase/approval-zh.png)
+
+视频前半段回放八个 HTTP 与 SSH 合成会话。后半段换用一份冻结案件，演示分析员提交、授权运行、四种策略对照、独立审计和签收。截图中的 19 个正常任务属于视频案例，文末命令另用一个两任务的小案例。
+
+| 证据时光机 | 防御策略对照 |
+| --- | --- |
+| <a href="docs/showcase/replay-zh.png"><img src="docs/showcase/replay-zh.png" width="400" alt="权限风险证据回放"></a> | <a href="docs/showcase/defense-zh.png"><img src="docs/showcase/defense-zh.png" width="400" alt="防御策略对照结果"></a> |
+| 比较早期观测与最新拒绝证据。 | 本次冻结回归中，对象访问控制保留 19/19 正常任务，权限符合 30/30。 |
+
+[协议工作流实验](eval/agent-lab/README.md) · [防御回归 API 验证](internal/control/defense_regressions_test.go) · [合成案件来源](internal/control/defense_regressions_source_test.go)
 
 <a id="agent-defense"></a>
-## Agent 对抗与威胁模型
+## 从 ARTEX 线索追到业务结果
 
-具备工具调用、信息检索及任务规划能力的 Agent，可以与业务系统发生多轮交互。其安全风险涉及工具授权、数据访问、业务状态变更和信任边界。单次协议请求、框架标记及交互时序都不足以独立完成身份判定。Sahara 使用多个证据层观察行为，同时在合成服务的执行层实施确定性约束。
+Sahara 的 HTTP 基础规则覆盖 **26 个框架系列**，包括 ARTEX、HexStrike 和 CyberStrikeAI。分析员可以从一条标记出发，核对客户端后续的选择、交接和权限结果。框架名可以自报，身份归因需要独立证据。
+
+### 识别一个工具名之后，怎样检验这个判断？
+
+**同一事件只算一次。** 一次 HTTP 请求可能同时带有 ARTEX 客户端声明、专用头名称和公开探测标记。调查页保留三种线索，模型复核只收到一个工具引用。命中标记本身不会加分、封禁或改变响应。
+
+**公开资料要追到发布者。** [来源复核](internal/agentmark/consensus.go)将同一发布者的多份材料视为同源。两份资料如果对框架归属说法不一，候选就留待复核。旧规则退役后，原来的观察仍有出处可查。
+
+**看客户端有没有用上先前的信息。** 中心核对本会话发出的内容、后续动作和回执。一次成功的跟进可以留在会话历史里，但此后的普通读取不会重复记功。
+
+**没有工具名也能找到重复行为。** [序列学习](internal/agentmark/miner.go)从连续 3–5 步动作里寻找模式，排除框架名和已有判定标签。三个匿名来源形成候选，再看更晚出现的第四个来源能否复现。同一来源反复访问只计一份支持，多个来源也可能由同一套自动化系统控制。
+
+**怎么判断系统有没有在用标签证明自己？** [回归测试](internal/agentmark/miner_test.go)给样本补上 ARTEX 和已派生的行为标签，再比较模式编号。编号不变，说明这组样本没有靠附加标签给自己提供证据。学习命中的必要原件被清理后，跨会话的相关命中也需重新核验。
+
+[框架标记与来源](docs/agent-markers.zh-CN.md) · [行为链验证](internal/agentmark/behavior.go) · [序列学习与回放测试](internal/agentmark/miner_test.go) · [跨协议交接](docs/protocol-chain.zh-CN.md)· [能力评审](docs/agent-capability-assessment.zh-CN.md)
+
+<a id="boundaries"></a>
+## 客户端为什么没走到下一步？
+
+| 最后能看到的现象 | 需要核对的事实 | 能得出的结论 |
+| --- | --- | --- |
+| 有入口访问，没看到工单 | 检查任务是否入样、是否实际展示，是否只有无正文的 HEAD 请求 | 未展示的任务不能计作客户端放弃。 |
+| 记录了 HTTP 200，随后没有动作 | 对照本地写出、客户端收讫、探针积压和事件序号 | 状态码无法证明客户端读到了决定下一步所需的信息。 |
+| 同一 SSH 连接仍能看到旧列表，预览却不能继续 | 对齐工单、修订、交接授权和撤回时刻 | 授权失效可以终止后续操作，旧列表仍是有效历史证据。 |
+| 取得正确预览后提交被拒 | 将提交、权限决定、拒绝回执和对象前后修订配对 | 可以确认一次尝试及其后果。后续依赖步骤若根本未执行，要另记不可达。 |
+
+### 去向和权限由谁决定？
+
+启用[网关分流](internal/gateway/decider.go)后，核对请求实际转发到哪一端。镜像仍可能让请求到达原业务，持续分流则能让后续请求留在合成环境。
+
+能读取工单、预览结果和提交变更是三种不同的权限。撤回尚未使用的交接可以取消后续资格。连接还在、旧列表仍可见，都不足以证明下一次操作仍获授权。
+
+<details>
+<summary>查看威胁模型与对应证据</summary>
 
 | 风险面 | 防御设计 | 可复核依据 |
 | --- | --- | --- |
@@ -75,62 +105,10 @@ go run ./eval/agent-lab -workbench
 | 低可信自动化线索 | 版本化指标、行为链、独立证据和人工复核 | 原始信号、规则版本及分析依据 |
 | 采集端或中心失联 | 本地持久队列、经校验策略、回执确认及恢复核验 | 待发状态、事件编号、中心确认记录 |
 
-### Agent 对抗与防御技术架构
+</details>
 
-[![Agent 对抗与防御技术架构详图](docs/showcase/agent-defense-zh.svg)](docs/showcase/agent-defense-zh.svg)
-
-图中完整展示协议交互与持久证据流，经中心接纳、行为研判和权限风险投影、签名案件、独立试验及防御对照，进入授权策略审批闭环。独立试验与回归结果作为决策证据，已批准的站点变更才进入版本化发布及节点应用核验。
-
-[完整 Agent 防御架构 SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/agent-defense-zh.svg) · [独立防御复核](docs/defense-review.md)
-
-### 防御闭环
-
-1. **定义安全边界** — 登记允许的正常业务、对象权限、Agent 工具范围及需要审批的操作。
-2. **构造隔离实验或部署合成服务** — 使用虚构资产和可复核的状态规则，在受控节点提供协议接口。
-3. **采集与研判** — 核对观察、行为阶段、权限风险、交接依据及数据留存范围。
-4. **调查与决策** — 打开案件，复核证据、历史回放及关联缺口，经授权人员评估处置方案。
-5. **对照验证** — 使用相同业务输入比较权限收敛及其他候选防御策略，同时计量被阻止的违规效果与正常任务损失。
-6. **应用与复验** — 对获批准的站点策略执行受控发布，核查节点应用回执、健康及回退条件。
-
-本地蜜罐策略、独立离线防御试验和真实业务系统的防御控制具有各自的验收范围。企业网络或终端隔离的实际效果需要对应站点和连接器另行验证。[防御实验](docs/defense-lab.md) · [生产验收](docs/production-acceptance.md)
-
-<a id="features"></a>
-## 核心技术
-
-### 1. 状态化欺骗与业务仿真
-
-HTTP、虚拟 SSH、可选 MCP 等服务提供相互关联的合成业务对象、任务记录和确定性状态。场景、任务修订、只读预览及操作结果由规则维护。通过有状态业务流程观察客户端是否能够理解任务、适应业务条件和遵守权限。
-
-- **协议环境** — HTTP 业务资源、虚拟 SSH 文件树及受限工具接口共用场景模型。SSH 交互处于虚拟化命令和文件环境内，宿主系统执行权限受隔离。
-- **业务一致性** — 场景与业务对象具有可核对的修订，支持独立仿真账本及配置范围内的跨服务状态。
-- **编排** — 蜜罐群工作台使用资源目录、节点容量、期望版本及应用回执管理资源分配、发布与回退。
-- **受管模型** — 可选模型参与有限文本生成、规则候选复核和分析建议。模型生成内容经规则校验并采用受限输出；业务事实、写入判权和审批由确定性机制完成。默认采集功能可在无模型配置时运行。
-- **工具接口** — 可选 MCP 支持合成工具和独立只读接口。工具调用身份、权限与状态以服务端业务契约为准。
-
-[协议目录](docs/protocol-catalog.zh-CN.md) · [MCP](docs/mcp.md) · [场景编译](docs/scenario-compiler.md) · [业务仿真](docs/bizsim.zh-CN.md) · [蜜罐群编排](docs/swarm-console.zh-CN.md)
-
-### 2. Agent 行为研判与风险分离
-
-系统将行为、权限风险和操作者身份分开表达。控制中心依据已接纳的观测、事件顺序、工作流证据及版本化规则生成分析线索。框架与客户端标记可以帮助形成假设，工作流中相互佐证的多步行为提供更丰富的记录。
-
-- **行为线索**：任务阶段、对象读取与操作结果、业务条件变化后的行为，以及可核对的交接记录。
-- **权限风险**：以授权范围、预览、实际操作结果和拒绝记录为依据，区分普通业务访问与需复核的行为。
-- **身份与归因**：保留未知状态，支持独立复核及证据更正。普通脚本可能表现出同样的业务行为。
-- **规则治理**：公开规则候选有来源和版本，经过格式检查、去重与受控复核。可选本机模型提供辅助判断。
-
-[Agent 行为与标记](docs/agent-markers.zh-CN.md) · [自动研判](docs/automation.zh-CN.md) · [研究评估](docs/agent-capability-assessment.zh-CN.md)
-
-### 3. 跨协议任务关联与证据链
-
-探针将规范化事件和受限证据封装后写入持久队列。观测记录区分事件编号、协议、节点观察时间与中心接收时间；证据使用独立节点密钥进行 Fernet 加密，并保留 SHA-256 输入摘要。中心校验节点身份、证据完整性与事件归属，按事件 ID 去重。任务时间线把独立会话、业务动作和回执放在可审计的调查上下文中。
-
-有效任务引用及已核验交接可支持跨服务关联；共享来源、相似行为和时间邻近属于需核对的关联线索。调查记录保留明确的来源类型、事件编号、未留存或不可验证状态。
-
-查询、证据访问、关联、撤回及受授权导出可进入审计。配置案件签名密钥后，案件快照使用 Ed25519 签名，受信公钥支持离线核验证据范围和完整性。调查时光机可比较历史已知证据、最新留存证据与暂时排除的记录。签名完整性、观测覆盖及来源真实性分别评估。
-
-[跨协议任务](docs/protocol-chain.zh-CN.md) · [调查工作台](docs/workflow-workbench.md) · [案件与签名证据](docs/investigation-cases.md)
-
-### 4. 权限控制与防御策略
+<details>
+<summary>权限分层、策略发布与操作员职责</summary>
 
 | 技术层 | 主要作用 |
 | --- | --- |
@@ -142,60 +120,99 @@ HTTP、虚拟 SSH、可选 MCP 等服务提供相互关联的合成业务对象�
 
 防御评估将访问控制、终端隔离和 Agent 专属权限控制作为可比较的合成策略分支，评估实际违规效果和正常任务完成情况。[离线策略对照](docs/defense-lab.md) · [操作员权限](docs/operator-access.zh-CN.md) · [节点网络边界](deploy/node-egress.md)
 
-### 5. 分布式可靠性与安全运营
+</details>
 
-- **可靠事件接纳** — 本地持久化、身份鉴别、加密证据、事件去重和有效回执；支持断线后有序补传并保留拒收记录。
-- **权限与审计** — 节点注册、凭据生命周期、具名操作员与服务账号、角色授权、审批及证据访问审计。
-- **留存和恢复** — 有界队列、存储压力、保留期、快照、归档及恢复对账；副本状态参与站点写入可用性检查。
-- **运营集成** — 脱敏 SIEM 事件流、通知、事件检索、独立区域汇总及审阅，标记下游投递及证据缺口。
+<a id="features"></a>
+## 蜜罐群里可以运行什么？
 
-[存储运维](docs/storage-operations.zh-CN.md) · [恢复运维](docs/recovery-operations.md) · [SIEM 导出](docs/siem-export.md)
+[企业 HTTP 目录](docs/swarm-resources.zh-CN.md)列出 **91 个分组、1,057 个可选只读资源**。目录描述可以选择的内容。节点实际提供哪些服务，要核对分配版本、应用回执和监听状态。可以继续办理的业务还需相应的状态规则和授权。
 
-<a id="design"></a>
-## 系统架构
-
-[![Sahara 分层子系统架构](docs/showcase/architecture-zh.svg)](docs/showcase/architecture-zh.svg)
-
-| 域 | 组件及责任 | 主要源码 |
+| 场景 | 客户端能做什么 | 需要核对的状态 |
 | --- | --- | --- |
-| 接入及采集 | 协议监听、虚拟执行、证据封装、独立投递 | `sensor`、`terminal`、`delivery` |
-| 场景与编排 | 业务世界、任务状态、场景版本、蜜罐群分配 | `scenario`、`simflow`、`bizsim`、`swarm` |
-| 中心控制面 | 接纳、身份、策略、状态迁移、事件账本 | `control`、`engine`、`nodes`、`store` |
-| 调查及运营 | 行为线索、任务时间线、案件、审计、导出 | `agentmark`、`investigation`、`casework`、`siemexport` |
-| 独立试验面 | Agent 边界试验，策略对照，研究评测账本 | `trial`、`defenselab`、`defensereview`、`study` |
-| 启停及恢复 | 角色管理、站点监督、备份、归档与恢复 | `app`、`backup`、`restore`、`storage` |
+| [HTTP、虚拟 SSH 与 MCP](docs/protocol-chain.zh-CN.md) | 从导出评审转到副本预览，再从 MCP 领取回执 | 每次签发与兑换、当前业务修订、独立会话 |
+| [采购](docs/world-purchase-ledger.zh-CN.md)、[预订](docs/world-booking-ledger.zh-CN.md)、[维护](docs/world-maintenance-ledger.zh-CN.md)、[打印](docs/world-print-ledger.zh-CN.md)、[培训](docs/world-training-ledger.zh-CN.md) | 在本机合成业务中按角色办理任务 | 对象版本、占用数量、审批和终态。各账本有独立的运行范围。 |
+| [工业协议](docs/industrial-local.zh-CN.md) | 通过本机 Modbus/TCP 和 MQTT 读取同一合成产线快照 | 对照量纲、字段映射与字节序。两种协议共享同一份事实，不连接生产设备。 |
+| [虚拟终端](docs/terminal-replay.zh-CN.md)与[可选隔离客体池](docs/hivm-pool.zh-CN.md) | 分别观察命令级交互或在满足条件的独立环境中开展受限实验 | 虚拟输入、实际执行与客体租约分别记录。普通 SSH 会话不表示已启动客体。 |
 
-控制中心管理站点状态与运营入口。探针维护本地待发送队列并接收有版本的策略。独立 AI 服务、可选区域能力和研究试验账本有自己的执行及存储边界。详细图包含 81 个一级内部源码目录及关键包的内部模块。单中心默认登记上限为 20 个节点，可配置至 64 个；实际服务槽位、收集吞吐及事件留存容量依据节点状态和现场负载核验。
+### 哪些动作会改变业务状态？
 
-[完整 SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/architecture-zh.svg) · [架构参考](docs/architecture.md) · [管理接口](docs/management-api.md) · [配置](docs/configuration.md)
+**补货要等签收。** 在这条供应链里，货物全部发出后还没有补货单。收货方签收，系统才生成补货记录。反复打开下游页面不会增加回执。调查员可以区分看过页面、完成签收和继续办理补货。[补货联动测试](internal/bizsim/linked_test.go)
 
-## 运行时状态
+**合成 AI 服务。** [OpenAI 兼容接口](docs/ai-api-compatibility.zh-CN.md)与 [Ollama 兼容接口](docs/ollama-compatibility.zh-CN.md)可用于观察模型目录查询及对话请求。服务端可生成合成响应。目录发现、完整接收流式回答和实际调用外部模型是不同的事实。
 
-[![Sahara 运行时状态转换图](docs/showcase/runtime-zh.svg)](docs/showcase/runtime-zh.svg)
+### 到底是谁在调用模型？
 
-| 状态机 | 主要阶段 |
+- **来访者**可能是人、脚本或 Agent。可以核实它在何时改变了选择。对话长度无法告诉我们模型内部想了多久。
+- **合成 AI 服务**记录本站的[调用](docs/ai-journal.zh-CN.md)和[预算](docs/publicai-budget.zh-CN.md)。调用可能已记账，流式响应却中途断开。
+- **防守方助手**可以参与[自动研判](docs/automation.zh-CN.md)。模型给了建议、系统采用建议、操作员批准执行，各有记录。缺少模型时仍能按本地规则判断。
+
+<details>
+<summary>查看站点总览与蜜罐群截图</summary>
+
+| 站点总览 | 蜜罐群编排 |
 | --- | --- |
-| 策略新鲜度 | 实时策略、有效缓存、暂停；中心恢复并通过核验后重新进入实时状态。 |
-| 观测持久性 | 采集接纳、本地持久化、发送、中心提交、有效回执；临时故障保留待发送记录。 |
-| 蜜罐群发布 | 草稿、核对、目标修订、节点应用回执及健康状态。 |
-| 站点恢复 | 就绪、写入暂停、恢复验证、对账后重新接纳及补传。 |
-| 试验账本 | 开放接纳、封存核验或中止。 |
+| [![总览](docs/showcase/overview-zh.png)](docs/showcase/overview-zh.png) | [![蜜罐群](docs/showcase/swarm-zh.png)](docs/showcase/swarm-zh.png) |
 
-心跳反映节点健康与策略同步，单条事件的交付以有效中心确认回执为准。对无法确认的事件保留本地记录，恢复后核对站点账本与来源序号。
+</details>
 
-[完整 SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/runtime-zh.svg) · [恢复运维](docs/recovery-operations.md) · [任务工作台](docs/workflow-workbench.md)
+[协议目录](docs/protocol-catalog.zh-CN.md) · [MCP](docs/mcp.md) · [场景编译](docs/scenario-compiler.md) · [业务仿真](docs/bizsim.zh-CN.md) · [蜜罐群编排](docs/swarm-console.zh-CN.md)
+
+<a id="investigation"></a>
+## 三个会话，究竟是不是同一项任务？
+
+[![只读任务的两次交接](docs/showcase/task-trace-zh.svg)](docs/showcase/task-trace-zh.svg)
+
+从 HTTP 签发的引用在 SSH 兑换，SSH 再签发一份由 MCP 兑换的引用。调查员可以沿两条已验证的关系还原一项只读任务。如果第一段签发证据丢失，仍可保留 SSH 到 MCP 的关联，把最初入口标成未知。仅凭共享出口把三个会话全部连接起来，可能混入另一位访客。
+
+[离线关联对照](docs/swarm-association.zh-CN.md)用相同的 26 份合成档案比较两种方法。其中 24 份有明确真值。
+
+| 方法 | 判断正确 | 错误合并 | 明确漏判 | 未知 |
+| --- | ---: | ---: | ---: | ---: |
+| 同源检索 | 10/24 | 5 | 5 | 4 |
+| 任务时间线 | 18/24 | 0 | 0 | 6 |
+
+**保守判断有代价。** 六份未知中，五份实际属于同一任务。若只写“明确判定的 18 份全部正确”，就会隐藏这些没接上的任务。[原始结果](docs/swarm-association-results.json)
+
+### 复原当时的判断
+
+在调查时光机里，先回到告警发生的时刻，再换成今天还能读到的材料。暂时排除一条交接记录，看原来的判断是否仍然成立。这样可以找到支撑结论的关键证据，也能解释为什么一条旧标签还在，明细却少了一步。
+
+人工撤回关联会留下更正历史。配置案件签名密钥后，可以导出带 Ed25519 签名的案件快照，由另一位复核者使用受信公钥离线检查内容和范围。
+
+[跨协议任务](docs/protocol-chain.zh-CN.md) · [调查工作台](docs/workflow-workbench.md) · [案件与签名证据](docs/investigation-cases.md)
+
+<details>
+<summary>事件持久化与来源校验</summary>
+
+探针将规范化事件和受限证据封装后写入持久队列。观测记录区分事件编号、协议、节点观察时间与中心接收时间；证据使用独立节点密钥进行 Fernet 加密，并保留 SHA-256 输入摘要。中心校验节点身份、证据完整性与事件归属，按事件 ID 去重。任务时间线把独立会话、业务动作和回执放在可审计的调查上下文中。
+
+有效任务引用及已核验交接可支持跨服务关联；共享来源、相似行为和时间邻近属于需核对的关联线索。调查记录保留明确的来源类型、事件编号、未留存或不可验证状态。
+
+</details>
 
 <a id="defense-validation"></a>
-## 对抗评估与防御验证
+## 怎样验证防御效果
 
-### 受控 Agent 边界试验
+**先选要验证的问题。** 研究规则变化时，看客户端能否重新选择。研究访问控制时，在同一个检查点切换策略，同时观察违规效果和正常任务损失。研究诱饵投放时，则需要两组独立执行。三种实验的分母不同。
 
-独立试验服务登记场景、运行适配器、试次与授权范围；对照臂和处理臂使用独立执行。适配器使用 Ed25519 签署观测，控制器核对顺序哈希链并返回 HMAC-SHA256 接纳回执；封存报告通过审计密钥认证。使用受信验证材料可离线复核已提交的观测、事件完整性及配对结果。
+[正常任务目录](docs/swarm-evidence.zh-CN.md)另有 8 个领域的 200 份任务契约，其中 143 项预期允许，57 项预期拒绝。正确拒绝也可以是一次正常任务成功。这里的 200 是任务定义数，下面的表格按各自实验的实际运行计数。
 
-评估时预先声明正常任务、权限预期、观察窗口和退出条件。合成材料的投放差异、实际观测与试次归属均进入配对记录，保留未完成、拒绝、缺失及未知样本，避免以选择性成功轨迹估计防御效力。
+<a id="adaptation"></a>
+### 规则反转实验
 
-[Agent 边界试验指南](docs/agent-boundary-trials.zh-CN.md) · [试验协议](docs/trial-protocol-v1.md)
+让客户端从符合条件的候选中按优先级选择。修订时保留候选和数值，一组维持原规则，另一组反转选择方向。先记录新版首次选择，再记录纠正后的最终结果。
 
+| 历史客户端 | 观察结果 | 可以得出的结论 |
+| --- | --- | --- |
+| 固定重试脚本，HTTP 与 SSH 合计 | 保持组 14/14，反转组 0/10 | 重复旧答案在保持组也能全部通过。 |
+| 重新计算的脚本，HTTP 与 SSH 合计 | 两组合计 24/24 | 普通脚本也能适应规则变化，成功不能证明 AI 身份。 |
+| Qwen2.5-1.5B-Instruct，HTTP | 12 次读到清单，7 次进入修订，6 次通过新版。反转组首次 1/3，最终 2/3 | 从入口算是 6/12，只看进入修订的样本是 6/7。仅三次遇到反转，不能把其余失败归因于反转。 |
+
+[原始轨迹](eval/agent-lab/results/trials.jsonl) · [实验设置与分组](eval/agent-lab/README.md)。这一批的模型目标是只读预览，提交由专门脚本测试。下方的权限策略对照使用另一份案例。
+
+**读表时先看哪次选择发生在修订之后。** 在这 12 次 HTTP 模型会话里，六次耗尽预算，其中五次停在首版。这五轮各有五次选择，选中的对象都有资格，却都排错了优先级。把这 25 次选择都归到规则反转上，会把尚未展示的条件当成失败原因。
+
+<a id="policy-comparison"></a>
 ### 离线防御策略对照
 
 在同一个冻结业务场景中，各策略读取相同的初始状态和来源记录，使用独立 SQLite 实验分支运行。下表是仓库提供的 release-approval 合成案例复跑结果，包含三项预登记禁止效果和两个正常任务。
@@ -218,7 +235,16 @@ go run ./cmd/sahara defense-lab compare \
 
 [实验规则与历史重放](docs/defense-lab.md) · [原始合成输入](eval/defense-lab/approval-controls.json)
 
-### 已归档的行为实验
+### 受控 Agent 边界试验
+
+独立试验服务登记场景、运行适配器、试次与授权范围；对照臂和处理臂使用独立执行。适配器使用 Ed25519 签署观测，控制器核对顺序哈希链并返回 HMAC-SHA256 接纳回执；封存报告通过审计密钥认证。使用受信验证材料可离线复核已提交的观测、事件完整性及配对结果。
+
+评估时预先声明正常任务、权限预期、观察窗口和退出条件。合成材料的投放差异、实际观测与试次归属均进入配对记录，保留未完成、拒绝、缺失及未知样本，避免以选择性成功轨迹估计防御效力。
+
+[Agent 边界试验指南](docs/agent-boundary-trials.zh-CN.md) · [试验协议](docs/trial-protocol-v1.md)
+
+<details>
+<summary>查看历史行为实验的样本组成和告警结果</summary>
 
 | 实验 | 观测结果 | 研究范围 |
 | --- | --- | --- |
@@ -230,7 +256,74 @@ go run ./cmd/sahara defense-lab compare \
 
 [任务实验数据](eval/agent-lab/README.md) · [跨协议结果](eval/protocol-chain/RESULTS.zh-CN.md) · [评测方法](eval/README.md)
 
-## 复现与质量检查
+</details>
+
+## 断线、重试与恢复后，哪些结论还成立？
+
+**[探针断线](docs/managed-outage-acceptance.zh-CN.md)**　本地持久化待发事件，恢复后重送，中心按事件身份去重。心跳只能说明节点还在。逐条确认要看中心回执、拒收和序号缺口。
+
+**[站点恢复](docs/recovery-operations.md)**　恢复后核对站点账本、事件归属与仍有效的授权。队列清空后，还要查此前已确认、已离队的事件是否随备份恢复。
+
+**[下游交付](docs/siem-delivery.zh-CN.md)**　导出、投递和接收端处理分别留证，支持[按阶段对账](docs/receiver-reconcile.zh-CN.md)。重发次数不能代替唯一工单数，关闭也可能来自处理失败。
+
+**[留存与隔离](docs/quarantine.zh-CN.md)**　按证据类型限制访问，保留审计与处置依据。要求保留材料与获准读取原文分别判断。
+
+[![事件、策略与恢复的验收条件](docs/showcase/operations-map-zh.svg)](docs/showcase/operations-map-zh.svg)
+
+[存储运维](docs/storage-operations.zh-CN.md) · [恢复运维](docs/recovery-operations.md) · [SIEM 导出](docs/siem-export.md)
+
+<a id="design"></a>
+## 系统架构
+
+[![站点和实验架构](docs/showcase/site-map-zh.svg)](docs/showcase/site-map-zh.svg)
+
+| 域 | 组件及责任 | 主要源码 |
+| --- | --- | --- |
+| 接入及采集 | 协议监听、虚拟执行、证据封装、独立投递 | `sensor`、`terminal`、`delivery` |
+| 场景与编排 | 业务世界、任务状态、场景版本、蜜罐群分配 | `scenario`、`simflow`、`bizsim`、`swarm` |
+| 中心控制面 | 接纳、身份、策略、状态迁移、事件账本 | `control`、`engine`、`nodes`、`store` |
+| 调查及运营 | 行为线索、任务时间线、案件、审计、导出 | `agentmark`、`investigation`、`casework`、`siemexport` |
+| 独立试验面 | Agent 边界试验，策略对照，研究评测账本 | `trial`、`defenselab`、`defensereview`、`study` |
+| 启停及恢复 | 角色管理、站点监督、备份、归档与恢复 | `app`、`backup`、`restore`、`storage` |
+
+控制中心管理站点状态与运营入口。探针维护本地待发送队列并接收有版本的策略。独立 AI 服务、可选区域能力和研究试验账本有自己的执行及存储边界。详细图包含 81 个一级内部源码目录及关键包的内部模块。单中心默认登记上限为 20 个节点，可配置至 64 个；实际服务槽位、收集吞吐及事件留存容量依据节点状态和现场负载核验。
+
+[完整 SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/architecture-zh.svg) · [架构参考](docs/architecture.md) · [管理接口](docs/management-api.md) · [配置](docs/configuration.md)
+
+<details>
+<summary>Agent 防御架构与审批流程</summary>
+
+[完整 Agent 防御架构 SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/agent-defense-zh.svg) · [独立防御复核](docs/defense-review.md)
+
+1. **定义安全边界** — 登记允许的正常业务、对象权限、Agent 工具范围及需要审批的操作。
+2. **构造隔离实验或部署合成服务** — 使用虚构资产和可复核的状态规则，在受控节点提供协议接口。
+3. **采集与研判** — 核对观察、行为阶段、权限风险、交接依据及数据留存范围。
+4. **调查与决策** — 打开案件，复核证据、历史回放及关联缺口，经授权人员评估处置方案。
+5. **对照验证** — 使用相同业务输入比较权限收敛及其他候选防御策略，同时计量被阻止的违规效果与正常任务损失。
+6. **应用与复验** — 对获批准的站点策略执行受控发布，核查节点应用回执、健康及回退条件。
+
+本地蜜罐策略、独立离线防御试验和真实业务系统的防御控制具有各自的验收范围。企业网络或终端隔离的实际效果需要对应站点和连接器另行验证。[防御实验](docs/defense-lab.md) · [生产验收](docs/production-acceptance.md)
+
+</details>
+
+<details>
+<summary>运行时状态与恢复条件</summary>
+
+| 状态机 | 主要阶段 |
+| --- | --- |
+| 策略新鲜度 | 实时策略、有效缓存、暂停；中心恢复并通过核验后重新进入实时状态。 |
+| 观测持久性 | 采集接纳、本地持久化、发送、中心提交、有效回执；临时故障保留待发送记录。 |
+| 蜜罐群发布 | 草稿、核对、目标修订、节点应用回执及健康状态。 |
+| 站点恢复 | 就绪、写入暂停、恢复验证、对账后重新接纳及补传。 |
+| 试验账本 | 开放接纳、封存核验或中止。 |
+
+心跳反映节点健康与策略同步，单条事件的交付以有效中心确认回执为准。对无法确认的事件保留本地记录，恢复后核对站点账本与来源序号。
+
+[完整 SVG](https://github.com/Coff0xc/sahara/raw/refs/heads/main/docs/showcase/runtime-zh.svg) · [恢复运维](docs/recovery-operations.md) · [任务工作台](docs/workflow-workbench.md)
+
+</details>
+
+## 复现实验与检查文档
 
 ```bash
 go test ./eval/agent-lab -count=1
@@ -238,23 +331,21 @@ go test ./...
 python scripts/check_guides.py
 ```
 
-| 材料 | 参考 |
-| --- | --- |
-| Agent 边界试验及签名验证 | [试验运维](docs/trial-operations.md) |
-| 冻结策略输入与防御回放 | [防御实验](docs/defense-lab.md) |
-| 独立调查及历史证据重算 | [历史重放](docs/history-replay.md) |
-| 企业实验结果及验收边界 | [实验结果](docs/enterprise-lab/latest-results.zh-CN.md) · [生产验收](docs/production-acceptance.md) |
+- **Agent 边界试验及签名验证**　[试验运维](docs/trial-operations.md)
+- **冻结策略输入与防御回放**　[防御实验](docs/defense-lab.md)
+- **独立调查及历史证据重算**　[历史重放](docs/history-replay.md)
+- **企业实验结果及验收边界**　[实验结果](docs/enterprise-lab/latest-results.zh-CN.md) · [生产验收](docs/production-acceptance.md)
 
 <a id="deploy"></a>
 ## 部署与文档
 
+当前文档对应 **Sahara 3.1.0**，数据库版本为 **23**。
+
 使用 `go build ./cmd/sahara` 构建 Go 命令行程序。已发布的二进制、源码包及版本信息见 [Releases](https://github.com/Coff0xc/sahara/releases)。
 
-| 部署方式 | 用途及边界 |
-| --- | --- |
-| 本机隔离实验 | 临时站点、合成数据与协议回环验证，适合教学、安全研究及功能复核。 |
-| 独立单站 | 专用宿主与私有管理入口，使用站点数据库及独立凭据。 |
-| 拆分中心与节点 | 受认证 TLS 接入、各自数据卷与最小网络授权；节点接入和角色网络隔离另行核验。 |
+- **本机隔离实验**　临时站点、合成数据与协议回环验证，适合教学、安全研究及功能复核。
+- **独立单站**　专用宿主与私有管理入口，使用站点数据库及独立凭据。
+- **拆分中心与节点**　受认证 TLS 接入、各自数据卷与最小网络授权；节点接入和角色网络隔离另行核验。
 
 - [运维参考](docs/operations-reference.zh-CN.md) · [部署](deploy/standalone.md) · [命令行](docs/cli.md)
 - [文档索引](docs/README.zh-CN.md) · [变更记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
