@@ -148,10 +148,15 @@ func TestLocalRemediationStaleApprovalAndNoWriteLock(t *testing.T) {
 		}
 		return "rebuild_index", nil
 	}
+	// Exercise a Unix-second boundary without sleeping.
+	now = now.Add(time.Second - time.Nanosecond)
+	previewStarted := time.Now()
 	plan, err := l.PreviewLocalRemediation(ctx, now, sha, choose)
 	if err != nil || plan.Plan.Action != "rebuild_index" || plan.Plan.ManualOnly || plan.Plan.Source != modelRanker {
 		t.Fatal(plan, err)
 	}
+	// Preview timestamps its audit records using elapsed time. Keep the fixture clock in step.
+	now = now.Add(time.Since(previewStarted))
 	expectResult(t, l, now, plan.Operation, false, "approval_required")
 	labReview(t, l, now, "apply", plan.Operation)
 	grant := l.guard
