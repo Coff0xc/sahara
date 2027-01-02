@@ -26,11 +26,13 @@ Those last two visitors made it all the way to the permission check. The team co
 <a id="overview"></a>
 ## What can you do with Sahara?
 
-**Start with a question.** A visitor lists the backups and disappears. Did the list answer their question, or did something stop a restore? Start at **07–12**, then check **49–51** for gaps in the record.
+A visitor finds a backup and previews a restore. **Can they actually change the data?** That depends on where the request goes and what the visitor is allowed to do when they submit it.
 
-[![Sahara’s 66 topics grouped around 12 questions](docs/showcase/capability-atlas-en.svg)](docs/showcase/capability-atlas-en.svg)
+[![The gateway diverts a visit to a simulated company. A backup search, preview and restore request leave records that investigators connect into a timeline for offline policy comparison.](docs/showcase/capability-flow-en.svg)](docs/showcase/capability-flow-en.svg)
 
-[Full-size map](docs/showcase/capability-atlas-en.svg) · [Browse 331 implementation notes, experiments and trade-offs](docs/capability-guide.md) · [Follow a visit carrying an ARTEX label](docs/capability-guide.md#agent)
+**Follow the solid arrows for actions and the dotted arrows for evidence.** The gateway decides where the request goes. In the simulated company, the service lists backups and checks permission again at submission. Investigators follow the records on the right. A client calling itself ARTEX gives them a lead. To confirm a denial, they need the receipt for that particular restore request.
+
+[Enlarge diagram](docs/showcase/capability-flow-en.svg) · [66-topic index](docs/showcase/capability-atlas-en.svg) · [331 technical notes](docs/capability-guide.md) · [ARTEX example](docs/capability-guide.md#agent)
 
 [Did the visitor adapt?](#adaptation) · [How do three visits fit together?](#investigation) · [Which policy kept normal work running?](#policy-comparison)
 

@@ -26,11 +26,13 @@
 <a id="overview"></a>
 ## 撒哈拉能做什么？
 
-**从一个问题开始。** 比如，访客看过备份清单，后来就没了动静。它已经拿到了想要的信息，还是被挡在了恢复之前？先看图中的 **07–12**，再到 **49–51** 查有没有漏掉的记录。
+有人查到了备份，还看到了恢复预览。**他能把数据改回去吗？** 这要看请求去了哪里，也要看提交那一刻还有什么权限。
 
-[![撒哈拉能力版图，按 12 个问题列出 66 个主题](docs/showcase/capability-atlas-zh.svg)](docs/showcase/capability-atlas-zh.svg)
+[![网关把访问转到模拟公司。访客查询备份、预览、申请恢复，每一步都留下可供调查的记录。调查人员把记录串成时间线，再离线比较策略。](docs/showcase/capability-flow-zh.svg)](docs/showcase/capability-flow-zh.svg)
 
-[放大看图](docs/showcase/capability-atlas-zh.svg) · [按问题查阅 331 条技术细节、实验与取舍](docs/capability-guide.zh-CN.md) · [追踪一次带有 ARTEX 标记的访问](docs/capability-guide.zh-CN.md#agent)
+**沿实线看操作，沿虚线查证据。** 网关决定请求去哪里。到了模拟环境，业务系统提供备份清单，权限检查决定能不能提交。右侧的记录帮助调查人员还原经过。比如，访客自称 ARTEX，可以作为调查线索。要确认恢复申请被拒，还得找到那次申请对应的拒绝回执。
+
+[放大协作图](docs/showcase/capability-flow-zh.svg) · [66 个主题速查](docs/showcase/capability-atlas-zh.svg) · [331 条技术详解](docs/capability-guide.zh-CN.md) · [ARTEX 调查示例](docs/capability-guide.zh-CN.md#agent)
 
 [访客会不会改选文件？](#adaptation) · [怎么串起三次访问？](#investigation) · [哪种办法最少影响正常工作？](#policy-comparison)
 
